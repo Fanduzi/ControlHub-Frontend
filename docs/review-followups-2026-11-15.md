@@ -1,14 +1,16 @@
 # Review follow-ups — 2026-11-15
 
-Local review follow-up record for the `fix/review-followups-20261115` work
-packets (frontend worktree `/tmp/chub-fix-fe`, backend companion pin
-`c5d23303e4c39607be51e3112cdf989b4e6b1058` / tree
-`7e0471c70d8feb29deeef3d8579a193f358143f5` — a local commit on
-`fix/review-followups-20261115`, immutable main-descendant E2E pin).
+Review follow-up record for `fix/review-followups-20261115` (frontend
+worktree `/tmp/chub-fix-fe`). The frontend companion now pins backend main
+merge `e989facb9dff7bd1ecf1fe7f9c0911c7412323dc` / tree
+`7e0471c70d8feb29deeef3d8579a193f358143f5`, from backend PR #151. Its tree
+is identical to reviewed implementation `c5d23303e4c39607be51e3112cdf989b4e6b1058`.
 
-**Status: ready for human review — local candidates, not pushed, not merged,
-not CI-validated.** Both repositories use `fix/review-followups-20261115`;
-no remote CI claim is made below.
+The implementation evidence below was captured before publication. Backend
+PR #151 is merged; the paired frontend is prepared for remote validation.
+Backend PR CI passed both `release-local-gates` and `release-docker-gates`:
+https://github.com/Fanduzi/ControlHub-Backend/actions/runs/43719087871
+Backend PR: https://github.com/Fanduzi/ControlHub-Backend/pull/151
 
 Base refs: backend `7d0c71464467db82c8d06b27d57790957a0ae8a3`, frontend
 `897d5c93e82aeb3c49a3a27fb701cb3e8f904cef`. Root `main` checkouts and the
