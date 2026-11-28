@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
@@ -70,6 +70,13 @@ const STATUS_TONE: Record<QueryExecutionStatus | QueryExecutionClaimStatus, stri
 const STATEMENT_WITHHELD = "[statement withheld]";
 
 const STATUS_FILTER_VALUES = ["success", "rejected", "failed", "timeout", "cancelled"] as const;
+
+function matchesLoadedHistory(record: QueryExecutionRecord, term: string): boolean {
+  // Only search data already displayed by the table, never raw error messages or the withheld sentinel.
+  const preview = record.statementPreview;
+  return !term || !!(preview && preview !== STATEMENT_WITHHELD && preview.toLowerCase().includes(term)) ||
+    !!record.errorCode?.toLowerCase().includes(term);
+}
 
 function useStatementPreviewCopy() {
   const t = useTranslations("queryWorkbench");
@@ -262,6 +269,9 @@ export function QueryHistoryPanel({
   const [localStatus, setLocalStatus] = useState(filter.status ?? "");
   const [localFrom, setLocalFrom] = useState(filter.from ?? "");
   const [localTo, setLocalTo] = useState(filter.to ?? "");
+  const [keyword, setKeyword] = useState("");
+  const searchId = useId();
+  const searchRef = useRef<HTMLInputElement>(null);
 
   // Controlled filter → local draft sync on external reset (Clear, target switch)
   useEffect(() => {
@@ -301,6 +311,13 @@ export function QueryHistoryPanel({
   }
 
   const hasActiveFilter = Boolean(filter.status || filter.from || filter.to);
+  const term = keyword.trim().toLowerCase();
+  const visibleItems = term ? items.filter((record) => matchesLoadedHistory(record, term)) : items;
+
+  function changeKeyword(value: string) {
+    setKeyword(value);
+    if (detailExecution && !matchesLoadedHistory(detailExecution, value.trim().toLowerCase())) onCloseDetail();
+  }
 
   return (
     <div className="space-y-3 p-4">
@@ -333,8 +350,21 @@ export function QueryHistoryPanel({
         {hasActiveFilter && <Button type="button" variant="outline" size="sm" onClick={handleClear}>{t("history.filter.clear")}</Button>}
       </div>
 
-      {items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("history.empty")}</p>
+      <div className="space-y-1">
+        <label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">{t("history.search.label")}</label>
+        <div className="flex flex-wrap items-center gap-2">
+          <Input ref={searchRef} id={searchId} type="search" value={keyword} maxLength={128} className="h-8 w-full sm:w-64"
+            aria-describedby={`${searchId}-hint`} onChange={(event) => changeKeyword(event.target.value)} />
+          {keyword && <Button type="button" variant="ghost" size="sm" onClick={() => {
+            changeKeyword("");
+            searchRef.current?.focus();
+          }}>{t("history.search.clear")}</Button>}
+        </div>
+        <p id={`${searchId}-hint`} className="text-xs text-muted-foreground">{t("history.search.hint")}</p>
+      </div>
+
+      {visibleItems.length === 0 ? (
+        <p className="text-sm text-muted-foreground" role={term ? "status" : undefined}>{t(term ? "history.search.noMatches" : "history.empty")}</p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full min-w-[36rem] border-collapse text-sm">
@@ -350,7 +380,7 @@ export function QueryHistoryPanel({
               </tr>
             </thead>
             <tbody>
-              {items.map((record) => {
+              {visibleItems.map((record) => {
                 // Claim rows project occupancy, not terminal history: no id,
                 // no detail sheet, no restore. They render claimedAt + a
                 // derived running/unknown status and stay non-interactive.

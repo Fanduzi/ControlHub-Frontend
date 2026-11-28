@@ -2868,6 +2868,48 @@ test.describe("Query History cursor-based pagination, filters, and detail", () =
     await expect(page.getByText("select ? from dual").first()).toBeVisible({ timeout: 10_000 });
   });
 
+  test("filters loaded history locally without asking the server for SQL text", async ({ page }) => {
+    await openQueryWorkbench(page);
+    const index = await findReadyOptionIndex(page);
+    if (index === null) throw new Error("History search requires the runnable SQL fixture");
+    await selectConnectionTarget(page, index);
+    for (const [value, alias] of [[1, "history_search_orders"], [2, "history_search_inventory"]] as const) {
+      await clearAndType(page, `SELECT ${value} AS ${alias};`);
+      await page.getByRole("button", { name: "Run", exact: true }).click();
+      await expect(page.getByRole("gridcell", { name: String(value), exact: true })).toBeVisible();
+    }
+    await page.getByRole("tab", { name: "Query history", exact: true }).click();
+    const panel = page.getByRole("tabpanel", { name: "Query history", exact: true });
+    const orders = panel.getByRole("button", { name: /history_search_orders/i }).first();
+    const inventory = panel.getByRole("button", { name: /history_search_inventory/i }).first();
+    await expect(orders).toBeVisible();
+    await expect(inventory).toBeVisible();
+    const requests: string[] = [];
+    const capture = (req: PlaywrightRequest) => {
+      if (/\/query-targets\/\d+\/executions(?:[/?]|$)/.test(req.url())) requests.push(req.url());
+    };
+    page.on("request", capture);
+    const search = panel.getByRole("searchbox", { name: "Search loaded history" });
+    await expect(search).toHaveAccessibleDescription("Searches only loaded SQL previews and error codes.");
+    await search.fill(" HISTORY_SEARCH_ORDERS ");
+    await expect(orders).toBeVisible();
+    await expect(inventory).toHaveCount(0);
+    await search.fill("missing_history_search_keyword");
+    await expect(panel.getByText("No matching loaded history records.")).toBeVisible();
+    await panel.getByRole("button", { name: "Clear history search" }).click();
+    await expect(inventory).toBeVisible();
+    expect(requests).toEqual([]);
+    page.off("request", capture);
+    await page.getByRole("button", { name: "Add worksheet", exact: true }).click();
+    await page.getByRole("tab", { name: "Worksheet", exact: true }).click();
+    await page.getByRole("tab", { name: "Query history", exact: true }).click();
+    await search.fill("missing_history_search_keyword");
+    const worksheetTabs = page.getByRole("tablist", { name: "Worksheet", exact: true });
+    await worksheetTabs.getByRole("tab").first().click();
+    await expect(search).toHaveValue("");
+    await expect(orders).toBeVisible();
+  });
+
   test("desktop EN: clicking a history row opens execution detail sheet", async ({ page }) => {
     await openQueryWorkbench(page);
     await runMultipleQueries(page, 1);

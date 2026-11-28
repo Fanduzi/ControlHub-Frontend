@@ -1626,6 +1626,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
       ) : displayedTab === "history" && canExecute ? (
         <div id="section-panel-history" role="tabpanel" aria-labelledby="section-tab-history">
           <QueryHistoryPanel
+            key={JSON.stringify([activeWorksheet.id, activeWorksheet.history.boundTargetId, activeWorksheet.history.boundDatabase])}
             status={activeWorksheet.history.replaceStatus}
             items={activeWorksheet.history.items}
             error={activeWorksheet.history.replaceError}

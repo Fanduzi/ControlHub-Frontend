@@ -1721,6 +1721,12 @@
       "loadMore": "加载更多",
       "loadingMore": "正在加载…",
       "appendError": "无法加载更多历史",
+      "search": {
+        "label": "搜索已加载历史",
+        "hint": "仅匹配已加载记录的 SQL 预览和错误码。",
+        "clear": "清除历史搜索",
+        "noMatches": "已加载的历史中没有匹配记录。"
+      },
       "detail": {
         "title": "执行详情",
         "close": "关闭",

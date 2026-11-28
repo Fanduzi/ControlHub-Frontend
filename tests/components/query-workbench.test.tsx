@@ -5150,6 +5150,58 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
     });
   });
 
+  it("matches only visible previews and error codes and applies the keyword to manually loaded pages", async () => {
+    const user = userEvent.setup();
+    mockListQueryExecutions
+      .mockResolvedValueOnce(buildCursorPage([
+        buildHistoryRecord({ id: 9001, statementPreview: "select * from users" }),
+        buildHistoryRecord({ id: 9002, statementPreview: "[statement withheld]", status: "failed", errorCode: "query_backend_error", errorMessage: "opaque-private-detail" }),
+      ], "cursor-page-2"))
+      .mockResolvedValueOnce(buildCursorPage([buildHistoryRecord({ id: 9003, statementPreview: "select * from quarterly_orders" })]));
+    renderReady();
+    await openHistoryTab(user);
+    const search = await screen.findByRole("searchbox", { name: "Search loaded history" });
+    expect(search).toHaveAccessibleDescription("Searches only loaded SQL previews and error codes.");
+    fireEvent.change(search, { target: { value: "  USERS " } });
+    expect(screen.getByText("select * from users")).toBeVisible();
+    expect(screen.queryByText("Statement content is withheld by privacy policy.")).not.toBeInTheDocument();
+    fireEvent.change(search, { target: { value: "QUERY_BACKEND_ERROR" } });
+    expect(screen.getByText("Statement content is withheld by privacy policy.")).toBeVisible();
+    expect(screen.queryByText("select * from users")).not.toBeInTheDocument();
+    for (const text of ["opaque-private-detail", "[statement withheld]", "quarterly_orders"]) {
+      fireEvent.change(search, { target: { value: text } });
+      expect(screen.getByText("No matching loaded history records.")).toBeVisible();
+      expect(mockListQueryExecutions).toHaveBeenCalledTimes(1);
+    }
+    await user.click(screen.getByRole("button", { name: "Load more" }));
+    expect(await screen.findByText("select * from quarterly_orders")).toBeVisible();
+    expect(search).toHaveValue("quarterly_orders");
+    expect(mockListQueryExecutions.mock.calls[1]?.[1]).toMatchObject({ cursor: "cursor-page-2" });
+    expect(mockListQueryExecutions.mock.calls[1]?.[1]).not.toHaveProperty("keyword");
+    await user.click(screen.getByRole("button", { name: "Clear history search" }));
+    expect(search).toHaveFocus();
+    expect(screen.getByText("select * from users")).toBeVisible();
+    expect(mockListQueryExecutions).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears the keyword when switching between loaded worksheets on the same target", async () => {
+    const user = userEvent.setup();
+    mockListQueryExecutions.mockResolvedValue(buildCursorPage([buildHistoryRecord()]));
+    renderReady();
+    await openHistoryTab(user);
+    expect(await screen.findByText("select * from users")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add worksheet" }));
+    await user.click(screen.getByRole("tab", { name: /^worksheet$/i }));
+    await openHistoryTab(user);
+    const search = await screen.findByRole("searchbox", { name: "Search loaded history" });
+    fireEvent.change(search, { target: { value: "not-in-the-record" } });
+    expect(screen.getByText("No matching loaded history records.")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /^Worksheet 1$/ }));
+    expect(screen.getByRole("searchbox", { name: "Search loaded history" })).toHaveValue("");
+    expect(screen.getByText("select * from users")).toBeVisible();
+    expect(mockListQueryExecutions).toHaveBeenCalledTimes(2);
+  });
+
   it("shows Load more button when nextCursor is present", async () => {
     const user = userEvent.setup();
     mockListQueryExecutions.mockResolvedValue(

@@ -3673,6 +3673,20 @@ describe("QueryEditorShell PostgreSQL composite context", () => {
     });
   });
 
+  it("does not carry a history keyword to a different PostgreSQL connection", async () => {
+    const user = userEvent.setup();
+    renderReady(buildPgTarget());
+    await user.selectOptions(await screen.findByTestId("pg-connection-select"), "orders");
+    await user.click(screen.getByRole("tab", { name: "Query history" }));
+    fireEvent.change(await screen.findByRole("searchbox", { name: "Search loaded history" }), { target: { value: "orders" } });
+    expect(screen.getByText("No matching loaded history records.")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: "Worksheet" }));
+    await user.selectOptions(await screen.findByTestId("pg-connection-select"), "billing");
+    await user.click(screen.getByRole("tab", { name: "Query history" }));
+    expect(await screen.findByRole("searchbox", { name: "Search loaded history" })).toHaveValue("");
+    expect(mockListQueryExecutions.mock.calls.map(([, filters]) => filters?.database)).toEqual(["orders", "billing"]);
+  });
+
   it("marks disabled connections unselectable in the picker", async () => {
     renderReady(buildPgTarget());
     const connectionSelect = await screen.findByTestId("pg-connection-select");

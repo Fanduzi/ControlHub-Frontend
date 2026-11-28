@@ -1721,6 +1721,12 @@
       "loadMore": "Load more",
       "loadingMore": "Loading…",
       "appendError": "Could not load more history",
+      "search": {
+        "label": "Search loaded history",
+        "hint": "Searches only loaded SQL previews and error codes.",
+        "clear": "Clear history search",
+        "noMatches": "No matching loaded history records."
+      },
       "detail": {
         "title": "Execution details",
         "close": "Close",
