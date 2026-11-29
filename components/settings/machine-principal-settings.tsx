@@ -5,7 +5,7 @@ import { FormEvent, useEffect, useState } from "react";
 
 import { useAdminRole } from "@/lib/auth-role";
 import { copyToClipboard } from "@/lib/clipboard";
-import { getMachinePrincipalCopy } from "@/lib/machine-principal-copy";
+import { getMachinePrincipalCopy, machineCredentialStatus } from "@/lib/machine-principal-copy";
 import {
   createMachinePrincipal,
   listMachinePrincipals,
@@ -97,10 +97,6 @@ export function MachinePrincipalSettings() {
     );
   }
 
-  function isExpired(credential: MachineCredentialLifecycle) {
-    return Date.parse(credential.expiresAt) <= Date.now();
-  }
-
   function lifecycleOf(credential: MachineCredential): MachineCredentialLifecycle {
     const { id, createdAt, expiresAt, lastUsedAt, revokedAt } = credential;
     return { id, createdAt, expiresAt, lastUsedAt, revokedAt };
@@ -153,7 +149,7 @@ export function MachinePrincipalSettings() {
     credential: MachineCredentialLifecycle,
     replacementScopes: MachineScope[],
   ) {
-    if (credential.revokedAt || isExpired(credential) || pendingCredentialIds.has(credential.id) || replacementScopes.length === 0) return;
+    if (machineCredentialStatus(item, credential) !== "active" || pendingCredentialIds.has(credential.id) || replacementScopes.length === 0) return;
     setError(null);
     setOneTimeSecret(null);
     setCopied(false);
@@ -189,7 +185,8 @@ export function MachinePrincipalSettings() {
   }
 
   async function handleRevoke(item: MachinePrincipalListItem, credential: MachineCredentialLifecycle) {
-    if (credential.revokedAt || isExpired(credential) || pendingCredentialIds.has(credential.id) || !window.confirm(copy.revokeConfirm)) return;
+    const status = machineCredentialStatus(item, credential);
+    if (status === "revoked" || status === "expired" || pendingCredentialIds.has(credential.id) || !window.confirm(copy.revokeConfirm)) return;
     setError(null);
     setPendingCredentialIds((current) => new Set(current).add(credential.id));
     try {
@@ -377,10 +374,8 @@ export function MachinePrincipalSettings() {
               </thead>
               <tbody className="divide-y divide-border">
                 {items.flatMap((item) => item.credentials.map((credential) => {
-                  const expired = isExpired(credential);
-                  const actionable = !credential.revokedAt && !expired;
+                  const status = machineCredentialStatus(item, credential);
                   const pending = pendingCredentialIds.has(credential.id);
-                  const status = credential.revokedAt ? copy.revoked : expired ? copy.expired : copy.active;
                   return (
                     <tr key={credential.id}>
                       <th scope="row" className="px-2 py-3 font-medium text-foreground">{item.name}</th>
@@ -389,7 +384,7 @@ export function MachinePrincipalSettings() {
                       </td>
                       <td className="px-2 py-3 text-muted-foreground">
                         {new Date(credential.expiresAt).toLocaleDateString()}
-                        <span className="ml-2 text-xs">{status}</span>
+                        <span className="ml-2 text-xs">{copy[status]}</span>
                       </td>
                       <td className="px-2 py-3 text-muted-foreground">{item.ownerUserId ? `#${item.ownerUserId}` : copy.servicePrincipal}</td>
                       <td className="px-2 py-3 text-muted-foreground">{credential.lastUsedAt ? new Date(credential.lastUsedAt).toLocaleString() : copy.personalNeverUsed}</td>
@@ -397,7 +392,7 @@ export function MachinePrincipalSettings() {
                         <div className="flex gap-2">
                           <button
                             type="button"
-                            disabled={!actionable || pending}
+                            disabled={status !== "active" || pending}
                             onClick={() => {
                               setRotation({ item, credential });
                               setRotationScopes([]);
@@ -408,7 +403,7 @@ export function MachinePrincipalSettings() {
                           </button>
                           <button
                             type="button"
-                            disabled={!actionable || pending}
+                            disabled={status === "revoked" || status === "expired" || pending}
                             onClick={() => void handleRevoke(item, credential)}
                             className="rounded-md border border-destructive/50 px-2 py-1 text-xs font-medium text-destructive disabled:cursor-not-allowed disabled:opacity-50"
                           >
