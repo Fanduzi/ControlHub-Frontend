@@ -66,7 +66,6 @@ export const consoleNavigation: readonly ConsoleNavigationItem[] = [
     href: "/settings/machine-principals",
     icon: KeyRound,
     supportsEnvironment: false,
-    adminOnly: true,
   },
   {
     id: "settings",

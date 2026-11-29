@@ -1,0 +1,261 @@
+"use client";
+
+import { FormEvent, useEffect, useState } from "react";
+import { useLocale } from "next-intl";
+
+import { copyToClipboard } from "@/lib/clipboard";
+import { getMachinePrincipalCopy } from "@/lib/machine-principal-copy";
+import {
+  createOwnMachinePrincipal,
+  listOwnMachinePrincipals,
+  revokeOwnMachineCredential,
+} from "@/services/machine-principals";
+import type {
+  MachineCredentialLifecycle,
+  MachinePrincipalListItem,
+} from "@/types/machine-principal";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const PERSONAL_SCOPES = ["governed-select"] as const;
+
+function isExpired(credential: MachineCredentialLifecycle) {
+  return Date.parse(credential.expiresAt) <= Date.now();
+}
+
+function formatDate(value: string, locale: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(locale);
+}
+
+/**
+ * Personal AI token self-service. The server owns ownership, scope limits and
+ * revocation; this surface only talks to /me and never shows another person's
+ * credential or an administrator action.
+ */
+export function MachinePersonalTokens() {
+  const locale = useLocale();
+  const copy = getMachinePrincipalCopy(locale);
+  const [items, setItems] = useState<MachinePrincipalListItem[]>([]);
+  const [name, setName] = useState("");
+  const [lifetimeDays, setLifetimeDays] = useState("30");
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [pending, setPending] = useState<Set<number>>(new Set());
+  const [error, setError] = useState<string | null>(null);
+  const [oneTimeSecret, setOneTimeSecret] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    listOwnMachinePrincipals()
+      .then((response) => {
+        if (active) setItems(response.items);
+      })
+      .catch(() => {
+        if (active) setError(copy.personalLoadFailed);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [copy.personalLoadFailed]);
+
+  async function handleCreate(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const days = Number(lifetimeDays);
+    if (!name.trim() || !Number.isInteger(days) || days < 1 || days > 90) {
+      setError(copy.personalInvalidForm);
+      return;
+    }
+    setError(null);
+    setOneTimeSecret(null);
+    setCopied(false);
+    setCopyError(false);
+    setSubmitting(true);
+    try {
+      const issue = await createOwnMachinePrincipal({
+        name: name.trim(),
+        scopes: [...PERSONAL_SCOPES],
+        expiresAt: new Date(Date.now() + days * DAY_MS).toISOString(),
+      });
+      const { id, createdAt, expiresAt, lastUsedAt, revokedAt } = issue.credential;
+      const lifecycle: MachineCredentialLifecycle = { id, createdAt, expiresAt, lastUsedAt, revokedAt };
+      setItems((current) => [
+        { ...issue.principal, credentials: [lifecycle] },
+        ...current.filter((item) => item.id !== issue.principal.id),
+      ]);
+      setName("");
+      setOneTimeSecret(issue.secret);
+    } catch {
+      setError(copy.requestFailed);
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleRevoke(principal: MachinePrincipalListItem, credential: MachineCredentialLifecycle) {
+    if (credential.revokedAt || isExpired(credential) || pending.has(credential.id) || !window.confirm(copy.revokeConfirm)) return;
+    setError(null);
+    setPending((current) => new Set(current).add(credential.id));
+    try {
+      await revokeOwnMachineCredential(credential.id);
+      const revokedAt = new Date().toISOString();
+      setItems((current) =>
+        current.map((item) =>
+          item.id === principal.id
+            ? {
+                ...item,
+                credentials: item.credentials.map((entry) =>
+                  entry.id === credential.id ? { ...entry, revokedAt } : entry,
+                ),
+              }
+            : item,
+        ),
+      );
+    } catch {
+      setError(copy.requestFailed);
+    } finally {
+      setPending((current) => {
+        const next = new Set(current);
+        next.delete(credential.id);
+        return next;
+      });
+    }
+  }
+
+  return (
+    <section aria-labelledby="personal-tokens-title" className="space-y-4">
+      <header>
+        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
+          {copy.personalEyebrow}
+        </p>
+        <h2 id="personal-tokens-title" className="mt-2 text-xl font-semibold text-foreground">
+          {copy.personalTitle}
+        </h2>
+        <p className="mt-1 text-sm text-muted-foreground">{copy.personalDescription}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{copy.personalScopeNote}</p>
+      </header>
+
+      {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
+
+      {oneTimeSecret !== null && (
+        <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
+          <p className="font-semibold text-foreground">{copy.secretTitle}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{copy.secretWarning}</p>
+          <code className="mt-3 block break-all rounded-md border border-border bg-background p-3 text-sm text-foreground">
+            {oneTimeSecret}
+          </code>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+              onClick={() => {
+                void copyToClipboard(oneTimeSecret).then((done) => {
+                  setCopied(done);
+                  setCopyError(!done);
+                });
+              }}
+            >
+              {copied ? copy.copied : copy.copySecret}
+            </button>
+            <button
+              type="button"
+              className="rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground"
+              onClick={() => {
+                setOneTimeSecret(null);
+                setCopied(false);
+              }}
+            >
+              {copy.dismissSecret}
+            </button>
+          </div>
+          {copyError && <p role="status" className="mt-2 text-sm text-destructive">{copy.copyFailed}</p>}
+        </div>
+      )}
+
+      <form className="rounded-lg border border-border bg-background p-4" onSubmit={handleCreate}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="space-y-1 text-sm font-medium text-foreground">
+            {copy.personalNameLabel}
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder={copy.personalNamePlaceholder}
+              aria-label={copy.personalNameLabel}
+              className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 font-normal"
+            />
+          </label>
+          <label className="space-y-1 text-sm font-medium text-foreground">
+            {copy.lifetimeLabel}
+            <input
+              // Plain text: a native number input blocks submission before our
+              // own range message can explain the refusal.
+              type="text"
+              inputMode="numeric"
+              value={lifetimeDays}
+              onChange={(event) => setLifetimeDays(event.target.value)}
+              aria-label={copy.lifetimeLabel}
+              className="mt-1 block w-full rounded-md border border-input bg-background px-3 py-2 font-normal"
+            />
+            <span className="block text-xs font-normal text-muted-foreground">{copy.lifetimeHelp}</span>
+          </label>
+        </div>
+        <button
+          type="submit"
+          disabled={submitting}
+          className="mt-4 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+        >
+          {submitting ? copy.personalCreating : copy.personalCreate}
+        </button>
+      </form>
+
+      <div className="rounded-lg border border-border bg-background p-4">
+        <h3 className="font-semibold text-foreground">{copy.personalListTitle}</h3>
+        {loading ? (
+          <p role="status" className="mt-2 text-sm text-muted-foreground">{copy.loading}</p>
+        ) : items.length === 0 ? (
+          <p className="mt-2 text-sm text-muted-foreground">{copy.personalEmpty}</p>
+        ) : (
+          <ul className="mt-3 space-y-3">
+            {items.map((item) => (
+              <li key={item.id} className="rounded-md border border-border/60 px-3 py-3">
+                <p className="text-sm font-medium text-foreground">{item.name}</p>
+                {item.credentials.length === 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">{copy.noCredential}</p>
+                ) : (
+                  <ul className="mt-2 space-y-2">
+                    {item.credentials.map((credential) => {
+                      const revoked = Boolean(credential.revokedAt) || isExpired(credential);
+                      return (
+                        <li key={credential.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          <span className="font-mono text-foreground">#{credential.id}</span>
+                          <span>{copy.personalIssued} {formatDate(credential.createdAt, locale)}</span>
+                          <span>{copy.expires} {formatDate(credential.expiresAt, locale)}</span>
+                          <span>{credential.lastUsedAt ? `${copy.personalLastUsed} ${formatDate(credential.lastUsedAt, locale)}` : copy.personalNeverUsed}</span>
+                          <span className={revoked ? "font-medium text-muted-foreground" : "font-medium text-emerald-700 dark:text-emerald-400"}>
+                            {revoked ? copy.revoked : copy.active}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={revoked || pending.has(credential.id)}
+                            onClick={() => void handleRevoke(item, credential)}
+                            className="rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:opacity-50"
+                          >
+                            {copy.revoke}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

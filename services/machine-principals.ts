@@ -42,3 +42,22 @@ export function revokeMachineCredential(credentialId: number): Promise<void> {
     method: "POST",
   });
 }
+
+export function listOwnMachinePrincipals(): Promise<MachinePrincipalListResponse> {
+  return apiClient<MachinePrincipalListResponse>("/me/machine-principals");
+}
+
+export function createOwnMachinePrincipal(
+  input: MachinePrincipalCreateRequest,
+): Promise<MachineCredentialIssue> {
+  return apiClient<MachineCredentialIssue>("/me/machine-principals", {
+    method: "POST",
+    body: requestBody(input),
+  });
+}
+
+export function revokeOwnMachineCredential(credentialId: number): Promise<void> {
+  return apiClient<void>(`/me/machine-credentials/${credentialId}/revoke`, {
+    method: "POST",
+  });
+}

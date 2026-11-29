@@ -22,10 +22,16 @@ export function MachinePrincipalEntry() {
             <ExternalLink className="size-3.5" aria-hidden />
           </Link>
         ) : (
-          <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
-            <Shield className="size-3.5 shrink-0" aria-hidden />
-            {copy.restricted}
-          </p>
+          <>
+            <Link href="/settings/machine-principals" className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground">
+              {copy.personalManage}
+              <ExternalLink className="size-3.5" aria-hidden />
+            </Link>
+            <p className="mt-2 flex items-center gap-1.5 text-sm text-muted-foreground">
+              <Shield className="size-3.5 shrink-0" aria-hidden />
+              {copy.restricted}
+            </p>
+          </>
         )}
       </div>
     </div>

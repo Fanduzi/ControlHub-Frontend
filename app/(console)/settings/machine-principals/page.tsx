@@ -1,5 +1,5 @@
-import { MachinePrincipalSettings } from "@/components/settings/machine-principal-settings";
+import { MachinePrincipalSettingsPage } from "@/components/settings/machine-principal-settings-page";
 
 export default function MachinePrincipalsPage() {
-  return <MachinePrincipalSettings />;
+  return <MachinePrincipalSettingsPage />;
 }
