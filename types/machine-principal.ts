@@ -35,6 +35,7 @@ export type MachineCredentialLifecycle = Pick<
 >;
 
 export type MachinePrincipalListItem = MachinePrincipal & {
+  ownerInvalidated?: boolean;
   credentials: MachineCredentialLifecycle[];
 };
 

@@ -131,6 +131,13 @@ describe("MachinePersonalTokens", () => {
     expect(screen.getByRole("button", { name: "Revoke" })).toBeDisabled();
   });
 
+  it("shows that an unexpired token lost its owner authorization after an account change", async () => {
+    mockList.mockResolvedValue({ items: [personalItem({ ownerInvalidated: true })] });
+    renderPersonal();
+    expect(await screen.findByText("Invalidated by account change")).toBeInTheDocument();
+    expect(screen.queryByText("Active", { exact: true })).toBeNull();
+  });
+
   it("cannot revoke an expired credential and surfaces load failures", async () => {
     const user = userEvent.setup();
     mockList.mockResolvedValueOnce({

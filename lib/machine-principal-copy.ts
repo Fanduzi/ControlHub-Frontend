@@ -1,3 +1,11 @@
+import type { MachineCredentialLifecycle, MachinePrincipalListItem } from "@/types/machine-principal";
+
+export function machineCredentialStatus(item: MachinePrincipalListItem, credential: MachineCredentialLifecycle) {
+  if (credential.revokedAt) return "revoked";
+  if (Date.parse(credential.expiresAt) <= Date.now()) return "expired";
+  return item.ownerInvalidated ? "ownerInvalidated" : "active";
+}
+
 const english = {
   eyebrow: "Security administration",
   title: "Machine principals",
@@ -16,6 +24,7 @@ const english = {
   loading: "Loading machine principals…",
   empty: "No machine principals have been issued.",
   active: "Active",
+  ownerInvalidated: "Invalidated by account change",
   revoked: "Revoked",
   expires: "Expires",
   actions: "Actions",
@@ -76,6 +85,7 @@ const chinese = {
   loading: "正在加载机器主体…",
   empty: "尚未签发机器主体。",
   active: "有效",
+  ownerInvalidated: "因账号变更而失效",
   revoked: "已撤销",
   expires: "到期",
   actions: "操作",
