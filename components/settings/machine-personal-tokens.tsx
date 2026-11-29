@@ -15,9 +15,6 @@ import type {
   MachinePrincipalListItem,
 } from "@/types/machine-principal";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const PERSONAL_SCOPES = ["governed-select"] as const;
-
 function isExpired(credential: MachineCredentialLifecycle) {
   return Date.parse(credential.expiresAt) <= Date.now();
 }
@@ -39,6 +36,7 @@ export function MachinePersonalTokens() {
   const [name, setName] = useState("");
   const [lifetimeDays, setLifetimeDays] = useState("30");
   const [loading, setLoading] = useState(true);
+  const [listFailed, setListFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +51,7 @@ export function MachinePersonalTokens() {
         if (active) setItems(response.items);
       })
       .catch(() => {
-        if (active) setError(copy.personalLoadFailed);
+        if (active) setListFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -61,10 +59,11 @@ export function MachinePersonalTokens() {
     return () => {
       active = false;
     };
-  }, [copy.personalLoadFailed]);
+  }, []);
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading || submitting) return;
     const days = Number(lifetimeDays);
     if (!name.trim() || !Number.isInteger(days) || days < 1 || days > 90) {
       setError(copy.personalInvalidForm);
@@ -78,8 +77,7 @@ export function MachinePersonalTokens() {
     try {
       const issue = await createOwnMachinePrincipal({
         name: name.trim(),
-        scopes: [...PERSONAL_SCOPES],
-        expiresAt: new Date(Date.now() + days * DAY_MS).toISOString(),
+        lifetimeDays: days,
       });
       const { id, createdAt, expiresAt, lastUsedAt, revokedAt } = issue.credential;
       const lifecycle: MachineCredentialLifecycle = { id, createdAt, expiresAt, lastUsedAt, revokedAt };
@@ -139,7 +137,7 @@ export function MachinePersonalTokens() {
         <p className="mt-1 text-sm text-muted-foreground">{copy.personalScopeNote}</p>
       </header>
 
-      {error && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</p>}
+      {(error || listFailed) && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error ?? copy.personalLoadFailed}</p>}
 
       {oneTimeSecret !== null && (
         <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
@@ -205,7 +203,7 @@ export function MachinePersonalTokens() {
         </div>
         <button
           type="submit"
-          disabled={submitting}
+          disabled={loading || submitting}
           className="mt-4 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
         >
           {submitting ? copy.personalCreating : copy.personalCreate}
@@ -228,19 +226,20 @@ export function MachinePersonalTokens() {
                 ) : (
                   <ul className="mt-2 space-y-2">
                     {item.credentials.map((credential) => {
-                      const revoked = Boolean(credential.revokedAt) || isExpired(credential);
+                      const expired = isExpired(credential);
+                      const inactive = Boolean(credential.revokedAt) || expired;
                       return (
                         <li key={credential.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                           <span className="font-mono text-foreground">#{credential.id}</span>
                           <span>{copy.personalIssued} {formatDate(credential.createdAt, locale)}</span>
                           <span>{copy.expires} {formatDate(credential.expiresAt, locale)}</span>
                           <span>{credential.lastUsedAt ? `${copy.personalLastUsed} ${formatDate(credential.lastUsedAt, locale)}` : copy.personalNeverUsed}</span>
-                          <span className={revoked ? "font-medium text-muted-foreground" : "font-medium text-emerald-700 dark:text-emerald-400"}>
-                            {revoked ? copy.revoked : copy.active}
+                          <span className={inactive ? "font-medium text-muted-foreground" : "font-medium text-emerald-700 dark:text-emerald-400"}>
+                            {credential.revokedAt ? copy.revoked : expired ? copy.expired : copy.active}
                           </span>
                           <button
                             type="button"
-                            disabled={revoked || pending.has(credential.id)}
+                            disabled={inactive || pending.has(credential.id)}
                             onClick={() => void handleRevoke(item, credential)}
                             className="rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:opacity-50"
                           >

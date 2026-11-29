@@ -48,11 +48,11 @@ export function listOwnMachinePrincipals(): Promise<MachinePrincipalListResponse
 }
 
 export function createOwnMachinePrincipal(
-  input: MachinePrincipalCreateRequest,
+  input: { name: string; lifetimeDays: number },
 ): Promise<MachineCredentialIssue> {
   return apiClient<MachineCredentialIssue>("/me/machine-principals", {
     method: "POST",
-    body: requestBody(input),
+    body: JSON.stringify({ name: input.name, lifetimeDays: input.lifetimeDays }),
   });
 }
 
