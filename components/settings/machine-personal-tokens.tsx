@@ -4,7 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useLocale } from "next-intl";
 
 import { copyToClipboard } from "@/lib/clipboard";
-import { getMachinePrincipalCopy } from "@/lib/machine-principal-copy";
+import { getMachinePrincipalCopy, machineCredentialStatus } from "@/lib/machine-principal-copy";
 import {
   createOwnMachinePrincipal,
   listOwnMachinePrincipals,
@@ -14,10 +14,6 @@ import type {
   MachineCredentialLifecycle,
   MachinePrincipalListItem,
 } from "@/types/machine-principal";
-
-function isExpired(credential: MachineCredentialLifecycle) {
-  return Date.parse(credential.expiresAt) <= Date.now();
-}
 
 function formatDate(value: string, locale: string) {
   const date = new Date(value);
@@ -95,7 +91,8 @@ export function MachinePersonalTokens() {
   }
 
   async function handleRevoke(principal: MachinePrincipalListItem, credential: MachineCredentialLifecycle) {
-    if (credential.revokedAt || isExpired(credential) || pending.has(credential.id) || !window.confirm(copy.revokeConfirm)) return;
+    const status = machineCredentialStatus(principal, credential);
+    if (status === "revoked" || status === "expired" || pending.has(credential.id) || !window.confirm(copy.revokeConfirm)) return;
     setError(null);
     setPending((current) => new Set(current).add(credential.id));
     try {
@@ -226,20 +223,19 @@ export function MachinePersonalTokens() {
                 ) : (
                   <ul className="mt-2 space-y-2">
                     {item.credentials.map((credential) => {
-                      const expired = isExpired(credential);
-                      const inactive = Boolean(credential.revokedAt) || expired;
+                      const status = machineCredentialStatus(item, credential);
                       return (
                         <li key={credential.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                           <span className="font-mono text-foreground">#{credential.id}</span>
                           <span>{copy.personalIssued} {formatDate(credential.createdAt, locale)}</span>
                           <span>{copy.expires} {formatDate(credential.expiresAt, locale)}</span>
                           <span>{credential.lastUsedAt ? `${copy.personalLastUsed} ${formatDate(credential.lastUsedAt, locale)}` : copy.personalNeverUsed}</span>
-                          <span className={inactive ? "font-medium text-muted-foreground" : "font-medium text-emerald-700 dark:text-emerald-400"}>
-                            {credential.revokedAt ? copy.revoked : expired ? copy.expired : copy.active}
+                          <span className={status === "active" ? "font-medium text-emerald-700 dark:text-emerald-400" : "font-medium text-muted-foreground"}>
+                            {copy[status]}
                           </span>
                           <button
                             type="button"
-                            disabled={inactive || pending.has(credential.id)}
+                            disabled={status === "expired" || status === "revoked" || pending.has(credential.id)}
                             onClick={() => void handleRevoke(item, credential)}
                             className="rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:opacity-50"
                           >

@@ -166,6 +166,17 @@ describe("MachinePrincipalSettings secret lifecycle", () => {
     expect(screen.getByText(/old credential works until you revoke it or it expires/i)).toBeInTheDocument();
   });
 
+  it("shows an invalidated personal principal and still permits explicit revocation", async () => {
+    mockList.mockResolvedValue({ items: [{ ...principal, ownerUserId: 41, ownerInvalidated: true }] });
+    renderSettings("zh-CN");
+    const status = await screen.findByText("因账号变更而失效");
+    const row = screen.getByRole("row", { name: /凭证 #8/ });
+    expect(row).toContainElement(status);
+    expect(within(row).getByRole("button", { name: "轮换" })).toBeDisabled();
+    expect(within(row).getByRole("button", { name: "撤销" })).toBeEnabled();
+    expect(screen.getByRole("row", { name: /凭证 #9/ })).toHaveTextContent("已撤销");
+  });
+
   it("prevents duplicate revoke requests for a credential while it is in flight", async () => {
     mockList.mockResolvedValue({ items: [principal] });
     let resolve!: () => void;
