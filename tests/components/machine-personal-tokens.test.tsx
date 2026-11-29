@@ -76,14 +76,12 @@ describe("MachinePersonalTokens", () => {
     await waitFor(() => expect(screen.getByText("You have not issued an AI query token.")).toBeInTheDocument());
 
     await user.type(screen.getByLabelText("Token name"), "my laptop agent");
+    fireEvent.change(screen.getByLabelText("Lifetime (days)"), { target: { value: "90" } });
     await user.click(screen.getByRole("button", { name: "Issue token" }));
 
-    // Scope is fixed by policy: the personal surface never offers a scope picker.
+    // The API selects the scope and computes expiry against its own clock.
     expect(screen.queryByRole("checkbox")).toBeNull();
-    expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
-      name: "my laptop agent",
-      scopes: ["governed-select"],
-    }));
+    expect(mockCreate).toHaveBeenCalledWith({ name: "my laptop agent", lifetimeDays: 90 });
     const secret = await screen.findByText("chmp_abcdefghijklmnop.personal-secret");
     expect(secret).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("This plaintext secret is shown once");
@@ -92,6 +90,16 @@ describe("MachinePersonalTokens", () => {
     expect(mockCopy).toHaveBeenCalledWith("chmp_abcdefghijklmnop.personal-secret");
     await user.click(screen.getByRole("button", { name: "Dismiss secret" }));
     expect(screen.queryByText("chmp_abcdefghijklmnop.personal-secret")).toBeNull();
+  });
+
+  it("waits for the initial lifecycle list before accepting mutations", async () => {
+    let finish!: (value: { items: [] }) => void;
+    mockList.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    renderPersonal();
+    expect(screen.getByRole("button", { name: "Issue token" })).toBeDisabled();
+    finish({ items: [] });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Issue token" })).toBeEnabled());
+    expect(mockCreate).not.toHaveBeenCalled();
   });
 
   it("refuses an out-of-range lifetime before calling the service", async () => {

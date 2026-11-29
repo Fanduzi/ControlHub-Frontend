@@ -30,7 +30,8 @@ export function MachinePrincipalSettings() {
   const [name, setName] = useState("");
   const [scopes, setScopes] = useState<MachineScope[]>(["inventory:read"]);
   const [lifetimeDays, setLifetimeDays] = useState("30");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [listFailed, setListFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [oneTimeSecret, setOneTimeSecret] = useState<string | null>(null);
@@ -52,7 +53,7 @@ export function MachinePrincipalSettings() {
         if (active) setItems(response.items);
       })
       .catch(() => {
-        if (active) setError(copy.requestFailed);
+        if (active) setListFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -60,7 +61,7 @@ export function MachinePrincipalSettings() {
     return () => {
       active = false;
     };
-  }, [copy.requestFailed, isAdmin]);
+  }, [isAdmin]);
 
   if (isAdmin === null) {
     return <div aria-busy="true" className="min-h-24 rounded-lg border border-border" />;
@@ -120,6 +121,7 @@ export function MachinePrincipalSettings() {
 
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading || submitting) return;
     const days = Number(lifetimeDays);
     if (!name.trim() || scopes.length === 0 || !Number.isInteger(days) || days < 1 || days > 90) {
       setError(copy.invalidForm);
@@ -304,7 +306,7 @@ export function MachinePrincipalSettings() {
           </fieldset>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={loading || submitting}
             className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
           >
             {submitting ? copy.creating : copy.create}
@@ -318,7 +320,7 @@ export function MachinePrincipalSettings() {
           <fieldset className="mt-4">
             <legend className="text-sm font-medium text-foreground">{copy.replacementScopes}</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {MACHINE_PRINCIPAL_SCOPES.map((scope) => (
+              {(rotation.item.ownerUserId ? MACHINE_PRINCIPAL_SCOPES.filter((scope) => scope.value === "governed-select") : MACHINE_PRINCIPAL_SCOPES).map((scope) => (
                 <label key={scope.value} className="flex items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"
@@ -350,7 +352,7 @@ export function MachinePrincipalSettings() {
         </section>
       )}
 
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {(error || listFailed) && <p role="alert" className="text-sm text-destructive">{error ?? copy.requestFailed}</p>}
 
       <section className="rounded-lg border border-border bg-background p-4">
         <h2 className="font-semibold text-foreground">{copy.listTitle}</h2>
@@ -368,6 +370,8 @@ export function MachinePrincipalSettings() {
                   <th scope="col" className="px-2 py-2">{copy.nameLabel}</th>
                   <th scope="col" className="px-2 py-2">{copy.credential}</th>
                   <th scope="col" className="px-2 py-2">{copy.expires}</th>
+                  <th scope="col" className="px-2 py-2">{copy.owner}</th>
+                  <th scope="col" className="px-2 py-2">{copy.personalLastUsed}</th>
                   <th scope="col" className="px-2 py-2">{copy.actions}</th>
                 </tr>
               </thead>
@@ -387,6 +391,8 @@ export function MachinePrincipalSettings() {
                         {new Date(credential.expiresAt).toLocaleDateString()}
                         <span className="ml-2 text-xs">{status}</span>
                       </td>
+                      <td className="px-2 py-3 text-muted-foreground">{item.ownerUserId ? `#${item.ownerUserId}` : copy.servicePrincipal}</td>
+                      <td className="px-2 py-3 text-muted-foreground">{credential.lastUsedAt ? new Date(credential.lastUsedAt).toLocaleString() : copy.personalNeverUsed}</td>
                       <td className="px-2 py-3">
                         <div className="flex gap-2">
                           <button

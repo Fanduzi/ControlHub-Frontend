@@ -54,7 +54,8 @@ const english = {
   personalLastUsed: "Last used",
   personalInvalidForm: "Enter a name and use 1–90 days.",
   personalLoadFailed: "Your tokens could not be loaded.",
-  personalRevokedByYou: "Revoked",
+  owner: "Owner ID",
+  servicePrincipal: "Service principal",
 } as const;
 
 const chinese = {
@@ -113,7 +114,8 @@ const chinese = {
   personalLastUsed: "最近使用",
   personalInvalidForm: "请输入名称，并使用 1–90 天。",
   personalLoadFailed: "无法加载你的令牌。",
-  personalRevokedByYou: "已撤销",
+  owner: "归属人 ID",
+  servicePrincipal: "服务型主体",
 } as const;
 
 export type MachinePrincipalCopy = Record<keyof typeof english, string>;
