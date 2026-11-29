@@ -23,6 +23,8 @@ export type MachinePrincipal = {
   id: number;
   name: string;
   createdByUserId: number;
+  /** Person who owns a personal token; absent for administrator service principals. */
+  ownerUserId?: number | null;
   createdAt: string;
 };
 

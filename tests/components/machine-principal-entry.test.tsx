@@ -31,11 +31,16 @@ describe("MachinePrincipalEntry", () => {
     );
   });
 
-  it("does not expose the management link to non-administrators", () => {
+  it("offers non-administrators their own AI token self-service instead of admin management", () => {
     isAdmin = false;
     renderEntry();
 
-    expect(screen.queryByRole("link")).toBeNull();
+    expect(screen.getByRole("link", { name: /manage my ai query tokens/i })).toHaveAttribute(
+      "href",
+      "/settings/machine-principals",
+    );
+    // The shared service-principal surface stays administrator-only.
+    expect(screen.queryByRole("link", { name: /manage machine principals/i })).toBeNull();
     expect(screen.getByText(/only administrators/i)).toBeInTheDocument();
   });
 });

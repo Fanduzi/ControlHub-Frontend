@@ -10,6 +10,7 @@ import {
   listMachinePrincipals,
   revokeMachineCredential,
   rotateMachineCredential,
+  listOwnMachinePrincipals, createOwnMachinePrincipal, revokeOwnMachineCredential,
 } from "@/services/machine-principals";
 
 const mockApiClient = vi.mocked(apiClient);
@@ -22,6 +23,17 @@ function bodyOfCall(): Record<string, unknown> {
 
 describe("machine-principal service", () => {
   beforeEach(() => vi.clearAllMocks());
+
+  it("routes personal operations only through /me with caller-independent request data", async () => {
+    await listOwnMachinePrincipals();
+    await createOwnMachinePrincipal({ name: "local client", lifetimeDays: 90 });
+    await revokeOwnMachineCredential(8);
+    expect(mockApiClient.mock.calls).toEqual([
+      ["/me/machine-principals"],
+      ["/me/machine-principals", { method: "POST", body: JSON.stringify({ name: "local client", lifetimeDays: 90 }) }],
+      ["/me/machine-credentials/8/revoke", { method: "POST" }],
+    ]);
+  });
 
   it("lists principals through the admin endpoint", async () => {
     const safeList = { items: [{
