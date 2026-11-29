@@ -4,13 +4,14 @@ import { expect } from "@playwright/test";
 import {
   resolveFixtureIdentity,
   type FixtureRole,
+  type FixtureIdentity,
 } from "./fixtures";
 
 export async function loginViaUI(
   page: Page,
-  role: FixtureRole = "admin",
+  identity: FixtureRole | FixtureIdentity = "admin",
 ): Promise<void> {
-  const { email, password } = resolveFixtureIdentity(role);
+  const { email, password } = typeof identity === "string" ? resolveFixtureIdentity(identity) : identity;
 
   await page.goto("/login");
 
