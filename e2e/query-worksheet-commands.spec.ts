@@ -9,6 +9,8 @@ import {
   assertClean,
   collectConsoleMessages,
   collectNetworkErrors,
+  takeExpectedConsoleStatusError,
+  takeExpectedNetworkError,
   type ConsoleMessage,
 } from "./harness/console-guards";
 
@@ -161,6 +163,50 @@ test("palette commands create drafts and open history without executing SQL", as
 
   // A fresh draft plus an opened history panel must never submit SQL.
   expect(submissions).toEqual([]);
+});
+
+test("keyboard history command focuses Retry after a failed read and Search after recovery", async ({ page }) => {
+  await openQueryWorkbench(page);
+  await expect(runButton(page).first()).toBeEnabled();
+  await pickCommand(page, /new worksheet for this target/i);
+  await expect(getEditor(page)).toBeFocused();
+  const submissions = trackExecuteSubmissions(page);
+  const isHistory = (url: URL) => /\/query-targets\/\d+\/executions$/.test(url.pathname);
+  const reads: string[] = [];
+  const bodyReads: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET") return;
+    const url = new URL(request.url());
+    if (isHistory(url)) reads.push(url.pathname);
+    if (/\/executions\/\d+\/statement$/.test(url.pathname)) bodyReads.push(url.pathname);
+  });
+
+  // The backend rejects the first list request's invalid page size. Retry goes through unchanged.
+  await page.route(isHistory, async (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("pageSize", "0");
+    const invalid = await route.fetch({ url: url.toString() });
+    await route.fulfill({ response: invalid });
+  }, { times: 1 });
+  const first = page.waitForResponse((r) => isHistory(new URL(r.url())));
+  await pickCommand(page, /open this worksheet's query history/i);
+  const refused = await first;
+  expect(refused.status()).toBe(400);
+  expect(await refused.json()).toMatchObject({ error: "validation_failed" });
+  const panel = page.getByRole("tabpanel", { name: "Query history", exact: true });
+  const retry = panel.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await expect(retry).toBeFocused();
+  const next = page.waitForResponse((r) => r.url() === refused.url() && r.request().method() === "GET");
+  await page.keyboard.press("Enter");
+  expect((await next).status()).toBe(200);
+  await expect(panel.getByRole("searchbox", { name: "Search loaded history" })).toBeFocused();
+  const historyPath = new URL(refused.url()).pathname;
+  expect(reads).toEqual([historyPath, historyPath]);
+  expect(bodyReads).toEqual([]);
+  expect(submissions).toEqual([]);
+  networkErrors = takeExpectedNetworkError(networkErrors, { method: "GET", url: refused.url(), status: 400 });
+  consoleMessages = takeExpectedConsoleStatusError(consoleMessages, 400);
 });
 
 test("commands act on the current target and keep each draft", async ({ page }) => {

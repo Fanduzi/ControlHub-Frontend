@@ -305,7 +305,7 @@ export function QueryHistoryPanel({
       <div className="space-y-2 p-4" role="alert">
         <p className="text-sm text-destructive">{t("history.loadError")}</p>
         {error ? <p className="text-xs text-muted-foreground">{error}</p> : null}
-        {onRetry ? <Button type="button" variant="outline" size="sm" onClick={onRetry}>{t("history.retry")}</Button> : null}
+        {onRetry ? <Button type="button" variant="outline" size="sm" data-history-focus-target onClick={onRetry}>{t("history.retry")}</Button> : null}
       </div>
     );
   }
@@ -353,7 +353,7 @@ export function QueryHistoryPanel({
       <div className="space-y-1">
         <label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">{t("history.search.label")}</label>
         <div className="flex flex-wrap items-center gap-2">
-          <Input ref={searchRef} id={searchId} data-testid="history-search" type="search" value={keyword} maxLength={128} className="h-8 w-full sm:w-64"
+          <Input ref={searchRef} id={searchId} data-testid="history-search" data-history-focus-target type="search" value={keyword} maxLength={128} className="h-8 w-full sm:w-64"
             aria-describedby={`${searchId}-hint`} onChange={(event) => changeKeyword(event.target.value)} />
           {keyword && <Button type="button" variant="ghost" size="sm" onClick={() => {
             changeKeyword("");
