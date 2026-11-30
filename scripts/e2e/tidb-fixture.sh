@@ -72,6 +72,8 @@ if [[ -n "${GITHUB_ACTIONS:-}" ]]; then printf '::add-mask::%s\n' "$ro_pw" "$cre
   printf '%s\n' 'CREATE DATABASE tidb_e2e;' "CREATE USER 'tidb_e2e_ro'@'%' IDENTIFIED BY '$ro_pw';" "GRANT SELECT ON tidb_e2e.* TO 'tidb_e2e_ro'@'%';"
   printf '%s\n' 'CREATE TABLE tidb_e2e.items (id BIGINT PRIMARY KEY, name VARCHAR(64), secret_note VARCHAR(64));'
   printf '%s\n' "INSERT INTO tidb_e2e.items VALUES (1,'alpha','private-alpha'),(2,'beta','private-beta'),(3,'gamma','private-gamma'),(4,'delta','private-delta'),(5,'epsilon','private-epsilon'),(6,'zeta','private-zeta');"
+  printf '%s\n' 'CREATE TABLE tidb_e2e.handoff_orders (order_id BIGINT PRIMARY KEY, payment VARCHAR(16), shipment VARCHAR(16));'
+  printf '%s\n' "INSERT INTO tidb_e2e.handoff_orders VALUES (901,'paid','sent');"
   printf '%s\n' 'CREATE TABLE tidb_e2e.slow_items (id BIGINT PRIMARY KEY, note VARCHAR(128));' "INSERT INTO tidb_e2e.slow_items VALUES (1,'note-1');"
   for ((i=0; i<19; i++)); do
     printf 'INSERT INTO tidb_e2e.slow_items SELECT id + %s, CONCAT(note, %s) FROM tidb_e2e.slow_items;\n' "$((1<<i))" "$i"

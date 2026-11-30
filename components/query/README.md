@@ -19,6 +19,7 @@ React client components for the query workbench feature.
 | query-history-panel.tsx | Query execution history panel whose statement restore affordance follows only server-computed eligibility; rows/detail render localized copy from controlled error codes (raw `errorMessage` never shown, code kept as diagnostic), translate the `[statement withheld]` privacy sentinel, and the status filter supplies localized items so Base UI never shows raw values |
 | query-object-explorer.tsx | Schema object explorer with tree and inspector; reads schema catalog, including database search, system visibility, and metadata refresh; expanded objects list their columns (type, PK/FK badges), with inline inspect/preview actions in the expanded detail, and the row context menu offers the same actions, loading detail first when not yet fetched |
 | query-object-inspector.tsx | Object metadata inspector (columns, indexes, FKs, definition) with localized controlled definition errors and transient-only retry |
+| query-catalog-search.tsx | Find table and column names across non-production SQL targets and open the selected object in the current workbench |
 | query-object-quick-navigator.tsx | Cmd+P quick object search |
 | query-object-tree.tsx | Schema tree rendering (database→object; optional PostgreSQL connection→schema→object); object rows accept an optional right-click context menu via `renderObjectMenu` |
 | query-relationship-map.tsx | FK relationship map dialog with localized controlled errors and transient-only retry |
