@@ -89,8 +89,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
   const runCommand = useCallback(
     (command: () => void) => {
+      // Close first and let it commit, so Radix's unmount-time focus restore is
+      // scheduled before the command's own focus move.
       onOpenChange(false);
-      command();
+      setTimeout(command, 0);
     },
     [onOpenChange],
   );

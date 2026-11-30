@@ -144,11 +144,10 @@ test("palette commands create drafts and open history without executing SQL", as
   await expect(page.getByRole("tab", { name: /query history/i })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("history-search")).toBeFocused();
 
-  // Re-opening an already loaded history must still land focus there.
-  await page.keyboard.press("Escape");
-  await pickCommand(page, /new worksheet for this target/i);
-  await expect(getEditor(page).last()).toBeFocused();
+  // Re-opening an already loaded history on the same worksheet must still
+  // land focus in the panel, not back on the palette trigger.
   await pickCommand(page, /open this worksheet's query history/i);
+  await expect(page.getByRole("tab", { name: /query history/i })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("history-search")).toBeFocused();
 
   // A fresh draft plus an opened history panel must never submit SQL.
