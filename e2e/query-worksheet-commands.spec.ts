@@ -162,8 +162,15 @@ test("palette commands create drafts and open history without executing SQL", as
 });
 
 test("commands act on the current target and keep each draft", async ({ page }) => {
+  const submissions = trackExecuteSubmissions(page);
   await openQueryWorkbench(page);
   await expect(runButton(page).first()).toBeEnabled({ timeout: 20_000 });
+
+  // The target of a real Run is the ground truth for where a draft is bound.
+  await runButton(page).first().click();
+  await expect.poll(() => submissions.length, { timeout: 20_000 }).toBe(1);
+  const [firstTarget] = /\/(\d+)\/execute/.exec(submissions[0])!.slice(1);
+  submissions.length = 0;
 
   const editor = getEditor(page).last();
   await editor.click();
@@ -172,13 +179,15 @@ test("commands act on the current target and keep each draft", async ({ page }) 
   await expect(editor).toHaveText(/first_draft/);
 
   // Same-target worksheets keep their own text; the command adds to this target.
-  const boundTarget = new URL(page.url()).searchParams.get("targetId");
   await pickCommand(page, /new worksheet for this target/i);
   await expect(worksheetTabs(page)).toHaveCount(2);
   await expect(getEditor(page).last()).toBeFocused();
   await expect(getEditor(page).last()).not.toHaveText(/first_draft/);
-  // The new draft must stay on the active worksheet's target.
-  expect(new URL(page.url()).searchParams.get("targetId")).toBe(boundTarget);
+  // The new draft must execute on the same target as the worksheet before it.
+  await runButton(page).first().click();
+  await expect.poll(() => submissions.length, { timeout: 20_000 }).toBe(1);
+  const [createdTarget] = /\/(\d+)\/execute/.exec(submissions[0])!.slice(1);
+  expect(createdTarget).toBe(firstTarget);
   await worksheetTabs(page).first().click();
   await expect(getEditor(page).last()).toHaveText(/first_draft/);
 });
