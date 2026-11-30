@@ -1,8 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { checkBackendHealth } from "./harness/backend-health";
-import { getAuthToken } from "./api.helpers";
-import { getEditor, openQueryWorkbench } from "./harness/workbench";
+import { apiFetch, getAuthToken } from "./api.helpers";
+import type { QueryWorkspace } from "../types/query-workspace";
+import type { QueryTargetListResponse } from "../types/query-target";
+import { clearAndType, getEditor, openQueryWorkbench } from "./harness/workbench";
 import {
   assertClean,
   collectConsoleMessages,
@@ -16,7 +18,7 @@ import {
  * submits SQL. A second target proves drafts and history stay per worksheet.
  */
 
-const SECOND_TARGET = process.env.E2E_SECOND_TARGET_DISPLAY_NAME ?? "Local MySQL Query Dev 2";
+const SECOND_TARGET = process.env.E2E_SECOND_TARGET_DISPLAY_NAME ?? "Local TiDB Query Dev";
 
 function commandPalette(page: Page) {
   return page.getByRole("dialog", { name: /command palette/i });
@@ -196,46 +198,35 @@ test("each target keeps its own drafts", async ({ page }) => {
   await openQueryWorkbench(page);
   await expect(runButton(page).first()).toBeEnabled({ timeout: 20_000 });
 
-  await page.getByRole("button", { name: /^(Open connections|打开连接)/ }).click();
-  const connections = page.getByRole("dialog", { name: /^(Connections|连接)$/ });
-  await expect(connections).toBeVisible({ timeout: 10_000 });
-  // The fixture decides whether a second target exists; never invent one.
-  const available = await connections.locator("ul button[aria-label]").evaluateAll((nodes) =>
-    nodes.map((node) => node.getAttribute("aria-label") ?? ""),
-  );
-  await page.keyboard.press("Escape");
-  test.skip(
-    !available.includes(SECOND_TARGET),
-    `fixture exposes ${available.length} target(s) and no "${SECOND_TARGET}"`,
-  );
-
-  const editor = getEditor(page).last();
-  await editor.click();
-  await page.keyboard.press("Control+a");
-  await page.keyboard.type("select 101 as first_target_draft");
-  await expect(editor).toHaveText(/first_target_draft/);
-  const firstTargetId = new URL(page.url()).searchParams.get("targetId");
+  const token = await getAuthToken();
+  const { items } = await apiFetch<QueryTargetListResponse>("/query-targets?pageSize=100", { token });
+  const first = items.find((item) => item.displayName === "Local MySQL Query Dev");
+  const second = items.find((item) => item.displayName === SECOND_TARGET);
+  if (!first || !second || first.resourceId === second.resourceId) throw new Error("Expected two distinct fixture SQL targets");
+  await selectTarget(page, first.displayName);
+  await clearAndType(page, "select 101 as first_target_draft");
+  await expect(getEditor(page)).toHaveText("select 101 as first_target_draft");
 
   // Switching target keeps the first draft and opens one for the new target.
   await selectTarget(page, SECOND_TARGET);
   await expect(worksheetTabs(page)).toHaveCount(2);
   await expect(getEditor(page).last()).not.toHaveText(/first_target_draft/);
-  const secondEditor = getEditor(page).last();
-  await secondEditor.click();
-  await page.keyboard.press("Control+a");
-  await page.keyboard.type("select 202 as second_target_draft");
-  await expect(secondEditor).toHaveText(/second_target_draft/);
+  await clearAndType(page, "select 202 as second_target_draft");
+  await expect(getEditor(page)).toHaveText("select 202 as second_target_draft");
 
-  // The palette command must bind the new draft to the second target only.
-  // The URL target parameter settles after the switch, so wait for it first.
-  await expect.poll(() => new URL(page.url()).searchParams.get("targetId"), {
-    timeout: 10_000,
-  }).not.toBe(firstTargetId);
-  const secondTargetId = new URL(page.url()).searchParams.get("targetId");
+  // Verify the saved draft's binding, including the draft made by the palette on B.
   await pickCommand(page, /new worksheet for this target/i);
   await expect(worksheetTabs(page)).toHaveCount(3);
-  await expect(getEditor(page).last()).toBeFocused();
-  expect(new URL(page.url()).searchParams.get("targetId")).toBe(secondTargetId);
+  await expect(getEditor(page)).toBeFocused();
+  await clearAndType(page, "select 203 as palette_draft");
+  await expect.poll(async () => {
+    const { worksheets } = await apiFetch<QueryWorkspace>("/query-workspace", { token });
+    return worksheets.map(({ statement, targetResourceId }) => [statement, targetResourceId]);
+  }).toEqual([
+    ["select 101 as first_target_draft", first.resourceId],
+    ["select 202 as second_target_draft", second.resourceId],
+    ["select 203 as palette_draft", second.resourceId],
+  ]);
 
   // Returning to the first target restores its own draft, not the second.
   await selectTarget(page, "Local MySQL Query Dev");

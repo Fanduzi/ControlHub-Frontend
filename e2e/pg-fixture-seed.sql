@@ -12,6 +12,15 @@ CREATE DATABASE labdb_other;
 CREATE SCHEMA e2e;
 CREATE SCHEMA e2e_alt;
 
+CREATE TABLE e2e.handoff_orders (
+    order_id bigint PRIMARY KEY,
+    payment text NOT NULL,
+    shipment text NOT NULL
+);
+INSERT INTO e2e.handoff_orders VALUES
+    (101, 'paid', 'failed'), (102, 'paid', 'sent'),
+    (103, 'paid', 'failed'), (104, 'pending', 'failed');
+
 CREATE TABLE e2e.parent (
     id bigint NOT NULL PRIMARY KEY,
     code text NOT NULL UNIQUE,
