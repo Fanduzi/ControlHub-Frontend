@@ -172,10 +172,13 @@ test("commands act on the current target and keep each draft", async ({ page }) 
   await expect(editor).toHaveText(/first_draft/);
 
   // Same-target worksheets keep their own text; the command adds to this target.
+  const boundTarget = new URL(page.url()).searchParams.get("targetId");
   await pickCommand(page, /new worksheet for this target/i);
   await expect(worksheetTabs(page)).toHaveCount(2);
   await expect(getEditor(page).last()).toBeFocused();
   await expect(getEditor(page).last()).not.toHaveText(/first_draft/);
+  // The new draft must stay on the active worksheet's target.
+  expect(new URL(page.url()).searchParams.get("targetId")).toBe(boundTarget);
   await worksheetTabs(page).first().click();
   await expect(getEditor(page).last()).toHaveText(/first_draft/);
 });
@@ -202,6 +205,7 @@ test("each target keeps its own drafts", async ({ page }) => {
   await page.keyboard.press("Control+a");
   await page.keyboard.type("select 101 as first_target_draft");
   await expect(editor).toHaveText(/first_target_draft/);
+  const firstTargetId = new URL(page.url()).searchParams.get("targetId");
 
   // Switching target keeps the first draft and opens one for the new target.
   await selectTarget(page, SECOND_TARGET);
@@ -213,6 +217,17 @@ test("each target keeps its own drafts", async ({ page }) => {
   await page.keyboard.type("select 202 as second_target_draft");
   await expect(secondEditor).toHaveText(/second_target_draft/);
 
+  // The palette command must bind the new draft to the second target only.
+  // The URL target parameter settles after the switch, so wait for it first.
+  await expect.poll(() => new URL(page.url()).searchParams.get("targetId"), {
+    timeout: 10_000,
+  }).not.toBe(firstTargetId);
+  const secondTargetId = new URL(page.url()).searchParams.get("targetId");
+  await pickCommand(page, /new worksheet for this target/i);
+  await expect(worksheetTabs(page)).toHaveCount(3);
+  await expect(getEditor(page).last()).toBeFocused();
+  expect(new URL(page.url()).searchParams.get("targetId")).toBe(secondTargetId);
+
   // Returning to the first target restores its own draft, not the second.
   await selectTarget(page, "Local MySQL Query Dev");
   await expect(getEditor(page).last()).toHaveText(/first_target_draft/);
@@ -220,6 +235,7 @@ test("each target keeps its own drafts", async ({ page }) => {
 
   // The second target still holds its own draft.
   await selectTarget(page, SECOND_TARGET);
+  await expect(worksheetTabs(page)).toHaveCount(3);
   await expect.poll(async () => {
     const texts = await page.locator("#worksheet-content .cm-content").allInnerTexts();
     return texts.some((text) => /second_target_draft/.test(text));
