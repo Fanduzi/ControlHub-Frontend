@@ -48,7 +48,14 @@ async function pickCommand(page: Page, name: RegExp) {
   await expect(palette).toBeVisible({ timeout: 10_000 });
   const item = palette.getByRole("option", { name });
   await expect(item).toBeVisible({ timeout: 10_000 });
-  await item.click();
+  // Keyboard only: walk the list until the command is the selected option.
+  for (let step = 0; step < 40; step += 1) {
+    if ((await item.getAttribute("aria-selected")) === "true") break;
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(30);
+  }
+  await expect(item).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
   await expect(palette).toBeHidden({ timeout: 10_000 });
 }
 
