@@ -724,6 +724,57 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
 
   const lastSeenVersionRef = useRef(targetSelectionVersion);
 
+  // Palette commands act on the active worksheet only; the palette never runs SQL.
+  const pendingEditorFocusRef = useRef(false);
+  const pendingHistoryFocusRef = useRef(false);
+  const focusHistorySearch = useCallback(() => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="history-search"]');
+    if (!input) return false;
+    pendingHistoryFocusRef.current = false;
+    // Deferred so the palette's own close-time focus restore cannot win.
+    requestAnimationFrame(() => input.focus());
+    return true;
+  }, []);
+  const worksheetCommandRef = useRef<(command: "new" | "history") => void>(() => undefined);
+  useEffect(() => {
+    worksheetCommandRef.current = (command) => {
+      if (command === "new") {
+        const before = session.list.length;
+        addWorksheet();
+        if (before < MAX_WORKSHEETS) pendingEditorFocusRef.current = true;
+        return;
+      }
+      pendingHistoryFocusRef.current = true;
+      selectWorksheetTab("history");
+      focusHistorySearch();
+    };
+  });
+  useEffect(() => {
+    function handleCommand(event: Event) {
+      const command = (event as CustomEvent<{ command?: string }>).detail?.command;
+      if (command === "new" || command === "history") worksheetCommandRef.current(command);
+    }
+    window.addEventListener("query-worksheet-command", handleCommand);
+    return () => window.removeEventListener("query-worksheet-command", handleCommand);
+  }, []);
+  // A fresh worksheet mounts its own editor after this render, so focus then.
+  useEffect(() => {
+    if (!pendingEditorFocusRef.current) return;
+    pendingEditorFocusRef.current = false;
+    // The editor view ref still points at the previous worksheet here, so focus
+    // the committed DOM node instead of a stale view instance. One frame later
+    // keeps it after Radix restores focus to the palette trigger on close.
+    const frame = requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>("#worksheet-content .cm-content")?.focus();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeWorksheetId]);
+  // History mounts asynchronously; focus the search box once the panel renders it.
+  useEffect(() => {
+    if (!pendingHistoryFocusRef.current || displayedTab !== "history") return;
+    focusHistorySearch();
+  }, [displayedTab, activeWorksheet.history.replaceStatus, focusHistorySearch]);
+
   useEffect(() => {
     if (targetSelectionVersion === lastSeenVersionRef.current) {
       return;
