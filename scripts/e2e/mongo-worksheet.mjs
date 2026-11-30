@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
 
-const [backend, target, email] = process.argv.slice(2);
+const [backend, target, email, feature] = process.argv.slice(2);
 const controlSecret = process.env.CONTROLHUB_MONGO_FIXTURE_SECRET;
 if (new URL(backend).hostname !== "127.0.0.1" || !/^\d+$/.test(target) ||
     email !== "mongo-worksheet-editor@example.com" || !controlSecret) {
@@ -85,6 +85,38 @@ try {
       await expect(page.getByRole("grid")).toHaveCount(0);
     }
     return result;
+  }
+
+  if (feature === "snapshot-pages") {
+    const checkbox = page.getByRole("checkbox", { name: /^(Read MongoDB results in snapshot pages|按快照分页读取 MongoDB 结果)$/i });
+    await checkbox.check();
+    const statement = 'db.shipment_events.find({"orderNo":101},{"_id":1,"error.code":1}).sort({"_id":1})';
+    await editor.click();
+    await editor.press("ControlOrMeta+a");
+    await page.keyboard.insertText(statement);
+    const onExecute = (response) => response.request().method() === "POST" && response.url().endsWith(`/query-targets/${target}/execute`);
+    const [initial] = await Promise.all([page.waitForResponse(onExecute), run.click()]);
+    expect(initial.status()).toBe(200);
+    await expect(page.getByRole("grid")).toContainText("error.code");
+    await page.getByRole("combobox", { name: /^(Page size|每页行数)$/i }).click();
+    const [sized] = await Promise.all([page.waitForResponse(onExecute), page.getByRole("option", { name: "5", exact: true }).click()]);
+    expect(sized.status()).toBe(200);
+    const firstPage = await sized.json();
+    expect(firstPage.rows.map((row) => row[0])).toEqual([1, 2, 3, 4, 5]);
+    expect(firstPage.mongoSnapshot).toBeTruthy();
+    await expect(page.getByRole("grid")).not.toContainText("carrier_timeout");
+    const [second] = await Promise.all([
+      page.waitForResponse(onExecute),
+      page.getByRole("button", { name: /^(Next page|下一页)$/i }).click(),
+    ]);
+    expect(second.status()).toBe(200);
+    expect(second.request().postDataJSON()).toMatchObject({ statement, mongoSnapshot: firstPage.mongoSnapshot, pagination: { page: 2, pageSize: 5 } });
+    const result = await second.json();
+    expect(result.rows.map((row) => row[0])).toEqual([6, 7]);
+    await expect(page.getByRole("grid")).toContainText("carrier_timeout");
+    await expect(page.getByRole("grid")).not.toContainText("fixture-private");
+    await checkbox.uncheck();
+    console.log("PASS MongoDB pages: indexed snapshot order, approved nested field on the second page");
   }
 
   // 200: projected find, every visible status cell is "open".

@@ -1375,6 +1375,10 @@
       "empty": "已扫描的部分没有匹配键。",
       "draft": "打开 {key} 的 GET 草稿"
     },
+    "mongoPaging": {
+      "label": "按快照分页读取 MongoDB 结果",
+      "hint": "请使用以 _id 结尾的索引排序。运行会建立新的快照。"
+    },
     "catalogSearch": {
       "title": "查找表和字段",
       "description": "搜索开发和预发环境的 SQL 目标中的表名和字段名。",

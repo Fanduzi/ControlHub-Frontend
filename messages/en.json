@@ -1375,6 +1375,10 @@
       "empty": "No matching keys in the scanned portion.",
       "draft": "Open GET draft for {key}"
     },
+    "mongoPaging": {
+      "label": "Read MongoDB results in snapshot pages",
+      "hint": "End the indexed sort with _id. Run starts a new snapshot."
+    },
     "catalogSearch": {
       "title": "Find tables and columns",
       "description": "Search table and column names across development and staging SQL targets.",
