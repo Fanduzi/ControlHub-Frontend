@@ -159,7 +159,8 @@ describe("CommandPalette", () => {
     expect(screen.getByText("New worksheet for this target")).toBeInTheDocument();
     await user.click(screen.getByText("Open this worksheet's query history"));
 
-    expect(received).toEqual(["history"]);
+    // Dispatch waits for the close to commit so the panel's focus wins.
+    await waitFor(() => expect(received).toEqual(["history"]));
     expect(routerPushMock).not.toHaveBeenCalled();
     window.removeEventListener("query-worksheet-command", listener);
   });
