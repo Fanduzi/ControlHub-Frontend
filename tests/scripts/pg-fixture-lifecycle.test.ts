@@ -196,7 +196,7 @@ esac`);
   sh("mysql", `
 echo "mysql $*" >> "$CALL_LOG"
 [ "${"$"}{STUB_MYSQL_FAIL:-}" = "1" ] && exit 1
-if [[ "$*" == *"SELECT COUNT(*) FROM query_result_disclosure_policies"* ]]; then echo 19; else cat >/dev/null; fi
+if [[ "$*" == *"SELECT COUNT(*) FROM query_result_disclosure_policies"* ]]; then echo 22; else cat >/dev/null; fi
 exit 0`);
 
   sh("curl", `

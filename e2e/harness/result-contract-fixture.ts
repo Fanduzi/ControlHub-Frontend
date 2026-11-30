@@ -71,6 +71,14 @@ function seedFixtureTables(): void {
   const sql = `
 use query_e2e_aux;
 
+create table if not exists handoff_orders (
+  order_id bigint not null primary key,
+  payment varchar(16) not null,
+  shipment varchar(16) not null
+);
+insert into handoff_orders values (101,'paid','failed'),(102,'paid','sent'),(103,'paid','failed'),(104,'pending','failed')
+on duplicate key update payment = values(payment), shipment = values(shipment);
+
 create table if not exists t13_cells (
   id bigint unsigned not null primary key,
   pad mediumtext character set utf8mb4,
@@ -194,6 +202,9 @@ type Policy = {
 };
 
 const POLICIES: Policy[] = [
+  ...["order_id", "payment", "shipment"].map((columnName) => ({
+    databaseName: "query_e2e_aux", objectName: "handoff_orders", columnName, mode: "raw_copy_allowed" as const,
+  })),
   // t13_cells — pad/id/note copyable; secret masked; free intentionally absent.
   ...["id", "pad", "note"].map((columnName) => ({
     databaseName: "query_e2e_aux",

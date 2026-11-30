@@ -235,6 +235,9 @@ jobs:
           ADMIN_PW="$(openssl rand -hex 24)"
           EDITOR_PW="$(openssl rand -hex 24)"
           echo "::add-mask::$ADMIN_PW"
+          HANDOFF_EMAIL="e2e-handoff-${GITHUB_RUN_ID}@controlhub-e2e.invalid"
+          HANDOFF_PW="$(openssl rand -hex 24)"
+          echo "::add-mask::$HANDOFF_PW"
           echo "::add-mask::$EDITOR_PW"
           CONTROLHUB_E2E_FIXTURE_MODE="$CONTROLHUB_E2E_FIXTURE_MODE" \
           E2E_FIXTURE_DATABASE_DSN="$E2E_FIXTURE_DATABASE_DSN" \
@@ -243,7 +246,12 @@ jobs:
           E2E_FIXTURE_EDITOR_EMAIL="$EDITOR_EMAIL" \
           E2E_FIXTURE_EDITOR_PASSWORD="$EDITOR_PW" \
           go run ./cmd/e2e-fixture-bootstrap
+          E2E_FIXTURE_ADMIN_EMAIL="$ADMIN_EMAIL" E2E_FIXTURE_ADMIN_PASSWORD="$ADMIN_PW" \
+          E2E_FIXTURE_EDITOR_EMAIL="$HANDOFF_EMAIL" E2E_FIXTURE_EDITOR_PASSWORD="$HANDOFF_PW" \
+          go run ./cmd/e2e-fixture-bootstrap
           {
+            echo "handoff_email=$HANDOFF_EMAIL"
+            echo "handoff_password=$HANDOFF_PW"
             echo "admin_email=$ADMIN_EMAIL"
             echo "admin_password=$ADMIN_PW"
             echo "editor_email=$EDITOR_EMAIL"
@@ -320,6 +328,8 @@ jobs:
           E2E_FIXTURE_ADMIN_EMAIL: ${{ steps.provision.outputs.admin_email }}
           E2E_FIXTURE_ADMIN_PASSWORD: ${{ steps.provision.outputs.admin_password }}
           E2E_FIXTURE_EDITOR_EMAIL: ${{ steps.provision.outputs.editor_email }}
+          E2E_HANDOFF_EMAIL: ${{ steps.provision.outputs.handoff_email }}
+          E2E_HANDOFF_PASSWORD: ${{ steps.provision.outputs.handoff_password }}
           E2E_FIXTURE_EDITOR_PASSWORD: ${{ steps.provision.outputs.editor_password }}
         run: npm run release:e2e
 
