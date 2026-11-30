@@ -1364,6 +1364,23 @@
       "editorMode": "Editor mode",
       "readiness": "Readiness"
     },
+    "catalogSearch": {
+      "title": "Find tables and columns",
+      "description": "Search table and column names across development and staging SQL targets.",
+      "label": "Table or column name",
+      "submit": "Search",
+      "termTooLong": "Use at most 128 characters.",
+      "pending": "Searching catalog…",
+      "opening": "Opening object…",
+      "error": "Could not search the catalog. Try again.",
+      "openError": "Could not open this object. Search again to check current access.",
+      "noMatches": "No matches in the targets checked.",
+      "truncated": "Search reached a limit. Checked {checked} of up to {limit} targets. Refine the name or environment to narrow the search.",
+      "skipped": "Skipped targets and connections",
+      "credential_unavailable": "Credential unavailable",
+      "unavailable": "Catalog unavailable",
+      "timeout": "Timed out"
+    },
     "schema": {
       "title": "Schema browser",
       "subtitle": "Preview only · not live-synced",

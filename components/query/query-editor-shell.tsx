@@ -151,6 +151,7 @@ type QueryEditorShellProps = {
   clickHouseCatalog?: ClickHouseWorksheetCatalog;
   targets: QueryTarget[];
   activeTarget: QueryTarget;
+  catalogLocation?: Pick<ObjectSummary, "database" | "schema">;
   targetSelectionVersion: number;
   /** The pin came from an explicit ?targetId= deep link — hydrate must honor it over restore order. */
   explicitActiveTarget?: boolean;
@@ -190,7 +191,7 @@ type NavigationCapability = {
   readonly onNavigate: (foreignKey: string, localValues: readonly string[]) => void;
 };
 
-export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, targetSelectionVersion, explicitActiveTarget = false, onActiveTargetChange, onActiveDatabaseChange, schemaStore, pendingPreviewEvent, onPreviewConsumed, onChooseTarget, pendingInsertEvent, onInsertConsumed }: QueryEditorShellProps) {
+export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, catalogLocation, targetSelectionVersion, explicitActiveTarget = false, onActiveTargetChange, onActiveDatabaseChange, schemaStore, pendingPreviewEvent, onPreviewConsumed, onChooseTarget, pendingInsertEvent, onInsertConsumed }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
@@ -790,22 +791,27 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
       return;
     }
     lastSeenVersionRef.current = targetSelectionVersion;
-    // Already bound to the selection: picking the same target must not grow a
-    // new worksheet (or mark the workspace changed).
-    if (session.active.targetResourceId === activeTarget.resourceId) {
-      return;
-    }
-    const canActivateBound = session.list.some(
-      (ws) => ws.targetResourceId === activeTarget.resourceId,
-    );
-    if (!canActivateBound && session.list.length >= MAX_WORKSHEETS) {
+    const alreadySelected = session.active.targetResourceId === activeTarget.resourceId;
+    if (!alreadySelected && session.list.length >= MAX_WORKSHEETS &&
+        !session.list.some((worksheet) => worksheet.targetResourceId === activeTarget.resourceId)) {
       setWorksheetLimitReached(true);
       return;
     }
-    localWorkspaceChangedRef.current = true;
-    const opened = session.openForTarget(activeTarget.resourceId);
-    if (!opened) setWorksheetLimitReached(true);
-  }, [targetSelectionVersion, activeTarget.resourceId, session]);
+    const worksheet = alreadySelected ? session.active : session.openForTarget(activeTarget.resourceId);
+    if (!worksheet) return;
+    if (!alreadySelected) localWorkspaceChangedRef.current = true;
+    if (catalogLocation && !worksheet.isExecuting) {
+      localWorkspaceChangedRef.current = true;
+      if (activeTarget.connectionContext.engine === "postgresql") {
+        if (worksheet.activeDatabase !== catalogLocation.database) {
+          session.selectConnection(worksheet.id, catalogLocation.database);
+        }
+        session.selectSchema(worksheet.id, catalogLocation.schema ?? null);
+      } else {
+        session.setActiveDatabase(catalogLocation.database);
+      }
+    }
+  }, [targetSelectionVersion, activeTarget, catalogLocation, session]);
 
   const lastPreviewIdRef = useRef(0);
   useEffect(() => {
