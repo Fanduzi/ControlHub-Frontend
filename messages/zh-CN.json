@@ -1375,7 +1375,7 @@
       "error": "无法搜索目录，请重试。",
       "openError": "无法打开此对象，请重新搜索以确认当前权限。",
       "noMatches": "已检查的目标中没有匹配项。",
-      "truncated": "搜索已达上限。最多检查 {limit} 个目标，本次检查了 {checked} 个。可缩小名称或环境范围。",
+      "truncated": "搜索结果不完整，已检查 {checked} 个目标。达到目标数、连接数、时间或结果上限时会停止搜索。",
       "skipped": "跳过的目标和连接",
       "credential_unavailable": "凭据不可用",
       "unavailable": "目录不可用",

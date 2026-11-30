@@ -100,6 +100,7 @@ export function QueryWorkbench({
     targetId: number;
     detail: ObjectDetailResponse;
     trigger: HTMLButtonElement | null;
+    opened: boolean;
   } | null>(null);
   const [pendingInsertEvent, setPendingInsertEvent] = useState<{
     id: number;
@@ -427,13 +428,13 @@ export function QueryWorkbench({
     setSearchRetryVersion((version) => version + 1);
   }
 
-  function setActiveTargetFromNavigator(resourceId: number, catalogTarget?: QueryTarget) {
+  function setActiveTargetFromNavigator(resourceId: number) {
     exactTargetGeneration.current += 1;
     exactTargetController.current?.abort();
     exactTargetController.current = null;
     exactTargetAttempt.current = null;
     const selectedTarget =
-      catalogTarget ?? targetsById.get(resourceId) ??
+      targetsById.get(resourceId) ??
       searchResult?.items.find((target) => target.resourceId === resourceId);
     if (selectedTarget === undefined) {
       return;
@@ -579,15 +580,24 @@ export function QueryWorkbench({
             catalogSearch={environmentId !== null && <QueryCatalogSearch
               environmentId={environmentId}
               onSelect={(target, detail, trigger) => {
-                setCatalogSelection({ targetId: target.resourceId, detail, trigger });
-                setActiveTargetFromNavigator(target.resourceId, target);
+                setLoadedTargets((current) => current.map((item) => item.resourceId === target.resourceId ? target : item));
+                setTargetCache((current) => {
+                  const items = new Map(current.environmentId === environmentId ? current.items : undefined);
+                  items.set(target.resourceId, target);
+                  return { environmentId, items };
+                });
+                setCatalogSelection({ targetId: target.resourceId, detail, trigger, opened: false });
               }}
             />}
           />
-          {catalogSelection?.targetId === activeTargetId && (
+          {catalogSelection?.opened && catalogSelection.targetId === activeTargetId && (
             <QueryObjectInspector
               open
-              onClose={() => setCatalogSelection(null)}
+              onClose={() => {
+                const trigger = catalogSelection.trigger;
+                setCatalogSelection(null);
+                requestAnimationFrame(() => { if (trigger?.isConnected) trigger.focus(); });
+              }}
               targetId={catalogSelection.targetId}
               detail={catalogSelection.detail}
               triggerElement={catalogSelection.trigger}
@@ -715,7 +725,12 @@ export function QueryWorkbench({
                 targets={cachedTargets}
                 activeTarget={activeTarget}
                 targetSelectionVersion={targetSelectionVersion}
-                catalogLocation={catalogSelection?.targetId === activeTarget.resourceId ? catalogSelection.detail : undefined}
+                catalogLocation={catalogSelection && !catalogSelection.opened ? {
+                  targetId: catalogSelection.targetId,
+                  database: catalogSelection.detail.database,
+                  schema: catalogSelection.detail.schema,
+                } : null}
+                onCatalogOpened={(opened) => setCatalogSelection((current) => opened && current ? { ...current, opened: true } : null)}
                 explicitActiveTarget={initialActiveTargetId !== undefined}
                 onActiveTargetChange={setActiveTargetFromWorksheet}
                 onActiveDatabaseChange={setActiveDatabase}

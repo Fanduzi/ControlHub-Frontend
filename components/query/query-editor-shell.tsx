@@ -151,7 +151,8 @@ type QueryEditorShellProps = {
   clickHouseCatalog?: ClickHouseWorksheetCatalog;
   targets: QueryTarget[];
   activeTarget: QueryTarget;
-  catalogLocation?: Pick<ObjectSummary, "database" | "schema">;
+  catalogLocation?: (Pick<ObjectSummary, "database" | "schema"> & { targetId: number }) | null;
+  onCatalogOpened?: (opened: boolean) => void;
   targetSelectionVersion: number;
   /** The pin came from an explicit ?targetId= deep link — hydrate must honor it over restore order. */
   explicitActiveTarget?: boolean;
@@ -191,7 +192,7 @@ type NavigationCapability = {
   readonly onNavigate: (foreignKey: string, localValues: readonly string[]) => void;
 };
 
-export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, catalogLocation, targetSelectionVersion, explicitActiveTarget = false, onActiveTargetChange, onActiveDatabaseChange, schemaStore, pendingPreviewEvent, onPreviewConsumed, onChooseTarget, pendingInsertEvent, onInsertConsumed }: QueryEditorShellProps) {
+export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, catalogLocation, onCatalogOpened, targetSelectionVersion, explicitActiveTarget = false, onActiveTargetChange, onActiveDatabaseChange, schemaStore, pendingPreviewEvent, onPreviewConsumed, onChooseTarget, pendingInsertEvent, onInsertConsumed }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
@@ -791,27 +792,41 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
       return;
     }
     lastSeenVersionRef.current = targetSelectionVersion;
-    const alreadySelected = session.active.targetResourceId === activeTarget.resourceId;
-    if (!alreadySelected && session.list.length >= MAX_WORKSHEETS &&
-        !session.list.some((worksheet) => worksheet.targetResourceId === activeTarget.resourceId)) {
+    if (session.active.targetResourceId === activeTarget.resourceId) return;
+    const canActivateBound = session.list.some((ws) => ws.targetResourceId === activeTarget.resourceId);
+    if (!canActivateBound && session.list.length >= MAX_WORKSHEETS) {
       setWorksheetLimitReached(true);
       return;
     }
-    const worksheet = alreadySelected ? session.active : session.openForTarget(activeTarget.resourceId);
-    if (!worksheet) return;
-    if (!alreadySelected) localWorkspaceChangedRef.current = true;
-    if (catalogLocation && !worksheet.isExecuting) {
-      localWorkspaceChangedRef.current = true;
-      if (activeTarget.connectionContext.engine === "postgresql") {
-        if (worksheet.activeDatabase !== catalogLocation.database) {
-          session.selectConnection(worksheet.id, catalogLocation.database);
-        }
-        session.selectSchema(worksheet.id, catalogLocation.schema ?? null);
-      } else {
-        session.setActiveDatabase(catalogLocation.database);
-      }
+    localWorkspaceChangedRef.current = true;
+    if (!session.openForTarget(activeTarget.resourceId)) setWorksheetLimitReached(true);
+  }, [targetSelectionVersion, activeTarget.resourceId, session]);
+
+  const openedCatalogLocation = useRef<typeof catalogLocation>(null);
+  useEffect(() => {
+    if (!catalogLocation) {
+      openedCatalogLocation.current = null;
+      return;
     }
-  }, [targetSelectionVersion, activeTarget, catalogLocation, session]);
+    if (openedCatalogLocation.current !== null) return;
+    openedCatalogLocation.current = catalogLocation;
+    const worksheet = session.add(catalogLocation.targetId);
+    if (!worksheet) {
+      setWorksheetLimitReached(true);
+      onCatalogOpened?.(false);
+      return;
+    }
+    localWorkspaceChangedRef.current = true;
+    if (catalogLocation.schema) {
+      session.selectConnection(worksheet.id, catalogLocation.database);
+      session.selectSchema(worksheet.id, catalogLocation.schema);
+    } else {
+      session.setActiveDatabase(catalogLocation.database);
+    }
+    setActiveTab("worksheet");
+    onActiveTargetChange(catalogLocation.targetId);
+    onCatalogOpened?.(true);
+  }, [catalogLocation, onActiveTargetChange, onCatalogOpened, session]);
 
   const lastPreviewIdRef = useRef(0);
   useEffect(() => {

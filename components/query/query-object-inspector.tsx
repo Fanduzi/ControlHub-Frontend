@@ -429,6 +429,7 @@ export function QueryObjectInspector({
   const t = useTranslations("queryWorkbench");
   const isMobile = useMediaQuery("(max-width: 767px)");
   const triggerRef = useRef<HTMLButtonElement | null>(triggerElement);
+  const closeRef = useRef<HTMLButtonElement>(null);
   const [definitionState, setDefinitionState] = useState<DefinitionState>({ status: "idle" });
   const definitionGeneration = useRef(0);
   const definitionControllerRef = useRef<AbortController | null>(null);
@@ -544,6 +545,7 @@ export function QueryObjectInspector({
           side="bottom"
           className="max-h-[85dvh] overflow-y-auto"
           showCloseButton={false}
+          initialFocus={closeRef}
           finalFocus={triggerRef}
         >
           <SheetHeader className="flex flex-row items-start justify-between gap-2 pr-2">
@@ -551,6 +553,7 @@ export function QueryObjectInspector({
               {isRelationshipsView ? t("schema.relationshipMap") : title}
             </SheetTitle>
             <Button
+              ref={closeRef}
               type="button"
               variant="ghost"
               size="icon-sm"
@@ -618,12 +621,15 @@ export function QueryObjectInspector({
       <DialogContent
         className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl"
         showCloseButton={false}
+        initialFocus={closeRef}
+        finalFocus={triggerRef}
       >
         <DialogHeader className="flex flex-row items-start justify-between gap-2 pr-2">
           <DialogTitle>
             {isRelationshipsView ? t("schema.relationshipMap") : title}
           </DialogTitle>
           <Button
+            ref={closeRef}
             type="button"
             variant="ghost"
             size="icon-sm"
