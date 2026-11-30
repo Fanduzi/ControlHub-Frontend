@@ -591,7 +591,9 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
       return;
     }
     localWorkspaceChangedRef.current = true;
-    session.add(activeTarget.resourceId);
+    // The active worksheet's target is authoritative: the provider's selected
+    // target can still be mid-sync when a palette command fires.
+    session.add(session.active.targetResourceId);
   }
 
   function executeRetarget(worksheetId: string, newTargetId: number) {
@@ -731,8 +733,9 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
     const input = document.querySelector<HTMLInputElement>('[data-testid="history-search"]');
     if (!input) return false;
     pendingHistoryFocusRef.current = false;
-    // Deferred so the palette's own close-time focus restore cannot win.
-    requestAnimationFrame(() => input.focus());
+    // A zero-delay timer is registered after Radix's own close-time focus
+    // restore timer, so this focus survives the dialog teardown.
+    setTimeout(() => input.focus(), 0);
     return true;
   }, []);
   const worksheetCommandRef = useRef<(command: "new" | "history") => void>(() => undefined);
@@ -741,6 +744,9 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
       if (command === "new") {
         const before = session.list.length;
         addWorksheet();
+        // A new draft belongs on the worksheet surface even when the history
+        // tab is showing; otherwise the command appears to do nothing.
+        setActiveTab("worksheet");
         if (before < MAX_WORKSHEETS) pendingEditorFocusRef.current = true;
         return;
       }
@@ -762,12 +768,12 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
     if (!pendingEditorFocusRef.current) return;
     pendingEditorFocusRef.current = false;
     // The editor view ref still points at the previous worksheet here, so focus
-    // the committed DOM node instead of a stale view instance. One frame later
-    // keeps it after Radix restores focus to the palette trigger on close.
-    const frame = requestAnimationFrame(() => {
+    // the committed DOM node. Radix restores palette focus from a zero-delay
+    // timer scheduled during unmount; registering ours afterwards keeps order.
+    const timer = setTimeout(() => {
       document.querySelector<HTMLElement>("#worksheet-content .cm-content")?.focus();
-    });
-    return () => cancelAnimationFrame(frame);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [activeWorksheetId]);
   // History mounts asynchronously; focus the search box once the panel renders it.
   useEffect(() => {
