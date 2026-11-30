@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useTranslations } from "next-intl";
 import * as RadixDialog from "@radix-ui/react-dialog";
@@ -9,6 +9,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import {
   Activity,
   Database,
+  History,
   LayoutDashboard,
   Moon,
   Plus,
@@ -42,6 +43,8 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const t = useTranslations();
   const router = useRouter();
+  const pathname = usePathname();
+  const onQueryPage = pathname === "/query";
   const { setTheme, theme } = useTheme();
   const isAdmin = useAdminRole();
   const { environments } = useEnvironment();
@@ -109,6 +112,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       <RadixDialog.Title className="sr-only">
         {t("shell.openCommandPalette")}
       </RadixDialog.Title>
+      <RadixDialog.Description className="sr-only">
+        {t("shell.commandPaletteHint")}
+      </RadixDialog.Description>
       <div className="flex items-center border-b border-border px-3">
         <Command.Input
           className="flex h-10 w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
@@ -170,6 +176,34 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     ? t(`statusValues.${resource.healthStatus}`)
                     : resource.healthStatus}</span>
                 </span>
+              </Command.Item>
+            ))}
+          </Command.Group>
+        )}
+
+        {!isSearching && onQueryPage && (
+          <Command.Group
+            heading={t("queryWorkbench.commands.group")}
+            className="overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
+          >
+            {([
+              { id: "new", icon: Plus, label: t("queryWorkbench.commands.newWorksheet") },
+              { id: "history", icon: History, label: t("queryWorkbench.commands.openHistory") },
+            ] as const).map(({ id, icon: Icon, label }) => (
+              <Command.Item
+                key={id}
+                value={`query-${id}-worksheet`}
+                onSelect={() =>
+                  runCommand(() => {
+                    window.dispatchEvent(
+                      new CustomEvent("query-worksheet-command", { detail: { command: id } }),
+                    );
+                  })
+                }
+                className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-selected:bg-muted data-selected:text-foreground"
+              >
+                <Icon className="size-4" />
+                {label}
               </Command.Item>
             ))}
           </Command.Group>
