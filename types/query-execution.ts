@@ -57,6 +57,7 @@ export type QueryExecutePaginationResponse = {
  * omitted from the wire body when not supplied, as is `pagination`.
  */
 export type QueryExecuteRequest = {
+  mongoSnapshot?: string;
   clickHouseGeneration?: string;
   statement: string;
   /**
@@ -101,6 +102,7 @@ export type QueryResultCellValue = string | number | boolean | null;
  * is absent in non-paged responses.
  */
 export type QueryExecuteResponse = {
+  mongoSnapshot?: string;
   executionId: number;
   status: QueryExecutionStatus;
   targetResourceId: number;

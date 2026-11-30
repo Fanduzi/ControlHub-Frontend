@@ -1364,6 +1364,10 @@
       "editorMode": "Editor mode",
       "readiness": "Readiness"
     },
+    "mongoPaging": {
+      "label": "Read MongoDB results in snapshot pages",
+      "hint": "End the indexed sort with _id. Run starts a new snapshot."
+    },
     "schema": {
       "title": "Schema browser",
       "subtitle": "Preview only · not live-synced",
