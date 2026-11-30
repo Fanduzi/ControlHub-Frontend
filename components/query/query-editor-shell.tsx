@@ -120,6 +120,10 @@ import {
 
 type SqlFileNotice = SqlFileError | "context" | "capacity" | "opened" | "downloadUnavailable";
 
+function focusHistoryPanel(panel: HTMLElement) {
+  (panel.querySelector<HTMLElement>("[data-history-focus-target]") ?? panel).focus();
+}
+
 function isOrdinarySqlDraft(worksheet: Worksheet): boolean {
   return worksheet.templateStatementId === null && worksheet.parameters.length === 0 && worksheet.previewProvenance === null;
 }
@@ -729,16 +733,8 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
 
   // Palette commands act on the active worksheet only; the palette never runs SQL.
   const pendingEditorFocusRef = useRef(false);
-  const pendingHistoryFocusRef = useRef(false);
-  const focusHistorySearch = useCallback(() => {
-    const input = document.querySelector<HTMLInputElement>('[data-testid="history-search"]');
-    if (!input) return false;
-    pendingHistoryFocusRef.current = false;
-    // A zero-delay timer is registered after Radix's own close-time focus
-    // restore timer, so this focus survives the dialog teardown.
-    setTimeout(() => input.focus(), 0);
-    return true;
-  }, []);
+  const historyPanelRef = useRef<HTMLDivElement>(null);
+  const [historyFocusRequest, setHistoryFocusRequest] = useState(0);
   const worksheetCommandRef = useRef<(command: "new" | "history") => void>(() => undefined);
   useEffect(() => {
     worksheetCommandRef.current = (command) => {
@@ -751,9 +747,8 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
         if (before < MAX_WORKSHEETS) pendingEditorFocusRef.current = true;
         return;
       }
-      pendingHistoryFocusRef.current = true;
       selectWorksheetTab("history");
-      focusHistorySearch();
+      setHistoryFocusRequest((request) => request + 1);
     };
   });
   useEffect(() => {
@@ -776,11 +771,19 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
     }, 0);
     return () => clearTimeout(timer);
   }, [activeWorksheetId]);
-  // History mounts asynchronously; focus the search box once the panel renders it.
   useEffect(() => {
-    if (!pendingHistoryFocusRef.current || displayedTab !== "history") return;
-    focusHistorySearch();
-  }, [displayedTab, activeWorksheet.history.replaceStatus, focusHistorySearch]);
+    if (!historyFocusRequest) return;
+    const surface = historyPanelRef.current ?? document.getElementById("section-tab-history");
+    if (!surface) return;
+    // Let the command dialog finish restoring focus before handing it to History.
+    const timer = setTimeout(() => focusHistoryPanel(surface), 0);
+    return () => clearTimeout(timer);
+  }, [historyFocusRequest]);
+  useEffect(() => {
+    const panel = historyPanelRef.current;
+    // While loading, the panel holds focus. A user who has moved away keeps it.
+    if (panel && document.activeElement === panel) focusHistoryPanel(panel);
+  }, [activeWorksheet.history.replaceStatus]);
 
   useEffect(() => {
     if (targetSelectionVersion === lastSeenVersionRef.current) {
@@ -1682,13 +1685,15 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
           </div>
         )
       ) : displayedTab === "history" && canExecute ? (
-        <div id="section-panel-history" role="tabpanel" aria-labelledby="section-tab-history">
+        <div id="section-panel-history" role="tabpanel" aria-labelledby="section-tab-history"
+          key={JSON.stringify([activeWorksheet.id, activeWorksheet.history.boundTargetId, activeWorksheet.history.boundDatabase])}
+          ref={historyPanelRef} tabIndex={-1}>
           <QueryHistoryPanel
-            key={JSON.stringify([activeWorksheet.id, activeWorksheet.history.boundTargetId, activeWorksheet.history.boundDatabase])}
             status={activeWorksheet.history.replaceStatus}
             items={activeWorksheet.history.items}
             error={activeWorksheet.history.replaceError}
             onRetry={() => {
+              historyPanelRef.current?.focus();
               void refreshHistory(activeWorksheet.id);
             }}
             nextCursor={activeWorksheet.history.nextCursor}
