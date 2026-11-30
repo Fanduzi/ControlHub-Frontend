@@ -1,5 +1,7 @@
 # scripts/e2e
 
+`cross-engine-order-triage.mjs` uses the disposable `TestCrossEngineOrderTriageHTTP` backend fixture. An editor uses the SQL catalog, executes a PostgreSQL order lookup, discovers a Redis key and opens its GET draft, then finds the approved MongoDB failure field on a second snapshot page. The backend checks attributed audits and a second editor's refusal boundaries.
+
 `mongo-worksheet.mjs` verifies the real MongoDB worksheet. The `snapshot-pages` feature case enables snapshot paging, reads a bounded second page, and checks that the result contains the approved scalar nested field.
 
 `redis-worksheet.mjs` runs in the existing `/query` worksheet against the companion backend's `TestRedisWorksheetHTTP` with `CONTROLHUB_REDIS_BROWSER_CHECKOUT`. Chromium types a native GET, edits and runs again, verifies execution history, and checks that denied keys, writes, revoked policy and failed audit clear the grid. When the backend passes the `type-ttl` feature argument the script additionally exercises `TYPE`/`TTL`: a metadata-only key visible in Objects, `hash`/`string`/`none` type answers, `-1`/`-2` and bounded positive TTL text rendered in the grid, an unapproved metadata refusal, TTL throttling and fixed history labels. The `key-search` argument exercises a refused prefix and approved key discovery, then verifies selecting a match creates a draft with zero Executes and an explicit Run reads the value.
