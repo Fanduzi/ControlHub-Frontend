@@ -23,6 +23,7 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
   const tWorkbench = useTranslations("queryWorkbench");
   const trigger = useRef<HTMLButtonElement>(null);
   const request = useRef<AbortController | null>(null);
+  const selected = useRef<{ target: QueryTarget; detail: ObjectDetailResponse } | null>(null);
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
   const [result, setResult] = useState<SchemaCatalogSearchResponse | null>(null);
@@ -74,8 +75,8 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
         kind: match.kind, refresh: true, signal: controller.signal,
       });
       if (!controller.signal.aborted) {
+        selected.current = { target, detail };
         close();
-        onSelect(target, detail, trigger.current);
       }
     } catch {
       if (!controller.signal.aborted) setError("openError");
@@ -85,7 +86,17 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
   }
 
   return (
-    <Dialog open={open} onOpenChange={(value) => value ? setOpen(true) : close()}>
+    <Dialog
+      open={open}
+      onOpenChange={(value) => value ? setOpen(true) : close()}
+      onOpenChangeComplete={(value) => {
+        if (!value && selected.current) {
+          const { target, detail } = selected.current;
+          selected.current = null;
+          onSelect(target, detail, trigger.current);
+        }
+      }}
+    >
       <DialogTrigger render={<Button ref={trigger} variant="ghost" size="sm" className="h-7 px-2" />} aria-label={t("title")}>
         <Search aria-hidden className="size-4" />
         <span className="hidden md:inline">{t("title")}</span>

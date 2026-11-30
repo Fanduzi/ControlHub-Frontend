@@ -4,7 +4,7 @@ import { apiFetch, getAuthToken } from "./api.helpers";
 import { loginViaUI } from "./harness/auth";
 import { assertClean, collectConsoleMessages, collectNetworkErrors } from "./harness/console-guards";
 import { ensureResultContractFixture } from "./harness/result-contract-fixture";
-import { clearAndType } from "./harness/workbench";
+import { clearAndType, getEditor, openConnectionNavigator } from "./harness/workbench";
 import type { QueryCredentialStatusResponse } from "../types/query-credential";
 import type { QueryTargetListResponse } from "../types/query-target";
 
@@ -39,6 +39,18 @@ test("finds where to query an order and rechecks catalog access", async ({ page 
   await page.context().addCookies([{ name: "controlhub.locale", value: "en", domain: "localhost", path: "/" }]);
   await loginViaUI(page, "editor");
   await page.goto("/query");
+  const connections = await openConnectionNavigator(page);
+  await connections.getByRole("button", { name: pg.displayName, exact: true }).click();
+  await expect(page.getByTestId("pg-connection-select")).toBeVisible();
+  await page.getByTestId("pg-connection-select").selectOption("labdb_other");
+  await page.getByTestId("pg-schema-select").selectOption("e2e");
+  const oldDraft = "SELECT id, name FROM e2e.items ORDER BY id";
+  await clearAndType(page, oldDraft);
+  await page.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(page.getByRole("grid")).toContainText("OTHER-DB-MARKER");
+  const oldTabId = await page.getByRole("tablist", { name: "Worksheet", exact: true }).getByRole("tab", { selected: true }).getAttribute("id");
+  expect(oldTabId).toBeTruthy();
+  submissions.length = 0;
 
   const dialog = page.getByRole("dialog", { name: "Find tables and columns" });
   async function search() {
@@ -57,16 +69,22 @@ test("finds where to query an order and rechecks catalog access", async ({ page 
   await expect(page).toHaveURL(new RegExp(`targetId=${pg.resourceId}(&|$)`));
   const inspector = page.getByRole("dialog", { name: /handoff_orders/i });
   await expect(inspector).toBeVisible();
+  await expect(inspector.getByRole("button", { name: "Close definition" })).toBeFocused();
   await expect(inspector.getByText("order_id", { exact: true }).first()).toBeVisible();
   expect(submissions).toHaveLength(0);
   await page.keyboard.press("Escape");
   await expect(inspector).toBeHidden();
+  await expect(page.getByRole("button", { name: "Find tables and columns" })).toBeFocused();
   await expect(page.getByTestId("pg-connection-select")).toHaveValue("labdb");
   await clearAndType(page, "SELECT order_id, shipment FROM e2e.handoff_orders WHERE order_id = 101");
   await page.getByRole("button", { name: "Run", exact: true }).click();
   await expect(page.getByRole("grid")).toContainText("failed");
   expect(submissions).toHaveLength(1);
   expect(submissions[0]).toMatch(new RegExp(`/query-targets/${pg.resourceId}/execute$`));
+  await page.locator(`[id=${JSON.stringify(oldTabId)}]`).click();
+  await expect(page.getByTestId("pg-connection-select")).toHaveValue("labdb_other");
+  await expect(getEditor(page)).toHaveText(oldDraft);
+  await expect(page.getByRole("grid")).toContainText("OTHER-DB-MARKER");
 
   await savePG(false);
   try {

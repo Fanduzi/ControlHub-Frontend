@@ -1375,7 +1375,7 @@
       "error": "Could not search the catalog. Try again.",
       "openError": "Could not open this object. Search again to check current access.",
       "noMatches": "No matches in the targets checked.",
-      "truncated": "Search reached a limit. Checked {checked} of up to {limit} targets. Refine the name or environment to narrow the search.",
+      "truncated": "Search is incomplete. It checked {checked} targets. A target, connection, time or result limit stopped further search.",
       "skipped": "Skipped targets and connections",
       "credential_unavailable": "Credential unavailable",
       "unavailable": "Catalog unavailable",
