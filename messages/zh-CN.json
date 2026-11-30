@@ -1364,6 +1364,17 @@
       "editorMode": "编辑器模式",
       "readiness": "就绪状态"
     },
+    "redisKeySearch": {
+      "title": "查找 Redis 键",
+      "description": "输入获准且以 * 结尾的键前缀。选择键名可打开 GET 草稿。",
+      "pattern": "键名模式",
+      "search": "搜索",
+      "pending": "正在搜索 Redis…",
+      "failure": "无法搜索 Redis，请重试。",
+      "truncated": "搜索已达上限，可用更具体的前缀缩小范围。",
+      "empty": "已扫描的部分没有匹配键。",
+      "draft": "打开 {key} 的 GET 草稿"
+    },
     "schema": {
       "title": "Schema 浏览器",
       "subtitle": "仅预览 · 非实时同步",
