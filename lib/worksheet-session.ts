@@ -1915,10 +1915,10 @@ export class WorksheetSession {
     try {
       const engine = this.engineFor(targetId);
       const mongoSnapshot = engine === "mongodb" ? worksheet.result?.mongoSnapshot : undefined;
+      const generation = pageGeneration ?? (engine === "clickhouse" ? this.generationFor(targetId) : undefined);
       const paged = engine === "mongodb"
         ? startMongoSnapshot || Boolean(mongoSnapshot)
-        : engine !== "redis" && (!pageGeneration && engine === "clickhouse" ? this.clickHousePagingFor(targetId) : true);
-      const generation = pageGeneration ?? (engine === "clickhouse" ? this.generationFor(targetId) : undefined);
+        : engine !== "redis" && (!generation || pageGeneration !== undefined || this.clickHousePagingFor(targetId));
       const response = await this.executePage(
         worksheet,
         targetId,
