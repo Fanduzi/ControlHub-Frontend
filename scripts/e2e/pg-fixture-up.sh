@@ -192,6 +192,9 @@ VALUES
 INSERT INTO query_result_disclosure_policies
   (target_resource_id, database_name, schema_name, object_name, column_name, mode)
 VALUES
+  (@pg_rid,'labdb','e2e','handoff_orders','order_id','raw_copy_allowed'),
+  (@pg_rid,'labdb','e2e','handoff_orders','payment','raw_copy_allowed'),
+  (@pg_rid,'labdb','e2e','handoff_orders','shipment','raw_copy_allowed'),
   (@pg_rid,'labdb','e2e','child','child_name','raw_copy_allowed'),
   (@pg_rid,'labdb','e2e','child','id','raw_copy_allowed'),
   (@pg_rid,'labdb','e2e','child','parent_id','raw_copy_allowed'),
@@ -214,8 +217,8 @@ VALUES
 SQL
 SEEDED="$("${MYSQL_CLI[@]}" -N -e "SELECT COUNT(*) FROM query_result_disclosure_policies p JOIN resources r ON r.id = p.target_resource_id WHERE r.name = 'local-pg-query-dev'")"
 rm -f "$META_CNF"
-[ "$SEEDED" = "19" ] || die "metadata seed assertion failed: $SEEDED disclosure policies, expected 19"
-note "metadata seeded (target local-pg-query-dev, 2 credentials, 19 policies)"
+[ "$SEEDED" = "22" ] || die "metadata seed assertion failed: $SEEDED disclosure policies, expected 22"
+note "metadata seeded (target local-pg-query-dev, 2 credentials, 22 policies)"
 
 # ── 5. Build the fixture listener from the pinned object ────────────────
 note "building cmd/e2e-pg-server"
