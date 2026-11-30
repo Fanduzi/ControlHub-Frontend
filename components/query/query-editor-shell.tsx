@@ -197,6 +197,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
   const t = useTranslations("queryWorkbench");
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
+  const [mongoPagedWorksheet, setMongoPagedWorksheet] = useState<string | null>(null);
   const [renamingWorksheetId, setRenamingWorksheetId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [editorHeight, setEditorHeight] = useState(DEFAULT_QUERY_EDITOR_HEIGHT);
@@ -1162,7 +1163,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
     if (!runEnabled || !activeMaxRowsDraftIsValid()) {
       return;
     }
-    await session.run(editorRunScopeText());
+    await session.run(editorRunScopeText(), worksheetTarget?.availableActions.mongoPaging === true && mongoPagedWorksheet === session.activeId);
     void refreshHistory(session.activeId);
   }
 
@@ -1490,6 +1491,12 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
                 }}
               />
             </div>
+          )}
+          {worksheetTarget.availableActions.mongoPaging && (
+            <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" title={t("mongoPaging.hint")}>
+              <input type="checkbox" checked={mongoPagedWorksheet === activeWorksheet.id} onChange={(event) => setMongoPagedWorksheet(event.target.checked ? activeWorksheet.id : null)} />
+              {t("mongoPaging.label")}
+            </label>
           )}
           {!isRedisTarget && <QueryObjectQuickNavigator
             catalog={schemaStore}

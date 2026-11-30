@@ -68,6 +68,7 @@ export type QueryTargetGovernance = {
 export type QueryTargetAvailableActions = {
   clickHousePreview?: boolean;
   redisKeySearch?: boolean;
+  mongoPaging?: boolean;
   clickHousePaging?: boolean;
   run: boolean;
   explain: boolean;
