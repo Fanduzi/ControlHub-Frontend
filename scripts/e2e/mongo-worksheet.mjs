@@ -115,6 +115,13 @@ try {
     expect(result.rows.map((row) => row[0])).toEqual([6, 7]);
     await expect(page.getByRole("grid")).toContainText("carrier_timeout");
     await expect(page.getByRole("grid")).not.toContainText("fixture-private");
+    const [previous] = await Promise.all([
+      page.waitForResponse(onExecute),
+      page.getByRole("button", { name: /^(Previous page|上一页)$/i }).click(),
+    ]);
+    expect(previous.status()).toBe(200);
+    expect(previous.request().postDataJSON()).toMatchObject({ statement, mongoSnapshot: firstPage.mongoSnapshot, pagination: { page: 1, pageSize: 5 } });
+    expect((await previous.json()).rows).toEqual(firstPage.rows);
     await checkbox.uncheck();
     console.log("PASS MongoDB pages: indexed snapshot order, approved nested field on the second page");
   }

@@ -197,7 +197,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
   const t = useTranslations("queryWorkbench");
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
-  const [mongoPagedWorksheet, setMongoPagedWorksheet] = useState<string | null>(null);
+  const [mongoPagedWorksheet, setMongoPagedWorksheet] = useState<Pick<Worksheet, "id" | "targetResourceId"> | null>(null);
   const [renamingWorksheetId, setRenamingWorksheetId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [editorHeight, setEditorHeight] = useState(DEFAULT_QUERY_EDITOR_HEIGHT);
@@ -497,6 +497,13 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
   sqlFileAllowedRef.current = canOpenSqlFile;
   const sqlFileHintId = useId();
   const isRedisTarget = worksheetTarget?.capability.editorMode === "redis";
+  const canPageMongo = worksheetTarget?.availableActions.mongoPaging === true;
+  if (mongoPagedWorksheet?.id === activeWorksheet.id &&
+      (mongoPagedWorksheet.targetResourceId !== activeWorksheet.targetResourceId || !canPageMongo)) {
+    setMongoPagedWorksheet(null);
+  }
+  const mongoPagingEnabled = canPageMongo && mongoPagedWorksheet?.id === activeWorksheet.id &&
+    mongoPagedWorksheet.targetResourceId === activeWorksheet.targetResourceId;
   const isNativeCommandTarget = isRedisTarget || worksheetTarget?.capability.editorMode === "mongo";
   const worksheetTabs = isNativeCommandTarget ? WORKSHEET_TABS.filter((tab) => tab.id !== "savedStatements") : WORKSHEET_TABS;
   const displayedTab = isNativeCommandTarget && activeTab === "savedStatements" ? "worksheet" : activeTab;
@@ -1163,7 +1170,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
     if (!runEnabled || !activeMaxRowsDraftIsValid()) {
       return;
     }
-    await session.run(editorRunScopeText(), worksheetTarget?.availableActions.mongoPaging === true && mongoPagedWorksheet === session.activeId);
+    await session.run(editorRunScopeText(), mongoPagingEnabled);
     void refreshHistory(session.activeId);
   }
 
@@ -1478,7 +1485,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
           {isRedisTarget && worksheetTarget.availableActions.redisKeySearch && (
             <div className="border-b border-border px-3 py-2">
               <RedisKeySearch
-                key={activeWorksheet.id}
+                key={`${activeWorksheet.id}/${activeWorksheet.targetResourceId}`}
                 targetId={activeWorksheet.targetResourceId}
                 onOpenKey={(key) => {
                   if (!session.add(activeWorksheet.targetResourceId)) {
@@ -1494,7 +1501,9 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
           )}
           {worksheetTarget.availableActions.mongoPaging && (
             <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" title={t("mongoPaging.hint")}>
-              <input type="checkbox" checked={mongoPagedWorksheet === activeWorksheet.id} onChange={(event) => setMongoPagedWorksheet(event.target.checked ? activeWorksheet.id : null)} />
+              <input type="checkbox" checked={mongoPagingEnabled} onChange={(event) => setMongoPagedWorksheet(event.target.checked ? {
+                id: activeWorksheet.id, targetResourceId: activeWorksheet.targetResourceId,
+              } : null)} />
               {t("mongoPaging.label")}
             </label>
           )}
