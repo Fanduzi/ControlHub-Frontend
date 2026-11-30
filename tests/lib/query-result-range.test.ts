@@ -6,6 +6,7 @@ import {
   resultRangeBetween,
   resultRangeCopyRefusal,
   serializeResultRangeTsv,
+  serializeResultRangeCsv,
   serializeResultRangeMarkdown,
 } from "@/lib/query-result-range";
 
@@ -153,5 +154,38 @@ describe("serializeResultRangeTsv", () => {
     const p = page({ cellTruncated: [[true, false, false], [false, false, false]] });
     expect(serializeResultRangeTsv(p, { top: 0, bottom: 0, left: 0, right: 0 })).toBeNull();
     expect(serializeResultRangeTsv(p, { top: 0, bottom: 0, left: 1, right: 1 })).toBe("y1");
+  });
+});
+
+describe("serializeResultRangeCsv", () => {
+  it("emits the selected rectangle as CRLF rows with no header", () => {
+    const p = page();
+    expect(serializeResultRangeCsv(p, { top: 0, bottom: 1, left: 0, right: 1 })).toBe("x1,y1\r\nx2,y2");
+    expect(serializeResultRangeCsv(p, { top: 1, bottom: 1, left: 2, right: 2 })).toBe("z2");
+  });
+
+  it("quotes commas, quotes, and newlines and keeps empty and NULL distinct from text", () => {
+    const p = page({ rows: [["a,b", 'x"y', "l1\nl2"], ["", null, "NULL"]] });
+    expect(serializeResultRangeCsv(p, { top: 0, bottom: 1, left: 0, right: 2 })).toBe(
+      '"a,b","x""y","l1\nl2"\r\n,,NULL',
+    );
+  });
+
+  it("protects formula strings including leading whitespace and keeps numbers numeric", () => {
+    const p = page({ rows: [[" =1+1", "+cmd", "@ref"], [-7, true, "-text"]] });
+    expect(serializeResultRangeCsv(p, { top: 0, bottom: 1, left: 0, right: 2 })).toBe(
+      "' =1+1,'+cmd,'@ref\r\n-7,true,'-text",
+    );
+  });
+
+  it("returns null instead of bytes whenever the range is refused", () => {
+    const range = { top: 0, bottom: 0, left: 0, right: 2 };
+    const pages = [
+      { ...page(), hiddenColumns: new Set([1]) },
+      page({ columns: [col("a"), col("b", "masked_no_copy", false), col("c")] }),
+      page({ cellTruncated: [[false, true, false]] }),
+      page({ cellTruncated: [[false]] }),
+    ];
+    for (const p of pages) expect(serializeResultRangeCsv(p, range)).toBeNull();
   });
 });

@@ -35,17 +35,24 @@ export function resultRangeCopyRefusal({ columns, rows, cellTruncated, hiddenCol
   return null;
 }
 
-function escapeTsvField(value: QueryResultCellValue): string {
-  if (value === null) return "";
-  const text = typeof value === "string" && /^\s*[=+@-]/u.test(value) ? `'${value}` : String(value);
-  return /["\t\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+function serializeDelimitedRange(page: ResultPage, range: ResultRange, delimiter: "," | "\t"): string | null {
+  if (resultRangeCopyRefusal(page, range) !== null) return null;
+  function field(value: QueryResultCellValue): string {
+    if (value === null) return "";
+    const text = typeof value === "string" && /^\s*[=+@-]/u.test(value) ? `'${value}` : String(value);
+    return text.includes(delimiter) || /["\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  }
+  return page.rows.slice(range.top, range.bottom + 1)
+    .map((row) => row.slice(range.left, range.right + 1).map(field).join(delimiter))
+    .join(delimiter === "," ? "\r\n" : "\n");
 }
 
 export function serializeResultRangeTsv(page: ResultPage, range: ResultRange): string | null {
-  if (resultRangeCopyRefusal(page, range) !== null) return null;
-  return page.rows.slice(range.top, range.bottom + 1)
-    .map((row) => row.slice(range.left, range.right + 1).map(escapeTsvField).join("\t"))
-    .join("\n");
+  return serializeDelimitedRange(page, range, "\t");
+}
+
+export function serializeResultRangeCsv(page: ResultPage, range: ResultRange): string | null {
+  return serializeDelimitedRange(page, range, ",");
 }
 
 export function serializeResultRangeMarkdown(page: ResultPage, range: ResultRange): string | null {
