@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Check, Database, ListTree, TriangleAlert, XCircle } from "lucide-react";
@@ -8,7 +8,7 @@ import { Check, Database, ListTree, TriangleAlert, XCircle } from "lucide-react"
 import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";
 import type { TablePreviewRequest } from "@/types/query-execution";
-import type { ObjectSummary } from "@/types/query-schema";
+import type { ObjectDetailResponse, ObjectSummary } from "@/types/query-schema";
 import { EmptyState } from "@/components/blocks/empty-state";
 import {
   EMPTY_FILTERS,
@@ -26,7 +26,9 @@ import { ClickHouseWorksheetObjects } from "@/components/query/clickhouse-worksh
 import { ClickHousePreview } from "@/components/query/clickhouse-preview";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
 import { QueryWorkbenchNavigator } from "@/components/query/query-workbench-navigator";
+import { QueryCatalogSearch } from "@/components/query/query-catalog-search";
 import { QueryObjectExplorer } from "@/components/query/query-object-explorer";
+import { QueryObjectInspector } from "@/components/query/query-object-inspector";
 import { getQueryTargets } from "@/services/query-targets";
 import { SchemaCatalog } from "@/lib/schema-catalog";
 
@@ -94,6 +96,12 @@ export function QueryWorkbench({
   const [enginesLoading, setEnginesLoading] = useState(false);
   const [targetLoadError, setTargetLoadError] = useState<string | null>(null);
   const [navigatorOpenRequest, setNavigatorOpenRequest] = useState(0);
+  const [catalogSelection, setCatalogSelection] = useState<{
+    targetId: number;
+    detail: ObjectDetailResponse;
+    trigger: HTMLButtonElement | null;
+    opened: boolean;
+  } | null>(null);
   const [pendingInsertEvent, setPendingInsertEvent] = useState<{
     id: number;
     object: ObjectSummary;
@@ -569,7 +577,32 @@ export function QueryWorkbench({
             environmentScoped={typeof environmentId === "number"}
             onShowAllEnvironments={showAllEnvironments}
             navigatorOpenRequest={navigatorOpenRequest}
+            catalogSearch={environmentId !== null && <QueryCatalogSearch
+              environmentId={environmentId}
+              onSelect={(target, detail, trigger) => {
+                setLoadedTargets((current) => current.map((item) => item.resourceId === target.resourceId ? target : item));
+                setTargetCache((current) => {
+                  const items = new Map(current.environmentId === environmentId ? current.items : undefined);
+                  items.set(target.resourceId, target);
+                  return { environmentId, items };
+                });
+                setCatalogSelection({ targetId: target.resourceId, detail, trigger, opened: false });
+              }}
+            />}
           />
+          {catalogSelection?.opened && catalogSelection.targetId === activeTargetId && (
+            <QueryObjectInspector
+              open
+              onClose={() => {
+                const trigger = catalogSelection.trigger;
+                setCatalogSelection(null);
+                requestAnimationFrame(() => { if (trigger?.isConnected) trigger.focus(); });
+              }}
+              targetId={catalogSelection.targetId}
+              detail={catalogSelection.detail}
+              triggerElement={catalogSelection.trigger}
+            />
+          )}
           {activeTarget?.availableActions.clickHousePreview && !activeTarget.availableActions.run ? (
             <ClickHousePreview key={activeTarget.resourceId} targetId={activeTarget.resourceId} />
           ) : activeTarget ? (
@@ -692,6 +725,12 @@ export function QueryWorkbench({
                 targets={cachedTargets}
                 activeTarget={activeTarget}
                 targetSelectionVersion={targetSelectionVersion}
+                catalogLocation={catalogSelection && !catalogSelection.opened ? {
+                  targetId: catalogSelection.targetId,
+                  database: catalogSelection.detail.database,
+                  schema: catalogSelection.detail.schema,
+                } : null}
+                onCatalogOpened={(opened) => setCatalogSelection((current) => opened && current ? { ...current, opened: true } : null)}
                 explicitActiveTarget={initialActiveTargetId !== undefined}
                 onActiveTargetChange={setActiveTargetFromWorksheet}
                 onActiveDatabaseChange={setActiveDatabase}
@@ -773,6 +812,7 @@ type QueryContextBarProps = {
   mobileObjectsTriggerRef: RefObject<HTMLButtonElement | null>;
   environmentScoped: boolean;
   onShowAllEnvironments: () => void;
+  catalogSearch?: ReactNode;
   navigatorOpenRequest: number;
 };
 
@@ -800,6 +840,7 @@ function QueryContextBar({
   environmentScoped,
   onShowAllEnvironments,
   navigatorOpenRequest,
+  catalogSearch,
 }: QueryContextBarProps) {
   const t = useTranslations("queryWorkbench");
   const navigator = (
@@ -828,6 +869,7 @@ function QueryContextBar({
     return (
       <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-1">
         <span className="min-w-0 flex-1" />
+        {catalogSearch}
         {navigator}
       </div>
     );
@@ -912,6 +954,7 @@ function QueryContextBar({
           {t("schema.objectsLabel")}
         </Button>
 
+        {catalogSearch}
         {navigator}
       </div>
     </div>

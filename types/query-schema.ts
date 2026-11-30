@@ -1,4 +1,5 @@
 import type { PageInfo } from "@/types/resource";
+import type { QueryTargetReadiness } from "@/types/query-target";
 
 /**
  * Schema wire types matching backend OpenAPI for query-targets schema endpoints.
@@ -23,6 +24,32 @@ export type ObjectSummary = {
   readonly schema?: string;
   readonly name: string;
   readonly kind: ObjectKind;
+};
+
+export type SchemaCatalogMatch = {
+  targetId: number;
+  displayName: string;
+  engine: "mysql" | "tidb" | "postgresql";
+  environment: string;
+  readiness: QueryTargetReadiness;
+  database: string;
+  schema?: string;
+  object: string;
+  kind: ObjectKind;
+  column?: string;
+};
+
+export type SchemaCatalogSearchResponse = {
+  items: SchemaCatalogMatch[];
+  skipped: {
+    targetId: number;
+    displayName: string;
+    database?: string;
+    reason: "credential_unavailable" | "unavailable" | "timeout";
+  }[];
+  targetsChecked: number;
+  targetLimit: number;
+  truncated: boolean;
 };
 
 /** Column metadata for a schema object. */

@@ -20,7 +20,7 @@ Frontend API service modules.
 | `named-inventory-views.ts` | Personal/shared named-view CRUD requests |
 | `machine-principals.ts` | Admin machine-principal list, issue, rotate, and revoke calls |
 | `query-executions.ts` | Governed execution/history calls declaring `capabilities:["cellTruncated"]` on the three governed result POSTs, fail-closed server restore eligibility parsing, owner-only full-statement retrieval, PostgreSQL `database`/`schema` context on the three POSTs, `clientExecutionId` keys for keyed PG execution, abort signals, and `?database`/`?clientExecutionId` history filters |
-| `query-schema.ts` | Schema catalog calls (databases, schemas, objects, details, table definition, relationship map) carrying the PostgreSQL `schema` parameter and caller-owned abort signals |
+| `query-schema.ts` | Cross-target search and target-local catalog calls (databases, schemas, objects, details, table definition, relationship map) carrying the PostgreSQL `schema` parameter and caller-owned abort signals |
 | `query-saved-statements.ts` | Saved statement list/create/update/delete/execute with `?database` scoping and the PostgreSQL `database`/`schema`/`clientExecutionId` fields on create/execute |
 | `query-workspace.ts` | Owner workspace aggregate GET/PUT with optimistic-concurrency version |
 | `query-credentials.ts` | Credential metadata status/upsert/delete addressed by composite connection key — `?database=` selector for PostgreSQL connections, absent for legacy targets; request body whitelist incl. `defaultSchema` |
