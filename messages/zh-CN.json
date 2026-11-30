@@ -1364,6 +1364,10 @@
       "editorMode": "编辑器模式",
       "readiness": "就绪状态"
     },
+    "mongoPaging": {
+      "label": "按快照分页读取 MongoDB 结果",
+      "hint": "请使用以 _id 结尾的索引排序。运行会建立新的快照。"
+    },
     "schema": {
       "title": "Schema 浏览器",
       "subtitle": "仅预览 · 非实时同步",
