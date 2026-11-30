@@ -591,7 +591,9 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
       return;
     }
     localWorkspaceChangedRef.current = true;
-    session.add(activeTarget.resourceId);
+    // The active worksheet's target is authoritative: the provider's selected
+    // target can still be mid-sync when a palette command fires.
+    session.add(session.active.targetResourceId);
   }
 
   function executeRetarget(worksheetId: string, newTargetId: number) {
@@ -723,6 +725,61 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
   }
 
   const lastSeenVersionRef = useRef(targetSelectionVersion);
+
+  // Palette commands act on the active worksheet only; the palette never runs SQL.
+  const pendingEditorFocusRef = useRef(false);
+  const pendingHistoryFocusRef = useRef(false);
+  const focusHistorySearch = useCallback(() => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="history-search"]');
+    if (!input) return false;
+    pendingHistoryFocusRef.current = false;
+    // A zero-delay timer is registered after Radix's own close-time focus
+    // restore timer, so this focus survives the dialog teardown.
+    setTimeout(() => input.focus(), 0);
+    return true;
+  }, []);
+  const worksheetCommandRef = useRef<(command: "new" | "history") => void>(() => undefined);
+  useEffect(() => {
+    worksheetCommandRef.current = (command) => {
+      if (command === "new") {
+        const before = session.list.length;
+        addWorksheet();
+        // A new draft belongs on the worksheet surface even when the history
+        // tab is showing; otherwise the command appears to do nothing.
+        setActiveTab("worksheet");
+        if (before < MAX_WORKSHEETS) pendingEditorFocusRef.current = true;
+        return;
+      }
+      pendingHistoryFocusRef.current = true;
+      selectWorksheetTab("history");
+      focusHistorySearch();
+    };
+  });
+  useEffect(() => {
+    function handleCommand(event: Event) {
+      const command = (event as CustomEvent<{ command?: string }>).detail?.command;
+      if (command === "new" || command === "history") worksheetCommandRef.current(command);
+    }
+    window.addEventListener("query-worksheet-command", handleCommand);
+    return () => window.removeEventListener("query-worksheet-command", handleCommand);
+  }, []);
+  // A fresh worksheet mounts its own editor after this render, so focus then.
+  useEffect(() => {
+    if (!pendingEditorFocusRef.current) return;
+    pendingEditorFocusRef.current = false;
+    // The editor view ref still points at the previous worksheet here, so focus
+    // the committed DOM node. Radix restores palette focus from a zero-delay
+    // timer scheduled during unmount; registering ours afterwards keeps order.
+    const timer = setTimeout(() => {
+      document.querySelector<HTMLElement>("#worksheet-content .cm-content")?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeWorksheetId]);
+  // History mounts asynchronously; focus the search box once the panel renders it.
+  useEffect(() => {
+    if (!pendingHistoryFocusRef.current || displayedTab !== "history") return;
+    focusHistorySearch();
+  }, [displayedTab, activeWorksheet.history.replaceStatus, focusHistorySearch]);
 
   useEffect(() => {
     if (targetSelectionVersion === lastSeenVersionRef.current) {

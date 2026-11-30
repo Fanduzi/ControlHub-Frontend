@@ -240,6 +240,7 @@
     "noNotifications": "暂无新通知",
     "workspace": "工作区",
     "openCommandPalette": "打开命令面板",
+    "commandPaletteHint": "搜索资源或运行工作区命令。",
     "profile": "个人资料",
     "signOut": "退出登录",
     "role": "管理员",
@@ -2072,6 +2073,11 @@
         "deleteForbidden": "你没有删除此已保存语句的权限。",
         "deleteRetryable": "删除失败。请重试，或取消。"
       }
+    },
+    "commands": {
+      "group": "工作表",
+      "newWorksheet": "为当前目标新建工作表",
+      "openHistory": "打开当前工作表的查询历史"
     }
   },
   "queryCredentialSettings": {

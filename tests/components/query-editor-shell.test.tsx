@@ -591,6 +591,28 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     expect(mockGetQueryExecutionStatement).not.toHaveBeenCalled();
   });
 
+  it("serves palette worksheet commands in the current context without executing SQL", async () => {
+    renderReady();
+    await screen.findByRole("textbox", { name: /statement/i });
+    expect(document.querySelectorAll('[id^="ws-tab-"]')).toHaveLength(1);
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("query-worksheet-command", { detail: { command: "new" } }));
+    });
+    await waitFor(() => expect(document.querySelectorAll('[id^="ws-tab-"]')).toHaveLength(2));
+    expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
+
+    act(() => {
+      window.dispatchEvent(new CustomEvent("query-worksheet-command", { detail: { command: "history" } }));
+    });
+    expect(await screen.findByRole("tab", { name: /query history/i })).toHaveAttribute("aria-selected", "true");
+    await waitFor(() => expect(screen.getByTestId("history-search")).toHaveFocus());
+    // Opening history reads the list, never the statement body or the engine.
+    expect(mockListQueryExecutions).toHaveBeenCalled();
+    expect(mockGetQueryExecutionStatement).not.toHaveBeenCalled();
+    expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
+  });
+
   it("refuses a navigator target switch when the workspace already has thirty-two worksheets", async () => {
     const secondTarget = buildReadyTarget({
       resourceId: 31,
