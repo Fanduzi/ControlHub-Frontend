@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 import { checkBackendHealth } from "./harness/backend-health";
+import { getAuthToken } from "./api.helpers";
 import { getEditor, openQueryWorkbench } from "./harness/workbench";
 import {
   assertClean,
@@ -34,7 +35,7 @@ function trackExecuteSubmissions(page: Page) {
   const submissions: string[] = [];
   page.on("request", (request) => {
     if (request.method() !== "POST") return;
-    if (/\/query-targets\/\d+\/executions(?:[/?]|$)/.test(request.url())) {
+    if (/\/query-targets\/\d+\/execute(?:[/?]|$)/.test(request.url())) {
       submissions.push(request.url());
     }
   });
@@ -75,7 +76,34 @@ test.beforeAll(async () => {
 let consoleMessages: ConsoleMessage[];
 let networkErrors: string[];
 
+const API_BASE =
+  process.env.CONTROLHUB_API_PROXY_URL ??
+  process.env.NEXT_PUBLIC_API_BASE_URL ??
+  "http://localhost:8081";
+
+/** Drafts persist per operator, so every test starts from an empty workspace. */
+async function resetWorkspace(token: string): Promise<void> {
+  const headers = { Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const read = await fetch(`${API_BASE}/query-workspace`, { headers });
+    if (!read.ok) throw new Error(`workspace probe failed: ${read.status}`);
+    const workspace = (await read.json()) as { worksheets?: unknown[]; version?: number };
+    if (!workspace.worksheets?.length) return;
+    const write = await fetch(`${API_BASE}/query-workspace`, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({ expectedVersion: workspace.version, worksheets: [] }),
+    });
+    if (write.ok) return;
+    const body = await write.text();
+    if (!body.includes("query_workspace_conflict") || attempt === 2) {
+      throw new Error(`workspace reset failed: ${write.status} ${body}`);
+    }
+  }
+}
+
 test.beforeEach(async ({ page }) => {
+  await resetWorkspace(await getAuthToken());
   consoleMessages = collectConsoleMessages(page, {
     allowedErrors: [/Fast Refresh/, /HMR/, /Download the React DevTools/],
     allowedWarnings: [/was preloaded using link preload but not used/],
@@ -93,6 +121,11 @@ test("palette commands create drafts and open history without executing SQL", as
   await expect(runButton(page).first()).toBeEnabled({ timeout: 20_000 });
   await expect(worksheetTabs(page)).toHaveCount(1);
 
+  // Prove the counter is wired before relying on it: one real Run is observed.
+  await runButton(page).first().click();
+  await expect.poll(() => submissions.length, { timeout: 20_000 }).toBe(1);
+  submissions.length = 0;
+
   await page.keyboard.press("Control+k");
   const palette = commandPalette(page);
   await expect(palette.getByRole("option", { name: /new worksheet for this target/i })).toBeVisible();
@@ -109,6 +142,13 @@ test("palette commands create drafts and open history without executing SQL", as
 
   await pickCommand(page, /open this worksheet's query history/i);
   await expect(page.getByRole("tab", { name: /query history/i })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("history-search")).toBeFocused();
+
+  // Re-opening an already loaded history must still land focus there.
+  await page.keyboard.press("Escape");
+  await pickCommand(page, /new worksheet for this target/i);
+  await expect(getEditor(page).last()).toBeFocused();
+  await pickCommand(page, /open this worksheet's query history/i);
   await expect(page.getByTestId("history-search")).toBeFocused();
 
   // A fresh draft plus an opened history panel must never submit SQL.
