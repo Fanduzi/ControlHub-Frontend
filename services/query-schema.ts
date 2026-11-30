@@ -5,6 +5,7 @@ import type {
   ObjectListResponse,
   RelationshipMapParams,
   RelationshipMapResponse,
+  SchemaCatalogSearchResponse,
   SchemaDatabaseListParams,
   SchemaListParams,
   SchemaListResponse,
@@ -13,6 +14,12 @@ import type {
   TableDefinitionParams,
   TableDefinitionResponse,
 } from "@/types/query-schema";
+
+export function searchSchemaCatalog(q: string, environmentId?: number, signal?: AbortSignal): Promise<SchemaCatalogSearchResponse> {
+  const params = new URLSearchParams({ q });
+  if (environmentId !== undefined) params.set("environmentId", String(environmentId));
+  return apiClient<SchemaCatalogSearchResponse>(`/query-schema-search?${params}`, { signal });
+}
 
 /**
  * Fetch the list of databases for a query target.

@@ -1364,6 +1364,23 @@
       "editorMode": "编辑器模式",
       "readiness": "就绪状态"
     },
+    "catalogSearch": {
+      "title": "查找表和字段",
+      "description": "搜索开发和预发环境的 SQL 目标中的表名和字段名。",
+      "label": "表名或字段名",
+      "submit": "搜索",
+      "termTooLong": "请输入最多 128 个字符。",
+      "pending": "正在搜索目录…",
+      "opening": "正在打开对象…",
+      "error": "无法搜索目录，请重试。",
+      "openError": "无法打开此对象，请重新搜索以确认当前权限。",
+      "noMatches": "已检查的目标中没有匹配项。",
+      "truncated": "搜索结果不完整，已检查 {checked} 个目标。达到目标数、连接数、时间或结果上限时会停止搜索。",
+      "skipped": "跳过的目标和连接",
+      "credential_unavailable": "凭据不可用",
+      "unavailable": "目录不可用",
+      "timeout": "超时"
+    },
     "schema": {
       "title": "Schema 浏览器",
       "subtitle": "仅预览 · 非实时同步",
