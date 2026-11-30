@@ -6,7 +6,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
 
 const [backend, environment, pg, redis, mongo, database] = process.argv.slice(2);
-if (new URL(backend).hostname !== "127.0.0.1" || ![environment, pg, redis, mongo].every((part) => /^\d+$/.test(part)) || database !== "discdb") {
+const fixtureControl = process.env.CONTROLHUB_ORDER_TRIAGE_FIXTURE_CONTROL;
+if (!fixtureControl || new URL(backend).hostname !== "127.0.0.1" || ![environment, pg, redis, mongo].every((part) => /^\d+$/.test(part)) || database !== "discdb") {
   throw Error("Expected the isolated order-triage backend");
 }
 const portProbe = createServer().listen(0, "127.0.0.1");
@@ -23,6 +24,7 @@ const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", 
     CONTROLHUB_BFF_CONSOLE_ORIGIN: origin,
     CONTROLHUB_BFF_SESSION_KEY: randomBytes(32).toString("base64"),
     CONTROLHUB_BFF_SECURE_COOKIES: "false",
+    CONTROLHUB_ORDER_TRIAGE_FIXTURE_CONTROL: "",
   },
 });
 const exited = once(next, "exit");
@@ -33,18 +35,21 @@ try {
     try { return (await fetch(`${origin}/login`)).status; } catch { return 0; }
   }, { timeout: 90_000 }).toBe(200);
   browser = await chromium.launch();
+  async function login(context, page, email) {
+    await context.addCookies([{ name: "controlhub.locale", value: "en", url: origin }]);
+    await page.goto(`${origin}/login`);
+    await page.locator("#email").fill(email);
+    await page.locator("#password").fill("secret123");
+    await page.locator("button[type=submit]").click();
+    await expect(page).toHaveURL(/\/overview/);
+  }
   const context = await browser.newContext({ locale: "en-US" });
-  await context.addCookies([{ name: "controlhub.locale", value: "en", url: origin }]);
   const page = await context.newPage();
   const requests = [];
   page.on("request", (req) => {
     if (req.method() === "POST" && /\/query-targets\/\d+\/execute$/.test(new URL(req.url()).pathname)) requests.push(req);
   });
-  await page.goto(`${origin}/login`);
-  await page.locator("#email").fill("order-triage-editor@example.com");
-  await page.locator("#password").fill("secret123");
-  await page.locator("button[type=submit]").click();
-  await expect(page).toHaveURL(/\/overview/);
+  await login(context, page, "order-triage-editor@example.com");
   await page.goto(`${origin}/query?environmentId=${environment}`);
 
   const editor = page.locator(".cm-content");
@@ -115,6 +120,49 @@ try {
   await expect(grid).not.toContainText("protected");
   expect(requests).toHaveLength(4);
   console.log(JSON.stringify({ order: 101, payment: "paid", shipment: "failed", redis: "retrying", cause: "carrier_timeout", executions: [sqlResult.executionId, redisResult.executionId, first.executionId, second.executionId] }));
+
+  await type(query.replace("error.code", "error.private"));
+  const [fieldDenied] = await Promise.all([
+    page.waitForResponse((reply) => reply.request().method() === "POST" && reply.url().endsWith(`/query-targets/${mongo}/execute`)),
+    run(),
+  ]);
+  expect(fieldDenied.status()).toBe(403);
+  expect(await fieldDenied.json()).toEqual(expect.objectContaining({ error: "query_result_disclosure_blocked" }));
+  await expect(page.getByRole("alert").filter({ hasText: /disclosure/i })).toBeVisible();
+  await expect(grid).toHaveCount(0);
+
+  const disabled = await fetch(`${backend}/order-triage-fixture/disable-sql`, { method: "POST", headers: { "X-Fixture-Control": fixtureControl } });
+  expect(disabled.status).toBe(204);
+  const deniedContext = await browser.newContext({ locale: "en-US" });
+  const denied = await deniedContext.newPage();
+  await login(deniedContext, denied, "order-triage-other@example.com");
+  await denied.goto(`${origin}/query?environmentId=${environment}`);
+  await denied.getByRole("button", { name: "Find tables and columns" }).click();
+  const deniedCatalog = denied.getByRole("dialog", { name: "Find tables and columns" });
+  await deniedCatalog.getByRole("textbox", { name: "Table or column name" }).fill("order_id");
+  await deniedCatalog.getByRole("button", { name: "Search", exact: true }).click();
+  await expect(deniedCatalog.getByRole("button", { name: /Fixture Order Archive/ })).toBeVisible();
+  await expect(deniedCatalog.getByRole("button", { name: /triage_orders/ })).toHaveCount(0);
+  await deniedCatalog.getByText(/Skipped targets and connections/).click();
+  await expect(deniedCatalog.getByText(/00-m3-order-sql.*Credential unavailable/)).toBeVisible();
+  await denied.keyboard.press("Escape");
+  await expect(deniedCatalog).toBeHidden();
+  await denied.goto(`${origin}/query?targetId=${redis}&environmentId=${environment}`);
+  await expect(denied.getByRole("main").getByTestId("query-workbench-grid")).toBeVisible();
+  await expect(denied.getByRole("button", { name: "Find Redis keys" })).toHaveCount(0);
+  const keyDenied = await denied.request.get(`${origin}/api/proxy/query-targets/${redis}/redis/keys?pattern=demo%3Aorder%3Aretry%3A%2A`);
+  expect(keyDenied.status()).toBe(403);
+  expect(await keyDenied.json()).toMatchObject({ error: "query_not_allowed" });
+  expect((await keyDenied.json()).keys).toBeUndefined();
+  await denied.goto(`${origin}/query?targetId=${mongo}&environmentId=${environment}`);
+  await expect(denied.getByRole("main").getByTestId("query-workbench-grid")).toBeVisible();
+  await expect(denied.getByRole("checkbox", { name: "Read MongoDB results in snapshot pages" })).toHaveCount(0);
+  const mongoDenied = await denied.request.post(`${origin}/api/proxy/query-targets/${mongo}/execute`, { headers: { Origin: origin }, data: { statement: query } });
+  expect(mongoDenied.status()).toBe(403);
+  expect(await mongoDenied.json()).toMatchObject({ error: "query_not_allowed" });
+  expect((await mongoDenied.json()).rows).toBeUndefined();
+  await expect(denied.getByRole("grid")).toHaveCount(0);
+  console.log("PASS second browser identity: SQL metadata skip, no Redis keys and no MongoDB results");
 } finally {
   await browser?.close();
   next.kill("SIGTERM");
