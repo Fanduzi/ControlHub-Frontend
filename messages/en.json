@@ -240,6 +240,7 @@
     "noNotifications": "No new notifications",
     "workspace": "Workspace",
     "openCommandPalette": "Open command palette",
+    "commandPaletteHint": "Search resources or run a workspace command.",
     "profile": "Profile",
     "signOut": "Sign out",
     "role": "admin",
@@ -2072,6 +2073,11 @@
         "deleteForbidden": "You don't have permission to delete this saved statement.",
         "deleteRetryable": "Deletion failed. Retry, or cancel."
       }
+    },
+    "commands": {
+      "group": "Worksheet",
+      "newWorksheet": "New worksheet for this target",
+      "openHistory": "Open this worksheet's query history"
     }
   },
   "queryCredentialSettings": {

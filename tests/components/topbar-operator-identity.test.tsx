@@ -8,6 +8,7 @@ const router = { push: vi.fn(), replace: vi.fn() };
 vi.mock("next/navigation", () => ({
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/overview",
 }));
 vi.mock("next-intl", () => ({
   useTranslations: () => (key: string) => `translation:${key}`,

@@ -353,7 +353,7 @@ export function QueryHistoryPanel({
       <div className="space-y-1">
         <label htmlFor={searchId} className="text-xs font-medium text-muted-foreground">{t("history.search.label")}</label>
         <div className="flex flex-wrap items-center gap-2">
-          <Input ref={searchRef} id={searchId} type="search" value={keyword} maxLength={128} className="h-8 w-full sm:w-64"
+          <Input ref={searchRef} id={searchId} data-testid="history-search" type="search" value={keyword} maxLength={128} className="h-8 w-full sm:w-64"
             aria-describedby={`${searchId}-hint`} onChange={(event) => changeKeyword(event.target.value)} />
           {keyword && <Button type="button" variant="ghost" size="sm" onClick={() => {
             changeKeyword("");

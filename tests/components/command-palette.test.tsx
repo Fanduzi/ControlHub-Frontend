@@ -7,6 +7,7 @@ import { CommandPalette } from "@/components/app-shell/command-palette";
 import messages from "@/messages/en.json";
 
 let isAdmin = true;
+let pathname = "/overview";
 const { listResourcesMock, listEnvironmentsMock, routerPushMock } = vi.hoisted(() => ({
   listResourcesMock: vi.fn(),
   listEnvironmentsMock: vi.fn(),
@@ -39,6 +40,7 @@ vi.mock("next-themes", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: routerPushMock }),
+  usePathname: () => pathname,
 }));
 
 function renderPalette() {
@@ -52,6 +54,7 @@ function renderPalette() {
 describe("CommandPalette", () => {
   beforeEach(() => {
     isAdmin = true;
+    pathname = "/overview";
     listResourcesMock.mockReset();
     listEnvironmentsMock.mockReset();
     listEnvironmentsMock.mockResolvedValue([
@@ -132,5 +135,33 @@ describe("CommandPalette", () => {
       // or empty-query commands while the operator is searching.
       expect(screen.queryByText("Overview")).toBeNull();
     });
+  });
+
+  it("hides worksheet commands outside /query", () => {
+    renderPalette();
+
+    // WHY: these commands act on the current worksheet, so they must not appear
+    // where no workbench context exists.
+    expect(screen.queryByText("New worksheet for this target")).toBeNull();
+    expect(screen.queryByText("Open this worksheet's query history")).toBeNull();
+  });
+
+  it("dispatches a worksheet command on /query without running SQL", async () => {
+    pathname = "/query";
+    const received: string[] = [];
+    const listener = (event: Event) => {
+      received.push((event as CustomEvent<{ command: string }>).detail.command);
+    };
+    window.addEventListener("query-worksheet-command", listener);
+    const user = userEvent.setup();
+
+    renderPalette();
+    expect(screen.getByText("New worksheet for this target")).toBeInTheDocument();
+    await user.click(screen.getByText("Open this worksheet's query history"));
+
+    // Dispatch waits for the close to commit so the panel's focus wins.
+    await waitFor(() => expect(received).toEqual(["history"]));
+    expect(routerPushMock).not.toHaveBeenCalled();
+    window.removeEventListener("query-worksheet-command", listener);
   });
 });

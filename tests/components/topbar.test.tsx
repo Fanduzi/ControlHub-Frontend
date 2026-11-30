@@ -30,6 +30,7 @@ let environments = [
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ replace }),
   useSearchParams: () => searchParams,
+  usePathname: () => "/overview",
 }));
 
 vi.mock("@/components/providers/environment-provider", () => ({
