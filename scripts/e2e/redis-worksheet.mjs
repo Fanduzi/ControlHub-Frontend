@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
 
-const [backend, target, email, feature] = process.argv.slice(2);
+const [backend, target, email, feature, discovery] = process.argv.slice(2);
 const controlSecret = process.env.CONTROLHUB_REDIS_FIXTURE_SECRET;
 if (new URL(backend).hostname !== "127.0.0.1" || !/^\d+$/.test(target) ||
     email !== "redis-worksheet-editor@example.com" || !controlSecret) {
@@ -94,7 +94,40 @@ try {
     return result.executionId;
   }
 
-  const first = await show("GET demo:order:note:101", "fixture-open");
+  let first;
+  if (discovery === "key-search") {
+    const executeRequests = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && req.url().endsWith(`/query-targets/${target}/execute`)) executeRequests.push(req);
+    });
+    const search = async (pattern, status) => {
+      await page.getByRole("button", { name: /^(Find Redis keys|查找 Redis 键)$/i }).click();
+      const dialog = page.getByRole("dialog", { name: /^(Find Redis keys|查找 Redis 键)$/i });
+      await dialog.getByRole("textbox", { name: /^(Key pattern|键名模式)$/i }).fill(pattern);
+      const [response] = await Promise.all([
+        page.waitForResponse((res) => new URL(res.url()).pathname.endsWith(`/query-targets/${target}/redis/keys`)),
+        dialog.getByRole("button", { name: /^(Search|搜索)$/i }).click(),
+      ]);
+      expect(response.status()).toBe(status);
+      return { dialog, body: await response.json() };
+    };
+    const refused = await search("demo:private:*", 403);
+    expect(refused.body).toEqual(expect.objectContaining({ error: "query_not_allowed" }));
+    expect(refused.body.keys).toBeUndefined();
+    await expect(refused.dialog.getByRole("alert")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(refused.dialog).toBeHidden();
+    const { dialog, body } = await search("demo:order:note:*", 200);
+    expect(body).toEqual({ keys: ["demo:order:note:101", "demo:order:note:102"], truncated: false });
+    await dialog.getByRole("button", { name: /demo:order:note:101/ }).click();
+    await expect(editor).toHaveText("GET demo:order:note:101");
+    expect(executeRequests).toHaveLength(0);
+    first = await show(null, "fixture-open");
+    expect(executeRequests).toHaveLength(1);
+    console.log("PASS Redis key search: rejected scope, bounded names, GET draft, one explicit Execute");
+  } else {
+    first = await show("GET demo:order:note:101", "fixture-open");
+  }
   const second = await show("GET demo:order:note:102", "fixture-shipped");
   expect(second).not.toBe(first);
   const worksheet = page.getByTestId("query-workbench-grid");
