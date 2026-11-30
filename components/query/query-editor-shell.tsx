@@ -79,6 +79,7 @@ import {
 import type { QueryEditorThemePreference } from "@/lib/query-editor-preferences";
 import { formatQueryStatement } from "@/lib/query-sql-format";
 import { canDownloadWorksheetSql, readWorksheetSqlFile, type SqlFileError } from "@/lib/worksheet-sql-file";
+import { RedisKeySearch } from "@/components/query/redis-key-search";
 import { QueryObjectQuickNavigator } from "@/components/query/query-object-quick-navigator";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
 import {
@@ -1452,6 +1453,23 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, tar
       {worksheetTarget ? (
         <>
           <QueryGovernancePanel target={worksheetTarget} />
+          {isRedisTarget && worksheetTarget.availableActions.redisKeySearch && (
+            <div className="border-b border-border px-3 py-2">
+              <RedisKeySearch
+                key={activeWorksheet.id}
+                targetId={activeWorksheet.targetResourceId}
+                onOpenKey={(key) => {
+                  if (!session.add(activeWorksheet.targetResourceId)) {
+                    setWorksheetLimitReached(true);
+                    return;
+                  }
+                  editActiveStatement(`GET ${key}`);
+                  setActiveTab("worksheet");
+                  pendingEditorFocusRef.current = true;
+                }}
+              />
+            </div>
+          )}
           {!isRedisTarget && <QueryObjectQuickNavigator
             catalog={schemaStore}
             targetId={activeWorksheet.targetResourceId}
