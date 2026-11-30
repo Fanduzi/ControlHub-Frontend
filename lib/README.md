@@ -21,7 +21,7 @@ Shared frontend libraries.
 | `worksheet-session.ts` | Query workbench worksheet session: run, paging, template enter/exit, explain, ephemeral `executedStatement` bound to the delivered result for paging instead of the live draft, owned navigation attempts (single in-flight intent, dedup/supersede, keyed replay/conflict exits), history union (terminal rows + orphan claims), PostgreSQL connection/schema pinning, keyed execution, and abort-then-reconcile cancellation probes with a shared total budget and per-worksheet ownership (a read killed by the total deadline resolves `unknown`, never stale `running`), `hydrate(..., preferFallbackTarget)` activation that lets an explicit deep-linked pin pick its binding worksheet over items[0] restore order, and injectable localized name callbacks (`worksheetName`/`previewName`) with a monotonic suffix counter that skips name collisions and resumes after the largest generated suffix seen at hydrate |
 | `query-result-envelope.ts` | Governed result envelope: wire execute payload in, grid-safe snapshot or controlled failure out; validates the `cellTruncated` boolean matrix against row/column shape |
 | `query-result-cell-json.ts` | Presentation-only JSON pretty-printer for the result-cell viewer: recognizes object/array text, bounds length and depth, and indents tokens without re-serializing values so number lexemes, duplicate keys, order, and escapes stay verbatim; null for anything else |
-| `query-result-range.ts` | Rectangular result-selection helper: corner-normalizing `ResultRange`, per-cell copy guard (copyable column, untruncated, boolean-flagged, JSON-scalar value — disclosure/truncation/unavailable refusals), and clipboard serializers for TSV and Markdown using the same eligibility check |
+| `query-result-range.ts` | Rectangular result-selection helper: corner-normalizing `ResultRange`, per-cell copy guard (copyable column, untruncated, boolean-flagged, JSON-scalar value — disclosure/truncation/unavailable refusals), and clipboard serializers for TSV, CSV and Markdown using the same eligibility check |
 | `query-result-page-view.ts` | Display-only current-page view for the result grid: one-column sort and one-column case-insensitive contains filter over copyable columns only, never inspecting truncated, NULL, non-scalar, or flag-missing cells (they sink last in both directions and never match); finite wire numbers sort numerically, recognized numeric DB types with decimal wire strings (including ClickHouse UInt32/UInt64) compare exactly without float conversion, PostgreSQL NUMERIC orders negative infinity before finite values and positive infinity then NaN after them, and other types compare as text by code units, with ties keeping delivered order — returns aligned `{rows, cellTruncated}` so flags and selection stay positional, delivered arrays are never mutated, and exports keep using the original page |
 | `query-credential-operations.ts` | Credential operations read model: composite `credentialRowKey` (resourceId or resourceId@database), per-connection row expansion for PostgreSQL `connections[]`, coverage counts, grouping/filtering, and whitelisted PUT body incl. `defaultSchema` |
 
@@ -86,12 +86,7 @@ aliases, SQL `null` stays `null` (distinct from `""` and the literal text
 `NULL`), delivered JSON and large-integer text stay strings, and no formula
 guard or metadata is applied.
 
-`query-result-range.ts` shares its copy guard between TSV and Markdown: no
-hidden crossings, every selected column is `raw_copy_allowed` and copyable,
-and every selected cell is a JSON scalar with `cellTruncated === false`.
-Restricted or truncated cells outside the rectangle never block it. Both
-formats use blank fields for SQL NULL and empty text. TSV adds no headers,
-quotes delimiters, and apostrophe-guards spreadsheet formula prefixes.
+`query-result-range.ts` checks the selected rectangle before copying TSV, CSV or Markdown. Every selected column must be visible, `raw_copy_allowed` and copyable. Every selected cell must be a JSON scalar with `cellTruncated === false`. TSV and CSV emit only the selected data, use blank fields for SQL NULL and empty text, quote delimiters and protect formula-like strings. CSV separates records with CRLF.
 Markdown is clipboard-only, adds numbered structural headers, and uses GFM
 code spans to render data literally (including bare URLs and emails), with
 `<br>` between lines.

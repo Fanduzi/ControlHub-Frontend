@@ -100,6 +100,7 @@ import {
   resultRangeBetween,
   resultRangeCopyRefusal,
   serializeResultRangeTsv,
+  serializeResultRangeCsv,
   serializeResultRangeMarkdown,
   type ResultCellPoint,
 } from "@/lib/query-result-range";
@@ -3246,8 +3247,8 @@ function ResultTable({
     downloadTextFile(text, `query-results.${format}`, mime);
   }
 
-  async function handleCopy(format: "tsv" | "markdown" = "tsv") {
-    if (format === "markdown" && (!pageViewEnabled || !isMultiCell)) return;
+  async function handleCopy(format: "tsv" | "markdown" | "csv" = "tsv") {
+    if (format !== "tsv" && (!pageViewEnabled || !range)) return;
     let text: string;
     if (range) {
       const refusal = resultRangeCopyRefusal(resultPage, range);
@@ -3255,8 +3256,8 @@ function ResultTable({
         showFeedback(t(isMultiCell ? "result.copyRangeBlocked" : refusal === "truncated" ? "result.copyTruncatedBlocked" : "result.copyNotAllowed"), "error");
         return;
       }
-      if (isMultiCell) {
-        const serialize = format === "markdown" ? serializeResultRangeMarkdown : serializeResultRangeTsv;
+      if (isMultiCell || format !== "tsv") {
+        const serialize = { csv: serializeResultRangeCsv, markdown: serializeResultRangeMarkdown, tsv: serializeResultRangeTsv }[format];
         const serialized = serialize(resultPage, range);
         if (serialized === null) return;
         text = serialized;
@@ -3327,6 +3328,13 @@ function ResultTable({
             title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
             onClick={() => void handleCopy("markdown")}>
             {t("result.copyRangeMarkdown")}
+          </Button>
+        )}
+        {pageViewEnabled && range && (
+          <Button type="button" size="sm" variant="outline" disabled={copyRefusal !== null}
+            title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+            onClick={() => void handleCopy("csv")}>
+            {t("result.copyRangeCsv")}
           </Button>
         )}
         <QueryResultCellViewer

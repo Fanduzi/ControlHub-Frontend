@@ -500,7 +500,7 @@ test.describe("T13-A result contract consumption", () => {
         ["15", "page2-e", "p2"],
         ["14", "page2-d", "p2"],
         ["13", "page2-c", "p2"],
-        ["12", "page2-b", "p2"],
+        ["12", " =1+1", "p2"],
         ["11", '{"orderNo":9007199254740993,"status":"open"}', "p2"],
         ["10", "plain2", "line1\nline2"],
         ["9", "plain", 'x|,"y'],
@@ -1101,6 +1101,7 @@ test.describe("T13-A result contract consumption", () => {
         await expect(alert).toBeVisible({ timeout: 15_000 });
         await expect(page.getByRole("grid")).toHaveCount(0);
         await expect(markdown).toHaveCount(0);
+        await expect(page.getByRole("button", { name: "Copy as CSV" })).toHaveCount(0);
         await expect(page.getByTestId("export-csv")).toHaveCount(0);
         await expect(page.getByTestId("export-json")).toHaveCount(0);
         await expect.poll(readClipboard).toBe(cleanCopy);
@@ -1268,6 +1269,45 @@ test.describe("T13-A result contract consumption", () => {
     await cell(1, 1).click({ modifiers: ["Shift"] });
     await expect(markdown).toBeDisabled();
     await expect.poll(readClipboard).toBe(tsv);
+  });
+
+  test("copies a CSV selection in displayed order without loading another page", async ({ page }) => {
+    await openReady(page);
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const submissions: string[] = [];
+    page.on("request", (req) => {
+      if (req.method() === "POST" && /\/query-targets\/\d+\/execute$/.test(new URL(req.url()).pathname)) submissions.push(req.url());
+    });
+    await runSql(page, "select id, pad, note, secret from query_e2e_aux.t13_cells where id in (2,6,7,9,10,12) order by id");
+    await page.getByRole("button", { name: "Sort id ascending", exact: true }).click();
+    await page.getByRole("button", { name: "Sort id descending", exact: true }).click();
+    const rows = page.getByRole("grid").locator("tbody tr");
+    const cell = (row: number, col: number) => rows.nth(row).getByRole("gridcell").nth(col);
+    const copy = page.getByRole("button", { name: "Copy as CSV", exact: true });
+    const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+    await expect(cell(0, 0)).toHaveText("12");
+    await cell(0, 1).click();
+    await cell(4, 2).click({ modifiers: ["Shift"] });
+    await copy.click();
+    const expected = ['\' =1+1,p2', 'plain2,"line1\nline2"', 'plain,"x|,""y"', ',sql-null', ',empty-str'].join("\r\n");
+    await expect.poll(clipboard).toBe(expected);
+    await expect(page.getByTestId("export-csv")).toBeDisabled();
+
+    // Each refusal preserves the exact CSV the user just copied.
+    for (const [row, left, right] of [[0, 2, 3], [5, 1, 2]]) {
+      await cell(row, left).click();
+      await cell(row, right).click({ modifiers: ["Shift"] });
+      await expect(copy).toBeDisabled();
+      await expect.poll(clipboard).toBe(expected);
+    }
+    await page.getByRole("button", { name: "Visible columns" }).click();
+    await page.getByRole("checkbox", { name: "pad", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await cell(0, 0).click();
+    await cell(0, 1).click({ modifiers: ["Shift"] });
+    await expect(copy).toBeDisabled();
+    await expect.poll(clipboard).toBe(expected);
+    expect(submissions).toHaveLength(1);
   });
 
   test("resizes a column and copies only permitted result ranges", async ({
