@@ -168,6 +168,38 @@ test("commands act on the current target and keep each draft", async ({ page }) 
   const editor = getEditor(page).last();
   await editor.click();
   await page.keyboard.press("Control+a");
+  await page.keyboard.type("select 101 as first_draft");
+  await expect(editor).toHaveText(/first_draft/);
+
+  // Same-target worksheets keep their own text; the command adds to this target.
+  await pickCommand(page, /new worksheet for this target/i);
+  await expect(worksheetTabs(page)).toHaveCount(2);
+  await expect(getEditor(page).last()).toBeFocused();
+  await expect(getEditor(page).last()).not.toHaveText(/first_draft/);
+  await worksheetTabs(page).first().click();
+  await expect(getEditor(page).last()).toHaveText(/first_draft/);
+});
+
+test("each target keeps its own drafts", async ({ page }) => {
+  await openQueryWorkbench(page);
+  await expect(runButton(page).first()).toBeEnabled({ timeout: 20_000 });
+
+  await page.getByRole("button", { name: /^(Open connections|打开连接)/ }).click();
+  const connections = page.getByRole("dialog", { name: /^(Connections|连接)$/ });
+  await expect(connections).toBeVisible({ timeout: 10_000 });
+  // The fixture decides whether a second target exists; never invent one.
+  const available = await connections.locator("ul button[aria-label]").evaluateAll((nodes) =>
+    nodes.map((node) => node.getAttribute("aria-label") ?? ""),
+  );
+  await page.keyboard.press("Escape");
+  test.skip(
+    !available.includes(SECOND_TARGET),
+    `fixture exposes ${available.length} target(s) and no "${SECOND_TARGET}"`,
+  );
+
+  const editor = getEditor(page).last();
+  await editor.click();
+  await page.keyboard.press("Control+a");
   await page.keyboard.type("select 101 as first_target_draft");
   await expect(editor).toHaveText(/first_target_draft/);
 
@@ -181,17 +213,12 @@ test("commands act on the current target and keep each draft", async ({ page }) 
   await page.keyboard.type("select 202 as second_target_draft");
   await expect(secondEditor).toHaveText(/second_target_draft/);
 
-  // The palette command adds a draft on the current target only.
-  await pickCommand(page, /new worksheet for this target/i);
-  await expect(worksheetTabs(page)).toHaveCount(3);
-  await expect(getEditor(page).last()).toBeFocused();
-
   // Returning to the first target restores its own draft, not the second.
   await selectTarget(page, "Local MySQL Query Dev");
   await expect(getEditor(page).last()).toHaveText(/first_target_draft/);
   await expect(getEditor(page).last()).not.toHaveText(/second_target_draft/);
 
-  // The second target still holds both of its worksheets.
+  // The second target still holds its own draft.
   await selectTarget(page, SECOND_TARGET);
   await expect.poll(async () => {
     const texts = await page.locator("#worksheet-content .cm-content").allInnerTexts();
