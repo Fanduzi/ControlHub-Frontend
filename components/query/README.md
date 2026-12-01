@@ -33,6 +33,8 @@ Approved Redis keys appear in the existing Objects pane. The command editor, Run
 
 The **Open this worksheet's query history** command moves keyboard focus into the history panel. After the list loads, focus lands on **Search loaded history**. If the read fails, focus lands on **Retry**. Pressing Enter there requests the list again.
 
+**My AI queries** reviews personally owned AI executions across targets. It supports exact execution-ID lookup and MCP `aiExecutionId` links. Use **Import SQL handoff** on a matching SQL record to open the existing file picker and load a new draft on its target and recorded PostgreSQL connection and schema.
+
 **Search loaded history** filters only the active history panel's already-loaded SQL previews and visible error codes. The withheld-statement placeholder and raw errors are not searchable. The keyword is temporary and is reset on worksheet/target/connection changes; explicit status/date filters, pagination, and authorized history restore remain unchanged.
 
 **Open SQL file** is available on SQL workbench targets after workspace load. It opens one bounded local UTF-8 `.sql` file as a new plain-text worksheet scoped to the active target and connection/schema, without putting the filename in the workspace or running anything. An async read whose scope changes is discarded. Imported text follows ordinary workspace autosave and explicit governed Run. **Download SQL draft** saves an eligible visible ordinary draft as `worksheet.sql` locally, with the same text and byte constraints so it can reopen unchanged. It does not read template values, history, result rows, or the network, and does not change result export permissions.
