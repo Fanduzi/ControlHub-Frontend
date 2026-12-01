@@ -176,6 +176,7 @@ export async function executeQueryTarget(
       : {}),
     ...(input.maxRows !== undefined ? { maxRows: input.maxRows } : {}),
     ...(input.pagination !== undefined ? { pagination: input.pagination } : {}),
+    ...(input.mongoSnapshot ? { mongoSnapshot: input.mongoSnapshot } : {}),
   };
 
   try {

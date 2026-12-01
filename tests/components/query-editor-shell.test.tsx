@@ -96,6 +96,31 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     expect(screen.queryByRole("tab", { name: "Server draft" })).toBeNull();
   });
 
+  it("requires a new MongoDB paging opt-in after retargeting the same draft", async () => {
+    const original = buildReadyTarget({
+      displayName: "Mongo Events A",
+      connectionContext: { engine: "mongodb" },
+      capability: { queryKind: "mongo", editorMode: "mongo", languageLabel: "Mongo query" },
+      availableActions: { run: true, mongoPaging: true },
+    });
+    const replacement = { ...original, resourceId: 31, displayName: "Mongo Events B" };
+    const store = new SchemaCatalog();
+    const layout = (target: QueryTarget) => (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0} onActiveTargetChange={() => {}} schemaStore={store} />
+      </NextIntlClientProvider>
+    );
+    const user = userEvent.setup();
+    const { rerender } = render(layout(original));
+    const paging = { name: "Read MongoDB results in snapshot pages" };
+    await user.click(await screen.findByRole("checkbox", paging));
+    expect(screen.getByRole("checkbox", paging)).toBeChecked();
+    rerender(layout(replacement));
+    await user.click(await screen.findByRole("button", { name: /change target to Mongo Events B/i }));
+    await user.click(screen.getByRole("button", { name: /^change target$/i }));
+    expect(await screen.findByRole("checkbox", paging)).not.toBeChecked();
+  });
+
   it("locks a persisted worksheet whose target is unavailable until it is explicitly retargeted", async () => {
     mockGetQueryWorkspace.mockResolvedValueOnce({
       version: 3,
@@ -1024,6 +1049,8 @@ vi.mock("next-themes", () => ({
 }));
 
 import { QueryWorkbench } from "@/components/query/query-workbench";
+import { QueryEditorShell } from "@/components/query/query-editor-shell";
+import { SchemaCatalog } from "@/lib/schema-catalog";
 import { EMPTY_FILTERS } from "@/lib/query-target-display";
 import { copyToClipboard } from "@/lib/clipboard";
 import {

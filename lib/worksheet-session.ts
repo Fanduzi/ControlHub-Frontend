@@ -973,7 +973,7 @@ export class WorksheetSession {
     });
   }
 
-  async run(scopedStatement?: string): Promise<void> {
+  async run(scopedStatement?: string, mongoPaging = false): Promise<void> {
     const worksheet = this.active;
     if (worksheet.isExecuting || worksheet.statement.trim() === "") return;
     const engine = this.engineFor(worksheet.targetResourceId);
@@ -1009,7 +1009,7 @@ export class WorksheetSession {
       ...(statementChanged ? { previewProvenance: null } : {}),
       ...(engine === "redis" || engine === "mongodb" ? { result: null, resultPagination: null } : {}),
     });
-    await this.applyPage(worksheet.id, requestId, worksheet.targetResourceId, 1, worksheet.pageSize, worksheet.maxRows, worksheet.templateStatementId, undefined, executedStatement);
+    await this.applyPage(worksheet.id, requestId, worksheet.targetResourceId, 1, worksheet.pageSize, worksheet.maxRows, worksheet.templateStatementId, undefined, executedStatement, mongoPaging);
   }
 
   async runSelectedSqlBatch(editor: EditorState): Promise<boolean> {
@@ -1846,6 +1846,7 @@ export class WorksheetSession {
     clickHouseGeneration: string | undefined,
     includePagination: boolean,
     statement: string,
+    mongoSnapshot?: string,
   ): Promise<QueryExecuteResponse | null> {
     const engine = this.engineFor(targetId);
     const pg = engine === "postgresql";
@@ -1873,6 +1874,7 @@ export class WorksheetSession {
         statement,
         ...(clickHouseGeneration ? { clickHouseGeneration } : {}),
         ...(includePagination ? { pagination: { page, pageSize } } : {}),
+        ...(mongoSnapshot ? { mongoSnapshot } : {}),
         ...(database !== undefined ? { database } : {}),
         ...(schema !== undefined ? { schema } : {}),
         ...(clientExecutionId !== undefined ? { clientExecutionId } : {}),
@@ -1892,6 +1894,7 @@ export class WorksheetSession {
     templateStatementId: number | null,
     pageGeneration?: string,
     statementOverride?: string,
+    startMongoSnapshot = false,
   ): Promise<void> {
     const worksheet = this.worksheets.find((ws) => ws.id === worksheetId);
     if (!worksheet || worksheet.requestId !== requestId) return;
@@ -1911,7 +1914,11 @@ export class WorksheetSession {
     });
     try {
       const engine = this.engineFor(targetId);
+      const mongoSnapshot = engine === "mongodb" ? worksheet.result?.mongoSnapshot : undefined;
       const generation = pageGeneration ?? (engine === "clickhouse" ? this.generationFor(targetId) : undefined);
+      const paged = engine === "mongodb"
+        ? startMongoSnapshot || Boolean(mongoSnapshot)
+        : engine !== "redis" && (!generation || pageGeneration !== undefined || this.clickHousePagingFor(targetId));
       const response = await this.executePage(
         worksheet,
         targetId,
@@ -1921,8 +1928,9 @@ export class WorksheetSession {
         controller.signal,
         clientExecutionId,
         generation,
-        engine !== "redis" && engine !== "mongodb" && (!generation || pageGeneration !== undefined || this.clickHousePagingFor(targetId)),
+        paged,
         statement,
+        worksheet.resultPagination?.pageSize === pageSize ? mongoSnapshot : undefined,
       );
       if (!response) return;
       // Fail closed on a context echo that mismatches the request binding —
