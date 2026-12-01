@@ -2,6 +2,7 @@ import { apiClient, ApiError } from "@/services/api-client";
 import type {
   ExplainRequest,
   ExplainResponse,
+  PersonalExecutionPage,
   QueryExecuteRequest,
   QueryExecuteResponse,
   QueryExecutionCursorPage,
@@ -231,6 +232,17 @@ export async function listQueryExecutions(
       ? await apiClient<QueryExecutionCursorPagePayload>(url, { signal: params.signal })
       : await apiClient<QueryExecutionCursorPagePayload>(url);
   return parseQueryExecutionCursorPage(payload);
+}
+
+export async function listOwnAIExecutions(
+  query: { executionId?: string; beforeId?: string },
+  signal: AbortSignal,
+): Promise<PersonalExecutionPage> {
+  const params = new URLSearchParams();
+  if (query.executionId) params.set("executionId", query.executionId);
+  if (query.beforeId) params.set("beforeId", query.beforeId);
+  const suffix = params.size ? `?${params}` : "";
+  return apiClient(`/me/ai-query-executions${suffix}`, { signal });
 }
 
 /** Fetch full SQL only through the backend's owner-only execution-statement gate. */
