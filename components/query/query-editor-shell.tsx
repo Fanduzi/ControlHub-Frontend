@@ -15,6 +15,7 @@ import type {
   QueryExecutionFilter,
   QueryExecutionHistoryExecution,
   QueryExecutionRecord,
+  PersonalExecutionSummary,
   QueryResultCellValue,
   QueryExecutionStatus,
   TablePreviewRequest,
@@ -53,6 +54,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
+import { PersonalQueryHistory } from "@/components/query/personal-query-history";
 import { QueryHistoryPanel } from "@/components/query/query-history-panel";
 import { QueryGovernancePanel } from "@/components/query/query-governance-panel";
 import { QueryResultCellViewer } from "@/components/query/query-result-cell-viewer";
@@ -149,6 +151,7 @@ function sqlFileScope(worksheet: Worksheet): string {
 }
 
 type QueryEditorShellProps = {
+  aiExecutionId?: string;
   clickHouseCatalog?: ClickHouseWorksheetCatalog;
   targets: QueryTarget[];
   activeTarget: QueryTarget;
@@ -193,7 +196,7 @@ type NavigationCapability = {
   readonly onNavigate: (foreignKey: string, localValues: readonly string[]) => void;
 };
 
-export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, catalogLocation, onCatalogOpened, targetSelectionVersion, explicitActiveTarget = false, onActiveTargetChange, onActiveDatabaseChange, schemaStore, pendingPreviewEvent, onPreviewConsumed, onChooseTarget, pendingInsertEvent, onInsertConsumed }: QueryEditorShellProps) {
+export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, activeTarget, catalogLocation, onCatalogOpened, targetSelectionVersion, explicitActiveTarget = false, onActiveTargetChange, onActiveDatabaseChange, schemaStore, pendingPreviewEvent, onPreviewConsumed, onChooseTarget, pendingInsertEvent, onInsertConsumed }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
@@ -247,7 +250,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
   const [sqlFileNotice, setSqlFileNotice] = useState<{ kind: SqlFileNotice; scope: string } | null>(null);
   const [isReadingSqlFile, setIsReadingSqlFile] = useState(false);
   const sqlFileInputRef = useRef<HTMLInputElement>(null);
-  const sqlFileRequestRef = useRef<{ scope: string; invalidated: boolean; reading: boolean } | null>(null);
+  const sqlFileRequestRef = useRef<{ scope: string; invalidated: boolean; reading: boolean; review?: PersonalExecutionSummary } | null>(null);
   useEffect(() => session.subscribe(() => {
     const request = sqlFileRequestRef.current;
     const scope = sqlFileScope(session.active);
@@ -552,13 +555,21 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
     }
   }
 
-  function chooseSqlFile() {
-    if (!canOpenSqlFile || sqlFileRequestRef.current?.reading) return;
+  function canImportReview(record: PersonalExecutionSummary) {
+    if (!canOpenSqlFile || !canExecute || isReadingSqlFile || record.status !== "success" ||
+        record.targetId !== session.active.targetResourceId || record.engine !== worksheetEngine) return false;
+    return record.engine !== "postgresql" || Boolean(record.schema && worksheetTarget?.connections?.some(
+      (connection) => connection.database === record.database && connection.enabled && connection.runtime === "secret_resolved",
+    ));
+  }
+
+  function chooseSqlFile(review?: PersonalExecutionSummary) {
+    if (!canOpenSqlFile || sqlFileRequestRef.current?.reading || (review && !canImportReview(review))) return;
     if (session.list.length >= MAX_WORKSHEETS) {
       setWorksheetLimitReached(true);
       return;
     }
-    sqlFileRequestRef.current = { scope: sqlFileScope(session.active), invalidated: false, reading: false };
+    sqlFileRequestRef.current = { scope: sqlFileScope(session.active), invalidated: false, reading: false, review };
     setSqlFileNotice(null);
     sqlFileInputRef.current?.click();
   }
@@ -591,8 +602,15 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
       setWorksheetLimitReached(true);
       return;
     }
+    const pg = request.review?.engine === "postgresql" ? request.review : undefined;
+    if (pg && !targetsByIdRef.current.get(source.targetResourceId)?.connections?.some(
+      (row) => row.database === pg.database && row.enabled && row.runtime === "secret_resolved",
+    )) {
+      showSqlFileNotice("context");
+      return;
+    }
     if (!session.restoreDraft({ targetId: source.targetResourceId, statement: result.statement,
-      activeDatabase: source.activeDatabase, activeSchema: source.activeSchema }, { enforceWorkspaceBudget: true })) {
+      activeDatabase: pg?.database ?? source.activeDatabase, activeSchema: pg?.schema ?? source.activeSchema }, { enforceWorkspaceBudget: true })) {
       showSqlFileNotice("capacity");
       return;
     }
@@ -1355,7 +1373,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
             <span id={sqlFileHintId} className="sr-only">{t("sqlFile.hint")}</span>
             <Button type="button" variant="ghost" size="sm" className="shrink-0"
               aria-label={t("sqlFile.open")} aria-describedby={sqlFileHintId} title={t("sqlFile.hint")}
-              disabled={!canOpenSqlFile || isReadingSqlFile} onClick={chooseSqlFile}>
+              disabled={!canOpenSqlFile || isReadingSqlFile} onClick={() => chooseSqlFile()}>
               <FileUp aria-hidden="true" />
               <span className="hidden sm:inline">{t("sqlFile.open")}</span>
             </Button>
@@ -1471,6 +1489,8 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
             );
           })}
         </div>
+        <PersonalQueryHistory key={aiExecutionId ?? "recent"} initialExecutionId={aiExecutionId}
+          activeTargetId={activeWorksheet.targetResourceId} canImport={canImportReview} onImport={chooseSqlFile} />
         <div className="hidden items-center gap-2 pr-3 text-xs text-muted-foreground sm:flex">
           <Badge variant="outline" className="border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
             {t("editor.readonlyBadge")}

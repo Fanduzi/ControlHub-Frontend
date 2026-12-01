@@ -25,6 +25,7 @@ import { useClickHouseWorksheetCatalog } from "@/lib/use-clickhouse-worksheet-ca
 import { ClickHouseWorksheetObjects } from "@/components/query/clickhouse-worksheet-objects";
 import { ClickHousePreview } from "@/components/query/clickhouse-preview";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
+import { parseAIExecutionId, PersonalQueryHistory } from "@/components/query/personal-query-history";
 import { QueryWorkbenchNavigator } from "@/components/query/query-workbench-navigator";
 import { QueryCatalogSearch } from "@/components/query/query-catalog-search";
 import { QueryObjectExplorer } from "@/components/query/query-object-explorer";
@@ -549,8 +550,14 @@ export function QueryWorkbench({
     setPendingInsertEvent({ id: previewGeneration.current, object });
   }
 
+  const aiExecutionId = parseAIExecutionId(searchParams.get("aiExecutionId"));
+  const hasEditor = activeTarget && !(activeTarget.availableActions.clickHousePreview && !activeTarget.availableActions.run);
+
   return (
     <div className="flex min-h-0 flex-col gap-0">
+      {!hasEditor && <div className="flex justify-end border-b border-border px-3 py-2">
+        <PersonalQueryHistory key={aiExecutionId ?? "recent"} initialExecutionId={aiExecutionId} />
+      </div>}
       {loadedTargets.length > 0 ? (
         <>
           <QueryContextBar
@@ -721,6 +728,7 @@ export function QueryWorkbench({
             <div className="min-w-0 flex-1">
               {activeTarget.availableActions.clickHousePreview && <details className="border-b p-2"><summary className="cursor-pointer text-sm">{t("clickHousePreview.title")}</summary><ClickHousePreview key={activeTarget.resourceId} targetId={activeTarget.resourceId} /></details>}
               <QueryEditorShell
+                aiExecutionId={aiExecutionId}
                 clickHouseCatalog={chCatalog}
                 targets={cachedTargets}
                 activeTarget={activeTarget}

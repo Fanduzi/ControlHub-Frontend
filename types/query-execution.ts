@@ -12,6 +12,24 @@ import type { ResultDisclosureMode } from "@/types/query-disclosure";
  */
 
 /** Terminal status of an execution attempt. Matches the backend enum. */
+export type PersonalExecutionSummary = {
+  executionId: string;
+  targetId: number;
+  targetName: string;
+  engine: string;
+  principal: string;
+  database?: string;
+  schema?: string;
+  status: QueryExecutionStatus;
+  rowCount: number;
+  createdAt: string;
+};
+
+export type PersonalExecutionPage = {
+  items: PersonalExecutionSummary[];
+  nextBeforeId?: string;
+};
+
 export type QueryExecutionStatus =
   | "success"
   | "rejected"

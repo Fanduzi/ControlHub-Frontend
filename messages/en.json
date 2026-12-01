@@ -1708,6 +1708,28 @@
       "page": "Page {page}",
       "pageSize": "Page size"
     },
+    "aiHistory": {
+      "openSql": "Import SQL handoff",
+      "openTarget": "Open source target",
+      "title": "My AI queries",
+      "description": "Review executions from your personal query tokens.",
+      "executionId": "Execution ID",
+      "find": "Find execution",
+      "recent": "Recent executions",
+      "invalidId": "Enter a valid positive execution ID.",
+      "loading": "Loading your AI queries…",
+      "error": "Could not load your AI queries.",
+      "retry": "Retry",
+      "notFound": "No matching execution in your AI queries.",
+      "empty": "Your personal query tokens have no recorded executions.",
+      "target": "Target",
+      "principal": "Query identity",
+      "state": "Status",
+      "time": "Executed at",
+      "rows": "Executed rows",
+      "older": "Older executions",
+      "unavailableTarget": "Target {id}"
+    },
     "history": {
       "title": "Query history",
       "loading": "Loading history…",

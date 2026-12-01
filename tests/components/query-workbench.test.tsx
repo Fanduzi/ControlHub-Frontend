@@ -26,6 +26,7 @@ vi.mock("@/services/query-executions", async () => {
     executeQueryTarget: vi.fn(),
     explainQueryTarget: vi.fn(),
     listQueryExecutions: vi.fn(),
+    listOwnAIExecutions: vi.fn(),
     navigateRelatedRecords: vi.fn(),
   };
 });
@@ -129,6 +130,7 @@ import {
   executeQueryTarget,
   explainQueryTarget,
   listQueryExecutions,
+  listOwnAIExecutions,
   QueryExecuteError,
 } from "@/services/query-executions";
 import { getQueryTargets } from "@/services/query-targets";
@@ -1465,6 +1467,31 @@ describe("QueryWorkbench target switching (ready targets)", () => {
     await user.click(screen.getByRole("tab", { name: /^Worksheet 1$/ }));
     expect(screen.queryByText("Opened in a new worksheet. Nothing was run.")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue("select 1");
+  });
+
+  it("imports an AI SQL handoff into a new worksheet on the recorded PostgreSQL connection", async () => {
+    const user = userEvent.setup();
+    const pg = buildSwitchTargets()[0]!;
+    pg.connectionContext.engine = "postgresql";
+    pg.connections = ["first", "orders"].map((database) => ({ database, defaultSchema: "public", enabled: true, environmentPolicy: "non_prod_only", runtime: "secret_resolved" }));
+    vi.mocked(listOwnAIExecutions).mockResolvedValue({ items: [{
+      executionId: "91", targetId: pg.resourceId, targetName: pg.displayName, engine: "postgresql",
+      database: "orders", schema: "app", principal: "Alice MCP", status: "success", rowCount: 2, createdAt: "2026-11-30T12:00:00Z",
+    }] });
+    mockExecuteQueryTarget.mockClear();
+    renderWithTargets([pg]);
+    await user.click(await screen.findByRole("button", { name: "My AI queries" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "My AI queries" }));
+    await user.click(await dialog.findByRole("button", { name: "91" }));
+    await user.click(await dialog.findByRole("button", { name: "Import SQL handoff" }));
+    const sql = "SELECT id FROM app.orders";
+    const file = new File([sql], "query-91.sql");
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode(sql).buffer });
+    fireEvent.change(screen.getByTestId("worksheet-sql-file"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(sql));
+    await waitFor(() => expect(vi.mocked(putQueryWorkspace).mock.calls.some(([, worksheets]) => worksheets.some((ws) =>
+      ws.statement === sql && ws.targetResourceId === pg.resourceId && ws.activeDatabase === "orders" && ws.activeSchema === "app"))).toBe(true));
+    expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
   });
 
   it("ignores a delayed SQL file import after switching targets", async () => {
