@@ -1,5 +1,7 @@
 # scripts/e2e
 
+`first-query-onboarding.mjs` runs against disposable engines from the backend's `TestFirstQueryOnboardingHTTP`. It starts with two registered targets without saved credentials. An administrator saves a wrong reference, sees a classified failure, repairs it and retests. A separate editor runs each first read in `/query` and receives a controlled refusal for administrator probes.
+
 `cross-engine-order-triage.mjs` uses the disposable `TestCrossEngineOrderTriageHTTP` backend fixture. An editor uses the SQL catalog, executes a PostgreSQL order lookup, discovers a Redis key and opens its GET draft, then finds the approved MongoDB failure field on a second snapshot page. The backend checks attributed audits and a second editor's refusal boundaries.
 
 `mongo-worksheet.mjs` verifies the real MongoDB worksheet. The `snapshot-pages` feature case enables snapshot paging, reads a bounded second page, and checks that the result contains the approved scalar nested field.

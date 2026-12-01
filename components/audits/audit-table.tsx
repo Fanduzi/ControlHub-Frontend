@@ -54,6 +54,7 @@ const KNOWN_AUDIT_EVENT_TYPES = [
   "inventory.ingestion.confirmed",
   "query.executed",
   "query.explain",
+  "query.credential.tested",
   "query.credential.updated",
   "query.credential.deleted",
   "query.schema.databases.listed",
