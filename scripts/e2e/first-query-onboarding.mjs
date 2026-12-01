@@ -89,6 +89,15 @@ try {
     await expect(dialog.getByText("Connection verified.", { exact: true })).toBeVisible();
     await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect(dialog).toBeHidden();
+    if (item.database) {
+      await admin.getByRole("button", { name: `${item.target} · ${item.database}`, exact: true }).click();
+      await expect(ref).toHaveValue(`${item.prefix}_OK`);
+      await expect(dialog.getByRole("textbox", { name: "Database name" })).toHaveValue(item.database);
+      await expect(dialog.getByRole("textbox", { name: "Database name" })).toBeDisabled();
+      await expect(dialog.getByText("Connection verified.", { exact: true })).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+      await expect(dialog).toBeHidden();
+    }
   }
 
   const editor = await login("editor");

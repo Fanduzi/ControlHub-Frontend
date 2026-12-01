@@ -733,18 +733,26 @@ export function QueryCredentialSettings({
                 ) ?? targetList[0]
               }
               database={dialogTarget.database}
-              onCredentialChanged={(refreshConnectionList) => {
-                if (!refreshConnectionList) {
+              onCredentialChanged={(database, saved) => {
+                if (!database) {
                   void fetchAllCredentialStatuses(targetList);
                   return;
                 }
                 const targetId = dialogTarget.resourceId;
-                void getQueryTargets({ targetId }).then(({ items }) => {
-                  const refreshed = items.find((item) => item.resourceId === targetId);
-                  if (refreshed) {
-                    setTargetList((current) => current.map((item) => item.resourceId === targetId ? refreshed : item));
+                setTargetList((current) => current.map((item) => {
+                  if (item.resourceId !== targetId) return item;
+                  const connections = (item.connections ?? []).filter((entry) => entry.database !== database);
+                  if (saved?.configured && saved.defaultSchema) {
+                    connections.push({
+                      database,
+                      defaultSchema: saved.defaultSchema,
+                      enabled: saved.enabled,
+                      environmentPolicy: saved.environmentPolicy,
+                      runtime: saved.runtimeStatus,
+                    });
                   }
-                }).catch(() => setTargetLoadError(t("errors.loadTargetsFailed")));
+                  return { ...item, connections };
+                }));
               }}
               onClose={() => setDialogTarget(null)}
             />
@@ -2169,7 +2177,7 @@ function CredentialDetailPanel({
   target: QueryTarget;
   /** Composite connection segment — required for PostgreSQL rows, "" otherwise. */
   database: string;
-  onCredentialChanged: (refreshConnectionList: boolean) => void;
+  onCredentialChanged: (database: string | undefined, saved?: QueryCredentialStatusResponse) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("queryCredentialSettings");
@@ -2304,7 +2312,7 @@ function CredentialDetailPanel({
       setCredential(result);
       setSuccess(t("detail.saved"));
       setIsDirty(false);
-      onCredentialChanged(isPostgres);
+      onCredentialChanged(result.database, result);
     } catch {
       if (activeTargetIdRef.current !== targetId) return;
       setError(t("errors.saveFailed"));
@@ -2328,7 +2336,7 @@ function CredentialDetailPanel({
       if (activeTargetIdRef.current !== targetId) return;
       setSuccess(t("detail.removed"));
       setShowRemoveConfirm(false);
-      onCredentialChanged(isPostgres);
+      onCredentialChanged(connectionDatabase);
     } catch {
       if (activeTargetIdRef.current !== targetId) return;
       setError(t("errors.removeFailed"));
