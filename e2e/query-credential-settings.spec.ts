@@ -477,7 +477,7 @@ test.describe("Query credential settings", () => {
     await expect(credentialRef).not.toHaveValue("", { timeout: 15_000 });
 
     await dialog
-      .getByRole("button", { name: "Save" })
+      .getByRole("button", { name: "Save", exact: true })
       .click();
     await expect(dialog.getByRole("status")).toHaveText(
       "Credential metadata saved.",

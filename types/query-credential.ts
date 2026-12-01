@@ -42,6 +42,12 @@ export type QueryCredentialWritableEnvironmentPolicy =
  * PostgreSQL rows (addressed via the ?database= selector); they are absent
  * for legacy MySQL/TiDB rows.
  */
+export type QueryConnectionTestResult = {
+  status: Exclude<QueryCredentialRuntimeStatus, "secret_resolved"> |
+    "connected" | "authentication_failed" | "database_mismatch" | "database_unavailable" |
+    "schema_unavailable" | "timeout" | "connection_failed" | "version_unsupported";
+};
+
 export type QueryCredentialStatusResponse = {
   resourceId: number;
   configured: boolean;

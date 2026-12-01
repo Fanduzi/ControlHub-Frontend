@@ -161,6 +161,7 @@
       "inventory_ingestion_confirmed": "盘点导入确认",
       "query_executed": "查询执行",
       "query_explain": "查询 Explain",
+      "query_credential_tested": "查询连接已测试",
       "query_credential_updated": "查询凭证更新",
       "query_credential_deleted": "查询凭证删除",
       "query_schema_databases_listed": "列出数据库",
@@ -2114,6 +2115,31 @@
     }
   },
   "queryCredentialSettings": {
+    "connectionTest": {
+      "databaseLabel": "数据库名",
+      "schemaLabel": "默认 schema",
+      "button": "测试已保存的连接",
+      "testing": "正在测试连接…",
+      "requestFailed": "无法完成连接测试，请重试。",
+      "outcomes": {
+        "connected": "连接验证成功。",
+        "missing_metadata": "请先保存凭据引用。",
+        "invalid_ref": "请保存有效的凭据引用。",
+        "disabled": "请启用并保存连接后再测试。",
+        "policy_blocked": "环境策略禁止测试此连接。",
+        "secret_missing": "服务端找不到已保存的密钥引用。请检查引用名和服务端配置。",
+        "binding_mismatch": "凭据与已登记的地址不匹配。请检查已保存的引用。",
+        "database_mismatch": "凭据指向其他数据库。请保存与当前库对应的引用。",
+        "database_unavailable": "数据库不存在，或此凭据无法访问。",
+        "schema_unavailable": "默认 schema 不存在或无法访问。请检查 schema 和权限。",
+        "authentication_failed": "数据库认证失败。请检查已保存的凭据引用。",
+        "unsupported_target": "此引擎暂不支持连接测试。",
+        "incomplete_connection": "请先设置目标地址和端口。",
+        "version_unsupported": "此 PostgreSQL 版本超出支持范围。",
+        "timeout": "连接测试超时。请检查网络可达性后重试。",
+        "connection_failed": "无法连接数据库。请检查目标地址、网络和 TLS 配置。"
+      }
+    },
     "common": {
       "actions": {
         "cancel": "取消"
