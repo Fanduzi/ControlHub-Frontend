@@ -79,6 +79,7 @@ import {
 import type { QueryEditorThemePreference } from "@/lib/query-editor-preferences";
 import { formatQueryStatement } from "@/lib/query-sql-format";
 import { canDownloadWorksheetSql, readWorksheetSqlFile, type SqlFileError } from "@/lib/worksheet-sql-file";
+import { RedisKeySearch } from "@/components/query/redis-key-search";
 import { QueryObjectQuickNavigator } from "@/components/query/query-object-quick-navigator";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
 import {
@@ -196,6 +197,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
   const t = useTranslations("queryWorkbench");
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
+  const [mongoPagedWorksheet, setMongoPagedWorksheet] = useState<Pick<Worksheet, "id" | "targetResourceId"> | null>(null);
   const [renamingWorksheetId, setRenamingWorksheetId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [editorHeight, setEditorHeight] = useState(DEFAULT_QUERY_EDITOR_HEIGHT);
@@ -495,6 +497,13 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
   sqlFileAllowedRef.current = canOpenSqlFile;
   const sqlFileHintId = useId();
   const isRedisTarget = worksheetTarget?.capability.editorMode === "redis";
+  const canPageMongo = worksheetTarget?.availableActions.mongoPaging === true;
+  if (mongoPagedWorksheet?.id === activeWorksheet.id &&
+      (mongoPagedWorksheet.targetResourceId !== activeWorksheet.targetResourceId || !canPageMongo)) {
+    setMongoPagedWorksheet(null);
+  }
+  const mongoPagingEnabled = canPageMongo && mongoPagedWorksheet?.id === activeWorksheet.id &&
+    mongoPagedWorksheet.targetResourceId === activeWorksheet.targetResourceId;
   const isNativeCommandTarget = isRedisTarget || worksheetTarget?.capability.editorMode === "mongo";
   const worksheetTabs = isNativeCommandTarget ? WORKSHEET_TABS.filter((tab) => tab.id !== "savedStatements") : WORKSHEET_TABS;
   const displayedTab = isNativeCommandTarget && activeTab === "savedStatements" ? "worksheet" : activeTab;
@@ -1161,7 +1170,7 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
     if (!runEnabled || !activeMaxRowsDraftIsValid()) {
       return;
     }
-    await session.run(editorRunScopeText());
+    await session.run(editorRunScopeText(), mongoPagingEnabled);
     void refreshHistory(session.activeId);
   }
 
@@ -1473,6 +1482,31 @@ export function QueryEditorShell({ clickHouseCatalog, targets, activeTarget, cat
       {worksheetTarget ? (
         <>
           <QueryGovernancePanel target={worksheetTarget} />
+          {isRedisTarget && worksheetTarget.availableActions.redisKeySearch && (
+            <div className="border-b border-border px-3 py-2">
+              <RedisKeySearch
+                key={`${activeWorksheet.id}/${activeWorksheet.targetResourceId}`}
+                targetId={activeWorksheet.targetResourceId}
+                onOpenKey={(key) => {
+                  if (!session.add(activeWorksheet.targetResourceId)) {
+                    setWorksheetLimitReached(true);
+                    return;
+                  }
+                  editActiveStatement(`GET ${key}`);
+                  setActiveTab("worksheet");
+                  pendingEditorFocusRef.current = true;
+                }}
+              />
+            </div>
+          )}
+          {worksheetTarget.availableActions.mongoPaging && (
+            <label className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" title={t("mongoPaging.hint")}>
+              <input type="checkbox" checked={mongoPagingEnabled} onChange={(event) => setMongoPagedWorksheet(event.target.checked ? {
+                id: activeWorksheet.id, targetResourceId: activeWorksheet.targetResourceId,
+              } : null)} />
+              {t("mongoPaging.label")}
+            </label>
+          )}
           {!isRedisTarget && <QueryObjectQuickNavigator
             catalog={schemaStore}
             targetId={activeWorksheet.targetResourceId}

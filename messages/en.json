@@ -1364,6 +1364,21 @@
       "editorMode": "Editor mode",
       "readiness": "Readiness"
     },
+    "redisKeySearch": {
+      "title": "Find Redis keys",
+      "description": "Search an approved key prefix ending in *. Select a key to start a GET draft.",
+      "pattern": "Key pattern",
+      "search": "Search",
+      "pending": "Searching Redis…",
+      "failure": "Could not search Redis. Try again.",
+      "truncated": "Search reached a limit. Use a more specific prefix for more complete results.",
+      "empty": "No matching keys in the scanned portion.",
+      "draft": "Open GET draft for {key}"
+    },
+    "mongoPaging": {
+      "label": "Read MongoDB results in snapshot pages",
+      "hint": "End the indexed sort with _id. Run starts a new snapshot."
+    },
     "catalogSearch": {
       "title": "Find tables and columns",
       "description": "Search table and column names across development and staging SQL targets.",
