@@ -586,7 +586,7 @@ describe("explainQueryTarget", () => {
 });
 
 describe("query-executions module surface", () => {
-  it("exposes only the execute, history, explain, and related-record functions plus the error class", () => {
+  it("exposes only the governed execution and review tools plus error helpers", () => {
     // Guards against accidentally widening this module (e.g. adding an auth or
     // credential helper). The query execution path must stay narrowly scoped.
     expect(Object.keys(queryExecutionsModule).sort()).toEqual(
@@ -597,6 +597,7 @@ describe("query-executions module surface", () => {
         "getQueryExecutionStatement",
         "isAbortError",
         "isRetryableControlledErrorCode",
+        "listOwnAIExecutions",
         "listQueryExecutions",
         "navigateRelatedRecords",
         "RESULT_CONTRACT_CAPABILITIES",
