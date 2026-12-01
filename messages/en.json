@@ -161,6 +161,7 @@
       "inventory_ingestion_confirmed": "Inventory ingestion confirmed",
       "query_executed": "Query executed",
       "query_explain": "Query explain",
+      "query_credential_tested": "Query connection tested",
       "query_credential_updated": "Query credential updated",
       "query_credential_deleted": "Query credential deleted",
       "query_schema_databases_listed": "Schema databases listed",
@@ -2114,6 +2115,31 @@
     }
   },
   "queryCredentialSettings": {
+    "connectionTest": {
+      "databaseLabel": "Database name",
+      "schemaLabel": "Default schema",
+      "button": "Test saved connection",
+      "testing": "Testing connection…",
+      "requestFailed": "Could not complete the connection test. Try again.",
+      "outcomes": {
+        "connected": "Connection verified.",
+        "missing_metadata": "Save a credential reference before testing.",
+        "invalid_ref": "Save a valid credential reference.",
+        "disabled": "Enable and save the connection before testing.",
+        "policy_blocked": "The environment policy blocks this connection test.",
+        "secret_missing": "The server could not find the saved secret reference. Check the reference and server configuration.",
+        "binding_mismatch": "The credential does not match the registered endpoint. Check the saved reference.",
+        "database_mismatch": "The credential points to a different database. Save a reference for this database.",
+        "database_unavailable": "The database is missing or this credential cannot access it.",
+        "schema_unavailable": "The default schema is missing or inaccessible. Check the schema and permissions.",
+        "authentication_failed": "Database authentication failed. Check the saved credential reference.",
+        "unsupported_target": "Connection testing is unavailable for this engine.",
+        "incomplete_connection": "Set the target host and port before testing.",
+        "version_unsupported": "This PostgreSQL version is outside the supported range.",
+        "timeout": "The connection test timed out. Check network access and try again.",
+        "connection_failed": "Could not reach the database. Check the endpoint, network and TLS settings."
+      }
+    },
     "common": {
       "actions": {
         "cancel": "Cancel"

@@ -322,7 +322,8 @@ jobs:
           CONTROLHUB_REDIS_BROWSER_CHECKOUT: ${{ github.workspace }}
           CONTROLHUB_MONGO_BROWSER_CHECKOUT: ${{ github.workspace }}
           CONTROLHUB_M3_BROWSER_CHECKOUT: ${{ github.workspace }}
-        run: go test -tags=integration -count=1 -v -run '^Test(ClickHousePreview|RedisWorksheet|MongoWorksheet|CrossEngineOrderTriage)HTTP$' ./internal/integration
+          CONTROLHUB_ONBOARDING_BROWSER_CHECKOUT: ${{ github.workspace }}
+        run: go test -tags=integration -count=1 -v -run '^Test(ClickHousePreview|RedisWorksheet|MongoWorksheet|CrossEngineOrderTriage|FirstQueryOnboarding)HTTP$' ./internal/integration
 
       - name: Run frontend E2E release gates
         env:
