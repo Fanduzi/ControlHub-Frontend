@@ -24,6 +24,7 @@ import {
 import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";
 import type {
+  QueryConnectionTestResult,
   QueryCredentialEnvironmentPolicy,
   QueryCredentialRuntimeStatus,
   QueryCredentialStatusResponse,
@@ -33,6 +34,7 @@ import {
   deleteQueryCredential,
   getQueryCredential,
   saveQueryCredential,
+  testQueryConnection,
 } from "@/services/query-credentials";
 import { getQueryTargets } from "@/services/query-targets";
 import { Badge } from "@/components/ui/badge";
@@ -199,6 +201,11 @@ type QueryCredentialSettingsProps = {
  * (both produce the loading skeleton). Non-admin users see a "managed
  * by administrators" message.
  */
+function canOnboard(target: { engine: string; environment: string }): boolean {
+  return (target.engine === "mysql" || target.engine === "postgresql") &&
+    (target.environment === "Development" || target.environment === "Staging");
+}
+
 export function QueryCredentialSettings({
   targets,
   pageInfo,
@@ -674,12 +681,12 @@ export function QueryCredentialSettings({
           activeRowKey={activeRowKey}
           onSelectTarget={(row) => {
             setActiveRowKey(row.rowKey);
-            if (isCompositeCredentialRow(row) && row.database === "") return;
+            if (isCompositeCredentialRow(row) && row.database === "" && !canOnboard(row)) return;
             setDialogTarget({ resourceId: row.resourceId, database: row.database });
           }}
           onOpenDialog={(row) => {
             setActiveRowKey(row.rowKey);
-            if (isCompositeCredentialRow(row) && row.database === "") return;
+            if (isCompositeCredentialRow(row) && row.database === "" && !canOnboard(row)) return;
             setDialogTarget({ resourceId: row.resourceId, database: row.database });
           }}
           onRetryFetch={retryFetchForTarget}
@@ -726,9 +733,27 @@ export function QueryCredentialSettings({
                 ) ?? targetList[0]
               }
               database={dialogTarget.database}
-              onCredentialChanged={() =>
-                void fetchAllCredentialStatuses(targetList)
-              }
+              onCredentialChanged={(database, saved) => {
+                if (!database) {
+                  void fetchAllCredentialStatuses(targetList);
+                  return;
+                }
+                const targetId = dialogTarget.resourceId;
+                setTargetList((current) => current.map((item) => {
+                  if (item.resourceId !== targetId) return item;
+                  const connections = (item.connections ?? []).filter((entry) => entry.database !== database);
+                  if (saved?.configured && saved.defaultSchema) {
+                    connections.push({
+                      database,
+                      defaultSchema: saved.defaultSchema,
+                      enabled: saved.enabled,
+                      environmentPolicy: saved.environmentPolicy,
+                      runtime: saved.runtimeStatus,
+                    });
+                  }
+                  return { ...item, connections };
+                }));
+              }}
               onClose={() => setDialogTarget(null)}
             />
           )}
@@ -2152,11 +2177,18 @@ function CredentialDetailPanel({
   target: QueryTarget;
   /** Composite connection segment — required for PostgreSQL rows, "" otherwise. */
   database: string;
-  onCredentialChanged: () => void;
+  onCredentialChanged: (database: string | undefined, saved?: QueryCredentialStatusResponse) => void;
   onClose: () => void;
 }) {
   const t = useTranslations("queryCredentialSettings");
   const tWorkbench = useTranslations("queryWorkbench");
+  const isPostgres = isCompositeCredentialTarget(target);
+  const newPostgresConnection = isPostgres && database === "";
+  const [draftDatabase, setDraftDatabase] = useState("");
+  const [draftSchema, setDraftSchema] = useState(() => target.connections?.find((c) => c.database === database)?.defaultSchema ?? "");
+  const [probing, setProbing] = useState(false);
+  const [probeStatus, setProbeStatus] = useState<QueryConnectionTestResult["status"] | null>(null);
+  const probeController = useRef<AbortController | null>(null);
   const [credential, setCredential] =
     useState<QueryCredentialStatusResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -2178,15 +2210,36 @@ function CredentialDetailPanel({
 
   const isConfigured = credential?.configured ?? false;
   const isAllEnvironments = environmentPolicy === "all_environments";
-  const canSave =
-    credentialRef.trim() !== "" && (!isAllEnvironments || confirmAllEnvironments);
+  const canSave = credentialRef.trim() !== "" &&
+    (!isPostgres || Boolean((database || credential?.database || draftDatabase) && draftSchema)) &&
+    (!isAllEnvironments || confirmAllEnvironments);
 
-  // Composite addressing: PostgreSQL connections are fetched/upserted/deleted
-  // through the ?database= selector; legacy targets leave it undefined.
-  const connectionDatabase = database || undefined;
-  const connectionDefaultSchema =
-    target.connections?.find((c) => c.database === database)?.defaultSchema ??
-    credential?.defaultSchema;
+  // The selected database becomes immutable after the first save.
+  const connectionDatabase = database || credential?.database || undefined;
+  const connectionDefaultSchema = isPostgres ? draftSchema : undefined;
+  const canProbe = canOnboard(target.connectionContext) && isConfigured && !isDirty;
+
+  useEffect(() => () => probeController.current?.abort(), []);
+
+  async function handleProbe() {
+    if (!canProbe || probeController.current) return;
+    const controller = new AbortController();
+    probeController.current = controller;
+    setProbing(true);
+    setError(null);
+    setProbeStatus(null);
+    try {
+      const result = await testQueryConnection(target.resourceId, connectionDatabase, controller.signal);
+      if (!controller.signal.aborted) setProbeStatus(result.status);
+    } catch {
+      if (!controller.signal.aborted) setError(t("connectionTest.requestFailed"));
+    } finally {
+      if (!controller.signal.aborted) {
+        probeController.current = null;
+        setProbing(false);
+      }
+    }
+  }
 
   const loadCredential = useCallback(async (targetId: number, database?: string) => {
     activeTargetIdRef.current = targetId;
@@ -2198,6 +2251,7 @@ function CredentialDetailPanel({
       if (activeTargetIdRef.current !== targetId) return;
       setCredential(data);
       setCredentialRef(data.credentialRef);
+      setDraftSchema(data.defaultSchema ?? "");
       setEnabled(data.enabled);
       setEnvironmentPolicy(toWritablePolicy(data.environmentPolicy));
       setConfirmAllEnvironments(false);
@@ -2214,11 +2268,15 @@ function CredentialDetailPanel({
 
   useEffect(() => {
     activeTargetIdRef.current = target.resourceId;
-    void loadCredential(target.resourceId, connectionDatabase);
+    if (!newPostgresConnection) void loadCredential(target.resourceId, connectionDatabase);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- connectionDatabase is fixed for the panel's mounted identity
-  }, [target.resourceId, loadCredential]);
+  }, [target.resourceId, loadCredential, newPostgresConnection]);
 
   function markDirty() {
+    probeController.current?.abort();
+    probeController.current = null;
+    setProbing(false);
+    setProbeStatus(null);
     setIsDirty(true);
   }
 
@@ -2231,9 +2289,10 @@ function CredentialDetailPanel({
   }
 
   async function handleSave() {
-    if (!canSave) return;
+    if (!canSave || probing) return;
     const targetId = target.resourceId;
     setSaving(true);
+    setProbeStatus(null);
     setError(null);
     setSuccess(null);
     try {
@@ -2247,13 +2306,13 @@ function CredentialDetailPanel({
       const result = await saveQueryCredential(
         targetId,
         body,
-        connectionDatabase,
+        connectionDatabase ?? (newPostgresConnection ? draftDatabase : undefined),
       );
       if (activeTargetIdRef.current !== targetId) return;
       setCredential(result);
       setSuccess(t("detail.saved"));
       setIsDirty(false);
-      onCredentialChanged();
+      onCredentialChanged(result.database, result);
     } catch {
       if (activeTargetIdRef.current !== targetId) return;
       setError(t("errors.saveFailed"));
@@ -2267,6 +2326,7 @@ function CredentialDetailPanel({
   async function handleDelete() {
     const targetId = target.resourceId;
     setRemoving(true);
+    setProbeStatus(null);
     setError(null);
     setSuccess(null);
     try {
@@ -2276,7 +2336,7 @@ function CredentialDetailPanel({
       if (activeTargetIdRef.current !== targetId) return;
       setSuccess(t("detail.removed"));
       setShowRemoveConfirm(false);
-      onCredentialChanged();
+      onCredentialChanged(connectionDatabase);
     } catch {
       if (activeTargetIdRef.current !== targetId) return;
       setError(t("errors.removeFailed"));
@@ -2392,8 +2452,26 @@ function CredentialDetailPanel({
         </div>
       )}
 
-      {/* Form fields */}
-      <div className="flex-1 overflow-y-auto py-4 space-y-4">
+      {probeStatus !== null && (
+        <p role={probeStatus === "connected" ? "status" : "alert"}
+          className={cn("mt-4 rounded-lg border p-3 text-sm", probeStatus === "connected" ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" : "border-destructive/40 text-destructive")}>
+          {t.has(`connectionTest.outcomes.${probeStatus}`) ? t(`connectionTest.outcomes.${probeStatus}`) : t("connectionTest.requestFailed")}
+        </p>
+      )}
+
+      <fieldset disabled={probing || saving || removing} className="flex-1 overflow-y-auto py-4 space-y-4">
+        {isPostgres && (
+          <div className="grid grid-cols-2 gap-3">
+            <label className="space-y-1 text-sm">
+              <span>{t("connectionTest.databaseLabel")}</span>
+              <Input value={connectionDatabase ?? draftDatabase} disabled={connectionDatabase !== undefined || loading} maxLength={128} onChange={(event) => { setDraftDatabase(event.target.value); markDirty(); }} />
+            </label>
+            <label className="space-y-1 text-sm">
+              <span>{t("connectionTest.schemaLabel")}</span>
+              <Input value={draftSchema} disabled={loading || !canOnboard(target.connectionContext)} maxLength={128} onChange={(event) => { setDraftSchema(event.target.value); markDirty(); }} />
+            </label>
+          </div>
+        )}
         {/* Credential ref */}
         <div>
           <label
@@ -2518,14 +2596,14 @@ function CredentialDetailPanel({
             {t("detail.boundaryNote")}
           </p>
         </div>
-      </div>
+      </fieldset>
 
       {/* Sticky footer: Cancel/Save + Remove */}
       <div className="sticky bottom-0 bg-popover border-t border-border pt-4 pb-2 space-y-3">
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            disabled={!canSave || saving || loading}
+            disabled={!canSave || saving || loading || probing || removing}
             onClick={() => void handleSave()}
           >
             {saving ? (
@@ -2537,6 +2615,11 @@ function CredentialDetailPanel({
               t("detail.saveButton")
             )}
           </Button>
+          {canOnboard(target.connectionContext) && isConfigured && (
+            <Button type="button" variant="outline" disabled={!canProbe || loading || saving || removing || probing} onClick={() => void handleProbe()}>
+              {probing ? t("connectionTest.testing") : t("connectionTest.button")}
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -2553,7 +2636,7 @@ function CredentialDetailPanel({
             variant="ghost"
             size="sm"
             className="text-destructive hover:text-destructive"
-            disabled={removing}
+            disabled={removing || probing || saving}
             onClick={() => setShowRemoveConfirm(true)}
           >
             <Unlink className="size-3.5 mr-1.5" aria-hidden />

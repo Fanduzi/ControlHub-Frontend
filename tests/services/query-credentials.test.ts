@@ -13,6 +13,7 @@ import {
   deleteQueryCredential,
   getQueryCredential,
   saveQueryCredential,
+  testQueryConnection,
 } from "@/services/query-credentials";
 import * as queryCredentialsModule from "@/services/query-credentials";
 
@@ -361,13 +362,24 @@ describe("deleteQueryCredential", () => {
   });
 });
 
+describe("testQueryConnection", () => {
+  it("tests the selected PostgreSQL database with an empty POST and abort signal", async () => {
+    mockApiClient.mockClear();
+    mockApiClient.mockResolvedValueOnce({ status: "authentication_failed" });
+    const signal = new AbortController().signal;
+    await expect(testQueryConnection(103, "lab db", signal)).resolves.toEqual({ status: "authentication_failed" });
+    expect(mockApiClient).toHaveBeenCalledWith("/query-targets/103/credential/test?database=lab%20db", { method: "POST", signal });
+  });
+});
+
 describe("query-credentials module exports", () => {
-  it("exports only the three credential service functions", () => {
+  it("exports only the metadata and connection test operations", () => {
     const exportedKeys = Object.keys(queryCredentialsModule).sort();
     expect(exportedKeys).toEqual([
       "deleteQueryCredential",
       "getQueryCredential",
       "saveQueryCredential",
+      "testQueryConnection",
     ]);
   });
 

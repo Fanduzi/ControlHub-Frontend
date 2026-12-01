@@ -1,5 +1,6 @@
 import { apiClient } from "@/services/api-client";
 import type {
+  QueryConnectionTestResult,
   QueryCredentialStatusResponse,
   QueryCredentialUpsertRequest,
 } from "@/types/query-credential";
@@ -10,11 +11,22 @@ import type {
  * PostgreSQL targets and must be absent for MySQL/TiDB targets, whose single
  * legacy row is addressed by resourceId alone.
  */
-function credentialPath(targetResourceId: number, database?: string): string {
-  const base = `/query-targets/${targetResourceId}/credential`;
+function credentialPath(targetResourceId: number, database?: string, suffix = ""): string {
+  const base = `/query-targets/${targetResourceId}/credential${suffix}`;
   return database
     ? `${base}?database=${encodeURIComponent(database)}`
     : base;
+}
+
+export function testQueryConnection(
+  targetId: number,
+  database: string | undefined,
+  signal: AbortSignal,
+): Promise<QueryConnectionTestResult> {
+  return apiClient<QueryConnectionTestResult>(credentialPath(targetId, database, "/test"), {
+    method: "POST",
+    signal,
+  });
 }
 
 /**
