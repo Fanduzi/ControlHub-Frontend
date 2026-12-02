@@ -227,6 +227,34 @@ describe("ResourceDetailPage", () => {
     expect(screen.getByText("minimumIdentity, structuralRelationship")).toBeInTheDocument();
   });
 
+  it("keeps the last Git declaration visible with a failed attempt and missing state", async () => {
+    const repository = "https://github.com/Fanduzi/ControlHub-Backend";
+    const revision = "ab".repeat(20);
+    getResourceViewModelMock.mockResolvedValue({
+      ...resource,
+      resourceType: "service",
+      gitServiceCatalog: {
+        repository,
+        revision,
+        declaredTeam: "ControlHub maintainers",
+        databaseResourceId: 402,
+        lastAttemptAt: "2026-04-11T13:00:00Z",
+        lastAttemptResult: "failed",
+        lastSuccessAt: "2026-04-11T12:00:00Z",
+        missingSince: "2026-04-11T12:30:00Z",
+      },
+    });
+    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
+    expect(screen.getByRole("link", { name: revision })).toHaveAttribute("href", `${repository}/commit/${revision}`);
+    expect(screen.getByRole("link", { name: "#402" })).toHaveAttribute("href", "/resources/402");
+    expect(screen.getByText("ControlHub maintainers")).toBeInTheDocument();
+    expect(screen.getByText(/pages\.resourceDetail\.gitCatalog\.results\.failed/)).toBeInTheDocument();
+    expect(screen.getByText(/pages\.resourceDetail\.gitCatalog\.missing/)).toBeInTheDocument();
+    expect(screen.getByText("pages.resourceDetail.gitCatalog.lastSuccess").nextElementSibling?.querySelector("time"))
+      .toHaveAttribute("datetime", "2026-04-11T12:00:00Z");
+  });
+
   it("rejects unsafe numeric route params", async () => {
     const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
 

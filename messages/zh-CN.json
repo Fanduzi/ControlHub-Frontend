@@ -464,6 +464,20 @@
         "title": "标签与来源",
         "description": "自定义标签和登记来源。"
       },
+      "gitCatalog": {
+        "title": "Git 服务声明",
+        "revision": "来源版本",
+        "team": "声明的责任团队",
+        "database": "声明的数据库依赖",
+        "lastAttempt": "最近同步尝试",
+        "lastSuccess": "最后成功同步",
+        "missing": "自 {time} 起从来源缺失。以下为最后一次成功同步的声明。",
+        "results": {
+          "complete": "完整",
+          "incomplete": "不完整",
+          "failed": "失败"
+        }
+      },
       "profile": {
         "title": "运行画像",
         "description": "该资源类型的专属字段。"
