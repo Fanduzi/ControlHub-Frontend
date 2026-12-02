@@ -28,7 +28,7 @@ export async function DeploymentInvestigationPanel({ investigation, environment,
           {investigation.topologyTruncated && <p className="font-medium text-amber-700 dark:text-amber-300">{t("topologyTruncated")}</p>}
           {investigation.deploymentTruncated && <p className="font-medium text-amber-700 dark:text-amber-300">{t("deploymentTruncated")}</p>}
           {investigation.services.length === 0 ? (
-            <p>{t("emptyServices")}</p>
+            <p>{t(investigation.topologyTruncated ? "emptyDisplayedServices" : "emptyServices")}</p>
           ) : (
             <ul className="divide-y divide-border rounded-md border border-border">
               {investigation.services.map((service) => (
@@ -46,7 +46,7 @@ export async function DeploymentInvestigationPanel({ investigation, environment,
                     {!service.declaredTeam && !service.owner ? t("unassigned") : null}
                   </p>
                   {service.deployments.length === 0 ? (
-                    <p>{t("emptyDeployments")}</p>
+                    <p>{t(investigation.deploymentTruncated ? "emptyDisplayedDeployments" : "emptyDeployments")}</p>
                   ) : (
                     <ul className="space-y-1">
                       {service.deployments.map((deployment) => (
