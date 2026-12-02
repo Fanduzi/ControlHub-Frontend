@@ -41,6 +41,7 @@ Editor-shell paging tests cover the shared 5-row page size while retaining the d
 | resource-detail-sheet.test.tsx | Resource detail sheet identity, localized completeness and health/override evidence, empty states, effective-value provenance, and admin override conflicts |
 | named-inventory-view-controls.test.tsx | Personal/shared saved inventory-view repeated-filter save/apply round trips, rename, and delete controls |
 | resource-detail-sheet-loader.test.tsx | Resource detail sheet loader, same-id archive/restore refetches, real callback forwarding, and deferred race protection |
+| deployment-investigation-panel.test.tsx | Deployment investigation panel, distinguishing an empty displayed subset from "none recorded" when topology or receipts are truncated |
 | resource-link.test.tsx | Resource link |
 | resource-relation-panel.test.tsx | Resource relation panel localization, accessible source direction, source-path mutations, deferred/stale/concurrent deletion, rule discovery, target constraints, controlled rejection, and role gates |
 | resource-archive-button.test.tsx | Resource archive/restore button, success refresh/callback ordering, failure rollback, and admin gating |
