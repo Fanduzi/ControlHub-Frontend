@@ -1722,6 +1722,18 @@
       "page": "Page {page}",
       "pageSize": "Page size"
     },
+    "lockEvidence": {
+      "title": "PostgreSQL lock wait",
+      "executionId": "Execution ID",
+      "loading": "Reading lock-wait evidence…",
+      "unavailable": "Lock-wait evidence is unavailable for this execution.",
+      "observed": "Lock wait observed",
+      "notObserved": "No lock-wait evidence was captured.",
+      "blockers": "{count, plural, one {# blocking session} other {# blocking sessions}} observed",
+      "noBlockerCount": "Blocking session count could not be confirmed.",
+      "observedAt": "Sampled at",
+      "recordedAt": "Execution ended at"
+    },
     "aiHistory": {
       "openSql": "Import SQL handoff",
       "openTarget": "Open source target",

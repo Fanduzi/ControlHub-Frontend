@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { Input } from "@/components/ui/input";
 import { listOwnAIExecutions } from "@/services/query-executions";
 import type { PersonalExecutionPage, PersonalExecutionSummary } from "@/types/query-execution";
+import { PGLockEvidence } from "./pg-lock-evidence";
 
 export function parseAIExecutionId(value: string | null): string | undefined {
   if (value && /^[1-9][0-9]{0,19}$/.test(value) && (value.length < 20 || value <= "18446744073709551615")) {
@@ -114,6 +115,8 @@ export function PersonalQueryHistory({ initialExecutionId, activeTargetId, canIm
                 </tbody>
               </table>
             </div>
+            {request.executionId && current.page.items.filter((item) => item.engine.trim().toLowerCase() === "postgresql").map((item) =>
+              <PGLockEvidence key={item.executionId} executionId={item.executionId} />)}
             {request.executionId && current.page.items.map((item) => {
               if (item.status !== "success" || !["mysql", "tidb", "postgresql", "clickhouse"].includes(item.engine)) return null;
               if (onImport && canImport?.(item)) return (

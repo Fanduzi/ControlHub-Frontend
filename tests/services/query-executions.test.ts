@@ -594,6 +594,7 @@ describe("query-executions module surface", () => {
         "QueryExecuteError",
         "executeQueryTarget",
         "explainQueryTarget",
+        "getPGLockEvidence",
         "getQueryExecutionStatement",
         "isAbortError",
         "isRetryableControlledErrorCode",
