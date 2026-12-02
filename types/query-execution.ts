@@ -12,6 +12,15 @@ import type { ResultDisclosureMode } from "@/types/query-disclosure";
  */
 
 /** Terminal status of an execution attempt. Matches the backend enum. */
+export type PGLockEvidence = {
+  executionId: string;
+  targetId: number;
+  recordedAt: string;
+} & (
+  | { status: "lock_wait_observed"; wait: { observedAt: string; blockingSessions: number } }
+  | { status: "not_observed" }
+);
+
 export type PersonalExecutionSummary = {
   executionId: string;
   targetId: number;

@@ -19,6 +19,7 @@ Frontend API service modules.
 | `resources.ts` | Inventory list/detail and mutation requests |
 | `named-inventory-views.ts` | Personal/shared named-view CRUD requests |
 | `machine-principals.ts` | Admin machine-principal list, issue, rotate, and revoke calls |
+| `query-executions.ts` (`getPGLockEvidence`) | Reads an owner-scoped PostgreSQL lock observation by exact decimal execution ID |
 | `query-executions.ts` (`listOwnAIExecutions`) | Reads owner-scoped AI execution metadata by decimal execution ID or page boundary |
 | `query-executions.ts` | Governed execution/history calls declaring `capabilities:["cellTruncated"]` on the three governed result POSTs, fail-closed server restore eligibility parsing, owner-only full-statement retrieval, PostgreSQL `database`/`schema` context on the three POSTs, `clientExecutionId` keys for keyed PG execution, abort signals, and `?database`/`?clientExecutionId` history filters |
 | `query-schema.ts` | Cross-target search and target-local catalog calls (databases, schemas, objects, details, table definition, relationship map) carrying the PostgreSQL `schema` parameter and caller-owned abort signals |
