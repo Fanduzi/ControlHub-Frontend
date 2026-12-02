@@ -47,6 +47,17 @@ export type ResourceCompleteness = {
   missingRequirements: string[];
 };
 
+export type GitServiceCatalog = {
+  repository: string;
+  revision: string;
+  declaredTeam: string;
+  databaseResourceId: number;
+  lastAttemptAt: string;
+  lastAttemptResult: "complete" | "incomplete" | "failed";
+  lastSuccessAt: string;
+  missingSince?: string;
+};
+
 export type Resource = {
   id: number;
   resourceType: ResourceType;
@@ -64,6 +75,7 @@ export type Resource = {
   origin?: ResourceOrigin;
   aliases?: string[];
   externalIdentifiers?: ResourceExternalIdentifier[];
+  gitServiceCatalog?: GitServiceCatalog;
   source?: string;
   externalId?: string;
   labels: Record<string, string>;

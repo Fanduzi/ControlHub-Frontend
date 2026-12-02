@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
@@ -37,6 +38,22 @@ import {
   localizeResourceType,
 } from "@/lib/resource-summary";
 import { getResourceViewModel } from "@/lib/view-models";
+import type { GitServiceCatalog } from "@/types/resource";
+
+function gitCommitHref(catalog: GitServiceCatalog): string | undefined {
+  const { repository, revision } = catalog;
+  if (!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)) return undefined;
+  try {
+    const url = new URL(repository);
+    if (url.protocol !== "https:" || url.username || url.password) return undefined;
+    url.pathname = `${url.pathname.replace(/\/+$/, "")}/commit/${revision}`;
+    url.search = "";
+    url.hash = "";
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
 
 type ResourceDetailPageProps = {
   params: Promise<{
@@ -73,6 +90,13 @@ export default async function ResourceDetailPage({
   const summary = buildLocalizedFallbackSummary(resource, t);
   const profileEntries = Object.entries(resource.profile);
   const completeness = resource.completeness;
+  const catalog = resource.gitServiceCatalog;
+  const revisionHref = catalog && gitCommitHref(catalog);
+  const catalogDatabase = catalog && resource.relations.find((relation) =>
+    relation.direction === "outgoing" &&
+    relation.relationType === "depends_on" &&
+    relation.relatedResourceId === catalog.databaseResourceId,
+  );
   const isDatabaseResource =
     resource.resourceType === "database_cluster" ||
     resource.resourceType === "database_instance";
@@ -234,6 +258,53 @@ export default async function ResourceDetailPage({
           </div>
         </DetailPanel>
       </div>
+
+      {catalog && (
+        <DetailPanel title={t("pages.resourceDetail.gitCatalog.title")}>
+          {catalog.missingSince && (
+            <p className="mb-3 text-sm font-medium text-foreground">
+              {t("pages.resourceDetail.gitCatalog.missing", {
+                time: formatDateTime(catalog.missingSince, locale),
+              })}
+            </p>
+          )}
+          <dl className="grid gap-4 text-sm md:grid-cols-2">
+            <div>
+              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.revision")}</dt>
+              <dd className="break-all font-mono">
+                {revisionHref ? (
+                  <a className="underline underline-offset-4" href={revisionHref}>{catalog.revision}</a>
+                ) : catalog.revision}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.team")}</dt>
+              <dd className="break-words font-medium">{catalog.declaredTeam}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.database")}</dt>
+              <dd>
+                <Link className="underline underline-offset-4" href={`/resources/${catalog.databaseResourceId}`}>
+                  {catalogDatabase?.relatedResourceName ?? `#${catalog.databaseResourceId}`}
+                </Link>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.lastAttempt")}</dt>
+              <dd className="font-medium">
+                {t(`pages.resourceDetail.gitCatalog.results.${catalog.lastAttemptResult}`)} ·{" "}
+                <time dateTime={catalog.lastAttemptAt}>{formatDateTime(catalog.lastAttemptAt, locale)}</time>
+              </dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.lastSuccess")}</dt>
+              <dd className="font-medium">
+                <time dateTime={catalog.lastSuccessAt}>{formatDateTime(catalog.lastSuccessAt, locale)}</time>
+              </dd>
+            </div>
+          </dl>
+        </DetailPanel>
+      )}
 
       {completeness && (
         <ResourceCompletenessPanel completeness={completeness} />
