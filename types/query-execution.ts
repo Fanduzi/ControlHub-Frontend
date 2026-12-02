@@ -12,6 +12,15 @@ import type { ResultDisclosureMode } from "@/types/query-disclosure";
  */
 
 /** Terminal status of an execution attempt. Matches the backend enum. */
+export type PGLockEvidence = {
+  executionId: string;
+  targetId: number;
+  recordedAt: string;
+} & (
+  | { status: "lock_wait_observed"; wait: { observedAt: string; blockingSessions: number } }
+  | { status: "not_observed" }
+);
+
 export type PersonalExecutionSummary = {
   executionId: string;
   targetId: number;
@@ -23,6 +32,7 @@ export type PersonalExecutionSummary = {
   status: QueryExecutionStatus;
   rowCount: number;
   createdAt: string;
+  lockEvidence?: PGLockEvidence;
 };
 
 export type PersonalExecutionPage = {
@@ -176,10 +186,14 @@ type QueryExecutionRecordBase = {
   readonly errorMessage: string;
 };
 
+/** Numeric inside JavaScript's exact range, otherwise an unsigned decimal string. */
+export type ExecutionHistoryId = number | string;
+
 /** Persisted terminal execution row. `id` is the real history record id. */
 export type QueryExecutionHistoryExecution = QueryExecutionRecordBase & {
   readonly kind: "execution";
-  readonly id: number;
+  readonly id: ExecutionHistoryId;
+  readonly lockEvidence?: PGLockEvidence;
   readonly status: QueryExecutionStatus;
   readonly claimedAt?: string;
   readonly createdAt: string;
