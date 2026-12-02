@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 
 import type { PGLockEvidence as Evidence } from "@/types/query-execution";
@@ -20,6 +21,10 @@ export function PGLockEvidence({ evidence }: { evidence?: Evidence }) {
       {time && <p className="mt-1 text-muted-foreground">
         {t(observed ? "observedAt" : "recordedAt")} <time dateTime={time}>{format.format(new Date(time))}</time>
       </p>}
+      {observed && <Link className="mt-2 inline-block underline underline-offset-4"
+        href={`/resources/${evidence.targetId}?symptomAt=${encodeURIComponent(evidence.wait.observedAt)}#deployment-investigation`}>
+        {t("openDatabase")}
+      </Link>}
     </section>
   );
 }

@@ -326,7 +326,8 @@ jobs:
           CONTROLHUB_AI_REVIEW_BROWSER_CHECKOUT: ${{ github.workspace }}
           CONTROLHUB_DISCLOSURE_ONBOARDING_BROWSER_CHECKOUT: ${{ github.workspace }}
           CONTROLHUB_PG_LOCK_BROWSER_CHECKOUT: ${{ github.workspace }}
-        run: go test -tags=integration -count=1 -v -run '^Test(ClickHousePreview|RedisWorksheet|MongoWorksheet|CrossEngineOrderTriage|FirstQueryOnboarding|PersonalQueryReview|PersonalQueryOnboarding|PGLockEvidence)HTTP$' ./internal/integration
+          CONTROLHUB_DEPLOYMENT_BROWSER_CHECKOUT: ${{ github.workspace }}
+        run: go test -tags=integration -count=1 -v -run '^Test(ClickHousePreview|RedisWorksheet|MongoWorksheet|CrossEngineOrderTriage|FirstQueryOnboarding|PersonalQueryReview|PersonalQueryOnboarding|PGLockEvidence|DeploymentInvestigation)HTTP$' ./internal/integration
 
       - name: Run frontend E2E release gates
         env:

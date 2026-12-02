@@ -464,6 +464,25 @@
         "title": "Labels and source",
         "description": "Custom labels and registration source."
       },
+      "deploymentInvestigation": {
+        "title": "Deployment investigation",
+        "causality": "Potentially affected services. Causality is unconfirmed.",
+        "scope": "{environment} · Current inventory covers recorded dependencies up to two hops.",
+        "window": "Deployment window",
+        "topologyTruncated": "Topology coverage is incomplete. Only part of the recorded graph is shown.",
+        "deploymentTruncated": "Deployment coverage is incomplete. Showing the most recent matching receipts.",
+        "emptyServices": "No dependent service is recorded in this environment.",
+        "emptyDeployments": "No completed deployment in this window.",
+        "team": "Declared team {team}",
+        "owner": "Inventory owner {owner}",
+        "unassigned": "Responsibility is unassigned.",
+        "source": "Deployment source",
+        "freshness": {
+          "current": "Recent dependency evidence",
+          "unknown": "Dependency freshness unknown",
+          "stale": "Stale dependency evidence"
+        }
+      },
       "gitCatalog": {
         "title": "Git service catalog",
         "revision": "Source revision",
@@ -1724,6 +1743,7 @@
     },
     "lockEvidence": {
       "title": "PostgreSQL lock wait",
+      "openDatabase": "Open database details",
       "executionId": "Execution ID",
       "unavailable": "Lock-wait evidence is unavailable for this execution.",
       "observed": "Lock wait observed",
