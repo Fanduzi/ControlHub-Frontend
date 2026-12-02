@@ -14,6 +14,7 @@ Settings-page controls and administrator-gated entry points.
 | `query-credential-entry.tsx` | Links administrators to query credential management. |
 | `query-credential-settings.tsx` | Manages saved connection metadata, first PostgreSQL database registration and explicit connectivity tests for non-production MySQL and PostgreSQL. Composite rows always use a database selector. |
 | `query-disclosure-entry.tsx` | Links administrators to disclosure policies. |
+| `query-disclosure-catalog.tsx` | Browses the saved MySQL database or PostgreSQL default schema, shows policy status and supplies an exact scope to the existing edit dialog. |
 | `query-disclosure-settings.tsx` | Manages disclosure policies with scoped or all-environment target search and pagination. |
 | `theme-toggle.tsx` | Selects the console theme. |
 
