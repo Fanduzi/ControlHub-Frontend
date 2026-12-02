@@ -1722,6 +1722,17 @@
       "page": "第 {page} 页",
       "pageSize": "每页行数"
     },
+    "lockEvidence": {
+      "title": "PostgreSQL 锁等待",
+      "executionId": "执行号",
+      "unavailable": "该执行的锁等待证据不可用。",
+      "observed": "已采到锁等待",
+      "notObserved": "未采到锁等待证据。",
+      "blockers": "观察到 {count} 个阻塞会话",
+      "noBlockerCount": "未能确认阻塞会话数量。",
+      "observedAt": "采样时间",
+      "recordedAt": "执行结束时间"
+    },
     "aiHistory": {
       "openSql": "导入本次 SQL",
       "openTarget": "打开来源目标",

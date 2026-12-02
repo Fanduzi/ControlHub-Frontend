@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
+import { PGLockEvidence } from "./pg-lock-evidence";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -185,6 +186,8 @@ function HistoryDetailSheet({
         </SheetHeader>
         <div className="mt-4 space-y-3 px-4 pb-4">
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+            <dt className="font-medium text-muted-foreground">{t("lockEvidence.executionId")}</dt>
+            <dd className="font-mono tabular-nums">{execution.id}</dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.timestamp")}</dt>
             <dd>{formatAbsoluteTime(execution.createdAt, locale)}</dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.actor")}</dt>
@@ -211,6 +214,7 @@ function HistoryDetailSheet({
               </>
             )}
           </dl>
+          {execution.engine.trim().toLowerCase() === "postgresql" && <PGLockEvidence evidence={execution.lockEvidence} />}
         </div>
         <div className="px-4 pb-4">
           {canRestore && onRestoreStatement ? (

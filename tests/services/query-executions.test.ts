@@ -297,6 +297,7 @@ describe("listQueryExecutions", () => {
 
     expect(mockApiClient).toHaveBeenCalledWith(
       "/query-targets/22/executions?pageSize=20",
+      expect.objectContaining({ headers: { "X-ControlHub-Execution-Id-Format": "lossless" } }),
     );
   });
 
@@ -307,6 +308,7 @@ describe("listQueryExecutions", () => {
 
     expect(mockApiClient).toHaveBeenCalledWith(
       "/query-targets/22/executions?status=failed&pageSize=5",
+      expect.objectContaining({ headers: { "X-ControlHub-Execution-Id-Format": "lossless" } }),
     );
   });
 
@@ -895,6 +897,7 @@ describe("listQueryExecutions PostgreSQL scoping", () => {
 
     expect(mockApiClient).toHaveBeenCalledWith(
       "/query-targets/22/executions?database=orders&clientExecutionId=key-abc&pageSize=20",
+      expect.objectContaining({ headers: { "X-ControlHub-Execution-Id-Format": "lossless" } }),
     );
   });
 
