@@ -214,7 +214,7 @@ function HistoryDetailSheet({
               </>
             )}
           </dl>
-          {execution.engine.trim().toLowerCase() === "postgresql" && <PGLockEvidence key={execution.id} executionId={String(execution.id)} />}
+          {execution.engine.trim().toLowerCase() === "postgresql" && <PGLockEvidence evidence={execution.lockEvidence} />}
         </div>
         <div className="px-4 pb-4">
           {canRestore && onRestoreStatement ? (

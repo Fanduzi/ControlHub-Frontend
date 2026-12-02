@@ -4,7 +4,6 @@ import type {
   ExplainRequest,
   ExplainResponse,
   PersonalExecutionPage,
-  PGLockEvidence,
   QueryExecuteRequest,
   QueryExecuteResponse,
   QueryExecutionCursorPage,
@@ -245,10 +244,6 @@ export async function listOwnAIExecutions(
   if (query.beforeId) params.set("beforeId", query.beforeId);
   const suffix = params.size ? `?${params}` : "";
   return apiClient(`/me/ai-query-executions${suffix}`, { signal });
-}
-
-export async function getPGLockEvidence(executionId: string, signal: AbortSignal): Promise<PGLockEvidence> {
-  return apiClient(`/me/query-executions/${encodeURIComponent(executionId)}/lock-evidence`, { signal });
 }
 
 /** Fetch full SQL only through the backend's owner-only execution-statement gate. */

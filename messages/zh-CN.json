@@ -1725,7 +1725,6 @@
     "lockEvidence": {
       "title": "PostgreSQL 锁等待",
       "executionId": "执行号",
-      "loading": "正在读取锁等待证据…",
       "unavailable": "该执行的锁等待证据不可用。",
       "observed": "已采到锁等待",
       "notObserved": "未采到锁等待证据。",
