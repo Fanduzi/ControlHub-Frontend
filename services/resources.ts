@@ -6,6 +6,7 @@ import type {
   BulkResourceMutationRequest,
   CreateResourceInput,
   CreateResourceRelationInput,
+  DeploymentInvestigation,
   EffectiveValuesResponse,
   OverrideVersionResponse,
   Resource,
@@ -188,6 +189,11 @@ export async function listAllResources(params: ResourceListParams = {}): Promise
   }
 
   return allItems;
+}
+
+export async function getDeploymentInvestigation(id: number, at?: string): Promise<DeploymentInvestigation> {
+  const query = at === undefined ? "" : `?${new URLSearchParams({ at })}`;
+  return apiClient(`/resources/${id}/deployment-investigation${query}`);
 }
 
 export async function getResourceById(
