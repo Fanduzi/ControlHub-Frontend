@@ -34,6 +34,10 @@ try {
   const other = await login("pg-lock-other@example.invalid");
   const reviewPath = (item) => `/query?targetId=${item.targetId}&aiExecutionId=${item.executionId}`;
   const endpoint = (item) => `${origin}/api/proxy/me/query-executions/${item.executionId}/lock-evidence`;
+  const pointReads = [];
+  owner.on("request", (request) => {
+    if (new URL(request.url()).pathname.endsWith("/lock-evidence")) pointReads.push(request.url());
+  });
   for (const item of [blocked, unobserved]) {
     await owner.goto(`${origin}${reviewPath(item)}`);
     const dialog = owner.getByRole("dialog", { name: "My AI queries" });
@@ -49,6 +53,7 @@ try {
   const detail = owner.getByRole("dialog", { name: "Execution details" });
   await expect(detail.getByText(human.executionId, { exact: true })).toBeVisible();
   await verifyEvidence(detail, human);
+  expect(pointReads).toHaveLength(0);
   await other.goto(`${origin}${reviewPath(blocked)}`);
   const otherHistory = other.getByRole("dialog", { name: "My AI queries" });
   await expect(otherHistory.getByText("No matching execution in your AI queries.")).toBeVisible();

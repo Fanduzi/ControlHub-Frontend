@@ -32,6 +32,7 @@ export type PersonalExecutionSummary = {
   status: QueryExecutionStatus;
   rowCount: number;
   createdAt: string;
+  lockEvidence?: PGLockEvidence;
 };
 
 export type PersonalExecutionPage = {
@@ -192,6 +193,7 @@ export type ExecutionHistoryId = number | string;
 export type QueryExecutionHistoryExecution = QueryExecutionRecordBase & {
   readonly kind: "execution";
   readonly id: ExecutionHistoryId;
+  readonly lockEvidence?: PGLockEvidence;
   readonly status: QueryExecutionStatus;
   readonly claimedAt?: string;
   readonly createdAt: string;

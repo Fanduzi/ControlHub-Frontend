@@ -116,7 +116,7 @@ export function PersonalQueryHistory({ initialExecutionId, activeTargetId, canIm
               </table>
             </div>
             {request.executionId && current.page.items.filter((item) => item.engine.trim().toLowerCase() === "postgresql").map((item) =>
-              <PGLockEvidence key={item.executionId} executionId={item.executionId} />)}
+              <PGLockEvidence key={item.executionId} evidence={item.lockEvidence} />)}
             {request.executionId && current.page.items.map((item) => {
               if (item.status !== "success" || !["mysql", "tidb", "postgresql", "clickhouse"].includes(item.engine)) return null;
               if (onImport && canImport?.(item)) return (
