@@ -1,5 +1,7 @@
 # scripts/e2e
 
+`personal-query-onboarding.mjs` pairs with `TestPersonalQueryOnboardingHTTP`. It registers fresh MySQL and PostgreSQL connections and opens disclosure setup from a successful test. It manages three policies through Chromium and exchanges bounded checkpoints with Go, which runs real stdio MCP before, during and after policy withdrawal.
+
 `personal-query-review.mjs` pairs with backend `TestPersonalQueryReviewHTTP`. It follows the truthful MCP execution link as Alice, imports its SQL, edits the region and explicitly runs once. A separate Bob session receives an empty result for Alice’s ID.
 
 `first-query-onboarding.mjs` runs against disposable engines from the backend's `TestFirstQueryOnboardingHTTP`. It starts with two registered targets without saved credentials. An administrator saves a wrong reference, sees a classified failure, repairs it and retests. A separate editor runs each first read in `/query` and receives a controlled refusal for administrator probes.

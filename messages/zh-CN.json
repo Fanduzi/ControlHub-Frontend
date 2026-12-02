@@ -2138,6 +2138,7 @@
   },
   "queryCredentialSettings": {
     "connectionTest": {
+      "configureDisclosure": "配置数据披露",
       "databaseLabel": "数据库名",
       "schemaLabel": "默认 schema",
       "button": "测试已保存的连接",
@@ -2394,6 +2395,29 @@
     }
   },
   "queryDisclosureSettings": {
+    "catalog": {
+      "title": "从连接中选择字段",
+      "description": "浏览可读字段，并查看哪些字段满足个人 MCP 披露条件。连接验通后仍可能没有符合条件的字段。",
+      "browse": "浏览表结构",
+      "hide": "收起表结构",
+      "connection": "PostgreSQL 连接",
+      "chooseConnection": "选择已启用的连接",
+      "loading": "正在读取目录…",
+      "unavailable": "无法读取目录。请检查已保存的连接后重试。",
+      "retry": "重试目录",
+      "back": "返回表列表",
+      "comment": "注释",
+      "disclosure": "当前披露",
+      "mcpEligible": "符合个人 MCP 披露条件",
+      "noPolicy": "未配置策略",
+      "policyUnavailable": "策略暂不可用",
+      "columnLimit": "当前显示前 100 个可读字段。",
+      "empty": "已保存的范围中没有可读表或视图。",
+      "previous": "上一页表",
+      "next": "下一页表",
+      "schema": "Schema",
+      "confirm": "此策略对有权使用目标的调用者生效，仅限该字段。"
+    },
     "eyebrow": "设置",
     "title": "结果披露策略",
     "description": "管理查询结果的按列披露模式",

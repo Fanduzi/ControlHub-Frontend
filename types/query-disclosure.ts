@@ -12,6 +12,7 @@ export type ResultDisclosureMode =
 export type DisclosurePolicyScope = {
   readonly targetResourceId: number;
   readonly databaseName: string;
+  readonly schemaName?: string;
   readonly objectName: string;
   readonly columnName: string;
 };
@@ -31,6 +32,20 @@ export type DisclosurePolicy = DisclosurePolicyScope & {
  */
 export type DisclosurePolicyUpsertRequest = DisclosurePolicyScope & {
   readonly mode: "raw_copy_allowed" | "masked_no_copy";
+};
+
+export type DisclosureCatalog = {
+  targetId: number;
+  engine: "mysql" | "postgresql";
+  database: string;
+  schema?: string;
+  truncated: boolean;
+  nextPage?: number;
+  tables: {
+    name: string;
+    comment?: string;
+    columns?: { name: string; dataType: string; nullable: boolean; comment?: string }[];
+  }[];
 };
 
 /**
