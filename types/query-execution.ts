@@ -185,10 +185,13 @@ type QueryExecutionRecordBase = {
   readonly errorMessage: string;
 };
 
+/** Numeric inside JavaScript's exact range, otherwise an unsigned decimal string. */
+export type ExecutionHistoryId = number | string;
+
 /** Persisted terminal execution row. `id` is the real history record id. */
 export type QueryExecutionHistoryExecution = QueryExecutionRecordBase & {
   readonly kind: "execution";
-  readonly id: number;
+  readonly id: ExecutionHistoryId;
   readonly status: QueryExecutionStatus;
   readonly claimedAt?: string;
   readonly createdAt: string;

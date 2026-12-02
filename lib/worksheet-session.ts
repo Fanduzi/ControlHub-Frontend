@@ -19,6 +19,7 @@ import {
   QUERY_RESULT_PAGE_SIZES,
 } from "@/lib/query-editor-preferences";
 import type {
+  ExecutionHistoryId,
   ExplainResponse,
   QueryExecutePaginationResponse,
   QueryExecuteResponse,
@@ -52,7 +53,7 @@ export type HistoryState = {
   nextCursor: string | null;
   filters: QueryExecutionFilter;
   pendingFilters: QueryExecutionFilter;
-  selectedRecordId: number | null;
+  selectedRecordId: ExecutionHistoryId | null;
   boundTargetId: number;
   /** PostgreSQL connection scope; null keeps unscoped MySQL/TiDB history. */
   boundDatabase: string | null;
@@ -1486,7 +1487,7 @@ export class WorksheetSession {
     void this.refreshHistory(this.activeWorksheetId, filters);
   }
 
-  openHistoryDetail(recordId: number): void {
+  openHistoryDetail(recordId: ExecutionHistoryId): void {
     this.patch(this.active.id, { history: { ...this.active.history, selectedRecordId: recordId } });
   }
 
