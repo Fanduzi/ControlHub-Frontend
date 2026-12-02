@@ -1,5 +1,6 @@
 import { apiClient, ApiError } from "@/services/api-client";
 import type {
+  ExecutionHistoryId,
   ExplainRequest,
   ExplainResponse,
   PersonalExecutionPage,
@@ -228,10 +229,10 @@ export async function listQueryExecutions(
   searchParams.set("pageSize", String(params.pageSize ?? 20));
 
   const url = `/query-targets/${targetResourceId}/executions?${searchParams.toString()}`;
-  const payload =
-    params.signal !== undefined
-      ? await apiClient<QueryExecutionCursorPagePayload>(url, { signal: params.signal })
-      : await apiClient<QueryExecutionCursorPagePayload>(url);
+  const payload = await apiClient<QueryExecutionCursorPagePayload>(url, {
+    headers: { "X-ControlHub-Execution-Id-Format": "lossless" },
+    signal: params.signal,
+  });
   return parseQueryExecutionCursorPage(payload);
 }
 
@@ -253,11 +254,11 @@ export async function getPGLockEvidence(executionId: string, signal: AbortSignal
 /** Fetch full SQL only through the backend's owner-only execution-statement gate. */
 export async function getQueryExecutionStatement(
   targetResourceId: number,
-  executionId: number,
+  executionId: ExecutionHistoryId,
 ): Promise<QueryExecutionStatementResponse> {
   try {
     return await apiClient<QueryExecutionStatementResponse>(
-      `/query-targets/${targetResourceId}/executions/${executionId}/statement`,
+      `/query-targets/${targetResourceId}/executions/${encodeURIComponent(String(executionId))}/statement`,
     );
   } catch (error) {
     throw toQueryExecuteError(error);

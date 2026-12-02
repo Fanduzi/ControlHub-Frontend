@@ -27,6 +27,7 @@ vi.mock("@/services/query-executions", async () => {
     explainQueryTarget: vi.fn(),
     listQueryExecutions: vi.fn(),
     listOwnAIExecutions: vi.fn(),
+    getPGLockEvidence: vi.fn(async () => { throw new Error("No lock evidence in this fixture"); }),
     navigateRelatedRecords: vi.fn(),
   };
 });
@@ -131,6 +132,7 @@ import {
   explainQueryTarget,
   listQueryExecutions,
   listOwnAIExecutions,
+  getPGLockEvidence,
   QueryExecuteError,
 } from "@/services/query-executions";
 import { getQueryTargets } from "@/services/query-targets";
@@ -5654,6 +5656,23 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
     });
   });
 
+  it("reviews the exact largest unsigned execution ID from a normal history row", async () => {
+    const user = userEvent.setup();
+    const id = "18446744073709551615";
+    mockListQueryExecutions.mockResolvedValue(buildCursorPage([
+      buildHistoryRecord({ id, engine: "postgresql", statementPreview: "select qty from orders" }),
+    ], null));
+    vi.mocked(getPGLockEvidence).mockResolvedValue({ executionId: id, targetId: 30,
+      recordedAt: "2026-12-02T18:00:00Z", status: "not_observed" });
+    renderReady();
+    await openHistoryTab(user);
+    await user.click(await screen.findByRole("button", { name: "select qty from orders" }));
+    const detail = await screen.findByRole("dialog", { name: /execution details/i });
+    expect(within(detail).getByText(id, { exact: true })).toBeInTheDocument();
+    expect(await within(detail).findByText("No lock-wait evidence was captured.")).toBeInTheDocument();
+    expect(getPGLockEvidence).toHaveBeenCalledWith(id, expect.any(AbortSignal));
+  });
+
   it("opens detail via keyboard (Enter) and restores focus on Escape", async () => {
     const user = userEvent.setup();
     mockListQueryExecutions.mockResolvedValue(
@@ -5700,7 +5719,7 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
 
     function TransitionHarness() {
       const [items, setItems] = useState([firstRecord]);
-      const [selectedRecordId, setSelectedRecordId] = useState<number | null>(null);
+      const [selectedRecordId, setSelectedRecordId] = useState<QueryExecutionHistoryExecution["id"] | null>(null);
       useEffect(() => {
         replaceItems = () => setItems([replacementRecord]);
         return () => {
