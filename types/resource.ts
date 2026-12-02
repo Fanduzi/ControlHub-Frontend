@@ -47,6 +47,30 @@ export type ResourceCompleteness = {
   missingRequirements: string[];
 };
 
+export type DeploymentReceipt = {
+  eventId: string;
+  serviceId: number;
+  environmentId: number;
+  deployedAt: string;
+  sourceUrl: string;
+};
+
+export type DeploymentInvestigation = {
+  symptomAt: string;
+  windowStart: string;
+  environmentId: number;
+  topologyTruncated: boolean;
+  deploymentTruncated: boolean;
+  services: Array<{
+    serviceId: number;
+    name: string;
+    owner?: string;
+    declaredTeam?: string;
+    freshness: "current" | "unknown" | "stale";
+    deployments: DeploymentReceipt[];
+  }>;
+};
+
 export type GitServiceCatalog = {
   repository: string;
   revision: string;
