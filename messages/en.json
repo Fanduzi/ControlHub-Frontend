@@ -464,6 +464,20 @@
         "title": "Labels and source",
         "description": "Custom labels and registration source."
       },
+      "gitCatalog": {
+        "title": "Git service catalog",
+        "revision": "Source revision",
+        "team": "Declared responsibility team",
+        "database": "Declared database dependency",
+        "lastAttempt": "Latest sync attempt",
+        "lastSuccess": "Last successful sync",
+        "missing": "Missing from the source since {time}. Showing the last successful declaration.",
+        "results": {
+          "complete": "Complete",
+          "incomplete": "Incomplete",
+          "failed": "Failed"
+        }
+      },
       "profile": {
         "title": "Operational profile",
         "description": "Type-specific fields for this resource."
