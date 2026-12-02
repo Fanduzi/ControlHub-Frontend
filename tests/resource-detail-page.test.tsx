@@ -1,6 +1,9 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
+import { formatDateTime } from "@/lib/format";
+import en from "@/messages/en.json";
+import zhCN from "@/messages/zh-CN.json";
 import type { ResourceDetailViewModel } from "@/types/view-models";
 
 const getTranslationsMock = vi.fn();
@@ -230,18 +233,23 @@ describe("ResourceDetailPage", () => {
   it("keeps the last Git declaration visible with a failed attempt and missing state", async () => {
     const repository = "https://github.com/Fanduzi/ControlHub-Backend";
     const revision = "ab".repeat(20);
+    const lastAttempt = "2026-04-11T13:00:00Z";
+    const lastSuccess = "2026-04-11T12:00:00Z";
+    const missingSince = "2026-04-11T12:30:00Z";
+    getTranslationsMock.mockResolvedValue(Object.assign((key: string, values?: { time?: string }) =>
+      values?.time ? `${key} ${values.time}` : t(key), { has: t.has }));
     getResourceViewModelMock.mockResolvedValue({
       ...resource,
       resourceType: "service",
       gitServiceCatalog: {
-        repository,
+        repository: `${repository}/?tab=readme#top`,
         revision,
         declaredTeam: "ControlHub maintainers",
         databaseResourceId: 402,
-        lastAttemptAt: "2026-04-11T13:00:00Z",
+        lastAttemptAt: lastAttempt,
         lastAttemptResult: "failed",
-        lastSuccessAt: "2026-04-11T12:00:00Z",
-        missingSince: "2026-04-11T12:30:00Z",
+        lastSuccessAt: lastSuccess,
+        missingSince,
       },
     });
     const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
@@ -250,9 +258,40 @@ describe("ResourceDetailPage", () => {
     expect(screen.getByRole("link", { name: "#402" })).toHaveAttribute("href", "/resources/402");
     expect(screen.getByText("ControlHub maintainers")).toBeInTheDocument();
     expect(screen.getByText(/pages\.resourceDetail\.gitCatalog\.results\.failed/)).toBeInTheDocument();
-    expect(screen.getByText(/pages\.resourceDetail\.gitCatalog\.missing/)).toBeInTheDocument();
+    expect(screen.getByText(`pages.resourceDetail.gitCatalog.missing ${formatDateTime(missingSince, "en")}`)).toBeInTheDocument();
+    expect(screen.getByText("pages.resourceDetail.gitCatalog.lastAttempt").nextElementSibling?.querySelector("time"))
+      .toHaveAttribute("datetime", lastAttempt);
     expect(screen.getByText("pages.resourceDetail.gitCatalog.lastSuccess").nextElementSibling?.querySelector("time"))
-      .toHaveAttribute("datetime", "2026-04-11T12:00:00Z");
+      .toHaveAttribute("datetime", lastSuccess);
+  });
+
+  it("renders the Git revision as text when the source URI cannot be opened securely", async () => {
+    const revision = "ab".repeat(20);
+    getResourceViewModelMock.mockResolvedValue({
+      ...resource,
+      resourceType: "service",
+      gitServiceCatalog: {
+        repository: "file:///invalid/catalog",
+        revision,
+        declaredTeam: "ControlHub maintainers",
+        databaseResourceId: 402,
+        lastAttemptAt: "2026-04-11T12:00:00Z",
+        lastAttemptResult: "complete",
+        lastSuccessAt: "2026-04-11T12:00:00Z",
+      },
+    });
+    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
+    expect(screen.getByText(revision)).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: revision })).not.toBeInTheDocument();
+  });
+
+  it("includes every Git catalog label and result in both supported locales", () => {
+    const copy = expect.stringMatching(/\S/);
+    const fields = { title: copy, revision: copy, team: copy, database: copy, lastAttempt: copy, lastSuccess: copy,
+      missing: expect.stringContaining("{time}"), results: { complete: copy, incomplete: copy, failed: copy } };
+    expect(en.pages.resourceDetail.gitCatalog).toEqual(fields);
+    expect(zhCN.pages.resourceDetail.gitCatalog).toEqual(fields);
   });
 
   it("rejects unsafe numeric route params", async () => {
