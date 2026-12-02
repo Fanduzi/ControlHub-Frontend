@@ -21,6 +21,8 @@ export default async function QueryDisclosurePoliciesPage({
         environmentSlug: Array.isArray(resolved.environment) ? resolved.environment[0] : resolved.environment,
       });
   const environmentId = typeof scope?.environmentId === "number" ? scope.environmentId : undefined;
+  const targetId = parsePositiveDecimalInteger(resolved.targetId);
+  const initialDatabase = typeof resolved.database === "string" ? resolved.database : undefined;
   const targetResponse = scope
     ? await getQueryTargets({
         page: 1,
@@ -39,6 +41,10 @@ export default async function QueryDisclosurePoliciesPage({
         },
       };
 
+  const pinned = scope && targetId !== undefined && !targetResponse.items.some((item) => item.resourceId === targetId)
+    ? (await getQueryTargets({ targetId, ...(environmentId !== undefined && { environmentId }) })).items.find((item) => item.resourceId === targetId)
+    : undefined;
+
   return (
     <div className="space-y-6">
       <PageHeader
@@ -47,7 +53,11 @@ export default async function QueryDisclosurePoliciesPage({
         description={t("queryDisclosureSettings.description")}
       />
       <QueryDisclosureSettings
-        targets={targetResponse.items}
+        key={JSON.stringify([environmentId ?? null, scope !== null, targetId ?? null, initialDatabase ?? null])}
+        targets={pinned ? [pinned, ...targetResponse.items] : targetResponse.items}
+        initialTargetId={targetId}
+        initialDatabase={initialDatabase}
+        openCatalog={resolved.catalog === "1"}
         pageInfo={targetResponse.pageInfo}
         environmentId={scope ? environmentId : null}
       />

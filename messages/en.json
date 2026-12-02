@@ -2138,6 +2138,7 @@
   },
   "queryCredentialSettings": {
     "connectionTest": {
+      "configureDisclosure": "Configure data disclosure",
       "databaseLabel": "Database name",
       "schemaLabel": "Default schema",
       "button": "Test saved connection",
@@ -2394,6 +2395,29 @@
     }
   },
   "queryDisclosureSettings": {
+    "catalog": {
+      "title": "Choose fields from the connection",
+      "description": "Browse selectable columns and check which fields meet the personal MCP disclosure rules. A verified connection can still have no eligible fields.",
+      "browse": "Browse schema",
+      "hide": "Hide schema",
+      "connection": "PostgreSQL connection",
+      "chooseConnection": "Choose an enabled connection",
+      "loading": "Reading catalog…",
+      "unavailable": "Could not read the catalog. Check the saved connection and try again.",
+      "retry": "Retry catalog",
+      "back": "Back to tables",
+      "comment": "Comment",
+      "disclosure": "Current disclosure",
+      "mcpEligible": "Eligible for personal MCP",
+      "noPolicy": "No policy",
+      "policyUnavailable": "Policy unavailable",
+      "columnLimit": "Showing the first 100 selectable columns.",
+      "empty": "No selectable tables or views in the saved scope.",
+      "previous": "Previous tables",
+      "next": "Next tables",
+      "schema": "Schema",
+      "confirm": "This policy applies to this column for callers who can use the target."
+    },
     "eyebrow": "Settings",
     "title": "Result Disclosure Policies",
     "description": "Manage per-column disclosure modes for query results",

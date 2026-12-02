@@ -11,6 +11,7 @@ Authenticated administrator route for query disclosure policies.
 ## Interfaces
 
 - `/settings/query-disclosure-policies` accepts the shared environment selector parameters.
+- A `targetId` link opens an exact target in the selected environment, and `database` identifies the PostgreSQL connection. `catalog=1` opens the setup catalog for that target.
 - An omitted environment loads a bounded unscoped target page; unknown or invalid explicit scopes expose no targets.
 
 ## Dependencies

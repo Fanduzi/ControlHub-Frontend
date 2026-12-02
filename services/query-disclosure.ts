@@ -1,6 +1,8 @@
 import { apiClient } from "@/services/api-client";
 import type {
+  DisclosureCatalog,
   DisclosurePolicy,
+  DisclosurePolicyScope,
   DisclosurePolicyListResponse,
   DisclosurePolicyUpsertRequest,
 } from "@/types/query-disclosure";
@@ -14,6 +16,18 @@ export async function listDisclosurePolicies(
   return apiClient<DisclosurePolicyListResponse>(
     `/query-disclosure-policies?targetResourceId=${targetResourceId}`,
   );
+}
+
+export function browseDisclosureCatalog(
+  targetId: number,
+  selector: { database?: string; table?: string; page?: number },
+  signal: AbortSignal,
+): Promise<DisclosureCatalog> {
+  const params = new URLSearchParams();
+  if (selector.database !== undefined) params.set("database", selector.database);
+  if (selector.table !== undefined) params.set("table", selector.table);
+  if (selector.page !== undefined) params.set("page", String(selector.page));
+  return apiClient(`/query-targets/${targetId}/disclosure-catalog${params.size ? `?${params}` : ""}`, { signal });
 }
 
 /**
@@ -43,18 +57,14 @@ export async function updateDisclosurePolicy(
 /**
  * Delete a disclosure policy. Admin-only.
  */
-export async function deleteDisclosurePolicy(scope: {
-  targetResourceId: number;
-  databaseName: string;
-  objectName: string;
-  columnName: string;
-}): Promise<void> {
+export async function deleteDisclosurePolicy(scope: DisclosurePolicyScope): Promise<void> {
   const params = new URLSearchParams({
     targetResourceId: String(scope.targetResourceId),
     databaseName: scope.databaseName,
     objectName: scope.objectName,
     columnName: scope.columnName,
   });
+  if (scope.schemaName !== undefined && scope.schemaName !== "") params.set("schemaName", scope.schemaName);
   await apiClient(`/query-disclosure-policies?${params.toString()}`, {
     method: "DELETE",
   });

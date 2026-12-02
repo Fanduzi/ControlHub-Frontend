@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
@@ -2453,10 +2454,15 @@ function CredentialDetailPanel({
       )}
 
       {probeStatus !== null && (
-        <p role={probeStatus === "connected" ? "status" : "alert"}
-          className={cn("mt-4 rounded-lg border p-3 text-sm", probeStatus === "connected" ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" : "border-destructive/40 text-destructive")}>
-          {t.has(`connectionTest.outcomes.${probeStatus}`) ? t(`connectionTest.outcomes.${probeStatus}`) : t("connectionTest.requestFailed")}
-        </p>
+        <div className={cn("mt-4 space-y-2 rounded-lg border p-3 text-sm", probeStatus === "connected" ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" : "border-destructive/40 text-destructive")}>
+          <p role={probeStatus === "connected" ? "status" : "alert"}>
+            {t.has(`connectionTest.outcomes.${probeStatus}`) ? t(`connectionTest.outcomes.${probeStatus}`) : t("connectionTest.requestFailed")}
+          </p>
+          {probeStatus === "connected" && <Link className="underline underline-offset-4" href={{
+            pathname: "/settings/query-disclosure-policies",
+            query: { targetId: target.resourceId, catalog: "1", ...(connectionDatabase !== undefined && { database: connectionDatabase }) },
+          }}>{t("connectionTest.configureDisclosure")}</Link>}
+        </div>
       )}
 
       <fieldset disabled={probing || saving || removing} className="flex-1 overflow-y-auto py-4 space-y-4">

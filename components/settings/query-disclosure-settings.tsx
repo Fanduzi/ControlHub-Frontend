@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertTriangle,
@@ -16,6 +16,7 @@ import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";
 import type {
   DisclosurePolicy,
+  DisclosurePolicyScope,
   DisclosurePolicyUpsertRequest,
 } from "@/types/query-disclosure";
 import {
@@ -35,6 +36,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -46,6 +48,7 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/blocks/empty-state";
+import { canBrowseDisclosureCatalog, QueryDisclosureCatalog } from "@/components/settings/query-disclosure-catalog";
 import { useAdminRole } from "@/lib/auth-role";
 import { cn } from "@/lib/utils";
 
@@ -57,11 +60,15 @@ type QueryDisclosureSettingsProps = {
   targets: QueryTarget[];
   pageInfo: PageInfo;
   environmentId?: number | null;
+  initialTargetId?: number;
+  initialDatabase?: string;
+  openCatalog?: boolean;
 };
 
 type PolicyFormData = {
   targetResourceId: number;
   databaseName: string;
+  schemaName: string;
   objectName: string;
   columnName: string;
   mode: "raw_copy_allowed" | "masked_no_copy";
@@ -70,6 +77,7 @@ type PolicyFormData = {
 const EMPTY_FORM: PolicyFormData = {
   targetResourceId: 0,
   databaseName: "",
+  schemaName: "",
   objectName: "",
   columnName: "",
   mode: "raw_copy_allowed",
@@ -100,7 +108,7 @@ const MODE_OPTIONS: ModeOption[] = [
 export function QueryDisclosureSettings({
   targets,
   pageInfo,
-  environmentId,
+  environmentId, initialTargetId, initialDatabase, openCatalog = false,
 }: QueryDisclosureSettingsProps) {
   const t = useTranslations("queryDisclosureSettings");
   const isAdmin = useAdminRole();
@@ -108,7 +116,7 @@ export function QueryDisclosureSettings({
 
   // --- Target selection ---
   const [selectedTargetId, setSelectedTargetId] = useState<number | null>(
-    null,
+    targets.some((target) => target.resourceId === initialTargetId) ? initialTargetId! : null,
   );
   const [targetList, setTargetList] = useState<QueryTarget[]>(targets);
   const [targetPageInfo, setTargetPageInfo] = useState<PageInfo>(pageInfo);
@@ -140,12 +148,15 @@ export function QueryDisclosureSettings({
   );
 
   // --- Policy state ---
-  const [policies, setPolicies] = useState<DisclosurePolicy[]>([]);
+  const [policyPage, setPolicyPage] = useState<{ targetId: number; items: DisclosurePolicy[] } | null>(null);
+  const policyAttempt = useRef(0);
+  const policies = policyPage?.targetId === selectedTargetId ? policyPage?.items ?? [] : [];
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // --- Dialog state ---
   const [formDialogOpen, setFormDialogOpen] = useState(false);
+  const [pinnedForm, setPinnedForm] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<DisclosurePolicy | null>(
     null,
@@ -162,16 +173,19 @@ export function QueryDisclosureSettings({
   // --- Fetch policies ---
   const fetchPolicies = useCallback(
     async (targetId: number) => {
+      const attempt = ++policyAttempt.current;
       setLoading(true);
       setError(null);
       try {
         const response = await listDisclosurePolicies(targetId);
-        setPolicies(response.items);
+        if (attempt === policyAttempt.current) setPolicyPage({ targetId, items: response.items });
       } catch {
-        setError(t("loadError"));
-        setPolicies([]);
+        if (attempt === policyAttempt.current) {
+          setError(t("loadError"));
+          setPolicyPage(null);
+        }
       } finally {
-        setLoading(false);
+        if (attempt === policyAttempt.current) setLoading(false);
       }
     },
     [t],
@@ -181,6 +195,7 @@ export function QueryDisclosureSettings({
     if (isAdmin && selectedTargetId !== null) {
       void fetchPolicies(selectedTargetId);
     }
+    return () => { policyAttempt.current += 1; };
   }, [isAdmin, selectedTargetId, fetchPolicies]);
 
   useEffect(() => {
@@ -205,6 +220,7 @@ export function QueryDisclosureSettings({
 
   // --- Handlers ---
   function openCreateDialog() {
+    setPinnedForm(false);
     setEditingPolicy(null);
     setFormData({
       ...EMPTY_FORM,
@@ -214,14 +230,27 @@ export function QueryDisclosureSettings({
   }
 
   function openEditDialog(policy: DisclosurePolicy) {
+    setPinnedForm(true);
     setEditingPolicy(policy);
     setFormData({
       targetResourceId: policy.targetResourceId,
       databaseName: policy.databaseName,
+      schemaName: policy.schemaName ?? "",
       objectName: policy.objectName,
       columnName: policy.columnName,
       mode: policy.mode,
     });
+    setFormDialogOpen(true);
+  }
+
+  function openCatalogColumn(scope: DisclosurePolicyScope, policy?: DisclosurePolicy) {
+    if (policy) {
+      openEditDialog(policy);
+      return;
+    }
+    setPinnedForm(true);
+    setEditingPolicy(null);
+    setFormData({ ...scope, schemaName: scope.schemaName ?? "", mode: "masked_no_copy" });
     setFormDialogOpen(true);
   }
 
@@ -237,9 +266,10 @@ export function QueryDisclosureSettings({
     setSubmitting(true);
     const body: DisclosurePolicyUpsertRequest = {
       targetResourceId: formData.targetResourceId,
-      databaseName: formData.databaseName.trim(),
-      objectName: formData.objectName.trim(),
-      columnName: formData.columnName.trim(),
+      databaseName: pinnedForm ? formData.databaseName : formData.databaseName.trim(),
+      ...(formData.schemaName !== "" && { schemaName: formData.schemaName }),
+      objectName: pinnedForm ? formData.objectName : formData.objectName.trim(),
+      columnName: pinnedForm ? formData.columnName : formData.columnName.trim(),
       mode: formData.mode,
     };
     try {
@@ -271,6 +301,7 @@ export function QueryDisclosureSettings({
       await deleteDisclosurePolicy({
         targetResourceId: deletingPolicy.targetResourceId,
         databaseName: deletingPolicy.databaseName,
+        ...(deletingPolicy.schemaName !== undefined && { schemaName: deletingPolicy.schemaName }),
         objectName: deletingPolicy.objectName,
         columnName: deletingPolicy.columnName,
       });
@@ -317,7 +348,7 @@ export function QueryDisclosureSettings({
   // --- Admin: full management UI ---
   const selectedTarget = targetList.find(
     (target) => target.resourceId === selectedTargetId,
-  );
+  ) ?? targets.find((target) => target.resourceId === selectedTargetId);
 
   return (
     <div className="space-y-6">
@@ -427,6 +458,14 @@ export function QueryDisclosureSettings({
         </div>
       </div>
 
+      {selectedTarget && canBrowseDisclosureCatalog(selectedTarget) && (
+        <QueryDisclosureCatalog key={selectedTarget.resourceId} target={selectedTarget}
+          initialDatabase={selectedTarget.resourceId === initialTargetId ? initialDatabase : undefined}
+          initiallyOpen={openCatalog && selectedTarget.resourceId === initialTargetId}
+          policies={loading || error || policyPage?.targetId !== selectedTargetId ? null : policies}
+          onSelect={openCatalogColumn} />
+      )}
+
       {/* Policy table */}
       {selectedTargetId !== null && (
         <div className="space-y-4">
@@ -479,7 +518,7 @@ export function QueryDisclosureSettings({
                       className="hover:bg-muted/30"
                     >
                       <td className="px-4 py-2.5 font-mono text-xs text-foreground">
-                        {policy.databaseName}
+                        {[policy.databaseName, policy.schemaName].filter(Boolean).join(" / ")}
                       </td>
                       <td className="px-4 py-2.5 font-mono text-xs text-foreground">
                         {policy.objectName}
@@ -526,6 +565,8 @@ export function QueryDisclosureSettings({
         open={formDialogOpen}
         onOpenChange={setFormDialogOpen}
         editingPolicy={editingPolicy}
+        pinned={pinnedForm}
+        postgres={selectedTarget?.connectionContext.engine === "postgresql" || !!formData.schemaName}
         formData={formData}
         onFormDataChange={setFormData}
         onSubmit={handleSubmitForm}
@@ -547,7 +588,7 @@ export function QueryDisclosureSettings({
           </p>
           {deletingPolicy && (
             <p className="rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs text-foreground">
-              {deletingPolicy.databaseName}.{deletingPolicy.objectName}.{deletingPolicy.columnName}
+              {[deletingPolicy.databaseName, deletingPolicy.schemaName, deletingPolicy.objectName, deletingPolicy.columnName].filter((name) => name !== undefined && name !== "").join(".")}
             </p>
           )}
           <div className="flex items-center justify-end gap-2 pt-2">
@@ -609,6 +650,8 @@ function PolicyFormDialog({
   open,
   onOpenChange,
   editingPolicy,
+  pinned,
+  postgres,
   formData,
   onFormDataChange,
   onSubmit,
@@ -618,6 +661,8 @@ function PolicyFormDialog({
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly editingPolicy: DisclosurePolicy | null;
+  readonly pinned: boolean;
+  readonly postgres: boolean;
   readonly formData: PolicyFormData;
   readonly onFormDataChange: (data: PolicyFormData) => void;
   readonly onSubmit: () => void;
@@ -630,6 +675,7 @@ function PolicyFormDialog({
   const isEditing = editingPolicy !== null;
   const canSubmit =
     formData.databaseName.trim() !== "" &&
+    (!postgres || formData.schemaName !== "") &&
     formData.objectName.trim() !== "" &&
     formData.columnName.trim() !== "" &&
     !submitting;
@@ -641,6 +687,7 @@ function PolicyFormDialog({
           <DialogTitle>
             {isEditing ? t("editColumn") : t("addColumn")}
           </DialogTitle>
+          {pinned && <DialogDescription>{t("catalog.confirm")}</DialogDescription>}
         </DialogHeader>
         <div className="space-y-4">
           {/* Database name */}
@@ -659,9 +706,15 @@ function PolicyFormDialog({
               }
               placeholder={t("databasePlaceholder")}
               className="mt-1"
-              disabled={isEditing}
+              disabled={pinned}
             />
           </div>
+
+          {postgres && <div>
+            <label htmlFor="policy-schema" className="block text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t("catalog.schema")}</label>
+            <Input id="policy-schema" value={formData.schemaName} maxLength={128} className="mt-1" disabled={pinned}
+              onChange={(event) => onFormDataChange({ ...formData, schemaName: event.target.value })} />
+          </div>}
 
           {/* Object name */}
           <div>
@@ -679,7 +732,7 @@ function PolicyFormDialog({
               }
               placeholder={t("tablePlaceholder")}
               className="mt-1"
-              disabled={isEditing}
+              disabled={pinned}
             />
           </div>
 
@@ -699,7 +752,7 @@ function PolicyFormDialog({
               }
               placeholder={t("columnPlaceholder")}
               className="mt-1"
-              disabled={isEditing}
+              disabled={pinned}
             />
           </div>
 
