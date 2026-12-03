@@ -1,0 +1,82 @@
+import Link from "next/link";
+import { getTranslations } from "next-intl/server";
+
+import { DetailPanel } from "@/components/blocks/detail-panel";
+import { LatencyEvidence } from "@/components/resources/latency-evidence";
+import type { AppLocale } from "@/i18n/locales";
+import { formatDateTime } from "@/lib/format";
+import type { SavedInvestigationRun } from "@/types/investigation";
+
+type Props = {
+  run: SavedInvestigationRun;
+  environment: string;
+  locale: AppLocale;
+};
+
+export async function SavedInvestigationView({ run, environment, locale }: Props) {
+  const t = await getTranslations("pages.investigationDetail");
+  const format = (value: string) => formatDateTime(value, locale);
+  const evidence = run.evidence;
+  const selected = evidence.selected;
+
+  return (
+    <div className="space-y-4">
+      <DetailPanel title={t("snapshot")} description={t("immutable")}>
+        <div className="space-y-3 text-sm">
+          <p className="text-muted-foreground">
+            {t("captured", { at: format(run.capturedAt) })}{" · "}
+            {t("scope", { environment, service: evidence.service.name })}
+          </p>
+          {run.parentRunId ? (
+            <p className="text-muted-foreground">
+              {t("rerunOf")}{" "}
+              <Link href={`/investigations/${run.parentRunId}`} className="underline underline-offset-4">#{run.parentRunId}</Link>
+            </p>
+          ) : null}
+          <div className="rounded-md border border-border p-3">
+            <h3 className="font-semibold">{t("conclusion")}</h3>
+            <p className="whitespace-pre-wrap">{run.conclusion}</p>
+          </div>
+          {selected ? (
+            <div className="space-y-1 rounded-md border border-border p-3">
+              <h3 className="font-semibold">{t("deployment")}</h3>
+              <p><time dateTime={selected.deployedAt}>{format(selected.deployedAt)}</time>{" · "}<span className="font-mono text-xs">{selected.eventId}</span></p>
+              <a href={selected.sourceUrl} className="text-primary underline underline-offset-4">{t("source")}</a>
+            </div>
+          ) : null}
+          {run.execution ? (
+            <div className="space-y-1 rounded-md border border-border p-3">
+              <h3 className="font-semibold">{t("execution")}</h3>
+              <p className="font-mono text-xs">#{run.execution.executionId}</p>
+              {run.execution.lockEvidence ? (
+                <p className="text-muted-foreground">
+                  {t(`lock.${run.execution.lockEvidence.status}`, { at: format(run.execution.lockEvidence.recordedAt) })}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          <div className="space-y-2">
+            <h3 className="font-semibold">{t("dependencies")}</h3>
+            {evidence.dependencies.length === 0 ? (
+              <p>{t("noDependencies")}</p>
+            ) : (
+              <ul className="divide-y divide-border rounded-md border border-border">
+                {evidence.dependencies.map((dependency) => (
+                  <li key={dependency.resourceId} className="flex flex-wrap items-baseline justify-between gap-2 p-3">
+                    <Link href={`/resources/${dependency.resourceId}`} className="font-semibold underline underline-offset-4">{dependency.name}</Link>
+                    <span className={dependency.freshness === "current" ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300"}>
+                      {t(`freshness.${dependency.freshness}`)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          {evidence.latency && selected
+            ? await LatencyEvidence({ latency: evidence.latency, deployedAt: selected.deployedAt, locale })
+            : null}
+        </div>
+      </DetailPanel>
+    </div>
+  );
+}

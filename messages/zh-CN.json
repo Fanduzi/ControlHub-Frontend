@@ -216,6 +216,7 @@
       "title": "查询工作台",
       "description": "受治理的只读查询 · 仅对已就绪目标运行"
     },
+    "investigations": {"title": "调查", "description": "已保存的部署证据与结论"},
     "audits": {
       "title": "审计",
       "description": "最近的基线变更与操作动作"
@@ -464,6 +465,43 @@
         "title": "标签与来源",
         "description": "自定义标签和登记来源。"
       },
+      "serviceInvestigation": {
+        "title": "服务调查",
+        "causality": "围绕一次部署记录的证据。可以观察到关联，因果关系尚未确认。",
+        "scope": "{environment} · {service}",
+        "window": "证据时间窗",
+        "team": "声明团队 {team}",
+        "owner": "台账负责人 {owner}",
+        "unassigned": "责任尚未指派。",
+        "selectReceipt": "部署回执",
+        "selectedReceipt": "已选部署",
+        "selectHint": "选择一条回执，把它对应的部署时间和来源带入调查。",
+        "source": "部署来源",
+        "dependencies": "已记录依赖",
+        "emptyDependencies": "该环境中没有已记录的 depends_on 目标。",
+        "emptyDeployments": "该时间窗内没有已完成部署。",
+        "emptyDisplayedDeployments": "该服务没有可显示的部署回执。",
+        "deploymentsTruncated": "部署覆盖不完整，仅显示最近匹配的回执。",
+        "topologyTruncated": "依赖覆盖不完整，仅显示部分记录的关系。",
+        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖和延迟证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。"},
+        "latency": {
+          "title": "请求延迟",
+          "source": "来源 {source} · {metric}",
+          "window": "采样时间窗",
+          "step": "步长 {seconds}s",
+          "sampled": "采集于 {at}",
+          "deployment": "部署",
+          "range": "峰值 p95 {peak}s，共 {count} 个采样",
+          "gaps": "部分时间点没有采样。",
+          "chartLabel": "部署前后的请求延迟：{count} 个采样，峰值 p95 {peak}s，部署时间 {at}。",
+          "state": {
+            "no_data": "该服务在此时间窗内没有采样。",
+            "source_unavailable": "延迟来源没有响应，上方部署证据不受影响。",
+            "disabled": "该实例未配置延迟来源。"
+          }
+        },
+        "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"}
+      },
       "deploymentInvestigation": {
         "title": "部署排查",
         "causality": "以下服务可能受影响，因果尚未确认。",
@@ -568,6 +606,37 @@
       "eyebrow": "查询工作台",
       "title": "查询工作台",
       "description": "查看可查询的数据库目标、连接上下文与治理策略。仅已就绪且配置<nowrap>只读凭据</nowrap>的目标允许执行查询。"
+    },
+    "investigations": {
+      "eyebrow": "调查",
+      "title": "已保存的调查",
+      "description": "按负责人保存的快照，重新打开看到记录当时的证据。",
+      "empty": "还没有保存的调查。打开一次服务部署并保存。",
+      "noDeployment": "无部署",
+      "rerunOf": "#{id} 的重跑"
+    },
+    "investigationDetail": {
+      "eyebrow": "调查 #{id}",
+      "description": "保存当时捕获的证据。重跑会新增一份。",
+      "snapshot": "已捕获证据",
+      "immutable": "此后资产或来源发生变化，这份视图也不会改变。",
+      "captured": "保存于 {at}",
+      "scope": "{environment} · {service}",
+      "environment": "环境 #{id}",
+      "rerunOf": "重跑自",
+      "conclusion": "结论",
+      "deployment": "部署",
+      "source": "部署来源",
+      "execution": "关联执行",
+      "dependencies": "已记录依赖",
+      "noDependencies": "该环境中没有已记录的 depends_on 目标。",
+      "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"},
+      "lock": {"lock_wait_observed": "PostgreSQL 在 {at} 观察到锁等待。", "not_observed": "{at} 未观察到锁等待。"},
+      "rerun": "用当前证据重跑",
+      "rerunning": "重跑中…",
+      "rerunHint": "生成新的一份，当前这份保持不变。",
+      "rerunFailed": "重跑没有开始，请重试。",
+      "back": "全部调查"
     },
     "audits": {
       "eyebrow": "审计",
