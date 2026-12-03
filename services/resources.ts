@@ -18,6 +18,7 @@ import type {
   ResourceRelationListResponse,
   RelationshipRulesResponse,
   ResourceOverrideField,
+  ServiceInvestigation,
   UpdateResourceInput,
 } from "@/types/resource";
 
@@ -194,6 +195,11 @@ export async function listAllResources(params: ResourceListParams = {}): Promise
 export async function getDeploymentInvestigation(id: number, at?: string): Promise<DeploymentInvestigation> {
   const query = at === undefined ? "" : `?${new URLSearchParams({ at })}`;
   return apiClient(`/resources/${id}/deployment-investigation${query}`);
+}
+
+export async function getServiceInvestigation(id: number, deployment?: string): Promise<ServiceInvestigation> {
+  const query = deployment === undefined ? "" : `?${new URLSearchParams({ deployment })}`;
+  return apiClient(`/resources/${id}/service-investigation${query}`);
 }
 
 export async function getResourceById(
