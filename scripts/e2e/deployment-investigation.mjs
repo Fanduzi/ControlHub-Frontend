@@ -58,18 +58,30 @@ try {
   await expect(deployments.getByText(/Staging.*current inventory covers recorded dependencies up to two hops/i)).toBeVisible();
   await expect(deployments.locator("time").nth(1)).toHaveAttribute("datetime", investigation.symptomAt);
   await expect(deployments.getByText("Declared team ControlHub maintainers")).toBeVisible();
-  await expect(deployments.getByText(/Inventory owner Platform Team/)).toHaveCount(2);
   await expect(deployments.getByText("Stale dependency evidence", { exact: true })).toBeVisible();
+  const coverage = deployments.getByText("Topology coverage is incomplete. Only part of the recorded graph is shown.", { exact: true });
+  if (investigation.topologyTruncated) await expect(coverage).toBeVisible();
+  else await expect(coverage).toHaveCount(0);
+
   const sources = deployments.getByRole("link", { name: "Deployment source", exact: true });
   await expect(sources).toHaveCount(2);
-  for (const [i, service] of investigation.services.entries()) {
-    await expect(deployments.getByRole("link", { name: service.name, exact: true })).toHaveAttribute("href", `/resources/${service.serviceId}`);
-    await expect(sources.nth(i)).toHaveAttribute("href", service.deployments[0].sourceUrl);
+  const deployedServices = investigation.services.filter((service) => service.deployments.length > 0);
+  expect(deployedServices).toHaveLength(2);
+  for (const service of deployedServices) {
+    const link = page.getByRole("link", { name: service.name, exact: true });
+    const row = deployments.getByRole("listitem").filter({ has: link });
+    await expect(row.getByRole("link", { name: service.name, exact: true })).toHaveAttribute("href", `/resources/${service.serviceId}`);
+    await expect(row.getByText(/Inventory owner Platform Team/)).toBeVisible();
+    await expect(row.getByRole("link", { name: "Deployment source", exact: true })).toHaveAttribute("href", service.deployments[0].sourceUrl);
   }
   await expect(deployments.getByText("Unrelated downstream service")).toHaveCount(0);
   await expect(deployments.getByText("Other environment service")).toHaveCount(0);
   expect(pageErrors).toEqual([]);
-  console.log(`PASS Chromium from Git catalog ${catalogRevision} through service ${catalogServiceId} and PostgreSQL target ${targetId} to the observed lock at ${investigation.symptomAt} and two same-environment deployments`);
+  if (investigation.topologyTruncated) {
+    console.log(`PASS Chromium at lock ${investigation.symptomAt}: ${await coverage.innerText()} Both original deployments are visible.`);
+  } else {
+    console.log(`PASS Chromium from Git catalog ${catalogRevision} through service ${catalogServiceId} and PostgreSQL target ${targetId} to the observed lock at ${investigation.symptomAt} and two same-environment deployments`);
+  }
 } finally {
   await browser.close();
 }
