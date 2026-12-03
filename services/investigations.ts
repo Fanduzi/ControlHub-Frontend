@@ -1,4 +1,4 @@
-import { apiClient } from "@/services/api-client";
+import { ApiError, apiClient } from "@/services/api-client";
 import type { SavedInvestigationRun, SaveInvestigationRequest } from "@/types/investigation";
 
 export async function saveInvestigation(resourceId: number, request: SaveInvestigationRequest): Promise<SavedInvestigationRun> {
@@ -13,8 +13,9 @@ export async function listInvestigations(): Promise<SavedInvestigationRun[]> {
 export async function getInvestigation(id: number): Promise<SavedInvestigationRun | null> {
   try {
     return await apiClient<SavedInvestigationRun>(`/me/investigations/${id}`);
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
   }
 }
 

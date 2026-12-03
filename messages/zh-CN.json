@@ -216,7 +216,6 @@
       "title": "查询工作台",
       "description": "受治理的只读查询 · 仅对已就绪目标运行"
     },
-    "investigations": {"title": "调查", "description": "已保存的部署证据与结论"},
     "audits": {
       "title": "审计",
       "description": "最近的基线变更与操作动作"
@@ -466,6 +465,7 @@
         "description": "自定义标签和登记来源。"
       },
       "serviceInvestigation": {
+        "history": "已保存的调查",
         "title": "服务调查",
         "causality": "围绕一次部署记录的证据。可以观察到关联，因果关系尚未确认。",
         "scope": "{environment} · {service}",

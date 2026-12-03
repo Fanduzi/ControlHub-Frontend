@@ -7,7 +7,7 @@ if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) {
 }
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
-const { serviceId, eventId, email, password, otherEmail, otherPassword } = JSON.parse(input);
+const { serviceId, eventId, source, dependencyId, email, password, otherEmail, otherPassword } = JSON.parse(input);
 
 const browser = await chromium.launch();
 const pageErrors = [];
@@ -34,10 +34,13 @@ try {
   const page = await signIn(context, email, password);
 
   // The investigation opens from the service's own deployment receipt.
-  await page.goto(`${origin}/resources/${serviceId}?deployment=${eventId}`);
+  await page.goto(`${origin}/resources/${serviceId}`);
   const panel = page.getByRole("region", { name: "Service investigation" });
   await expect(panel).toBeVisible();
-  await expect(panel.getByRole("link", { name: "Deployment source" })).toHaveAttribute("href", /^https:\/\/github\.com\/.*\/commit\/[a-f0-9]{40}$/);
+  await expect(panel.getByText(/Staging/)).toBeVisible();
+  await panel.getByRole("link", { name: new RegExp(eventId) }).click();
+  await expect(panel.getByRole("link", { name: "Deployment source" })).toHaveAttribute("href", source);
+  await expect(panel.getByRole("link", { name: "m11-browser-database" })).toHaveAttribute("href", `/resources/${dependencyId}`);
   const chart = panel.getByRole("img");
   await expect(chart).toBeVisible();
   await expect(chart).toHaveAttribute("aria-label", /Request latency around the deployment/);
@@ -45,7 +48,7 @@ try {
   await expect(panel.getByRole("heading", { name: "Request latency" })).toBeVisible();
 
   // Saving stores the evidence the operator just read.
-  const conclusion = `p95 rose after ${eventId}; causality unconfirmed`;
+  const conclusion = `Latency samples span ${eventId}; causality unconfirmed`;
   await panel.getByLabel("Conclusion").fill(conclusion);
   await panel.getByRole("button", { name: "Save investigation" }).click();
   await expect(page).toHaveURL(/\/investigations\/\d+$/, { timeout: 30_000 });
@@ -55,7 +58,7 @@ try {
   await expect(page.locator('svg[role="img"]')).toBeVisible();
 
   // Reopening shows the same capture, not a fresh one.
-  await page.goto(`${origin}/investigations`);
+  await page.getByRole("link", { name: "All investigations" }).click();
   const row = page.getByRole("link", { name: new RegExp(eventId) }).first();
   await expect(row).toBeVisible();
   await row.click();
@@ -86,7 +89,7 @@ try {
   await expect(otherPage.getByText(conclusion)).toHaveCount(0);
 
   if (pageErrors.length > 0) throw Error(`page errors: ${pageErrors.join("; ")}`);
-  console.log(JSON.stringify({ ok: true, runUrl, rerunUrl, captured }, null, 2));
+  console.log(JSON.stringify({ ok: true, runUrl, rerunUrl, captured, source, foreignApiStatus: apiStatus }, null, 2));
 } finally {
   await browser.close();
 }

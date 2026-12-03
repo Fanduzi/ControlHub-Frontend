@@ -6,7 +6,6 @@ import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ApiError } from "@/services/api-client";
 import { saveInvestigation } from "@/services/investigations";
 
 type Props = {
@@ -37,8 +36,8 @@ export function SaveInvestigationForm({ resourceId, deployment }: Props) {
         ...(executionId.trim() === "" ? {} : { executionId: executionId.trim() }),
       });
       router.push(`/investigations/${run.id}`);
-    } catch (cause) {
-      setError(cause instanceof ApiError ? t("failed") : t("failed"));
+    } catch {
+      setError(t("failed"));
       setSubmitting(false);
     }
   }
@@ -67,6 +66,7 @@ export function SaveInvestigationForm({ resourceId, deployment }: Props) {
         value={executionId}
         onChange={(event) => setExecutionId(event.target.value)}
         inputMode="numeric"
+        maxLength={20}
         placeholder={t("executionPlaceholder")}
         className="max-w-xs"
       />

@@ -216,7 +216,6 @@
       "title": "Query Workbench",
       "description": "Governed read-only queries · runs only against ready targets"
     },
-    "investigations": {"title": "Investigations", "description": "Saved deployment evidence and conclusions"},
     "audits": {
       "title": "Audits",
       "description": "Recent baseline changes and operator actions"
@@ -466,6 +465,7 @@
         "description": "Custom labels and registration source."
       },
       "serviceInvestigation": {
+        "history": "Saved investigations",
         "title": "Service investigation",
         "causality": "Evidence recorded around one deployment. Association is observed; causality is unconfirmed.",
         "scope": "{environment} · {service}",
