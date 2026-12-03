@@ -8,7 +8,7 @@ export type SavedInvestigationRun = {
   conclusion: string;
   evidence: ServiceInvestigation;
   execution?: {
-    executionId: number;
+    executionId: string;
     lockEvidence?: {
       targetId: number;
       recordedAt: string;

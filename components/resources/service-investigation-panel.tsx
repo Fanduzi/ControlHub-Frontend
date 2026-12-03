@@ -23,7 +23,10 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
     <div id="service-investigation" role="region" aria-label={t("title")}>
       <DetailPanel title={t("title")} description={t("causality")}>
         <div className="space-y-3 text-sm">
-          <p className="text-muted-foreground">{t("scope", { environment, service: service.name })}</p>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <p className="text-muted-foreground">{t("scope", { environment, service: service.name })}</p>
+            <Link href="/investigations" className="text-primary underline underline-offset-4">{t("history")}</Link>
+          </div>
           <p className="text-muted-foreground">
             {t("window")} <time dateTime={investigation.windowStart}>{format(investigation.windowStart)}</time>
             {" – "}<time dateTime={investigation.windowEnd}>{format(investigation.windowEnd)}</time>
@@ -44,6 +47,7 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
                     <li key={deployment.eventId}>
                       <Link
                         href={`?deployment=${encodeURIComponent(deployment.eventId)}#service-investigation`}
+                        prefetch={false}
                         aria-current={isSelected ? "true" : undefined}
                         className="flex flex-wrap items-baseline gap-x-3 gap-y-1 p-3 underline-offset-4 hover:underline aria-[current=true]:font-semibold"
                       >
@@ -70,7 +74,7 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
           {investigation.latency && selected
             ? await LatencyEvidence({ latency: investigation.latency, deployedAt: selected.deployedAt, locale })
             : null}
-          {selected ? <SaveInvestigationForm resourceId={service.serviceId} deployment={selected.eventId} /> : null}
+          {selected ? <SaveInvestigationForm key={selected.eventId} resourceId={service.serviceId} deployment={selected.eventId} /> : null}
           {investigation.topologyTruncated && <p className="font-medium text-amber-700 dark:text-amber-300">{t("topologyTruncated")}</p>}
           <div className="space-y-2">
             <h3 className="font-semibold">{t("dependencies")}</h3>

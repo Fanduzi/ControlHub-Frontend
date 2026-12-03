@@ -31,7 +31,7 @@ const run: SavedInvestigationRun = {
   conclusion: "p95 rose after the staging deploy; causality unconfirmed",
   capturedAt: "2026-12-03T22:05:00Z",
   execution: {
-    executionId: 77,
+    executionId: "77",
     lockEvidence: { targetId: 55, recordedAt: "2026-12-03T21:58:30Z", status: "lock_wait_observed" },
   },
   evidence: {
