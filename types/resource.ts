@@ -92,6 +92,7 @@ export type ServiceInvestigation = {
   topologyTruncated: boolean;
   deploymentTruncated: boolean;
   latency?: InvestigationLatency;
+  captureToken?: string;
 };
 
 export type InvestigationLatency = {

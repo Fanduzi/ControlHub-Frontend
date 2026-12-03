@@ -74,7 +74,15 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
           {investigation.latency && selected
             ? await LatencyEvidence({ latency: investigation.latency, deployedAt: selected.deployedAt, locale })
             : null}
-          {selected ? <SaveInvestigationForm key={selected.eventId} resourceId={service.serviceId} deployment={selected.eventId} /> : null}
+          {selected && investigation.captureToken ? (
+            <SaveInvestigationForm
+              key={selected.eventId}
+              resourceId={service.serviceId}
+              reviewed={investigation}
+              deployment={selected.eventId}
+              captureToken={investigation.captureToken}
+            />
+          ) : null}
           {investigation.topologyTruncated && <p className="font-medium text-amber-700 dark:text-amber-300">{t("topologyTruncated")}</p>}
           <div className="space-y-2">
             <h3 className="font-semibold">{t("dependencies")}</h3>

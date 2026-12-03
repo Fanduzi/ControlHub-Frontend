@@ -49,9 +49,22 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
               <h3 className="font-semibold">{t("execution")}</h3>
               <p className="font-mono text-xs">#{run.execution.executionId}</p>
               {run.execution.lockEvidence ? (
-                <p className="text-muted-foreground">
-                  {t(`lock.${run.execution.lockEvidence.status}`, { at: format(run.execution.lockEvidence.recordedAt) })}
-                </p>
+                <div className="space-y-1">
+                  <p className="text-muted-foreground">
+                    {t(`lock.${run.execution.lockEvidence.status}`, { at: format(run.execution.lockEvidence.recordedAt) })}
+                  </p>
+                  {run.execution.lockEvidence.wait ? (
+                    <p className="text-muted-foreground">
+                      {t("lockDetail", {
+                        at: format(run.execution.lockEvidence.wait.observedAt),
+                        sessions: run.execution.lockEvidence.wait.blockingSessions,
+                      })}
+                    </p>
+                  ) : null}
+                  <Link href={`/resources/${run.execution.lockEvidence.targetId}`} className="text-primary underline underline-offset-4">
+                    {t("databaseEvidence")}
+                  </Link>
+                </div>
               ) : null}
             </div>
           ) : null}

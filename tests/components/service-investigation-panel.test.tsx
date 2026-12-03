@@ -32,6 +32,7 @@ const investigation: ServiceInvestigation = {
   dependencies: [{ resourceId: 55, name: "orders-database", type: "database_cluster", freshness: "current" }],
   topologyTruncated: false,
   deploymentTruncated: false,
+  captureToken: "signed-review",
   latency: {
     state: "available",
     source: "Prometheus",
