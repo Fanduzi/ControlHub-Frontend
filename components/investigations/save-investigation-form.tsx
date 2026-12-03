@@ -7,13 +7,16 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveInvestigation } from "@/services/investigations";
+import type { SaveInvestigationRequest } from "@/types/investigation";
 
 type Props = {
   resourceId: number;
+  reviewed: SaveInvestigationRequest["evidence"];
   deployment: string;
+  captureToken: string;
 };
 
-export function SaveInvestigationForm({ resourceId, deployment }: Props) {
+export function SaveInvestigationForm({ resourceId, reviewed, deployment, captureToken }: Props) {
   const t = useTranslations("pages.resourceDetail.serviceInvestigation.save");
   const router = useRouter();
   const [conclusion, setConclusion] = useState("");
@@ -33,6 +36,8 @@ export function SaveInvestigationForm({ resourceId, deployment }: Props) {
       const run = await saveInvestigation(resourceId, {
         deployment,
         conclusion,
+        evidence: reviewed,
+        captureToken,
         ...(executionId.trim() === "" ? {} : { executionId: executionId.trim() }),
       });
       router.push(`/investigations/${run.id}`);

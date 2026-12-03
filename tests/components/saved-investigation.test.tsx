@@ -32,7 +32,10 @@ const run: SavedInvestigationRun = {
   capturedAt: "2026-12-03T22:05:00Z",
   execution: {
     executionId: "77",
-    lockEvidence: { targetId: 55, recordedAt: "2026-12-03T21:58:30Z", status: "lock_wait_observed" },
+    lockEvidence: {
+      targetId: 55, recordedAt: "2026-12-03T21:58:30Z", status: "lock_wait_observed",
+      wait: { observedAt: "2026-12-03T21:58:30Z", blockingSessions: 1 },
+    },
   },
   evidence: {
     service: { serviceId: 101, name: "orders-api", owner: "Platform Team", declaredTeam: "ControlHub maintainers" },
@@ -68,6 +71,8 @@ describe("saved investigation", () => {
     expect(screen.getByRole("link", { name: "Deployment source" })).toHaveAttribute("href", run.evidence.selected?.sourceUrl);
     expect(screen.getByRole("link", { name: "orders-database" })).toHaveAttribute("href", "/resources/55");
     expect(screen.getByText(/PostgreSQL reported a lock wait at/)).toBeInTheDocument();
+    expect(screen.getByText(/with 1 blocking session/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open the database evidence" })).toHaveAttribute("href", "/resources/55");
     expect(screen.getByRole("link", { name: "#11" })).toHaveAttribute("href", "/investigations/11");
     expect(screen.getByRole("img").getAttribute("aria-label")).toContain("0.310");
   });
@@ -92,7 +97,7 @@ describe("saved investigation", () => {
 describe("save investigation form", () => {
   it("refuses an empty conclusion without calling the API", async () => {
     saveInvestigationMock.mockReset();
-    render(<SaveInvestigationForm resourceId={101} deployment="orders-1" />);
+    render(<SaveInvestigationForm resourceId={101} reviewed={run.evidence} deployment="orders-1" captureToken="signed-review" />);
 
     await userEvent.click(screen.getByRole("button", { name: /save investigation/i }));
 
@@ -103,7 +108,7 @@ describe("save investigation form", () => {
   it("saves the conclusion and opens the stored run", async () => {
     saveInvestigationMock.mockReset();
     saveInvestigationMock.mockResolvedValue({ id: 34 });
-    render(<SaveInvestigationForm resourceId={101} deployment="orders-1" />);
+    render(<SaveInvestigationForm resourceId={101} reviewed={run.evidence} deployment="orders-1" captureToken="signed-review" />);
 
     await userEvent.type(screen.getByLabelText(/conclusion/i), "p95 rose after the deploy");
     await userEvent.type(screen.getByLabelText(/linked execution/i), "77");
@@ -111,6 +116,7 @@ describe("save investigation form", () => {
 
     await waitFor(() => expect(saveInvestigationMock).toHaveBeenCalledWith(101, {
       deployment: "orders-1", conclusion: "p95 rose after the deploy", executionId: "77",
+      evidence: run.evidence, captureToken: "signed-review",
     }));
     await waitFor(() => expect(pushMock).toHaveBeenCalledWith("/investigations/34"));
   });

@@ -7,7 +7,10 @@ if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) {
 }
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
-const { database, targetId, statement, catalogServiceId, catalogRevision, investigation } = JSON.parse(input);
+const {
+  database, targetId, statement, catalogServiceId, catalogRevision, investigation,
+  backendServiceId, backendEventId, backendSource, executionId, waitObservedAt, waitSessions,
+} = JSON.parse(input);
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ locale: "en-US" });
@@ -77,10 +80,30 @@ try {
   await expect(deployments.getByText("Unrelated downstream service")).toHaveCount(0);
   await expect(deployments.getByText("Other environment service")).toHaveCount(0);
   expect(pageErrors).toEqual([]);
+  // Read the coverage copy before the save flow navigates away from this page.
+  const coverageText = investigation.topologyTruncated ? await coverage.innerText() : "";
+  // Save the same service investigation with the sampled PostgreSQL lock evidence.
+  await page.goto(`${origin}/resources/${backendServiceId}`);
+  const review = page.getByRole("region", { name: "Service investigation" });
+  await expect(review).toBeVisible();
+  await review.getByRole("link", { name: new RegExp(backendEventId) }).click();
+  await expect(review.getByRole("link", { name: "Deployment source" })).toHaveAttribute("href", backendSource);
+  await review.getByLabel("Conclusion").fill(`PostgreSQL wait at ${waitObservedAt}; causality unconfirmed`);
+  await review.getByLabel("Linked execution").fill(executionId);
+  await review.getByRole("button", { name: "Save investigation" }).click();
+  await expect(page).toHaveURL(/\/investigations\/\d+$/, { timeout: 30_000 });
+  const savedUrl = page.url();
+  const saved = page.locator("main");
+  await expect(saved.getByText(/PostgreSQL reported a lock wait at/)).toBeVisible();
+  await expect(saved.getByText(new RegExp(`${waitSessions} blocking session`))).toBeVisible();
+  await expect(saved.getByRole("link", { name: "Open the database evidence" })).toHaveAttribute("href", `/resources/${targetId}`);
+  await page.reload();
+  await expect(saved.getByText(/PostgreSQL reported a lock wait at/)).toBeVisible();
+  await expect(saved.getByRole("link", { name: "Open the database evidence" })).toHaveAttribute("href", `/resources/${targetId}`);
   if (investigation.topologyTruncated) {
-    console.log(`PASS Chromium at lock ${investigation.symptomAt}: ${await coverage.innerText()} Both original deployments are visible.`);
+    console.log(`PASS Chromium at lock ${investigation.symptomAt}: ${coverageText} Both original deployments are visible; saved ${savedUrl} with execution ${executionId} reporting ${waitSessions} blocking session(s) at ${waitObservedAt}`);
   } else {
-    console.log(`PASS Chromium from Git catalog ${catalogRevision} through service ${catalogServiceId} and PostgreSQL target ${targetId} to the observed lock at ${investigation.symptomAt} and two same-environment deployments`);
+    console.log(`PASS Chromium from Git catalog ${catalogRevision} through service ${catalogServiceId} and PostgreSQL target ${targetId} to the observed lock at ${investigation.symptomAt} and two same-environment deployments; saved ${savedUrl} with execution ${executionId} reporting ${waitSessions} blocking session(s) at ${waitObservedAt}`);
   }
 } finally {
   await browser.close();
