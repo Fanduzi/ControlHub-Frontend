@@ -54,7 +54,7 @@ export async function LatencyEvidence({ latency, deployedAt, locale }: Props) {
           {t("latency.window")} <time dateTime={latency.start}>{format(latency.start)}</time>
           {" – "}<time dateTime={latency.end}>{format(latency.end)}</time>
           {" · "}{t("latency.step", { seconds: latency.stepSeconds })}
-          {latency.sampledAt ? <>{" · "}{t("latency.sampled", { at: format(latency.sampledAt) })}</> : null}
+          {latency.sampledAt ? <>{" · "}<time dateTime={latency.sampledAt}>{t("latency.sampled", { at: format(latency.sampledAt) })}</time></> : null}
         </p>
       </figcaption>
       {latency.state === "available" ? (
@@ -74,7 +74,9 @@ export async function LatencyEvidence({ latency, deployedAt, locale }: Props) {
               <polyline key={segment} points={segment} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" />
             ))}
             {latency.points.map((point) => (
-              <circle key={point.at} cx={x(Date.parse(point.at))} cy={y(point.seconds)} r="2" className="fill-primary" />
+              <circle key={point.at} cx={x(Date.parse(point.at))} cy={y(point.seconds)} r="2" className="fill-primary">
+                <title>{`${point.at} · ${point.seconds} s`}</title>
+              </circle>
             ))}
           </svg>
           <p className="text-xs text-muted-foreground">
