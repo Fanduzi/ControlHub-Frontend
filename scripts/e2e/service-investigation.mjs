@@ -8,7 +8,7 @@ if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) {
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const {
-  serviceId, eventId, source, dependencyId, executionId, waitObservedAt, waitSessions,
+  serviceId, eventId, source, deployedAt, dependencyId, executionId, waitObservedAt, waitSessions,
   email, password, otherEmail, otherPassword,
 } = JSON.parse(input);
 
@@ -47,7 +47,14 @@ try {
   await expect(dependency).toBeVisible();
   const chart = panel.getByRole("img");
   await expect(chart).toBeVisible();
+  await expect(panel.locator(`time[datetime="${deployedAt}"]`).first()).toBeVisible();
   await expect(chart).toHaveAttribute("aria-label", /Request latency around the deployment/);
+  const marker = chart.locator("line[stroke-dasharray]");
+  await expect(marker).toHaveCount(1);
+  const markerX = Number(await marker.getAttribute("x1"));
+  const axis = chart.locator("line:not([stroke-dasharray])");
+  const axisStart = Number(await axis.getAttribute("x1"));
+  const axisEnd = Number(await axis.getAttribute("x2"));
   await expect(panel.getByText(/Peak p95 [0-9.]+s over \d+ samples/)).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Request latency" })).toBeVisible();
 
@@ -71,6 +78,13 @@ try {
   const stored = await response.json();
   expect(stored.evidence.latency).toEqual(latency);
   expect(stored.evidence.selected.eventId).toBe(eventId);
+  expect(stored.evidence.selected.deployedAt).toBe(deployedAt);
+  const start = Date.parse(latency.start);
+  const end = Date.parse(latency.end);
+  const deployment = Date.parse(deployedAt);
+  expect(markerX).toBeCloseTo(axisStart + (deployment - start) / (end - start) * (axisEnd - axisStart));
+  expect(latency.points.some(point => Date.parse(point.at) < deployment)).toBe(true);
+  expect(latency.points.some(point => Date.parse(point.at) > deployment + 60_000)).toBe(true);
   expect(stored.execution.executionId).toBe(executionId);
   expect(stored.execution.lockEvidence.wait).toEqual({ observedAt: waitObservedAt, blockingSessions: waitSessions });
   expect(stored.evidence.captureToken).toBeUndefined();
@@ -119,7 +133,7 @@ try {
   await expect(otherPage.getByText(conclusion)).toHaveCount(0);
 
   if (pageErrors.length > 0) throw Error(`page errors: ${pageErrors.join("; ")}`);
-  console.log(JSON.stringify({ ok: true, eventId, source, runId, rerunUrl, capturedAt: stored.capturedAt, sampledAt, verifiedSamples: plotted.length, executionId, waitObservedAt, waitSessions, foreignApiStatus: apiStatus }, null, 2));
+  console.log(JSON.stringify({ ok: true, eventId, source, deployedAt, runId, rerunUrl, capturedAt: stored.capturedAt, sampledAt, verifiedSamples: plotted.length, executionId, waitObservedAt, waitSessions, foreignApiStatus: apiStatus }, null, 2));
 } finally {
   await browser.close();
 }
