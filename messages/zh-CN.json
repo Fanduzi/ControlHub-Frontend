@@ -487,12 +487,12 @@
         "latency": {
           "title": "请求延迟",
           "source": "来源 {source} · {metric}",
-          "window": "采样时间窗",
+          "window": "调查时间窗",
           "step": "步长 {seconds}s",
           "sampled": "采集于 {at}",
           "deployment": "部署",
           "range": "峰值 p95 {peak}s，共 {count} 个采样",
-          "gaps": "部分时间点没有采样。",
+          "gaps": "已查询的时间点中有采样缺失。",
           "chartLabel": "部署前后的请求延迟：{count} 个采样，峰值 p95 {peak}s，部署时间 {at}。",
           "state": {
             "no_data": "该服务在此时间窗内没有采样。",

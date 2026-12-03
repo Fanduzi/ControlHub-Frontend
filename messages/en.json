@@ -487,12 +487,12 @@
         "latency": {
           "title": "Request latency",
           "source": "Source {source} · {metric}",
-          "window": "Sampled window",
+          "window": "Investigation window",
           "step": "step {seconds}s",
           "sampled": "captured {at}",
           "deployment": "Deployment",
           "range": "Peak p95 {peak}s over {count} samples",
-          "gaps": "Some steps returned no sample.",
+          "gaps": "Samples are missing at some elapsed steps.",
           "chartLabel": "Request latency around the deployment: {count} samples, peak p95 {peak}s, deployment at {at}.",
           "state": {
             "no_data": "The source returned no samples for this service and window.",
