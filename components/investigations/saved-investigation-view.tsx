@@ -24,7 +24,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
       <DetailPanel title={t("snapshot")} description={t("immutable")}>
         <div className="space-y-3 text-sm">
           <p className="text-muted-foreground">
-            {t("captured", { at: format(run.capturedAt) })}{" · "}
+            <time dateTime={run.capturedAt}>{t("captured", { at: format(run.capturedAt) })}</time>{" · "}
             {t("scope", { environment, service: evidence.service.name })}
           </p>
           {run.parentRunId ? (
@@ -55,10 +55,12 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
                   </p>
                   {run.execution.lockEvidence.wait ? (
                     <p className="text-muted-foreground">
-                      {t("lockDetail", {
-                        at: format(run.execution.lockEvidence.wait.observedAt),
-                        sessions: run.execution.lockEvidence.wait.blockingSessions,
-                      })}
+                      <time dateTime={run.execution.lockEvidence.wait.observedAt}>
+                        {t("lockDetail", {
+                          at: format(run.execution.lockEvidence.wait.observedAt),
+                          sessions: run.execution.lockEvidence.wait.blockingSessions,
+                        })}
+                      </time>
                     </p>
                   ) : null}
                   <Link href={`/resources/${run.execution.lockEvidence.targetId}`} className="text-primary underline underline-offset-4">

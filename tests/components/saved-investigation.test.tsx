@@ -67,11 +67,12 @@ describe("saved investigation", () => {
     render(await SavedInvestigationView({ run, environment: "Staging", locale: "en" }));
 
     expect(screen.getByText(run.conclusion)).toBeInTheDocument();
-    expect(screen.getByText(/Captured .*Staging · orders-api/)).toBeInTheDocument();
+    expect(screen.getByText(/^Captured /, { selector: "time" })).toHaveAttribute("datetime", run.capturedAt);
+    expect(screen.getByText(/Staging · orders-api/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Deployment source" })).toHaveAttribute("href", run.evidence.selected?.sourceUrl);
     expect(screen.getByRole("link", { name: "orders-database" })).toHaveAttribute("href", "/resources/55");
     expect(screen.getByText(/PostgreSQL reported a lock wait at/)).toBeInTheDocument();
-    expect(screen.getByText(/with 1 blocking session/)).toBeInTheDocument();
+    expect(screen.getByText(/with 1 blocking session/)).toHaveAttribute("datetime", run.execution?.lockEvidence?.wait?.observedAt);
     expect(screen.getByRole("link", { name: "Open the database evidence" })).toHaveAttribute("href", "/resources/55");
     expect(screen.getByRole("link", { name: "#11" })).toHaveAttribute("href", "/investigations/11");
     expect(screen.getByRole("img").getAttribute("aria-label")).toContain("0.310");

@@ -7,7 +7,10 @@ if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) {
 }
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
-const { serviceId, eventId, source, dependencyId, email, password, otherEmail, otherPassword } = JSON.parse(input);
+const {
+  serviceId, eventId, source, dependencyId, executionId, waitObservedAt, waitSessions,
+  email, password, otherEmail, otherPassword,
+} = JSON.parse(input);
 
 const browser = await chromium.launch();
 const pageErrors = [];
@@ -38,9 +41,10 @@ try {
   const panel = page.getByRole("region", { name: "Service investigation" });
   await expect(panel).toBeVisible();
   await expect(panel.getByText(/Staging/)).toBeVisible();
-  await panel.getByRole("link", { name: new RegExp(eventId) }).click();
+  await panel.getByText(eventId, { exact: true }).click();
   await expect(panel.getByRole("link", { name: "Deployment source" })).toHaveAttribute("href", source);
-  await expect(panel.getByRole("link", { name: "m11-browser-database" })).toHaveAttribute("href", `/resources/${dependencyId}`);
+  const dependency = panel.locator(`a[href="/resources/${dependencyId}"]`).first();
+  await expect(dependency).toBeVisible();
   const chart = panel.getByRole("img");
   await expect(chart).toBeVisible();
   await expect(chart).toHaveAttribute("aria-label", /Request latency around the deployment/);
@@ -50,12 +54,39 @@ try {
   // Saving stores the evidence the operator just read.
   const conclusion = `Latency samples span ${eventId}; causality unconfirmed`;
   await panel.getByLabel("Conclusion").fill(conclusion);
-  await panel.getByRole("button", { name: "Save investigation" }).click();
-  await expect(page).toHaveURL(/\/investigations\/\d+$/, { timeout: 30_000 });
-  const runUrl = page.url();
-  await expect(page.getByText(conclusion).first()).toBeVisible();
-  const captured = await page.getByText(/^Captured /).first().innerText();
-  await expect(page.locator('svg[role="img"]')).toBeVisible();
+  await panel.getByLabel("Linked execution").fill(executionId);
+  const plotted = await chart.locator("circle title").allTextContents();
+  expect(plotted.length).toBeGreaterThan(1);
+  const sampledAt = await panel.locator("figure time").filter({ hasText: /captured/i }).getAttribute("datetime");
+  expect(Date.parse(sampledAt)).toBeGreaterThan(0);
+  const savePath = `/api/proxy/resources/${serviceId}/investigations`;
+  const [response] = await Promise.all([
+    page.waitForResponse(r => new URL(r.url()).pathname === savePath && r.request().method() === "POST"),
+    panel.getByRole("button", { name: "Save investigation" }).click(),
+  ]);
+  expect(response.status()).toBe(200);
+  const latency = response.request().postDataJSON().evidence.latency;
+  expect(latency.sampledAt).toBe(sampledAt);
+  expect(latency.points.map(point => `${point.at} · ${point.seconds} s`)).toEqual(plotted);
+  const stored = await response.json();
+  expect(stored.evidence.latency).toEqual(latency);
+  expect(stored.evidence.selected.eventId).toBe(eventId);
+  expect(stored.execution.executionId).toBe(executionId);
+  expect(stored.execution.lockEvidence.wait).toEqual({ observedAt: waitObservedAt, blockingSessions: waitSessions });
+  expect(stored.evidence.captureToken).toBeUndefined();
+  const runUrl = `${origin}/investigations/${stored.id}`;
+  await expect(page).toHaveURL(runUrl);
+  const saved = page.locator("main");
+  async function expectOriginalCapture() {
+    await expect(saved.getByText(conclusion, { exact: true })).toBeVisible();
+    await expect(saved.locator("time").filter({ hasText: /^Captured / })).toHaveAttribute("datetime", stored.capturedAt);
+    await expect(saved.locator("figure time").filter({ hasText: /captured/i })).toHaveAttribute("datetime", sampledAt);
+    await expect(saved.locator("figure circle title")).toHaveText(plotted);
+    await expect(saved.getByText(`#${executionId}`, { exact: true })).toBeVisible();
+    await expect(saved.locator("time").filter({ hasText: `${waitSessions} blocking session` })).toHaveAttribute("datetime", waitObservedAt);
+    await expect(saved.getByRole("link", { name: "Open the database evidence" })).toHaveAttribute("href", `/resources/${dependencyId}`);
+  }
+  await expectOriginalCapture();
 
   // Reopening shows the same capture, not a fresh one.
   await page.getByRole("link", { name: "All investigations" }).click();
@@ -63,11 +94,10 @@ try {
   await expect(row).toBeVisible();
   await row.click();
   await expect(page).toHaveURL(runUrl);
-  await expect(page.getByText(conclusion).first()).toBeVisible();
-  await expect(page.getByText(captured, { exact: true }).first()).toBeVisible();
+  await expectOriginalCapture();
 
   // A re-run appends a new capture and leaves the earlier one untouched.
-  const runId = Number(new URL(runUrl).pathname.split("/").pop());
+  const runId = stored.id;
   await page.getByRole("button", { name: /Re-run with current evidence/ }).click();
   await expect.poll(async () => page.url(), { timeout: 30_000 }).not.toBe(runUrl);
   await expect(page).toHaveURL(/\/investigations\/\d+$/);
@@ -75,7 +105,7 @@ try {
   if (rerunUrl === runUrl) throw Error("the re-run reused the earlier investigation");
   await expect(page.getByRole("link", { name: `#${runId}` })).toBeVisible();
   await page.goto(runUrl);
-  await expect(page.getByText(captured, { exact: true }).first()).toBeVisible();
+  await expectOriginalCapture();
 
   // Another operator cannot reopen somebody else's run.
   const other = await operatorContext();
@@ -89,7 +119,7 @@ try {
   await expect(otherPage.getByText(conclusion)).toHaveCount(0);
 
   if (pageErrors.length > 0) throw Error(`page errors: ${pageErrors.join("; ")}`);
-  console.log(JSON.stringify({ ok: true, runUrl, rerunUrl, captured, source, foreignApiStatus: apiStatus }, null, 2));
+  console.log(JSON.stringify({ ok: true, eventId, source, runId, rerunUrl, capturedAt: stored.capturedAt, sampledAt, verifiedSamples: plotted.length, executionId, waitObservedAt, waitSessions, foreignApiStatus: apiStatus }, null, 2));
 } finally {
   await browser.close();
 }
