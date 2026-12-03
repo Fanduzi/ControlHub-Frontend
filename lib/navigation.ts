@@ -7,6 +7,7 @@ import {
   ServerCog,
   SquareTerminal,
   KeyRound,
+  ClipboardList,
   type LucideIcon,
 } from "lucide-react";
 
@@ -16,7 +17,7 @@ import {
  * matrix, which remains the authorization authority.
  */
 export type ConsoleNavigationItem = {
-  id: "overview" | "resources" | "databases" | "topology" | "query" | "audits" | "machinePrincipals" | "settings";
+  id: "overview" | "resources" | "databases" | "topology" | "query" | "investigations" | "audits" | "machinePrincipals" | "settings";
   href: string;
   icon: LucideIcon;
   supportsEnvironment: boolean;
@@ -53,6 +54,12 @@ export const consoleNavigation: readonly ConsoleNavigationItem[] = [
     href: "/query",
     icon: SquareTerminal,
     supportsEnvironment: true,
+  },
+  {
+    id: "investigations",
+    href: "/investigations",
+    icon: ClipboardList,
+    supportsEnvironment: false,
   },
   {
     id: "audits",

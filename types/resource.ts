@@ -71,6 +71,41 @@ export type DeploymentInvestigation = {
   }>;
 };
 
+export type ServiceInvestigation = {
+  service: {
+    serviceId: number;
+    name: string;
+    owner?: string;
+    declaredTeam?: string;
+  };
+  environmentId: number;
+  windowStart: string;
+  windowEnd: string;
+  deployments: DeploymentReceipt[];
+  selected: DeploymentReceipt | null;
+  dependencies: Array<{
+    resourceId: number;
+    name: string;
+    type: string;
+    freshness: "current" | "unknown" | "stale";
+  }>;
+  topologyTruncated: boolean;
+  deploymentTruncated: boolean;
+  latency?: InvestigationLatency;
+};
+
+export type InvestigationLatency = {
+  state: "available" | "no_data" | "source_unavailable" | "disabled";
+  source: string;
+  metric: string;
+  start: string;
+  end: string;
+  sampledAt?: string;
+  stepSeconds: number;
+  hasGaps: boolean;
+  points: Array<{ at: string; seconds: number }>;
+};
+
 export type GitServiceCatalog = {
   repository: string;
   revision: string;

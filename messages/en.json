@@ -216,6 +216,7 @@
       "title": "Query Workbench",
       "description": "Governed read-only queries · runs only against ready targets"
     },
+    "investigations": {"title": "Investigations", "description": "Saved deployment evidence and conclusions"},
     "audits": {
       "title": "Audits",
       "description": "Recent baseline changes and operator actions"
@@ -464,6 +465,43 @@
         "title": "Labels and source",
         "description": "Custom labels and registration source."
       },
+      "serviceInvestigation": {
+        "title": "Service investigation",
+        "causality": "Evidence recorded around one deployment. Association is observed; causality is unconfirmed.",
+        "scope": "{environment} · {service}",
+        "window": "Evidence window",
+        "team": "Declared team {team}",
+        "owner": "Inventory owner {owner}",
+        "unassigned": "Responsibility is unassigned.",
+        "selectReceipt": "Deployment receipts",
+        "selectedReceipt": "Selected deployment",
+        "selectHint": "Select a receipt to carry its deployment time and source into the investigation.",
+        "source": "Deployment source",
+        "dependencies": "Recorded dependencies",
+        "emptyDependencies": "No recorded depends_on target in this environment.",
+        "emptyDeployments": "No completed deployment in this window.",
+        "emptyDisplayedDeployments": "No deployment receipts shown for this service.",
+        "deploymentsTruncated": "Deployment coverage is incomplete. Showing the most recent matching receipts.",
+        "topologyTruncated": "Dependency coverage is incomplete. Only part of the recorded graph is shown.",
+        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies and latency as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference."},
+        "latency": {
+          "title": "Request latency",
+          "source": "Source {source} · {metric}",
+          "window": "Sampled window",
+          "step": "step {seconds}s",
+          "sampled": "captured {at}",
+          "deployment": "Deployment",
+          "range": "Peak p95 {peak}s over {count} samples",
+          "gaps": "Some steps returned no sample.",
+          "chartLabel": "Request latency around the deployment: {count} samples, peak p95 {peak}s, deployment at {at}.",
+          "state": {
+            "no_data": "The source returned no samples for this service and window.",
+            "source_unavailable": "The latency source did not answer. The deployment evidence above is unaffected.",
+            "disabled": "No latency source is configured for this instance."
+          }
+        },
+        "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"}
+      },
       "deploymentInvestigation": {
         "title": "Deployment investigation",
         "causality": "Potentially affected services. Causality is unconfirmed.",
@@ -568,6 +606,37 @@
       "eyebrow": "Query Workbench",
       "title": "Query Workbench",
       "description": "Inspect query-capable database targets, connection context, and governance. Execution is allowed only for ready targets with read-only credentials."
+    },
+    "investigations": {
+      "eyebrow": "Investigations",
+      "title": "Saved investigations",
+      "description": "Owner-scoped captures. Reopening shows the evidence as it was recorded.",
+      "empty": "No investigation saved yet. Open a service deployment and save one.",
+      "noDeployment": "no deployment",
+      "rerunOf": "Re-run of #{id}"
+    },
+    "investigationDetail": {
+      "eyebrow": "Investigation #{id}",
+      "description": "Evidence captured at save time. A re-run adds a new capture.",
+      "snapshot": "Captured evidence",
+      "immutable": "This view does not change when the inventory or the source changes later.",
+      "captured": "Captured {at}",
+      "scope": "{environment} · {service}",
+      "environment": "Environment #{id}",
+      "rerunOf": "Re-run of",
+      "conclusion": "Conclusion",
+      "deployment": "Deployment",
+      "source": "Deployment source",
+      "execution": "Linked execution",
+      "dependencies": "Recorded dependencies",
+      "noDependencies": "No recorded depends_on target in this environment.",
+      "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"},
+      "lock": {"lock_wait_observed": "PostgreSQL reported a lock wait at {at}.", "not_observed": "No lock wait was observed at {at}."},
+      "rerun": "Re-run with current evidence",
+      "rerunning": "Re-running…",
+      "rerunHint": "Writes a new run and keeps this one unchanged.",
+      "rerunFailed": "The re-run did not start. Try again.",
+      "back": "All investigations"
     },
     "audits": {
       "eyebrow": "Audits",

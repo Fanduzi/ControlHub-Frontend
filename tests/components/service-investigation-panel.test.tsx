@@ -1,0 +1,120 @@
+import { render, screen } from "@testing-library/react";
+import { createTranslator } from "next-intl";
+import { describe, expect, it, vi } from "vitest";
+
+import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
+import en from "@/messages/en.json";
+import zhCN from "@/messages/zh-CN.json";
+import type { ServiceInvestigation } from "@/types/resource";
+
+const getTranslationsMock = vi.hoisted(() => vi.fn());
+vi.mock("next-intl/server", () => ({ getTranslations: getTranslationsMock }));
+vi.mock("next-intl", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next-intl")>()),
+  useTranslations: (namespace: string) => createTranslator({
+    locale: "en",
+    messages: namespace.split(".").filter(Boolean)
+      .reduce<Record<string, unknown>>((node, key) => (node[key] ?? {}) as Record<string, unknown>, en as unknown as Record<string, unknown>) as never,
+  }),
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/services/investigations", () => ({ saveInvestigation: vi.fn() }));
+
+const investigation: ServiceInvestigation = {
+  service: { serviceId: 101, name: "orders-api", owner: "Platform Team", declaredTeam: "ControlHub maintainers" },
+  environmentId: 2,
+  windowStart: "2026-12-02T22:00:00Z",
+  windowEnd: "2026-12-03T22:00:00Z",
+  deployments: [
+    { eventId: "orders-1", serviceId: 101, environmentId: 2, deployedAt: "2026-12-03T21:58:00Z", sourceUrl: "https://github.com/Fanduzi/ControlHub-Backend/commit/428483b8c875bae9b0e7275943969331ce4c709a" },
+  ],
+  selected: { eventId: "orders-1", serviceId: 101, environmentId: 2, deployedAt: "2026-12-03T21:58:00Z", sourceUrl: "https://github.com/Fanduzi/ControlHub-Backend/commit/428483b8c875bae9b0e7275943969331ce4c709a" },
+  dependencies: [{ resourceId: 55, name: "orders-database", type: "database_cluster", freshness: "current" }],
+  topologyTruncated: false,
+  deploymentTruncated: false,
+  latency: {
+    state: "available",
+    source: "Prometheus",
+    metric: "http_request_duration_seconds_bucket",
+    start: "2026-12-03T21:43:00Z",
+    end: "2026-12-03T22:13:00Z",
+    sampledAt: "2026-12-03T22:00:12Z",
+    stepSeconds: 15,
+    hasGaps: false,
+    points: [
+      { at: "2026-12-03T21:57:45Z", seconds: 0.12 },
+      { at: "2026-12-03T21:58:00Z", seconds: 0.14 },
+      { at: "2026-12-03T21:58:15Z", seconds: 0.31 },
+    ],
+  },
+};
+
+for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
+  describe(`service investigation coverage in ${locale}`, () => {
+    const messages = catalog.pages.resourceDetail.serviceInvestigation;
+
+    async function renderPanel(result: ServiceInvestigation) {
+      getTranslationsMock.mockResolvedValue(createTranslator({ locale, messages }));
+      render(await ServiceInvestigationPanel({ investigation: result, environment: "Staging", locale }));
+    }
+
+    it("carries the selected deployment and its recorded dependency", async () => {
+      await renderPanel(investigation);
+
+      const source = screen.getByRole("link", { name: messages.source });
+      expect(source).toHaveAttribute("href", investigation.selected?.sourceUrl);
+      expect(screen.getByText(new RegExp(`Staging · ${investigation.service.name}`))).toBeInTheDocument();
+      expect(screen.getByText(messages.team.replace("{team}", investigation.service.declaredTeam ?? ""))).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "orders-database" })).toHaveAttribute("href", "/resources/55");
+      expect(screen.getByText(messages.freshness.current)).toBeInTheDocument();
+      expect(screen.getByText(messages.causality)).toBeInTheDocument();
+    });
+
+    it("plots latency on the deployment axis with its source", async () => {
+      await renderPanel(investigation);
+
+      const chart = screen.getByRole("img");
+      expect(chart.getAttribute("aria-label")).toContain("0.310");
+      expect(screen.getByText(messages.latency.deployment)).toBeInTheDocument();
+      expect(screen.getByText(messages.latency.source.replace("{source}", "Prometheus").replace("{metric}", "http_request_duration_seconds_bucket"))).toBeInTheDocument();
+      expect(screen.getByText(messages.latency.range.replace("{peak}", "0.310").replace("{count}", "3"))).toBeInTheDocument();
+    });
+
+    it("separates missing samples from a missing source", async () => {
+      await renderPanel({ ...investigation, latency: { ...investigation.latency!, hasGaps: true } });
+      expect(screen.getByText(messages.latency.range.replace("{peak}", "0.310").replace("{count}", "3") + ` · ${messages.latency.gaps}`)).toBeInTheDocument();
+    });
+
+    it("reports an unavailable source without hiding the deployment", async () => {
+      await renderPanel({ ...investigation, latency: { ...investigation.latency!, state: "source_unavailable", sampledAt: undefined, points: [] } });
+
+      expect(screen.getByText(messages.latency.state.source_unavailable)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: messages.source })).toBeInTheDocument();
+      expect(screen.queryByRole("img")).not.toBeInTheDocument();
+    });
+
+    it("asks for a receipt instead of assuming one", async () => {
+      await renderPanel({ ...investigation, selected: null });
+
+      expect(screen.getByText(messages.selectHint)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: messages.source })).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: /orders-1/ })).toHaveAttribute("href", "?deployment=orders-1#service-investigation");
+    });
+
+    it("reports incomplete coverage and stale evidence", async () => {
+      await renderPanel({
+        ...investigation,
+        deployments: [],
+        selected: null,
+        deploymentTruncated: true,
+        topologyTruncated: true,
+        dependencies: [{ resourceId: 55, name: "orders-database", type: "database_cluster", freshness: "stale" }],
+      });
+
+      expect(screen.getByText(messages.deploymentsTruncated)).toBeInTheDocument();
+      expect(screen.getByText(messages.emptyDisplayedDeployments)).toBeInTheDocument();
+      expect(screen.getByText(messages.topologyTruncated)).toBeInTheDocument();
+      expect(screen.getByText(messages.freshness.stale)).toBeInTheDocument();
+    });
+  });
+}

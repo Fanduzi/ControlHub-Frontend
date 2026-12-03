@@ -16,6 +16,7 @@ import { ResourceArchiveButton } from "@/components/resources/resource-archive-b
 import { ResourceCompletenessPanel } from "@/components/resources/resource-completeness-panel";
 import { DatabaseOperatorWorkbench } from "@/components/resources/database-operator-workbench";
 import { DeploymentInvestigationPanel } from "@/components/resources/deployment-investigation-panel";
+import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
 import { DatabaseDecisionDeck } from "@/components/resources/database-decision-deck";
 import { DatabaseConsistencyPanel } from "@/components/resources/database-consistency-panel";
 import { DatabaseInstanceFactsPanel } from "@/components/resources/database-instance-facts-panel";
@@ -39,7 +40,7 @@ import {
   localizeResourceType,
 } from "@/lib/resource-summary";
 import { getResourceViewModel } from "@/lib/view-models";
-import { getDeploymentInvestigation } from "@/services/resources";
+import { getDeploymentInvestigation, getServiceInvestigation } from "@/services/resources";
 import type { GitServiceCatalog } from "@/types/resource";
 
 function gitCommitHref(catalog: GitServiceCatalog): string | undefined {
@@ -58,7 +59,7 @@ function gitCommitHref(catalog: GitServiceCatalog): string | undefined {
 }
 
 type ResourceDetailPageProps = {
-  searchParams?: Promise<{ symptomAt?: string | string[] }>;
+  searchParams?: Promise<{ symptomAt?: string | string[]; deployment?: string | string[] }>;
   params: Promise<{
     id: string;
   }>;
@@ -107,9 +108,13 @@ export default async function ResourceDetailPage({
 
   const isDatabaseCluster = resource.resourceType === "database_cluster";
   const isDatabaseInstance = resource.resourceType === "database_instance";
-  const { symptomAt } = (await searchParams) ?? {};
+  const { symptomAt, deployment } = (await searchParams) ?? {};
   const investigation = isDatabaseResource && !Array.isArray(symptomAt)
     ? getDeploymentInvestigation(resource.id, symptomAt).catch(() => undefined)
+    : undefined;
+  const isServiceResource = resource.resourceType === "service";
+  const serviceInvestigation = isServiceResource && !Array.isArray(deployment)
+    ? getServiceInvestigation(resource.id, deployment).catch(() => undefined)
     : undefined;
 
   let topology: import("@/types/resource").TopologyResponse | undefined;
@@ -124,6 +129,7 @@ export default async function ResourceDetailPage({
   }
 
   const deploymentInvestigation = await investigation;
+  const serviceInvestigationResult = await serviceInvestigation;
   const clusterConsistency =
     isDatabaseCluster
       ? buildClusterConsistency({
@@ -321,6 +327,10 @@ export default async function ResourceDetailPage({
 
       {deploymentInvestigation && (
         <DeploymentInvestigationPanel investigation={deploymentInvestigation} environment={resource.environmentName} locale={locale} />
+      )}
+
+      {serviceInvestigationResult && (
+        <ServiceInvestigationPanel investigation={serviceInvestigationResult} environment={resource.environmentName} locale={locale} />
       )}
 
       {isDatabaseResource && (
