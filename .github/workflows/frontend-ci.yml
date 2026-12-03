@@ -138,6 +138,7 @@ jobs:
           repository: Fanduzi/ControlHub-Backend
           ref: ${{ steps.backend-pin.outputs.sha }}
           path: ${{ env.BACKEND_DIR }}
+          fetch-depth: 0 # The deployment drill reads the pinned Git catalog revision.
 
       - name: Verify backend checkout identity
         run: |

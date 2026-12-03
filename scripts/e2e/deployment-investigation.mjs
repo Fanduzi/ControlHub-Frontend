@@ -7,7 +7,7 @@ if (base.protocol !== "http:" || base.hostname !== "127.0.0.1" || !base.port) {
 }
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
-const { database, targetId, statement, investigation } = JSON.parse(input);
+const { database, targetId, statement, catalogServiceId, catalogRevision, investigation } = JSON.parse(input);
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ locale: "en-US" });
@@ -20,7 +20,29 @@ try {
   await page.locator("#password").fill("secret123");
   await page.locator("button[type=submit]").click();
   await expect(page).toHaveURL(/\/overview/, { timeout: 30_000 });
-  await page.goto(`${origin}/query?targetId=${targetId}&database=${encodeURIComponent(database)}`);
+  await page.goto(`${origin}/resources/${catalogServiceId}`);
+  const catalog = page.locator("section").filter({ has: page.getByRole("heading", { name: "Git service catalog", exact: true }) });
+  await expect(catalog.getByRole("link", { name: catalogRevision, exact: true })).toHaveAttribute(
+    "href", `https://github.com/Fanduzi/ControlHub-Backend/commit/${catalogRevision}`,
+  );
+  await expect(catalog.getByText("ControlHub maintainers", { exact: true })).toBeVisible();
+  const dependency = catalog.locator('a[href^="/resources/"]');
+  await expect(dependency).toHaveAttribute("href", `/resources/${targetId}`);
+  const targetName = await dependency.innerText();
+  await dependency.click();
+  await expect(page).toHaveURL(`${origin}/resources/${targetId}`);
+  await page.getByRole("link", { name: "Query Workbench", exact: true }).click();
+  await page.getByRole("button", { name: "Open connections", exact: true }).click();
+  const navigator = page.getByRole("dialog", { name: "Connections", exact: true });
+  const target = navigator.getByRole("button", { name: targetName, exact: true });
+  await expect(target).toBeVisible();
+  if (await target.getAttribute("aria-current") === "true") await page.keyboard.press("Escape");
+  else await target.click();
+  await expect(navigator).toBeHidden();
+  await expect.poll(() => new URL(page.url()).searchParams.get("targetId")).toBe(String(targetId));
+  const connection = page.getByTestId("pg-connection-select");
+  await connection.selectOption(database);
+  await expect(connection).toHaveValue(database);
   await page.getByRole("tab", { name: "Query history", exact: true }).click();
   await page.getByRole("button", { name: statement, exact: true }).click();
   const details = page.getByRole("dialog", { name: "Execution details" });
@@ -47,7 +69,7 @@ try {
   await expect(deployments.getByText("Unrelated downstream service")).toHaveCount(0);
   await expect(deployments.getByText("Other environment service")).toHaveCount(0);
   expect(pageErrors).toEqual([]);
-  console.log(`PASS Chromium from observed PostgreSQL lock to two same-environment deployments at ${investigation.symptomAt}; stale evidence, limited coverage and unconfirmed causality visible`);
+  console.log(`PASS Chromium from Git catalog ${catalogRevision} through service ${catalogServiceId} and PostgreSQL target ${targetId} to the observed lock at ${investigation.symptomAt} and two same-environment deployments`);
 } finally {
   await browser.close();
 }
