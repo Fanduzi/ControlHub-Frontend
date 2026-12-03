@@ -13,6 +13,7 @@ export type SavedInvestigationRun = {
       targetId: number;
       recordedAt: string;
       status: "lock_wait_observed" | "not_observed";
+      wait?: { observedAt: string; blockingSessions: number };
     };
   };
   capturedAt: string;
@@ -22,4 +23,6 @@ export type SaveInvestigationRequest = {
   deployment: string;
   conclusion: string;
   executionId?: string;
+  evidence: unknown;
+  captureToken: string;
 };

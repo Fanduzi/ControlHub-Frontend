@@ -632,6 +632,8 @@
       "noDependencies": "No recorded depends_on target in this environment.",
       "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"},
       "lock": {"lock_wait_observed": "PostgreSQL reported a lock wait at {at}.", "not_observed": "No lock wait was observed at {at}."},
+      "lockDetail": "PostgreSQL sampled the wait at {at} with {sessions} blocking session(s).",
+      "databaseEvidence": "Open the database evidence",
       "rerun": "Re-run with current evidence",
       "rerunning": "Re-running…",
       "rerunHint": "Writes a new run and keeps this one unchanged.",

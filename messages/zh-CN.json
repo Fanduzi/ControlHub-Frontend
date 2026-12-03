@@ -632,6 +632,8 @@
       "noDependencies": "该环境中没有已记录的 depends_on 目标。",
       "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"},
       "lock": {"lock_wait_observed": "PostgreSQL 在 {at} 观察到锁等待。", "not_observed": "{at} 未观察到锁等待。"},
+      "lockDetail": "PostgreSQL 在 {at} 采样到等待，阻塞会话 {sessions} 个。",
+      "databaseEvidence": "打开数据库证据",
       "rerun": "用当前证据重跑",
       "rerunning": "重跑中…",
       "rerunHint": "生成新的一份，当前这份保持不变。",
