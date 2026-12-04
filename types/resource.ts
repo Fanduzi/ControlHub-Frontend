@@ -112,6 +112,7 @@ export type GitServiceCatalog = {
   revision: string;
   declaredTeam: string;
   databaseResourceId: number;
+  dependencyResourceIds?: number[];
   lastAttemptAt: string;
   lastAttemptResult: "complete" | "incomplete" | "failed";
   lastSuccessAt: string;

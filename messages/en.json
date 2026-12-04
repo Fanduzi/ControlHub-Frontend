@@ -528,6 +528,7 @@
         "revision": "Source revision",
         "team": "Declared responsibility team",
         "database": "Declared database dependency",
+        "dependencies": "Declared dependencies",
         "lastAttempt": "Latest sync attempt",
         "lastSuccess": "Last successful sync",
         "missing": "Missing from the source since {time}. Showing the last successful declaration.",

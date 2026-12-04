@@ -528,6 +528,7 @@
         "revision": "来源版本",
         "team": "声明的责任团队",
         "database": "声明的数据库依赖",
+        "dependencies": "声明的依赖",
         "lastAttempt": "最近同步尝试",
         "lastSuccess": "最后成功同步",
         "missing": "自 {time} 起从来源缺失。以下为最后一次成功同步的声明。",
