@@ -1001,9 +1001,13 @@ test.describe("PG saved statement + related records + persistence", () => {
     });
     await expect(menuItem).toBeVisible({ timeout: 10_000 });
     // Two identical intents inside the same gesture — the second must fold
-    // into the in-flight attempt, never mint a second key or POST.
-    await menuItem.dispatchEvent("click");
-    await menuItem.dispatchEvent("click");
+    // into the in-flight attempt, never mint a second key or POST. Dispatch
+    // concurrently so a slow runner tick between sequential CDP calls does not
+    // let the 110ms menu close animation unmount the item first.
+    await Promise.all([
+      menuItem.dispatchEvent("click"),
+      menuItem.dispatchEvent("click"),
+    ]);
 
     const relatedPanel = page.getByRole("region", {
       name: /related records/i,
