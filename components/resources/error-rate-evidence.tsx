@@ -16,12 +16,14 @@ const PAD = 18;
 
 export async function ErrorRateEvidence({ errorRate, deployedAt, locale }: Props) {
   const t = await getTranslations("pages.resourceDetail.serviceInvestigation");
-  const format = (value: string) => formatDateTime(value, locale);
+  const format = (value: string) => (Number.isFinite(Date.parse(value)) ? formatDateTime(value, locale) : value);
   const start = Date.parse(errorRate.start);
   const end = Date.parse(errorRate.end);
   const span = end - start;
-  const x = (at: number) => (span <= 0 ? PAD : PAD + ((at - start) / span) * (WIDTH - PAD * 2));
-  const ratios = errorRate.points.map((point) => point.ratio);
+  const validSpan = Number.isFinite(start) && Number.isFinite(end) && span > 0;
+  const x = (at: number) => (!validSpan || !Number.isFinite(at) ? PAD : PAD + ((at - start) / span) * (WIDTH - PAD * 2));
+  const validPoints = errorRate.points.filter((point) => Number.isFinite(Date.parse(point.at)) && Number.isFinite(point.ratio));
+  const ratios = validPoints.map((point) => point.ratio);
   const peak = ratios.length > 0 ? Math.max(...ratios) : 0;
   const scale = peak > 0 ? peak : 1;
   const y = (value: number) => HEIGHT - PAD - (value / scale) * (HEIGHT - PAD * 2);
@@ -32,7 +34,7 @@ export async function ErrorRateEvidence({ errorRate, deployedAt, locale }: Props
   const segments: string[] = [];
   let current: string[] = [];
   let previous: number | null = null;
-  for (const point of errorRate.points) {
+  for (const point of validPoints) {
     const at = Date.parse(point.at);
     if (previous !== null && at - previous > errorRate.stepSeconds * 1500) {
       segments.push(current.join(" "));
@@ -45,24 +47,27 @@ export async function ErrorRateEvidence({ errorRate, deployedAt, locale }: Props
     segments.push(current.join(" "));
   }
   const marker = x(Date.parse(deployedAt));
+  const showSampledAt = (errorRate.state === "available" || errorRate.state === "no_data") && Boolean(errorRate.sampledAt);
 
   return (
     <figure className="space-y-2 rounded-md border border-border p-3">
       <figcaption className="space-y-1">
         <h3 className="font-semibold">{t("errorRate.title")}</h3>
-        <p className="text-xs text-muted-foreground">{t("errorRate.source", { source: errorRate.source, metric: errorRate.metric })}</p>
+        {errorRate.metric ? (
+          <p className="text-xs text-muted-foreground">{t("errorRate.source", { source: errorRate.source, metric: errorRate.metric })}</p>
+        ) : null}
         <p className="text-xs text-muted-foreground">
           {t("errorRate.window")} <time dateTime={errorRate.start}>{format(errorRate.start)}</time>
           {" – "}<time dateTime={errorRate.end}>{format(errorRate.end)}</time>
           {" · "}{t("errorRate.step", { seconds: errorRate.stepSeconds })}
-          {errorRate.sampledAt ? <>{" · "}<time dateTime={errorRate.sampledAt}>{t("errorRate.sampled", { at: format(errorRate.sampledAt) })}</time></> : null}
+          {showSampledAt && errorRate.sampledAt ? <>{" · "}<time dateTime={errorRate.sampledAt}>{t("errorRate.sampled", { at: format(errorRate.sampledAt) })}</time></> : null}
         </p>
       </figcaption>
       {errorRate.state === "available" ? (
         <>
           <svg
             role="img"
-            aria-label={t("errorRate.chartLabel", { count: errorRate.points.length, peak: readablePeak, at: format(deployedAt) })}
+            aria-label={t("errorRate.chartLabel", { count: validPoints.length, peak: readablePeak, at: format(deployedAt) })}
             viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
             className="h-44 w-full"
           >
@@ -71,17 +76,17 @@ export async function ErrorRateEvidence({ errorRate, deployedAt, locale }: Props
             <text x={Math.min(marker + 4, WIDTH - PAD - 48)} y={PAD + 10} className="fill-amber-700 text-[10px] dark:fill-amber-300">
               {t("errorRate.deployment")}
             </text>
-            {segments.map((segment) => (
-              <polyline key={segment} points={segment} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" />
+            {segments.map((segment, index) => (
+              <polyline key={`${segment}-${index}`} points={segment} fill="none" className="stroke-primary" strokeWidth="2" strokeLinejoin="round" />
             ))}
-            {errorRate.points.map((point) => (
+            {validPoints.map((point) => (
               <circle key={point.at} cx={x(Date.parse(point.at))} cy={y(point.ratio)} r="2" className="fill-primary">
                 <title>{`${point.at} · ${(point.ratio * 100).toFixed(2)}%`}</title>
               </circle>
             ))}
           </svg>
           <p className="text-xs text-muted-foreground">
-            {t("errorRate.range", { peak: readablePeak, count: errorRate.points.length })}
+            {t("errorRate.range", { peak: readablePeak, count: validPoints.length })}
             {errorRate.hasGaps ? ` · ${t("errorRate.gaps")}` : null}
           </p>
         </>

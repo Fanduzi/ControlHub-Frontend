@@ -7,6 +7,7 @@ import { RerunInvestigationButton } from "@/components/investigations/rerun-inve
 import { SavedInvestigationView } from "@/components/investigations/saved-investigation-view";
 import { SaveInvestigationForm } from "@/components/investigations/save-investigation-form";
 import en from "@/messages/en.json";
+import zhCN from "@/messages/zh-CN.json";
 import type { SavedInvestigationRun } from "@/types/investigation";
 
 const getTranslationsMock = vi.hoisted(() => vi.fn());
@@ -190,6 +191,79 @@ describe("saved investigation", () => {
     expect(screen.queryByText("#77")).not.toBeInTheDocument();
     expect(screen.queryByText(/blocking session/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: messages.databaseEvidence })).not.toBeInTheDocument();
+  });
+
+  it("keeps latency M11 selectors unique when errorRate is disabled and fails closed on redacted private fields", async () => {
+    getTranslationsMock.mockImplementation(async (namespace?: string) =>
+      createTranslator({ locale: "en", messages: scopedMessages(namespace) as never }));
+    const { container } = render(await SavedInvestigationView({
+      run: {
+        ...run,
+        visibility: "shared",
+        ownedByCaller: false,
+        execution: {
+          executionId: "77",
+          lockEvidence: run.execution?.lockEvidence,
+          ownerOnlyRedacted: true,
+          summary: {
+            targetId: 55,
+            targetName: "orders-pg",
+            engine: "postgresql",
+            status: "timeout",
+            rowCount: 0,
+            recordedAt: "2026-12-03T21:59:00Z",
+          },
+        },
+        evidence: {
+          ...run.evidence,
+          errorRate: {
+            state: "disabled", source: "Prometheus", metric: "",
+            start: "2026-12-03T21:43:00Z", end: "2026-12-03T22:13:00Z", sampledAt: "2026-12-03T22:05:00Z",
+            stepSeconds: 15, hasGaps: false, points: [],
+          },
+        },
+      },
+      environment: "Staging",
+      locale: "en",
+    }));
+
+    expect(screen.getAllByRole("img")).toHaveLength(1);
+    const capturedTimes = Array.from(container.querySelectorAll("figure time"))
+      .filter((el) => /captured/i.test(el.textContent ?? ""));
+    expect(capturedTimes).toHaveLength(1);
+    expect(container.querySelectorAll("figure circle title")).toHaveLength(2);
+    expect(screen.queryByText("#77")).not.toBeInTheDocument();
+    expect(screen.queryByText(/blocking session/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/postgresql · timeout · 0 row\(s\)/)).toBeInTheDocument();
+  });
+
+  it("localizes known execution summary statuses in zh-CN", async () => {
+    const zhScoped = (namespace?: string) => (namespace ?? "").split(".").filter(Boolean)
+      .reduce<Record<string, unknown>>((node, key) => (node[key] ?? {}) as Record<string, unknown>, zhCN as unknown as Record<string, unknown>);
+    getTranslationsMock.mockImplementation(async (namespace?: string) =>
+      createTranslator({ locale: "zh-CN", messages: zhScoped(namespace) as never }));
+    render(await SavedInvestigationView({
+      run: {
+        ...run,
+        visibility: "shared",
+        ownedByCaller: false,
+        execution: {
+          ownerOnlyRedacted: true,
+          summary: {
+            targetId: 55,
+            targetName: "orders-pg",
+            engine: "postgresql",
+            status: "timeout",
+            rowCount: 0,
+            recordedAt: "2026-12-03T21:59:00Z",
+          },
+        },
+      },
+      environment: "Staging",
+      locale: "zh-CN",
+    }));
+
+    expect(screen.getByText(/postgresql · 超时 · 0 行/)).toBeInTheDocument();
   });
 });
 

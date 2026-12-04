@@ -1,5 +1,7 @@
 # scripts/e2e
 
+`m12-team-investigation.mjs` pairs with backend `TestM12TeamInvestigationBrowser` to verify multi-dependency Git catalog display, `deployments:write` machine receipt ingestion, M10→M11 deep linking, dual-signal (p95 latency + 5xx error rate) charts, top-level sidebar navigation, shared investigation handoff with owner-only redaction, teammate rerun without inheriting private executions, and 404 isolation on personal runs.
+
 `personal-query-onboarding.mjs` pairs with `TestPersonalQueryOnboardingHTTP`. It registers fresh MySQL and PostgreSQL connections and opens disclosure setup from a successful test. It manages three policies through Chromium and exchanges bounded checkpoints with Go, which runs real stdio MCP before, during and after policy withdrawal.
 
 `personal-query-review.mjs` pairs with backend `TestPersonalQueryReviewHTTP`. It follows the truthful MCP execution link as Alice, imports its SQL, edits the region and explicitly runs once. A separate Bob session receives an empty result for Alice’s ID.

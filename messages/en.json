@@ -487,7 +487,7 @@
         "emptyDisplayedDeployments": "No deployment receipts shown for this service.",
         "deploymentsTruncated": "Deployment coverage is incomplete. Showing the most recent matching receipts.",
         "topologyTruncated": "Dependency coverage is incomplete. Only part of the recorded graph is shown.",
-        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies and latency as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "visibility": "Visibility", "visibilityOptions": {"personal": "Personal", "shared": "Shared"}, "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference."},
+        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies, latency, and error rate as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "visibility": "Visibility", "visibilityOptions": {"personal": "Personal", "shared": "Shared"}, "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference."},
         "latency": {
           "title": "Request latency",
           "source": "Source {source} · {metric}",
@@ -657,6 +657,7 @@
       "source": "Deployment source",
       "execution": "Linked execution",
       "executionSummary": "{engine} · {status} · {rowCount} row(s)",
+      "executionStatus": {"succeeded": "succeeded", "failed": "failed", "timeout": "timeout", "cancelled": "cancelled"},
       "executionRedacted": "Execution ID and lock details are visible only to the author.",
       "dependencies": "Recorded dependencies",
       "noDependencies": "No recorded depends_on target in this environment.",

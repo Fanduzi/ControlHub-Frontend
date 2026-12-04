@@ -14,6 +14,10 @@ time, observer, and manual override consistently in list and detail surfaces.
 | `named-inventory-view-controls.tsx` | Personal/shared view save, apply, rename, delete, and permission presentation |
 | `ingestion-dialog.tsx` | Sends one CSV/JSON file for server preview, renders localized counts and returned diffs/conflicts including fresh 409 previews, and confirms only a reviewed fingerprint |
 | `resource-archive-button.tsx` | Admin archive/restore control that refreshes Server Components and same-id detail data after successful mutations |
+| `deployment-investigation-panel.tsx` | Database deployment investigation panel with direct deep link into the affected service's M11 investigation |
+| `service-investigation-panel.tsx` | Service deployment investigation panel combining receipts, recorded dependencies, latency, error rate, and save form |
+| `latency-evidence.tsx` | Bounded Prometheus p95 request-latency SVG evidence around one deployment |
+| `error-rate-evidence.tsx` | Bounded Prometheus 5xx request error-rate SVG evidence around one deployment; suppresses chart/sampled time when disabled |
 
 `named-inventory-view-controls.tsx` saves personal or administrator-shared
 resource-filter URLs, preserving every valid repeated environment scope, applies

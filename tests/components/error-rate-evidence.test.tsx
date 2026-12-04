@@ -75,10 +75,41 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
     });
 
     it.each(["no_data", "source_unavailable", "disabled"] as const)("reports %s without rendering a chart image", async (state) => {
-      await renderEvidence({ ...errorRate, state, points: [] });
+      const { container } = await renderEvidence({
+        ...errorRate,
+        state,
+        metric: state === "disabled" ? "" : errorRate.metric,
+        sampledAt: state === "no_data" ? errorRate.sampledAt : undefined,
+        points: [],
+      });
 
       expect(screen.getByText(messages.errorRate.state[state])).toBeInTheDocument();
       expect(screen.queryByRole("img")).not.toBeInTheDocument();
+      if (state === "disabled") {
+        expect(container.textContent).not.toContain("Prometheus · ");
+      }
+      if (state === "disabled" || state === "source_unavailable") {
+        expect(container.querySelectorAll("figure time")).toHaveLength(2);
+      }
+    });
+
+    it("suppresses sampledAt when disabled even if supplied on payload and guards invalid timestamps", async () => {
+      const { container } = await renderEvidence({
+        ...errorRate,
+        state: "disabled",
+        sampledAt: "2026-12-03T22:00:12Z",
+        points: [],
+      });
+      expect(container.querySelectorAll("figure time")).toHaveLength(2);
+      expect(container.textContent).not.toMatch(/captured|采集/i);
+
+      const { container: nanContainer } = await renderEvidence({
+        ...errorRate,
+        start: "invalid",
+        end: "invalid",
+        points: [{ at: "2026-12-03T21:58:00Z", ratio: 0.05 }],
+      });
+      expect(nanContainer.innerHTML).not.toContain("NaN");
     });
   });
 }

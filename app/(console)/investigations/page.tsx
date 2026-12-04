@@ -60,7 +60,7 @@ export default async function InvestigationsPage({ searchParams }: Props = {}) {
       ) : (
         <ul className="divide-y divide-border rounded-md border border-border">
           {runs.map((run) => {
-            const visibility = run.visibility ?? "personal";
+            const visibility = run.visibility === "shared" ? "shared" : "personal";
             return (
               <li key={run.id} className="space-y-1 p-3">
                 <div className="flex flex-wrap items-baseline justify-between gap-2">

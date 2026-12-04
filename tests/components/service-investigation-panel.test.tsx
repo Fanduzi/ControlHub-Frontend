@@ -71,7 +71,7 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
 
     async function renderPanel(result: ServiceInvestigation) {
       getTranslationsMock.mockResolvedValue(createTranslator({ locale, messages }));
-      render(await ServiceInvestigationPanel({ investigation: result, environment: "Staging", locale }));
+      return render(await ServiceInvestigationPanel({ investigation: result, environment: "Staging", locale }));
     }
 
     it("carries the selected deployment and its recorded dependency", async () => {
@@ -112,10 +112,14 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
     });
 
     it("keeps latency as the only chart when error rate is disabled", async () => {
-      await renderPanel({ ...investigation, errorRate: { ...errorRate, state: "disabled", points: [] } });
+      const { container } = await renderPanel({ ...investigation, errorRate: { ...errorRate, state: "disabled", metric: "", points: [] } });
 
       expect(screen.getByRole("img")).toHaveAccessibleName(expect.stringContaining("0.310"));
       expect(screen.getByText(messages.errorRate.state.disabled)).toBeInTheDocument();
+      const capturedTimes = Array.from(container.querySelectorAll("figure time"))
+        .filter((el) => /captured|采集/i.test(el.textContent ?? ""));
+      expect(capturedTimes).toHaveLength(1);
+      expect(container.querySelectorAll("figure circle title")).toHaveLength(3);
     });
 
     it("reports an unavailable source without hiding the deployment", async () => {

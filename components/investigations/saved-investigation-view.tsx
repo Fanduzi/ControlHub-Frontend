@@ -15,12 +15,17 @@ type Props = {
   locale: AppLocale;
 };
 
+const KNOWN_EXECUTION_STATUSES = new Set(["succeeded", "failed", "timeout", "cancelled"]);
+
 export async function SavedInvestigationView({ run, environment, locale }: Props) {
   const t = await getTranslations("pages.investigationDetail");
   const format = (value: string) => formatDateTime(value, locale);
   const evidence = run.evidence;
   const selected = evidence.selected;
-  const visibility = run.visibility ?? "personal";
+  const visibility = run.visibility === "shared" ? "shared" : "personal";
+  const canShowPrivateExecution = !run.execution?.ownerOnlyRedacted && run.ownedByCaller !== false;
+  const formatExecutionStatus = (status: string) =>
+    KNOWN_EXECUTION_STATUSES.has(status) ? t(`executionStatus.${status}`) : status;
 
   return (
     <div className="space-y-4">
@@ -56,7 +61,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
           {run.execution ? (
             <div className="space-y-1 rounded-md border border-border p-3">
               <h3 className="font-semibold">{t("execution")}</h3>
-              {run.execution.executionId ? (
+              {canShowPrivateExecution && run.execution.executionId ? (
                 <p className="font-mono text-xs">#{run.execution.executionId}</p>
               ) : null}
               {run.execution.summary ? (
@@ -67,7 +72,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
                   {" · "}
                   {t("executionSummary", {
                     engine: run.execution.summary.engine,
-                    status: run.execution.summary.status,
+                    status: formatExecutionStatus(run.execution.summary.status),
                     rowCount: run.execution.summary.rowCount,
                   })}
                   {" · "}
@@ -77,7 +82,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
               {run.execution.ownerOnlyRedacted ? (
                 <p className="text-muted-foreground">{t("executionRedacted")}</p>
               ) : null}
-              {run.execution.lockEvidence ? (
+              {canShowPrivateExecution && run.execution.lockEvidence ? (
                 <div className="space-y-1">
                   <p className="text-muted-foreground">
                     {t(`lock.${run.execution.lockEvidence.status}`, { at: format(run.execution.lockEvidence.recordedAt) })}
