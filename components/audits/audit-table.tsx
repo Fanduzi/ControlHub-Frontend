@@ -234,7 +234,7 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
             <summary className="flex cursor-pointer list-none items-center gap-1.5 tabular-nums text-muted-foreground transition-colors duration-[var(--motion-tactile)] hover:text-foreground [&::-webkit-details-marker]:hidden">
               <ChevronRight
                 aria-hidden="true"
-                className="size-3.5 shrink-0 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-open:rotate-90"
+                className="size-3.5 shrink-0 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-open:rotate-90 motion-reduce:transition-none"
               />
               <span>{t("tables.audits.changeCount", { count: changes.length })}</span>
             </summary>

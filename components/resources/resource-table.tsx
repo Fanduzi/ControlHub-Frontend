@@ -436,13 +436,15 @@ export function ResourceTable({
   }, [bulkEnvironmentId, bulkLifecycleStatus, bulkOwnerId, labelKey, labelOperation, labelValue, selectedResources, t]);
 
   const handleBulkConfirm = useCallback(async () => {
-    if (!bulkRequest || !preview?.fingerprint) return;
+    if (!bulkOpen || bulkPending || !bulkRequest || !preview?.fingerprint) return;
 
     setBulkPending(true);
     setBulkError(null);
     try {
       await confirmBulkResourceMutation(bulkRequest, preview.fingerprint);
       setBulkOpen(false);
+      setPreview(null);
+      setBulkRequest(null);
       setRowSelection({});
       router.refresh();
     } catch (error) {
@@ -453,7 +455,7 @@ export function ResourceTable({
     } finally {
       setBulkPending(false);
     }
-  }, [bulkRequest, preview, router, t]);
+  }, [bulkOpen, bulkPending, bulkRequest, preview, router, t]);
 
   const handleSheetOpenChange = useCallback((open: boolean) => {
     if (!open) {
@@ -1021,11 +1023,11 @@ export function ResourceTable({
           </div>
           <DialogFooter>
             {!preview ? (
-              <Button onClick={handleBulkPreview} disabled={bulkPending || (!bulkOwnerId || !bulkEnvironmentId || !bulkLifecycleStatus || (!labelKey.trim() && bulkOwnerId === BULK_UNCHANGED && bulkEnvironmentId === BULK_UNCHANGED && bulkLifecycleStatus === BULK_UNCHANGED) || (Boolean(labelKey.trim()) && labelOperation !== "remove" && !labelValue))}>
+              <Button onClick={handleBulkPreview} disabled={!bulkOpen || bulkPending || (!bulkOwnerId || !bulkEnvironmentId || !bulkLifecycleStatus || (!labelKey.trim() && bulkOwnerId === BULK_UNCHANGED && bulkEnvironmentId === BULK_UNCHANGED && bulkLifecycleStatus === BULK_UNCHANGED) || (Boolean(labelKey.trim()) && labelOperation !== "remove" && !labelValue))}>
                 {bulkPending ? t("tables.resources.bulk.previewing") : t("tables.resources.bulk.preview")}
               </Button>
             ) : (
-              <Button onClick={handleBulkConfirm} disabled={bulkPending || !preview.confirmable || !preview.fingerprint}>
+              <Button onClick={handleBulkConfirm} disabled={!bulkOpen || bulkPending || !preview.confirmable || !preview.fingerprint}>
                 {bulkPending ? t("tables.resources.bulk.confirming") : t("tables.resources.bulk.confirm")}
               </Button>
             )}

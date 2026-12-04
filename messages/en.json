@@ -1703,6 +1703,7 @@
       "maxRowsRangeError": "Enter a whole number from 1 to 500",
       "runReady": "Run",
       "running": "Running…",
+      "loadingEditor": "Loading SQL editor…",
       "runScopeSelection": "Run selection",
       "runScopeStatement": "Run current statement",
       "runScopeDocument": "Run",

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useRef, type RefObject } from "react";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useTranslations } from "next-intl";
 import { ExternalLink, X } from "lucide-react";
 
@@ -11,39 +12,30 @@ import { cn } from "@/lib/utils";
 import type { TopologyNodeData } from "@/lib/topology-mapper";
 
 type TopologyNodePopupProps = {
+  open: boolean;
   data: TopologyNodeData;
   position: { x: number; y: number };
+  returnFocusRef?: RefObject<HTMLElement | null>;
   onClose: () => void;
+  onCloseComplete?: () => void;
   onNavigate: (path: string) => void;
   getRoleLabel: (role: string) => string | null;
   getTypeLabel: (resourceType: string) => string;
 };
 
 export function TopologyNodePopup({
+  open,
   data,
   position,
+  returnFocusRef,
   onClose,
+  onCloseComplete,
   onNavigate,
   getRoleLabel,
   getTypeLabel,
 }: TopologyNodePopupProps) {
   const t = useTranslations();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-
-  useEffect(() => {
-    closeButtonRef.current?.focus();
-  }, []);
-
-  useEffect(() => {
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", handleKeyDown, true);
-    return () => document.removeEventListener("keydown", handleKeyDown, true);
-  }, [onClose]);
   const isDb = data.resourceType === "database_instance" ||
     data.resourceType === "database_cluster" ||
     data.resourceType === "database_proxy";
@@ -66,120 +58,133 @@ export function TopologyNodePopup({
   px = Math.max(16, px);
 
   return (
-    <div
-      className="ch-route-enter fixed inset-0 z-50 bg-black/15 dark:bg-black/40"
-      onClick={onClose}
-      role="presentation"
-      data-testid="topology-node-popup-overlay"
+    <DialogPrimitive.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) onCloseComplete?.();
+      }}
     >
-      <div
-        className="ch-arrival absolute min-w-[280px] max-w-[340px] rounded-xl border border-border bg-card p-4 shadow-xl ring-1 ring-foreground/10 dark:shadow-black/50 dark:ring-white/12"
-        style={{ left: px, top: py }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label={`${data.displayName || data.name} details`}
-        data-testid="topology-node-popup"
-      >
-        <div className="mb-3 flex items-start justify-between gap-2">
-          <div className="flex min-w-0 items-center gap-2">
-            {isDb && data.resourceSubtype && <DbTypeIcon subtype={data.resourceSubtype} className="size-4 shrink-0" />}
-            <span className="truncate text-sm font-medium text-foreground">{data.displayName || data.name}</span>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Backdrop
+          className="ch-overlay-backdrop fixed inset-0 z-[60] bg-black/15 dark:bg-black/40"
+          data-testid="topology-node-popup-overlay"
+        />
+        <DialogPrimitive.Popup
+          initialFocus={closeButtonRef}
+          finalFocus={returnFocusRef}
+          inert={!open || undefined}
+          className="ch-popover-surface fixed z-[60] min-w-[280px] max-w-[min(340px,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 shadow-xl ring-1 ring-foreground/10 outline-none dark:shadow-black/50 dark:ring-white/12"
+          style={{ left: px, top: py }}
+          aria-label={`${data.displayName || data.name} details`}
+          data-testid="topology-node-popup"
+        >
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {isDb && data.resourceSubtype && <DbTypeIcon subtype={data.resourceSubtype} className="size-4 shrink-0" />}
+              <DialogPrimitive.Title className="truncate text-sm font-medium text-foreground">
+                {data.displayName || data.name}
+              </DialogPrimitive.Title>
+            </div>
+            <button
+              ref={closeButtonRef}
+              type="button"
+              aria-label={t("common.close")}
+              onClick={onClose}
+              className="ch-interactive shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring/50"
+              data-testid="topology-node-popup-close"
+            >
+              <X className="size-4" />
+            </button>
           </div>
-          <button
-            ref={closeButtonRef}
-            type="button"
-            aria-label={t("common.close")}
-            onClick={onClose}
-            className="ch-interactive shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring/50"
-            data-testid="topology-node-popup-close"
-          >
-            <X className="size-4" />
-          </button>
-        </div>
 
-        <div className="space-y-2 text-xs">
-          <div className="flex justify-between">
-            <span className="text-muted-foreground">{t("common.fields.resourceType")}</span>
-            <span className="text-foreground">{getTypeLabel(data.resourceType)}</span>
-          </div>
-          {data.resourceSubtype && (
+          <div className="space-y-2 text-xs">
             <div className="flex justify-between">
-              <span className="text-muted-foreground">{t("common.fields.engine")}</span>
-              <div className="flex items-center gap-1">
-                {isDb && <DbTypeIcon subtype={data.resourceSubtype} className="size-3" />}
-                <span className="text-foreground capitalize">{data.resourceSubtype}</span>
+              <span className="text-muted-foreground">{t("common.fields.resourceType")}</span>
+              <span className="text-foreground">{getTypeLabel(data.resourceType)}</span>
+            </div>
+            {data.resourceSubtype && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{t("common.fields.engine")}</span>
+                <div className="flex items-center gap-1">
+                  {isDb && <DbTypeIcon subtype={data.resourceSubtype} className="size-3" />}
+                  <span className="text-foreground capitalize">{data.resourceSubtype}</span>
+                </div>
               </div>
-            </div>
-          )}
-          {data.hostname && (
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{t("common.fields.hostname")}</span>
-              <span className="font-mono text-foreground">{data.hostname}</span>
-            </div>
-          )}
-          {address && (
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{t("topology.address")}</span>
-              <span className="font-mono text-foreground">{address}</span>
-            </div>
-          )}
-          {datacenter && (
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{t("topology.datacenter")}</span>
-              <span className="text-foreground">{datacenter}</span>
-            </div>
-          )}
-          {zone && (
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">{t("topology.zone")}</span>
-              <span className="text-foreground">{zone}</span>
-            </div>
-          )}
-          <div className="flex justify-between items-center">
-            <span className="text-muted-foreground">{t("common.fields.status")}</span>
-            <div className="flex gap-1">
-              <StatusBadge status={data.healthStatus} tone="health" className="text-[10px]" />
-              <StatusBadge status={data.lifecycleStatus} tone="lifecycle" className="text-[10px]" />
-            </div>
-          </div>
-          {roleLabel && (
+            )}
+            {data.hostname && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{t("common.fields.hostname")}</span>
+                <span className="font-mono text-foreground">{data.hostname}</span>
+              </div>
+            )}
+            {address && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{t("topology.address")}</span>
+                <span className="font-mono text-foreground">{address}</span>
+              </div>
+            )}
+            {datacenter && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{t("topology.datacenter")}</span>
+                <span className="text-foreground">{datacenter}</span>
+              </div>
+            )}
+            {zone && (
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{t("topology.zone")}</span>
+                <span className="text-foreground">{zone}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center">
-              <span className="text-muted-foreground">{t("topology.roles.generic")}</span>
-              <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{roleLabel}</span>
-            </div>
-          )}
-          {data.problems && data.problems.length > 0 && (
-            <div className="flex justify-between items-start">
-              <span className="text-muted-foreground">{t("topology.problemsTitle")}</span>
-              <div className="flex flex-col gap-0.5 items-end">
-                {data.problems.map((p, i) => (
-                  <span key={i} className={cn("text-[10px] font-medium", p.severity === "critical" ? "text-red-500" : "text-amber-500")}>
-                    {t.has(`topology.problemCodes.${p.code}`)
-                      ? t(`topology.problemCodes.${p.code}`)
-                      : t("topology.problemUnknown")}
-                  </span>
-                ))}
+              <span className="text-muted-foreground">{t("common.fields.status")}</span>
+              <div className="flex gap-1">
+                <StatusBadge status={data.healthStatus} tone="health" className="text-[10px]" />
+                <StatusBadge status={data.lifecycleStatus} tone="lifecycle" className="text-[10px]" />
               </div>
             </div>
-          )}
-        </div>
+            {roleLabel && (
+              <div className="flex justify-between items-center">
+                <span className="text-muted-foreground">{t("topology.roles.generic")}</span>
+                <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{roleLabel}</span>
+              </div>
+            )}
+            {data.problems && data.problems.length > 0 && (
+              <div className="flex justify-between items-start">
+                <span className="text-muted-foreground">{t("topology.problemsTitle")}</span>
+                <div className="flex flex-col gap-0.5 items-end">
+                  {data.problems.map((p, i) => (
+                    <span key={i} className={cn("text-[10px] font-medium", p.severity === "critical" ? "text-red-500" : "text-amber-500")}>
+                      {t.has(`topology.problemCodes.${p.code}`)
+                        ? t(`topology.problemCodes.${p.code}`)
+                        : t("topology.problemUnknown")}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
 
-        <div className="mt-3 pt-3 border-t border-border">
-          <Button
-            variant="outline"
-            size="sm"
-            className="w-full gap-2"
-            onClick={() => {
-              onClose();
-              onNavigate(`/resources/${data.id}`);
-            }}
-          >
-            <ExternalLink className="size-3" />
-            {t("topology.viewDetails")}
-          </Button>
-        </div>
-      </div>
-    </div>
+          <div className="mt-3 pt-3 border-t border-border">
+            <Button
+              variant="outline"
+              size="sm"
+              className="w-full gap-2"
+              disabled={!open}
+              onClick={() => {
+                if (!open) return;
+                onClose();
+                onNavigate(`/resources/${data.id}`);
+              }}
+            >
+              <ExternalLink className="size-3" />
+              {t("topology.viewDetails")}
+            </Button>
+          </div>
+        </DialogPrimitive.Popup>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
   );
 }

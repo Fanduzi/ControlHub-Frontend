@@ -84,7 +84,7 @@ export function DatabaseOperatorWorkbench({
             <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-primary transition-colors duration-[var(--motion-tactile)] hover:text-primary/80 [&::-webkit-details-marker]:hidden">
               <ChevronRight
                 aria-hidden="true"
-                className="size-4 shrink-0 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-open:rotate-90"
+                className="size-4 shrink-0 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-open:rotate-90 motion-reduce:transition-none"
               />
               <span>{t("evidence.collapsedSummary", { count: diagnosticEvidence.length })}</span>
             </summary>

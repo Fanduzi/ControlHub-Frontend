@@ -39,7 +39,7 @@ export function TopologyProblemsPanel({
         </span>
         <ChevronDown
           className={cn(
-            "size-3.5 text-muted-foreground transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)]",
+            "size-3.5 text-muted-foreground transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
             expanded && "rotate-180",
           )}
         />

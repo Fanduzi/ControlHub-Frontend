@@ -63,8 +63,8 @@ export function AccentSwitcher({
               <Check
                 aria-hidden="true"
                 className={cn(
-                  "ml-auto size-4 text-primary transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)]",
-                  selected ? "scale-100 opacity-100" : "scale-75 opacity-0",
+                  "ml-auto size-4 text-primary transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)] motion-reduce:transition-opacity",
+                  selected ? "scale-100 opacity-100" : "opacity-0 motion-safe:scale-75",
                 )}
               />
             </Button>
@@ -129,8 +129,8 @@ export function AccentSwitcher({
                 <Check
                   aria-hidden="true"
                   className={cn(
-                    "ml-auto size-4 text-primary transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)]",
-                    selected ? "scale-100 opacity-100" : "scale-75 opacity-0",
+                    "ml-auto size-4 text-primary transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)] motion-reduce:transition-opacity",
+                    selected ? "scale-100 opacity-100" : "opacity-0 motion-safe:scale-75",
                   )}
                 />
               </button>

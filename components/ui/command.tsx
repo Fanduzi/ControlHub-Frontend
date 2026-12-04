@@ -162,7 +162,7 @@ function CommandItem({
       {...props}
     >
       {children}
-      <CheckIcon className="ml-auto scale-75 opacity-0 transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)] group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:scale-100 group-data-[checked=true]/command-item:opacity-100" />
+      <CheckIcon className="ml-auto opacity-0 transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)] motion-safe:scale-75 motion-reduce:transition-opacity group-has-data-[slot=command-shortcut]/command-item:hidden group-data-[checked=true]/command-item:scale-100 group-data-[checked=true]/command-item:opacity-100" />
     </CommandPrimitive.Item>
   )
 }

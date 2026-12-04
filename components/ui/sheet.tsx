@@ -44,8 +44,39 @@ function persistSheetWidth(w: number): void {
   }
 }
 
-function Sheet({ ...props }: SheetPrimitive.Root.Props) {
-  return <SheetPrimitive.Root data-slot="sheet" {...props} />;
+const SheetOpenContext = React.createContext(true);
+
+function Sheet({
+  open,
+  defaultOpen,
+  onOpenChange,
+  ...props
+}: SheetPrimitive.Root.Props) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(
+    Boolean(defaultOpen),
+  );
+  const isOpen = open !== undefined ? open : uncontrolledOpen;
+  const handleOpenChange: SheetPrimitive.Root.Props["onOpenChange"] = (
+    nextOpen,
+    eventDetails,
+  ) => {
+    if (open === undefined) {
+      setUncontrolledOpen(nextOpen);
+    }
+    onOpenChange?.(nextOpen, eventDetails);
+  };
+
+  return (
+    <SheetOpenContext.Provider value={isOpen}>
+      <SheetPrimitive.Root
+        data-slot="sheet"
+        open={open}
+        defaultOpen={defaultOpen}
+        onOpenChange={handleOpenChange}
+        {...props}
+      />
+    </SheetOpenContext.Provider>
+  );
 }
 
 function SheetTrigger({ ...props }: SheetPrimitive.Trigger.Props) {
@@ -79,6 +110,7 @@ function SheetContent({
   side = "right",
   showCloseButton = true,
   onOverlayClick,
+  inert,
   ...props
 }: SheetPrimitive.Popup.Props & {
   side?: "top" | "right" | "bottom" | "left";
@@ -86,10 +118,12 @@ function SheetContent({
   onOverlayClick?: () => void;
 }) {
   const t = useTranslations("common");
+  const isOpen = React.useContext(SheetOpenContext);
   const isRight = side === "right";
   const popupRef = React.useRef<HTMLDivElement>(null);
   const [sheetWidth, setSheetWidth] = React.useState(DEFAULT_SHEET_WIDTH);
   const dragging = React.useRef(false);
+  const activePointerId = React.useRef<number | null>(null);
   const dragOrigin = React.useRef({ x: 0, width: 0 });
 
   // Load persisted width on mount (client only)
@@ -109,9 +143,17 @@ function SheetContent({
 
   const [isDragging, setIsDragging] = React.useState(false);
 
-  const finishResizeDrag = React.useCallback(() => {
+  const finishResizeDrag = React.useCallback((pointerId?: number) => {
     if (!dragging.current) return;
+    if (
+      pointerId !== undefined &&
+      activePointerId.current !== null &&
+      pointerId !== activePointerId.current
+    ) {
+      return;
+    }
     dragging.current = false;
+    activePointerId.current = null;
     setIsDragging(false);
     document.body.classList.remove("select-none");
     if (popupRef.current) {
@@ -158,6 +200,7 @@ function SheetContent({
         data-slot="sheet-content"
         data-side={side}
         initialFocus={false}
+        inert={!isOpen || inert || undefined}
         className={cn(
           "ch-sheet-surface fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=left]:sm:max-w-sm dark:shadow-black/60",
           className,
@@ -170,22 +213,30 @@ function SheetContent({
             data-dragging={isDragging ? "true" : undefined}
             className="absolute inset-y-0 left-0 z-10 hidden w-1.5 cursor-col-resize touch-none transition-colors duration-[var(--motion-micro)] hover:bg-primary/35 active:bg-primary/55 data-[dragging=true]:bg-primary/55 sm:block"
             onPointerDown={(e) => {
+              if (dragging.current) return;
               dragging.current = true;
+              activePointerId.current = e.pointerId;
               setIsDragging(true);
               dragOrigin.current = { x: e.clientX, width: sheetWidth };
               document.body.classList.add("select-none");
-              (e.target as HTMLElement).setPointerCapture(e.pointerId);
+              e.currentTarget.setPointerCapture?.(e.pointerId);
               e.preventDefault();
             }}
             onPointerMove={(e) => {
-              if (!dragging.current || !popupRef.current) return;
+              if (
+                !dragging.current ||
+                activePointerId.current !== e.pointerId ||
+                !popupRef.current
+              ) {
+                return;
+              }
               const delta = dragOrigin.current.x - e.clientX;
               const next = clampSheetWidth(dragOrigin.current.width + delta);
               popupRef.current.style.width = `${next}px`;
             }}
-            onPointerUp={finishResizeDrag}
-            onPointerCancel={finishResizeDrag}
-            onLostPointerCapture={finishResizeDrag}
+            onPointerUp={(e) => finishResizeDrag(e.pointerId)}
+            onPointerCancel={(e) => finishResizeDrag(e.pointerId)}
+            onLostPointerCapture={(e) => finishResizeDrag(e.pointerId)}
           />
         )}
         {children}

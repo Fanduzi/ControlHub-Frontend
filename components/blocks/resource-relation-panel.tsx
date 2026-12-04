@@ -359,7 +359,7 @@ export function ResourceRelationPanel({
         <div
           role="status"
           aria-live="polite"
-          className="ch-arrival rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-subtle)] px-3 py-2 text-xs text-[var(--status-success)]"
+          className="ch-arrival rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-subtle)] px-3 py-2 text-xs text-foreground"
         >
           {success}
         </div>

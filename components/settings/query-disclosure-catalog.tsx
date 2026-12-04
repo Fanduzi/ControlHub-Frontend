@@ -72,14 +72,17 @@ export function QueryDisclosureCatalog({ target, initialDatabase, initiallyOpen,
           <p className="text-sm text-muted-foreground">{t("catalog.description")}</p>
         </div>
         <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => {
-          if (open) setResult(undefined);
+          if (!open) {
+            setResult(undefined);
+            setRetry((value) => value + 1);
+          }
           setOpen(!open);
         }}>
           {t(open ? "catalog.hide" : "catalog.browse")}
           <ChevronDown
             aria-hidden="true"
             className={cn(
-              "ml-1 size-3.5 transition-transform duration-[var(--motion-micro)] ease-[var(--ease-out-fluid)]",
+              "ml-1 size-3.5 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
               open && "rotate-180",
             )}
           />

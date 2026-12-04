@@ -226,8 +226,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     open: boolean;
     worksheetId: string;
   } | null>(null);
-  const [latchedCloseConfirmDialog, clearLatchedCloseConfirmDialog] =
-    useLatchedValue(closeConfirmDialog, Boolean(closeConfirmDialog?.open));
 
   const pagingTargetsRef = useRef(new Set<number>());
   const generationByTargetRef = useRef(new Map<number, string | undefined>());
@@ -1135,18 +1133,29 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     session.setMaxRowsAll(getMaxRows());
   }, [session]);
 
+  const editorDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => {
+    editorDragCleanupRef.current?.();
+  }, []);
+
   function handleEditorResizePointerDown(
     event: ReactPointerEvent<HTMLButtonElement>,
   ) {
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    editorDragCleanupRef.current?.();
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    handle.setPointerCapture?.(pointerId);
     setIsResizingEditor(true);
     document.body.classList.add("select-none", "cursor-row-resize");
 
     const startY = event.clientY;
     const startHeight = editorHeightRef.current;
+    let finished = false;
 
     function handlePointerMove(moveEvent: PointerEvent) {
+      if (moveEvent.pointerId !== pointerId) return;
       const nextHeight = clampEditorHeight(
         startHeight + moveEvent.clientY - startY,
       );
@@ -1154,21 +1163,46 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       setEditorHeight(nextHeight);
     }
 
-    function finishDrag() {
+    function cleanup(persist: boolean) {
+      if (finished) return;
+      finished = true;
+      editorDragCleanupRef.current = null;
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+      handle.removeEventListener("lostpointercapture", handleLostCapture);
+      if (handle.hasPointerCapture?.(pointerId)) {
+        handle.releasePointerCapture?.(pointerId);
+      }
       setIsResizingEditor(false);
       document.body.classList.remove("select-none", "cursor-row-resize");
-      window.localStorage.setItem(
-        QUERY_EDITOR_HEIGHT_STORAGE_KEY,
-        String(editorHeightRef.current),
-      );
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", finishDrag);
-      window.removeEventListener("pointercancel", finishDrag);
+      if (persist) {
+        try {
+          window.localStorage.setItem(
+            QUERY_EDITOR_HEIGHT_STORAGE_KEY,
+            String(editorHeightRef.current),
+          );
+        } catch {
+          // ignore storage failure
+        }
+      }
     }
 
+    function handlePointerEnd(endEvent: PointerEvent) {
+      if (endEvent.pointerId !== pointerId) return;
+      cleanup(true);
+    }
+
+    function handleLostCapture(captureEvent: PointerEvent) {
+      if (captureEvent.pointerId !== pointerId) return;
+      cleanup(true);
+    }
+
+    editorDragCleanupRef.current = () => cleanup(false);
     window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", finishDrag);
-    window.addEventListener("pointercancel", finishDrag);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+    handle.addEventListener("lostpointercapture", handleLostCapture);
   }
 
   function handleEditorResizeCommit(nextHeight: number) {
@@ -1905,11 +1939,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               {t("retarget.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
+              disabled={!retargetDialog?.open}
               onClick={() => {
-                if (latchedRetargetDialog) {
+                if (retargetDialog?.open) {
                   executeRetarget(
-                    latchedRetargetDialog.worksheetId,
-                    latchedRetargetDialog.newTargetId,
+                    retargetDialog.worksheetId,
+                    retargetDialog.newTargetId,
                   );
                 }
               }}
@@ -1926,9 +1961,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         onOpenChange={(open) => {
           if (!open) setCloseConfirmDialog(null);
         }}
-        onOpenChangeComplete={(open) => {
-          if (!open) clearLatchedCloseConfirmDialog();
-        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
@@ -1942,9 +1974,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               {t("close.cancel")}
             </AlertDialogCancel>
             <AlertDialogAction
+              disabled={!closeConfirmDialog?.open}
               onClick={() => {
-                if (latchedCloseConfirmDialog) {
-                  executeCloseWorksheet(latchedCloseConfirmDialog.worksheetId);
+                if (closeConfirmDialog?.open) {
+                  executeCloseWorksheet(closeConfirmDialog.worksheetId);
                 }
               }}
             >
@@ -2306,31 +2339,42 @@ function ReadyWorksheet({
           )}
         </label>}
         <div className="ml-auto flex items-center gap-2">
-          {isExecuting ? (
+          <div className="inline-flex min-h-7 items-center justify-end">
             <Button
               type="button"
               size="sm"
               variant="outline"
               onClick={onCancel}
-              disabled={cancellation.phase !== "idle"}
-              data-testid="cancel-execution"
-              className="ch-arrival"
+              disabled={!isExecuting || cancellation.phase !== "idle"}
+              aria-hidden={!isExecuting || undefined}
+              tabIndex={isExecuting ? undefined : -1}
+              data-testid={isExecuting ? "cancel-execution" : undefined}
+              className={cn(
+                !isExecuting && "invisible pointer-events-none opacity-0",
+              )}
             >
               <StablePendingLabel
-                pending={cancellation.phase === "requested"}
+                pending={isExecuting && cancellation.phase === "requested"}
                 idle={t("editor.cancel")}
                 pendingLabel={t("editor.cancelling")}
               />
             </Button>
-          ) : null}
-          <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-            {isExecuting ? (
-              <span
-                aria-hidden="true"
-                className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
-              />
-            ) : null}
-            {isExecuting ? t("editor.running") : t("editor.ready")}
+          </div>
+          <span className="inline-flex items-center text-xs text-muted-foreground">
+            <StablePendingLabel
+              pending={isExecuting}
+              showSpinner={false}
+              idle={t("editor.ready")}
+              pendingLabel={
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                  />
+                  {t("editor.running")}
+                </span>
+              }
+            />
           </span>
         </div>
         <span data-testid="provenance-state" data-has-provenance={!!previewProvenance} className="sr-only" />
@@ -2439,7 +2483,7 @@ function ReadyWorksheet({
           }}
           onPointerDown={onEditorResizePointerDown}
           data-dragging={isResizingEditor ? "true" : undefined}
-          className="group mt-2 flex h-3 w-full cursor-row-resize items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors duration-[var(--motion-micro)] hover:border-border hover:bg-primary/15 data-[dragging=true]:border-primary/40 data-[dragging=true]:bg-primary/20 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          className="group mt-2 flex h-3 w-full cursor-row-resize touch-none items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors duration-[var(--motion-micro)] hover:border-border hover:bg-primary/15 data-[dragging=true]:border-primary/40 data-[dragging=true]:bg-primary/20 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
         >
           <span className="h-1 w-12 rounded-full bg-border transition-colors duration-[var(--motion-micro)] group-hover:bg-primary/60 group-data-[dragging=true]:bg-primary" aria-hidden />
         </button>
@@ -2805,20 +2849,22 @@ function ExplainPanel({
       data-testid="explain-panel"
       onKeyDown={handleKeyDown}
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-foreground">
-          {t("explain.title")}
-          {state.status === "ready" && state.response ? (
-            <span className="ml-2 text-xs font-normal text-muted-foreground">
-              {state.response.engine}
-            </span>
-          ) : null}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium text-foreground">
+            {t("explain.title")}
+            {state.status === "ready" && state.response ? (
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                {state.response.engine}
+              </span>
+            ) : null}
+          </h3>
           {state.status === "ready" && state.response ? (
             <SlidingSegmentedControl
               activeKey={activeView}
               role="group"
               aria-label={t("explain.viewSwitch")}
-              className="ml-3 rounded-md text-xs"
+              className="rounded-md text-xs"
             >
               <button
                 type="button"
@@ -2866,7 +2912,7 @@ function ExplainPanel({
               )}
             </SlidingSegmentedControl>
           ) : null}
-        </h3>
+        </div>
         <Button
           ref={closeRef}
           type="button"
@@ -3023,7 +3069,7 @@ function ExplainPanel({
                           >
                             <ChevronRight
                               className={cn(
-                                "size-4 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)]",
+                                "size-4 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
                                 !collapsed.has(node.id) && "rotate-90",
                               )}
                               aria-hidden
@@ -3590,7 +3636,7 @@ function ResultTable({
                 {t("result.visibleColumns")}
                 <ChevronDown
                   className={cn(
-                    "size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)]",
+                    "size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
                     columnPickerOpen && "rotate-180",
                   )}
                   aria-hidden
@@ -3642,7 +3688,7 @@ function ResultTable({
               <ListTree className="size-3.5" aria-hidden />
               {t("result.relatedRecords")}
               <ChevronDown
-                className="size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-data-[popup-open]/related-trigger:rotate-180"
+                className="size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-data-[popup-open]/related-trigger:rotate-180 motion-reduce:transition-none"
                 aria-hidden
               />
             </DropdownMenuTrigger>
@@ -3665,16 +3711,13 @@ function ResultTable({
           <span
             role="status"
             aria-live="polite"
-            className={cn(
-              "ch-arrival text-xs font-medium",
-              copyFeedback.type === "success"
-                ? "text-[var(--status-success)]"
-                : "text-[var(--status-danger)]",
-            )}
+            className="ch-arrival inline-flex items-center gap-1 text-xs font-medium text-foreground"
           >
             {copyFeedback.type === "success" ? (
-              <Check className="mr-0.5 inline-block size-3" aria-hidden />
-            ) : null}
+              <Check className="size-3 text-[var(--status-success)]" aria-hidden />
+            ) : (
+              <TriangleAlert className="size-3 text-[var(--status-danger)]" aria-hidden />
+            )}
             {copyFeedback.message}
           </span>
         )}

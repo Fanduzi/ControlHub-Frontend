@@ -30,11 +30,7 @@ export function AppShell({ children }: AppShellProps) {
 
   return (
     <div
-      className={
-        hydrated
-          ? "grid min-h-screen bg-muted/35 lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)] lg:transition-[grid-template-columns] lg:duration-[var(--motion-enter-panel)] lg:ease-[var(--ease-in-out-spatial)]"
-          : "grid min-h-screen bg-muted/35 lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]"
-      }
+      className="grid min-h-screen bg-muted/35 lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]"
       style={
         {
           "--sidebar-width": effectiveCollapsed ? "56px" : "300px",

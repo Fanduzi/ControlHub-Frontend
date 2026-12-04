@@ -302,7 +302,7 @@ export function DatabaseTable({
           >
             <ChevronRight
               className={cn(
-                "size-4 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)]",
+                "size-4 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
                 isRowExpanded && "rotate-90",
               )}
             />

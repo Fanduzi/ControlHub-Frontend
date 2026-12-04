@@ -179,18 +179,29 @@ export function QueryWorkbench({
     }
   }, [objectsOpen, isHydrated]);
 
+  const objectsDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => {
+    objectsDragCleanupRef.current?.();
+  }, []);
+
   function handleObjectsResizePointerDown(
     event: React.PointerEvent<HTMLButtonElement>,
   ) {
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    objectsDragCleanupRef.current?.();
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    handle.setPointerCapture?.(pointerId);
     setIsResizingObjects(true);
     document.body.classList.add("select-none", "cursor-col-resize");
 
     const startX = event.clientX;
     const startWidth = objectsPaneWidthRef.current;
+    let finished = false;
 
     function handlePointerMove(moveEvent: PointerEvent) {
+      if (moveEvent.pointerId !== pointerId) return;
       const nextWidth = Math.min(
         getMaxObjectsWidth(),
         Math.max(MIN_OBJECTS_WIDTH, startWidth + moveEvent.clientX - startX),
@@ -199,21 +210,46 @@ export function QueryWorkbench({
       setObjectsPaneWidth(nextWidth);
     }
 
-    function finishDrag() {
+    function cleanup(persist: boolean) {
+      if (finished) return;
+      finished = true;
+      objectsDragCleanupRef.current = null;
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+      handle.removeEventListener("lostpointercapture", handleLostCapture);
+      if (handle.hasPointerCapture?.(pointerId)) {
+        handle.releasePointerCapture?.(pointerId);
+      }
       setIsResizingObjects(false);
       document.body.classList.remove("select-none", "cursor-col-resize");
-      window.localStorage.setItem(
-        OBJECTS_WIDTH_STORAGE_KEY,
-        String(objectsPaneWidthRef.current),
-      );
-      window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", finishDrag);
-      window.removeEventListener("pointercancel", finishDrag);
+      if (persist) {
+        try {
+          window.localStorage.setItem(
+            OBJECTS_WIDTH_STORAGE_KEY,
+            String(objectsPaneWidthRef.current),
+          );
+        } catch {
+          // ignore storage failure
+        }
+      }
     }
 
+    function handlePointerEnd(endEvent: PointerEvent) {
+      if (endEvent.pointerId !== pointerId) return;
+      cleanup(true);
+    }
+
+    function handleLostCapture(captureEvent: PointerEvent) {
+      if (captureEvent.pointerId !== pointerId) return;
+      cleanup(true);
+    }
+
+    objectsDragCleanupRef.current = () => cleanup(false);
     window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", finishDrag);
-    window.addEventListener("pointercancel", finishDrag);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+    handle.addEventListener("lostpointercapture", handleLostCapture);
   }
 
   useEffect(() => {
@@ -692,7 +728,7 @@ export function QueryWorkbench({
                     }
                   }}
                   data-dragging={isResizingObjects ? "true" : undefined}
-                  className="group hidden w-1.5 cursor-col-resize items-center justify-center bg-muted/30 transition-colors duration-[var(--motion-micro)] hover:bg-primary/20 data-[dragging=true]:bg-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 lg:flex"
+                  className="group hidden w-1.5 cursor-col-resize touch-none items-center justify-center bg-muted/30 transition-colors duration-[var(--motion-micro)] hover:bg-primary/20 data-[dragging=true]:bg-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 lg:flex"
                 >
                   <span
                     className="h-8 w-0.5 rounded-full bg-border transition-colors duration-[var(--motion-micro)] group-hover:bg-primary/60 group-data-[dragging=true]:bg-primary"

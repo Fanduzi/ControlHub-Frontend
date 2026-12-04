@@ -301,7 +301,7 @@ export function QueryDisclosureSettings({
   }
 
   async function handleConfirmDelete() {
-    if (!deletingPolicy) return;
+    if (!deleteDialogOpen || submitting || !deletingPolicy) return;
     setSubmitting(true);
     try {
       await deleteDisclosurePolicy({
@@ -583,7 +583,12 @@ export function QueryDisclosureSettings({
       {/* Delete confirmation dialog */}
       <Dialog
         open={deleteDialogOpen}
-        onOpenChange={setDeleteDialogOpen}
+        onOpenChange={(nextOpen) => {
+          setDeleteDialogOpen(nextOpen);
+          if (!nextOpen) {
+            setDeletingPolicy(null);
+          }
+        }}
         onOpenChangeComplete={(open) => {
           if (!open) {
             clearLatchedDeletingPolicy();
@@ -607,7 +612,10 @@ export function QueryDisclosureSettings({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setDeleteDialogOpen(false)}
+              onClick={() => {
+                setDeleteDialogOpen(false);
+                setDeletingPolicy(null);
+              }}
             >
               {tCommon("actions.cancel")}
             </Button>
@@ -615,7 +623,7 @@ export function QueryDisclosureSettings({
               type="button"
               variant="destructive"
               size="sm"
-              disabled={submitting}
+              disabled={!deleteDialogOpen || submitting || !deletingPolicy}
               onClick={() => void handleConfirmDelete()}
             >
               <StablePendingLabel

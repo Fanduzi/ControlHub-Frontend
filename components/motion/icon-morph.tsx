@@ -34,8 +34,8 @@ export function IconMorph({
       <span
         aria-hidden="true"
         className={cn(
-          "inline-flex items-center justify-center transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-tactile)]",
-          active ? "scale-75 opacity-0" : "scale-100 opacity-100",
+          "inline-flex items-center justify-center transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-tactile)] motion-reduce:transition-opacity",
+          active ? "opacity-0 motion-safe:scale-75" : "scale-100 opacity-100",
         )}
       >
         {idleIcon}
@@ -43,8 +43,8 @@ export function IconMorph({
       <span
         aria-hidden="true"
         className={cn(
-          "inline-flex items-center justify-center transition-[opacity,scale] duration-[var(--motion-enter-fast)] ease-[var(--ease-spring-micro)]",
-          active ? "scale-100 opacity-100" : "scale-75 opacity-0",
+          "inline-flex items-center justify-center transition-[opacity,scale] duration-[var(--motion-enter-fast)] ease-[var(--ease-spring-micro)] motion-reduce:transition-opacity",
+          active ? "scale-100 opacity-100" : "opacity-0 motion-safe:scale-75",
         )}
       >
         {activeIcon}

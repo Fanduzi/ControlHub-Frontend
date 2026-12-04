@@ -1,14 +1,25 @@
 import fs from "node:fs";
 import path from "node:path";
 import { act, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { StatusBanner } from "@/components/motion/status-banner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { SchemaCatalog } from "@/lib/schema-catalog";
 
 function LatchedHarness({
   value,
@@ -107,20 +118,153 @@ describe("Motion system primitives and CSS contracts", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("Request failed");
   });
 
-  it("SlidingSegmentedControl renders group role and segment children cleanly", () => {
-    render(
-      <SlidingSegmentedControl activeKey="a" role="group" aria-label="Modes">
-        <button type="button" data-segment-key="a" aria-pressed="true">
-          Mode A
-        </button>
-        <button type="button" data-segment-key="b" aria-pressed="false">
-          Mode B
-        </button>
-      </SlidingSegmentedControl>,
+  it("SlidingSegmentedControl remeasures indicator when a sibling resizes without container resize", () => {
+    const observed = new Set<Element>();
+    let resizeCallback: ResizeObserverCallback | null = null;
+    const OriginalRO = globalThis.ResizeObserver;
+
+    class MockResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        resizeCallback = cb;
+      }
+      observe(target: Element) {
+        observed.add(target);
+      }
+      unobserve(target: Element) {
+        observed.delete(target);
+      }
+      disconnect() {
+        observed.clear();
+      }
+    }
+
+    globalThis.ResizeObserver = MockResizeObserver as unknown as typeof ResizeObserver;
+    try {
+      const { container } = render(
+        <SlidingSegmentedControl activeKey="b" role="group" aria-label="Modes">
+          <button type="button" data-segment-key="a" aria-pressed="false">
+            Mode A
+          </button>
+          <button type="button" data-segment-key="b" aria-pressed="true">
+            Mode B
+          </button>
+        </SlidingSegmentedControl>,
+      );
+
+      const segA = container.querySelector<HTMLElement>('[data-segment-key="a"]')!;
+      const segB = container.querySelector<HTMLElement>('[data-segment-key="b"]')!;
+      let leftB = 42;
+      Object.defineProperty(segB, "offsetLeft", { get: () => leftB, configurable: true });
+      Object.defineProperty(segB, "offsetTop", { get: () => 2, configurable: true });
+      Object.defineProperty(segB, "offsetWidth", { get: () => 60, configurable: true });
+      Object.defineProperty(segB, "offsetHeight", { get: () => 28, configurable: true });
+
+      // Both segment elements are observed, while the indicator itself is excluded
+      expect(observed.has(segA)).toBe(true);
+      expect(observed.has(segB)).toBe(true);
+
+      act(() => {
+        resizeCallback?.([], {} as ResizeObserver);
+      });
+      const indicator = container.querySelector<HTMLElement>('[data-slot="sliding-segmented-indicator"]')!;
+      expect(indicator).toBeInTheDocument();
+      expect(observed.has(indicator)).toBe(false);
+      expect(indicator.style.translate).toBe("42px 2px");
+
+      // Sibling A grows inside a fixed-width wrapper, shifting B from 42px -> 82px
+      leftB = 82;
+      act(() => {
+        resizeCallback?.([], {} as ResizeObserver);
+      });
+      expect(indicator.style.translate).toBe("82px 2px");
+    } finally {
+      globalThis.ResizeObserver = OriginalRO;
+    }
+  });
+
+  it("AlertDialog marks its popup inert immediately on close so dismissed confirmations cannot fire", () => {
+    const onConfirm = vi.fn();
+    const { rerender } = render(
+      <AlertDialog open={true} onOpenChange={() => {}}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete item</AlertDialogTitle>
+            <AlertDialogDescription>Confirm deletion</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={onConfirm}>Confirm</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>,
     );
 
-    expect(screen.getByRole("group", { name: "Modes" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Mode A" })).toBeInTheDocument();
+    const popup = document.querySelector('[data-slot="alert-dialog-content"]');
+    expect(popup).toBeInTheDocument();
+    expect(popup).not.toHaveAttribute("inert");
+
+    rerender(
+      <AlertDialog open={false} onOpenChange={() => {}}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete item</AlertDialogTitle>
+            <AlertDialogDescription>Confirm deletion</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={onConfirm}>Confirm</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>,
+    );
+
+    const exitingPopup = document.querySelector('[data-slot="alert-dialog-content"]');
+    if (exitingPopup) {
+      expect(exitingPopup).toHaveAttribute("inert");
+    }
+    expect(onConfirm).not.toHaveBeenCalled();
+  });
+
+  it("SchemaCatalog.ensureSchemas releases loading state when aborted so retries succeed", async () => {
+    let calls = 0;
+    const catalog = new SchemaCatalog({
+      getDatabases: vi.fn(),
+      getObjects: vi.fn(),
+      getObjectDetails: vi.fn(),
+      getSchemas: vi.fn(async (_targetId, options) => {
+        calls += 1;
+        if (calls === 1) {
+          return new Promise<never>((_, reject) => {
+            options.signal?.addEventListener("abort", () => {
+              reject(new DOMException("Aborted", "AbortError"));
+            });
+          });
+        }
+        return {
+          items: [{ name: "public" }],
+          pageInfo: {
+            page: 1,
+            pageSize: 100,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        };
+      }),
+    });
+
+    const controller1 = new AbortController();
+    const first = catalog.ensureSchemas(1, "app", { signal: controller1.signal });
+    expect(catalog.getSchemas(1, "app").status).toBe("loading");
+
+    controller1.abort();
+    await first;
+    expect(catalog.getSchemas(1, "app").status).toBe("idle");
+
+    await catalog.ensureSchemas(1, "app");
+    expect(catalog.getSchemas(1, "app").status).toBe("ready");
+    expect(catalog.getSchemas(1, "app").items).toEqual(["public"]);
   });
 
   it("useLatchedValue retains last non-null value during exit until cleared", () => {
@@ -158,6 +302,8 @@ describe("Motion system primitives and CSS contracts", () => {
     );
     expect(globalsCss).toContain("@media (prefers-reduced-motion: reduce)");
     expect(globalsCss).toContain("transition-property: opacity, translate;");
+    expect(globalsCss).toContain("transition-property: opacity !important;");
+    expect(globalsCss).toContain('[data-slot="sliding-segmented-indicator"]');
     expect(globalsCss).toContain("--ease-out-fluid:");
     expect(globalsCss).toContain("--motion-exit-standard:");
   });

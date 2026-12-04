@@ -655,19 +655,25 @@ export function QuerySavedStatements({
             {latchedDeleteDialog?.error === "retryable" && (
               <Button
                 variant="outline"
-                onClick={() => void handleDelete()}
-                disabled={deleteDialog?.pending}
+                onClick={() => {
+                  if (!deleteDialog || deleteDialog.pending) return;
+                  void handleDelete();
+                }}
+                disabled={!deleteDialog || deleteDialog.pending}
               >
                 {t("retry")}
               </Button>
             )}
-            <AlertDialogCancel disabled={deleteDialog?.pending}>
+            <AlertDialogCancel disabled={!deleteDialog || deleteDialog.pending}>
               {t("cancel")}
             </AlertDialogCancel>
             {!latchedDeleteDialog?.error && (
               <AlertDialogAction
-                onClick={() => void handleDelete()}
-                disabled={deleteDialog?.pending}
+                onClick={() => {
+                  if (!deleteDialog || deleteDialog.pending) return;
+                  void handleDelete();
+                }}
+                disabled={!deleteDialog || deleteDialog.pending}
               >
                 <StablePendingLabel
                   pending={Boolean(deleteDialog?.pending)}

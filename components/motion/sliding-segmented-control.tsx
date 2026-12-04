@@ -103,18 +103,51 @@ export function SlidingSegmentedControl({
 
   useIsoLayoutEffect(() => {
     measure();
-  }, [measure]);
+  }, [measure, children]);
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
+    if (!container) return;
 
-    const observer = new ResizeObserver(() => {
-      measure();
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            measure();
+          })
+        : null;
+
+    const syncObservedSegments = () => {
+      if (!resizeObserver) return;
+      resizeObserver.disconnect();
+      resizeObserver.observe(container);
+      const segments = container.querySelectorAll<HTMLElement>(
+        "[data-segment-key]",
+      );
+      for (const segment of segments) {
+        resizeObserver.observe(segment);
+      }
+    };
+
+    syncObservedSegments();
+
+    const mutationObserver =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            syncObservedSegments();
+            measure();
+          })
+        : null;
+    mutationObserver?.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
     });
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, [measure]);
+
+    return () => {
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
+    };
+  }, [measure, children]);
 
   return (
     <div
@@ -140,7 +173,7 @@ export function SlidingSegmentedControl({
           className={cn(
             "pointer-events-none absolute top-0 left-0 rounded-md bg-background shadow-xs ring-1 ring-border/70",
             indicator.animate &&
-              "transition-[translate,width,height] duration-[var(--motion-enter-fast)] ease-[var(--ease-in-out-spatial)]",
+              "transition-[translate] duration-[var(--motion-enter-fast)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
             indicatorClassName,
           )}
         />

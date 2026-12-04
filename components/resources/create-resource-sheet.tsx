@@ -808,7 +808,7 @@ export function CreateResourceSheet({
           {successState && (
             <div
               role="status"
-              className="ch-arrival rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-subtle)] px-4 py-3 text-sm text-[var(--status-success)]"
+              className="ch-arrival rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-subtle)] px-4 py-3 text-sm text-foreground"
             >
               <p>{t("createdSuccess")}</p>
               <div className="mt-3 flex gap-3">
@@ -833,7 +833,7 @@ export function CreateResourceSheet({
           {dictError && (
             <div
               role="alert"
-              className="ch-arrival rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-sm text-[var(--status-warning)]"
+              className="ch-arrival rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-sm text-foreground"
             >
               {t("errors.capabilityUnavailable")}
             </div>

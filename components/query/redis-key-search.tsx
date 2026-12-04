@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Loader2, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError, apiClient } from "@/services/api-client";
 
@@ -21,24 +22,33 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const liveBody = useMemo(
+    () => ({ pending, result, error }),
+    [pending, result, error],
+  );
+  const [latchedBody, clearLatchedBody] = useLatchedValue(liveBody, open);
 
   useEffect(() => () => controller.current?.abort(), []);
 
-  function changeOpen(next: boolean) {
-    if (!next) {
-      controller.current?.abort();
-    }
-    setOpen(next);
-  }
-
-  function resetDialogState() {
+  function resetLiveState() {
+    controller.current?.abort();
+    controller.current = null;
     setPending(false);
     setResult(null);
     setError(null);
   }
 
+  function changeOpen(next: boolean) {
+    resetLiveState();
+    if (next) {
+      clearLatchedBody();
+    }
+    setOpen(next);
+  }
+
   async function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!open) return;
     controller.current?.abort();
     const request = new AbortController();
     controller.current = request;
@@ -58,12 +68,16 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
     }
   }
 
+  const visiblePending = open ? pending : (latchedBody?.pending ?? false);
+  const visibleError = open ? error : (latchedBody?.error ?? null);
+  const visibleResult = open ? result : (latchedBody?.result ?? null);
+
   return (
     <Dialog
       open={open}
       onOpenChange={changeOpen}
       onOpenChangeComplete={(isOpen) => {
-        if (!isOpen) resetDialogState();
+        if (!isOpen) clearLatchedBody();
       }}
     >
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
@@ -80,23 +94,23 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
             <span>{t("pattern")}</span>
             <Input autoFocus value={pattern} onChange={(event) => setPattern(event.target.value)} readOnly={pending} maxLength={129} placeholder="order:*" />
           </label>
-          <Button type="submit" disabled={pending || !pattern.trim()}>{t("search")}</Button>
+          <Button type="submit" disabled={!open || pending || !pattern.trim()}>{t("search")}</Button>
         </form>
-        {pending && (
+        {visiblePending && (
           <p role="status" className="ch-arrival inline-flex items-center gap-2 text-muted-foreground">
             <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
             {t("pending")}
           </p>
         )}
-        {error && <p role="alert" className="ch-arrival text-destructive">{error}</p>}
-        {result && (
+        {visibleError && <p role="alert" className="ch-arrival text-destructive">{visibleError}</p>}
+        {visibleResult && (
           <div className="space-y-2">
-            {result.truncated && <p role="status" className="text-muted-foreground">{t("truncated")}</p>}
-            {result.keys.length === 0 && <p className="text-muted-foreground">{t("empty")}</p>}
+            {visibleResult.truncated && <p role="status" className="text-muted-foreground">{t("truncated")}</p>}
+            {visibleResult.keys.length === 0 && <p className="text-muted-foreground">{t("empty")}</p>}
             <ul className="divide-y rounded-md border border-border empty:hidden">
-              {result.keys.map((key) => (
+              {visibleResult.keys.map((key) => (
                 <li key={key}>
-                  <button type="button" className="block w-full wrap-anywhere px-3 py-2 text-start font-mono transition-colors duration-[var(--motion-tactile)] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" aria-label={t("draft", { key })} onClick={() => { changeOpen(false); onOpenKey(key); }}>
+                  <button type="button" disabled={!open} className="block w-full wrap-anywhere px-3 py-2 text-start font-mono transition-colors duration-[var(--motion-tactile)] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" aria-label={t("draft", { key })} onClick={() => { if (!open) return; changeOpen(false); onOpenKey(key); }}>
                     {key}
                   </button>
                 </li>

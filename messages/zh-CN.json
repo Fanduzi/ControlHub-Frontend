@@ -1703,6 +1703,7 @@
       "maxRowsRangeError": "请输入 1 到 500 之间的整数。",
       "runReady": "执行",
       "running": "执行中…",
+      "loadingEditor": "正在加载 SQL 编辑器…",
       "runScopeSelection": "运行选中内容",
       "runScopeStatement": "运行当前语句",
       "runScopeDocument": "运行",

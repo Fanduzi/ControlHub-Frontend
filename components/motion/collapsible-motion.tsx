@@ -12,9 +12,10 @@ type CollapsibleMotionProps = {
 };
 
 /**
- * Smoothly expands/collapses inline content using CSS Grid row fractions
- * (`0fr` <-> `1fr`) with compositor-friendly opacity fade and `inert` when
- * closed so hidden controls leave tab order cleanly.
+ * Expands/collapses inline content by committing the CSS Grid row once
+ * (`0fr` <-> `1fr`) while animating only compositor-friendly opacity/translate
+ * on the inner layer, and marks closed content `inert` so hidden controls
+ * leave tab order cleanly.
  */
 export function CollapsibleMotion({
   open,
@@ -29,13 +30,20 @@ export function CollapsibleMotion({
       aria-hidden={!open || undefined}
       inert={!open ? true : undefined}
       className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-[var(--motion-enter-standard)] ease-[var(--ease-out-fluid)]",
-        open ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
-        !open && "duration-[var(--motion-exit-standard)] ease-[var(--ease-in-exit)]",
+        "grid",
+        open ? "grid-rows-[1fr]" : "grid-rows-[0fr]",
         className,
       )}
     >
-      <div className={cn("min-h-0 overflow-hidden", innerClassName)}>
+      <div
+        className={cn(
+          "min-h-0 overflow-hidden transition-[opacity,translate] duration-[var(--motion-enter-fast)] ease-[var(--ease-out-fluid)] motion-reduce:transition-opacity",
+          open
+            ? "translate-y-0 opacity-100"
+            : "opacity-0 motion-safe:-translate-y-1 duration-[var(--motion-exit-fast)] ease-[var(--ease-in-exit)]",
+          innerClassName,
+        )}
+      >
         {children}
       </div>
     </div>

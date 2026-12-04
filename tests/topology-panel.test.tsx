@@ -753,4 +753,30 @@ describe("TopologyPanel", () => {
     expect(await screen.findByTestId("topology-node-2")).toHaveTextContent("Environment 8");
     expect(screen.queryByText("Environment 7")).not.toBeInTheDocument();
   });
+
+  it("keeps fullscreen dialog and exit button mounted when a refetch fails", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    mockGetTopology
+      .mockResolvedValueOnce(mockTopologyResponse)
+      .mockRejectedValueOnce(new Error("network failed"));
+
+    renderWithProviders(<TopologyPanel resourceId={1} />);
+
+    const expandButton = await screen.findByTestId("topology-expand-button");
+    await user.click(expandButton);
+
+    expect(await screen.findByTestId("topology-expanded-overlay")).toBeInTheDocument();
+    await user.click(screen.getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+
+    // Error state renders INSIDE fullscreen while exit action remains accessible
+    expect(await screen.findByTestId("topology-error")).toBeInTheDocument();
+    expect(screen.getByTestId("topology-expanded-overlay")).toBeInTheDocument();
+    expect(screen.getByTestId("topology-exit-expanded")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("topology-exit-expanded"));
+    await waitFor(() => {
+      expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+    });
+  });
 });

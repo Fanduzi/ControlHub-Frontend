@@ -100,8 +100,8 @@ export function ResourceSearchCombobox({
         <span className="truncate">{selectedName || t("searchPlaceholder")}</span>
         <ChevronsUpDown
           className={cn(
-            "ml-2 size-4 shrink-0 opacity-50 transition-[opacity,transform] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)]",
-            open && "scale-105 opacity-80",
+            "ml-2 size-4 shrink-0 opacity-50 transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-opacity",
+            open && "opacity-80 motion-safe:scale-105",
           )}
         />
       </PopoverTrigger>

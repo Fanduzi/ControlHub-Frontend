@@ -204,7 +204,7 @@ export function QueryObjectTree({
                           onInsertName ? () => onInsertName(object) : undefined
                         }
                       >
-                        <ChevronRight className={`size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] ${objectExpanded ? "rotate-90" : ""}`} aria-hidden />
+                        <ChevronRight className={`size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none ${objectExpanded ? "rotate-90" : ""}`} aria-hidden />
                         <span className="truncate">{object.name}</span>
                       </Button>
                     );
@@ -291,7 +291,7 @@ export function QueryObjectTree({
                     aria-expanded={schemaExpanded}
                     onClick={() => schemaLevel?.onToggle(database, schema)}
                   >
-                    <ChevronRight className={`size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] ${schemaExpanded ? "rotate-90" : ""}`} aria-hidden />
+                    <ChevronRight className={`size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none ${schemaExpanded ? "rotate-90" : ""}`} aria-hidden />
                     <FolderTree className="size-3.5 text-primary" aria-hidden />
                     <span className="truncate">{schema}</span>
                   </Button>
@@ -327,7 +327,7 @@ export function QueryObjectTree({
                   aria-expanded={expanded}
                   onClick={() => onDatabaseToggle(database)}
                 >
-                  <ChevronRight className={`size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] ${expanded ? "rotate-90" : ""}`} aria-hidden />
+                  <ChevronRight className={`size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none ${expanded ? "rotate-90" : ""}`} aria-hidden />
                   <Database className="size-3.5 text-primary" aria-hidden />
                   <span className="truncate">{database}</span>
                   {schemaLevel?.disabled.has(database) ? (

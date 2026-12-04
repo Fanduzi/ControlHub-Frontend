@@ -47,7 +47,9 @@ export function QueryObjectQuickNavigator({
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
-  const [retryNonce, setRetryNonce] = useState(0);
+  const [dbRetryNonce, setDbRetryNonce] = useState(0);
+  const [schemaRetryNonce, setSchemaRetryNonce] = useState(0);
+  const [objectRetryNonce, setObjectRetryNonce] = useState(0);
   const listboxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -68,7 +70,7 @@ export function QueryObjectQuickNavigator({
     const controller = new AbortController();
     void catalog.ensureDatabases(targetId, { page: 1, pageSize: PAGE_SIZE, replace: true, signal: controller.signal });
     return () => controller.abort();
-  }, [catalog, isPostgres, open, retryNonce, targetId]);
+  }, [catalog, dbRetryNonce, isPostgres, open, targetId]);
 
   // PostgreSQL: once a connection is active, load its namespaces so the
   // navigator can pin a schema; objects then load under the resolved schema.
@@ -77,7 +79,7 @@ export function QueryObjectQuickNavigator({
     const controller = new AbortController();
     void catalog.ensureSchemas(targetId, activeDatabase, { signal: controller.signal });
     return () => controller.abort();
-  }, [activeDatabase, catalog, isPostgres, open, retryNonce, targetId]);
+  }, [activeDatabase, catalog, isPostgres, open, schemaRetryNonce, targetId]);
 
   useEffect(() => {
     if (!open || !activeDatabase) return;
@@ -91,7 +93,7 @@ export function QueryObjectQuickNavigator({
       signal: controller.signal,
     });
     return () => controller.abort();
-  }, [activeDatabase, activeSchema, catalog, isPostgres, open, query, retryNonce, targetId]);
+  }, [activeDatabase, activeSchema, catalog, isPostgres, objectRetryNonce, open, query, targetId]);
 
   const databases = isPostgres
     ? {
@@ -185,7 +187,11 @@ export function QueryObjectQuickNavigator({
           <Button
             variant="outline"
             size="sm"
-            onClick={() => setRetryNonce((n) => n + 1)}
+            onClick={() => {
+              if (databases.status === "error") setDbRetryNonce((n) => n + 1);
+              if (schemas?.status === "error") setSchemaRetryNonce((n) => n + 1);
+              if (objects.status === "error") setObjectRetryNonce((n) => n + 1);
+            }}
           >
             {t("retry")}
           </Button>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useAdminRole } from "@/lib/auth-role";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
@@ -119,8 +119,14 @@ export function ResourceDetailSheet({
   onRetryLoad,
   onArchiveChange,
 }: ResourceDetailSheetProps) {
-  const [latchedResource, clearLatchedResource] = useLatchedValue(resource, open);
-  const activeResource = latchedResource;
+  const liveView = useMemo(
+    () => (resource ? { resource, loading, loadError } : null),
+    [resource, loading, loadError],
+  );
+  const [latchedView, clearLatchedView] = useLatchedValue(liveView, open);
+  const activeResource = latchedView?.resource ?? null;
+  const activeLoading = open ? loading : (latchedView?.loading ?? false);
+  const activeLoadError = open ? loadError : (latchedView?.loadError ?? false);
   const t = useTranslations();
   const locale = useLocale();
   const [editOpen, setEditOpen] = useState(false);
@@ -224,7 +230,7 @@ export function ResourceDetailSheet({
       onOpenChange={onOpenChange}
       onOpenChangeComplete={(isOpen) => {
         if (!isOpen) {
-          clearLatchedResource();
+          clearLatchedView();
         }
       }}
     >
@@ -266,7 +272,7 @@ export function ResourceDetailSheet({
                   variant="outline"
                   size="xs"
                   onClick={() => setEditOpen(true)}
-                  disabled={!detailResource || loading}
+                  disabled={!detailResource || activeLoading}
                 >
                   {t("common.actions.editResource")}
                 </Button>
@@ -284,7 +290,7 @@ export function ResourceDetailSheet({
         </SheetHeader>
 
         <div className="space-y-4 px-6 py-5">
-          {loadError && (
+          {activeLoadError && (
             <StatusBanner
               variant="error"
               action={
@@ -488,7 +494,7 @@ export function ResourceDetailSheet({
             title={t("detailSheet.profile")}
             description={t("detailSheet.profileDescription")}
           >
-            {loading ? (
+            {activeLoading ? (
               <div className="grid gap-3 md:grid-cols-2">
                 {Array.from({ length: 4 }, (_, index) => (
                   <div
@@ -527,7 +533,7 @@ export function ResourceDetailSheet({
             title={t("pages.resourceDetail.relations.title")}
             description={t("detailSheet.relationsDescription")}
           >
-            {loading ? (
+            {activeLoading ? (
               <div className="space-y-3">
                 <Skeleton className="h-16 w-full" />
                 <Skeleton className="h-16 w-full" />
@@ -552,7 +558,7 @@ export function ResourceDetailSheet({
             title={t("detailSheet.audit")}
             description={t("detailSheet.auditDescription")}
           >
-            {loading ? (
+            {activeLoading ? (
               <div className="space-y-3">
                 <Skeleton className="h-14 w-full" />
                 <Skeleton className="h-14 w-full" />

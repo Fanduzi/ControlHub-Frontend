@@ -94,7 +94,7 @@ export function MultiSelectFilter({
           <span className="truncate">{triggerText}</span>
           <ChevronDown
             className={cn(
-              "size-3.5 shrink-0 opacity-50 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)]",
+              "size-3.5 shrink-0 opacity-50 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
               open && "rotate-180",
             )}
           />

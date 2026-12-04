@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Loader2 } from "lucide-react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -17,6 +18,7 @@ import "@xyflow/react/dist/style.css";
 import { Button } from "@/components/ui/button";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 import { mapTopologyToFlow, type TopologyNodeData, type LayerBand } from "@/lib/topology-mapper";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { cn } from "@/lib/utils";
@@ -95,10 +97,17 @@ function TopologyPanelInner({
   );
   const topologyRequestGeneration = useRef(0);
   const topologyRequestController = useRef<AbortController | null>(null);
+  const expandButtonRef = useRef<HTMLButtonElement>(null);
+  const exitExpandedRef = useRef<HTMLButtonElement>(null);
+  const nodePopupReturnFocusRef = useRef<HTMLElement | null>(null);
   const [selectedNodePopup, setSelectedNodePopup] = useState<{
     data: TopologyNodeData;
     position: { x: number; y: number };
   } | null>(null);
+  const [latchedNodePopup, clearLatchedNodePopup] = useLatchedValue(
+    selectedNodePopup,
+    Boolean(selectedNodePopup),
+  );
   const [problemsExpanded, setProblemsExpanded] = useState(true);
 
   // URL update helper
@@ -261,23 +270,15 @@ function TopologyPanelInner({
     }
   }, [flowData, setNodes, setEdges]);
 
-  // ESC key closes expanded mode
-  useEffect(() => {
-    if (!expanded) return;
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setExpandedValue(false);
-    };
-    document.addEventListener("keydown", handleEsc);
-    return () => document.removeEventListener("keydown", handleEsc);
-  }, [expanded, setExpandedValue]);
-
   // Node click opens anchored detail popup
   const handleNodeClick: NodeMouseHandler = useCallback(
     (event, node) => {
       if (isEnvironmentTopology) {
         setRootResourceId(Number((node.data as TopologyNodeData).id));
       }
-      const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+      const targetEl = event.currentTarget as HTMLElement;
+      nodePopupReturnFocusRef.current = targetEl;
+      const rect = targetEl.getBoundingClientRect();
       setSelectedNodePopup({
         data: node.data as TopologyNodeData,
         position: { x: rect.right + 12, y: rect.top },
@@ -452,29 +453,15 @@ function TopologyPanelInner({
         </select>
       </label>
       {!inExpanded && hasEdges && (
-        <Button variant="outline" size="sm" onClick={() => setExpandedValue(true)} data-testid="topology-expand-button">
+        <Button ref={expandButtonRef} variant="outline" size="sm" onClick={() => setExpandedValue(true)} data-testid="topology-expand-button">
           {t("topology.expandButton")}
         </Button>
       )}
     </div>
   );
 
-  return (
-    <div className={cn("space-y-3", className)}>
-      {!expanded && (
-        isEnvironmentTopology ? renderEnvironmentControls() : <TopologyControls
-            depth={depth as 1 | 2}
-            direction={direction ?? "both"}
-            relationType={relationType}
-            expanded={false}
-            hasEdges={!!hasEdges}
-            onDepthChange={setDepthValue}
-            onDirectionChange={setDirectionValue}
-            onRelationTypeChange={setRelationTypeValue}
-            onExpandedChange={setExpandedValue}
-          />
-      )}
-
+  const renderStatusAndGraph = (inExpanded: boolean) => (
+    <>
       {!isInitialLoading && !error && topology?.truncated && (
         <p data-testid="topology-truncated" className="ch-arrival rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-3 py-2 text-sm text-foreground">
           {t("topology.truncated")}
@@ -483,7 +470,7 @@ function TopologyPanelInner({
 
       {isInitialLoading && (
         <div data-testid="topology-loading" className="space-y-3">
-          <Skeleton className={cn("w-full rounded-lg", compact ? "h-64" : "h-[500px]")} />
+          <Skeleton className={cn("w-full rounded-lg", inExpanded ? "h-[500px]" : compact ? "h-64" : "h-[500px]")} />
         </div>
       )}
 
@@ -614,61 +601,93 @@ function TopologyPanelInner({
         />
       )}
 
-      {!isInitialLoading && !error && !unavailable && hasGraphContent && !expanded && renderGraph()}
+      {!isInitialLoading && !error && !unavailable && hasGraphContent && (
+        inExpanded ? <div className="min-h-0 flex-1">{renderGraph()}</div> : renderGraph()
+      )}
+    </>
+  );
 
-      {/* Expanded fullscreen overlay */}
-      {expanded && !isInitialLoading && !error && !unavailable && hasGraphContent && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={t("topology.title")}
-          data-testid="topology-expanded-overlay"
-          className="ch-route-enter fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-xs"
-        >
-          <div className="flex items-center justify-between border-b border-border px-4 py-2">
-            <div className="flex items-center gap-4">
-              <span className="text-sm font-medium">{t("topology.title")}</span>
-              {isEnvironmentTopology ? renderEnvironmentControls(true) : <TopologyControls
-                  depth={depth as 1 | 2}
-                  direction={direction ?? "both"}
-                  relationType={relationType}
-                  expanded={true}
-                  hasEdges={!!hasEdges}
-                  onDepthChange={setDepthValue}
-                  onDirectionChange={setDirectionValue}
-                  onRelationTypeChange={setRelationTypeValue}
-                  onExpandedChange={setExpandedValue}
-                />}
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setExpandedValue(false)}
-              data-testid="topology-exit-expanded"
-            >
-              {t("topology.collapseButton")}
-            </Button>
-          </div>
-          <div className="px-4 pt-2">
-            {topology?.problems && topology.problems.length > 0 && (
-              <TopologyProblemsPanel
-                problems={topology.problems}
-                expanded={problemsExpanded}
-                onToggle={() => setProblemsExpanded(!problemsExpanded)}
-                onHighlightNode={highlightNode}
-              />
-            )}
-          </div>
-          <div className="min-h-0 flex-1">{renderGraph()}</div>
-        </div>
+  return (
+    <div className={cn("space-y-3", className)}>
+      {!expanded && (
+        <>
+          {isEnvironmentTopology ? renderEnvironmentControls() : <TopologyControls
+              depth={depth as 1 | 2}
+              direction={direction ?? "both"}
+              relationType={relationType}
+              expanded={false}
+              hasEdges={!!hasEdges}
+              onDepthChange={setDepthValue}
+              onDirectionChange={setDirectionValue}
+              onRelationTypeChange={setRelationTypeValue}
+              onExpandedChange={setExpandedValue}
+              expandButtonRef={expandButtonRef}
+            />}
+          {renderStatusAndGraph(false)}
+        </>
       )}
 
-      {/* Node detail popup */}
-      {selectedNodePopup && (
+      {/* Expanded fullscreen dialog (portaled with focus trap & return focus; stays mounted across refetch/error/empty) */}
+      <DialogPrimitive.Root
+        open={expanded}
+        onOpenChange={(nextOpen) => setExpandedValue(nextOpen)}
+      >
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Backdrop className="ch-overlay-backdrop fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
+          <DialogPrimitive.Popup
+            initialFocus={exitExpandedRef}
+            finalFocus={expandButtonRef}
+            inert={!expanded || undefined}
+            aria-label={t("topology.title")}
+            data-testid="topology-expanded-overlay"
+            className="ch-overlay-backdrop fixed inset-0 z-50 flex flex-col bg-background/95 outline-none backdrop-blur-xs"
+          >
+            <div className="flex flex-col gap-2 border-b border-border px-4 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <DialogPrimitive.Title className="truncate text-sm font-medium text-foreground">
+                  {t("topology.title")}
+                </DialogPrimitive.Title>
+                <Button
+                  ref={exitExpandedRef}
+                  variant="outline"
+                  size="sm"
+                  className="shrink-0"
+                  onClick={() => setExpandedValue(false)}
+                  data-testid="topology-exit-expanded"
+                >
+                  {t("topology.collapseButton")}
+                </Button>
+              </div>
+              <div className="min-w-0">
+                {isEnvironmentTopology ? renderEnvironmentControls(true) : <TopologyControls
+                    depth={depth as 1 | 2}
+                    direction={direction ?? "both"}
+                    relationType={relationType}
+                    expanded={true}
+                    hasEdges={!!hasEdges}
+                    onDepthChange={setDepthValue}
+                    onDirectionChange={setDirectionValue}
+                    onRelationTypeChange={setRelationTypeValue}
+                    onExpandedChange={setExpandedValue}
+                  />}
+              </div>
+            </div>
+            <div className={cn("flex min-h-0 flex-1 flex-col gap-2", hasGraphContent && !error && !unavailable && !isInitialLoading ? "px-4 pt-2" : "overflow-y-auto p-4")}>
+              {renderStatusAndGraph(true)}
+            </div>
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+
+      {/* Node detail popup (portaled modal with focus trap & return focus) */}
+      {latchedNodePopup && (
         <TopologyNodePopup
-          data={selectedNodePopup.data}
-          position={selectedNodePopup.position}
+          open={Boolean(selectedNodePopup)}
+          data={latchedNodePopup.data}
+          position={latchedNodePopup.position}
+          returnFocusRef={nodePopupReturnFocusRef}
           onClose={() => setSelectedNodePopup(null)}
+          onCloseComplete={clearLatchedNodePopup}
           onNavigate={(path) => router.push(path)}
           getRoleLabel={getRoleLabel}
           getTypeLabel={getTypeLabel}
