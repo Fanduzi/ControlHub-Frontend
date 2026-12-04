@@ -1,8 +1,11 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { useLocale } from "next-intl";
 
+import { CopyMorphIcon } from "@/components/motion/icon-morph";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { copyToClipboard } from "@/lib/clipboard";
 import { getMachinePrincipalCopy, machineCredentialStatus } from "@/lib/machine-principal-copy";
 import {
@@ -39,6 +42,16 @@ export function MachinePersonalTokens() {
   const [oneTimeSecret, setOneTimeSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function clearCopyTimer() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }
+
+  useEffect(() => () => clearCopyTimer(), []);
 
   useEffect(() => {
     let active = true;
@@ -67,6 +80,7 @@ export function MachinePersonalTokens() {
     }
     setError(null);
     setOneTimeSecret(null);
+    clearCopyTimer();
     setCopied(false);
     setCopyError(false);
     setSubmitting(true);
@@ -134,10 +148,14 @@ export function MachinePersonalTokens() {
         <p className="mt-1 text-sm text-muted-foreground">{copy.personalScopeNote}</p>
       </header>
 
-      {(error || listFailed) && <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error ?? copy.personalLoadFailed}</p>}
+      {(error || listFailed) && (
+        <p role="alert" className="ch-arrival rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">
+          {error ?? copy.personalLoadFailed}
+        </p>
+      )}
 
       {oneTimeSecret !== null && (
-        <div role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
+        <div role="alert" className="ch-arrival rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
           <p className="font-semibold text-foreground">{copy.secretTitle}</p>
           <p className="mt-1 text-sm text-muted-foreground">{copy.secretWarning}</p>
           <code className="mt-3 block break-all rounded-md border border-border bg-background p-3 text-sm text-foreground">
@@ -146,20 +164,34 @@ export function MachinePersonalTokens() {
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
-              className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+              className="ch-interactive inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 active:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               onClick={() => {
                 void copyToClipboard(oneTimeSecret).then((done) => {
                   setCopied(done);
                   setCopyError(!done);
+                  clearCopyTimer();
+                  if (done) {
+                    copyTimerRef.current = setTimeout(() => {
+                      setCopied(false);
+                      copyTimerRef.current = null;
+                    }, 2000);
+                  }
                 });
               }}
             >
-              {copied ? copy.copied : copy.copySecret}
+              <CopyMorphIcon copied={copied} />
+              <StablePendingLabel
+                pending={copied}
+                idle={copy.copySecret}
+                pendingLabel={copy.copied}
+                showSpinner={false}
+              />
             </button>
             <button
               type="button"
-              className="rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground"
+              className="ch-interactive rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               onClick={() => {
+                clearCopyTimer();
                 setOneTimeSecret(null);
                 setCopied(false);
               }}
@@ -167,7 +199,7 @@ export function MachinePersonalTokens() {
               {copy.dismissSecret}
             </button>
           </div>
-          {copyError && <p role="status" className="mt-2 text-sm text-destructive">{copy.copyFailed}</p>}
+          {copyError && <p role="status" className="ch-arrival mt-2 text-sm text-destructive">{copy.copyFailed}</p>}
         </div>
       )}
 
@@ -201,22 +233,33 @@ export function MachinePersonalTokens() {
         <button
           type="submit"
           disabled={loading || submitting}
-          className="mt-4 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+          className="ch-interactive mt-4 inline-flex items-center justify-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 active:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
         >
-          {submitting ? copy.personalCreating : copy.personalCreate}
+          <StablePendingLabel
+            pending={submitting}
+            idle={copy.personalCreate}
+            pendingLabel={copy.personalCreating}
+          />
         </button>
       </form>
 
       <div className="rounded-lg border border-border bg-background p-4">
         <h3 className="font-semibold text-foreground">{copy.personalListTitle}</h3>
         {loading ? (
-          <p role="status" className="mt-2 text-sm text-muted-foreground">{copy.loading}</p>
+          <div role="status" aria-busy="true" className="mt-3 space-y-2.5">
+            <span className="sr-only">{copy.loading}</span>
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
         ) : items.length === 0 ? (
           <p className="mt-2 text-sm text-muted-foreground">{copy.personalEmpty}</p>
         ) : (
           <ul className="mt-3 space-y-3">
             {items.map((item) => (
-              <li key={item.id} className="rounded-md border border-border/60 px-3 py-3">
+              <li
+                key={item.id}
+                className="rounded-md border border-border/60 px-3 py-3 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45"
+              >
                 <p className="text-sm font-medium text-foreground">{item.name}</p>
                 {item.credentials.length === 0 ? (
                   <p className="mt-1 text-xs text-muted-foreground">{copy.noCredential}</p>
@@ -224,22 +267,27 @@ export function MachinePersonalTokens() {
                   <ul className="mt-2 space-y-2">
                     {item.credentials.map((credential) => {
                       const status = machineCredentialStatus(item, credential);
+                      const isRevoking = pending.has(credential.id);
                       return (
                         <li key={credential.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                          <span className="font-mono text-foreground">#{credential.id}</span>
-                          <span>{copy.personalIssued} {formatDate(credential.createdAt, locale)}</span>
-                          <span>{copy.expires} {formatDate(credential.expiresAt, locale)}</span>
-                          <span>{credential.lastUsedAt ? `${copy.personalLastUsed} ${formatDate(credential.lastUsedAt, locale)}` : copy.personalNeverUsed}</span>
+                          <span className="ch-num font-mono text-foreground">#{credential.id}</span>
+                          <span className="ch-num">{copy.personalIssued} {formatDate(credential.createdAt, locale)}</span>
+                          <span className="ch-num">{copy.expires} {formatDate(credential.expiresAt, locale)}</span>
+                          <span className="ch-num">{credential.lastUsedAt ? `${copy.personalLastUsed} ${formatDate(credential.lastUsedAt, locale)}` : copy.personalNeverUsed}</span>
                           <span className={status === "active" ? "font-medium text-emerald-700 dark:text-emerald-400" : "font-medium text-muted-foreground"}>
                             {copy[status]}
                           </span>
                           <button
                             type="button"
-                            disabled={status === "expired" || status === "revoked" || pending.has(credential.id)}
+                            disabled={status === "expired" || status === "revoked" || isRevoking}
                             onClick={() => void handleRevoke(item, credential)}
-                            className="rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:opacity-50"
+                            className="ch-interactive inline-flex items-center justify-center rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                           >
-                            {copy.revoke}
+                            <StablePendingLabel
+                              pending={isRevoking}
+                              idle={copy.revoke}
+                              pendingLabel={copy.revoking}
+                            />
                           </button>
                         </li>
                       );

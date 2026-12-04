@@ -3,6 +3,7 @@
 import { useId, useMemo } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -69,7 +70,7 @@ export function LabelsEditor({ value, onChange }: LabelsEditorProps) {
         const error = errors.get(key);
         const stableKey = `${uid}-${key || `empty-${index}`}`;
         return (
-          <div key={stableKey} className="flex items-center gap-2">
+          <div key={stableKey} className="flex items-start gap-2">
             <div className="flex-1">
               <Input
                 value={key}
@@ -82,9 +83,9 @@ export function LabelsEditor({ value, onChange }: LabelsEditorProps) {
                   error && "border-destructive focus-visible:ring-destructive/30",
                 )}
               />
-              {error && (
-                <p className="mt-0.5 text-[10px] text-destructive">{error}</p>
-              )}
+              <CollapsibleMotion open={Boolean(error)}>
+                <p className="mt-0.5 text-[10px] text-destructive">{error ?? ""}</p>
+              </CollapsibleMotion>
             </div>
             <Input
               value={val}
@@ -98,8 +99,9 @@ export function LabelsEditor({ value, onChange }: LabelsEditorProps) {
               size="icon-xs"
               onClick={() => removeEntry(index)}
               aria-label={t("removeLabel")}
+              className="mt-1 text-muted-foreground hover:text-destructive"
             >
-              <Trash2 className="size-3 text-muted-foreground" />
+              <Trash2 className="size-3" />
             </Button>
           </div>
         );

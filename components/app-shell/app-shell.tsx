@@ -26,14 +26,21 @@ export function AppShell({ children }: AppShellProps) {
     setMobileMenuOpen(false);
   }, []);
 
+  const effectiveCollapsed = hydrated ? collapsed : false;
+
   return (
-    <div className="grid min-h-screen bg-muted/35 lg:grid-cols-[var(--sidebar-width)_1fr]" style={{
-      "--sidebar-width": collapsed ? "56px" : "300px",
-    } as React.CSSProperties}>
-      <div className="hidden lg:block">
+    <div
+      className="grid min-h-screen bg-muted/35 lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]"
+      style={
+        {
+          "--sidebar-width": effectiveCollapsed ? "56px" : "300px",
+        } as React.CSSProperties
+      }
+    >
+      <div className="hidden min-w-0 lg:block">
         <Sidebar
           pathname={pathname}
-          collapsed={hydrated ? collapsed : false}
+          collapsed={effectiveCollapsed}
           onToggleCollapse={toggle}
         />
       </div>

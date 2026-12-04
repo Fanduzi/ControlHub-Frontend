@@ -81,6 +81,42 @@
   --sidebar-accent-foreground: oklch(0.222 0.017 262.17);
   --sidebar-border: oklch(0.89 0.007 255.34);
   --sidebar-ring: oklch(0.53 0.12 241.34);
+
+  /* Motion language: Apple-grade fluid curves, enter/exit asymmetry, restrained offsets */
+  --ease-out-fluid: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-in-exit: cubic-bezier(0.4, 0, 1, 1);
+  --ease-in-out-spatial: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-tactile: cubic-bezier(0.2, 0, 0, 1);
+  --ease-spring-micro: cubic-bezier(0.34, 1.38, 0.64, 1);
+
+  --motion-instant: 0ms;
+  --motion-tactile: 75ms;
+  --motion-micro: 120ms;
+  --motion-enter-fast: 160ms;
+  --motion-exit-fast: 110ms;
+  --motion-enter-standard: 200ms;
+  --motion-exit-standard: 140ms;
+  --motion-enter-panel: 240ms;
+  --motion-exit-panel: 165ms;
+  --motion-shimmer: 1600ms;
+
+  --motion-offset-xs: 4px;
+  --motion-offset-sm: 6px;
+  --motion-offset-sheet: 24px;
+  --motion-scale-popup: 0.97;
+  --motion-scale-press: 0.98;
+  --motion-scale-press-card: 0.99;
+
+  /* Semantic status tokens (decoupled from user accent --primary) */
+  --status-success: oklch(0.54 0.15 152);
+  --status-success-subtle: oklch(0.58 0.16 152 / 0.1);
+  --status-success-border: oklch(0.58 0.16 152 / 0.28);
+  --status-warning: oklch(0.62 0.16 70);
+  --status-warning-subtle: oklch(0.7 0.16 72 / 0.12);
+  --status-warning-border: oklch(0.7 0.16 72 / 0.3);
+  --status-danger: oklch(0.58 0.2 25);
+  --status-danger-subtle: oklch(0.58 0.2 25 / 0.1);
+  --status-danger-border: oklch(0.58 0.2 25 / 0.3);
 }
 
 .dark {
@@ -115,6 +151,16 @@
   --sidebar-accent-foreground: oklch(0.95 0.004 247.86);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.65 0.1 241.34);
+
+  --status-success: oklch(0.72 0.15 152);
+  --status-success-subtle: oklch(0.72 0.15 152 / 0.14);
+  --status-success-border: oklch(0.72 0.15 152 / 0.32);
+  --status-warning: oklch(0.78 0.15 76);
+  --status-warning-subtle: oklch(0.78 0.15 76 / 0.14);
+  --status-warning-border: oklch(0.78 0.15 76 / 0.32);
+  --status-danger: oklch(0.7 0.19 25);
+  --status-danger-subtle: oklch(0.7 0.19 25 / 0.15);
+  --status-danger-border: oklch(0.7 0.19 25 / 0.35);
 }
 
 :root[data-accent="purple"] {
@@ -197,11 +243,426 @@
     background: color-mix(in oklab, var(--primary) 28%, white);
   }
   a {
-    @apply transition-colors;
+    transition-property: color, background-color, border-color, opacity;
+    transition-duration: var(--motion-micro);
+    transition-timing-function: var(--ease-tactile);
   }
   :focus-visible {
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .ch-num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ch-interactive {
+    transition-property: color, background-color, border-color, box-shadow, scale, opacity;
+    transition-duration: var(--motion-tactile);
+    transition-timing-function: var(--ease-tactile);
+  }
+  .ch-interactive:active:not(:disabled) {
+    scale: var(--motion-scale-press);
+  }
+
+  /* Interruptible Base UI backdrop */
+  .ch-overlay-backdrop {
+    transition-property: opacity;
+    transition-duration: var(--motion-enter-standard);
+    transition-timing-function: var(--ease-out-fluid);
+  }
+  .ch-overlay-backdrop[data-starting-style],
+  .ch-overlay-backdrop[data-ending-style] {
+    opacity: 0;
+  }
+  .ch-overlay-backdrop[data-ending-style] {
+    pointer-events: none;
+    transition-duration: var(--motion-exit-standard);
+    transition-timing-function: var(--ease-in-exit);
+  }
+
+  /* Interruptible Base UI centered dialog / alert dialog (uses transform so Tailwind's translate centering stays intact) */
+  .ch-dialog-surface {
+    transition-property: opacity, scale, transform;
+    transition-duration: var(--motion-enter-standard);
+    transition-timing-function: var(--ease-out-fluid);
+  }
+  .ch-dialog-surface[data-starting-style],
+  .ch-dialog-surface[data-ending-style] {
+    opacity: 0;
+    scale: var(--motion-scale-popup);
+    transform: translateY(var(--motion-offset-sm));
+  }
+  .ch-dialog-surface[data-ending-style] {
+    pointer-events: none;
+    transition-duration: var(--motion-exit-standard);
+    transition-timing-function: var(--ease-in-exit);
+  }
+
+  /* Interruptible Base UI anchored surfaces (Popover, DropdownMenu, ContextMenu, Select) */
+  .ch-popover-surface {
+    transition-property: opacity, scale, translate;
+    transition-duration: var(--motion-enter-fast);
+    transition-timing-function: var(--ease-out-fluid);
+  }
+  .ch-popover-surface[data-starting-style],
+  .ch-popover-surface[data-ending-style] {
+    opacity: 0;
+    scale: var(--motion-scale-popup);
+  }
+  .ch-popover-surface[data-side="bottom"][data-starting-style],
+  .ch-popover-surface[data-side="bottom"][data-ending-style] {
+    translate: 0 calc(var(--motion-offset-xs) * -1);
+  }
+  .ch-popover-surface[data-side="top"][data-starting-style],
+  .ch-popover-surface[data-side="top"][data-ending-style] {
+    translate: 0 var(--motion-offset-xs);
+  }
+  .ch-popover-surface[data-side="right"][data-starting-style],
+  .ch-popover-surface[data-side="right"][data-ending-style],
+  .ch-popover-surface[data-side="inline-end"][data-starting-style],
+  .ch-popover-surface[data-side="inline-end"][data-ending-style] {
+    translate: calc(var(--motion-offset-xs) * -1) 0;
+  }
+  .ch-popover-surface[data-side="left"][data-starting-style],
+  .ch-popover-surface[data-side="left"][data-ending-style],
+  .ch-popover-surface[data-side="inline-start"][data-starting-style],
+  .ch-popover-surface[data-side="inline-start"][data-ending-style] {
+    translate: var(--motion-offset-xs) 0;
+  }
+  .ch-popover-surface[data-ending-style] {
+    pointer-events: none;
+    transition-duration: var(--motion-exit-fast);
+    transition-timing-function: var(--ease-in-exit);
+  }
+
+  /* Interruptible Base UI tooltip with instant sibling glide */
+  .ch-tooltip-surface {
+    transition-property: opacity, scale, translate;
+    transition-duration: var(--motion-micro);
+    transition-timing-function: var(--ease-out-fluid);
+  }
+  .ch-tooltip-surface[data-starting-style],
+  .ch-tooltip-surface[data-ending-style] {
+    opacity: 0;
+    scale: var(--motion-scale-popup);
+  }
+  .ch-tooltip-surface[data-side="bottom"][data-starting-style],
+  .ch-tooltip-surface[data-side="bottom"][data-ending-style] {
+    translate: 0 calc(var(--motion-offset-xs) * -1);
+  }
+  .ch-tooltip-surface[data-side="top"][data-starting-style],
+  .ch-tooltip-surface[data-side="top"][data-ending-style] {
+    translate: 0 var(--motion-offset-xs);
+  }
+  .ch-tooltip-surface[data-side="right"][data-starting-style],
+  .ch-tooltip-surface[data-side="right"][data-ending-style],
+  .ch-tooltip-surface[data-side="inline-end"][data-starting-style],
+  .ch-tooltip-surface[data-side="inline-end"][data-ending-style] {
+    translate: calc(var(--motion-offset-xs) * -1) 0;
+  }
+  .ch-tooltip-surface[data-side="left"][data-starting-style],
+  .ch-tooltip-surface[data-side="left"][data-ending-style],
+  .ch-tooltip-surface[data-side="inline-start"][data-starting-style],
+  .ch-tooltip-surface[data-side="inline-start"][data-ending-style] {
+    translate: var(--motion-offset-xs) 0;
+  }
+  .ch-tooltip-surface[data-ending-style] {
+    pointer-events: none;
+    transition-duration: var(--motion-tactile);
+    transition-timing-function: var(--ease-in-exit);
+  }
+  .ch-tooltip-surface[data-instant] {
+    transition-duration: var(--motion-instant);
+  }
+
+  /* Interruptible Base UI Sheet (targets Tailwind v4 individual `translate` property, monotonic zero-overshoot) */
+  .ch-sheet-surface {
+    transition-property: opacity, translate;
+    transition-duration: var(--motion-enter-panel);
+    transition-timing-function: var(--ease-out-fluid);
+  }
+  .ch-sheet-surface[data-starting-style],
+  .ch-sheet-surface[data-ending-style] {
+    opacity: 0;
+  }
+  .ch-sheet-surface[data-side="right"][data-starting-style],
+  .ch-sheet-surface[data-side="right"][data-ending-style] {
+    translate: var(--motion-offset-sheet) 0;
+  }
+  .ch-sheet-surface[data-side="left"][data-starting-style],
+  .ch-sheet-surface[data-side="left"][data-ending-style] {
+    translate: calc(var(--motion-offset-sheet) * -1) 0;
+  }
+  .ch-sheet-surface[data-side="bottom"][data-starting-style],
+  .ch-sheet-surface[data-side="bottom"][data-ending-style] {
+    translate: 0 var(--motion-offset-sheet);
+  }
+  .ch-sheet-surface[data-side="top"][data-starting-style],
+  .ch-sheet-surface[data-side="top"][data-ending-style] {
+    translate: 0 calc(var(--motion-offset-sheet) * -1);
+  }
+  .ch-sheet-surface[data-ending-style] {
+    pointer-events: none;
+    transition-duration: var(--motion-exit-panel);
+    transition-timing-function: var(--ease-in-exit);
+  }
+
+  /* CommandPalette (Radix Dialog): smooth enter, instant exit so command focus handoff never races Radix unmount */
+  .ch-cmd-overlay[data-state="open"] {
+    animation: ch-fade-only var(--motion-enter-fast) var(--ease-out-fluid) both;
+  }
+  .ch-cmd-surface[data-state="open"] {
+    animation: ch-cmd-in var(--motion-enter-fast) var(--ease-out-fluid) both;
+  }
+
+  /* Refined GPU-composited Skeleton shimmer */
+  .ch-skeleton {
+    position: relative;
+    overflow: hidden;
+    background-color: color-mix(in oklab, var(--muted) 88%, transparent);
+  }
+  .ch-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    translate: -100% 0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--foreground) 5%, transparent) 50%,
+      transparent 100%
+    );
+    animation: ch-shimmer var(--motion-shimmer) linear infinite;
+    pointer-events: none;
+  }
+  .dark .ch-skeleton::after {
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in oklab, var(--foreground) 7%, transparent) 50%,
+      transparent 100%
+    );
+  }
+
+  /* Crisp restrained arrival for inline banners/alerts/panels (never place on sticky ancestors) */
+  .ch-arrival {
+    animation: ch-fade-rise var(--motion-enter-fast) var(--ease-out-fluid) both;
+  }
+
+  /* Opacity-only arrival safe for route wrappers and sticky-table containers */
+  .ch-route-enter {
+    animation: ch-fade-only var(--motion-enter-fast) var(--ease-out-fluid) both;
+  }
+
+  /* Subtle fresh-result metric highlight (compositor-only opacity fade over static tint layer) */
+  .ch-result-fresh {
+    position: relative;
+  }
+  .ch-result-fresh::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-color: var(--status-success-subtle);
+    pointer-events: none;
+    animation: ch-fresh-pulse-fade 420ms var(--ease-out-fluid) both;
+  }
+
+  /* ThemeToggle icon-only morph (survives next-themes disableTransitionOnChange) */
+  .ch-theme-icon-in {
+    animation: ch-theme-icon-in 160ms var(--ease-tactile) both;
+  }
+
+  /* Hairline indeterminate loading bar */
+  .ch-progress-indeterminate {
+    position: relative;
+    overflow: hidden;
+  }
+  .ch-progress-indeterminate::after {
+    content: "";
+    display: block;
+    height: 100%;
+    width: 100%;
+    background: var(--primary);
+    transform-origin: left center;
+    animation: ch-indeterminate 1200ms var(--ease-in-out-spatial) infinite;
+  }
+}
+
+@keyframes ch-shimmer {
+  to {
+    translate: 100% 0;
+  }
+}
+
+@keyframes ch-fade-rise {
+  from {
+    opacity: 0;
+    translate: 0 var(--motion-offset-xs);
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+
+@keyframes ch-fade-only {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ch-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes ch-cmd-in {
+  from {
+    opacity: 0;
+    scale: var(--motion-scale-popup);
+    transform: translateY(calc(var(--motion-offset-xs) * -1));
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ch-cmd-out {
+  from {
+    opacity: 1;
+    scale: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    scale: var(--motion-scale-popup);
+    transform: translateY(calc(var(--motion-offset-xs) * -1));
+  }
+}
+
+@keyframes ch-fresh-pulse-fade {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ch-theme-icon-in {
+  from {
+    opacity: 0.25;
+    scale: 0.78;
+    rotate: -18deg;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+    rotate: 0deg;
+  }
+}
+
+@keyframes ch-indeterminate {
+  0% {
+    translate: -100% 0;
+    scale: 0.35 1;
+  }
+  50% {
+    translate: 25% 0;
+    scale: 0.65 1;
+  }
+  100% {
+    translate: 100% 0;
+    scale: 0.35 1;
+  }
+}
+
+@keyframes ch-reduced-spin-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-tactile: 0ms;
+    --motion-enter-panel: 0ms;
+    --motion-exit-panel: 0ms;
+
+    --motion-micro: 80ms;
+    --motion-enter-fast: 90ms;
+    --motion-exit-fast: 70ms;
+    --motion-enter-standard: 100ms;
+    --motion-exit-standard: 80ms;
+
+    --motion-offset-xs: 0px;
+    --motion-offset-sm: 0px;
+    --motion-offset-sheet: 0px;
+    --motion-scale-popup: 1;
+    --motion-scale-press: 1;
+    --motion-scale-press-card: 1;
+    --ease-spring-micro: linear;
+  }
+
+  .ch-skeleton::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+
+  .ch-progress-indeterminate::after {
+    animation: ch-reduced-spin-pulse 1800ms ease-in-out infinite !important;
+    translate: 0 0;
+    scale: 1 1;
+  }
+
+  .animate-spin {
+    animation: ch-reduced-spin-pulse 1800ms ease-in-out infinite !important;
+  }
+
+  .ch-dialog-surface,
+  .ch-popover-surface,
+  .ch-tooltip-surface,
+  .ch-sheet-surface {
+    transition-property: opacity !important;
+  }
+
+  .ch-cmd-surface[data-state="open"] {
+    animation: ch-fade-only var(--motion-enter-fast) linear both;
+  }
+
+  .ch-interactive {
+    transition-property: color, background-color, border-color, box-shadow, opacity !important;
+  }
+
+  [data-slot="sliding-segmented-indicator"] {
+    transition: none !important;
+  }
+
+  .ch-arrival,
+  .ch-result-fresh,
+  .ch-result-fresh::after,
+  .ch-theme-icon-in {
+    animation: none !important;
+  }
+  .ch-result-fresh::after {
+    opacity: 0 !important;
   }
 }
 

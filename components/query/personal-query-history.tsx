@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { listOwnAIExecutions } from "@/services/query-executions";
 import type { PersonalExecutionPage, PersonalExecutionSummary } from "@/types/query-execution";
 import { PGLockEvidence } from "./pg-lock-evidence";
@@ -46,10 +48,15 @@ export function PersonalQueryHistory({ initialExecutionId, activeTargetId, canIm
 
   const date = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
   return (
-    <Dialog open={open} onOpenChange={(value) => {
-      setOpen(value);
-      if (!value) setLoaded(null);
-    }}>
+    <Dialog
+      open={open}
+      onOpenChange={(value) => {
+        setOpen(value);
+      }}
+      onOpenChangeComplete={(value) => {
+        if (!value) setLoaded(null);
+      }}
+    >
       <DialogTrigger render={<Button type="button" variant="outline" size="sm" />}>{t("title")}</DialogTrigger>
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-4xl">
         <DialogHeader className="pr-8">
@@ -75,16 +82,24 @@ export function PersonalQueryHistory({ initialExecutionId, activeTargetId, canIm
             setRequest({});
           }}>{t("recent")}</Button>}
         </form>
-        {invalid && <p role="alert" className="text-destructive">{t("invalidId")}</p>}
+        {invalid && <p role="alert" className="ch-arrival text-destructive">{t("invalidId")}</p>}
         {current === null ? (
-          <p role="status" className="text-muted-foreground">{t("loading")}</p>
+          <div className="space-y-2 py-1">
+            <p role="status" className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+              {t("loading")}
+            </p>
+            <Skeleton className="h-9 w-full rounded-md" />
+            <Skeleton className="h-9 w-full rounded-md" />
+            <Skeleton className="h-9 w-4/5 rounded-md" />
+          </div>
         ) : current.page === null ? (
-          <div className="flex items-center gap-2">
+          <div className="ch-arrival flex items-center gap-2">
             <p role="alert" className="text-destructive">{t("error")}</p>
             <Button variant="outline" size="sm" onClick={() => setRequest({ ...request })}>{t("retry")}</Button>
           </div>
         ) : current.page.items.length === 0 ? (
-          <p role="status" className="py-3 text-muted-foreground">{t(request.executionId ? "notFound" : "empty")}</p>
+          <p role="status" className="ch-arrival py-3 text-muted-foreground">{t(request.executionId ? "notFound" : "empty")}</p>
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -97,9 +112,9 @@ export function PersonalQueryHistory({ initialExecutionId, activeTargetId, canIm
                 </thead>
                 <tbody>
                   {current.page.items.map((item) => (
-                    <tr key={item.executionId} className="border-b align-top last:border-0">
+                    <tr key={item.executionId} className="border-b align-top transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45 last:border-0">
                       <td className="px-2 py-2 font-mono tabular-nums">
-                        {request.executionId ? item.executionId : <button type="button" className="cursor-pointer underline underline-offset-2"
+                        {request.executionId ? item.executionId : <button type="button" className="ch-interactive cursor-pointer underline underline-offset-2 hover:text-primary"
                           onClick={() => { setInvalid(false); setText(item.executionId); setRequest({ executionId: item.executionId }); }}>{item.executionId}</button>}
                       </td>
                       <td className="px-2 py-2">
@@ -108,7 +123,7 @@ export function PersonalQueryHistory({ initialExecutionId, activeTargetId, canIm
                       </td>
                       <td className="break-words px-2 py-2">{item.principal}</td>
                       <td className="px-2 py-2">{status(item.status)}</td>
-                      <td className="px-2 py-2"><time dateTime={item.createdAt}>{date.format(new Date(item.createdAt))}</time></td>
+                      <td className="px-2 py-2 tabular-nums"><time dateTime={item.createdAt}>{date.format(new Date(item.createdAt))}</time></td>
                       <td className="px-2 py-2 tabular-nums">{item.rowCount}</td>
                     </tr>
                   ))}
@@ -122,7 +137,6 @@ export function PersonalQueryHistory({ initialExecutionId, activeTargetId, canIm
               if (onImport && canImport?.(item)) return (
                 <Button key={item.executionId} type="button" className="justify-self-start" onClick={() => {
                   setOpen(false);
-                  setLoaded(null);
                   onImport(item);
                 }}>{t("openSql")}</Button>
               );

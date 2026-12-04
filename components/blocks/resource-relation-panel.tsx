@@ -245,7 +245,7 @@ export function ResourceRelationPanel({
       )}
 
       {showAddForm && (
-        <div className="space-y-3 rounded-lg border border-border bg-muted/30 p-3">
+        <div className="ch-arrival space-y-3 rounded-lg border border-border bg-muted/30 p-3">
           <div>
             <fieldset>
               <legend className="mb-1 text-xs uppercase tracking-[0.14em] text-muted-foreground">
@@ -347,12 +347,23 @@ export function ResourceRelationPanel({
       )}
 
       {(error || isInvalidSelectedBoundary) && (
-        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive">
+        <div
+          role="alert"
+          className="ch-arrival rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
           {error ?? mt("errors.relationRejected")}
         </div>
       )}
 
-      {success && <div role="status" aria-live="polite">{success}</div>}
+      {success && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="ch-arrival rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-subtle)] px-3 py-2 text-xs text-foreground"
+        >
+          {success}
+        </div>
+      )}
 
       {!visibleRelations.length && !showAddForm ? (
         <EmptyState
@@ -367,7 +378,7 @@ export function ResourceRelationPanel({
           return (
             <div
               key={relation.id}
-              className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-3"
+              className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-3 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45"
             >
               <div>
                 {related ? (
@@ -404,6 +415,7 @@ export function ResourceRelationPanel({
                     onClick={() => setPendingDeleteId(relation.id)}
                     disabled={deletingIds.has(relation.id)}
                     aria-label={mt("relation.confirmDelete")}
+                    className="text-muted-foreground hover:text-destructive"
                   >
                     <X className="size-3" />
                   </Button>

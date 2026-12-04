@@ -397,10 +397,23 @@ export class SchemaCatalog {
       this.schemas.set(key, entry);
     }
     if (entry.status === "loading") return;
+    const prevStatus = entry.status;
     const generation = entry.generation + 1;
     entry.generation = generation;
     entry.status = "loading";
     this.notify();
+
+    const releaseIfAborted = () => {
+      if (generation === entry.generation && entry.status === "loading") {
+        entry.status = prevStatus;
+        this.notify();
+      }
+    };
+    if (options.signal?.aborted) {
+      releaseIfAborted();
+      return;
+    }
+    options.signal?.addEventListener("abort", releaseIfAborted, { once: true });
 
     try {
       // The schema API caps pageSize at 100; paginate until the server reports
@@ -416,7 +429,11 @@ export class SchemaCatalog {
           ...(options.refresh ? { refresh: true } : {}),
           signal: options.signal,
         });
-        if (options.signal?.aborted || generation !== entry.generation) return;
+        if (generation !== entry.generation) return;
+        if (options.signal?.aborted) {
+          releaseIfAborted();
+          return;
+        }
         names.push(...response.items.map((item) => item.name));
         pageInfo = response.pageInfo;
         if (!response.pageInfo.hasNextPage) break;
@@ -427,10 +444,16 @@ export class SchemaCatalog {
       entry.status = "ready";
       this.notify();
     } catch (error) {
-      if (options.signal?.aborted || generation !== entry.generation) return;
+      if (generation !== entry.generation) return;
+      if (options.signal?.aborted) {
+        releaseIfAborted();
+        return;
+      }
       entry.status = "error";
       entry.errorCode = error instanceof ApiError ? error.code : undefined;
       this.notify();
+    } finally {
+      options.signal?.removeEventListener("abort", releaseIfAborted);
     }
   }
 

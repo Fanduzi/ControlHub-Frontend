@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, ChevronsUpDown, Command, Menu, Plus } from "lucide-react";
+import { Bell, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
@@ -56,6 +56,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   const searchParams = useSearchParams();
   const [showCreate, setShowCreate] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [operator, setOperator] = useState<OperatorIdentity | null>(null);
   const isAdmin = useAdminRole();
@@ -347,8 +348,11 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
           </DropdownMenuItem>
           <DropdownMenuItem
             closeOnClick={false}
+            disabled={signingOut}
             onClick={() => {
+              if (signingOut) return;
               void (async () => {
+                setSigningOut(true);
                 setSignOutFailed(false);
                 let cleared = false;
                 try {
@@ -365,6 +369,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
                   // is still valid. Never present a logged-out console while
                   // the session survives — surface the controlled failure
                   // and let the operator retry.
+                  setSigningOut(false);
                   setSignOutFailed(true);
                   return;
                 }
@@ -374,12 +379,19 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               })();
             }}
           >
-            {t("shell.signOut")}
+            {signingOut ? (
+              <>
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                {t("shell.signingOut")}
+              </>
+            ) : (
+              t("shell.signOut")
+            )}
           </DropdownMenuItem>
           {signOutFailed ? (
             <p
               role="alert"
-              className="px-2 py-1.5 text-xs text-destructive"
+              className="ch-arrival px-2 py-1.5 text-xs text-destructive"
             >
               {t("shell.signOutFailed")}
             </p>
@@ -387,7 +399,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {showCreate && (
+      {isAdmin === true && (
         <CreateResourceSheet open={showCreate} onOpenChange={setShowCreate} />
       )}
 

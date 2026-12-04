@@ -86,13 +86,18 @@ export function MultiSelectFilter({
         <DropdownMenuTrigger
           data-slot="multi-select-trigger"
           className={cn(
-            "flex h-9 items-center justify-between gap-1 rounded-lg border border-border bg-background px-3 text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50",
+            "ch-interactive flex h-9 items-center justify-between gap-1 rounded-lg border border-border bg-background px-3 text-sm tabular-nums outline-none transition-colors duration-[var(--motion-tactile)] hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/50",
             className,
           )}
           aria-label={label}
         >
           <span className="truncate">{triggerText}</span>
-          <ChevronDown className="size-3.5 shrink-0 opacity-50" />
+          <ChevronDown
+            className={cn(
+              "size-3.5 shrink-0 opacity-50 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
+              open && "rotate-180",
+            )}
+          />
         </DropdownMenuTrigger>
         <DropdownMenuContent className="min-w-[180px]">
           {options.map((option) => (
@@ -118,7 +123,7 @@ export function MultiSelectFilter({
         <button
           type="button"
           onClick={handleClearAll}
-          className="flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:text-foreground"
+          className="ch-interactive flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground transition-colors duration-[var(--motion-tactile)] hover:bg-muted/60 hover:text-foreground"
           aria-label={t("common.actions.clearAll")}
         >
           <X className="size-3" />

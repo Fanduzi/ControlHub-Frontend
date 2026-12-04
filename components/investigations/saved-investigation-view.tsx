@@ -33,7 +33,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center gap-2 text-muted-foreground">
             <p>
-              <time dateTime={run.capturedAt}>{t("captured", { at: format(run.capturedAt) })}</time>{" · "}
+              <time dateTime={run.capturedAt} className="tabular-nums">{t("captured", { at: format(run.capturedAt) })}</time>{" · "}
               {t("scope", { environment, service: evidence.service.name })}
             </p>
             <Badge variant={visibility === "shared" ? "secondary" : "outline"}>
@@ -44,7 +44,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
           {run.parentRunId ? (
             <p className="text-muted-foreground">
               {t("rerunOf")}{" "}
-              <Link href={`/investigations/${run.parentRunId}`} className="underline underline-offset-4">#{run.parentRunId}</Link>
+              <Link href={`/investigations/${run.parentRunId}`} className="tabular-nums underline underline-offset-4 hover:text-primary">#{run.parentRunId}</Link>
             </p>
           ) : null}
           <div className="rounded-md border border-border p-3">
@@ -54,19 +54,19 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
           {selected ? (
             <div className="space-y-1 rounded-md border border-border p-3">
               <h3 className="font-semibold">{t("deployment")}</h3>
-              <p><time dateTime={selected.deployedAt}>{format(selected.deployedAt)}</time>{" · "}<span className="font-mono text-xs">{selected.eventId}</span></p>
-              <a href={selected.sourceUrl} className="text-primary underline underline-offset-4">{t("source")}</a>
+              <p><time dateTime={selected.deployedAt} className="tabular-nums">{format(selected.deployedAt)}</time>{" · "}<span className="font-mono text-xs tabular-nums">{selected.eventId}</span></p>
+              <a href={selected.sourceUrl} className="text-primary underline underline-offset-4 hover:text-primary/80">{t("source")}</a>
             </div>
           ) : null}
           {run.execution ? (
             <div className="space-y-1 rounded-md border border-border p-3">
               <h3 className="font-semibold">{t("execution")}</h3>
               {canShowPrivateExecution && run.execution.executionId ? (
-                <p className="font-mono text-xs">#{run.execution.executionId}</p>
+                <p className="font-mono text-xs tabular-nums">#{run.execution.executionId}</p>
               ) : null}
               {run.execution.summary ? (
-                <p className="text-muted-foreground">
-                  <Link href={`/resources/${run.execution.summary.targetId}`} className="text-primary underline underline-offset-4">
+                <p className="text-muted-foreground tabular-nums">
+                  <Link href={`/resources/${run.execution.summary.targetId}`} className="text-primary underline underline-offset-4 hover:text-primary/80">
                     {run.execution.summary.targetName || `#${run.execution.summary.targetId}`}
                   </Link>
                   {" · "}
@@ -76,7 +76,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
                     rowCount: run.execution.summary.rowCount,
                   })}
                   {" · "}
-                  <time dateTime={run.execution.summary.recordedAt}>{format(run.execution.summary.recordedAt)}</time>
+                  <time dateTime={run.execution.summary.recordedAt} className="tabular-nums">{format(run.execution.summary.recordedAt)}</time>
                 </p>
               ) : null}
               {run.execution.ownerOnlyRedacted ? (
@@ -84,12 +84,12 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
               ) : null}
               {canShowPrivateExecution && run.execution.lockEvidence ? (
                 <div className="space-y-1">
-                  <p className="text-muted-foreground">
+                  <p className="text-muted-foreground tabular-nums">
                     {t(`lock.${run.execution.lockEvidence.status}`, { at: format(run.execution.lockEvidence.recordedAt) })}
                   </p>
                   {run.execution.lockEvidence.wait ? (
-                    <p className="text-muted-foreground">
-                      <time dateTime={run.execution.lockEvidence.wait.observedAt}>
+                    <p className="text-muted-foreground tabular-nums">
+                      <time dateTime={run.execution.lockEvidence.wait.observedAt} className="tabular-nums">
                         {t("lockDetail", {
                           at: format(run.execution.lockEvidence.wait.observedAt),
                           sessions: run.execution.lockEvidence.wait.blockingSessions,
@@ -97,7 +97,7 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
                       </time>
                     </p>
                   ) : null}
-                  <Link href={`/resources/${run.execution.lockEvidence.targetId}`} className="text-primary underline underline-offset-4">
+                  <Link href={`/resources/${run.execution.lockEvidence.targetId}`} className="text-primary underline underline-offset-4 hover:text-primary/80">
                     {t("databaseEvidence")}
                   </Link>
                 </div>
@@ -111,8 +111,8 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
             ) : (
               <ul className="divide-y divide-border rounded-md border border-border">
                 {evidence.dependencies.map((dependency) => (
-                  <li key={dependency.resourceId} className="flex flex-wrap items-baseline justify-between gap-2 p-3">
-                    <Link href={`/resources/${dependency.resourceId}`} className="font-semibold underline underline-offset-4">{dependency.name}</Link>
+                  <li key={dependency.resourceId} className="flex flex-wrap items-baseline justify-between gap-2 p-3 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45">
+                    <Link href={`/resources/${dependency.resourceId}`} className="font-semibold underline underline-offset-4 hover:text-primary">{dependency.name}</Link>
                     <span className={dependency.freshness === "current" ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300"}>
                       {t(`freshness.${dependency.freshness}`)}
                     </span>

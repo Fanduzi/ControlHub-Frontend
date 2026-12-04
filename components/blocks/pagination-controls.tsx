@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
@@ -12,6 +12,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { cn } from "@/lib/utils";
 import type { PageInfo } from "@/types/resource";
 
 type PaginationControlsProps = {
@@ -36,6 +37,7 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [isPending, startTransition] = useTransition();
 
   const pages = useMemo(
     () => buildPageWindow(pageInfo.page, pageInfo.totalPages),
@@ -54,7 +56,9 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
   function navigate(nextPage: number) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(nextPage));
-    router.replace(`${pathname}?${params.toString()}`);
+    startTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`);
+    });
   }
 
   function updatePageSize(nextPageSize: string | null) {
@@ -65,11 +69,18 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", "1");
     params.set("pageSize", nextPageSize);
-    router.replace(`${pathname}?${params.toString()}`);
+    startTransition(() => {
+      router.replace(`${pathname}?${params.toString()}`);
+    });
   }
 
   return (
-    <div className="flex items-center gap-2">
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-2",
+        isPending && "opacity-70 transition-opacity duration-[var(--motion-micro)]",
+      )}
+    >
       <Button
         aria-label={t("pagination.previous")}
         disabled={!hasPreviousPage}
@@ -88,6 +99,7 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
             key={page}
             aria-current={active ? "page" : undefined}
             aria-label={t("pagination.page", { page })}
+            className="min-w-8 tabular-nums"
             onClick={() => navigate(page)}
             size="sm"
             type="button"

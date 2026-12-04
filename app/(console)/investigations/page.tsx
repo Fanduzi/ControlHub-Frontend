@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { PageHeader } from "@/components/blocks/page-header";
+import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
 import { Badge } from "@/components/ui/badge";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -34,38 +35,47 @@ export default async function InvestigationsPage({ searchParams }: Props = {}) {
   return (
     <div className="space-y-6">
       <PageHeader eyebrow={t("eyebrow")} title={t("title")} description={t("description")} />
-      <nav aria-label={t("scopeLabel")} className="flex flex-wrap items-center gap-2">
-        {SCOPES.map((option) => {
-          const active = option === scope;
-          const href = option === "all" ? "/investigations" : `/investigations?scope=${option}`;
-          return (
-            <Link
-              key={option}
-              href={href}
-              aria-current={active ? "page" : undefined}
-              className={cn(
-                "rounded-md border px-3 py-1 text-sm font-medium transition-colors",
-                active
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border text-muted-foreground hover:bg-muted hover:text-foreground",
-              )}
-            >
-              {t(`scopes.${option}`)}
-            </Link>
-          );
-        })}
+      <nav aria-label={t("scopeLabel")} className="flex flex-wrap items-center">
+        <SlidingSegmentedControl activeKey={scope} className="flex-wrap gap-0.5">
+          {SCOPES.map((option) => {
+            const active = option === scope;
+            const href = option === "all" ? "/investigations" : `/investigations?scope=${option}`;
+            return (
+              <Link
+                key={option}
+                href={href}
+                data-segment-key={option}
+                aria-current={active ? "page" : undefined}
+                className={cn(
+                  "ch-interactive relative z-10 rounded-md px-3 py-1 text-sm font-medium",
+                  active
+                    ? "text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {t(`scopes.${option}`)}
+              </Link>
+            );
+          })}
+        </SlidingSegmentedControl>
       </nav>
       {runs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        <p className="ch-arrival text-sm text-muted-foreground">{t("empty")}</p>
       ) : (
         <ul className="divide-y divide-border rounded-md border border-border">
           {runs.map((run) => {
             const visibility = run.visibility === "shared" ? "shared" : "personal";
             return (
-              <li key={run.id} className="space-y-1 p-3">
+              <li
+                key={run.id}
+                className="space-y-1 p-3 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45"
+              >
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link href={`/investigations/${run.id}`} className="font-semibold underline underline-offset-4">
+                    <Link
+                      href={`/investigations/${run.id}`}
+                      className="font-semibold underline underline-offset-4 hover:text-primary"
+                    >
                       {run.evidence.service.name} · {run.evidence.selected?.eventId ?? t("noDeployment")}
                     </Link>
                     <Badge variant={visibility === "shared" ? "secondary" : "outline"}>
@@ -75,10 +85,14 @@ export default async function InvestigationsPage({ searchParams }: Props = {}) {
                       <span className="text-xs text-muted-foreground">{t("author", { author: run.authorLabel })}</span>
                     ) : null}
                   </div>
-                  <time className="text-xs text-muted-foreground" dateTime={run.capturedAt}>{formatDateTime(run.capturedAt, locale)}</time>
+                  <time className="text-xs text-muted-foreground tabular-nums" dateTime={run.capturedAt}>
+                    {formatDateTime(run.capturedAt, locale)}
+                  </time>
                 </div>
                 <p className="text-sm text-muted-foreground">{run.conclusion}</p>
-                {run.parentRunId ? <p className="text-xs text-muted-foreground">{t("rerunOf", { id: run.parentRunId })}</p> : null}
+                {run.parentRunId ? (
+                  <p className="text-xs text-muted-foreground tabular-nums">{t("rerunOf", { id: run.parentRunId })}</p>
+                ) : null}
               </li>
             );
           })}

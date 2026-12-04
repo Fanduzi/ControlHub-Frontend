@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import type { AuditEventViewModel, ResourceDetailViewModel } from "@/types/view-models";
@@ -40,7 +41,7 @@ function SummaryCard({
       </p>
       <p
         className={cn(
-          "mt-1 text-2xl font-semibold",
+          "mt-1 text-2xl font-semibold tabular-nums",
           accent && value > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground",
         )}
       >
@@ -79,9 +80,13 @@ export function DatabaseOperatorWorkbench({
           title={t("evidence.collapsedTitle")}
           description={t("evidence.collapsedDescription", { count: diagnosticEvidence.length })}
         >
-          <details data-testid="evidence-details">
-            <summary className="cursor-pointer text-sm font-medium text-primary hover:text-primary/80">
-              {t("evidence.collapsedSummary", { count: diagnosticEvidence.length })}
+          <details className="group" data-testid="evidence-details">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-primary transition-colors duration-[var(--motion-tactile)] hover:text-primary/80 [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-4 shrink-0 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-open:rotate-90 motion-reduce:transition-none"
+              />
+              <span>{t("evidence.collapsedSummary", { count: diagnosticEvidence.length })}</span>
             </summary>
             <div className="mt-3 space-y-2">
               {diagnosticEvidence.length > 0 ? (
@@ -105,7 +110,7 @@ export function DatabaseOperatorWorkbench({
                   </div>
                 ))
               ) : (
-                <p className="text-sm text-muted-foreground">{t("evidence.empty")}</p>
+                <p className="text-sm tabular-nums text-muted-foreground">{t("evidence.empty")}</p>
               )}
             </div>
           </details>
@@ -141,7 +146,7 @@ export function DatabaseOperatorWorkbench({
         description={t("auditBuckets.description")}
       >
         <div className="space-y-3">
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm tabular-nums text-muted-foreground">
             {auditBuckets.total === 0
               ? t("auditBuckets.noEvents")
               : auditBuckets.hasPotentiallyRelevantChanges

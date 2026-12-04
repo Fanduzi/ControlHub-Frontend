@@ -46,6 +46,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 
 /** Returns true when viewport >= 768px (md breakpoint). SSR/test-safe (defaults true). */
 function useIsDesktop(): boolean {
@@ -234,11 +236,12 @@ export function QuerySavedStatements({
   const [createStatement, setCreateStatement] = useState("");
   const [createParameters, setCreateParameters] = useState<readonly QuerySavedStatementParameterDefinition[]>([]);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [createPending, setCreatePending] = useState(false);
 
   const canWrite = !clickHouse || Boolean(clickHouseGeneration);
   const createHasDeclarationErrors = hasDeclarationErrors(createParameters);
   const createSubmitDisabled =
-    !canWrite || createHasDeclarationErrors || createName.trim().length === 0;
+    createPending || !canWrite || createHasDeclarationErrors || createName.trim().length === 0;
 
   const handleCreateOpen = useCallback(
     (
@@ -265,9 +268,10 @@ export function QuerySavedStatements({
   );
 
   const handleCreateSubmit = useCallback(async () => {
-    if (!canWrite) return;
+    if (!canWrite || createPending) return;
     const requestTarget = targetResourceId;
     const requestTargetGeneration = targetGenerationRef.current;
+    setCreatePending(true);
     setCreateError(null);
     try {
       await createSavedStatement(requestTarget, {
@@ -300,11 +304,14 @@ export function QuerySavedStatements({
       } else {
         setCreateError(t("error.createFailed"));
       }
+    } finally {
+      setCreatePending(false);
     }
   }, [
     createName,
     createStatement,
     createParameters,
+    createPending,
     createDialog.scope,
     createDialog.triggerRef,
     canWrite,
@@ -319,6 +326,10 @@ export function QuerySavedStatements({
 
   // --- Delete dialog ---
   const [deleteDialog, setDeleteDialog] = useState<DeleteDialogState>(null);
+  const [latchedDeleteDialog, clearLatchedDeleteDialog] = useLatchedValue(
+    deleteDialog,
+    Boolean(deleteDialog),
+  );
   /** Polite reconciliation announcement (deletion outcome, no-longer-exists). */
   const [announcement, setAnnouncement] = useState("");
 
@@ -373,10 +384,15 @@ export function QuerySavedStatements({
 
   // --- Edit dialog ---
   const [editDialog, setEditDialog] = useState<EditDialogState>(null);
+  const [latchedEditDialog, clearLatchedEditDialog] = useLatchedValue(
+    editDialog,
+    Boolean(editDialog),
+  );
   const [editName, setEditName] = useState("");
   const [editStatement, setEditStatement] = useState("");
   const [editParameters, setEditParameters] = useState<readonly QuerySavedStatementParameterDefinition[]>([]);
   const [editError, setEditError] = useState<string | null>(null);
+  const [editPending, setEditPending] = useState(false);
 
   useEffect(() => {
     if (previousTargetRef.current === targetResourceId) return;
@@ -399,7 +415,7 @@ export function QuerySavedStatements({
   }, [targetResourceId]);
 
   const editHasDeclarationErrors = hasDeclarationErrors(editParameters);
-  const editSubmitDisabled = !canWrite || editHasDeclarationErrors || editName.trim().length === 0;
+  const editSubmitDisabled = editPending || !canWrite || editHasDeclarationErrors || editName.trim().length === 0;
 
   const handleEditOpen = useCallback(
     (
@@ -426,9 +442,10 @@ export function QuerySavedStatements({
   );
 
   const handleEditSave = useCallback(async () => {
-    if (!editDialog || !canWrite) return;
+    if (!editDialog || !canWrite || editPending) return;
     const requestTarget = targetResourceId;
     const requestTargetGeneration = targetGenerationRef.current;
+    setEditPending(true);
     setEditError(null);
     try {
       await updateSavedStatement(requestTarget, editDialog.item.id, {
@@ -459,8 +476,10 @@ export function QuerySavedStatements({
       } else {
         setEditError(t("error.updateFailed"));
       }
+    } finally {
+      setEditPending(false);
     }
-  }, [editDialog, editName, editStatement, editParameters, canWrite, clickHouseGeneration, targetResourceId, fetchStatements, state.page, restoreFocus, t]);
+  }, [editDialog, editName, editStatement, editParameters, editPending, canWrite, clickHouseGeneration, targetResourceId, fetchStatements, state.page, restoreFocus, t]);
 
   // Load statement into editor
   const handleLoad = useCallback(
@@ -551,7 +570,13 @@ export function QuerySavedStatements({
       )}
 
       {(state.status === "ready" || state.status === "loading") && state.items.length > 0 && (
-        <div className="space-y-1" aria-busy={state.status === "loading"}>
+        <div
+          className={cn(
+            "space-y-1 transition-opacity duration-[var(--motion-micro)] ease-[var(--ease-tactile)]",
+            state.status === "loading" && "opacity-65",
+          )}
+          aria-busy={state.status === "loading"}
+        >
           {state.items.map((item) => (
             <SavedStatementRow
               key={item.id}
@@ -580,7 +605,7 @@ export function QuerySavedStatements({
           >
             {t("previous")}
           </Button>
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm tabular-nums text-muted-foreground">
             {t("pageInfo", { page: state.page, total: state.totalPages })}
           </span>
           <Button
@@ -604,44 +629,57 @@ export function QuerySavedStatements({
             restoreFocus(ref);
           }
         }}
+        onOpenChangeComplete={(open) => {
+          if (!open) clearLatchedDeleteDialog();
+        }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("confirmDeleteTitle")}</AlertDialogTitle>
             <AlertDialogDescription>
               {t("confirmDeleteDescription", {
-                name: deleteDialog?.item.name ?? "",
+                name: latchedDeleteDialog?.item.name ?? "",
               })}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {deleteDialog?.error && (
-            <div role="alert" className="text-sm text-destructive">
+          {latchedDeleteDialog?.error && (
+            <div role="alert" className="ch-arrival text-sm text-destructive">
               {t(
-                deleteDialog.error === "forbidden"
+                latchedDeleteDialog.error === "forbidden"
                   ? "error.deleteForbidden"
                   : "error.deleteRetryable",
               )}
             </div>
           )}
           <AlertDialogFooter>
-            {deleteDialog?.error === "retryable" && (
+            {latchedDeleteDialog?.error === "retryable" && (
               <Button
                 variant="outline"
-                onClick={() => void handleDelete()}
-                disabled={deleteDialog.pending}
+                onClick={() => {
+                  if (!deleteDialog || deleteDialog.pending) return;
+                  void handleDelete();
+                }}
+                disabled={!deleteDialog || deleteDialog.pending}
               >
                 {t("retry")}
               </Button>
             )}
-            <AlertDialogCancel disabled={deleteDialog?.pending}>
+            <AlertDialogCancel disabled={!deleteDialog || deleteDialog.pending}>
               {t("cancel")}
             </AlertDialogCancel>
-            {!deleteDialog?.error && (
+            {!latchedDeleteDialog?.error && (
               <AlertDialogAction
-                onClick={() => void handleDelete()}
-                disabled={deleteDialog?.pending}
+                onClick={() => {
+                  if (!deleteDialog || deleteDialog.pending) return;
+                  void handleDelete();
+                }}
+                disabled={!deleteDialog || deleteDialog.pending}
               >
-                {deleteDialog?.pending ? t("deleting") : t("confirmDelete")}
+                <StablePendingLabel
+                  pending={Boolean(deleteDialog?.pending)}
+                  idle={t("confirmDelete")}
+                  pendingLabel={t("deleting")}
+                />
               </AlertDialogAction>
             )}
           </AlertDialogFooter>
@@ -677,7 +715,11 @@ export function QuerySavedStatements({
               {t("cancel")}
             </Button>
             <Button onClick={() => void handleCreateSubmit()} disabled={createSubmitDisabled}>
-              {t("create")}
+              <StablePendingLabel
+                pending={createPending}
+                idle={t("create")}
+                pendingLabel={t("creating")}
+              />
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -713,7 +755,11 @@ export function QuerySavedStatements({
               {t("cancel")}
             </Button>
             <Button onClick={() => void handleCreateSubmit()} disabled={createSubmitDisabled}>
-              {t("create")}
+              <StablePendingLabel
+                pending={createPending}
+                idle={t("create")}
+                pendingLabel={t("creating")}
+              />
             </Button>
           </SheetFooter>
         </SheetContent>
@@ -731,6 +777,9 @@ export function QuerySavedStatements({
             restoreFocus(ref);
           }
         }}
+        onOpenChangeComplete={(open) => {
+          if (!open) clearLatchedEditDialog();
+        }}
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -745,7 +794,7 @@ export function QuerySavedStatements({
             onStatementChange={setEditStatement}
             parameters={editParameters}
             onParametersChange={setEditParameters}
-            scope={editDialog?.item.scope ?? "personal"}
+            scope={latchedEditDialog?.item.scope ?? "personal"}
             error={editError}
             t={t}
           />
@@ -756,7 +805,13 @@ export function QuerySavedStatements({
             >
               {t("cancel")}
             </Button>
-            <Button onClick={() => void handleEditSave()} disabled={editSubmitDisabled}>{t("save")}</Button>
+            <Button onClick={() => void handleEditSave()} disabled={editSubmitDisabled}>
+              <StablePendingLabel
+                pending={editPending}
+                idle={t("save")}
+                pendingLabel={t("saving")}
+              />
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -769,6 +824,9 @@ export function QuerySavedStatements({
             setEditDialog(null);
             restoreFocus(ref);
           }
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) clearLatchedEditDialog();
         }}
       >
         <SheetContent side="bottom" className="max-h-[90vh] overflow-y-auto">
@@ -784,7 +842,7 @@ export function QuerySavedStatements({
             onStatementChange={setEditStatement}
             parameters={editParameters}
             onParametersChange={setEditParameters}
-            scope={editDialog?.item.scope ?? "personal"}
+            scope={latchedEditDialog?.item.scope ?? "personal"}
             error={editError}
             t={t}
           />
@@ -795,7 +853,13 @@ export function QuerySavedStatements({
             >
               {t("cancel")}
             </Button>
-            <Button onClick={() => void handleEditSave()} disabled={editSubmitDisabled}>{t("save")}</Button>
+            <Button onClick={() => void handleEditSave()} disabled={editSubmitDisabled}>
+              <StablePendingLabel
+                pending={editPending}
+                idle={t("save")}
+                pendingLabel={t("saving")}
+              />
+            </Button>
           </SheetFooter>
         </SheetContent>
       </Sheet>
@@ -834,7 +898,7 @@ function SavedStatementRow({
   const deleteRef = useRef<HTMLButtonElement>(null);
 
   return (
-    <div className="flex items-center justify-between rounded-md border p-2 hover:bg-accent">
+    <div className="flex items-center justify-between rounded-md border p-2 transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] hover:bg-accent/70">
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">
           <span className="truncate font-medium">{item.name}</span>

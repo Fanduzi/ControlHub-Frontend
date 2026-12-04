@@ -429,7 +429,7 @@ export function CreateResourceSheet({
             </h3>
             <div className="space-y-3">
               {/* Row 1: resourceType + resourceSubtype */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="create-resourceType" className="mb-1 block text-xs uppercase tracking-[0.14em] text-muted-foreground">
                     {ct("fields.resourceType")} *
@@ -440,7 +440,12 @@ export function CreateResourceSheet({
                       if (v !== null) form.setValue("resourceType", v);
                     }}
                   >
-                    <SelectTrigger id="create-resourceType" aria-required="true" className="h-9 w-full border-border bg-background">
+                    <SelectTrigger
+                      id="create-resourceType"
+                      aria-required="true"
+                      aria-invalid={Boolean(form.formState.errors.resourceType)}
+                      className="h-9 w-full border-border bg-background"
+                    >
                       <SelectValue placeholder={ct("fields.resourceType")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -462,7 +467,11 @@ export function CreateResourceSheet({
                       if (v !== null) form.setValue("resourceSubtype", v);
                     }}
                   >
-                    <SelectTrigger id="create-resourceSubtype" className="h-9 w-full border-border bg-background">
+                    <SelectTrigger
+                      id="create-resourceSubtype"
+                      aria-invalid={Boolean(form.formState.errors.resourceSubtype)}
+                      className="h-9 w-full border-border bg-background"
+                    >
                       <SelectValue placeholder="--" />
                     </SelectTrigger>
                     <SelectContent>
@@ -477,7 +486,7 @@ export function CreateResourceSheet({
               </div>
 
               {/* Row 2: name + displayName */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="create-name" className="mb-1 block text-xs uppercase tracking-[0.14em] text-muted-foreground">
                     {ct("fields.name")} *
@@ -485,6 +494,7 @@ export function CreateResourceSheet({
                   <Input
                     id="create-name"
                     aria-required="true"
+                    aria-invalid={Boolean(form.formState.errors.name)}
                     {...form.register("name")}
                     className="h-9 border-border bg-background"
                   />
@@ -501,6 +511,7 @@ export function CreateResourceSheet({
                   <Input
                     id="create-displayName"
                     aria-required="true"
+                    aria-invalid={Boolean(form.formState.errors.displayName)}
                     {...form.register("displayName")}
                     className="h-9 border-border bg-background"
                   />
@@ -566,7 +577,12 @@ export function CreateResourceSheet({
                                   form.setValue(fieldName, v);
                               }}
                             >
-                              <SelectTrigger id={`create-profile-${field.key}`} aria-required={field.required ? "true" : undefined} className="h-9 w-full border-border bg-background">
+                              <SelectTrigger
+                                id={`create-profile-${field.key}`}
+                                aria-required={field.required ? "true" : undefined}
+                                aria-invalid={Boolean(fieldError)}
+                                className="h-9 w-full border-border bg-background"
+                              >
                                 <SelectValue placeholder={field.placeholder ?? ""} />
                               </SelectTrigger>
                               <SelectContent>
@@ -581,6 +597,7 @@ export function CreateResourceSheet({
                             <Input
                               id={`create-profile-${field.key}`}
                               aria-required={field.required ? "true" : undefined}
+                              aria-invalid={Boolean(fieldError)}
                               type={field.inputType === "number" ? "number" : "text"}
                               placeholder={field.placeholder ?? ""}
                               {...form.register(fieldName)}
@@ -608,7 +625,7 @@ export function CreateResourceSheet({
             </h3>
             <div className="space-y-3">
               {/* Row 1: environment + owner (with Skeleton) */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="create-environmentId" className="mb-1 block text-xs uppercase tracking-[0.14em] text-muted-foreground">
                     {ct("fields.environment")} *
@@ -620,7 +637,12 @@ export function CreateResourceSheet({
                         if (v !== null) form.setValue("environmentId", v);
                       }}
                     >
-                      <SelectTrigger id="create-environmentId" aria-required="true" className="h-9 w-full border-border bg-background">
+                      <SelectTrigger
+                        id="create-environmentId"
+                        aria-required="true"
+                        aria-invalid={Boolean(form.formState.errors.environmentId)}
+                        className="h-9 w-full border-border bg-background"
+                      >
                         <SelectValue placeholder={ct("fields.environment")} />
                       </SelectTrigger>
                       <SelectContent>
@@ -646,7 +668,12 @@ export function CreateResourceSheet({
                         if (v !== null) form.setValue("ownerId", v);
                       }}
                     >
-                      <SelectTrigger id="create-ownerId" aria-required="true" className="h-9 w-full border-border bg-background">
+                      <SelectTrigger
+                        id="create-ownerId"
+                        aria-required="true"
+                        aria-invalid={Boolean(form.formState.errors.ownerId)}
+                        className="h-9 w-full border-border bg-background"
+                      >
                         <SelectValue placeholder={ct("fields.owner")} />
                       </SelectTrigger>
                       <SelectContent>
@@ -664,7 +691,7 @@ export function CreateResourceSheet({
               </div>
 
               {/* Row 2: lifecycleStatus + healthStatus */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="create-lifecycleStatus" className="mb-1 block text-xs uppercase tracking-[0.14em] text-muted-foreground">
                     {ct("fields.lifecycleStatus")} *
@@ -675,7 +702,12 @@ export function CreateResourceSheet({
                       if (v !== null) form.setValue("lifecycleStatus", v);
                     }}
                   >
-                    <SelectTrigger id="create-lifecycleStatus" aria-required="true" className="h-9 w-full border-border bg-background">
+                    <SelectTrigger
+                      id="create-lifecycleStatus"
+                      aria-required="true"
+                      aria-invalid={Boolean(form.formState.errors.lifecycleStatus)}
+                      className="h-9 w-full border-border bg-background"
+                    >
                       <SelectValue placeholder={ct("fields.lifecycleStatus")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -697,7 +729,12 @@ export function CreateResourceSheet({
                       if (v !== null) form.setValue("healthStatus", v);
                     }}
                   >
-                    <SelectTrigger id="create-healthStatus" aria-required="true" className="h-9 w-full border-border bg-background">
+                    <SelectTrigger
+                      id="create-healthStatus"
+                      aria-required="true"
+                      aria-invalid={Boolean(form.formState.errors.healthStatus)}
+                      className="h-9 w-full border-border bg-background"
+                    >
                       <SelectValue placeholder={ct("fields.healthStatus")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -719,7 +756,12 @@ export function CreateResourceSheet({
                   value={form.watch("origin")}
                   onValueChange={(value) => value && form.setValue("origin", value as ResourceOrigin, { shouldDirty: true })}
                 >
-                  <SelectTrigger id="create-origin" aria-required="true" className="h-9 w-full border-border bg-background">
+                  <SelectTrigger
+                    id="create-origin"
+                    aria-required="true"
+                    aria-invalid={Boolean(form.formState.errors.origin)}
+                    className="h-9 w-full border-border bg-background"
+                  >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -754,14 +796,20 @@ export function CreateResourceSheet({
 
           {/* Error banner */}
           {error && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+            <div
+              role="alert"
+              className="ch-arrival rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+            >
               {error}
             </div>
           )}
 
           {/* Success state */}
           {successState && (
-            <div className="rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-primary">
+            <div
+              role="status"
+              className="ch-arrival rounded-lg border border-[var(--status-success-border)] bg-[var(--status-success-subtle)] px-4 py-3 text-sm text-foreground"
+            >
               <p>{t("createdSuccess")}</p>
               <div className="mt-3 flex gap-3">
                 <Button
@@ -783,7 +831,10 @@ export function CreateResourceSheet({
 
           {/* Dictionary loading error */}
           {dictError && (
-            <div className="rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-sm text-warning">
+            <div
+              role="alert"
+              className="ch-arrival rounded-lg border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-sm text-foreground"
+            >
               {t("errors.capabilityUnavailable")}
             </div>
           )}

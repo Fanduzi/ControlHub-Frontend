@@ -1,5 +1,6 @@
 "use client";
 
+import type { RefObject } from "react";
 import { useTranslations } from "next-intl";
 
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ type TopologyControlsProps = {
   onDirectionChange: (v: string) => void;
   onRelationTypeChange: (v: string) => void;
   onExpandedChange: (v: boolean) => void;
+  expandButtonRef?: RefObject<HTMLButtonElement | null>;
 };
 
 export const TOPOLOGY_RELATION_TYPES = [
@@ -43,11 +45,12 @@ export function TopologyControls({
   onDirectionChange,
   onRelationTypeChange,
   onExpandedChange,
+  expandButtonRef,
 }: TopologyControlsProps) {
   const t = useTranslations();
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-center gap-3">
       <div className="flex items-center gap-2">
         <span className="text-xs text-muted-foreground">
           {t("topology.depthLabel")}
@@ -129,6 +132,7 @@ export function TopologyControls({
       </div>
       {!expanded && hasEdges && (
         <Button
+          ref={expandButtonRef}
           variant="outline"
           size="sm"
           onClick={() => onExpandedChange(true)}

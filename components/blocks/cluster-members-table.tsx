@@ -71,7 +71,7 @@ export function ClusterMembersTable({ members }: ClusterMembersTableProps) {
         </thead>
         <tbody className="divide-y divide-border">
           {sortedMembers.map((member) => (
-            <tr key={member.id} className="group">
+            <tr key={member.id} className="group transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45">
               <td className="px-4 py-2">
                 <ResourceLink href={`/resources/${member.id}`}>
                   {member.displayName}
@@ -90,7 +90,7 @@ export function ClusterMembersTable({ members }: ClusterMembersTableProps) {
                   ? member.profileSummary.hostname
                   : t("diagnostics.missing.connection")}
               </td>
-              <td className="px-4 py-2 font-mono text-xs text-muted-foreground">
+              <td className="px-4 py-2 font-mono text-xs tabular-nums text-muted-foreground">
                 {member.profileSummary?.port ?? t("diagnostics.missing.connection")}
               </td>
               <td className="px-4 py-2 text-xs capitalize text-muted-foreground">

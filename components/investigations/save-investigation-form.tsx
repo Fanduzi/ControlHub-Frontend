@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveInvestigation } from "@/services/investigations";
@@ -19,16 +20,20 @@ type Props = {
 export function SaveInvestigationForm({ resourceId, reviewed, deployment, captureToken }: Props) {
   const t = useTranslations("pages.resourceDetail.serviceInvestigation.save");
   const router = useRouter();
+  const conclusionRef = useRef<HTMLTextAreaElement>(null);
   const [conclusion, setConclusion] = useState("");
   const [visibility, setVisibility] = useState<InvestigationVisibility>("personal");
   const [executionId, setExecutionId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const conclusionInvalid = Boolean(error && conclusion.trim() === "");
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (conclusion.trim() === "") {
       setError(t("conclusionRequired"));
+      conclusionRef.current?.focus();
       return;
     }
     setSubmitting(true);
@@ -57,12 +62,20 @@ export function SaveInvestigationForm({ resourceId, reviewed, deployment, captur
         {t("conclusion")}
       </label>
       <textarea
+        ref={conclusionRef}
         id="investigation-conclusion"
         value={conclusion}
-        onChange={(event) => setConclusion(event.target.value)}
+        onChange={(event) => {
+          setConclusion(event.target.value);
+          if (error) {
+            setError(null);
+          }
+        }}
+        disabled={submitting}
+        aria-invalid={conclusionInvalid || undefined}
         maxLength={2000}
         rows={3}
-        className="w-full rounded-md border border-border bg-background p-2 text-sm"
+        className="w-full rounded-md border border-border bg-background p-2 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] ease-[var(--ease-tactile)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
         placeholder={t("conclusionPlaceholder")}
       />
       <label className="block text-sm" htmlFor="investigation-visibility">
@@ -72,7 +85,8 @@ export function SaveInvestigationForm({ resourceId, reviewed, deployment, captur
         id="investigation-visibility"
         value={visibility}
         onChange={(event) => setVisibility(event.target.value as InvestigationVisibility)}
-        className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+        disabled={submitting}
+        className="h-9 rounded-md border border-border bg-background px-2 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] ease-[var(--ease-tactile)] outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20"
       >
         <option value="personal">{t("visibilityOptions.personal")}</option>
         <option value="shared">{t("visibilityOptions.shared")}</option>
@@ -84,14 +98,15 @@ export function SaveInvestigationForm({ resourceId, reviewed, deployment, captur
         id="investigation-execution"
         value={executionId}
         onChange={(event) => setExecutionId(event.target.value)}
+        disabled={submitting}
         inputMode="numeric"
         maxLength={20}
         placeholder={t("executionPlaceholder")}
         className="max-w-xs"
       />
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
-      <Button type="submit" size="sm" disabled={submitting}>
-        {submitting ? t("saving") : t("submit")}
+      {error ? <p role="alert" className="ch-arrival text-sm text-destructive">{error}</p> : null}
+      <Button type="submit" size="sm" disabled={submitting} aria-busy={submitting}>
+        <StablePendingLabel pending={submitting} idle={t("submit")} pendingLabel={t("saving")} />
       </Button>
     </form>
   );

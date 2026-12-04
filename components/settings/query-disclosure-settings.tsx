@@ -48,7 +48,9 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/blocks/empty-state";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { canBrowseDisclosureCatalog, QueryDisclosureCatalog } from "@/components/settings/query-disclosure-catalog";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 import { useAdminRole } from "@/lib/auth-role";
 import { cn } from "@/lib/utils";
 
@@ -163,6 +165,10 @@ export function QueryDisclosureSettings({
   );
   const [deletingPolicy, setDeletingPolicy] =
     useState<DisclosurePolicy | null>(null);
+  const [latchedDeletingPolicy, clearLatchedDeletingPolicy] = useLatchedValue(
+    deletingPolicy,
+    deleteDialogOpen,
+  );
   const [formData, setFormData] = useState<PolicyFormData>(EMPTY_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -295,7 +301,7 @@ export function QueryDisclosureSettings({
   }
 
   async function handleConfirmDelete() {
-    if (!deletingPolicy) return;
+    if (!deleteDialogOpen || submitting || !deletingPolicy) return;
     setSubmitting(true);
     try {
       await deleteDisclosurePolicy({
@@ -357,7 +363,7 @@ export function QueryDisclosureSettings({
         <div
           role="status"
           className={cn(
-            "flex items-center gap-2 rounded-lg border p-3 text-sm",
+            "ch-arrival flex items-center gap-2 rounded-lg border p-3 text-sm",
             feedback.type === "success"
               ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
               : "border-destructive/30 bg-destructive/10 text-destructive",
@@ -414,7 +420,7 @@ export function QueryDisclosureSettings({
             </CommandList>
           </Command>
           {targetLoadError && (
-            <div role="alert" className="flex items-center justify-between gap-2 text-xs text-destructive">
+            <div role="alert" className="ch-arrival flex items-center justify-between gap-2 text-xs text-destructive">
               <span>{targetLoadError}</span>
               <Button
                 type="button"
@@ -427,7 +433,7 @@ export function QueryDisclosureSettings({
             </div>
           )}
           <div className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
-            <span>
+            <span className="tabular-nums">
               {t("targetPage", {
                 page: targetPageInfo.page,
                 totalPages: targetPageInfo.totalPages,
@@ -480,7 +486,7 @@ export function QueryDisclosureSettings({
           </div>
 
           {error && (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+            <p className="ch-arrival rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
               {error}
             </p>
           )}
@@ -515,7 +521,7 @@ export function QueryDisclosureSettings({
                   {policies.map((policy) => (
                     <tr
                       key={policy.id}
-                      className="hover:bg-muted/30"
+                      className="transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45"
                     >
                       <td className="px-4 py-2.5 font-mono text-xs text-foreground">
                         {[policy.databaseName, policy.schemaName].filter(Boolean).join(" / ")}
@@ -577,7 +583,17 @@ export function QueryDisclosureSettings({
       {/* Delete confirmation dialog */}
       <Dialog
         open={deleteDialogOpen}
-        onOpenChange={setDeleteDialogOpen}
+        onOpenChange={(nextOpen) => {
+          setDeleteDialogOpen(nextOpen);
+          if (!nextOpen) {
+            setDeletingPolicy(null);
+          }
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) {
+            clearLatchedDeletingPolicy();
+          }
+        }}
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
@@ -586,9 +602,9 @@ export function QueryDisclosureSettings({
           <p className="text-sm text-muted-foreground">
             {t("deleteConfirm")}
           </p>
-          {deletingPolicy && (
+          {latchedDeletingPolicy && (
             <p className="rounded-lg border border-border bg-muted/50 p-3 font-mono text-xs text-foreground">
-              {[deletingPolicy.databaseName, deletingPolicy.schemaName, deletingPolicy.objectName, deletingPolicy.columnName].filter((name) => name !== undefined && name !== "").join(".")}
+              {[latchedDeletingPolicy.databaseName, latchedDeletingPolicy.schemaName, latchedDeletingPolicy.objectName, latchedDeletingPolicy.columnName].filter((name) => name !== undefined && name !== "").join(".")}
             </p>
           )}
           <div className="flex items-center justify-end gap-2 pt-2">
@@ -596,7 +612,10 @@ export function QueryDisclosureSettings({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => setDeleteDialogOpen(false)}
+              onClick={() => {
+                setDeleteDialogOpen(false);
+                setDeletingPolicy(null);
+              }}
             >
               {tCommon("actions.cancel")}
             </Button>
@@ -604,14 +623,14 @@ export function QueryDisclosureSettings({
               type="button"
               variant="destructive"
               size="sm"
-              disabled={submitting}
+              disabled={!deleteDialogOpen || submitting || !deletingPolicy}
               onClick={() => void handleConfirmDelete()}
             >
-              {submitting ? (
-                <Loader2 className="size-3.5 animate-spin" aria-hidden />
-              ) : (
-                tCommon("actions.delete")
-              )}
+              <StablePendingLabel
+                pending={submitting}
+                idle={tCommon("actions.delete")}
+                pendingLabel={t("deleting")}
+              />
             </Button>
           </div>
         </DialogContent>
@@ -808,13 +827,11 @@ function PolicyFormDialog({
             disabled={!canSubmit}
             onClick={() => void onSubmit()}
           >
-            {submitting ? (
-              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-            ) : isEditing ? (
-              tCommon("actions.save")
-            ) : (
-              t("addColumn")
-            )}
+            <StablePendingLabel
+              pending={submitting}
+              idle={isEditing ? tCommon("actions.save") : t("addColumn")}
+              pendingLabel={t("saving")}
+            />
           </Button>
         </div>
       </DialogContent>

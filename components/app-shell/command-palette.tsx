@@ -8,6 +8,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 
 import {
   Activity,
+  Check,
   Database,
   FileSearch,
   History,
@@ -20,6 +21,8 @@ import {
 } from "lucide-react";
 
 import { Command } from "cmdk";
+
+import { Skeleton } from "@/components/ui/skeleton";
 
 import { useAdminRole } from "@/lib/auth-role";
 import { consoleNavigation } from "@/lib/navigation";
@@ -52,12 +55,14 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const { environments } = useEnvironment();
   const [query, setQuery] = useState("");
   const [resources, setResources] = useState<Resource[]>([]);
+  const [isSearchingPending, setIsSearchingPending] = useState(false);
   const searchGeneration = useRef(0);
   const isSearching = query.trim().length > 0;
 
   const handleQueryChange = useCallback((value: string) => {
     setQuery(value);
     setResources([]);
+    setIsSearchingPending(value.trim().length > 0);
   }, []);
 
   useEffect(() => {
@@ -83,6 +88,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         if (generation === searchGeneration.current) setResources(response.items);
       } catch {
         if (generation === searchGeneration.current) setResources([]);
+      } finally {
+        if (generation === searchGeneration.current) {
+          setIsSearchingPending(false);
+        }
       }
     }, 300);
 
@@ -110,8 +119,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
       onOpenChange={onOpenChange}
       shouldFilter={false}
       label={t("shell.openCommandPalette")}
-      overlayClassName="fixed inset-0 z-50 bg-black/50"
-      contentClassName="fixed top-[20%] left-1/2 z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-lg"
+      overlayClassName="ch-cmd-overlay fixed inset-0 z-50 bg-black/22 dark:bg-black/56 supports-backdrop-filter:backdrop-blur-[2px]"
+      contentClassName="ch-cmd-surface fixed top-[20%] left-1/2 z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl ring-1 ring-foreground/10 dark:shadow-black/55 dark:ring-white/12"
     >
       <RadixDialog.Title className="sr-only">
         {t("shell.openCommandPalette")}
@@ -127,9 +136,22 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         />
       </div>
       <Command.List className="max-h-72 overflow-y-auto overflow-x-hidden p-1">
-        <Command.Empty className="py-6 text-center text-sm">
-          {t("common.noResults")}
-        </Command.Empty>
+        {isSearching && isSearchingPending ? (
+          <div
+            role="status"
+            aria-live="polite"
+            className="space-y-1.5 px-2 py-2"
+          >
+            <span className="sr-only">{t("common.loading")}</span>
+            <Skeleton className="h-7 w-full rounded-sm" />
+            <Skeleton className="h-7 w-5/6 rounded-sm" />
+            <Skeleton className="h-7 w-4/6 rounded-sm" />
+          </div>
+        ) : (
+          <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
+            {t("common.noResults")}
+          </Command.Empty>
+        )}
 
         {!isSearching && (
           <Command.Group
@@ -145,7 +167,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     key={item.id}
                     value={item.id}
                     onSelect={() => runCommand(() => router.push(item.href))}
-                    className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-selected:bg-muted data-selected:text-foreground"
+                    className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
                   >
                     <Icon className="size-4" />
                     {t(`navigation.${item.id}.title`)}
@@ -167,7 +189,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 onSelect={() =>
                   runCommand(() => router.push(`/resources/${resource.id}`))
                 }
-                className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-selected:bg-muted data-selected:text-foreground"
+                className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
               >
                 <ServerCog className="size-4" />
                 <span className="font-medium">{resource.displayName}</span>
@@ -204,7 +226,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     );
                   })
                 }
-                className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-selected:bg-muted data-selected:text-foreground"
+                className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
               >
                 <Icon className="size-4" />
                 {label}
@@ -229,7 +251,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   );
                 })
               }
-              className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-selected:bg-muted data-selected:text-foreground"
+              className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
             >
               <Plus className="size-4" />
               {t("common.actions.createResource")}
@@ -246,27 +268,23 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           <Command.Item
             value="theme-light"
             onSelect={() => runCommand(() => setTheme("light"))}
-            className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-selected:bg-muted data-selected:text-foreground"
+            className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
           >
             <Sun className="size-4" />
             {t("controls.theme.options.light")}
             {theme === "light" && (
-              <span className="ml-auto text-xs text-muted-foreground">
-                ✓
-              </span>
+              <Check className="ml-auto size-3.5 text-primary" aria-hidden="true" />
             )}
           </Command.Item>
           <Command.Item
             value="theme-dark"
             onSelect={() => runCommand(() => setTheme("dark"))}
-            className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none data-selected:bg-muted data-selected:text-foreground"
+            className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
           >
             <Moon className="size-4" />
             {t("controls.theme.options.dark")}
             {theme === "dark" && (
-              <span className="ml-auto text-xs text-muted-foreground">
-                ✓
-              </span>
+              <Check className="ml-auto size-3.5 text-primary" aria-hidden="true" />
             )}
           </Command.Item>
         </Command.Group>}

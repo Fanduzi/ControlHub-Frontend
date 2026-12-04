@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useDebounceCallback } from "@/hooks/use-debounce";
 import { ResourceLink } from "@/components/blocks/resource-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -36,6 +36,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
+import { cn } from "@/lib/utils";
 import { formatDateTime, formatLabel, formatRelativeDateTime, formatRole } from "@/lib/format";
 import { buildDatabaseOperationalSignal, countDatabaseSignals, databaseRowMatchesSignal, sortDatabaseRowsBySignal } from "@/lib/database-operational-signal";
 import type { DatabaseSignalFilter, DatabaseSignalSort } from "@/lib/database-operational-signal";
@@ -43,7 +44,7 @@ import type { PageInfo } from "@/types/resource";
 import type { ResourceListViewModel } from "@/types/view-models";
 
 import { ResourceDetailSheetLoader } from "@/components/resources/resource-detail-sheet-loader";
-import { ChevronRight, ChevronDown } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 type DatabaseTableProps = {
   resources: ResourceListViewModel[];
@@ -138,13 +139,13 @@ function paginateTree(tree: TreeRow[], page: number, perPage: number) {
 
 function updateMultiSelectParams(
   pathname: string,
-  _router: ReturnType<typeof useRouter>,
+  navigate: (url: string) => void,
   searchParams: URLSearchParams,
   key: string,
   values: string[],
 ) {
   const params = buildMultiSelectParams(searchParams, key, values);
-  _router.replace(`${pathname}?${params.toString()}`);
+  navigate(`${pathname}?${params.toString()}`);
 }
 
 export function DatabaseTable({
@@ -161,6 +162,16 @@ export function DatabaseTable({
   const [selectedResource, setSelectedResource] =
     useState<ResourceListViewModel | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean> | true>({});
+  const [isPending, startTransition] = useTransition();
+
+  const replaceUrl = useCallback(
+    (url: string) => {
+      startTransition(() => {
+        router.replace(url);
+      });
+    },
+    [router],
+  );
 
   const urlSearchQuery = searchParams.get("q") ?? "";
   const [searchQuery, setSearchQuery] = useState(urlSearchQuery);
@@ -272,6 +283,7 @@ export function DatabaseTable({
       enableHiding: false,
       cell: ({ row }) => {
         if (!row.original.subRows?.length) return null;
+        const isRowExpanded = row.getIsExpanded();
         return (
           <button
             type="button"
@@ -284,15 +296,16 @@ export function DatabaseTable({
                 e.stopPropagation();
               }
             }}
-            aria-label={row.getIsExpanded() ? `Collapse ${row.original.displayName}` : `Expand ${row.original.displayName}`}
-            aria-expanded={row.getIsExpanded()}
-            className="flex size-8 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+            aria-label={isRowExpanded ? `Collapse ${row.original.displayName}` : `Expand ${row.original.displayName}`}
+            aria-expanded={isRowExpanded}
+            className="ch-interactive flex size-8 items-center justify-center rounded text-muted-foreground hover:bg-muted/60 hover:text-foreground"
           >
-            {row.getIsExpanded() ? (
-              <ChevronDown className="size-4" />
-            ) : (
-              <ChevronRight className="size-4" />
-            )}
+            <ChevronRight
+              className={cn(
+                "size-4 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
+                isRowExpanded && "rotate-90",
+              )}
+            />
           </button>
         );
       },
@@ -321,7 +334,7 @@ export function DatabaseTable({
                       {t("common.fields.cluster")}
                     </span>
                     {profile?.nodeCount != null && (
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-xs tabular-nums text-muted-foreground">
                         {profile.nodeCount} {t("common.fields.nodes").toLowerCase()}
                       </span>
                     )}
@@ -329,7 +342,12 @@ export function DatabaseTable({
                 </div>
               </>
             ) : (
-              <span className={`flex items-center gap-2${isChild ? " pl-4" : ""}`}>
+              <span
+                className={cn(
+                  "flex items-center gap-2",
+                  isChild && "ml-1.5 border-l border-border/70 pl-3",
+                )}
+              >
                 <DbTypeIcon subtype={row.original.resourceSubtype} />
                 <div>
                   <ResourceLink
@@ -348,7 +366,7 @@ export function DatabaseTable({
                       </span>
                     )}
                     {profile?.port != null && (
-                      <span className="rounded border border-border px-1.5 py-0.5 font-mono text-[11px]">
+                      <span className="rounded border border-border px-1.5 py-0.5 font-mono tabular-nums text-[11px]">
                         :{profile.port}
                       </span>
                     )}
@@ -427,21 +445,21 @@ export function DatabaseTable({
         return (
           <div className="space-y-1">
             <div className="flex flex-wrap gap-1.5">
-              <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${toneClass}`}>
+              <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold tabular-nums ${toneClass}`}>
                 {levelLabel}
               </span>
               {signal.memberSignal === "critical" && signal.memberCount != null && (
-                <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-semibold text-red-600 dark:text-red-400">
+                <span className="inline-flex items-center rounded-full bg-red-500/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-red-600 dark:text-red-400">
                   {t("tables.databases.criticalMembers", { count: signal.memberCount })}
                 </span>
               )}
               {signal.memberSignal === "warning" && signal.memberCount != null && (
-                <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-600 dark:text-amber-400">
                   {t("tables.databases.warningMembers", { count: signal.memberCount })}
                 </span>
               )}
               {signal.memberSignal === "lifecycle" && signal.memberCount != null && (
-                <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                <span className="inline-flex items-center rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-semibold tabular-nums text-amber-600 dark:text-amber-400">
                   {t("tables.databases.memberLifecycleIssues", { count: signal.memberCount })}
                 </span>
               )}
@@ -509,7 +527,7 @@ export function DatabaseTable({
     columnHelper.accessor("updatedAt", {
       header: t("common.fields.updated"),
       cell: (info) => (
-        <span className="text-sm text-muted-foreground whitespace-nowrap" title={formatDateTime(info.getValue(), locale)}>
+        <span className="text-sm tabular-nums text-muted-foreground whitespace-nowrap" title={formatDateTime(info.getValue(), locale)}>
           {formatRelativeDateTime(info.getValue(), locale)}
         </span>
       ),
@@ -538,7 +556,7 @@ export function DatabaseTable({
         params.delete("q");
       }
       params.delete("page");
-      router.replace(`${pathname}?${params.toString()}`);
+      replaceUrl(`${pathname}?${params.toString()}`);
     },
     500,
   );
@@ -552,9 +570,9 @@ export function DatabaseTable({
         params.set("databaseSignal", value);
       }
       params.delete("page");
-      router.replace(`${pathname}?${params.toString()}`);
+      replaceUrl(`${pathname}?${params.toString()}`);
     },
-    [router, pathname, searchParams],
+    [replaceUrl, pathname, searchParams],
   );
 
   const SORT_LABELS: Record<DatabaseSignalSort, string> = {
@@ -572,9 +590,9 @@ export function DatabaseTable({
         params.set("databaseSort", value);
       }
       params.delete("page");
-      router.replace(`${pathname}?${params.toString()}`);
+      replaceUrl(`${pathname}?${params.toString()}`);
     },
-    [router, pathname, searchParams],
+    [replaceUrl, pathname, searchParams],
   );
 
   return (
@@ -592,14 +610,14 @@ export function DatabaseTable({
                 syncSearchToUrl(nextValue);
               }}
               placeholder={t("tables.databases.searchPlaceholder")}
-              className="h-9 w-[220px] border-border bg-background py-2"
+              className="h-9 w-full sm:w-[220px] border-border bg-background py-2"
             />
             <MultiSelectFilter
               label={t("common.fields.engine")}
               options={engineOptions}
               selectedValues={selectedEngines}
               onValuesChange={(values) =>
-                updateMultiSelectParams(pathname, router, searchParams, "resourceSubtype", values)
+                updateMultiSelectParams(pathname, replaceUrl, searchParams, "resourceSubtype", values)
               }
               deferValuesChange
               className="w-[180px]"
@@ -607,7 +625,7 @@ export function DatabaseTable({
             <Select value={signalFilter} onValueChange={(v) => updateSignalParam(v as DatabaseSignalFilter)}>
               <SelectTrigger
                 aria-label={t("tables.databases.signalFilter")}
-                className="h-9 w-[160px] border-border bg-background"
+                className="h-9 w-[160px] border-border bg-background tabular-nums"
                 size="default"
               >
                 <span>
@@ -619,9 +637,9 @@ export function DatabaseTable({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">{t("tables.databases.signalFilterAll")}</SelectItem>
-                <SelectItem value="needs_attention">{t("tables.databases.signalFilterNeedsAttention")} ({signalCounts.needs_attention})</SelectItem>
-                <SelectItem value="healthy">{t("tables.databases.signalFilterHealthy")} ({signalCounts.healthy})</SelectItem>
-                <SelectItem value="unknown">{t("tables.databases.signalFilterUnknown")} ({signalCounts.unknown})</SelectItem>
+                <SelectItem value="needs_attention" className="tabular-nums">{t("tables.databases.signalFilterNeedsAttention")} ({signalCounts.needs_attention})</SelectItem>
+                <SelectItem value="healthy" className="tabular-nums">{t("tables.databases.signalFilterHealthy")} ({signalCounts.healthy})</SelectItem>
+                <SelectItem value="unknown" className="tabular-nums">{t("tables.databases.signalFilterUnknown")} ({signalCounts.unknown})</SelectItem>
               </SelectContent>
             </Select>
             {pageInfo && signalFilter !== "all" ? (
@@ -647,6 +665,9 @@ export function DatabaseTable({
         }
         pagination={<PaginationControls pageInfo={pageInfo ?? clusterPageInfo} />}
       >
+        {isPending && (
+          <div aria-hidden="true" className="ch-progress-indeterminate h-0.5 w-full" />
+        )}
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -676,7 +697,11 @@ export function DatabaseTable({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody
+            className={cn(
+              isPending && "opacity-65 transition-opacity duration-[var(--motion-micro)]",
+            )}
+          >
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={columns.length} className="py-6">
@@ -694,10 +719,14 @@ export function DatabaseTable({
                     key={row.id}
                     role="row"
                     tabIndex={0}
+                    data-state={selectedResource?.id === row.original.id ? "selected" : undefined}
                     aria-label={`View details for ${row.original.displayName}`}
-                    className={`cursor-pointer transition-colors border-l-2${
-                      isCluster ? " border-l-primary/40 bg-muted/30 hover:bg-muted/40" : " border-l-transparent"
-                    }`}
+                    className={cn(
+                      "cursor-pointer border-l-2 transition-colors duration-[var(--motion-tactile)]",
+                      isCluster
+                        ? "border-l-primary/40 bg-muted/25 hover:bg-muted/50"
+                        : "border-l-transparent",
+                    )}
                     onClick={() => handleRowClick(row.original)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && !e.defaultPrevented) {

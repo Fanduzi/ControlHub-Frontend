@@ -38,24 +38,27 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
 
   return (
     <aside
-      className={cn(
-        "flex h-full flex-col border-r border-border bg-sidebar transition-[width] duration-200",
-        collapsed ? "w-14" : "w-[300px]",
-      )}
+      data-collapsed={collapsed ? "true" : "false"}
+      className="flex h-full w-full min-w-0 flex-col overflow-x-clip border-r border-border bg-sidebar"
     >
-      <div className={cn("border-b border-sidebar-border px-4 py-4", collapsed && "px-2")}>
-        <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
+      <div
+        className={cn(
+          "border-b border-sidebar-border px-4 py-4",
+          collapsed && "px-2 text-center",
+        )}
+      >
+        <p className="whitespace-nowrap font-mono text-[11px] font-semibold uppercase tracking-[0.16em] text-primary">
           {collapsed ? "CH" : t("common.brand")}
         </p>
         {!collapsed && (
-          <>
-            <h2 className="mt-2 text-base font-semibold text-sidebar-foreground">
+          <div className="overflow-hidden">
+            <h2 className="mt-2 truncate text-base font-semibold text-sidebar-foreground">
               {t("shell.title")}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
               {t("shell.description")}
             </p>
-          </>
+          </div>
         )}
       </div>
 
@@ -84,59 +87,52 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
                 })()
               : item.href;
 
-            const linkContent = collapsed ? (
+            const linkContent = (
               <Link
                 href={href}
                 aria-label={title}
                 aria-current={active ? "page" : undefined}
                 onClick={onNavigate}
                 className={cn(
-                  "flex items-center justify-center rounded-md border p-2 transition-colors",
+                  "ch-interactive flex rounded-md border",
+                  collapsed
+                    ? "items-center justify-center p-2"
+                    : "items-start gap-3 px-3 py-2.5",
                   active
                     ? "border-sidebar-primary/20 bg-sidebar-primary/10 text-sidebar-foreground"
                     : "border-transparent text-muted-foreground hover:border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-foreground",
                 )}
               >
-                <Icon className="size-4 text-primary" />
-              </Link>
-            ) : (
-              <Link
-                href={href}
-                aria-label={title}
-                aria-current={active ? "page" : undefined}
-                onClick={onNavigate}
-                className={cn(
-                  "flex items-start gap-3 rounded-md border px-3 py-2.5 transition-colors",
-                  active
-                    ? "border-sidebar-primary/20 bg-sidebar-primary/10 text-sidebar-foreground"
-                    : "border-transparent text-muted-foreground hover:border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                )}
-              >
-                <Icon className="mt-0.5 size-4 text-primary" />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">{title}</span>
-                  <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">
-                    {description}
+                <Icon
+                  className={cn(
+                    "size-4 shrink-0 text-primary",
+                    !collapsed && "mt-0.5",
+                  )}
+                />
+                {!collapsed && (
+                  <span className="min-w-0 overflow-hidden">
+                    <span className="block truncate text-sm font-medium">
+                      {title}
+                    </span>
+                    <span className="mt-0.5 block truncate text-xs leading-5 text-muted-foreground">
+                      {description}
+                    </span>
                   </span>
-                </span>
+                )}
               </Link>
             );
 
             return (
               <li key={item.href}>
-                {collapsed ? (
-                  <Tooltip>
-                    <TooltipTrigger>{linkContent}</TooltipTrigger>
-                    <TooltipContent side="right" className="font-medium">
-                      {title}
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        {description}
-                      </span>
-                    </TooltipContent>
-                  </Tooltip>
-                ) : (
-                  linkContent
-                )}
+                <Tooltip disabled={!collapsed}>
+                  <TooltipTrigger render={linkContent} />
+                  <TooltipContent side="right" className="font-medium">
+                    {title}
+                    <span className="ml-2 text-xs font-normal text-background/80">
+                      {description}
+                    </span>
+                  </TooltipContent>
+                </Tooltip>
               </li>
             );
           })}
@@ -151,39 +147,40 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
         )}
       >
         {onToggleCollapse && (
-          collapsed ? (
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={onToggleCollapse}
-                    aria-label={t("shell.expandSidebar")}
-                    className="w-full justify-center"
-                  />
-                }
-              >
-                <PanelLeft className="size-4" />
-              </TooltipTrigger>
-              <TooltipContent side="right" className="font-medium">
-                {t("shell.expandSidebar")}
-              </TooltipContent>
-            </Tooltip>
-          ) : (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={onToggleCollapse}
-              aria-label={t("shell.collapseSidebar")}
-              className="w-full justify-start"
+          <Tooltip disabled={!collapsed}>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={onToggleCollapse}
+                  aria-label={
+                    collapsed
+                      ? t("shell.expandSidebar")
+                      : t("shell.collapseSidebar")
+                  }
+                  className={cn(
+                    "w-full",
+                    collapsed ? "justify-center" : "justify-start",
+                  )}
+                />
+              }
             >
-              <PanelLeftClose className="size-4" />
-              <span className="ml-2 text-xs text-muted-foreground">
-                {t("shell.collapseSidebar")}
-              </span>
-            </Button>
-          )
+              {collapsed ? (
+                <PanelLeft className="size-4 shrink-0" />
+              ) : (
+                <PanelLeftClose className="size-4 shrink-0" />
+              )}
+              {!collapsed && (
+                <span className="ml-2 truncate text-xs text-muted-foreground">
+                  {t("shell.collapseSidebar")}
+                </span>
+              )}
+            </TooltipTrigger>
+            <TooltipContent side="right" className="font-medium">
+              {t("shell.expandSidebar")}
+            </TooltipContent>
+          </Tooltip>
         )}
       </div>
     </aside>

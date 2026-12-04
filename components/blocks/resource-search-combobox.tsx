@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Check, ChevronsUpDown, Loader2 } from "lucide-react";
+import { ChevronsUpDown, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Command,
@@ -86,15 +86,24 @@ export function ResourceSearchCombobox({
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger>
-        <Button
-          variant="outline"
-          className="h-8 w-full justify-between border-border bg-background text-sm font-normal"
-          disabled={disabled}
-        >
-          {selectedName || t("searchPlaceholder")}
-          <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
-        </Button>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            role="combobox"
+            aria-expanded={open}
+            className="h-8 w-full justify-between border-border bg-background text-sm font-normal"
+            disabled={disabled}
+          />
+        }
+      >
+        <span className="truncate">{selectedName || t("searchPlaceholder")}</span>
+        <ChevronsUpDown
+          className={cn(
+            "ml-2 size-4 shrink-0 opacity-50 transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-opacity",
+            open && "opacity-80 motion-safe:scale-105",
+          )}
+        />
       </PopoverTrigger>
       <PopoverContent
         className="p-0"
@@ -107,10 +116,16 @@ export function ResourceSearchCombobox({
             onValueChange={handleSearch}
           />
           <CommandList>
+            {loading && results.length > 0 && (
+              <div className="flex items-center gap-2 border-b border-border/50 px-3 py-1.5 text-xs text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" />
+                <span>{ct("loading")}</span>
+              </div>
+            )}
             <CommandEmpty>
               {loading ? (
                 <span className="flex items-center justify-center gap-2 py-6 text-sm">
-                  <Loader2 className="size-3 animate-spin" /> {ct("loading")}
+                  <Loader2 className="size-3.5 animate-spin" /> {ct("loading")}
                 </span>
               ) : (
                 ct("noResults")
@@ -121,6 +136,7 @@ export function ResourceSearchCombobox({
                 <CommandItem
                   key={resource.id}
                   value={String(resource.id)}
+                  data-checked={selectedName === resource.displayName ? "true" : undefined}
                   onSelect={() => {
                     onSelect(resource);
                     setOpen(false);
@@ -128,14 +144,6 @@ export function ResourceSearchCombobox({
                     setResults([]);
                   }}
                 >
-                  <Check
-                    className={cn(
-                      "mr-2 size-4",
-                      selectedName === resource.displayName
-                        ? "opacity-100"
-                        : "opacity-0",
-                    )}
-                  />
                   <span className="font-medium">{resource.displayName}</span>
                   <span className="ml-2 text-xs text-muted-foreground">
                     {localizeResourceType(resource.resourceType, pt)}

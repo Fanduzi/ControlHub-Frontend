@@ -4,8 +4,14 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react"
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { useTranslations } from "next-intl";
 import { useTheme } from "next-themes";
-import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, ChevronRight, Copy, Download, FileUp, ListTree, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, ChevronRight, Download, FileUp, ListTree, Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
+
+import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
+import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 
 import type { QueryTarget } from "@/types/query-target";
 import type {
@@ -204,6 +210,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   const [renamingWorksheetId, setRenamingWorksheetId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [editorHeight, setEditorHeight] = useState(DEFAULT_QUERY_EDITOR_HEIGHT);
+  const [isResizingEditor, setIsResizingEditor] = useState(false);
   const [metadataRetryKey, setMetadataRetryKey] = useState(0);
   const catalogVersion = useSchemaCatalogVersion(schemaStore);
   const [retargetDialog, setRetargetDialog] = useState<{
@@ -211,6 +218,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     worksheetId: string;
     newTargetId: number;
   } | null>(null);
+  const [latchedRetargetDialog, clearLatchedRetargetDialog] = useLatchedValue(
+    retargetDialog,
+    Boolean(retargetDialog?.open),
+  );
   const [closeConfirmDialog, setCloseConfirmDialog] = useState<{
     open: boolean;
     worksheetId: string;
@@ -1122,16 +1133,35 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     session.setMaxRowsAll(getMaxRows());
   }, [session]);
 
+  const editorDragCleanupRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => () => {
+    editorDragCleanupRef.current?.();
+  }, []);
+
+  const handleEditorResizeHandleRef = useCallback((node: HTMLButtonElement | null) => {
+    if (!node) {
+      editorDragCleanupRef.current?.();
+    }
+  }, []);
+
   function handleEditorResizePointerDown(
     event: ReactPointerEvent<HTMLButtonElement>,
   ) {
     event.preventDefault();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    editorDragCleanupRef.current?.();
+    const handle = event.currentTarget;
+    const pointerId = event.pointerId;
+    handle.setPointerCapture?.(pointerId);
+    setIsResizingEditor(true);
+    document.body.classList.add("select-none", "cursor-row-resize");
 
     const startY = event.clientY;
     const startHeight = editorHeightRef.current;
+    let finished = false;
 
     function handlePointerMove(moveEvent: PointerEvent) {
+      if (moveEvent.pointerId !== pointerId) return;
       const nextHeight = clampEditorHeight(
         startHeight + moveEvent.clientY - startY,
       );
@@ -1139,17 +1169,46 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       setEditorHeight(nextHeight);
     }
 
-    function handlePointerUp() {
-      window.localStorage.setItem(
-        QUERY_EDITOR_HEIGHT_STORAGE_KEY,
-        String(editorHeightRef.current),
-      );
+    function cleanup(persist: boolean) {
+      if (finished) return;
+      finished = true;
+      editorDragCleanupRef.current = null;
       window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+      handle.removeEventListener("lostpointercapture", handleLostCapture);
+      if (handle.hasPointerCapture?.(pointerId)) {
+        handle.releasePointerCapture?.(pointerId);
+      }
+      setIsResizingEditor(false);
+      document.body.classList.remove("select-none", "cursor-row-resize");
+      if (persist) {
+        try {
+          window.localStorage.setItem(
+            QUERY_EDITOR_HEIGHT_STORAGE_KEY,
+            String(editorHeightRef.current),
+          );
+        } catch {
+          // ignore storage failure
+        }
+      }
     }
 
+    function handlePointerEnd(endEvent: PointerEvent) {
+      if (endEvent.pointerId !== pointerId) return;
+      cleanup(true);
+    }
+
+    function handleLostCapture(captureEvent: PointerEvent) {
+      if (captureEvent.pointerId !== pointerId) return;
+      cleanup(true);
+    }
+
+    editorDragCleanupRef.current = () => cleanup(false);
     window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+    handle.addEventListener("lostpointercapture", handleLostCapture);
   }
 
   function handleEditorResizeCommit(nextHeight: number) {
@@ -1299,10 +1358,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               aria-controls="worksheet-content"
               tabIndex={ws.id === activeWorksheetId ? 0 : -1}
               className={cn(
-                "px-3 py-1.5 text-sm cursor-pointer rounded-t-md",
+                "cursor-pointer rounded-t-md border px-3 py-1.5 text-sm transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)]",
                 ws.id === activeWorksheetId
-                  ? "bg-background border border-border border-b-transparent"
-                  : "text-muted-foreground hover:text-foreground",
+                  ? "border-border border-b-transparent bg-background text-foreground"
+                  : "border-transparent text-muted-foreground hover:text-foreground",
               )}
               onClick={(e) => {
                 if ((e.target as HTMLElement).closest("[data-close-worksheet]")) {
@@ -1355,7 +1414,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                 <span className="ml-1 text-muted-foreground" aria-label={t("editor.unsavedChanges")}>•</span>
               )}
               {worksheets.length > 1 && (
-                <span data-close-worksheet aria-hidden="true" className="ml-1 text-muted-foreground">×</span>
+                <span data-close-worksheet aria-hidden="true" className="ml-1 rounded px-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">×</span>
               )}
             </button>
           ))}
@@ -1363,7 +1422,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         <button
           type="button"
           onClick={addWorksheet}
-          className="ml-1 shrink-0 rounded p-1 text-muted-foreground hover:text-foreground"
+          className="ch-interactive ml-1 shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
           aria-label={t("editor.addWorksheet")}
         >
           +
@@ -1374,7 +1433,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
             <Button type="button" variant="ghost" size="sm" className="shrink-0"
               aria-label={t("sqlFile.open")} aria-describedby={sqlFileHintId} title={t("sqlFile.hint")}
               disabled={!canOpenSqlFile || isReadingSqlFile} onClick={() => chooseSqlFile()}>
-              <FileUp aria-hidden="true" />
+              {isReadingSqlFile ? <Loader2 className="animate-spin" aria-hidden="true" /> : <FileUp aria-hidden="true" />}
               <span className="hidden sm:inline">{t("sqlFile.open")}</span>
             </Button>
             <input ref={sqlFileInputRef} type="file" accept=".sql" hidden data-testid="worksheet-sql-file"
@@ -1401,7 +1460,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               onClick={() => {
                 if (activeWorksheet) startRename(activeWorksheet.id, activeWorksheet.name);
               }}
-              className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground"
+              className="ch-interactive shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
               aria-label={t("editor.renameWorksheet", { name: activeWorksheet?.name ?? "" })}
             >
               ✎
@@ -1410,7 +1469,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               <button
                 type="button"
                 onClick={() => closeWorksheet(activeWorksheetId)}
-                className="shrink-0 rounded p-1 text-muted-foreground hover:text-foreground"
+                className="ch-interactive shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label={t("editor.closeWorksheet", { name: activeWorksheet?.name ?? "" })}
               >
                 ×
@@ -1713,7 +1772,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               engine={targetsById.get(activeWorksheet.targetResourceId)?.connectionContext.engine}
               themePreference={editorThemePreference}
               editorHeight={editorHeight}
+              isResizingEditor={isResizingEditor}
               onEditorResizePointerDown={handleEditorResizePointerDown}
+              onEditorResizeHandleRef={handleEditorResizeHandleRef}
               onEditorResizeCommit={handleEditorResizeCommit}
               result={activeWorksheet.result}
               error={activeWorksheet.error}
@@ -1821,21 +1882,29 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       </div>
 
       {/* Retarget confirmation dialog */}
-      {retargetDialog?.open && (
-        <AlertDialog open={retargetDialog.open} onOpenChange={(open) => !open && setRetargetDialog(null)}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("retarget.title")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t("retarget.description")}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
+      <AlertDialog
+        open={Boolean(retargetDialog?.open)}
+        onOpenChange={(open) => {
+          if (!open) setRetargetDialog(null);
+        }}
+        onOpenChangeComplete={(open) => {
+          if (!open) clearLatchedRetargetDialog();
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("retarget.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("retarget.description")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {latchedRetargetDialog ? (
             <div className="space-y-3 text-sm">
               <div className="rounded-lg border border-border p-3">
                 <p className="font-medium">{t("retarget.currentTarget")}</p>
                 <p className="text-muted-foreground">
                   {(() => {
-                    const retargetWorksheet = worksheets.find((ws) => ws.id === retargetDialog.worksheetId);
+                    const retargetWorksheet = worksheets.find((ws) => ws.id === latchedRetargetDialog.worksheetId);
                     const retargetCurrentTarget = targetsById.get(retargetWorksheet?.targetResourceId ?? 0);
                     return retargetCurrentTarget?.displayName ?? t("workspace.unavailableTargetLabel", {
                       id: String(retargetWorksheet?.targetResourceId ?? ""),
@@ -1844,7 +1913,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                 </p>
                 {(() => {
                   const retargetCurrentTarget = targetsById.get(
-                    worksheets.find((ws) => ws.id === retargetDialog.worksheetId)?.targetResourceId ?? 0,
+                    worksheets.find((ws) => ws.id === latchedRetargetDialog.worksheetId)?.targetResourceId ?? 0,
                   );
                   return retargetCurrentTarget ? (
                     <p className="text-xs text-muted-foreground">
@@ -1856,12 +1925,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               <div className="rounded-lg border border-border p-3">
                 <p className="font-medium">{t("retarget.newTarget")}</p>
                 <p className="text-muted-foreground">
-                  {targetsById.get(retargetDialog.newTargetId)?.displayName}
+                  {targetsById.get(latchedRetargetDialog.newTargetId)?.displayName}
                 </p>
                 <p className="text-xs text-muted-foreground">
-                  {targetsById.get(retargetDialog.newTargetId)?.connectionContext.environment} • {targetsById.get(retargetDialog.newTargetId)?.connectionContext.engine} • {targetsById.get(retargetDialog.newTargetId)?.connectionContext.host}
+                  {targetsById.get(latchedRetargetDialog.newTargetId)?.connectionContext.environment} • {targetsById.get(latchedRetargetDialog.newTargetId)?.connectionContext.engine} • {targetsById.get(latchedRetargetDialog.newTargetId)?.connectionContext.host}
                 </p>
-                {targetsById.get(retargetDialog.newTargetId)?.connectionContext.environment === "production" && (
+                {targetsById.get(latchedRetargetDialog.newTargetId)?.connectionContext.environment === "production" && (
                   <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
                     {t("retarget.productionWarning")}
                   </p>
@@ -1871,39 +1940,59 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                 {t("retarget.clearWarning")}
               </p>
             </div>
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => setRetargetDialog(null)}>
-                {t("retarget.cancel")}
-              </AlertDialogCancel>
-              <AlertDialogAction onClick={() => executeRetarget(retargetDialog.worksheetId, retargetDialog.newTargetId)}>
-                {t("retarget.confirm")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
+          ) : null}
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setRetargetDialog(null)}>
+              {t("retarget.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={!retargetDialog?.open}
+              onClick={() => {
+                if (retargetDialog?.open) {
+                  executeRetarget(
+                    retargetDialog.worksheetId,
+                    retargetDialog.newTargetId,
+                  );
+                }
+              }}
+            >
+              {t("retarget.confirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* Close confirmation dialog */}
-      {closeConfirmDialog?.open && (
-        <AlertDialog open={closeConfirmDialog.open} onOpenChange={(open) => !open && setCloseConfirmDialog(null)}>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle>{t("close.title")}</AlertDialogTitle>
-              <AlertDialogDescription>
-                {t("close.description")}
-              </AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel onClick={() => setCloseConfirmDialog(null)}>
-                {t("close.cancel")}
-              </AlertDialogCancel>
-              <AlertDialogAction onClick={() => executeCloseWorksheet(closeConfirmDialog.worksheetId)}>
-                {t("close.confirm")}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
-      )}
+      <AlertDialog
+        open={Boolean(closeConfirmDialog?.open)}
+        onOpenChange={(open) => {
+          if (!open) setCloseConfirmDialog(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("close.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("close.description")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel onClick={() => setCloseConfirmDialog(null)}>
+              {t("close.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={!closeConfirmDialog?.open}
+              onClick={() => {
+                if (closeConfirmDialog?.open) {
+                  executeCloseWorksheet(closeConfirmDialog.worksheetId);
+                }
+              }}
+            >
+              {t("close.confirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </section>
   );
 }
@@ -2034,7 +2123,9 @@ function ReadyWorksheet({
   clickHouseNamespace,
   themePreference,
   editorHeight,
+  isResizingEditor = false,
   onEditorResizePointerDown,
+  onEditorResizeHandleRef,
   onEditorResizeCommit,
   result,
   error,
@@ -2086,7 +2177,9 @@ function ReadyWorksheet({
   clickHouseNamespace?: SchemaNamespace;
   themePreference: QueryEditorThemePreference;
   editorHeight: number;
+  isResizingEditor?: boolean;
   onEditorResizePointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onEditorResizeHandleRef: (node: HTMLButtonElement | null) => void;
   onEditorResizeCommit: (height: number) => void;
   result: QueryExecuteResponse | null;
   error: QueryExecuteError | null;
@@ -2165,11 +2258,17 @@ function ReadyWorksheet({
           type="button"
           size="sm"
           disabled={!canRun}
+          aria-busy={isExecuting}
           onClick={onRun}
           title={runScopeLabel}
           aria-description={runScopeLabel}
         >
-          <Play className="size-3.5" aria-hidden />
+          <IconMorph
+            active={isExecuting}
+            className="size-3.5"
+            idleIcon={<Play className="size-3.5" />}
+            activeIcon={<Loader2 className="size-3.5 animate-spin" />}
+          />
           {t("editor.runReady")}
         </Button>
         {batchAvailable && (
@@ -2183,18 +2282,6 @@ function ReadyWorksheet({
             {t("batch.run")}
           </Button>
         )}
-        {isExecuting ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={onCancel}
-            disabled={cancellation.phase !== "idle"}
-            data-testid="cancel-execution"
-          >
-            {cancellation.phase === "requested" ? t("editor.cancelling") : t("editor.cancel")}
-          </Button>
-        ) : null}
         {explainEnabled || explainState.status !== "idle" ? (
           <Button
             ref={explainTriggerRef}
@@ -2202,12 +2289,23 @@ function ReadyWorksheet({
             size="sm"
             variant="outline"
             disabled={explainButtonDisabled}
+            aria-busy={explainLoading}
             onClick={onExplain}
             aria-label={t("explain.trigger")}
             data-testid="explain-trigger"
           >
-            <SearchCode className="size-3.5" aria-hidden />
-            {explainLoading ? t("explain.loading") : t("explain.trigger")}
+            <IconMorph
+              active={explainLoading}
+              className="size-3.5"
+              idleIcon={<SearchCode className="size-3.5" />}
+              activeIcon={<Loader2 className="size-3.5 animate-spin" />}
+            />
+            <StablePendingLabel
+              pending={explainLoading}
+              showSpinner={false}
+              idle={t("explain.trigger")}
+              pendingLabel={t("explain.loading")}
+            />
           </Button>
         ) : null}
         {onFormat && (
@@ -2241,17 +2339,53 @@ function ReadyWorksheet({
             disabled={batch?.phase === "running"}
             aria-invalid={!draftResult.valid || undefined}
             aria-describedby={!draftResult.valid ? "max-rows-range-error" : undefined}
-            className="h-8 w-20"
+            className="h-8 w-20 tabular-nums"
           />
           {!draftResult.valid && (
-            <p id="max-rows-range-error" role="alert" className="ml-1 text-xs text-rose-700 dark:text-rose-400">
+            <p id="max-rows-range-error" role="alert" className="ch-arrival ml-1 text-xs text-rose-700 dark:text-rose-400">
               {t("editor.maxRowsRangeError")}
             </p>
           )}
         </label>}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {isExecuting ? t("editor.runReady") : t("editor.ready")}
-        </span>
+        <div className="ml-auto flex items-center gap-2">
+          <div className="inline-flex min-h-7 items-center justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={onCancel}
+              disabled={!isExecuting || cancellation.phase !== "idle"}
+              aria-hidden={!isExecuting || undefined}
+              tabIndex={isExecuting ? undefined : -1}
+              data-testid={isExecuting ? "cancel-execution" : undefined}
+              className={cn(
+                !isExecuting && "invisible pointer-events-none opacity-0",
+              )}
+            >
+              <StablePendingLabel
+                pending={isExecuting && cancellation.phase === "requested"}
+                idle={t("editor.cancel")}
+                pendingLabel={t("editor.cancelling")}
+              />
+            </Button>
+          </div>
+          <span className="inline-flex items-center text-xs text-muted-foreground">
+            <StablePendingLabel
+              pending={isExecuting}
+              showSpinner={false}
+              idle={t("editor.ready")}
+              pendingLabel={
+                <span className="inline-flex items-center gap-1.5">
+                  <span
+                    aria-hidden="true"
+                    className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                  />
+                  {t("editor.running")}
+                </span>
+              }
+            />
+          </span>
+        </div>
         <span data-testid="provenance-state" data-has-provenance={!!previewProvenance} className="sr-only" />
       </div>
 
@@ -2326,6 +2460,7 @@ function ReadyWorksheet({
           onRunScopeChange={setRunScope}
         />
         <button
+          ref={onEditorResizeHandleRef}
           type="button"
           role="separator"
           aria-label={t("editor.resizeEditor")}
@@ -2357,12 +2492,13 @@ function ReadyWorksheet({
             }
           }}
           onPointerDown={onEditorResizePointerDown}
-          className="mt-2 flex h-3 w-full cursor-row-resize items-center justify-center rounded-md border border-transparent text-muted-foreground hover:border-border hover:bg-muted/60 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          data-dragging={isResizingEditor ? "true" : undefined}
+          className="group mt-2 flex h-3 w-full cursor-row-resize touch-none items-center justify-center rounded-md border border-transparent text-muted-foreground transition-colors duration-[var(--motion-micro)] hover:border-border hover:bg-primary/15 data-[dragging=true]:border-primary/40 data-[dragging=true]:bg-primary/20 focus-visible:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
         >
-          <span className="h-1 w-12 rounded-full bg-border" aria-hidden />
+          <span className="h-1 w-12 rounded-full bg-border transition-colors duration-[var(--motion-micro)] group-hover:bg-primary/60 group-data-[dragging=true]:bg-primary" aria-hidden />
         </button>
         {formatError && (
-          <div role="alert" className="mt-2 rounded-lg border border-rose-500/40 bg-rose-500/5 p-3">
+          <div role="alert" className="ch-arrival mt-2 rounded-lg border border-rose-500/40 bg-rose-500/5 p-3">
             <p className="text-sm text-rose-700 dark:text-rose-300">
               {formatError}
             </p>
@@ -2392,7 +2528,14 @@ function ReadyWorksheet({
         </div>
       )}
 
-      <div className="p-3">
+      <div className="relative p-3">
+        {isExecuting && (
+          <div
+            aria-hidden="true"
+            className="ch-progress-indeterminate absolute inset-x-0 top-0 h-0.5 bg-primary/15"
+          />
+        )}
+        <div className={cn("transition-opacity duration-[var(--motion-micro)] ease-[var(--ease-tactile)]", isExecuting && "opacity-65")}>
         {batch ? (
           <WorksheetBatchPanel key={batch.id} batch={batch} exportEnabled={exportEnabled} postgres={engine === "postgresql"} />
         ) : error ? (
@@ -2429,7 +2572,7 @@ function ReadyWorksheet({
                 >
                   {t("paging.previousPage")}
                 </Button>
-                <span className="min-w-16 text-center text-xs text-muted-foreground" aria-live="polite">
+                <span className="min-w-16 text-center text-xs tabular-nums text-muted-foreground" aria-live="polite">
                   {t("paging.page", { page: currentPage })}
                 </span>
                 <Button
@@ -2447,7 +2590,7 @@ function ReadyWorksheet({
                   onValueChange={(value) => onPageSizeChange(Number(value))}
                   disabled={!draftResult.valid || isExecuting}
                 >
-                  <SelectTrigger size="sm" aria-label={t("paging.pageSize")} className="w-24">
+                  <SelectTrigger size="sm" aria-label={t("paging.pageSize")} className="w-24 tabular-nums">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -2480,6 +2623,7 @@ function ReadyWorksheet({
             fallbackFocusRef={runButtonRef}
           />
         )}
+        </div>
       </div>
     </div>
   );
@@ -2492,7 +2636,7 @@ function WorksheetBatchPanel({ batch, exportEnabled, postgres }: { batch: Worksh
   const result = batch.results[selected];
   return (
     <section aria-label={t("batch.results")} className="min-w-0 space-y-2">
-      <p role="status" className="text-sm text-muted-foreground">
+      <p role="status" className="text-sm tabular-nums text-muted-foreground">
         {t(batch.phase === "cancelled" && postgres ? "batch.cancelledPostgres" : `batch.${batch.phase}`,
           { done: batch.results.length, total: batch.total })}
       </p>
@@ -2555,7 +2699,10 @@ function ExecuteResult({ result, navigationCapability, relatedRecordsTriggerRef,
 
   return (
     <div className="space-y-3">
-      <dl className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      <dl
+        key={`result-meta-${safeResult.executionId}`}
+        className="ch-result-fresh flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-1 py-0.5 text-xs tabular-nums text-muted-foreground"
+      >
         <dd>{t("result.rowCount", { count: safeResult.rowCount })}</dd>
         <dd>{t("result.durationMs", { count: safeResult.durationMs })}</dd>
         <dd>{t("result.limitApplied", { limit: safeResult.limitApplied })}</dd>
@@ -2712,19 +2859,32 @@ function ExplainPanel({
       data-testid="explain-panel"
       onKeyDown={handleKeyDown}
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-sm font-medium text-foreground">
-          {t("explain.title")}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm font-medium text-foreground">
+            {t("explain.title")}
+            {state.status === "ready" && state.response ? (
+              <span className="ml-2 text-xs font-normal text-muted-foreground">
+                {state.response.engine}
+              </span>
+            ) : null}
+          </h3>
           {state.status === "ready" && state.response ? (
-            <span className="ml-2 text-xs font-normal text-muted-foreground">
-              {state.response.engine}
-            </span>
-          ) : null}
-          {state.status === "ready" && state.response ? (
-            <span className="ml-3 inline-flex rounded-md border border-border text-xs" role="group" aria-label={t("explain.viewSwitch")}>
+            <SlidingSegmentedControl
+              activeKey={activeView}
+              role="group"
+              aria-label={t("explain.viewSwitch")}
+              className="rounded-md text-xs"
+            >
               <button
                 type="button"
-                className={cn("px-2 py-0.5", activeView === "cards" ? "bg-muted font-medium" : "text-muted-foreground")}
+                data-segment-key="cards"
+                className={cn(
+                  "ch-interactive relative z-10 rounded-sm px-2 py-0.5",
+                  activeView === "cards"
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
                 aria-pressed={activeView === "cards"}
                 onClick={() => setView("cards")}
               >
@@ -2732,23 +2892,37 @@ function ExplainPanel({
               </button>
               <button
                 type="button"
-                className={cn("px-2 py-0.5", activeView === "text" ? "bg-muted font-medium" : "text-muted-foreground")}
+                data-segment-key="text"
+                className={cn(
+                  "ch-interactive relative z-10 rounded-sm px-2 py-0.5",
+                  activeView === "text"
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
                 aria-pressed={activeView === "text"}
                 onClick={() => setView("text")}
               >
                 {t("explain.viewText")}
               </button>
               {supportsSummary && (
-                <button type="button"
-                  className={cn("px-2 py-0.5", activeView === "summary" ? "bg-muted font-medium" : "text-muted-foreground")}
+                <button
+                  type="button"
+                  data-segment-key="summary"
+                  className={cn(
+                    "ch-interactive relative z-10 rounded-sm px-2 py-0.5",
+                    activeView === "summary"
+                      ? "font-medium text-foreground"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
                   aria-pressed={activeView === "summary"}
-                  onClick={() => setView("summary")}>
+                  onClick={() => setView("summary")}
+                >
                   {t("explain.viewSummary")}
                 </button>
               )}
-            </span>
+            </SlidingSegmentedControl>
           ) : null}
-        </h3>
+        </div>
         <Button
           ref={closeRef}
           type="button"
@@ -2763,9 +2937,14 @@ function ExplainPanel({
       </div>
 
       {state.status === "loading" && (
-        <p className="text-sm text-muted-foreground" data-testid="explain-loading">
-          {t("explain.loading")}
-        </p>
+        <div className="space-y-2" data-testid="explain-loading">
+          <p className="inline-flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            {t("explain.loading")}
+          </p>
+          <Skeleton className="h-10 w-full rounded-md" />
+          <Skeleton className="h-10 w-5/6 rounded-md" />
+        </div>
       )}
 
       {state.status === "error" && (
@@ -2898,7 +3077,13 @@ function ExplainPanel({
                             aria-expanded={!collapsed.has(node.id)}
                             onClick={() => toggleBranch(node.id)}
                           >
-                            {collapsed.has(node.id) ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
+                            <ChevronRight
+                              className={cn(
+                                "size-4 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
+                                !collapsed.has(node.id) && "rotate-90",
+                              )}
+                              aria-hidden
+                            />
                           </Button>
                         )}
                         <span className="font-medium text-foreground">
@@ -2925,15 +3110,15 @@ function ExplainPanel({
                           <Badge variant="secondary">{t(`explain.access.${node.access}`)}</Badge>
                         ) : null}
                         {node.totalCost !== undefined ? (
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-xs tabular-nums text-muted-foreground">
                             cost={(node.startupCost ?? node.totalCost).toFixed(2)}..{node.totalCost.toFixed(2)}
                           </span>
                         ) : null}
                         {node.primaryKeyGranules && (
-                          <span className="text-xs text-muted-foreground">{t("explain.primaryKeyGranules", node.primaryKeyGranules)}</span>
+                          <span className="text-xs tabular-nums text-muted-foreground">{t("explain.primaryKeyGranules", node.primaryKeyGranules)}</span>
                         )}
                         {node.estimatedRows !== undefined ? (
-                          <span className="text-xs text-muted-foreground">
+                          <span className="text-xs tabular-nums text-muted-foreground">
                             {t("explain.estimatedRowsLabel")}: {node.estimatedRows}
                           </span>
                         ) : null}
@@ -3400,7 +3585,7 @@ function ResultTable({
           aria-label={copyButtonLabel()}
           data-testid="copy-selection"
         >
-          <Copy className="size-3.5" aria-hidden />
+          <CopyMorphIcon copied={copyFeedback?.type === "success"} />
           {t(isMultiCell ? "result.copyRange" : "result.copyCellValue")}
         </Button>
         {pageViewEnabled && isMultiCell && (
@@ -3459,7 +3644,13 @@ function ResultTable({
             }}>
               <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>
                 {t("result.visibleColumns")}
-                <ChevronDown className="size-3" aria-hidden />
+                <ChevronDown
+                  className={cn(
+                    "size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
+                    columnPickerOpen && "rotate-180",
+                  )}
+                  aria-hidden
+                />
               </PopoverTrigger>
               <PopoverContent align="start" initialFocus={columnSearchRef} className="max-w-[calc(100vw-2rem)]">
                 <PopoverTitle>{t("result.visibleColumns")}</PopoverTitle>
@@ -3499,13 +3690,17 @@ function ResultTable({
                   type="button"
                   size="sm"
                   variant="outline"
+                  className="group/related-trigger"
                   data-testid="related-records"
                 />
               }
             >
               <ListTree className="size-3.5" aria-hidden />
               {t("result.relatedRecords")}
-              <ChevronDown className="size-3" aria-hidden />
+              <ChevronDown
+                className="size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-data-[popup-open]/related-trigger:rotate-180 motion-reduce:transition-none"
+                aria-hidden
+              />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56">
               {eligibleFKs.map((fk) => (
@@ -3526,16 +3721,13 @@ function ResultTable({
           <span
             role="status"
             aria-live="polite"
-            className={cn(
-              "text-xs font-medium",
-              copyFeedback.type === "success"
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-rose-700 dark:text-rose-400",
-            )}
+            className="ch-arrival inline-flex items-center gap-1 text-xs font-medium text-foreground"
           >
             {copyFeedback.type === "success" ? (
-              <Check className="mr-0.5 inline-block size-3" aria-hidden />
-            ) : null}
+              <Check className="size-3 text-[var(--status-success)]" aria-hidden />
+            ) : (
+              <TriangleAlert className="size-3 text-[var(--status-danger)]" aria-hidden />
+            )}
             {copyFeedback.message}
           </span>
         )}
@@ -3584,7 +3776,7 @@ function ResultTable({
               {t("result.resetPageView")}
             </Button>
             {filter?.text ? (
-              <span role="status" className="text-xs text-muted-foreground">
+              <span role="status" className="text-xs tabular-nums text-muted-foreground">
                 {t("result.pageMatchCount", { visible: rows.length, delivered: deliveredRows.length })}
               </span>
             ) : null}
@@ -3656,7 +3848,7 @@ function ResultTable({
                           tabIndex={-1}
                           aria-label={sortLabel}
                           title={sortLabel}
-                          className={cn("inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", direction && "bg-primary/10 text-primary")}
+                          className={cn("ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", direction && "bg-primary/10 text-primary")}
                           onClick={(event) => { event.stopPropagation(); cycleSort(colIndex); }}
                           onKeyDown={(event) => event.stopPropagation()}
                         >
@@ -3668,7 +3860,7 @@ function ResultTable({
                       aria-hidden="true"
                       title={t("result.resizeColumn", { name: column.name })}
                       data-testid="result-column-resize"
-                      className="absolute inset-y-0 right-0 w-3 cursor-col-resize touch-none border-r border-border hover:border-primary hover:bg-primary/15"
+                      className="absolute inset-y-0 right-0 w-3 cursor-col-resize touch-none border-r border-border transition-colors duration-[var(--motion-micro)] hover:border-primary hover:bg-primary/15 active:border-primary active:bg-primary/25"
                       onClick={(event) => event.stopPropagation()}
                       onPointerDown={(event) => {
                         if (event.button !== 0 || !event.isPrimary) return;
@@ -3761,7 +3953,7 @@ function ResultCell({ value, truncated }: { value: QueryResultCellValue; truncat
       {truncated ? (
         <Badge
           variant="outline"
-          className="shrink-0 border-amber-500/50 px-1 py-0 text-[10px] font-medium text-amber-700 dark:text-amber-300"
+          className="shrink-0 border-amber-500/50 px-1 py-0 text-[10px] font-medium text-amber-700 transition-none dark:text-amber-300"
           title={t("result.cellTruncated")}
           aria-label={t("result.cellTruncated")}
           data-testid="cell-truncated-badge"

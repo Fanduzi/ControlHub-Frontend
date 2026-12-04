@@ -12,6 +12,7 @@ import { buildStatusReasonKey } from "@/lib/diagnostic-copy";
 import { hasMissingCollectorHealthObservation } from "@/lib/health-observation-guidance";
 import { isActionableAttention } from "@/lib/overview-attention";
 import { localizeResourceType } from "@/lib/resource-summary";
+import { cn } from "@/lib/utils";
 import { HEALTH_BORDER, HEALTH_METRIC_TEXT, POSTURE_BAR_COLORS } from "@/lib/severity-colors";
 import type { ResourceListViewModel } from "@/types/view-models";
 
@@ -149,6 +150,7 @@ export function OverviewContent({
   const hasMoreAttention = actionableAttention.length > ATTENTION_PAGE_SIZE;
 
   const barTotal = metrics.critical + metrics.warning + metrics.pending;
+  const barRemainder = Math.max(0, metrics.total - barTotal);
 
   return (
     <div className="space-y-6">
@@ -162,7 +164,7 @@ export function OverviewContent({
             <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
               {t("pages.overview.posture.total")}
             </p>
-            <p className="mt-1 text-2xl font-semibold text-foreground">
+            <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
               {metrics.total}
             </p>
           </div>
@@ -170,15 +172,15 @@ export function OverviewContent({
             <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
               {t("pages.overview.posture.critical")}
             </p>
-            <p className={`mt-1 text-2xl font-semibold ${HEALTH_METRIC_TEXT.critical}`}>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums ${HEALTH_METRIC_TEXT.critical}`}>
               {metrics.critical}
             </p>
           </div>
-          <div className="bg-background px-4 py-4 border-l-2 border-l-yellow-500 dark:border-l-yellow-400">
+          <div className="bg-background px-4 py-4 border-l-2 border-l-amber-500 dark:border-l-amber-400">
             <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
               {t("pages.overview.posture.warning")}
             </p>
-            <p className={`mt-1 text-2xl font-semibold ${HEALTH_METRIC_TEXT.warning}`}>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums ${HEALTH_METRIC_TEXT.warning}`}>
               {metrics.warning}
             </p>
           </div>
@@ -186,7 +188,7 @@ export function OverviewContent({
             <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
               {t("pages.overview.posture.pending")}
             </p>
-            <p className={`mt-1 text-2xl font-semibold ${HEALTH_METRIC_TEXT.pending}`}>
+            <p className={`mt-1 text-2xl font-semibold tabular-nums ${HEALTH_METRIC_TEXT.pending}`}>
               {metrics.pending}
             </p>
           </div>
@@ -194,24 +196,32 @@ export function OverviewContent({
 
         {barTotal > 0 && metrics.total > 0 && (
           <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-muted">
-            {metrics.critical > 0 && (
-              <div
-                className={`${POSTURE_BAR_COLORS.critical} transition-[width] duration-300`}
-                style={{ width: `${(metrics.critical / metrics.total) * 100}%` }}
-              />
-            )}
-            {metrics.warning > 0 && (
-              <div
-                className={`${POSTURE_BAR_COLORS.warning} transition-[width] duration-300`}
-                style={{ width: `${(metrics.warning / metrics.total) * 100}%` }}
-              />
-            )}
-            {metrics.pending > 0 && (
-              <div
-                className={`${POSTURE_BAR_COLORS.pending} transition-[width] duration-300`}
-                style={{ width: `${(metrics.pending / metrics.total) * 100}%` }}
-              />
-            )}
+            <div
+              className={cn(
+                POSTURE_BAR_COLORS.critical,
+                "min-w-0 basis-0 transition-[flex-grow] duration-[var(--motion-enter-standard)] ease-[var(--ease-out-fluid)]",
+              )}
+              style={{ flexGrow: metrics.critical }}
+            />
+            <div
+              className={cn(
+                POSTURE_BAR_COLORS.warning,
+                "min-w-0 basis-0 transition-[flex-grow] duration-[var(--motion-enter-standard)] ease-[var(--ease-out-fluid)]",
+              )}
+              style={{ flexGrow: metrics.warning }}
+            />
+            <div
+              className={cn(
+                POSTURE_BAR_COLORS.pending,
+                "min-w-0 basis-0 transition-[flex-grow] duration-[var(--motion-enter-standard)] ease-[var(--ease-out-fluid)]",
+              )}
+              style={{ flexGrow: metrics.pending }}
+            />
+            <div
+              aria-hidden="true"
+              className="min-w-0 basis-0 transition-[flex-grow] duration-[var(--motion-enter-standard)] ease-[var(--ease-out-fluid)]"
+              style={{ flexGrow: barRemainder }}
+            />
           </div>
         )}
       </DetailPanel>
@@ -266,7 +276,7 @@ export function OverviewContent({
                 {visibleAttention.map((resource) => (
                   <tr
                     key={resource.id}
-                    className={`border-b border-border/50 transition-colors hover:bg-muted/30 ${attentionRowColor(resource)}`}
+                    className={`border-b border-border/50 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45 ${attentionRowColor(resource)}`}
                   >
                     <td className="px-3 py-2">
                       <Link
@@ -318,7 +328,7 @@ export function OverviewContent({
                   aria-controls="overview-attention-table"
                   aria-expanded={isAttentionExpanded}
                   onClick={() => setIsAttentionExpanded((expanded) => !expanded)}
-                  className="text-sm text-primary hover:underline"
+                  className="ch-interactive text-sm text-primary hover:underline"
                 >
                   {t(
                     isAttentionExpanded

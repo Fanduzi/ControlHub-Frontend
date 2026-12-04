@@ -23,10 +23,15 @@ export function ResourceDetailSheetLoader({
 }: ResourceDetailSheetLoaderProps) {
   const [detailResource, setDetailResource] =
     useState<ResourceDetailViewModel | null>(null);
+  const [failedResourceId, setFailedResourceId] = useState<number | null>(null);
   const [detailRefresh, setDetailRefresh] = useState(0);
   const requestedResourceId = open ? (resource?.id ?? null) : null;
+  const loadError =
+    requestedResourceId !== null && failedResourceId === requestedResourceId;
   const loading =
-    requestedResourceId !== null && detailResource?.id !== requestedResourceId;
+    requestedResourceId !== null &&
+    detailResource?.id !== requestedResourceId &&
+    !loadError;
 
   useEffect(() => {
     let cancelled = false;
@@ -38,12 +43,14 @@ export function ResourceDetailSheetLoader({
     getResourceViewModel(requestedResourceId)
       .then((nextResource) => {
         if (!cancelled) {
+          setFailedResourceId(null);
           setDetailResource(nextResource);
         }
       })
       .catch(() => {
         if (!cancelled) {
           setDetailResource(null);
+          setFailedResourceId(requestedResourceId);
         }
       });
     return () => {
@@ -59,7 +66,13 @@ export function ResourceDetailSheetLoader({
         detailResource?.id === requestedResourceId ? detailResource : resource
       }
       loading={loading}
+      loadError={loadError}
+      onRetryLoad={() => {
+        setFailedResourceId(null);
+        setDetailRefresh((value) => value + 1);
+      }}
       onArchiveChange={() => {
+        setFailedResourceId(null);
         setDetailResource(null);
         setDetailRefresh((value) => value + 1);
       }}

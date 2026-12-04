@@ -1,9 +1,12 @@
 "use client";
 
 import { useEffect, useId, useState } from "react";
+import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 
+import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { browseDisclosureCatalog } from "@/services/query-disclosure";
 import type { DisclosureCatalog, DisclosurePolicy, DisclosurePolicyScope } from "@/types/query-disclosure";
 import type { QueryTarget } from "@/types/query-target";
@@ -69,11 +72,23 @@ export function QueryDisclosureCatalog({ target, initialDatabase, initiallyOpen,
           <p className="text-sm text-muted-foreground">{t("catalog.description")}</p>
         </div>
         <Button type="button" variant="outline" size="sm" aria-expanded={open} onClick={() => {
-          if (open) setResult(undefined);
+          if (!open) {
+            setResult(undefined);
+            setRetry((value) => value + 1);
+          }
           setOpen(!open);
-        }}>{t(open ? "catalog.hide" : "catalog.browse")}</Button>
+        }}>
+          {t(open ? "catalog.hide" : "catalog.browse")}
+          <ChevronDown
+            aria-hidden="true"
+            className={cn(
+              "ml-1 size-3.5 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
+              open && "rotate-180",
+            )}
+          />
+        </Button>
       </div>
-      {open && <>
+      <CollapsibleMotion open={open} innerClassName="space-y-3 pt-1">
         {postgres && <div className="flex flex-wrap items-center gap-2">
           <label htmlFor={connectionId} className="text-sm">{t("catalog.connection")}</label>
           <select id={connectionId} value={validConnection ? database : ""} onChange={(event) => {
@@ -87,7 +102,7 @@ export function QueryDisclosureCatalog({ target, initialDatabase, initiallyOpen,
         </div>}
         {!validConnection ? <p role="status" className="text-sm text-muted-foreground">{t("catalog.chooseConnection")}</p>
           : current === null ? <p role="status" className="text-sm text-muted-foreground">{t("catalog.loading")}</p>
-          : data === null ? <div className="flex items-center gap-2">
+          : data === null ? <div className="ch-arrival flex items-center gap-2">
             <p role="alert" className="text-sm text-destructive">{t("catalog.unavailable")}</p>
             <Button type="button" variant="outline" size="sm" onClick={() => setRetry((value) => value + 1)}>{t("catalog.retry")}</Button>
             {table !== undefined && <Button type="button" variant="ghost" size="sm" onClick={() => setTable(undefined)}>{t("catalog.back")}</Button>}
@@ -109,7 +124,7 @@ export function QueryDisclosureCatalog({ target, initialDatabase, initiallyOpen,
                     {detail.columns?.map((col) => {
                       const policy = policyByColumn.get(col.name);
                       const mode = policy?.mode;
-                      return <tr key={col.name} className="border-b align-top last:border-0">
+                      return <tr key={col.name} className="border-b align-top transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45 last:border-0">
                         <td className="px-2 py-2"><Button type="button" variant="link" size="sm" className="h-auto max-w-full whitespace-normal break-all p-0 font-mono"
                           disabled={policies === null} onClick={() => onSelect({ targetResourceId: data.targetId, databaseName: data.database,
                             ...(data.schema !== undefined && { schemaName: data.schema }), objectName: detail.name, columnName: col.name }, policy)}>{col.name}</Button>
@@ -125,7 +140,7 @@ export function QueryDisclosureCatalog({ target, initialDatabase, initiallyOpen,
               {data.truncated && <p className="text-xs text-muted-foreground">{t("catalog.columnLimit")}</p>}
             </> : <>
               {data.tables.length ? <ul className="divide-y">
-                {data.tables.map((item) => <li key={item.name} className="grid gap-1 py-2 sm:grid-cols-[minmax(8rem,1fr)_2fr]">
+                {data.tables.map((item) => <li key={item.name} className="grid gap-1 px-1 py-2 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45 sm:grid-cols-[minmax(8rem,1fr)_2fr]">
                   <Button type="button" size="sm" variant="link" className="h-auto justify-self-start whitespace-normal break-all p-0 font-mono" onClick={() => setTable(item.name)}>{item.name}</Button>
                   {item.comment && <span className="break-words text-sm text-muted-foreground">{item.comment}</span>}
                 </li>)}
@@ -136,7 +151,7 @@ export function QueryDisclosureCatalog({ target, initialDatabase, initiallyOpen,
               </div>}
             </>}
           </>}
-      </>}
+      </CollapsibleMotion>
     </section>
   );
 }

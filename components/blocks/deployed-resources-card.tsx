@@ -52,7 +52,7 @@ export function DeployedResourcesCard({ relations }: DeployedResourcesCardProps)
             const displayName = related?.displayName ?? relation.relatedResourceName;
 
             return (
-              <tr key={relation.id} className="group">
+              <tr key={relation.id} className="group transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45">
                 <td className="px-4 py-2">
                   {related ? (
                     <ResourceLink href={`/resources/${related.id}`}>

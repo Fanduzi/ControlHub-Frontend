@@ -32,7 +32,7 @@ export default async function InvestigationDetailPage({ params }: { params: Prom
       <RerunInvestigationButton runId={run.id} />
       <SavedInvestigationView run={run} environment={t("environment", { id: run.environmentId })} locale={locale} />
       <p className="text-sm">
-        <Link href="/investigations" className="underline underline-offset-4">{t("back")}</Link>
+        <Link href="/investigations" className="underline underline-offset-4 hover:text-primary">{t("back")}</Link>
       </p>
     </div>
   );
