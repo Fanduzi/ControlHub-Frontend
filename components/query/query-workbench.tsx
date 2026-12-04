@@ -185,6 +185,15 @@ export function QueryWorkbench({
     objectsDragCleanupRef.current?.();
   }, []);
 
+  const handleObjectsResizeHandleRef = useCallback(
+    (node: HTMLButtonElement | null) => {
+      if (!node) {
+        objectsDragCleanupRef.current?.();
+      }
+    },
+    [],
+  );
+
   function handleObjectsResizePointerDown(
     event: React.PointerEvent<HTMLButtonElement>,
   ) {
@@ -702,6 +711,7 @@ export function QueryWorkbench({
                 </aside>
 
                 <button
+                  ref={handleObjectsResizeHandleRef}
                   type="button"
                   role="separator"
                   aria-orientation="vertical"

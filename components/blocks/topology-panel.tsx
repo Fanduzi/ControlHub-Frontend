@@ -97,6 +97,7 @@ function TopologyPanelInner({
   );
   const topologyRequestGeneration = useRef(0);
   const topologyRequestController = useRef<AbortController | null>(null);
+  const panelContainerRef = useRef<HTMLDivElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const exitExpandedRef = useRef<HTMLButtonElement>(null);
   const nodePopupReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -608,7 +609,7 @@ function TopologyPanelInner({
   );
 
   return (
-    <div className={cn("space-y-3", className)}>
+    <div ref={panelContainerRef} tabIndex={-1} className={cn("space-y-3 outline-none", className)}>
       {!expanded && (
         <>
           {isEnvironmentTopology ? renderEnvironmentControls() : <TopologyControls
@@ -636,7 +637,7 @@ function TopologyPanelInner({
           <DialogPrimitive.Backdrop className="ch-overlay-backdrop fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
           <DialogPrimitive.Popup
             initialFocus={exitExpandedRef}
-            finalFocus={expandButtonRef}
+            finalFocus={() => expandButtonRef.current ?? panelContainerRef.current}
             inert={!expanded || undefined}
             aria-label={t("topology.title")}
             data-testid="topology-expanded-overlay"

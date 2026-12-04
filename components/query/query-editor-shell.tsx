@@ -1139,6 +1139,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     editorDragCleanupRef.current?.();
   }, []);
 
+  const handleEditorResizeHandleRef = useCallback((node: HTMLButtonElement | null) => {
+    if (!node) {
+      editorDragCleanupRef.current?.();
+    }
+  }, []);
+
   function handleEditorResizePointerDown(
     event: ReactPointerEvent<HTMLButtonElement>,
   ) {
@@ -1768,6 +1774,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               editorHeight={editorHeight}
               isResizingEditor={isResizingEditor}
               onEditorResizePointerDown={handleEditorResizePointerDown}
+              onEditorResizeHandleRef={handleEditorResizeHandleRef}
               onEditorResizeCommit={handleEditorResizeCommit}
               result={activeWorksheet.result}
               error={activeWorksheet.error}
@@ -2118,6 +2125,7 @@ function ReadyWorksheet({
   editorHeight,
   isResizingEditor = false,
   onEditorResizePointerDown,
+  onEditorResizeHandleRef,
   onEditorResizeCommit,
   result,
   error,
@@ -2171,6 +2179,7 @@ function ReadyWorksheet({
   editorHeight: number;
   isResizingEditor?: boolean;
   onEditorResizePointerDown: (event: ReactPointerEvent<HTMLButtonElement>) => void;
+  onEditorResizeHandleRef: (node: HTMLButtonElement | null) => void;
   onEditorResizeCommit: (height: number) => void;
   result: QueryExecuteResponse | null;
   error: QueryExecuteError | null;
@@ -2451,6 +2460,7 @@ function ReadyWorksheet({
           onRunScopeChange={setRunScope}
         />
         <button
+          ref={onEditorResizeHandleRef}
           type="button"
           role="separator"
           aria-label={t("editor.resizeEditor")}

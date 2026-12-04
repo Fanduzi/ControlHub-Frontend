@@ -1,8 +1,10 @@
 import fs from "node:fs";
 import path from "node:path";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 
+import en from "@/messages/en.json";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
@@ -18,6 +20,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { useLatchedValue } from "@/hooks/use-latched-value";
 import { SchemaCatalog } from "@/lib/schema-catalog";
 
@@ -119,7 +127,7 @@ describe("Motion system primitives and CSS contracts", () => {
   });
 
   it("SlidingSegmentedControl remeasures indicator when a sibling resizes without container resize", () => {
-    const observed = new Set<Element>();
+    const observed = new Map<Element, ResizeObserverOptions | undefined>();
     let resizeCallback: ResizeObserverCallback | null = null;
     const OriginalRO = globalThis.ResizeObserver;
 
@@ -127,8 +135,8 @@ describe("Motion system primitives and CSS contracts", () => {
       constructor(cb: ResizeObserverCallback) {
         resizeCallback = cb;
       }
-      observe(target: Element) {
-        observed.add(target);
+      observe(target: Element, options?: ResizeObserverOptions) {
+        observed.set(target, options);
       }
       unobserve(target: Element) {
         observed.delete(target);
@@ -159,9 +167,9 @@ describe("Motion system primitives and CSS contracts", () => {
       Object.defineProperty(segB, "offsetWidth", { get: () => 60, configurable: true });
       Object.defineProperty(segB, "offsetHeight", { get: () => 28, configurable: true });
 
-      // Both segment elements are observed, while the indicator itself is excluded
-      expect(observed.has(segA)).toBe(true);
-      expect(observed.has(segB)).toBe(true);
+      // Both segment elements are observed with border-box, while the indicator itself is excluded
+      expect(observed.get(segA)).toEqual({ box: "border-box" });
+      expect(observed.get(segB)).toEqual({ box: "border-box" });
 
       act(() => {
         resizeCallback?.([], {} as ResizeObserver);
@@ -182,7 +190,7 @@ describe("Motion system primitives and CSS contracts", () => {
     }
   });
 
-  it("AlertDialog marks its popup inert immediately on close so dismissed confirmations cannot fire", () => {
+  it("AlertDialog stays inert while exit animation is held open and cannot invoke Confirm", () => {
     const onConfirm = vi.fn();
     const { rerender } = render(
       <AlertDialog open={true} onOpenChange={() => {}}>
@@ -199,9 +207,16 @@ describe("Motion system primitives and CSS contracts", () => {
       </AlertDialog>,
     );
 
-    const popup = document.querySelector('[data-slot="alert-dialog-content"]');
+    const popup = document.querySelector<HTMLElement>('[data-slot="alert-dialog-content"]')!;
     expect(popup).toBeInTheDocument();
     expect(popup).not.toHaveAttribute("inert");
+
+    // Hold Base UI's exit animation open so the popup remains mounted during exit
+    let resolveExit!: () => void;
+    const exitFinished = new Promise<void>((resolve) => {
+      resolveExit = resolve;
+    });
+    popup.getAnimations = () => [{ finished: exitFinished } as unknown as Animation];
 
     rerender(
       <AlertDialog open={false} onOpenChange={() => {}}>
@@ -218,11 +233,38 @@ describe("Motion system primitives and CSS contracts", () => {
       </AlertDialog>,
     );
 
-    const exitingPopup = document.querySelector('[data-slot="alert-dialog-content"]');
-    if (exitingPopup) {
-      expect(exitingPopup).toHaveAttribute("inert");
-    }
+    const exitingPopup = document.querySelector<HTMLElement>('[data-slot="alert-dialog-content"]');
+    expect(exitingPopup).toBeInTheDocument();
+    expect(exitingPopup).toHaveAttribute("inert");
     expect(onConfirm).not.toHaveBeenCalled();
+    resolveExit();
+  });
+
+  it("uncontrolled Dialog stays interactive when onOpenChange cancels dismissal", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <Dialog
+          defaultOpen={true}
+          onOpenChange={(nextOpen, details) => {
+            if (!nextOpen) details.cancel();
+          }}
+        >
+          <DialogContent>
+            <DialogTitle>Protected dialog</DialogTitle>
+            <DialogDescription>Cannot dismiss with Escape</DialogDescription>
+          </DialogContent>
+        </Dialog>
+      </NextIntlClientProvider>,
+    );
+
+    const popup = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;
+    expect(popup).toBeInTheDocument();
+    expect(popup).not.toHaveAttribute("inert");
+
+    fireEvent.keyDown(popup, { key: "Escape" });
+
+    expect(document.querySelector('[data-slot="dialog-content"]')).toBeInTheDocument();
+    expect(document.querySelector('[data-slot="dialog-content"]')).not.toHaveAttribute("inert");
   });
 
   it("SchemaCatalog.ensureSchemas releases loading state when aborted so retries succeed", async () => {

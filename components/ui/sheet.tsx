@@ -60,10 +60,10 @@ function Sheet({
     nextOpen,
     eventDetails,
   ) => {
-    if (open === undefined) {
+    onOpenChange?.(nextOpen, eventDetails);
+    if (open === undefined && !eventDetails.isCanceled) {
       setUncontrolledOpen(nextOpen);
     }
-    onOpenChange?.(nextOpen, eventDetails);
   };
 
   return (
@@ -166,10 +166,25 @@ function SheetContent({
     }
   }, []);
 
+  const cancelResizeDrag = React.useCallback(() => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    activePointerId.current = null;
+    setIsDragging(false);
+    document.body.classList.remove("select-none");
+  }, []);
+
+  React.useEffect(() => {
+    if (!isOpen) {
+      cancelResizeDrag();
+    }
+  }, [isOpen, cancelResizeDrag]);
+
   React.useEffect(() => {
     return () => {
       if (dragging.current) {
         dragging.current = false;
+        activePointerId.current = null;
         document.body.classList.remove("select-none");
       }
     };

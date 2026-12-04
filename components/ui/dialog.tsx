@@ -24,10 +24,10 @@ function Dialog({
     nextOpen,
     eventDetails
   ) => {
-    if (open === undefined) {
+    onOpenChange?.(nextOpen, eventDetails)
+    if (open === undefined && !eventDetails.isCanceled) {
       setUncontrolledOpen(nextOpen)
     }
-    onOpenChange?.(nextOpen, eventDetails)
   }
 
   return (

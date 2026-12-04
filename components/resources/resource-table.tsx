@@ -443,8 +443,6 @@ export function ResourceTable({
     try {
       await confirmBulkResourceMutation(bulkRequest, preview.fingerprint);
       setBulkOpen(false);
-      setPreview(null);
-      setBulkRequest(null);
       setRowSelection({});
       router.refresh();
     } catch (error) {

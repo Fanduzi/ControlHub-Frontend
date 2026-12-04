@@ -69,6 +69,7 @@ export function TopologyNodePopup({
     >
       <DialogPrimitive.Portal>
         <DialogPrimitive.Backdrop
+          forceRender
           className="ch-overlay-backdrop fixed inset-0 z-[60] bg-black/15 dark:bg-black/40"
           data-testid="topology-node-popup-overlay"
         />

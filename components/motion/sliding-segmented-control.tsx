@@ -116,15 +116,24 @@ export function SlidingSegmentedControl({
           })
         : null;
 
+    const observeBorderBox = (el: HTMLElement) => {
+      if (!resizeObserver) return;
+      try {
+        resizeObserver.observe(el, { box: "border-box" });
+      } catch {
+        resizeObserver.observe(el);
+      }
+    };
+
     const syncObservedSegments = () => {
       if (!resizeObserver) return;
       resizeObserver.disconnect();
-      resizeObserver.observe(container);
+      observeBorderBox(container);
       const segments = container.querySelectorAll<HTMLElement>(
         "[data-segment-key]",
       );
       for (const segment of segments) {
-        resizeObserver.observe(segment);
+        observeBorderBox(segment);
       }
     };
 
