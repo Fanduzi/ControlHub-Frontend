@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
+import { ErrorRateEvidence } from "@/components/resources/error-rate-evidence";
 import { LatencyEvidence } from "@/components/resources/latency-evidence";
 import { SaveInvestigationForm } from "@/components/investigations/save-investigation-form";
 import type { AppLocale } from "@/i18n/locales";
@@ -73,6 +74,9 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
           )}
           {investigation.latency && selected
             ? await LatencyEvidence({ latency: investigation.latency, deployedAt: selected.deployedAt, locale })
+            : null}
+          {investigation.errorRate && selected
+            ? await ErrorRateEvidence({ errorRate: investigation.errorRate, deployedAt: selected.deployedAt, locale })
             : null}
           {selected && investigation.captureToken ? (
             <SaveInvestigationForm

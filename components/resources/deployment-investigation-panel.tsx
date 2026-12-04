@@ -53,6 +53,7 @@ export async function DeploymentInvestigationPanel({ investigation, environment,
                         <li key={deployment.eventId} className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                           <time dateTime={deployment.deployedAt}>{format(deployment.deployedAt)}</time>
                           <a href={deployment.sourceUrl} className="text-primary underline underline-offset-4">{t("source")}</a>
+                          <Link href={`/resources/${service.serviceId}?deployment=${encodeURIComponent(deployment.eventId)}#service-investigation`} className="text-primary underline underline-offset-4">{t("investigate")}</Link>
                         </li>
                       ))}
                     </ul>

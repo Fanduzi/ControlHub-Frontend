@@ -77,6 +77,7 @@ describe("Sidebar", () => {
 
     expect(screen.queryByRole("link", { name: "Audits" })).toBeNull();
     expect(screen.getByRole("link", { name: "Resources" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Investigations" })).toHaveAttribute("href", "/investigations");
   });
 
   it("shows the audits navigation for administrators", () => {
@@ -111,6 +112,10 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
       "href",
       "/databases",
+    );
+    expect(screen.getByRole("link", { name: "Investigations" })).toHaveAttribute(
+      "href",
+      "/investigations",
     );
     expect(screen.getByRole("link", { name: "Audits" })).toHaveAttribute(
       "href",

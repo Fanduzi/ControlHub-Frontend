@@ -216,6 +216,10 @@
       "title": "查询工作台",
       "description": "受治理的只读查询 · 仅对已就绪目标运行"
     },
+    "investigations": {
+      "title": "服务排查",
+      "description": "已保存的服务发布排查记录"
+    },
     "audits": {
       "title": "审计",
       "description": "最近的基线变更与操作动作"
@@ -483,7 +487,7 @@
         "emptyDisplayedDeployments": "该服务没有可显示的部署回执。",
         "deploymentsTruncated": "部署覆盖不完整，仅显示最近匹配的回执。",
         "topologyTruncated": "依赖覆盖不完整，仅显示部分记录的关系。",
-        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖和延迟证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。"},
+        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖、延迟和错误率证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "visibility": "可见性", "visibilityOptions": {"personal": "个人", "shared": "共享"}, "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。"},
         "latency": {
           "title": "请求延迟",
           "source": "来源 {source} · {metric}",
@@ -498,6 +502,22 @@
             "no_data": "该服务在此时间窗内没有采样。",
             "source_unavailable": "延迟来源没有响应，上方部署证据不受影响。",
             "disabled": "该实例未配置延迟来源。"
+          }
+        },
+        "errorRate": {
+          "title": "请求错误率",
+          "source": "来源 {source} · {metric}",
+          "window": "调查时间窗",
+          "step": "步长 {seconds}s",
+          "sampled": "采集于 {at}",
+          "deployment": "部署",
+          "range": "峰值错误率 {peak}%，共 {count} 个采样",
+          "gaps": "已查询的时间点中有采样缺失。",
+          "chartLabel": "部署前后的请求错误率：{count} 个采样，峰值 {peak}%，部署时间 {at}。",
+          "state": {
+            "no_data": "错误率来源在该服务及时间窗内没有返回采样。",
+            "source_unavailable": "错误率来源没有响应。",
+            "disabled": "该实例未配置错误率指标。"
           }
         },
         "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"}
@@ -517,6 +537,7 @@
         "owner": "台账负责人 {owner}",
         "unassigned": "责任方尚未登记。",
         "source": "部署来源",
+        "investigate": "进入服务排查",
         "freshness": {
           "current": "近期依赖证据",
           "unknown": "依赖证据新鲜度未知",
@@ -528,6 +549,7 @@
         "revision": "来源版本",
         "team": "声明的责任团队",
         "database": "声明的数据库依赖",
+        "dependencies": "声明的依赖",
         "lastAttempt": "最近同步尝试",
         "lastSuccess": "最后成功同步",
         "missing": "自 {time} 起从来源缺失。以下为最后一次成功同步的声明。",
@@ -610,10 +632,14 @@
     "investigations": {
       "eyebrow": "调查",
       "title": "已保存的调查",
-      "description": "按负责人保存的快照，重新打开看到记录当时的证据。",
+      "description": "已保存的个人与团队共享快照，重新打开看到记录当时的证据。",
       "empty": "还没有保存的调查。打开一次服务部署并保存。",
       "noDeployment": "无部署",
-      "rerunOf": "#{id} 的重跑"
+      "rerunOf": "#{id} 的重跑",
+      "scopeLabel": "调查范围",
+      "scopes": {"all": "全部", "personal": "个人", "shared": "共享"},
+      "visibility": {"personal": "个人", "shared": "共享"},
+      "author": "作者 {author}"
     },
     "investigationDetail": {
       "eyebrow": "调查 #{id}",
@@ -623,11 +649,16 @@
       "captured": "保存于 {at}",
       "scope": "{environment} · {service}",
       "environment": "环境 #{id}",
+      "visibility": {"personal": "个人", "shared": "共享"},
+      "author": "作者 {author}",
       "rerunOf": "重跑自",
       "conclusion": "结论",
       "deployment": "部署",
       "source": "部署来源",
       "execution": "关联执行",
+      "executionSummary": "{engine} · {status} · {rowCount} 行",
+      "executionStatus": {"succeeded": "成功", "failed": "失败", "timeout": "超时", "cancelled": "已取消"},
+      "executionRedacted": "执行 ID 和锁等待详情仅对作者可见。",
       "dependencies": "已记录依赖",
       "noDependencies": "该环境中没有已记录的 depends_on 目标。",
       "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"},

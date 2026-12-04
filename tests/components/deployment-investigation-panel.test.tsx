@@ -61,5 +61,27 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
         : "当前结果未显示此服务的部署凭证。")).toBeInTheDocument();
       expect(screen.queryByText(messages.emptyDeployments)).not.toBeInTheDocument();
     });
+
+    it("deep-links each deployment into the service investigation", async () => {
+      const services: DeploymentInvestigation["services"] = [{
+        serviceId: 5,
+        name: "Backend",
+        freshness: "current",
+        deployments: [{
+          eventId: "staging-deploy 7",
+          serviceId: 5,
+          environmentId: 2,
+          deployedAt: "2026-12-02T21:00:00Z",
+          sourceUrl: "https://github.com/Fanduzi/ControlHub-Backend/commit/46ac6c44a46e492f45964912fd5d3f16183f6092",
+        }],
+      }];
+      await renderPanel({ ...investigation, services });
+
+      expect(screen.getByRole("link", { name: messages.investigate })).toHaveAttribute(
+        "href",
+        "/resources/5?deployment=staging-deploy%207#service-investigation",
+      );
+      expect(screen.getByRole("link", { name: messages.source })).toHaveAttribute("href", services[0].deployments[0].sourceUrl);
+    });
   });
 }

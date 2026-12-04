@@ -216,6 +216,10 @@
       "title": "Query Workbench",
       "description": "Governed read-only queries · runs only against ready targets"
     },
+    "investigations": {
+      "title": "Investigations",
+      "description": "Saved service deployment investigations"
+    },
     "audits": {
       "title": "Audits",
       "description": "Recent baseline changes and operator actions"
@@ -483,7 +487,7 @@
         "emptyDisplayedDeployments": "No deployment receipts shown for this service.",
         "deploymentsTruncated": "Deployment coverage is incomplete. Showing the most recent matching receipts.",
         "topologyTruncated": "Dependency coverage is incomplete. Only part of the recorded graph is shown.",
-        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies and latency as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference."},
+        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies, latency, and error rate as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "visibility": "Visibility", "visibilityOptions": {"personal": "Personal", "shared": "Shared"}, "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference."},
         "latency": {
           "title": "Request latency",
           "source": "Source {source} · {metric}",
@@ -498,6 +502,22 @@
             "no_data": "The source returned no samples for this service and window.",
             "source_unavailable": "The latency source did not answer. The deployment evidence above is unaffected.",
             "disabled": "No latency source is configured for this instance."
+          }
+        },
+        "errorRate": {
+          "title": "Request error rate",
+          "source": "Source {source} · {metric}",
+          "window": "Investigation window",
+          "step": "step {seconds}s",
+          "sampled": "captured {at}",
+          "deployment": "Deployment",
+          "range": "Peak error rate {peak}% over {count} samples",
+          "gaps": "Samples are missing at some elapsed steps.",
+          "chartLabel": "Request error rate around the deployment. {count} samples, peak {peak}%, deployment at {at}.",
+          "state": {
+            "no_data": "The error-rate source returned no samples for this service and window.",
+            "source_unavailable": "The error-rate source did not respond.",
+            "disabled": "No error-rate metric is configured for this instance."
           }
         },
         "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"}
@@ -517,6 +537,7 @@
         "owner": "Inventory owner {owner}",
         "unassigned": "Responsibility is unassigned.",
         "source": "Deployment source",
+        "investigate": "Open investigation",
         "freshness": {
           "current": "Recent dependency evidence",
           "unknown": "Dependency freshness unknown",
@@ -528,6 +549,7 @@
         "revision": "Source revision",
         "team": "Declared responsibility team",
         "database": "Declared database dependency",
+        "dependencies": "Declared dependencies",
         "lastAttempt": "Latest sync attempt",
         "lastSuccess": "Last successful sync",
         "missing": "Missing from the source since {time}. Showing the last successful declaration.",
@@ -610,10 +632,14 @@
     "investigations": {
       "eyebrow": "Investigations",
       "title": "Saved investigations",
-      "description": "Owner-scoped captures. Reopening shows the evidence as it was recorded.",
+      "description": "Saved personal and team-shared captures. Reopening shows the evidence as it was recorded.",
       "empty": "No investigation saved yet. Open a service deployment and save one.",
       "noDeployment": "no deployment",
-      "rerunOf": "Re-run of #{id}"
+      "rerunOf": "Re-run of #{id}",
+      "scopeLabel": "Investigation scope",
+      "scopes": {"all": "All", "personal": "Personal", "shared": "Shared"},
+      "visibility": {"personal": "Personal", "shared": "Shared"},
+      "author": "By {author}"
     },
     "investigationDetail": {
       "eyebrow": "Investigation #{id}",
@@ -623,11 +649,16 @@
       "captured": "Captured {at}",
       "scope": "{environment} · {service}",
       "environment": "Environment #{id}",
+      "visibility": {"personal": "Personal", "shared": "Shared"},
+      "author": "By {author}",
       "rerunOf": "Re-run of",
       "conclusion": "Conclusion",
       "deployment": "Deployment",
       "source": "Deployment source",
       "execution": "Linked execution",
+      "executionSummary": "{engine} · {status} · {rowCount} row(s)",
+      "executionStatus": {"succeeded": "succeeded", "failed": "failed", "timeout": "timeout", "cancelled": "cancelled"},
+      "executionRedacted": "Execution ID and lock details are visible only to the author.",
       "dependencies": "Recorded dependencies",
       "noDependencies": "No recorded depends_on target in this environment.",
       "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"},

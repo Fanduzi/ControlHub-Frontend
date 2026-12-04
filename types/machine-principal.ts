@@ -4,6 +4,7 @@ export const MACHINE_PRINCIPAL_SCOPES = [
   { value: "governed-select", label: "Governed select" },
   { value: "audit:read", label: "Audit read" },
   { value: "named-views:read", label: "Named views read" },
+  { value: "deployments:write", label: "Deployments write" },
 ] as const;
 
 export type MachineScope = (typeof MACHINE_PRINCIPAL_SCOPES)[number]["value"];

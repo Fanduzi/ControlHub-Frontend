@@ -288,10 +288,91 @@ describe("ResourceDetailPage", () => {
 
   it("includes every Git catalog label and result in both supported locales", () => {
     const copy = expect.stringMatching(/\S/);
-    const fields = { title: copy, revision: copy, team: copy, database: copy, lastAttempt: copy, lastSuccess: copy,
+    const fields = { title: copy, revision: copy, team: copy, database: copy, dependencies: copy, lastAttempt: copy, lastSuccess: copy,
       missing: expect.stringContaining("{time}"), results: { complete: copy, incomplete: copy, failed: copy } };
     expect(en.pages.resourceDetail.gitCatalog).toEqual(fields);
     expect(zhCN.pages.resourceDetail.gitCatalog).toEqual(fields);
+  });
+
+  it("renders multiple declared Git catalog dependencies using relation names with #id fallback", async () => {
+    getResourceViewModelMock.mockResolvedValue({
+      ...resource,
+      resourceType: "service",
+      relations: [
+        {
+          id: 1,
+          fromResourceId: resource.id,
+          toResourceId: 402,
+          relationType: "depends_on",
+          createdAt: "2026-04-11T12:00:00Z",
+          relatedResourceId: 402,
+          relatedResourceName: "Orders Primary DB",
+          direction: "outgoing",
+        },
+        {
+          id: 2,
+          fromResourceId: 403,
+          toResourceId: resource.id,
+          relationType: "depends_on",
+          createdAt: "2026-04-11T12:00:00Z",
+          relatedResourceId: 403,
+          relatedResourceName: "Incoming Caller",
+          direction: "incoming",
+        },
+      ],
+      gitServiceCatalog: {
+        repository: "https://github.com/Fanduzi/ControlHub-Backend",
+        revision: "ab".repeat(20),
+        declaredTeam: "ControlHub maintainers",
+        databaseResourceId: 402,
+        dependencyResourceIds: [402, 403, 404],
+        lastAttemptAt: "2026-04-11T12:00:00Z",
+        lastAttemptResult: "complete",
+        lastSuccessAt: "2026-04-11T12:00:00Z",
+      },
+    });
+    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
+
+    expect(screen.getByText("pages.resourceDetail.gitCatalog.dependencies")).toBeInTheDocument();
+    expect(screen.queryByText("pages.resourceDetail.gitCatalog.database")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Orders Primary DB" })).toHaveAttribute("href", "/resources/402");
+    expect(screen.getByRole("link", { name: "#403" })).toHaveAttribute("href", "/resources/403");
+    expect(screen.getByRole("link", { name: "#404" })).toHaveAttribute("href", "/resources/404");
+  });
+
+  it("falls back to databaseResourceId when dependencyResourceIds is empty", async () => {
+    getResourceViewModelMock.mockResolvedValue({
+      ...resource,
+      resourceType: "service",
+      relations: [
+        {
+          id: 1,
+          fromResourceId: resource.id,
+          toResourceId: 402,
+          relationType: "depends_on",
+          createdAt: "2026-04-11T12:00:00Z",
+          relatedResourceId: 402,
+          relatedResourceName: "Orders Primary DB",
+          direction: "outgoing",
+        },
+      ],
+      gitServiceCatalog: {
+        repository: "https://github.com/Fanduzi/ControlHub-Backend",
+        revision: "ab".repeat(20),
+        declaredTeam: "ControlHub maintainers",
+        databaseResourceId: 402,
+        dependencyResourceIds: [],
+        lastAttemptAt: "2026-04-11T12:00:00Z",
+        lastAttemptResult: "complete",
+        lastSuccessAt: "2026-04-11T12:00:00Z",
+      },
+    });
+    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
+
+    expect(screen.getByText("pages.resourceDetail.gitCatalog.database")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Orders Primary DB" })).toHaveAttribute("href", "/resources/402");
   });
 
   it("rejects unsafe numeric route params", async () => {

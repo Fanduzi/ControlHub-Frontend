@@ -92,6 +92,7 @@ export type ServiceInvestigation = {
   topologyTruncated: boolean;
   deploymentTruncated: boolean;
   latency?: InvestigationLatency;
+  errorRate?: InvestigationErrorRate;
   captureToken?: string;
 };
 
@@ -107,11 +108,24 @@ export type InvestigationLatency = {
   points: Array<{ at: string; seconds: number }>;
 };
 
+export type InvestigationErrorRate = {
+  state: "available" | "no_data" | "source_unavailable" | "disabled";
+  source: string;
+  metric: string;
+  start: string;
+  end: string;
+  sampledAt?: string;
+  stepSeconds: number;
+  hasGaps: boolean;
+  points: Array<{ at: string; ratio: number }>;
+};
+
 export type GitServiceCatalog = {
   repository: string;
   revision: string;
   declaredTeam: string;
   databaseResourceId: number;
+  dependencyResourceIds?: number[];
   lastAttemptAt: string;
   lastAttemptResult: "complete" | "incomplete" | "failed";
   lastSuccessAt: string;

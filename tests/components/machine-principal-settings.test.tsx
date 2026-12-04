@@ -218,7 +218,7 @@ describe("MachinePrincipalSettings secret lifecycle", () => {
     renderSettings();
     await waitFor(() => expect(mockList).toHaveBeenCalledOnce());
     await user.type(screen.getByLabelText(/principal name/i), "inventory-agent");
-    for (const scope of ["relations:read", "governed-select", "audit:read", "named-views:read"]) {
+    for (const scope of ["relations:read", "governed-select", "audit:read", "named-views:read", "deployments:write"]) {
       await user.click(screen.getByLabelText(scope));
     }
     await user.clear(screen.getByLabelText(/lifetime/i));
@@ -232,7 +232,42 @@ describe("MachinePrincipalSettings secret lifecycle", () => {
     await user.type(screen.getByLabelText(/lifetime/i), "30");
     await user.click(screen.getByRole("button", { name: /create principal/i }));
     await waitFor(() => expect(mockCreate).toHaveBeenCalledWith(expect.objectContaining({
-      scopes: ["inventory:read", "relations:read", "governed-select", "audit:read", "named-views:read"],
+      scopes: ["inventory:read", "relations:read", "governed-select", "audit:read", "named-views:read", "deployments:write"],
+    })));
+  });
+
+  it("allows rotating service principals with deployments:write while restricting personal principals to governed-select", async () => {
+    const personalPrincipal = {
+      ...principal,
+      id: 12,
+      name: "personal-agent",
+      ownerUserId: 41,
+      credentials: [{ ...principal.credentials[0], id: 80 }],
+    };
+    mockList.mockResolvedValue({ items: [principal, personalPrincipal] });
+    mockRotate.mockResolvedValue({
+      principal,
+      credential: { ...issuedCredential, id: 11, scopes: ["deployments:write"] },
+      secret: "rotate-deployments-secret",
+    } as never);
+
+    const user = userEvent.setup();
+    renderSettings();
+    const serviceRow = await screen.findByRole("row", { name: /credential #8\b/i });
+    const personalRow = await screen.findByRole("row", { name: /credential #80\b/i });
+
+    await user.click(within(personalRow).getByRole("button", { name: /rotate/i }));
+    const personalReplacementScopes = screen.getByRole("group", { name: /replacement scopes/i });
+    expect(within(personalReplacementScopes).queryByLabelText("deployments:write")).toBeNull();
+    expect(within(personalReplacementScopes).getByLabelText("governed-select")).toBeInTheDocument();
+
+    await user.click(within(serviceRow).getByRole("button", { name: /rotate/i }));
+    const serviceReplacementScopes = screen.getByRole("group", { name: /replacement scopes/i });
+    await user.click(within(serviceReplacementScopes).getByLabelText("deployments:write"));
+    await user.click(screen.getByRole("button", { name: /confirm rotation/i }));
+
+    await waitFor(() => expect(mockRotate).toHaveBeenCalledWith(8, expect.objectContaining({
+      scopes: ["deployments:write"],
     })));
   });
 

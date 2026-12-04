@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveInvestigation } from "@/services/investigations";
-import type { SaveInvestigationRequest } from "@/types/investigation";
+import type { InvestigationVisibility, SaveInvestigationRequest } from "@/types/investigation";
 
 type Props = {
   resourceId: number;
@@ -20,6 +20,7 @@ export function SaveInvestigationForm({ resourceId, reviewed, deployment, captur
   const t = useTranslations("pages.resourceDetail.serviceInvestigation.save");
   const router = useRouter();
   const [conclusion, setConclusion] = useState("");
+  const [visibility, setVisibility] = useState<InvestigationVisibility>("personal");
   const [executionId, setExecutionId] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +37,7 @@ export function SaveInvestigationForm({ resourceId, reviewed, deployment, captur
       const run = await saveInvestigation(resourceId, {
         deployment,
         conclusion,
+        visibility,
         evidence: reviewed,
         captureToken,
         ...(executionId.trim() === "" ? {} : { executionId: executionId.trim() }),
@@ -63,6 +65,18 @@ export function SaveInvestigationForm({ resourceId, reviewed, deployment, captur
         className="w-full rounded-md border border-border bg-background p-2 text-sm"
         placeholder={t("conclusionPlaceholder")}
       />
+      <label className="block text-sm" htmlFor="investigation-visibility">
+        {t("visibility")}
+      </label>
+      <select
+        id="investigation-visibility"
+        value={visibility}
+        onChange={(event) => setVisibility(event.target.value as InvestigationVisibility)}
+        className="h-9 rounded-md border border-border bg-background px-2 text-sm"
+      >
+        <option value="personal">{t("visibilityOptions.personal")}</option>
+        <option value="shared">{t("visibilityOptions.shared")}</option>
+      </select>
       <label className="block text-sm" htmlFor="investigation-execution">
         {t("execution")}
       </label>

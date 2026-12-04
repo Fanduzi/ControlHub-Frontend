@@ -97,11 +97,22 @@ export default async function ResourceDetailPage({
   const completeness = resource.completeness;
   const catalog = resource.gitServiceCatalog;
   const revisionHref = catalog && gitCommitHref(catalog);
-  const catalogDatabase = catalog && resource.relations.find((relation) =>
-    relation.direction === "outgoing" &&
-    relation.relationType === "depends_on" &&
-    relation.relatedResourceId === catalog.databaseResourceId,
-  );
+  const catalogDependencyIds = catalog
+    ? (catalog.dependencyResourceIds && catalog.dependencyResourceIds.length > 0
+      ? catalog.dependencyResourceIds
+      : [catalog.databaseResourceId])
+    : [];
+  const catalogDependencies = catalogDependencyIds.map((depId) => {
+    const relation = resource.relations.find((entry) =>
+      entry.direction === "outgoing" &&
+      entry.relationType === "depends_on" &&
+      entry.relatedResourceId === depId,
+    );
+    return {
+      id: depId,
+      label: relation?.relatedResourceName ?? `#${depId}`,
+    };
+  });
   const isDatabaseResource =
     resource.resourceType === "database_cluster" ||
     resource.resourceType === "database_instance";
@@ -297,11 +308,17 @@ export default async function ResourceDetailPage({
               <dd className="break-words font-medium">{catalog.declaredTeam}</dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.database")}</dt>
-              <dd>
-                <Link className="underline underline-offset-4" href={`/resources/${catalog.databaseResourceId}`}>
-                  {catalogDatabase?.relatedResourceName ?? `#${catalog.databaseResourceId}`}
-                </Link>
+              <dt className="text-muted-foreground">
+                {catalogDependencies.length > 1
+                  ? t("pages.resourceDetail.gitCatalog.dependencies")
+                  : t("pages.resourceDetail.gitCatalog.database")}
+              </dt>
+              <dd className="flex flex-wrap gap-x-3 gap-y-1">
+                {catalogDependencies.map((dep, index) => (
+                  <Link key={`${dep.id}-${index}`} className="underline underline-offset-4" href={`/resources/${dep.id}`}>
+                    {dep.label}
+                  </Link>
+                ))}
               </dd>
             </div>
             <div>
