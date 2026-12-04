@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ChevronRight } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -229,11 +230,15 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
           return <span className="text-sm text-muted-foreground">—</span>;
         }
         return (
-          <details className="min-w-64 text-sm">
-            <summary className="cursor-pointer text-muted-foreground">
-              {t("tables.audits.changeCount", { count: changes.length })}
+          <details className="group min-w-64 max-w-md text-sm">
+            <summary className="flex cursor-pointer list-none items-center gap-1.5 tabular-nums text-muted-foreground transition-colors duration-[var(--motion-tactile)] hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <ChevronRight
+                aria-hidden="true"
+                className="size-3.5 shrink-0 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-open:rotate-90"
+              />
+              <span>{t("tables.audits.changeCount", { count: changes.length })}</span>
             </summary>
-            <ul className="mt-2 space-y-2">
+            <ul className="mt-2 space-y-2 whitespace-normal break-words">
               {changes.map((change, index) => (
                 <li key={`${change.field}-${index}`} className="grid gap-0.5">
                   <span className="font-medium text-foreground">
@@ -243,9 +248,9 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
                     </span>
                   </span>
                   <span className="text-muted-foreground">
-                    <code>{formatAuditValue(change.before)}</code>
+                    <code className="break-all">{formatAuditValue(change.before)}</code>
                     <span aria-hidden="true"> → </span>
-                    <code>{formatAuditValue(change.after)}</code>
+                    <code className="break-all">{formatAuditValue(change.after)}</code>
                   </span>
                 </li>
               ))}
@@ -258,7 +263,7 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
       header: t("common.fields.timestamp"),
       cell: (info) => (
         <span
-          className="whitespace-nowrap text-sm text-muted-foreground"
+          className="whitespace-nowrap text-sm tabular-nums text-muted-foreground"
           title={formatDateTime(info.getValue(), locale)}
         >
           {formatRelativeDateTime(info.getValue(), locale)}
@@ -290,7 +295,7 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
               syncSearchToUrl(value, generation);
             }}
             placeholder={t("tables.audits.searchPlaceholder")}
-            className="h-9 w-[240px] border-border bg-background py-2"
+            className="h-9 w-full sm:w-[240px] border-border bg-background py-2"
           />
           <MultiSelectFilter
             label={t("tables.audits.filterEventType")}
@@ -299,7 +304,7 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
             onValuesChange={(values) =>
               updateMultiSelectParams(pathname, router, searchParams, "eventType", values)
             }
-            className="w-[200px]"
+            className="w-full sm:w-[200px]"
           />
           <MultiSelectFilter
             label={t("tables.audits.filterResult")}
@@ -308,7 +313,7 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
             onValuesChange={(values) =>
               updateMultiSelectParams(pathname, router, searchParams, "result", values)
             }
-            className="w-[180px]"
+            className="w-full sm:w-[180px]"
           />
         </>
       }
@@ -349,7 +354,7 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
               table.getRowModel().rows.map((row) => (
                 <TableRow
                   key={row.id}
-                  className={`transition-colors hover:bg-muted/30 ${AUDIT_RESULT_BORDER[row.original.result] ?? ""}`}
+                  className={`transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45 ${AUDIT_RESULT_BORDER[row.original.result] ?? ""}`}
                 >
                   {row.getVisibleCells().map((cell) => (
                     <TableCell key={cell.id}>

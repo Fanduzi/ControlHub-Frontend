@@ -405,18 +405,12 @@
     transition-timing-function: var(--ease-in-exit);
   }
 
-  /* CommandPalette (Radix Dialog — keyframe-driven so Radix Presence awaits animationend cleanly) */
+  /* CommandPalette (Radix Dialog): smooth enter, instant exit so command focus handoff never races Radix unmount */
   .ch-cmd-overlay[data-state="open"] {
     animation: ch-fade-only var(--motion-enter-fast) var(--ease-out-fluid) both;
   }
-  .ch-cmd-overlay[data-state="closed"] {
-    animation: ch-fade-out var(--motion-exit-fast) var(--ease-in-exit) both;
-  }
   .ch-cmd-surface[data-state="open"] {
     animation: ch-cmd-in var(--motion-enter-fast) var(--ease-out-fluid) both;
-  }
-  .ch-cmd-surface[data-state="closed"] {
-    animation: ch-cmd-out var(--motion-exit-fast) var(--ease-in-exit) both;
   }
 
   /* Refined GPU-composited Skeleton shimmer */

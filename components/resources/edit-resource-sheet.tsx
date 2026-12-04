@@ -457,6 +457,7 @@ export function EditResourceSheet({
                 <Input
                   id="edit-name"
                   aria-required="true"
+                  aria-invalid={Boolean(errors.name)}
                   {...register("name")}
                   className="h-9 border-border bg-background"
                 />
@@ -475,6 +476,7 @@ export function EditResourceSheet({
                 <Input
                   id="edit-displayName"
                   aria-required="true"
+                  aria-invalid={Boolean(errors.displayName)}
                   {...register("displayName")}
                   className="h-9 border-border bg-background"
                 />
@@ -514,7 +516,11 @@ export function EditResourceSheet({
                       }
                     }}
                   >
-                    <SelectTrigger id="edit-resourceSubtype" className="h-9 w-full border-border bg-background">
+                    <SelectTrigger
+                      id="edit-resourceSubtype"
+                      aria-invalid={Boolean(errors.resourceSubtype)}
+                      className="h-9 w-full border-border bg-background"
+                    >
                       <SelectValue placeholder={t("common.fields.resourceSubtype")} />
                     </SelectTrigger>
                     <SelectContent>
@@ -570,7 +576,12 @@ export function EditResourceSheet({
                               }
                             }}
                           >
-                            <SelectTrigger id={`edit-profile-${field.key}`} aria-required={field.required ? "true" : undefined} className="h-9 w-full border-border bg-background">
+                            <SelectTrigger
+                              id={`edit-profile-${field.key}`}
+                              aria-required={field.required ? "true" : undefined}
+                              aria-invalid={Boolean(errors.profile?.[field.key])}
+                              className="h-9 w-full border-border bg-background"
+                            >
                               <SelectValue placeholder={field.placeholder ?? ""} />
                             </SelectTrigger>
                             <SelectContent>
@@ -585,6 +596,7 @@ export function EditResourceSheet({
                           <Input
                             id={`edit-profile-${field.key}`}
                             aria-required={field.required ? "true" : undefined}
+                            aria-invalid={Boolean(errors.profile?.[field.key])}
                             type={field.inputType === "number" ? "number" : "text"}
                             placeholder={field.placeholder ?? ""}
                             {...register(`profile.${field.key}` as const)}
@@ -620,7 +632,10 @@ export function EditResourceSheet({
               )}
 
               {profileError && (
-                <div className="mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+                <div
+                  role="alert"
+                  className="ch-arrival mt-3 rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+                >
                   {profileError}
                 </div>
               )}
@@ -634,7 +649,7 @@ export function EditResourceSheet({
             </h3>
             <div className="space-y-3">
               {/* Row 1: Environment + Owner */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="edit-environmentId" className="mb-1 block text-xs uppercase tracking-[0.14em] text-muted-foreground">
                     {t("common.fields.environment")}
@@ -651,7 +666,12 @@ export function EditResourceSheet({
                         }
                       }}
                     >
-                      <SelectTrigger id="edit-environmentId" aria-required="true" className="h-9 w-full border-border bg-background">
+                      <SelectTrigger
+                        id="edit-environmentId"
+                        aria-required="true"
+                        aria-invalid={Boolean(errors.environmentId)}
+                        className="h-9 w-full border-border bg-background"
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -684,7 +704,12 @@ export function EditResourceSheet({
                         }
                       }}
                     >
-                      <SelectTrigger id="edit-ownerId" aria-required="true" className="h-9 w-full border-border bg-background">
+                      <SelectTrigger
+                        id="edit-ownerId"
+                        aria-required="true"
+                        aria-invalid={Boolean(errors.ownerId)}
+                        className="h-9 w-full border-border bg-background"
+                      >
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -703,7 +728,7 @@ export function EditResourceSheet({
               </div>
 
               {/* Row 2: Lifecycle + Health */}
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
                   <label htmlFor="edit-lifecycleStatus" className="mb-1 block text-xs uppercase tracking-[0.14em] text-muted-foreground">
                     {t("common.fields.lifecycleStatus")}
@@ -717,7 +742,12 @@ export function EditResourceSheet({
                       }
                     }}
                   >
-                    <SelectTrigger id="edit-lifecycleStatus" aria-required="true" className="h-9 w-full border-border bg-background">
+                    <SelectTrigger
+                      id="edit-lifecycleStatus"
+                      aria-required="true"
+                      aria-invalid={Boolean(errors.lifecycleStatus)}
+                      className="h-9 w-full border-border bg-background"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -746,7 +776,12 @@ export function EditResourceSheet({
                       }
                     }}
                   >
-                    <SelectTrigger id="edit-healthStatus" aria-required="true" className="h-9 w-full border-border bg-background">
+                    <SelectTrigger
+                      id="edit-healthStatus"
+                      aria-required="true"
+                      aria-invalid={Boolean(errors.healthStatus)}
+                      className="h-9 w-full border-border bg-background"
+                    >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -802,7 +837,10 @@ export function EditResourceSheet({
 
           {/* Error banners */}
           {baseError && (
-            <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">
+            <div
+              role="alert"
+              className="ch-arrival rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive"
+            >
               {baseError}
             </div>
           )}

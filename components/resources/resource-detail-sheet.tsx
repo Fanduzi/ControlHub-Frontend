@@ -22,6 +22,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StatusBanner } from "@/components/motion/status-banner";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 import { formatDateTime, formatLabel } from "@/lib/format";
 import { ApiError } from "@/services/api-client";
 import {
@@ -53,6 +55,8 @@ type ResourceDetailSheetProps = {
   onOpenChange: (open: boolean) => void;
   resource: ResourceListViewModel | ResourceDetailViewModel | null;
   loading?: boolean;
+  loadError?: boolean;
+  onRetryLoad?: () => void;
   onArchiveChange?: () => void;
 };
 
@@ -111,8 +115,12 @@ export function ResourceDetailSheet({
   onOpenChange,
   resource,
   loading = false,
+  loadError = false,
+  onRetryLoad,
   onArchiveChange,
 }: ResourceDetailSheetProps) {
+  const [latchedResource, clearLatchedResource] = useLatchedValue(resource, open);
+  const activeResource = latchedResource;
   const t = useTranslations();
   const locale = useLocale();
   const [editOpen, setEditOpen] = useState(false);
@@ -196,51 +204,59 @@ export function ResourceDetailSheet({
     }
   }
 
-  if (!resource) {
+  if (!activeResource) {
     return null;
   }
 
-  const summary = buildLocalizedFallbackSummary(resource, t);
-  const detailResource = hasDetailData(resource) ? resource : null;
+  const summary = buildLocalizedFallbackSummary(activeResource, t);
+  const detailResource = hasDetailData(activeResource) ? activeResource : null;
   const profileEntries = detailResource
     ? Object.entries(detailResource.profile)
     : [];
   const effectiveEntries = Object.entries(effectiveValues);
   const relations = detailResource?.relations ?? [];
   const auditEvents = detailResource?.auditEvents ?? [];
-  const completeness = resource.completeness;
+  const completeness = activeResource.completeness;
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet
+      open={open}
+      onOpenChange={onOpenChange}
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) {
+          clearLatchedResource();
+        }
+      }}
+    >
       <SheetContent
         className="overflow-y-auto border-l border-border bg-background"
         onOverlayClick={() => onOpenChange(false)}
       >
-        <SheetHeader className="border-b border-border px-6 py-5">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <SheetTitle>{resource.displayName}</SheetTitle>
+        <SheetHeader className="border-b border-border px-6 py-5 pr-12">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="min-w-0">
+              <SheetTitle>{activeResource.displayName}</SheetTitle>
               <SheetDescription className="mt-1">
                 <span className="inline-flex items-center gap-1.5">
-                  {(resource.resourceType === "database_instance" ||
-                    resource.resourceType === "database_cluster" ||
-                    resource.resourceType === "database_proxy") && (
-                    <DbTypeIcon subtype={resource.resourceSubtype} className="size-4" />
+                  {(activeResource.resourceType === "database_instance" ||
+                    activeResource.resourceType === "database_cluster" ||
+                    activeResource.resourceType === "database_proxy") && (
+                    <DbTypeIcon subtype={activeResource.resourceSubtype} className="size-4" />
                   )}
-                  {resource.name} · {localizeResourceType(resource.resourceType, t)}
+                  {activeResource.name} · {localizeResourceType(activeResource.resourceType, t)}
                 </span>
               </SheetDescription>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Link
-                href={`/resources/${resource.id}`}
+                href={`/resources/${activeResource.id}`}
                 className={buttonVariants({ variant: "outline", size: "xs" })}
               >
                 {t("common.actions.openFullDetail")}
               </Link>
               {isAdmin === true && (
                 <ResourceArchiveButton
-                  resource={resource}
+                  resource={activeResource}
                   compact
                   onArchiveChange={onArchiveChange}
                 />
@@ -255,19 +271,33 @@ export function ResourceDetailSheet({
                   {t("common.actions.editResource")}
                 </Button>
               )}
-              {resource.isArchived && (
+              {activeResource.isArchived && (
                 <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                   {t("common.actions.archived")}
                 </span>
               )}
-              <StatusBadge status={resource.healthStatus} tone="health" />
-              <StatusBadge status={resource.lifecycleStatus} tone="lifecycle" />
-              <HealthEvidence resource={resource} locale={locale} />
+              <StatusBadge status={activeResource.healthStatus} tone="health" />
+              <StatusBadge status={activeResource.lifecycleStatus} tone="lifecycle" />
+              <HealthEvidence resource={activeResource} locale={locale} />
             </div>
           </div>
         </SheetHeader>
 
         <div className="space-y-4 px-6 py-5">
+          {loadError && (
+            <StatusBanner
+              variant="error"
+              action={
+                onRetryLoad ? (
+                  <Button variant="outline" size="xs" onClick={onRetryLoad}>
+                    {t("common.actions.tryAgain")}
+                  </Button>
+                ) : undefined
+              }
+            >
+              {t("errors.backend")}
+            </StatusBanner>
+          )}
           <DetailPanel title={t("detailSheet.summary")} description={summary}>
             <dl className="grid gap-3 text-sm md:grid-cols-2">
               <div>
@@ -275,7 +305,7 @@ export function ResourceDetailSheet({
                   {t("common.fields.environment")}
                 </dt>
                 <dd className="mt-1 font-medium text-foreground">
-                  {resource.environmentName}
+                  {activeResource.environmentName}
                 </dd>
               </div>
               <div>
@@ -283,7 +313,7 @@ export function ResourceDetailSheet({
                   {t("common.fields.owner")}
                 </dt>
                 <dd className="mt-1 font-medium text-foreground">
-                  {resource.ownerName}
+                  {activeResource.ownerName}
                 </dd>
               </div>
               <div>
@@ -291,7 +321,7 @@ export function ResourceDetailSheet({
                   {t("common.fields.origin")}
                 </dt>
                 <dd className="mt-1 font-medium text-foreground">
-                  {t(`common.origins.${resource.origin ?? resource.source ?? "manual"}`)}
+                  {t(`common.origins.${activeResource.origin ?? activeResource.source ?? "manual"}`)}
                 </dd>
               </div>
               <div>
@@ -299,7 +329,7 @@ export function ResourceDetailSheet({
                   {t("common.fields.aliases")}
                 </dt>
                 <dd className="mt-1 break-all font-medium text-foreground">
-                  {resource.aliases?.join(", ") || t("common.notSet")}
+                  {activeResource.aliases?.join(", ") || t("common.notSet")}
                 </dd>
               </div>
               <div>
@@ -307,8 +337,8 @@ export function ResourceDetailSheet({
                   {t("common.fields.externalIdentifiers")}
                 </dt>
                 <dd className="mt-1 space-y-1 break-all font-mono text-xs text-foreground">
-                  {resource.externalIdentifiers?.length
-                    ? resource.externalIdentifiers.map((identifier) => (
+                  {activeResource.externalIdentifiers?.length
+                    ? activeResource.externalIdentifiers.map((identifier) => (
                         <div key={`${identifier.system}:${identifier.value}`}>
                           {identifier.system}: {identifier.value}
                         </div>
@@ -320,23 +350,23 @@ export function ResourceDetailSheet({
                 <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
                   {t("common.fields.updated")}
                 </dt>
-                <dd className="mt-1 font-medium text-foreground">
-                  {formatDateTime(resource.updatedAt, locale as never)}
+                <dd className="mt-1 font-medium tabular-nums text-foreground">
+                  {formatDateTime(activeResource.updatedAt, locale as never)}
                 </dd>
               </div>
             </dl>
           </DetailPanel>
 
-          {resource.isArchived && (
+          {activeResource.isArchived && (
             <DetailPanel title={t("archive.metadataTitle")} description="">
               <dl className="grid gap-3 text-sm md:grid-cols-3">
                 <div>
                   <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
                     {t("common.fields.archivedAt")}
                   </dt>
-                  <dd className="mt-1 font-medium text-foreground">
-                    {resource.archivedAt
-                      ? formatDateTime(resource.archivedAt, locale as never)
+                  <dd className="mt-1 font-medium tabular-nums text-foreground">
+                    {activeResource.archivedAt
+                      ? formatDateTime(activeResource.archivedAt, locale as never)
                       : t("common.notSet")}
                   </dd>
                 </div>
@@ -345,7 +375,7 @@ export function ResourceDetailSheet({
                     {t("common.fields.archivedBy")}
                   </dt>
                   <dd className="mt-1 font-medium text-foreground">
-                    {resource.archivedBy || t("common.notSet")}
+                    {activeResource.archivedBy || t("common.notSet")}
                   </dd>
                 </div>
                 <div>
@@ -353,7 +383,7 @@ export function ResourceDetailSheet({
                     {t("common.fields.archiveReason")}
                   </dt>
                   <dd className="mt-1 font-medium text-foreground">
-                    {resource.archiveReason || t("common.notSet")}
+                    {activeResource.archiveReason || t("common.notSet")}
                   </dd>
                 </div>
               </dl>
@@ -448,7 +478,7 @@ export function ResourceDetailSheet({
               <p className="text-sm text-muted-foreground">{t("common.notSet")}</p>
             )}
             {overrideError && (
-              <p role="alert" className="mt-3 text-sm text-destructive">
+              <p role="alert" className="ch-arrival mt-3 text-sm text-destructive">
                 {overrideError}
               </p>
             )}
@@ -512,8 +542,8 @@ export function ResourceDetailSheet({
             description={t("topology.description")}
           >
             <TopologyPanel
-              key={`${resource.id}:${resource.isArchived}`}
-              resourceId={resource.id}
+              key={`${activeResource.id}:${activeResource.isArchived}`}
+              resourceId={activeResource.id}
               compact
             />
           </DetailPanel>

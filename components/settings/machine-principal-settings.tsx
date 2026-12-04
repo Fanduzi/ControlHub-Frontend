@@ -1,8 +1,11 @@
 "use client";
 
 import { useLocale } from "next-intl";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 
+import { CopyMorphIcon } from "@/components/motion/icon-morph";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAdminRole } from "@/lib/auth-role";
 import { copyToClipboard } from "@/lib/clipboard";
 import { getMachinePrincipalCopy, machineCredentialStatus } from "@/lib/machine-principal-copy";
@@ -37,7 +40,17 @@ export function MachinePrincipalSettings() {
   const [oneTimeSecret, setOneTimeSecret] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
-  const [pendingCredentialIds, setPendingCredentialIds] = useState<Set<number>>(new Set());
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [pendingActionById, setPendingActionById] = useState<Map<number, "rotate" | "revoke">>(new Map());
+
+  function clearCopyTimer() {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+  }
+
+  useEffect(() => () => clearCopyTimer(), []);
   const [rotation, setRotation] = useState<{
     item: MachinePrincipalListItem;
     credential: MachineCredentialLifecycle;
@@ -64,7 +77,16 @@ export function MachinePrincipalSettings() {
   }, [isAdmin]);
 
   if (isAdmin === null) {
-    return <div aria-busy="true" className="min-h-24 rounded-lg border border-border" />;
+    return (
+      <div aria-busy="true" className="space-y-4 rounded-lg border border-border bg-background p-4">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-7 w-56" />
+        <div className="space-y-2.5 pt-2">
+          <Skeleton className="h-12 w-full" />
+          <Skeleton className="h-12 w-full" />
+        </div>
+      </div>
+    );
   }
   if (!isAdmin) {
     return (
@@ -125,6 +147,7 @@ export function MachinePrincipalSettings() {
     }
     setError(null);
     setOneTimeSecret(null);
+    clearCopyTimer();
     setCopied(false);
     setCopyError(false);
     setSubmitting(true);
@@ -149,12 +172,13 @@ export function MachinePrincipalSettings() {
     credential: MachineCredentialLifecycle,
     replacementScopes: MachineScope[],
   ) {
-    if (machineCredentialStatus(item, credential) !== "active" || pendingCredentialIds.has(credential.id) || replacementScopes.length === 0) return;
+    if (machineCredentialStatus(item, credential) !== "active" || pendingActionById.has(credential.id) || replacementScopes.length === 0) return;
     setError(null);
     setOneTimeSecret(null);
+    clearCopyTimer();
     setCopied(false);
     setCopyError(false);
-    setPendingCredentialIds((current) => new Set(current).add(credential.id));
+    setPendingActionById((current) => new Map(current).set(credential.id, "rotate"));
     try {
       const issue = await rotateMachineCredential(credential.id, {
         scopes: replacementScopes,
@@ -165,8 +189,8 @@ export function MachinePrincipalSettings() {
     } catch {
       setError(copy.requestFailed);
     } finally {
-      setPendingCredentialIds((current) => {
-        const next = new Set(current);
+      setPendingActionById((current) => {
+        const next = new Map(current);
         next.delete(credential.id);
         return next;
       });
@@ -186,9 +210,9 @@ export function MachinePrincipalSettings() {
 
   async function handleRevoke(item: MachinePrincipalListItem, credential: MachineCredentialLifecycle) {
     const status = machineCredentialStatus(item, credential);
-    if (status === "revoked" || status === "expired" || pendingCredentialIds.has(credential.id) || !window.confirm(copy.revokeConfirm)) return;
+    if (status === "revoked" || status === "expired" || pendingActionById.has(credential.id) || !window.confirm(copy.revokeConfirm)) return;
     setError(null);
-    setPendingCredentialIds((current) => new Set(current).add(credential.id));
+    setPendingActionById((current) => new Map(current).set(credential.id, "revoke"));
     try {
       await revokeMachineCredential(credential.id);
       setItems((current) =>
@@ -205,8 +229,8 @@ export function MachinePrincipalSettings() {
     } catch {
       setError(copy.requestFailed);
     } finally {
-      setPendingCredentialIds((current) => {
-        const next = new Set(current);
+      setPendingActionById((current) => {
+        const next = new Map(current);
         next.delete(credential.id);
         return next;
       });
@@ -224,7 +248,7 @@ export function MachinePrincipalSettings() {
       </header>
 
       {oneTimeSecret !== null && (
-        <section role="alert" className="rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
+        <section role="alert" className="ch-arrival rounded-lg border border-amber-500/50 bg-amber-500/10 p-4">
           <h2 className="font-semibold text-foreground">{copy.secretTitle}</h2>
           <p className="mt-1 text-sm text-muted-foreground">{copy.secretWarning}</p>
           <code className="mt-3 block break-all rounded-md border border-border bg-background p-3 text-sm text-foreground">
@@ -233,20 +257,34 @@ export function MachinePrincipalSettings() {
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
-              className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground"
+              className="ch-interactive inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 active:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               onClick={() => {
-                void copyToClipboard(oneTimeSecret).then((copied) => {
-                  setCopied(copied);
-                  setCopyError(!copied);
+                void copyToClipboard(oneTimeSecret).then((done) => {
+                  setCopied(done);
+                  setCopyError(!done);
+                  clearCopyTimer();
+                  if (done) {
+                    copyTimerRef.current = setTimeout(() => {
+                      setCopied(false);
+                      copyTimerRef.current = null;
+                    }, 2000);
+                  }
                 });
               }}
             >
-              {copied ? copy.copied : copy.copySecret}
+              <CopyMorphIcon copied={copied} />
+              <StablePendingLabel
+                pending={copied}
+                idle={copy.copySecret}
+                pendingLabel={copy.copied}
+                showSpinner={false}
+              />
             </button>
             <button
               type="button"
-              className="rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground"
+              className="ch-interactive rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               onClick={() => {
+                clearCopyTimer();
                 setOneTimeSecret(null);
                 setCopied(false);
               }}
@@ -254,7 +292,7 @@ export function MachinePrincipalSettings() {
               {copy.dismissSecret}
             </button>
           </div>
-          {copyError && <p role="status" className="mt-2 text-sm text-destructive">{copy.copyFailed}</p>}
+          {copyError && <p role="status" className="ch-arrival mt-2 text-sm text-destructive">{copy.copyFailed}</p>}
         </section>
       )}
 
@@ -304,15 +342,19 @@ export function MachinePrincipalSettings() {
           <button
             type="submit"
             disabled={loading || submitting}
-            className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+            className="ch-interactive inline-flex items-center justify-center rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 active:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
           >
-            {submitting ? copy.creating : copy.create}
+            <StablePendingLabel
+              pending={submitting}
+              idle={copy.create}
+              pendingLabel={copy.creating}
+            />
           </button>
         </form>
       </section>
 
       {rotation && (
-        <section className="rounded-lg border border-border bg-background p-4">
+        <section className="ch-arrival rounded-lg border border-border bg-background p-4">
           <h2 className="font-semibold text-foreground">{copy.rotate} {copy.credential} #{rotation.credential.id}</h2>
           <fieldset className="mt-4">
             <legend className="text-sm font-medium text-foreground">{copy.replacementScopes}</legend>
@@ -334,14 +376,14 @@ export function MachinePrincipalSettings() {
               type="button"
               disabled={rotationScopes.length === 0}
               onClick={() => void confirmRotation()}
-              className="rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
+              className="ch-interactive rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 active:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50"
             >
               {copy.confirmRotation}
             </button>
             <button
               type="button"
               onClick={() => setRotation(null)}
-              className="rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground"
+              className="ch-interactive rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
             >
               {copy.cancelRotation}
             </button>
@@ -349,13 +391,18 @@ export function MachinePrincipalSettings() {
         </section>
       )}
 
-      {(error || listFailed) && <p role="alert" className="text-sm text-destructive">{error ?? copy.requestFailed}</p>}
+      {(error || listFailed) && <p role="alert" className="ch-arrival text-sm text-destructive">{error ?? copy.requestFailed}</p>}
 
       <section className="rounded-lg border border-border bg-background p-4">
         <h2 className="font-semibold text-foreground">{copy.listTitle}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{copy.overlapNotice}</p>
         {loading ? (
-          <p className="mt-4 text-sm text-muted-foreground">{copy.loading}</p>
+          <div role="status" aria-busy="true" className="mt-4 space-y-2.5">
+            <span className="sr-only">{copy.loading}</span>
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
         ) : items.length === 0 ? (
           <p className="mt-4 text-sm text-muted-foreground">{copy.empty}</p>
         ) : (
@@ -375,19 +422,23 @@ export function MachinePrincipalSettings() {
               <tbody className="divide-y divide-border">
                 {items.flatMap((item) => item.credentials.map((credential) => {
                   const status = machineCredentialStatus(item, credential);
-                  const pending = pendingCredentialIds.has(credential.id);
+                  const pendingAction = pendingActionById.get(credential.id);
+                  const pending = pendingAction !== undefined;
                   return (
-                    <tr key={credential.id}>
+                    <tr
+                      key={credential.id}
+                      className="transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45"
+                    >
                       <th scope="row" className="px-2 py-3 font-medium text-foreground">{item.name}</th>
-                      <td className="px-2 py-3 text-muted-foreground">
+                      <td className="ch-num px-2 py-3 text-muted-foreground">
                         {copy.credential} #{credential.id}
                       </td>
-                      <td className="px-2 py-3 text-muted-foreground">
+                      <td className="ch-num px-2 py-3 text-muted-foreground">
                         {new Date(credential.expiresAt).toLocaleDateString()}
                         <span className="ml-2 text-xs">{copy[status]}</span>
                       </td>
-                      <td className="px-2 py-3 text-muted-foreground">{item.ownerUserId ? `#${item.ownerUserId}` : copy.servicePrincipal}</td>
-                      <td className="px-2 py-3 text-muted-foreground">{credential.lastUsedAt ? new Date(credential.lastUsedAt).toLocaleString() : copy.personalNeverUsed}</td>
+                      <td className="ch-num px-2 py-3 text-muted-foreground">{item.ownerUserId ? `#${item.ownerUserId}` : copy.servicePrincipal}</td>
+                      <td className="ch-num px-2 py-3 text-muted-foreground">{credential.lastUsedAt ? new Date(credential.lastUsedAt).toLocaleString() : copy.personalNeverUsed}</td>
                       <td className="px-2 py-3">
                         <div className="flex gap-2">
                           <button
@@ -397,17 +448,25 @@ export function MachinePrincipalSettings() {
                               setRotation({ item, credential });
                               setRotationScopes([]);
                             }}
-                            className="rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                            className="ch-interactive inline-flex items-center justify-center rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            {copy.rotate}
+                            <StablePendingLabel
+                              pending={pendingAction === "rotate"}
+                              idle={copy.rotate}
+                              pendingLabel={copy.rotating}
+                            />
                           </button>
                           <button
                             type="button"
                             disabled={status === "revoked" || status === "expired" || pending}
                             onClick={() => void handleRevoke(item, credential)}
-                            className="rounded-md border border-destructive/50 px-2 py-1 text-xs font-medium text-destructive disabled:cursor-not-allowed disabled:opacity-50"
+                            className="ch-interactive inline-flex items-center justify-center rounded-md border border-destructive/50 px-2 py-1 text-xs font-medium text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive/40 disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
                           >
-                            {copy.revoke}
+                            <StablePendingLabel
+                              pending={pendingAction === "revoke"}
+                              idle={copy.revoke}
+                              pendingLabel={copy.revoking}
+                            />
                           </button>
                         </div>
                       </td>

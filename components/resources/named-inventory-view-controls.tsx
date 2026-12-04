@@ -71,6 +71,7 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
   const [selectedId, setSelectedId] = useState("");
   const [renameName, setRenameName] = useState("");
   const [canManageShared, setCanManageShared] = useState(false);
+  const [busyAction, setBusyAction] = useState<"save" | "rename" | "delete" | null>(null);
   const [error, setError] = useState("");
 
   const loadViews = async () => {
@@ -104,8 +105,9 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
   }, [t]);
 
   const save = async () => {
-    if (!name.trim()) return;
+    if (!name.trim() || busyAction !== null) return;
 
+    setBusyAction("save");
     try {
       setError("");
       await createNamedInventoryView({
@@ -118,48 +120,50 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
         },
       });
       setName("");
+      await loadViews();
     } catch {
       setError(t("saveError"));
-      return;
+    } finally {
+      setBusyAction(null);
     }
-
-    await loadViews();
   };
 
   const selectedView = views.find((item) => item.id === Number(selectedId));
   const canManageSelectedView = selectedView?.scope !== "shared" || canManageShared;
 
   const rename = async () => {
-    if (!selectedView || !renameName.trim() || !canManageSelectedView) return;
+    if (!selectedView || !renameName.trim() || !canManageSelectedView || busyAction !== null) return;
 
+    setBusyAction("rename");
     try {
       setError("");
       await updateNamedInventoryView(selectedView.id, {
         name: renameName.trim(),
         state: selectedView.state,
       });
+      await loadViews();
     } catch {
       setError(t("renameError"));
-      return;
+    } finally {
+      setBusyAction(null);
     }
-
-    await loadViews();
   };
 
   const remove = async () => {
-    if (!selectedView || !canManageSelectedView) return;
+    if (!selectedView || !canManageSelectedView || busyAction !== null) return;
 
+    setBusyAction("delete");
     try {
       setError("");
       await deleteNamedInventoryView(selectedView.id);
+      setSelectedId("");
+      setRenameName("");
+      await loadViews();
     } catch {
       setError(t("deleteError"));
-      return;
+    } finally {
+      setBusyAction(null);
     }
-
-    setSelectedId("");
-    setRenameName("");
-    await loadViews();
   };
 
   const apply = () => {
@@ -184,7 +188,7 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
       </label>
       <select
         id="named-inventory-view"
-        className="h-9 rounded-md border border-border bg-background px-3 text-sm"
+        className="h-9 max-w-full rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         value={selectedId}
         onChange={(event) => {
           const view = views.find((item) => item.id === Number(event.target.value));
@@ -201,7 +205,7 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
       </select>
       <button
         type="button"
-        className="h-9 rounded-md border border-border px-3 text-sm"
+        className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
         onClick={apply}
         disabled={!selectedId}
       >
@@ -212,7 +216,7 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
       </label>
       <input
         id="named-inventory-view-name"
-        className="h-9 w-[180px] rounded-md border border-border bg-background px-3 text-sm"
+        className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:w-[180px]"
         value={name}
         onChange={(event) => setName(event.target.value)}
         placeholder={t("namePlaceholder")}
@@ -224,7 +228,7 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
           </label>
           <select
             id="named-inventory-view-scope"
-            className="h-9 rounded-md border border-border bg-background px-3 text-sm"
+            className="h-9 rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             value={scope}
             onChange={(event) => setScope(event.target.value as NamedInventoryViewScope)}
           >
@@ -235,7 +239,9 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
       )}
       <button
         type="button"
-        className="h-9 rounded-md border border-border px-3 text-sm"
+        className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+        disabled={busyAction !== null}
+        aria-busy={busyAction === "save"}
         onClick={() => void save()}
       >
         {t("save")}
@@ -247,25 +253,27 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
           </label>
           <input
             id="named-inventory-view-rename"
-            className="h-9 w-[180px] rounded-md border border-border bg-background px-3 text-sm"
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50 sm:w-[180px]"
             value={renameName}
             onChange={(event) => setRenameName(event.target.value)}
-            disabled={!canManageSelectedView}
+            disabled={!canManageSelectedView || busyAction !== null}
           />
           <button
             type="button"
-            className="h-9 rounded-md border border-border px-3 text-sm"
+            className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
             onClick={() => void rename()}
-            disabled={!canManageSelectedView || !renameName.trim()}
+            disabled={!canManageSelectedView || !renameName.trim() || busyAction !== null}
+            aria-busy={busyAction === "rename"}
             aria-describedby={!canManageSelectedView ? "named-inventory-view-admin-required" : undefined}
           >
             {t("rename")}
           </button>
           <button
             type="button"
-            className="h-9 rounded-md border border-border px-3 text-sm"
+            className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
             onClick={() => void remove()}
-            disabled={!canManageSelectedView}
+            disabled={!canManageSelectedView || busyAction !== null}
+            aria-busy={busyAction === "delete"}
             aria-describedby={!canManageSelectedView ? "named-inventory-view-admin-required" : undefined}
           >
             {t("delete")}
@@ -277,7 +285,7 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
           )}
         </>
       )}
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && <p role="alert" className="ch-arrival text-sm text-destructive">{error}</p>}
     </div>
   );
 }

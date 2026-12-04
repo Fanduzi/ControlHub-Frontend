@@ -84,12 +84,12 @@ export function ResourceArchiveButton({
   if (isArchived) {
     if (confirming) {
       return (
-        <div className="space-y-2 rounded-lg border border-border bg-card p-3">
+        <div className="ch-arrival space-y-2 rounded-lg border border-border bg-card p-3">
           <p className="text-sm text-muted-foreground">
             {t("mutations.unarchive.description")}
           </p>
           {error && (
-            <p className="text-xs text-destructive">{error}</p>
+            <p role="alert" className="ch-arrival text-xs text-destructive">{error}</p>
           )}
           <div className="flex gap-2">
             <Button
@@ -128,7 +128,7 @@ export function ResourceArchiveButton({
           {t("common.actions.unarchiveResource")}
         </Button>
         {error && (
-          <span className="text-xs text-destructive">{error}</span>
+          <span role="alert" className="ch-arrival text-xs text-destructive">{error}</span>
         )}
       </div>
     );
@@ -147,7 +147,7 @@ export function ResourceArchiveButton({
   }
 
   return (
-    <div className="space-y-2 rounded-lg border border-border bg-card p-3">
+    <div className="ch-arrival space-y-2 rounded-lg border border-border bg-card p-3">
       <p className="text-sm text-muted-foreground">
         {t("mutations.archive.description")}
       </p>
@@ -158,7 +158,7 @@ export function ResourceArchiveButton({
         className="h-8 border-border bg-background text-sm"
       />
       {error && (
-        <p className="text-xs text-destructive">{error}</p>
+        <p role="alert" className="ch-arrival text-xs text-destructive">{error}</p>
       )}
       <div className="flex gap-2">
         <Button

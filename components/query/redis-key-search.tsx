@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -27,11 +27,14 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
   function changeOpen(next: boolean) {
     if (!next) {
       controller.current?.abort();
-      setPending(false);
-      setResult(null);
-      setError(null);
     }
     setOpen(next);
+  }
+
+  function resetDialogState() {
+    setPending(false);
+    setResult(null);
+    setError(null);
   }
 
   async function search(event: FormEvent<HTMLFormElement>) {
@@ -56,7 +59,13 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
   }
 
   return (
-    <Dialog open={open} onOpenChange={changeOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={changeOpen}
+      onOpenChangeComplete={(isOpen) => {
+        if (!isOpen) resetDialogState();
+      }}
+    >
       <DialogTrigger render={<Button variant="outline" size="sm" />}>
         <Search className="size-4" aria-hidden />
         {t("title")}
@@ -73,8 +82,13 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
           </label>
           <Button type="submit" disabled={pending || !pattern.trim()}>{t("search")}</Button>
         </form>
-        {pending && <p role="status" className="text-muted-foreground">{t("pending")}</p>}
-        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {pending && (
+          <p role="status" className="ch-arrival inline-flex items-center gap-2 text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            {t("pending")}
+          </p>
+        )}
+        {error && <p role="alert" className="ch-arrival text-destructive">{error}</p>}
         {result && (
           <div className="space-y-2">
             {result.truncated && <p role="status" className="text-muted-foreground">{t("truncated")}</p>}
@@ -82,7 +96,7 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
             <ul className="divide-y rounded-md border border-border empty:hidden">
               {result.keys.map((key) => (
                 <li key={key}>
-                  <button type="button" className="block w-full wrap-anywhere px-3 py-2 text-start font-mono hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" aria-label={t("draft", { key })} onClick={() => { changeOpen(false); onOpenKey(key); }}>
+                  <button type="button" className="block w-full wrap-anywhere px-3 py-2 text-start font-mono transition-colors duration-[var(--motion-tactile)] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" aria-label={t("draft", { key })} onClick={() => { changeOpen(false); onOpenKey(key); }}>
                     {key}
                   </button>
                 </li>

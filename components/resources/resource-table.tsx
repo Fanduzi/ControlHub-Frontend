@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useTransition } from "react";
 import { useDebounceCallback } from "@/hooks/use-debounce";
 import { ResourceLink } from "@/components/blocks/resource-link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -51,6 +51,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { cn } from "@/lib/utils";
 import { formatLabel, formatRelativeDateTime } from "@/lib/format";
 import { hasMissingCollectorHealthObservation } from "@/lib/health-observation-guidance";
 import { normalizeLabelFilter } from "@/lib/list-page-search-params";
@@ -96,13 +97,13 @@ function isBulkMutationConflict(error: unknown) {
 
 function updateMultiSelectParams(
   pathname: string,
-  router: ReturnType<typeof useRouter>,
+  navigate: (url: string) => void,
   searchParams: URLSearchParams,
   key: string,
   values: string[],
 ) {
   const params = buildMultiSelectParams(searchParams, key, values);
-  router.replace(`${pathname}?${params.toString()}`);
+  navigate(`${pathname}?${params.toString()}`);
 }
 
 export function ResourceTable({
@@ -137,7 +138,17 @@ export function ResourceTable({
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [bulkPending, setBulkPending] = useState(false);
   const [ingestionOpen, setIngestionOpen] = useState(false);
+  const [isPending, startTransition] = useTransition();
   const isAdmin = useAdminRole();
+
+  const replaceUrl = useCallback(
+    (url: string) => {
+      startTransition(() => {
+        router.replace(url);
+      });
+    },
+    [router],
+  );
   const [columnVisibility, setColumnVisibility] = useState<Record<string, boolean>>({
     resourceSubtype: false,
     externalId: false,
@@ -289,7 +300,7 @@ export function ResourceTable({
 
         return (
           <div className="text-sm">
-            <div className="font-medium text-foreground">
+            <div className="font-medium tabular-nums text-foreground">
               {t("common.completeness.score", { score: completeness.score })}
             </div>
             <div className="text-muted-foreground">
@@ -320,7 +331,7 @@ export function ResourceTable({
       cell: ({ row }) => {
         if (row.original.resourceType !== "database_instance") return null;
         return (
-          <span className="text-sm text-muted-foreground">
+          <span className="font-mono text-sm tabular-nums text-muted-foreground">
             {row.original.profileSummary?.port ?? "\u2014"}
           </span>
         );
@@ -333,7 +344,7 @@ export function ResourceTable({
       cell: ({ row }) => {
         if (row.original.resourceType !== "database_cluster") return null;
         return (
-          <span className="text-sm text-muted-foreground">
+          <span className="text-sm tabular-nums text-muted-foreground">
             {row.original.profileSummary?.nodeCount ?? "\u2014"}
           </span>
         );
@@ -342,7 +353,7 @@ export function ResourceTable({
     columnHelper.accessor("updatedAt", {
       header: t("common.fields.updated"),
       cell: (info) => (
-        <span className="text-sm text-muted-foreground">
+        <span className="text-sm tabular-nums text-muted-foreground">
           {formatRelativeDateTime(info.getValue(), locale)}
         </span>
       ),
@@ -433,7 +444,6 @@ export function ResourceTable({
       await confirmBulkResourceMutation(bulkRequest, preview.fingerprint);
       setBulkOpen(false);
       setRowSelection({});
-      resetBulkPreview();
       router.refresh();
     } catch (error) {
       setPreview(null);
@@ -443,7 +453,7 @@ export function ResourceTable({
     } finally {
       setBulkPending(false);
     }
-  }, [bulkRequest, preview, resetBulkPreview, router, t]);
+  }, [bulkRequest, preview, router, t]);
 
   const handleSheetOpenChange = useCallback((open: boolean) => {
     if (!open) {
@@ -465,9 +475,9 @@ export function ResourceTable({
       });
 
       params.set("page", "1");
-      router.replace(`${pathname}?${params.toString()}`);
+      replaceUrl(`${pathname}?${params.toString()}`);
     },
-    [pathname, router, searchParams],
+    [pathname, replaceUrl, searchParams],
   );
 
   const debouncedSearch = useDebounceCallback(
@@ -508,8 +518,8 @@ export function ResourceTable({
       params.delete(key);
     }
     params.set("page", "1");
-    router.replace(`${pathname}?${params.toString()}`);
-  }, [debouncedSearch, pathname, router, searchParams]);
+    replaceUrl(`${pathname}?${params.toString()}`);
+  }, [debouncedSearch, pathname, replaceUrl, searchParams]);
 
   const subtypeOptions = (availableSubtypes?.length
     ? availableSubtypes
@@ -520,38 +530,38 @@ export function ResourceTable({
 
   const handleTypeChange = useCallback(
     (values: string[]) => {
-      updateMultiSelectParams(pathname, router, searchParams, "resourceType", values);
+      updateMultiSelectParams(pathname, replaceUrl, searchParams, "resourceType", values);
     },
-    [pathname, router, searchParams],
+    [pathname, replaceUrl, searchParams],
   );
 
   const handleSubtypeChange = useCallback(
     (values: string[]) => {
-      updateMultiSelectParams(pathname, router, searchParams, "resourceSubtype", values);
+      updateMultiSelectParams(pathname, replaceUrl, searchParams, "resourceSubtype", values);
     },
-    [pathname, router, searchParams],
+    [pathname, replaceUrl, searchParams],
   );
 
   const handleLifecycleChange = useCallback(
     (values: string[]) => {
-      updateMultiSelectParams(pathname, router, searchParams, "lifecycleStatus", values);
+      updateMultiSelectParams(pathname, replaceUrl, searchParams, "lifecycleStatus", values);
     },
-    [pathname, router, searchParams],
+    [pathname, replaceUrl, searchParams],
   );
 
   const handleHealthChange = useCallback(
     (values: string[]) => {
-      updateMultiSelectParams(pathname, router, searchParams, "healthStatus", values);
+      updateMultiSelectParams(pathname, replaceUrl, searchParams, "healthStatus", values);
     },
-    [pathname, router, searchParams],
+    [pathname, replaceUrl, searchParams],
   );
 
   const updateLabelFilters = useCallback(
     (values: string[]) => {
       setSelectedLabelValues(values);
-      updateMultiSelectParams(pathname, router, searchParams, "label", values);
+      updateMultiSelectParams(pathname, replaceUrl, searchParams, "label", values);
     },
-    [pathname, router, searchParams],
+    [pathname, replaceUrl, searchParams],
   );
 
   const handleAddLabelFilter = useCallback(() => {
@@ -635,6 +645,7 @@ export function ResourceTable({
                 <Button
                   variant="outline"
                   size="sm"
+                  className="tabular-nums"
                   disabled={selectedResources.length === 0}
                   onClick={() => {
                     resetBulkPreview();
@@ -690,9 +701,9 @@ export function ResourceTable({
                 debouncedSearch(nextValue);
               }}
               placeholder={t("tables.resources.searchPlaceholder")}
-              className="h-9 w-[220px] border-border bg-background py-2"
+              className="h-9 w-full sm:w-[220px] border-border bg-background py-2"
             />
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={t("tables.resources.filterLabels")}>
+            <div className="flex max-w-full flex-wrap items-center gap-1" role="group" aria-label={t("tables.resources.filterLabels")}>
               <Input
                 value={labelDraft}
                 onChange={(event) => setLabelDraft(event.target.value)}
@@ -704,7 +715,7 @@ export function ResourceTable({
                 }}
                 aria-label={t("tables.resources.filterLabels")}
                 placeholder={t("tables.resources.labelFilterPlaceholder")}
-                className="h-9 w-[160px] border-border bg-background py-2"
+                className="h-9 w-full sm:w-[160px] border-border bg-background py-2"
               />
               <Button size="sm" variant="outline" onClick={handleAddLabelFilter}>
                 {t("tables.resources.addLabelFilter")}
@@ -716,6 +727,7 @@ export function ResourceTable({
                     type="button"
                     onClick={() => updateLabelFilters(selectedLabelValues.filter((value) => value !== label))}
                     aria-label={t("tables.resources.removeLabelFilter", { label })}
+                    className="ch-interactive rounded-full p-0.5 text-muted-foreground hover:text-foreground"
                   >
                     <X className="size-3" />
                   </button>
@@ -732,28 +744,28 @@ export function ResourceTable({
               options={typeOptions}
               selectedValues={selectedTypeValues}
               onValuesChange={handleTypeChange}
-              className="w-[200px]"
+              className="w-full sm:w-[200px]"
             />
             <MultiSelectFilter
               label={t("tables.resources.filterSubtype")}
               options={subtypeFilterOptions}
               selectedValues={selectedSubtypeValues}
               onValuesChange={handleSubtypeChange}
-              className="w-[200px]"
+              className="w-full sm:w-[200px]"
             />
             <MultiSelectFilter
               label={t("tables.resources.filterLifecycle")}
               options={lifecycleOptions}
               selectedValues={selectedLifecycleValues}
               onValuesChange={handleLifecycleChange}
-              className="w-[200px]"
+              className="w-full sm:w-[200px]"
             />
             <MultiSelectFilter
               label={t("tables.resources.filterHealth")}
               options={healthOptions}
               selectedValues={selectedHealthValues}
               onValuesChange={handleHealthChange}
-              className="w-[200px]"
+              className="w-full sm:w-[200px]"
             />
             <Select
               value={archiveFilter}
@@ -768,7 +780,7 @@ export function ResourceTable({
             >
               <SelectTrigger
                 aria-label={t("tables.resources.filterArchive")}
-                className="h-9 w-[190px] border-border bg-background"
+                className="h-9 w-full sm:w-[190px] border-border bg-background"
               >
                 <span className="truncate">{archiveTriggerText}</span>
               </SelectTrigger>
@@ -796,6 +808,9 @@ export function ResourceTable({
             {t("tables.resources.healthObservationHint")}
           </p>
         )}
+        {isPending && (
+          <div aria-hidden="true" className="ch-progress-indeterminate h-0.5 w-full" />
+        )}
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((headerGroup) => (
@@ -816,7 +831,11 @@ export function ResourceTable({
               </TableRow>
             ))}
           </TableHeader>
-          <TableBody>
+          <TableBody
+            className={cn(
+              isPending && "opacity-65 transition-opacity duration-[var(--motion-micro)]",
+            )}
+          >
             {table.getRowModel().rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={columns.length} className="py-6">
@@ -852,6 +871,11 @@ export function ResourceTable({
                   key={row.id}
                   role="button"
                   tabIndex={0}
+                  data-state={
+                    row.getIsSelected() || selectedResource?.id === row.original.id
+                      ? "selected"
+                      : undefined
+                  }
                   aria-label={`View details for ${row.original.displayName}`}
                   className={`cursor-pointer transition-colors${row.original.isArchived ? " opacity-60" : ""}`}
                   onClick={() => setSelectedResource(row.original)}
@@ -886,14 +910,17 @@ export function ResourceTable({
         open={createOpen}
         onOpenChange={setCreateOpen}
       />
-      <Dialog open={bulkOpen} onOpenChange={(open) => {
-        setBulkOpen(open);
-        if (!open) resetBulkPreview();
-      }}>
+      <Dialog
+        open={bulkOpen}
+        onOpenChange={setBulkOpen}
+        onOpenChangeComplete={(open) => {
+          if (!open) resetBulkPreview();
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("tables.resources.bulk.title")}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="tabular-nums">
               {t("tables.resources.bulk.description", { count: selectedResources.length })}
             </DialogDescription>
           </DialogHeader>

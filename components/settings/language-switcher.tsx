@@ -1,9 +1,10 @@
 "use client";
 
-import { startTransition } from "react";
+import { useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
+import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
 import { Button } from "@/components/ui/button";
 import {
   LOCALE_COOKIE_NAME,
@@ -25,6 +26,7 @@ export function LanguageSwitcher() {
   const t = useTranslations("controls.language");
   const locale = useLocale();
   const router = useRouter();
+  const [isPending, startTransition] = useTransition();
   const value = isAppLocale(locale) ? locale : "zh-CN";
 
   function handleLocaleChange(nextLocale: string) {
@@ -39,9 +41,13 @@ export function LanguageSwitcher() {
   }
 
   return (
-    <div
+    <SlidingSegmentedControl
+      activeKey={value}
       aria-label={t("label")}
-      className="flex items-center rounded-lg border border-border bg-card p-0.5"
+      className={cn(
+        "transition-opacity duration-[var(--motion-micro)]",
+        isPending && "opacity-75",
+      )}
       role="group"
     >
       {localeOptions.map((option) => {
@@ -50,13 +56,14 @@ export function LanguageSwitcher() {
         return (
           <Button
             key={option.value}
+            data-segment-key={option.value}
             aria-label={option.label}
             aria-pressed={active}
             className={cn(
-              "h-8 min-w-10 rounded-md border-transparent px-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em]",
+              "ch-interactive relative z-10 h-8 min-w-10 rounded-md border-transparent px-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em]",
               active
-                ? "bg-primary/10 text-primary shadow-none hover:bg-primary/15"
-                : "bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground",
+                ? "bg-transparent text-primary shadow-none hover:bg-transparent"
+                : "bg-transparent text-muted-foreground hover:bg-transparent hover:text-foreground",
             )}
             onClick={() => handleLocaleChange(option.value)}
             size="sm"
@@ -66,6 +73,6 @@ export function LanguageSwitcher() {
           </Button>
         );
       })}
-    </div>
+    </SlidingSegmentedControl>
   );
 }

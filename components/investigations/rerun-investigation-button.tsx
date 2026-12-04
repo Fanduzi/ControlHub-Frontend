@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { StatusBanner } from "@/components/motion/status-banner";
 import { Button } from "@/components/ui/button";
 import { rerunInvestigation } from "@/services/investigations";
 
@@ -30,12 +32,12 @@ export function RerunInvestigationButton({ runId }: Props) {
   }
 
   return (
-    <div className="space-y-1">
-      <Button type="button" size="sm" onClick={handleRerun} disabled={submitting}>
-        {submitting ? t("rerunning") : t("rerun")}
+    <div className="space-y-1.5">
+      <Button type="button" size="sm" onClick={handleRerun} disabled={submitting} aria-busy={submitting}>
+        <StablePendingLabel pending={submitting} idle={t("rerun")} pendingLabel={t("rerunning")} />
       </Button>
       <p className="text-xs text-muted-foreground">{t("rerunHint")}</p>
-      {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+      {error ? <StatusBanner variant="error">{error}</StatusBanner> : null}
     </div>
   );
 }

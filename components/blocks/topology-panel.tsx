@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import {
@@ -292,6 +293,8 @@ function TopologyPanelInner({
   const hasEdges = !!topology && topology.edges.length > 0;
   const hasNodes = !!topology && topology.nodes.length > 0;
   const hasGraphContent = !isCandidateWorkspace && (hasNodes || hasEdges);
+  const isInitialLoading = loading && topology === null;
+  const isRefetching = loading && topology !== null;
   const isDatabase = topology?.isDatabaseTopology ?? false;
 
   const getTypeLabel = useCallback(
@@ -372,31 +375,49 @@ function TopologyPanelInner({
   const renderGraph = (graphClassName?: string) => (
     <div
       data-testid="topology-graph"
+      aria-busy={isRefetching || undefined}
       className={cn(
-        "rounded-lg border border-border bg-card",
+        "relative flex flex-col overflow-hidden rounded-lg border border-border bg-card",
         expanded ? "h-full rounded-none border-0" : compact ? "h-64" : "h-[500px]",
         graphClassName,
       )}
     >
-      <ReactFlow
-        nodes={nodes}
-        edges={displayEdges}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeClick={handleNodeClick}
-        nodeTypes={NODE_TYPES}
-        fitView
-        fitViewOptions={{ padding: 0.3 }}
-        proOptions={{ hideAttribution: true }}
-        minZoom={0.3}
-        maxZoom={2}
+      <div
+        className={cn(
+          "relative min-h-0 flex-1 transition-opacity duration-[var(--motion-micro)] ease-[var(--ease-tactile)]",
+          isRefetching && "opacity-65",
+        )}
       >
-        <Background gap={16} size={1} className="!bg-background" />
-        <Controls
-          showInteractive={false}
-          className="!border-border !bg-card !shadow-sm [&>button]:!border-border [&>button]:!bg-card [&>button]:!fill-foreground [&>button:hover]:!bg-accent"
-        />
-      </ReactFlow>
+        <ReactFlow
+          nodes={nodes}
+          edges={displayEdges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
+          onNodeClick={handleNodeClick}
+          nodeTypes={NODE_TYPES}
+          fitView
+          fitViewOptions={{ padding: 0.3 }}
+          proOptions={{ hideAttribution: true }}
+          minZoom={0.3}
+          maxZoom={2}
+        >
+          <Background gap={16} size={1} className="!bg-background" />
+          <Controls
+            showInteractive={false}
+            className="!border-border !bg-card !shadow-sm [&>button]:!border-border [&>button]:!bg-card [&>button]:!fill-foreground [&>button]:!transition-colors [&>button:hover]:!bg-accent"
+          />
+        </ReactFlow>
+        {isRefetching && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="ch-arrival pointer-events-none absolute top-3 right-3 z-10 inline-flex items-center gap-1.5 rounded-full border border-border bg-background/85 px-2.5 py-1 text-xs text-muted-foreground shadow-xs backdrop-blur-xs"
+          >
+            <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+            <span>{t("topology.updating")}</span>
+          </div>
+        )}
+      </div>
       {renderLayerBands()}
     </div>
   );
@@ -454,22 +475,23 @@ function TopologyPanelInner({
           />
       )}
 
-      {!loading && !error && topology?.truncated && (
-        <p data-testid="topology-truncated" className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-950 dark:text-amber-200">
+      {!isInitialLoading && !error && topology?.truncated && (
+        <p data-testid="topology-truncated" className="ch-arrival rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-3 py-2 text-sm text-foreground">
           {t("topology.truncated")}
         </p>
       )}
 
-      {loading && (
+      {isInitialLoading && (
         <div data-testid="topology-loading" className="space-y-3">
-          <Skeleton className="h-64 w-full rounded-lg" />
+          <Skeleton className={cn("w-full rounded-lg", compact ? "h-64" : "h-[500px]")} />
         </div>
       )}
 
-      {error && !loading && (
+      {error && !isInitialLoading && (
         <div
+          role="alert"
           data-testid="topology-error"
-          className="flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card py-12"
+          className="ch-arrival flex flex-col items-center justify-center gap-3 rounded-lg border border-border bg-card py-12"
         >
           <p className="text-sm text-muted-foreground">{error}</p>
           <Button variant="outline" size="sm" onClick={handleRetry}>
@@ -478,10 +500,10 @@ function TopologyPanelInner({
         </div>
       )}
 
-      {unavailable && !loading && (
+      {unavailable && !isInitialLoading && (
         <div
           data-testid="topology-unavailable"
-          className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card py-12"
+          className="ch-arrival flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card py-12"
         >
           <p className="text-sm font-medium text-muted-foreground">
             {t("topology.unavailableTitle")}
@@ -492,10 +514,13 @@ function TopologyPanelInner({
         </div>
       )}
 
-      {!loading && !error && !unavailable && topology && isCandidateWorkspace && (
+      {!isInitialLoading && !error && !unavailable && topology && isCandidateWorkspace && (
         <div
           data-testid="topology-candidate-workspace"
-          className="rounded-lg border border-dashed border-border bg-card px-4 py-6"
+          className={cn(
+            "rounded-lg border border-dashed border-border bg-card px-4 py-6 transition-opacity duration-[var(--motion-micro)]",
+            isRefetching && "opacity-65",
+          )}
         >
           <p className="text-sm font-medium text-foreground">
             {t("topology.candidateTitle")}
@@ -519,7 +544,7 @@ function TopologyPanelInner({
                         type="button"
                         data-testid={`topology-candidate-${candidate.id}`}
                         onClick={() => setRootResourceId(candidate.id)}
-                        className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
+                        className="ch-interactive flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-foreground hover:bg-muted"
                       >
                         {isDbCandidate && (
                           <DbTypeIcon subtype={candidate.resourceSubtype} className="size-4 shrink-0" />
@@ -546,7 +571,7 @@ function TopologyPanelInner({
                   >
                     {t("pagination.previousShort")}
                   </Button>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-xs tabular-nums text-muted-foreground">
                     {t("pagination.page", { page: `${activeCandidatePage + 1} / ${candidatePageCount}` })}
                   </span>
                   <Button
@@ -566,10 +591,10 @@ function TopologyPanelInner({
         </div>
       )}
 
-      {!loading && !error && !unavailable && topology && !isCandidateWorkspace && !hasGraphContent && (
+      {!isInitialLoading && !error && !unavailable && topology && !isCandidateWorkspace && !hasGraphContent && (
         <div
           data-testid="topology-empty"
-          className="flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card py-12"
+          className="ch-arrival flex flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border bg-card py-12"
         >
           <p className="text-sm font-medium text-muted-foreground">
             {t("topology.emptyTitle")}
@@ -580,7 +605,7 @@ function TopologyPanelInner({
         </div>
       )}
 
-      {!loading && !error && !unavailable && topology && topology.problems && topology.problems.length > 0 && (
+      {!isInitialLoading && !error && !unavailable && topology && topology.problems && topology.problems.length > 0 && (
         <TopologyProblemsPanel
           problems={topology.problems}
           expanded={problemsExpanded}
@@ -589,13 +614,16 @@ function TopologyPanelInner({
         />
       )}
 
-      {!loading && !error && !unavailable && hasGraphContent && !expanded && renderGraph()}
+      {!isInitialLoading && !error && !unavailable && hasGraphContent && !expanded && renderGraph()}
 
       {/* Expanded fullscreen overlay */}
-      {expanded && !loading && !error && !unavailable && hasGraphContent && (
+      {expanded && !isInitialLoading && !error && !unavailable && hasGraphContent && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t("topology.title")}
           data-testid="topology-expanded-overlay"
-          className="fixed inset-0 z-50 flex flex-col bg-background"
+          className="ch-route-enter fixed inset-0 z-50 flex flex-col bg-background/95 backdrop-blur-xs"
         >
           <div className="flex items-center justify-between border-b border-border px-4 py-2">
             <div className="flex items-center gap-4">
@@ -622,7 +650,7 @@ function TopologyPanelInner({
             </Button>
           </div>
           <div className="px-4 pt-2">
-            {topology.problems && topology.problems.length > 0 && (
+            {topology?.problems && topology.problems.length > 0 && (
               <TopologyProblemsPanel
                 problems={topology.problems}
                 expanded={problemsExpanded}
@@ -631,7 +659,7 @@ function TopologyPanelInner({
               />
             )}
           </div>
-          <div className="flex-1">{renderGraph()}</div>
+          <div className="min-h-0 flex-1">{renderGraph()}</div>
         </div>
       )}
 
@@ -653,7 +681,13 @@ function TopologyPanelInner({
 /** TopologyPanel renders a resource topology graph with optional URL-synced controls. */
 export function TopologyPanel(props: TopologyPanelProps) {
   return (
-    <Suspense fallback={<Skeleton className="h-64 w-full rounded-lg" />}>
+    <Suspense
+      fallback={
+        <Skeleton
+          className={cn("w-full rounded-lg", props.compact ? "h-64" : "h-[500px]")}
+        />
+      }
+    >
       <TopologyPanelInner {...props} />
     </Suspense>
   );

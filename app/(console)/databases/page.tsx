@@ -50,14 +50,14 @@ export default async function DatabasesPage({
 
       <div className="flex items-center gap-6 rounded-xl border border-border bg-card px-4 py-3">
         <div className="flex items-baseline gap-2">
-          <span className="text-2xl font-semibold text-foreground">{clusters}</span>
+          <span className="text-2xl font-semibold tabular-nums text-foreground">{clusters}</span>
           <span className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
             {t("pages.databases.posture.clusters")}
           </span>
         </div>
         <div className="h-6 w-px bg-border" />
         <div className="flex items-baseline gap-2">
-          <span className="text-2xl font-semibold text-foreground">{instances}</span>
+          <span className="text-2xl font-semibold tabular-nums text-foreground">{instances}</span>
           <span className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
             {t("pages.databases.posture.instances")}
           </span>

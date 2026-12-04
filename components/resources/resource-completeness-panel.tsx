@@ -23,7 +23,7 @@ export function ResourceCompletenessPanel({
           <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
             {t("common.completeness.scoreLabel")}
           </dt>
-          <dd className="mt-1 font-medium text-foreground">
+          <dd className="mt-1 font-medium tabular-nums text-foreground">
             {t("common.completeness.score", { score: completeness.score })}
           </dd>
         </div>

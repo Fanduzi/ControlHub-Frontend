@@ -11,6 +11,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 
 type LoginValues = {
   email: string;
@@ -165,9 +166,14 @@ export default function LoginPage() {
                 >
                   {t("form.email")}
                 </label>
-                <Input id="email" type="email" {...form.register("email")} />
+                <Input
+                  id="email"
+                  type="email"
+                  aria-invalid={Boolean(form.formState.errors.email) || undefined}
+                  {...form.register("email")}
+                />
                 {form.formState.errors.email ? (
-                  <p className="text-sm text-destructive">
+                  <p role="alert" className="ch-arrival text-sm text-destructive">
                     {form.formState.errors.email.message}
                   </p>
                 ) : null}
@@ -183,23 +189,33 @@ export default function LoginPage() {
                 <Input
                   id="password"
                   type="password"
+                  aria-invalid={Boolean(form.formState.errors.password) || undefined}
                   {...form.register("password")}
                 />
                 {form.formState.errors.password ? (
-                  <p className="text-sm text-destructive">
+                  <p role="alert" className="ch-arrival text-sm text-destructive">
                     {form.formState.errors.password.message}
                   </p>
                 ) : null}
               </div>
 
-              {error ? <p className="text-sm text-destructive">{error}</p> : null}
+              {error ? (
+                <p role="alert" className="ch-arrival text-sm text-destructive">
+                  {error}
+                </p>
+              ) : null}
 
               <Button
                 className="w-full"
                 type="submit"
                 disabled={form.formState.isSubmitting}
+                aria-busy={form.formState.isSubmitting}
               >
-                {t("form.submit")}
+                <StablePendingLabel
+                  pending={form.formState.isSubmitting}
+                  idle={t("form.submit")}
+                  pendingLabel={t("form.submitting")}
+                />
               </Button>
             </form>
           </CardContent>

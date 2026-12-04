@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Search } from "lucide-react";
+import { Loader2, Search } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -35,10 +35,13 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
 
   function close() {
     request.current?.abort();
+    setOpen(false);
+  }
+
+  function resetDialogState() {
     setPending(null);
     setResult(null);
     setError(null);
-    setOpen(false);
   }
 
   async function search(event: FormEvent<HTMLFormElement>) {
@@ -90,10 +93,13 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
       open={open}
       onOpenChange={(value) => value ? setOpen(true) : close()}
       onOpenChangeComplete={(value) => {
-        if (!value && selected.current) {
-          const { target, detail } = selected.current;
-          selected.current = null;
-          onSelect(target, detail, trigger.current);
+        if (!value) {
+          resetDialogState();
+          if (selected.current) {
+            const { target, detail } = selected.current;
+            selected.current = null;
+            onSelect(target, detail, trigger.current);
+          }
         }
       }}
     >
@@ -113,19 +119,24 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
           </label>
           <Button type="submit" disabled={!term.trim() || termTooLong || pending !== null}>{t("submit")}</Button>
         </form>
-        {termTooLong && <p role="status" className="text-muted-foreground">{t("termTooLong")}</p>}
-        {pending && <p role="status" className="text-muted-foreground">{t(pending === "search" ? "pending" : "opening")}</p>}
-        {error && <p role="alert" className="text-destructive">{t(error)}</p>}
+        {termTooLong && <p role="status" className="ch-arrival text-muted-foreground">{t("termTooLong")}</p>}
+        {pending && (
+          <p role="status" className="ch-arrival inline-flex items-center gap-2 text-muted-foreground">
+            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+            {t(pending === "search" ? "pending" : "opening")}
+          </p>
+        )}
+        {error && <p role="alert" className="ch-arrival text-destructive">{t(error)}</p>}
         {result && (
           <div className="space-y-3">
-            {result.truncated && <p role="status" className="text-muted-foreground">{t("truncated", { checked: result.targetsChecked, limit: result.targetLimit })}</p>}
+            {result.truncated && <p role="status" className="tabular-nums text-muted-foreground">{t("truncated", { checked: result.targetsChecked, limit: result.targetLimit })}</p>}
             {result.items.length === 0 && <p className="text-muted-foreground">{t("noMatches")}</p>}
             <ul className="divide-y divide-border rounded-md border empty:hidden">
               {result.items.map((match) => {
                 const name = [match.database, match.schema, match.object, match.column].filter(Boolean).join(".");
                 return (
                   <li key={JSON.stringify([match.targetId, match.database, match.schema, match.object, match.column])}>
-                    <button type="button" disabled={pending !== null} onClick={() => void choose(match)} className="block w-full space-y-0.5 px-3 py-2 text-start hover:bg-muted focus-visible:bg-muted focus-visible:outline-none">
+                    <button type="button" disabled={pending !== null} onClick={() => void choose(match)} className="block w-full space-y-0.5 px-3 py-2 text-start transition-colors duration-[var(--motion-tactile)] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none">
                       <span className="block wrap-anywhere font-mono text-sm">{name}</span>
                       <span className="block text-xs text-muted-foreground">{[match.displayName, match.engine, match.environment, tWorkbench(readinessLabelKey(match.readiness))].join(" · ")}</span>
                     </button>
@@ -135,7 +146,7 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
             </ul>
             {result.skipped.length > 0 && (
               <details className="text-sm text-muted-foreground">
-                <summary className="cursor-pointer">{t("skipped")} ({result.skipped.length})</summary>
+                <summary className="cursor-pointer tabular-nums transition-colors hover:text-foreground">{t("skipped")} ({result.skipped.length})</summary>
                 <ul className="mt-2 space-y-1 pl-3">
                   {result.skipped.map((item) => <li key={JSON.stringify([item.targetId, item.database])}>{[item.displayName, item.database, t(item.reason)].filter(Boolean).join(" · ")}</li>)}
                 </ul>

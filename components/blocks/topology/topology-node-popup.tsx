@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { ExternalLink, X } from "lucide-react";
 
@@ -27,6 +28,22 @@ export function TopologyNodePopup({
   getTypeLabel,
 }: TopologyNodePopupProps) {
   const t = useTranslations();
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeButtonRef.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", handleKeyDown, true);
+    return () => document.removeEventListener("keydown", handleKeyDown, true);
+  }, [onClose]);
   const isDb = data.resourceType === "database_instance" ||
     data.resourceType === "database_cluster" ||
     data.resourceType === "database_proxy";
@@ -50,14 +67,13 @@ export function TopologyNodePopup({
 
   return (
     <div
-      className="fixed inset-0 z-50"
+      className="ch-route-enter fixed inset-0 z-50 bg-black/15 dark:bg-black/40"
       onClick={onClose}
-      onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}
       role="presentation"
       data-testid="topology-node-popup-overlay"
     >
       <div
-        className="absolute rounded-xl border border-border bg-card shadow-lg p-4 min-w-[280px] max-w-[340px]"
+        className="ch-arrival absolute min-w-[280px] max-w-[340px] rounded-xl border border-border bg-card p-4 shadow-xl ring-1 ring-foreground/10 dark:shadow-black/50 dark:ring-white/12"
         style={{ left: px, top: py }}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
@@ -65,14 +81,17 @@ export function TopologyNodePopup({
         aria-label={`${data.displayName || data.name} details`}
         data-testid="topology-node-popup"
       >
-        <div className="flex items-start justify-between gap-2 mb-3">
-          <div className="flex items-center gap-2 min-w-0">
+        <div className="mb-3 flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
             {isDb && data.resourceSubtype && <DbTypeIcon subtype={data.resourceSubtype} className="size-4 shrink-0" />}
-            <span className="font-medium text-sm text-foreground truncate">{data.displayName || data.name}</span>
+            <span className="truncate text-sm font-medium text-foreground">{data.displayName || data.name}</span>
           </div>
           <button
+            ref={closeButtonRef}
+            type="button"
+            aria-label={t("common.close")}
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground shrink-0 focus-visible:outline-2 focus-visible:outline-ring/50"
+            className="ch-interactive shrink-0 rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring/50"
             data-testid="topology-node-popup-close"
           >
             <X className="size-4" />

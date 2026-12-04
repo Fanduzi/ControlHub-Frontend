@@ -1,11 +1,16 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Check, Palette } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { useAccent } from "@/components/providers/accent-provider";
 import { Button } from "@/components/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 import { ACCENTS, type AccentName } from "@/lib/preferences";
 
@@ -26,25 +31,6 @@ export function AccentSwitcher({
   const t = useTranslations("controls.accent");
   const { accent, setAccent } = useAccent();
   const [open, setOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) {
-      return;
-    }
-
-    function handlePointerDown(event: PointerEvent) {
-      if (!menuRef.current?.contains(event.target as Node)) {
-        setOpen(false);
-      }
-    }
-
-    document.addEventListener("pointerdown", handlePointerDown);
-
-    return () => {
-      document.removeEventListener("pointerdown", handlePointerDown);
-    };
-  }, [open]);
 
   if (variant === "inline") {
     return (
@@ -61,7 +47,7 @@ export function AccentSwitcher({
               key={option}
               variant="outline"
               className={cn(
-                "h-10 justify-start gap-2 px-3",
+                "ch-interactive h-10 justify-start gap-2 px-3",
                 selected && "border-primary/40 bg-primary/10 text-foreground",
               )}
               onClick={() => setAccent(option)}
@@ -69,12 +55,18 @@ export function AccentSwitcher({
               <span
                 aria-hidden="true"
                 className={cn(
-                  "size-2.5 rounded-full ring-1 ring-border/80",
+                  "size-2.5 rounded-full ring-1 ring-border/80 transition-colors duration-[var(--motion-micro)]",
                   accentSwatchClassNames[option],
                 )}
               />
               <span>{t(`options.${option}`)}</span>
-              {selected ? <Check className="ml-auto size-4 text-primary" /> : null}
+              <Check
+                aria-hidden="true"
+                className={cn(
+                  "ml-auto size-4 text-primary transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)]",
+                  selected ? "scale-100 opacity-100" : "scale-75 opacity-0",
+                )}
+              />
             </Button>
           );
         })}
@@ -83,63 +75,69 @@ export function AccentSwitcher({
   }
 
   return (
-    <div className="relative" ref={menuRef}>
-      <Button
-        variant="outline"
-        size="icon-sm"
-        aria-label={t("label")}
-        aria-expanded={open}
-        aria-haspopup="menu"
-        className="relative"
-        title={t("label")}
-        onClick={() => setOpen((currentOpen) => !currentOpen)}
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            variant="outline"
+            size="icon-sm"
+            aria-label={t("label")}
+            aria-haspopup="menu"
+            className="ch-interactive relative"
+            title={t("label")}
+          />
+        }
       >
         <Palette className="size-3.5 text-muted-foreground" />
         <span
           aria-hidden="true"
           className={cn(
-            "absolute right-1.5 bottom-1.5 size-2 rounded-full ring-1 ring-background",
+            "absolute right-1.5 bottom-1.5 size-2 rounded-full ring-1 ring-background transition-colors duration-[var(--motion-micro)]",
             accentSwatchClassNames[accent],
           )}
         />
-      </Button>
+      </PopoverTrigger>
 
-      {open ? (
-        <div
-          aria-label={t("label")}
-          className="absolute top-[calc(100%+0.375rem)] right-0 z-50 w-44 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg"
-          role="menu"
-        >
+      <PopoverContent align="end" sideOffset={6} className="w-44 gap-0 p-1">
+        <div role="menu" aria-label={t("label")} className="flex flex-col">
           <p className="px-2 py-1 text-xs font-medium text-muted-foreground">
             {t("label")}
           </p>
-          {ACCENTS.map((option) => (
-            <button
-              key={option}
-              aria-checked={option === accent}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
-              onClick={() => {
-                setAccent(option);
-                setOpen(false);
-              }}
-              role="menuitemradio"
-              type="button"
-            >
-              <span
-                aria-hidden="true"
-                className={cn(
-                  "size-2.5 rounded-full ring-1 ring-border/80",
-                  accentSwatchClassNames[option],
-                )}
-              />
-              <span>{t(`options.${option}`)}</span>
-              {option === accent ? (
-                <Check className="ml-auto size-4 text-primary" />
-              ) : null}
-            </button>
-          ))}
+          {ACCENTS.map((option) => {
+            const selected = option === accent;
+
+            return (
+              <button
+                key={option}
+                aria-checked={selected}
+                className="ch-interactive flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm outline-none hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground"
+                onClick={() => {
+                  setAccent(option);
+                  setOpen(false);
+                }}
+                role="menuitemradio"
+                type="button"
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "size-2.5 rounded-full ring-1 ring-border/80 transition-colors duration-[var(--motion-micro)]",
+                    accentSwatchClassNames[option],
+                  )}
+                />
+                <span>{t(`options.${option}`)}</span>
+                <Check
+                  aria-hidden="true"
+                  className={cn(
+                    "ml-auto size-4 text-primary transition-[opacity,scale] duration-[var(--motion-micro)] ease-[var(--ease-spring-micro)]",
+                    selected ? "scale-100 opacity-100" : "scale-75 opacity-0",
+                  )}
+                />
+              </button>
+            );
+          })}
         </div>
-      ) : null}
-    </div>
+      </PopoverContent>
+    </Popover>
   );
 }

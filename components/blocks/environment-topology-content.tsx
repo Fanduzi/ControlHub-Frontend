@@ -42,7 +42,7 @@ export function EnvironmentTopologyContent({
             <li key={environment.id}>
               <button
                 type="button"
-                className="w-full rounded-md border border-border px-3 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted"
+                className="ch-interactive w-full rounded-md border border-border px-3 py-2 text-left text-sm text-foreground hover:bg-muted"
                 onClick={() => router.push(`/topology?environment=${environment.slug}`)}
               >
                 {environment.name}

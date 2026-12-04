@@ -148,6 +148,7 @@ export function QueryWorkbench({
 
   const [objectsOpen, setObjectsOpen] = useState(false);
   const [objectsPaneWidth, setObjectsPaneWidth] = useState(DEFAULT_OBJECTS_WIDTH);
+  const [isResizingObjects, setIsResizingObjects] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [mobileObjectsOpen, setMobileObjectsOpen] = useState(false);
   const mobileObjectsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -183,6 +184,8 @@ export function QueryWorkbench({
   ) {
     event.preventDefault();
     event.currentTarget.setPointerCapture?.(event.pointerId);
+    setIsResizingObjects(true);
+    document.body.classList.add("select-none", "cursor-col-resize");
 
     const startX = event.clientX;
     const startWidth = objectsPaneWidthRef.current;
@@ -196,17 +199,21 @@ export function QueryWorkbench({
       setObjectsPaneWidth(nextWidth);
     }
 
-    function handlePointerUp() {
+    function finishDrag() {
+      setIsResizingObjects(false);
+      document.body.classList.remove("select-none", "cursor-col-resize");
       window.localStorage.setItem(
         OBJECTS_WIDTH_STORAGE_KEY,
         String(objectsPaneWidthRef.current),
       );
       window.removeEventListener("pointermove", handlePointerMove);
-      window.removeEventListener("pointerup", handlePointerUp);
+      window.removeEventListener("pointerup", finishDrag);
+      window.removeEventListener("pointercancel", finishDrag);
     }
 
     window.addEventListener("pointermove", handlePointerMove);
-    window.addEventListener("pointerup", handlePointerUp);
+    window.addEventListener("pointerup", finishDrag);
+    window.addEventListener("pointercancel", finishDrag);
   }
 
   useEffect(() => {
@@ -630,7 +637,7 @@ export function QueryWorkbench({
                     <button
                       type="button"
                       onClick={() => setObjectsOpen(false)}
-                      className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                      className="ch-interactive rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
                       aria-label={t("schema.closeObjects")}
                     >
                       <XCircle className="size-3.5" aria-hidden />
@@ -671,14 +678,26 @@ export function QueryWorkbench({
                   onKeyDown={(e) => {
                     const step = e.shiftKey ? 20 : 10;
                     if (e.key === "ArrowLeft") {
-                      setObjectsPaneWidth((prev) => Math.max(MIN_OBJECTS_WIDTH, prev - step));
+                      setObjectsPaneWidth((prev) => {
+                        const next = Math.max(MIN_OBJECTS_WIDTH, prev - step);
+                        window.localStorage.setItem(OBJECTS_WIDTH_STORAGE_KEY, String(next));
+                        return next;
+                      });
                     } else if (e.key === "ArrowRight") {
-                      setObjectsPaneWidth((prev) => Math.min(getMaxObjectsWidth(), prev + step));
+                      setObjectsPaneWidth((prev) => {
+                        const next = Math.min(getMaxObjectsWidth(), prev + step);
+                        window.localStorage.setItem(OBJECTS_WIDTH_STORAGE_KEY, String(next));
+                        return next;
+                      });
                     }
                   }}
-                  className="hidden w-1.5 cursor-col-resize items-center justify-center bg-muted/30 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 lg:flex"
+                  data-dragging={isResizingObjects ? "true" : undefined}
+                  className="group hidden w-1.5 cursor-col-resize items-center justify-center bg-muted/30 transition-colors duration-[var(--motion-micro)] hover:bg-primary/20 data-[dragging=true]:bg-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 lg:flex"
                 >
-                  <span className="h-8 w-0.5 rounded-full bg-border" aria-hidden />
+                  <span
+                    className="h-8 w-0.5 rounded-full bg-border transition-colors duration-[var(--motion-micro)] group-hover:bg-primary/60 group-data-[dragging=true]:bg-primary"
+                    aria-hidden
+                  />
                 </button>
               </>
             )}
@@ -696,7 +715,7 @@ export function QueryWorkbench({
                   <button
                     type="button"
                     onClick={() => setMobileObjectsOpen(false)}
-                    className="rounded p-1 text-muted-foreground hover:text-foreground"
+                    className="ch-interactive rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
                     aria-label={t("schema.closeObjects")}
                   >
                     <XCircle className="size-4" aria-hidden />

@@ -54,6 +54,8 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { EmptyState } from "@/components/blocks/empty-state";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 import {
   credentialRuntimeStatusLabel,
   credentialRuntimeStatusTone,
@@ -245,6 +247,10 @@ export function QueryCredentialSettings({
     resourceId: number;
     database: string;
   } | null>(null);
+  const [latchedDialogTarget, clearLatchedDialogTarget] = useLatchedValue(
+    dialogTarget,
+    dialogTarget !== null,
+  );
   const [page, setPage] = useState(pageInfo.page);
   const [pageSize, setPageSize] = useState<CredentialPageSize>(() =>
     toCredentialPageSize(pageInfo.pageSize),
@@ -654,6 +660,7 @@ export function QueryCredentialSettings({
         clusters={clusters}
         engines={engines}
         runtimeStatuses={runtimeStatuses}
+        targetsLoading={targetsLoading}
       />
 
       {/* Bulk action bar */}
@@ -671,7 +678,7 @@ export function QueryCredentialSettings({
       {/* Operations table + pagination */}
       <div className="space-y-4">
         {targetLoadError && (
-          <p className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+          <p className="ch-arrival rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
             {targetLoadError}
           </p>
         )}
@@ -708,38 +715,43 @@ export function QueryCredentialSettings({
             setDialogTarget(null);
           }
         }}
+        onOpenChangeComplete={(open) => {
+          if (!open) {
+            clearLatchedDialogTarget();
+          }
+        }}
       >
         <DialogContent className="inset-0 max-h-none max-w-none translate-x-0 translate-y-0 overflow-y-auto overflow-x-hidden rounded-none p-4 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:max-h-[85vh] sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-xl sm:p-4">
           <DialogHeader className="pr-8">
             <DialogTitle>
-              {dialogTarget !== null
+              {latchedDialogTarget !== null
                 ? t("detail.title", {
                     name:
                       (targetList.find(
-                        (t) => t.resourceId === dialogTarget.resourceId,
+                        (t) => t.resourceId === latchedDialogTarget.resourceId,
                       )?.displayName ?? "") +
-                      (dialogTarget.database
-                        ? ` · ${dialogTarget.database}`
+                      (latchedDialogTarget.database
+                        ? ` · ${latchedDialogTarget.database}`
                         : ""),
                   })
                 : t("detail.title", { name: "" })}
             </DialogTitle>
           </DialogHeader>
-          {dialogTarget !== null && (
+          {latchedDialogTarget !== null && (
             <CredentialDetailPanel
-              key={credentialRowKey(dialogTarget.resourceId, dialogTarget.database)}
+              key={credentialRowKey(latchedDialogTarget.resourceId, latchedDialogTarget.database)}
               target={
                 targetList.find(
-                  (t) => t.resourceId === dialogTarget.resourceId,
+                  (t) => t.resourceId === latchedDialogTarget.resourceId,
                 ) ?? targetList[0]
               }
-              database={dialogTarget.database}
+              database={latchedDialogTarget.database}
               onCredentialChanged={(database, saved) => {
                 if (!database) {
                   void fetchAllCredentialStatuses(targetList);
                   return;
                 }
-                const targetId = dialogTarget.resourceId;
+                const targetId = latchedDialogTarget.resourceId;
                 setTargetList((current) => current.map((item) => {
                   if (item.resourceId !== targetId) return item;
                   const connections = (item.connections ?? []).filter((entry) => entry.database !== database);
@@ -811,13 +823,10 @@ function CoverageSummaryCards({
             key={card.key}
             type="button"
             onClick={() => onFilterByStatus(card.filterValue)}
-            className={cn(
-              "rounded-lg border border-border bg-card p-3 text-center transition-colors hover:bg-muted/50",
-              card.key === "total" && "cursor-default hover:bg-card",
-            )}
+            className="ch-interactive cursor-pointer rounded-lg border border-border bg-card p-3 text-center hover:bg-muted/50"
           >
             <p className="text-xs text-muted-foreground">{card.label}</p>
-            <p className={cn("mt-1 text-xl font-bold", card.tone)}>
+            <p className={cn("mt-1 flex h-7 items-center justify-center text-xl font-bold tabular-nums", card.tone)}>
               {loading && card.key !== "total" ? (
                 <Loader2
                   className="mx-auto size-5 animate-spin"
@@ -847,6 +856,7 @@ function FilterControls({
   clusters,
   engines,
   runtimeStatuses,
+  targetsLoading,
 }: {
   filters: CredentialFilterState;
   onFiltersChange: (f: CredentialFilterState) => void;
@@ -856,6 +866,7 @@ function FilterControls({
   clusters: string[];
   engines: string[];
   runtimeStatuses: string[];
+  targetsLoading: boolean;
 }) {
   const t = useTranslations("queryCredentialSettings");
   const [showMoreFilters, setShowMoreFilters] = useState(false);
@@ -895,8 +906,14 @@ function FilterControls({
             onChange={(e) => updateFilter("search", e.target.value)}
             placeholder={t("filters.search")}
             aria-label={t("filters.search")}
-            className="h-9 pl-8"
+            className="h-9 pr-8 pl-8"
           />
+          {targetsLoading && (
+            <Loader2
+              className="pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted-foreground"
+              aria-hidden
+            />
+          )}
         </div>
 
         {/* Runtime status filter */}
@@ -1112,8 +1129,8 @@ function BulkActionBar({
   return (
     <div className="space-y-3">
       {selectedCount > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-muted-foreground">
+        <div className="ch-arrival flex flex-wrap items-center gap-2">
+          <span className="text-sm tabular-nums text-muted-foreground">
             {t("operations.selectedCount", { count: selectedCount })}
           </span>
           <Button
@@ -1190,7 +1207,7 @@ function PaginationControls({
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <p className="text-sm text-muted-foreground">
+        <p className="text-sm tabular-nums text-muted-foreground">
           {t("operations.pagination.showing", {
             start,
             end,
@@ -1321,14 +1338,14 @@ function BulkApplyDialog({
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-border bg-card p-4">
+    <div className="ch-arrival space-y-4 rounded-xl border border-border bg-card p-4">
       <h3 className="text-sm font-semibold text-foreground">
         {t("bulkApply.title")}
       </h3>
       <p className="text-xs text-muted-foreground">
         {t("bulkApply.description")}
       </p>
-      <p className="text-xs font-medium text-foreground">
+      <p className="text-xs font-medium tabular-nums text-foreground">
         {t("bulkApply.targetCount", { count: selectedTargets.length })}
       </p>
 
@@ -1336,7 +1353,7 @@ function BulkApplyDialog({
       {crossTargetWarning && (
         <div
           role="alert"
-          className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
+          className="ch-arrival rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle
@@ -1419,7 +1436,7 @@ function BulkApplyDialog({
 
         {/* All-environments confirmation */}
         {isAllEnvironments && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+          <div className="ch-arrival rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
             <div className="flex items-start gap-2">
               <input
                 id="bulk-confirm-all-environments"
@@ -1456,14 +1473,11 @@ function BulkApplyDialog({
           disabled={!canApply || applying}
           onClick={() => void handleApply()}
         >
-          {applying ? (
-            <>
-              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-              {t("bulkApply.applying")}
-            </>
-          ) : (
-            t("bulkApply.applyButton")
-          )}
+          <StablePendingLabel
+            pending={applying}
+            idle={t("bulkApply.applyButton")}
+            pendingLabel={t("bulkApply.applying")}
+          />
         </Button>
         <Button type="button" variant="outline" onClick={onClose}>
           {t("bulkApply.cancel")}
@@ -1523,14 +1537,14 @@ function BulkRemoveDialog({
   }
 
   return (
-    <div className="space-y-4 rounded-xl border border-rose-500/40 bg-rose-500/5 p-4">
+    <div className="ch-arrival space-y-4 rounded-xl border border-rose-500/40 bg-rose-500/5 p-4">
       <h3 className="text-sm font-semibold text-foreground">
         {t("bulkRemove.title")}
       </h3>
       <p className="text-xs text-muted-foreground">
         {t("bulkRemove.description")}
       </p>
-      <p className="text-xs font-medium text-foreground">
+      <p className="text-xs font-medium tabular-nums text-foreground">
         {t("bulkRemove.targetCount", { count: selectedTargets.length })}
       </p>
 
@@ -1573,14 +1587,11 @@ function BulkRemoveDialog({
           disabled={!confirmed || removing}
           onClick={() => void handleRemove()}
         >
-          {removing ? (
-            <>
-              <Loader2 className="size-3.5 animate-spin" aria-hidden />
-              {t("bulkRemove.removing")}
-            </>
-          ) : (
-            t("bulkRemove.confirmButton")
-          )}
+          <StablePendingLabel
+            pending={removing}
+            idle={t("bulkRemove.confirmButton")}
+            pendingLabel={t("bulkRemove.removing")}
+          />
         </Button>
         <Button type="button" variant="outline" onClick={onClose}>
           {t("bulkRemove.cancel")}
@@ -1615,7 +1626,7 @@ function OperationResultsPanel({
         : t("bulkApply.partialFailure");
 
   return (
-    <div className="space-y-2 rounded-xl border border-border bg-card p-4">
+    <div className="ch-arrival space-y-2 rounded-xl border border-border bg-card p-4">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-semibold text-foreground">
           {t("operationResults.title")} — {summaryText}
@@ -1625,7 +1636,7 @@ function OperationResultsPanel({
         </Button>
       </div>
 
-      <div className="flex gap-3 text-xs">
+      <div className="flex gap-3 text-xs tabular-nums">
         {successCount > 0 && (
           <span className="text-emerald-600 dark:text-emerald-400">
             {successCount} {t("operationResults.success")}
@@ -1868,7 +1879,7 @@ function MobileOperationCard({
     <div
       aria-selected={isActive}
       className={cn(
-        "rounded-xl border border-border bg-card p-3 space-y-2.5 transition-colors",
+        "rounded-xl border border-border bg-card p-3 space-y-2.5 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45",
         isActive && "bg-muted/50",
       )}
     >
@@ -2038,7 +2049,7 @@ function OperationRow({
     <tr
       aria-selected={isActive}
       className={cn(
-        "transition-colors hover:bg-muted/30",
+        "transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45",
         isActive && "bg-muted/50",
       )}
     >
@@ -2270,6 +2281,9 @@ function CredentialDetailPanel({
   useEffect(() => {
     activeTargetIdRef.current = target.resourceId;
     if (!newPostgresConnection) void loadCredential(target.resourceId, connectionDatabase);
+    return () => {
+      activeTargetIdRef.current = -1;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- connectionDatabase is fixed for the panel's mounted identity
   }, [target.resourceId, loadCredential, newPostgresConnection]);
 
@@ -2437,7 +2451,7 @@ function CredentialDetailPanel({
       {error && (
         <div
           role="alert"
-          className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/5 p-3 text-sm text-rose-700 dark:text-rose-300"
+          className="ch-arrival mt-4 rounded-lg border border-rose-500/40 bg-rose-500/5 p-3 text-sm text-rose-700 dark:text-rose-300"
         >
           {error}
         </div>
@@ -2447,14 +2461,14 @@ function CredentialDetailPanel({
       {success && (
         <div
           role="status"
-          className="mt-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
+          className="ch-arrival mt-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-300"
         >
           {success}
         </div>
       )}
 
       {probeStatus !== null && (
-        <div className={cn("mt-4 space-y-2 rounded-lg border p-3 text-sm", probeStatus === "connected" ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" : "border-destructive/40 text-destructive")}>
+        <div className={cn("ch-arrival mt-4 space-y-2 rounded-lg border p-3 text-sm", probeStatus === "connected" ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-300" : "border-destructive/40 text-destructive")}>
           <p role={probeStatus === "connected" ? "status" : "alert"}>
             {t.has(`connectionTest.outcomes.${probeStatus}`) ? t(`connectionTest.outcomes.${probeStatus}`) : t("connectionTest.requestFailed")}
           </p>
@@ -2569,7 +2583,7 @@ function CredentialDetailPanel({
         </div>
 
         {isAllEnvironments && (
-          <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+          <div className="ch-arrival rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
             <div className="flex items-start gap-2">
               <input
                 id="confirm-all-environments"
@@ -2612,18 +2626,19 @@ function CredentialDetailPanel({
             disabled={!canSave || saving || loading || probing || removing}
             onClick={() => void handleSave()}
           >
-            {saving ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                {t("detail.saving")}
-              </>
-            ) : (
-              t("detail.saveButton")
-            )}
+            <StablePendingLabel
+              pending={saving}
+              idle={t("detail.saveButton")}
+              pendingLabel={t("detail.saving")}
+            />
           </Button>
           {canOnboard(target.connectionContext) && isConfigured && (
             <Button type="button" variant="outline" disabled={!canProbe || loading || saving || removing || probing} onClick={() => void handleProbe()}>
-              {probing ? t("connectionTest.testing") : t("connectionTest.button")}
+              <StablePendingLabel
+                pending={probing}
+                idle={t("connectionTest.button")}
+                pendingLabel={t("connectionTest.testing")}
+              />
             </Button>
           )}
           <Button
@@ -2651,7 +2666,7 @@ function CredentialDetailPanel({
         )}
 
         {isConfigured && showRemoveConfirm && (
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
+          <div className="ch-arrival rounded-lg border border-destructive/30 bg-destructive/5 p-3 space-y-2">
             <p className="text-xs text-destructive">
               {t("detail.removeConfirmDescription")}
             </p>
@@ -2663,14 +2678,11 @@ function CredentialDetailPanel({
                 disabled={removing}
                 onClick={() => void handleDelete()}
               >
-                {removing ? (
-                  <>
-                    <Loader2 className="size-3.5 animate-spin" aria-hidden />
-                    {t("detail.removing")}
-                  </>
-                ) : (
-                  t("detail.removeConfirmTitle")
-                )}
+                <StablePendingLabel
+                  pending={removing}
+                  idle={t("detail.removeConfirmTitle")}
+                  pendingLabel={t("detail.removing")}
+                />
               </Button>
               <Button
                 type="button"
@@ -2687,8 +2699,8 @@ function CredentialDetailPanel({
 
       {/* Unsaved changes confirmation dialog */}
       {showUnsavedConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="rounded-xl bg-popover p-4 max-w-sm mx-4 space-y-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/24 dark:bg-black/58 supports-backdrop-filter:backdrop-blur-[2px]">
+          <div className="ch-arrival rounded-xl bg-popover p-4 max-w-sm mx-4 space-y-3 shadow-lg ring-1 ring-foreground/10 dark:shadow-black/50 dark:ring-white/12">
             <h3 className="text-sm font-semibold text-foreground">
               {t("detail.unsavedChangesTitle")}
             </h3>

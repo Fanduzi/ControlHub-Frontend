@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
+import { Skeleton } from "@/components/ui/skeleton";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 
 import { Button } from "@/components/ui/button";
 import { PGLockEvidence } from "./pg-lock-evidence";
@@ -126,17 +130,21 @@ function formatAbsoluteTime(iso: string, locale: string): string {
 }
 
 function HistoryDetailSheet({
+  open,
   execution,
   onClose,
+  onClosed,
   triggerRef,
   onRestoreStatement,
   restoreError,
   isRestoringStatement = false,
   restoreBlocked = false,
 }: {
+  open: boolean;
   /** Detail sheets exist only for persisted terminal rows (kind=execution). */
-  execution: QueryExecutionHistoryExecution;
+  execution: QueryExecutionHistoryExecution | null;
   onClose: () => void;
+  onClosed: () => void;
   triggerRef: React.RefObject<HTMLElement | null>;
   onRestoreStatement?: (execution: QueryExecutionRecord) => void;
   restoreError?: string | null;
@@ -149,31 +157,30 @@ function HistoryDetailSheet({
   const errorCopy = useHistoryErrorCopy();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  // WHY: Base UI's finalFocus runs on both controlled close and unmount. An
-  // explicit ref is resolved without an isConnected check, so a detached row
-  // (removed by filter/target/worksheet transition while the Sheet was open)
-  // would receive focus onto a dead node. Returning false tells Base UI to
-  // skip focus restoration entirely when the trigger is no longer connected,
-  // rather than falling back to document.body.
   const finalFocus = useCallback((): HTMLElement | false | void => {
     const el = triggerRef.current;
     if (el && el.isConnected) return el;
     return false;
   }, [triggerRef]);
 
-  // WHY: SheetContent sets initialFocus={false} globally (the resizable
-  // right-side sheet does not want to steal focus on mount). The history
-  // detail sheet, however, is a modal dialog that must receive focus on open
-  // so screen readers announce it and keyboard users land inside the dialog.
-  // Focusing the Close button explicitly gives a predictable, named landing
-  // target that is also the most common next action.
   const initialFocus = useCallback((): HTMLElement | false | void => {
     return closeButtonRef.current ?? false;
   }, []);
+
+  if (!execution) return null;
+
   const canRestore = execution.canRestore;
 
   return (
-    <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
+    <Sheet
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) onClose();
+      }}
+      onOpenChangeComplete={(nextOpen) => {
+        if (!nextOpen) onClosed();
+      }}
+    >
       <SheetContent
         side="bottom"
         finalFocus={finalFocus}
@@ -189,7 +196,7 @@ function HistoryDetailSheet({
             <dt className="font-medium text-muted-foreground">{t("lockEvidence.executionId")}</dt>
             <dd className="font-mono tabular-nums">{execution.id}</dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.timestamp")}</dt>
-            <dd>{formatAbsoluteTime(execution.createdAt, locale)}</dd>
+            <dd className="tabular-nums">{formatAbsoluteTime(execution.createdAt, locale)}</dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.actor")}</dt>
             <dd>{execution.actor?.displayName || t("history.unknownActor")}</dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.engine")}</dt>
@@ -199,9 +206,9 @@ function HistoryDetailSheet({
             <dt className="font-medium text-muted-foreground">{t("history.detail.preview")}</dt>
             <dd><code className="break-all font-mono text-xs">{previewCopy(execution.statementPreview)}</code></dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.rowCount")}</dt>
-            <dd>{formatRowCount(execution.rowCount, locale)}</dd>
+            <dd className="tabular-nums">{formatRowCount(execution.rowCount, locale)}</dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.duration")}</dt>
-            <dd>{formatDuration(execution.durationMs, locale)}</dd>
+            <dd className="tabular-nums">{formatDuration(execution.durationMs, locale)}</dd>
             {(execution.errorCode || execution.errorMessage) && (
               <>
                 <dt className="font-medium text-muted-foreground">{t("history.detail.error")}</dt>
@@ -219,18 +226,21 @@ function HistoryDetailSheet({
         <div className="px-4 pb-4">
           {canRestore && onRestoreStatement ? (
             restoreBlocked ? (
-              <p role="alert" className="mb-2 text-sm text-amber-700 dark:text-amber-300">
+              <p role="alert" className="ch-arrival mb-2 text-sm text-amber-700 dark:text-amber-300">
                 {t("workspace.limitReached")}
               </p>
             ) : <>
               {restoreError ? (
-                <p role="alert" className="mb-2 text-sm text-rose-700 dark:text-rose-300">
+                <p role="alert" className="ch-arrival mb-2 text-sm text-rose-700 dark:text-rose-300">
                   {restoreError === "query_execution_not_found"
                     ? t("error.query_execution_not_found")
                     : t("history.restoreFailed")}
                 </p>
               ) : null}
               <Button type="button" variant="outline" className="mr-2" disabled={isRestoringStatement} onClick={() => onRestoreStatement(execution)}>
+                {isRestoringStatement ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : null}
                 {t("history.restore")}
               </Button>
             </>
@@ -300,13 +310,28 @@ export function QueryHistoryPanel({
     onClearFilter();
   }, [onClearFilter]);
 
+  const [latchedDetail, clearLatchedDetail] = useLatchedValue(
+    detailExecution,
+    Boolean(detailExecution),
+  );
+
   if (status === "idle" || status === "loading") {
-    return <p className="p-4 text-sm text-muted-foreground" role="status">{t("history.loading")}</p>;
+    return (
+      <div className="space-y-2.5 p-4">
+        <p className="inline-flex items-center gap-2 text-sm text-muted-foreground" role="status">
+          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+          {t("history.loading")}
+        </p>
+        <Skeleton className="h-9 w-full rounded-md" />
+        <Skeleton className="h-9 w-full rounded-md" />
+        <Skeleton className="h-9 w-5/6 rounded-md" />
+      </div>
+    );
   }
 
   if (status === "error") {
     return (
-      <div className="space-y-2 p-4" role="alert">
+      <div className="ch-arrival space-y-2 p-4" role="alert">
         <p className="text-sm text-destructive">{t("history.loadError")}</p>
         {error ? <p className="text-xs text-muted-foreground">{error}</p> : null}
         {onRetry ? <Button type="button" variant="outline" size="sm" data-history-focus-target onClick={onRetry}>{t("history.retry")}</Button> : null}
@@ -391,12 +416,21 @@ export function QueryHistoryPanel({
                 const isClaim = record.kind === "claim";
                 const timestamp = record.createdAt ?? (isClaim ? record.claimedAt : undefined);
                 const absolute = timestamp ? formatAbsoluteTime(timestamp, locale) : "";
-                return (
+                  const isSelected = Boolean(
+                    detailExecution &&
+                      !isClaim &&
+                      queryExecutionRecordKey(record) ===
+                        queryExecutionRecordKey(detailExecution),
+                  );
+                  return (
                   <tr
                     key={queryExecutionRecordKey(record)}
+                    data-state={isSelected ? "selected" : undefined}
                     className={cn(
-                      "border-b border-border/60 align-top",
-                      isClaim ? "opacity-70" : "cursor-pointer hover:bg-muted/50",
+                      "border-b border-border/60 align-top transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)]",
+                      isClaim
+                        ? "opacity-75"
+                        : "cursor-pointer hover:bg-muted/45 data-[state=selected]:bg-primary/[0.07] dark:data-[state=selected]:bg-primary/[0.12]",
                     )}
                     {...(isClaim
                       ? {}
@@ -409,7 +443,7 @@ export function QueryHistoryPanel({
                           "aria-label": previewCopy(record.statementPreview),
                         })}
                   >
-                    <td className="px-3 py-2 text-xs text-muted-foreground">
+                    <td className="px-3 py-2 text-xs tabular-nums text-muted-foreground">
                       {timestamp ? (
                         <time dateTime={timestamp} title={absolute} aria-label={absolute}>{formatRelativeTime(timestamp, locale)}</time>
                       ) : (
@@ -418,7 +452,15 @@ export function QueryHistoryPanel({
                     </td>
                     <td className="px-3 py-2 text-sm text-foreground">{record.actor?.displayName || t("history.unknownActor")}</td>
                     <td className="px-3 py-2">
-                      <span className={cn("font-medium", STATUS_TONE[record.status])}>{t(`history.status.${record.status}`)}</span>
+                      <span className="inline-flex items-center gap-1.5">
+                        {isClaim && record.status === "running" ? (
+                          <span
+                            aria-hidden="true"
+                            className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
+                          />
+                        ) : null}
+                        <span className={cn("font-medium", STATUS_TONE[record.status])}>{t(`history.status.${record.status}`)}</span>
+                      </span>
                       {isClaim ? (
                         <span className="ml-1 rounded border border-border px-1 text-[10px] uppercase tracking-wide text-muted-foreground">
                           {t("history.claimBadge")}
@@ -426,8 +468,8 @@ export function QueryHistoryPanel({
                       ) : null}
                     </td>
                     <td className="max-w-[280px] px-3 py-2 sm:max-w-[360px]"><code className="break-all font-mono text-xs text-foreground line-clamp-2">{previewCopy(record.statementPreview)}</code></td>
-                    <td className="px-3 py-2 text-muted-foreground">{isClaim ? "—" : formatRowCount(record.rowCount, locale)}</td>
-                    <td className="px-3 py-2 text-muted-foreground">{isClaim ? "—" : formatDuration(record.durationMs, locale)}</td>
+                    <td className="px-3 py-2 tabular-nums text-muted-foreground">{isClaim ? "—" : formatRowCount(record.rowCount, locale)}</td>
+                    <td className="px-3 py-2 tabular-nums text-muted-foreground">{isClaim ? "—" : formatDuration(record.durationMs, locale)}</td>
                     <td className="px-3 py-2">
                       {record.errorCode || record.errorMessage ? (
                         <span className="text-xs text-rose-700 dark:text-rose-400">
@@ -448,27 +490,31 @@ export function QueryHistoryPanel({
         </div>
       )}
 
-      {appendError && <p className="text-xs text-destructive" role="alert">{t("history.appendError")}</p>}
+      {appendError && <p className="ch-arrival text-xs text-destructive" role="alert">{t("history.appendError")}</p>}
 
       {nextCursor && (
         <div className="flex justify-center">
           <Button type="button" variant="outline" size="sm" onClick={onLoadMore} disabled={isLoadingMore}>
-            {isLoadingMore ? t("history.loadingMore") : t("history.loadMore")}
+            <StablePendingLabel
+              pending={Boolean(isLoadingMore)}
+              idle={t("history.loadMore")}
+              pendingLabel={t("history.loadingMore")}
+            />
           </Button>
         </div>
       )}
 
-      {detailExecution && (
-        <HistoryDetailSheet
-          execution={detailExecution}
-          onClose={onCloseDetail}
-          triggerRef={detailTriggerRef}
-          onRestoreStatement={onRestoreStatement}
-          restoreError={restoreError}
-          isRestoringStatement={isRestoringStatement}
-          restoreBlocked={restoreBlocked}
-        />
-      )}
+      <HistoryDetailSheet
+        open={Boolean(detailExecution)}
+        execution={latchedDetail}
+        onClose={onCloseDetail}
+        onClosed={clearLatchedDetail}
+        triggerRef={detailTriggerRef}
+        onRestoreStatement={onRestoreStatement}
+        restoreError={restoreError}
+        isRestoringStatement={isRestoringStatement}
+        restoreBlocked={restoreBlocked}
+      />
     </div>
   );
 }
