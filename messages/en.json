@@ -216,6 +216,10 @@
       "title": "Query Workbench",
       "description": "Governed read-only queries · runs only against ready targets"
     },
+    "investigations": {
+      "title": "Investigations",
+      "description": "Saved service deployment investigations"
+    },
     "audits": {
       "title": "Audits",
       "description": "Recent baseline changes and operator actions"
@@ -500,6 +504,22 @@
             "disabled": "No latency source is configured for this instance."
           }
         },
+        "errorRate": {
+          "title": "Request error rate",
+          "source": "Source {source} · {metric}",
+          "window": "Investigation window",
+          "step": "step {seconds}s",
+          "sampled": "captured {at}",
+          "deployment": "Deployment",
+          "range": "Peak error rate {peak}% over {count} samples",
+          "gaps": "Samples are missing at some elapsed steps.",
+          "chartLabel": "Request error rate around the deployment. {count} samples, peak {peak}%, deployment at {at}.",
+          "state": {
+            "no_data": "The error-rate source returned no samples for this service and window.",
+            "source_unavailable": "The error-rate source did not respond.",
+            "disabled": "No error-rate metric is configured for this instance."
+          }
+        },
         "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"}
       },
       "deploymentInvestigation": {
@@ -517,6 +537,7 @@
         "owner": "Inventory owner {owner}",
         "unassigned": "Responsibility is unassigned.",
         "source": "Deployment source",
+        "investigate": "Open investigation",
         "freshness": {
           "current": "Recent dependency evidence",
           "unknown": "Dependency freshness unknown",

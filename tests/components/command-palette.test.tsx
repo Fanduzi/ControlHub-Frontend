@@ -70,6 +70,16 @@ describe("CommandPalette", () => {
     expect(screen.getByText("Overview")).toBeInTheDocument();
   });
 
+  it("opens saved investigations for non-admin operators", async () => {
+    isAdmin = false;
+    const user = userEvent.setup();
+
+    renderPalette();
+    await user.click(screen.getByRole("option", { name: "Investigations" }));
+
+    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith("/investigations"));
+  });
+
   it("hides the create-resource command for non-admin operators (server stays authoritative)", () => {
     isAdmin = false;
 

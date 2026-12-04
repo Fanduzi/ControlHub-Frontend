@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
+import { ErrorRateEvidence } from "@/components/resources/error-rate-evidence";
 import { LatencyEvidence } from "@/components/resources/latency-evidence";
 import type { AppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
@@ -89,6 +90,9 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
           </div>
           {evidence.latency && selected
             ? await LatencyEvidence({ latency: evidence.latency, deployedAt: selected.deployedAt, locale })
+            : null}
+          {evidence.errorRate && selected
+            ? await ErrorRateEvidence({ errorRate: evidence.errorRate, deployedAt: selected.deployedAt, locale })
             : null}
         </div>
       </DetailPanel>

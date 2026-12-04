@@ -78,6 +78,32 @@ describe("saved investigation", () => {
     expect(screen.getByRole("img").getAttribute("aria-label")).toContain("0.310");
   });
 
+  it("reopens the captured error rate beside the latency evidence", async () => {
+    getTranslationsMock.mockImplementation(async (namespace?: string) =>
+      createTranslator({ locale: "en", messages: scopedMessages(namespace) as never }));
+    render(await SavedInvestigationView({
+      run: {
+        ...run,
+        evidence: {
+          ...run.evidence,
+          errorRate: {
+            state: "available", source: "Prometheus", metric: "http_requests_total",
+            start: "2026-12-03T21:43:00Z", end: "2026-12-03T22:13:00Z", sampledAt: "2026-12-03T22:05:00Z",
+            stepSeconds: 15, hasGaps: false,
+            points: [{ at: "2026-12-03T21:57:45Z", ratio: 0.02 }, { at: "2026-12-03T21:58:00Z", ratio: 0.125 }],
+          },
+        },
+      },
+      environment: "Staging",
+      locale: "en",
+    }));
+
+    const [latencyChart, errorRateChart] = screen.getAllByRole("img");
+    expect(latencyChart).toHaveAccessibleName(expect.stringContaining("0.310"));
+    expect(errorRateChart).toHaveAccessibleName(expect.stringContaining("12.5%"));
+    expect(screen.getByText(en.pages.resourceDetail.serviceInvestigation.errorRate.title)).toBeInTheDocument();
+  });
+
   it("does not invent a deployment or an execution when the run has none", async () => {
     const messages = en.pages.investigationDetail;
     getTranslationsMock.mockImplementation(async (namespace?: string) =>

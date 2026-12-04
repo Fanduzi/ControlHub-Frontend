@@ -9,6 +9,7 @@ import * as RadixDialog from "@radix-ui/react-dialog";
 import {
   Activity,
   Database,
+  FileSearch,
   History,
   LayoutDashboard,
   Moon,
@@ -36,6 +37,7 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   overview: LayoutDashboard,
   resources: ServerCog,
   databases: Database,
+  investigations: FileSearch,
   audits: Activity,
   settings: Settings,
 };

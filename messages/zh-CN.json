@@ -216,6 +216,10 @@
       "title": "查询工作台",
       "description": "受治理的只读查询 · 仅对已就绪目标运行"
     },
+    "investigations": {
+      "title": "服务排查",
+      "description": "已保存的服务发布排查记录"
+    },
     "audits": {
       "title": "审计",
       "description": "最近的基线变更与操作动作"
@@ -500,6 +504,22 @@
             "disabled": "该实例未配置延迟来源。"
           }
         },
+        "errorRate": {
+          "title": "请求错误率",
+          "source": "来源 {source} · {metric}",
+          "window": "调查时间窗",
+          "step": "步长 {seconds}s",
+          "sampled": "采集于 {at}",
+          "deployment": "部署",
+          "range": "峰值错误率 {peak}%，共 {count} 个采样",
+          "gaps": "已查询的时间点中有采样缺失。",
+          "chartLabel": "部署前后的请求错误率：{count} 个采样，峰值 {peak}%，部署时间 {at}。",
+          "state": {
+            "no_data": "错误率来源在该服务及时间窗内没有返回采样。",
+            "source_unavailable": "错误率来源没有响应。",
+            "disabled": "该实例未配置错误率指标。"
+          }
+        },
         "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"}
       },
       "deploymentInvestigation": {
@@ -517,6 +537,7 @@
         "owner": "台账负责人 {owner}",
         "unassigned": "责任方尚未登记。",
         "source": "部署来源",
+        "investigate": "进入服务排查",
         "freshness": {
           "current": "近期依赖证据",
           "unknown": "依赖证据新鲜度未知",

@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
-import type { ServiceInvestigation } from "@/types/resource";
+import type { InvestigationErrorRate, ServiceInvestigation } from "@/types/resource";
 
 const getTranslationsMock = vi.hoisted(() => vi.fn());
 vi.mock("next-intl/server", () => ({ getTranslations: getTranslationsMock }));
@@ -50,6 +50,21 @@ const investigation: ServiceInvestigation = {
   },
 };
 
+const errorRate: InvestigationErrorRate = {
+  state: "available",
+  source: "Prometheus",
+  metric: "http_requests_total",
+  start: "2026-12-03T21:43:00Z",
+  end: "2026-12-03T22:13:00Z",
+  sampledAt: "2026-12-03T22:00:12Z",
+  stepSeconds: 15,
+  hasGaps: false,
+  points: [
+    { at: "2026-12-03T21:57:45Z", ratio: 0.02 },
+    { at: "2026-12-03T21:58:00Z", ratio: 0.125 },
+  ],
+};
+
 for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
   describe(`service investigation coverage in ${locale}`, () => {
     const messages = catalog.pages.resourceDetail.serviceInvestigation;
@@ -84,6 +99,23 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
     it("separates missing samples from a missing source", async () => {
       await renderPanel({ ...investigation, latency: { ...investigation.latency!, hasGaps: true } });
       expect(screen.getByText(messages.latency.range.replace("{peak}", "0.310").replace("{count}", "3") + ` · ${messages.latency.gaps}`)).toBeInTheDocument();
+    });
+
+    it("plots the configured error rate next to latency", async () => {
+      await renderPanel({ ...investigation, errorRate });
+
+      const [latencyChart, errorRateChart] = screen.getAllByRole("img");
+      expect(latencyChart).toHaveAccessibleName(expect.stringContaining("0.310"));
+      expect(errorRateChart).toHaveAccessibleName(expect.stringContaining("12.5%"));
+      expect(screen.getByText(messages.errorRate.title)).toBeInTheDocument();
+      expect(screen.getByText(messages.errorRate.range.replace("{peak}", "12.5").replace("{count}", "2"))).toBeInTheDocument();
+    });
+
+    it("keeps latency as the only chart when error rate is disabled", async () => {
+      await renderPanel({ ...investigation, errorRate: { ...errorRate, state: "disabled", points: [] } });
+
+      expect(screen.getByRole("img")).toHaveAccessibleName(expect.stringContaining("0.310"));
+      expect(screen.getByText(messages.errorRate.state.disabled)).toBeInTheDocument();
     });
 
     it("reports an unavailable source without hiding the deployment", async () => {
