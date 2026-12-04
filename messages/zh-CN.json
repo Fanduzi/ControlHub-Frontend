@@ -487,7 +487,7 @@
         "emptyDisplayedDeployments": "该服务没有可显示的部署回执。",
         "deploymentsTruncated": "部署覆盖不完整，仅显示最近匹配的回执。",
         "topologyTruncated": "依赖覆盖不完整，仅显示部分记录的关系。",
-        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖和延迟证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。"},
+        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖和延迟证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "visibility": "可见性", "visibilityOptions": {"personal": "个人", "shared": "共享"}, "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。"},
         "latency": {
           "title": "请求延迟",
           "source": "来源 {source} · {metric}",
@@ -632,10 +632,14 @@
     "investigations": {
       "eyebrow": "调查",
       "title": "已保存的调查",
-      "description": "按负责人保存的快照，重新打开看到记录当时的证据。",
+      "description": "已保存的个人与团队共享快照，重新打开看到记录当时的证据。",
       "empty": "还没有保存的调查。打开一次服务部署并保存。",
       "noDeployment": "无部署",
-      "rerunOf": "#{id} 的重跑"
+      "rerunOf": "#{id} 的重跑",
+      "scopeLabel": "调查范围",
+      "scopes": {"all": "全部", "personal": "个人", "shared": "共享"},
+      "visibility": {"personal": "个人", "shared": "共享"},
+      "author": "作者 {author}"
     },
     "investigationDetail": {
       "eyebrow": "调查 #{id}",
@@ -645,11 +649,15 @@
       "captured": "保存于 {at}",
       "scope": "{environment} · {service}",
       "environment": "环境 #{id}",
+      "visibility": {"personal": "个人", "shared": "共享"},
+      "author": "作者 {author}",
       "rerunOf": "重跑自",
       "conclusion": "结论",
       "deployment": "部署",
       "source": "部署来源",
       "execution": "关联执行",
+      "executionSummary": "{engine} · {status} · {rowCount} 行",
+      "executionRedacted": "执行 ID 和锁等待详情仅对作者可见。",
       "dependencies": "已记录依赖",
       "noDependencies": "该环境中没有已记录的 depends_on 目标。",
       "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"},

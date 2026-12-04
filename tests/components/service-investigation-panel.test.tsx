@@ -149,5 +149,14 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
       expect(screen.getByText(messages.topologyTruncated)).toBeInTheDocument();
       expect(screen.getByText(messages.freshness.stale)).toBeInTheDocument();
     });
+
+    it("renders the save form with personal visibility selected by default", async () => {
+      await renderPanel(investigation);
+
+      const visibilitySelect = screen.getByLabelText(en.pages.resourceDetail.serviceInvestigation.save.visibility) as HTMLSelectElement;
+      expect(visibilitySelect).toHaveValue("personal");
+      expect(screen.getByRole("option", { name: en.pages.resourceDetail.serviceInvestigation.save.visibilityOptions.personal })).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: en.pages.resourceDetail.serviceInvestigation.save.visibilityOptions.shared })).toBeInTheDocument();
+    });
   });
 }
