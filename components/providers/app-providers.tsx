@@ -32,6 +32,7 @@ export function AppProviders({
         attribute="class"
         defaultTheme="system"
         enableSystem
+        disableTransitionOnChange
         storageKey="controlhub.theme"
       >
         <AccentProvider>

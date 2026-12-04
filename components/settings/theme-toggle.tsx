@@ -42,15 +42,19 @@ export function ThemeToggle() {
     setTheme(next);
   }, [current, setTheme]);
 
+  const ariaLabel = t("ariaLabel", { mode: t(`options.${current}`) });
+
   return (
     <Button
       variant="outline"
       size="icon-sm"
-      aria-label={`${t("label")}: ${t(`options.${current}`)}`}
-      title={`${t("label")}: ${t(`options.${current}`)}`}
+      aria-label={ariaLabel}
+      title={ariaLabel}
       onClick={handleToggle}
     >
-      <Icon className="size-4" />
+      <span key={current} className="ch-theme-icon-in inline-flex">
+        <Icon className="size-4" aria-hidden="true" />
+      </span>
     </Button>
   );
 }

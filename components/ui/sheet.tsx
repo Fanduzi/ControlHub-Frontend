@@ -65,7 +65,7 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
     <SheetPrimitive.Backdrop
       data-slot="sheet-overlay"
       className={cn(
-        "fixed inset-0 z-50 bg-black/10 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 supports-backdrop-filter:backdrop-blur-xs",
+        "ch-overlay-backdrop fixed inset-0 z-50 bg-black/20 dark:bg-black/52 supports-backdrop-filter:backdrop-blur-[1px]",
         className,
       )}
       {...props}
@@ -107,6 +107,32 @@ function SheetContent({
     return () => window.removeEventListener("resize", onResize);
   }, [isRight]);
 
+  const [isDragging, setIsDragging] = React.useState(false);
+
+  const finishResizeDrag = React.useCallback(() => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    setIsDragging(false);
+    document.body.classList.remove("select-none");
+    if (popupRef.current) {
+      const raw = parseInt(popupRef.current.style.width, 10);
+      if (!Number.isNaN(raw)) {
+        const final = clampSheetWidth(raw);
+        setSheetWidth(final);
+        persistSheetWidth(final);
+      }
+    }
+  }, []);
+
+  React.useEffect(() => {
+    return () => {
+      if (dragging.current) {
+        dragging.current = false;
+        document.body.classList.remove("select-none");
+      }
+    };
+  }, []);
+
   const rightStyle = isRight
     ? {
         width: `${sheetWidth}px`,
@@ -117,9 +143,7 @@ function SheetContent({
   return (
     <SheetPortal>
       {onOverlayClick ? (
-        <div
-          data-slot="sheet-overlay"
-          className="fixed inset-0 z-50 bg-black/10 transition-opacity duration-150 supports-backdrop-filter:backdrop-blur-xs"
+        <SheetOverlay
           onClick={(event) => {
             event.preventDefault();
             event.stopPropagation();
@@ -135,7 +159,7 @@ function SheetContent({
         data-side={side}
         initialFocus={false}
         className={cn(
-          "fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-lg transition-[opacity,transform] duration-200 ease-in-out data-ending-style:opacity-0 data-starting-style:opacity-0 data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=bottom]:data-ending-style:translate-y-[2.5rem] data-[side=bottom]:data-starting-style:translate-y-[2.5rem] data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=left]:data-ending-style:translate-x-[-2.5rem] data-[side=left]:data-starting-style:translate-x-[-2.5rem] data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:border-l data-[side=right]:data-ending-style:translate-x-[2.5rem] data-[side=right]:data-starting-style:translate-x-[2.5rem] data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=top]:data-ending-style:translate-y-[-2.5rem] data-[side=top]:data-starting-style:translate-y-[-2.5rem] data-[side=left]:sm:max-w-sm",
+          "ch-sheet-surface fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=left]:sm:max-w-sm dark:shadow-black/60",
           className,
         )}
         style={rightStyle}
@@ -143,10 +167,13 @@ function SheetContent({
       >
         {isRight && (
           <div
-            className="absolute inset-y-0 left-0 z-10 w-1.5 cursor-col-resize touch-none hover:bg-border/60 active:bg-border"
+            data-dragging={isDragging ? "true" : undefined}
+            className="absolute inset-y-0 left-0 z-10 hidden w-1.5 cursor-col-resize touch-none transition-colors duration-[var(--motion-micro)] hover:bg-primary/35 active:bg-primary/55 data-[dragging=true]:bg-primary/55 sm:block"
             onPointerDown={(e) => {
               dragging.current = true;
+              setIsDragging(true);
               dragOrigin.current = { x: e.clientX, width: sheetWidth };
+              document.body.classList.add("select-none");
               (e.target as HTMLElement).setPointerCapture(e.pointerId);
               e.preventDefault();
             }}
@@ -156,16 +183,9 @@ function SheetContent({
               const next = clampSheetWidth(dragOrigin.current.width + delta);
               popupRef.current.style.width = `${next}px`;
             }}
-            onPointerUp={() => {
-              if (!dragging.current || !popupRef.current) return;
-              dragging.current = false;
-              const raw = parseInt(popupRef.current.style.width, 10);
-              if (!Number.isNaN(raw)) {
-                const final = clampSheetWidth(raw);
-                setSheetWidth(final);
-                persistSheetWidth(final);
-              }
-            }}
+            onPointerUp={finishResizeDrag}
+            onPointerCancel={finishResizeDrag}
+            onLostPointerCapture={finishResizeDrag}
           />
         )}
         {children}

@@ -248,6 +248,7 @@
     "commandPaletteHint": "Search resources or run a workspace command.",
     "profile": "Profile",
     "signOut": "Sign out",
+    "signingOut": "Signing out…",
     "role": "admin",
     "userName": "Chen Hao",
     "collapseSidebar": "Collapse sidebar",
@@ -266,6 +267,7 @@
   "controls": {
     "theme": {
       "label": "Theme",
+      "ariaLabel": "Theme: {mode}",
       "options": {
         "light": "Light",
         "dark": "Dark",
@@ -316,7 +318,8 @@
       "emailInvalid": "Please enter a valid email address",
       "password": "Password",
       "passwordRequired": "Password is required",
-      "submit": "Enter console"
+      "submit": "Enter console",
+      "submitting": "Signing in…"
     },
     "errors": {
       "backend": "Unable to reach the backend server. Check that the BFF is running.",
@@ -1039,6 +1042,7 @@
     "emptyTitle": "No relations to display",
     "emptyDescription": "This resource has no linked resources to visualize.",
     "errorTitle": "Failed to load topology",
+    "updating": "Updating topology…",
     "unavailableTitle": "Topology not available",
     "unavailableDescription": "The backend topology endpoint is not yet available. Check back after the backend is updated.",
     "severityCritical": "Critical",
@@ -1698,6 +1702,7 @@
       "maxRowsLabel": "Max rows",
       "maxRowsRangeError": "Enter a whole number from 1 to 500",
       "runReady": "Run",
+      "running": "Running…",
       "runScopeSelection": "Run selection",
       "runScopeStatement": "Run current statement",
       "runScopeDocument": "Run",
@@ -2238,7 +2243,9 @@
       "deleted": "{name} deleted.",
       "noLongerExists": "{name} is no longer available.",
       "save": "Save",
+      "saving": "Saving…",
       "create": "Create",
+      "creating": "Creating…",
       "createPersonalTitle": "Save as personal query",
       "createSharedTitle": "Create shared template",
       "createDescription": "Provide a name and review the statement. Scope cannot be changed after creation.",
@@ -2598,6 +2605,8 @@
     "createSuccess": "Disclosure policy created",
     "updateSuccess": "Disclosure policy updated",
     "deleteSuccess": "Disclosure policy deleted",
+    "saving": "Saving…",
+    "deleting": "Deleting…",
     "actions": "Actions"
   }
 }
