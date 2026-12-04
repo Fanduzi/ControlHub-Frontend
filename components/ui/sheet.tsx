@@ -121,6 +121,7 @@ function SheetContent({
   const isOpen = React.useContext(SheetOpenContext);
   const isRight = side === "right";
   const popupRef = React.useRef<HTMLDivElement>(null);
+  const resizeHandleRef = React.useRef<HTMLDivElement>(null);
   const [sheetWidth, setSheetWidth] = React.useState(DEFAULT_SHEET_WIDTH);
   const dragging = React.useRef(false);
   const activePointerId = React.useRef<number | null>(null);
@@ -168,11 +169,21 @@ function SheetContent({
 
   const cancelResizeDrag = React.useCallback(() => {
     if (!dragging.current) return;
+    const pointerId = activePointerId.current;
     dragging.current = false;
     activePointerId.current = null;
+    if (
+      pointerId !== null &&
+      resizeHandleRef.current?.hasPointerCapture?.(pointerId)
+    ) {
+      resizeHandleRef.current.releasePointerCapture?.(pointerId);
+    }
+    if (popupRef.current && isRight) {
+      popupRef.current.style.width = `${sheetWidth}px`;
+    }
     setIsDragging(false);
     document.body.classList.remove("select-none");
-  }, []);
+  }, [isRight, sheetWidth]);
 
   React.useEffect(() => {
     if (!isOpen) {
@@ -225,6 +236,7 @@ function SheetContent({
       >
         {isRight && (
           <div
+            ref={resizeHandleRef}
             data-dragging={isDragging ? "true" : undefined}
             className="absolute inset-y-0 left-0 z-10 hidden w-1.5 cursor-col-resize touch-none transition-colors duration-[var(--motion-micro)] hover:bg-primary/35 active:bg-primary/55 data-[dragging=true]:bg-primary/55 sm:block"
             onPointerDown={(e) => {

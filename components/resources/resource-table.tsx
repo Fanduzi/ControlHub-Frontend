@@ -51,6 +51,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { useLatchedValue } from "@/hooks/use-latched-value";
 import { cn } from "@/lib/utils";
 import { formatLabel, formatRelativeDateTime } from "@/lib/format";
 import { hasMissingCollectorHealthObservation } from "@/lib/health-observation-guidance";
@@ -395,6 +396,10 @@ export function ResourceTable({
     onRowSelectionChange: setRowSelection,
   });
   const selectedResources = table.getSelectedRowModel().rows.map((row) => row.original);
+  const [latchedBulkCount, clearLatchedBulkCount] = useLatchedValue(
+    selectedResources.length,
+    bulkOpen,
+  );
 
   const resetBulkPreview = useCallback(() => {
     setPreview(null);
@@ -914,14 +919,19 @@ export function ResourceTable({
         open={bulkOpen}
         onOpenChange={setBulkOpen}
         onOpenChangeComplete={(open) => {
-          if (!open) resetBulkPreview();
+          if (!open) {
+            resetBulkPreview();
+            clearLatchedBulkCount();
+          }
         }}
       >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>{t("tables.resources.bulk.title")}</DialogTitle>
             <DialogDescription className="tabular-nums">
-              {t("tables.resources.bulk.description", { count: selectedResources.length })}
+              {t("tables.resources.bulk.description", {
+                count: bulkOpen ? selectedResources.length : (latchedBulkCount ?? selectedResources.length),
+              })}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">

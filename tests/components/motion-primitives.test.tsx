@@ -159,6 +159,7 @@ describe("Motion system primitives and CSS contracts", () => {
         </SlidingSegmentedControl>,
       );
 
+      const group = container.querySelector<HTMLElement>('[data-slot="sliding-segmented-control"]')!;
       const segA = container.querySelector<HTMLElement>('[data-segment-key="a"]')!;
       const segB = container.querySelector<HTMLElement>('[data-segment-key="b"]')!;
       let leftB = 42;
@@ -167,7 +168,8 @@ describe("Motion system primitives and CSS contracts", () => {
       Object.defineProperty(segB, "offsetWidth", { get: () => 60, configurable: true });
       Object.defineProperty(segB, "offsetHeight", { get: () => 28, configurable: true });
 
-      // Both segment elements are observed with border-box, while the indicator itself is excluded
+      // Container and both segment elements are observed with border-box, while the indicator itself is excluded
+      expect(observed.get(group)).toEqual({ box: "border-box" });
       expect(observed.get(segA)).toEqual({ box: "border-box" });
       expect(observed.get(segB)).toEqual({ box: "border-box" });
 
@@ -190,7 +192,7 @@ describe("Motion system primitives and CSS contracts", () => {
     }
   });
 
-  it("AlertDialog stays inert while exit animation is held open and cannot invoke Confirm", () => {
+  it("AlertDialog stays inert while exit animation is held open and cannot invoke Confirm", async () => {
     const onConfirm = vi.fn();
     const { rerender } = render(
       <AlertDialog open={true} onOpenChange={() => {}}>
@@ -216,7 +218,8 @@ describe("Motion system primitives and CSS contracts", () => {
     const exitFinished = new Promise<void>((resolve) => {
       resolveExit = resolve;
     });
-    popup.getAnimations = () => [{ finished: exitFinished } as unknown as Animation];
+    const getAnimationsSpy = vi.fn(() => [{ finished: exitFinished } as unknown as Animation]);
+    popup.getAnimations = getAnimationsSpy;
 
     rerender(
       <AlertDialog open={false} onOpenChange={() => {}}>
@@ -233,11 +236,23 @@ describe("Motion system primitives and CSS contracts", () => {
       </AlertDialog>,
     );
 
+    // Flush animation frames so Base UI actually polls getAnimations() before asserting
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+
+    expect(getAnimationsSpy).toHaveBeenCalled();
     const exitingPopup = document.querySelector<HTMLElement>('[data-slot="alert-dialog-content"]');
     expect(exitingPopup).toBeInTheDocument();
     expect(exitingPopup).toHaveAttribute("inert");
     expect(onConfirm).not.toHaveBeenCalled();
+
+    // Releasing the exit animation unmounts the popup cleanly
     resolveExit();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+    expect(document.querySelector('[data-slot="alert-dialog-content"]')).not.toBeInTheDocument();
   });
 
   it("uncontrolled Dialog stays interactive when onOpenChange cancels dismissal", () => {
