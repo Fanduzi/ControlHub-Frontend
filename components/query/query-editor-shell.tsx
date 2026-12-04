@@ -2700,7 +2700,7 @@ function ExecuteResult({ result, navigationCapability, relatedRecordsTriggerRef,
   return (
     <div className="space-y-3">
       <dl
-        key={safeResult.executionId}
+        key={`result-meta-${safeResult.executionId}`}
         className="ch-result-fresh flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-1 py-0.5 text-xs tabular-nums text-muted-foreground"
       >
         <dd>{t("result.rowCount", { count: safeResult.rowCount })}</dd>
