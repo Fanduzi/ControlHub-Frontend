@@ -65,7 +65,7 @@ export type ByoaSqlDialect = "mysql" | "postgresql" | "clickhouse" | "tidb" | "g
 
 type SqlToken =
   | { kind: "word"; value: string; name: string; dotPrefixed: boolean }
-  | { kind: "identifier"; value: string }
+  | { kind: "identifier"; value: string; name: string }
   | { kind: "lparen" }
   | { kind: "rparen" }
   | { kind: "semicolon" }
@@ -207,7 +207,8 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
         }
       }
       if (i === sql.length) return null;
-      tokens.push({ kind: "identifier", value: sql.slice(start, i).toUpperCase() });
+      const raw = sql.slice(start, i);
+      tokens.push({ kind: "identifier", value: raw.toUpperCase(), name: raw.split(quote + quote).join(quote) });
       i += 1;
       prevWasDot = false;
       continue;
@@ -248,8 +249,15 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
+    if (dialect === "clickhouse" && ch === "!") {
+      tokens.push({ kind: "word", value: "NOT", name: "NOT", dotPrefixed: false });
+      prevWasDot = false;
+      i += 1;
+      continue;
+    }
+
     if (ch === ".") {
-      if (dialect === "clickhouse") tokens.push({ kind: "dot" });
+      tokens.push({ kind: "dot" });
       prevWasDot = true;
       i += 1;
       continue;
@@ -312,6 +320,33 @@ function skipSqlParentheses(tokens: readonly SqlToken[], start: number): number 
   return -1;
 }
 
+const FROM_ITEM_TERMINATORS = new Set([
+  "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "WINDOW", "UNION", "INTERSECT", "EXCEPT", "FETCH",
+]);
+
+// A comma after a top-level FROM starts another table reference (PostgreSQL `FROM a, update`),
+// while a comma in the select list or inside a nested query does not.
+function isCommaSeparatedFromItem(
+  tokens: readonly SqlToken[],
+  index: number,
+  outerStartIndex: number,
+): boolean {
+  if (tokens[index - 1]?.kind !== "comma") return false;
+  let inFrom = false;
+  let depth = 0;
+  for (let position = outerStartIndex; position < index; position += 1) {
+    const token = tokens[position]!;
+    if (token.kind === "lparen") depth += 1;
+    else if (token.kind === "rparen") depth -= 1;
+    else if (depth === 0) {
+      const keyword = sqlKeyword(token);
+      if (keyword === "FROM") inFrom = true;
+      else if (keyword !== undefined && FROM_ITEM_TERMINATORS.has(keyword)) inFrom = false;
+    }
+  }
+  return inFrom && depth === 0;
+}
+
 function hasForbiddenSqlTokens(
   tokens: readonly SqlToken[],
   ctes?: { names: ReadonlySet<string>; nameIndexes: ReadonlySet<number> },
@@ -325,8 +360,10 @@ function hasForbiddenSqlTokens(
     // table reference are read-only. A keyword inside a CTE body or at statement position is not.
     if (ctes?.nameIndexes.has(index)) return false;
     const previous = sqlKeyword(tokens[index - 1]);
-    return !(index >= outerStartIndex && ctes?.names.has(token.value) === true &&
-      (previous === "FROM" || previous === "JOIN") && tokens[index + 1]?.kind !== "lparen");
+    const next = tokens[index + 1];
+    return !(index >= outerStartIndex && ctes?.names.has(token.value) === true && next?.kind !== "lparen" &&
+      (previous === "FROM" || previous === "JOIN" || next?.kind === "dot" ||
+        isCommaSeparatedFromItem(tokens, index, outerStartIndex)));
   });
 }
 
@@ -364,8 +401,12 @@ function hasValidWithOuterSelect(tokens: readonly SqlToken[]): {
   return sqlKeyword(tokens[index]) === "SELECT" ? { names, nameIndexes, outerStartIndex: index } : null;
 }
 
-function clickHouseIdentifier(token: SqlToken | undefined): string | undefined {
-  if (token?.kind !== "word" || token.dotPrefixed || !/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(token.name)) {
+function clickHouseColumnName(token: SqlToken | undefined): string | undefined {
+  // Mirrors chColumnName: quoted and unquoted identifiers resolve to their physical, case-exact name.
+  if (token?.kind === "identifier") {
+    return CLICKHOUSE_COLUMN_NAME.test(token.name) ? token.name : undefined;
+  }
+  if (token?.kind !== "word" || token.dotPrefixed || !CLICKHOUSE_COLUMN_NAME.test(token.name)) {
     return undefined;
   }
   if (CLICKHOUSE_CLAUSE_KEYWORDS.has(token.value) || ["FROM", "BY", "AS", "ASC", "DESC"].includes(token.value)) {
@@ -375,10 +416,11 @@ function clickHouseIdentifier(token: SqlToken | undefined): string | undefined {
 }
 
 const CLICKHOUSE_COMPARISON_OPERATORS = new Set(["=", "==", "!=", "<>", "<", "<=", ">", ">="]);
-const CLICKHOUSE_NUMBER_LITERAL = /^\d+(?:\.\d+)?$/;
-const CLICKHOUSE_COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CLICKHOUSE_COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const CLICKHOUSE_MAX_PREDICATE_DEPTH = 32;
 const CLICKHOUSE_MAX_PREDICATE_LITERALS = 32;
+const CLICKHOUSE_MAX_UINT64 = BigInt("18446744073709551615");
+const CLICKHOUSE_MAX_STRING_BYTES = 1024;
 
 // Mirrors internal/service/clickhouse_predicate.go: AND binds tighter than OR, NOT is only
 // accepted inside BETWEEN, and the aggregate alias cannot be filtered.
@@ -399,59 +441,70 @@ function isValidClickHousePredicate(
   function literal(): boolean {
     const token = tokens[position];
     if (literals >= CLICKHOUSE_MAX_PREDICATE_LITERALS) return false;
-    if ((token?.kind === "digits" && CLICKHOUSE_NUMBER_LITERAL.test(token.value)) ||
-      (token?.kind === "string" && !/[\\\r\n\0]/.test(token.value))) {
-      position += 1;
-      literals += 1;
-      return true;
-    }
-    return false;
+    const valid = token?.kind === "digits"
+      // Mirrors chFilterValue: base-10 unsigned integers only, bounded by UInt64.
+      ? /^\d+$/.test(token.value) && BigInt(token.value) <= CLICKHOUSE_MAX_UINT64
+      : token?.kind === "string" && !/[\\\r\n\0]/.test(token.value) &&
+        new TextEncoder().encode(token.value.replaceAll("''", "'")).length <= CLICKHOUSE_MAX_STRING_BYTES;
+    if (!valid) return false;
+    position += 1;
+    literals += 1;
+    return true;
   }
 
   function column(): boolean {
-    const token = tokens[position];
-    if (token?.kind !== "word" || token.dotPrefixed || !CLICKHOUSE_COLUMN_NAME.test(token.name) ||
-      token.value === countAlias?.toUpperCase()) return false;
+    const name = clickHouseColumnName(tokens[position]);
+    if (name === undefined || name === countAlias) return false;
     position += 1;
     return true;
   }
 
-  function atom(depth: number): boolean {
+  // Returns the AST height of the parsed predicate: the number of binary or parenthesized
+  // ancestors above a comparison. This equals the depth Go's compile() reaches.
+  function atom(): number | null {
     if (tokens[position]?.kind === "lparen") {
       position += 1;
-      if (!disjunction(depth + 1) || tokens[position]?.kind !== "rparen") return false;
+      const inner = disjunction();
+      if (inner === null || tokens[position]?.kind !== "rparen") return null;
       position += 1;
-      return true;
+      return inner + 1;
     }
-    if (!column()) return false;
+    if (!column()) return null;
     if (atKeyword("NOT")) {
       position += 1;
-      return acceptKeyword("BETWEEN") && literal() && acceptKeyword("AND") && literal();
+      return acceptKeyword("BETWEEN") && literal() && acceptKeyword("AND") && literal() ? 0 : null;
     }
-    if (acceptKeyword("BETWEEN")) return literal() && acceptKeyword("AND") && literal();
+    if (acceptKeyword("BETWEEN")) return literal() && acceptKeyword("AND") && literal() ? 0 : null;
     const comparison = tokens[position];
-    if (comparison?.kind !== "compare" || !CLICKHOUSE_COMPARISON_OPERATORS.has(comparison.value)) return false;
+    if (comparison?.kind !== "compare" || !CLICKHOUSE_COMPARISON_OPERATORS.has(comparison.value)) return null;
     position += 1;
-    return literal();
+    return literal() ? 0 : null;
   }
 
-  function conjunction(depth: number): boolean {
-    if (!atom(depth)) return false;
+  function conjunction(): number | null {
+    let height = atom();
+    if (height === null) return null;
     while (acceptKeyword("AND")) {
-      if (!atom(depth)) return false;
+      const right = atom();
+      if (right === null) return null;
+      height = Math.max(height, right) + 1;
     }
-    return true;
+    return height;
   }
 
-  function disjunction(depth: number): boolean {
-    if (depth > CLICKHOUSE_MAX_PREDICATE_DEPTH || !conjunction(depth)) return false;
+  function disjunction(): number | null {
+    let height = conjunction();
+    if (height === null) return null;
     while (acceptKeyword("OR")) {
-      if (!conjunction(depth)) return false;
+      const right = conjunction();
+      if (right === null) return null;
+      height = Math.max(height, right) + 1;
     }
-    return true;
+    return height;
   }
 
-  return disjunction(0) && position === tokens.length;
+  const height = disjunction();
+  return height !== null && height <= CLICKHOUSE_MAX_PREDICATE_DEPTH && position === tokens.length;
 }
 
 function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
@@ -462,7 +515,7 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
   let countAlias: string | undefined;
   let index = 1;
   while (true) {
-    let name = clickHouseIdentifier(tokens[index]);
+    let name = clickHouseColumnName(tokens[index]);
     if (!name || columns.size === 8) return false;
     const isCount = name.toUpperCase() === "COUNT" && tokens[index + 1]?.kind === "lparen";
     index += 1;
@@ -474,7 +527,7 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
       index += 1;
       name = "count";
       if (sqlKeyword(tokens[index]) === "AS") {
-        const alias = clickHouseIdentifier(tokens[index + 1]);
+        const alias = clickHouseColumnName(tokens[index + 1]);
         if (!alias) return false;
         name = alias;
         index += 2;
@@ -487,7 +540,7 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
     index += 1;
   }
 
-  if (sqlKeyword(tokens[index]) !== "FROM" || !clickHouseIdentifier(tokens[index + 1])) return false;
+  if (sqlKeyword(tokens[index]) !== "FROM" || !clickHouseColumnName(tokens[index + 1])) return false;
   index += 2;
   if (sqlKeyword(tokens[index]) === "WHERE") {
     const start = ++index;
@@ -501,7 +554,7 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
 
   let grouped = false;
   if (sqlKeyword(tokens[index]) === "GROUP") {
-    const group = clickHouseIdentifier(tokens[index + 2]);
+    const group = clickHouseColumnName(tokens[index + 2]);
     if (sqlKeyword(tokens[index + 1]) !== "BY" || !countAlias ||
       !group || group === countAlias || !columns.has(group)) return false;
     grouped = true;
@@ -510,7 +563,7 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
   if (countAlias && columns.size !== (grouped ? 2 : 1)) return false;
 
   if (sqlKeyword(tokens[index]) === "ORDER") {
-    const order = clickHouseIdentifier(tokens[index + 2]);
+    const order = clickHouseColumnName(tokens[index + 2]);
     if (sqlKeyword(tokens[index + 1]) !== "BY" || !order || !columns.has(order)) return false;
     index += 3;
     const direction = sqlKeyword(tokens[index]);

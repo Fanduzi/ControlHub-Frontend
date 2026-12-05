@@ -506,9 +506,16 @@ export function ByoaCopilotDrawer() {
 
   useEffect(() => {
     if (!open || !isMobileViewport) return;
+    // Chromium on mobile still scrolls the root scroller, so lock html as well as body.
+    const root = document.documentElement;
+    const previousRootOverflow = root.style.overflow;
     const previousOverflow = document.body.style.overflow;
+    root.style.overflow = "hidden";
     document.body.style.overflow = "hidden";
-    return () => { document.body.style.overflow = previousOverflow; };
+    return () => {
+      root.style.overflow = previousRootOverflow;
+      document.body.style.overflow = previousOverflow;
+    };
   }, [open, isMobileViewport]);
 
   // Manage focus & Escape dismissal cleanly when the drawer opens/closes.

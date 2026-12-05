@@ -7,7 +7,7 @@ import { useTheme } from "next-themes";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, ChevronRight, Download, FileUp, ListTree, Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
-import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { useByoaCopilotActions } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
@@ -261,6 +261,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   const [workspaceVersion, setWorkspaceVersion] = useState<number | null>(null);
   const [workspaceProblem, setWorkspaceProblem] = useState<"load" | "save" | null>(null);
   const [workspaceConflict, setWorkspaceConflict] = useState(false);
+  // Copilot drafts must never land in pre-hydration state a later GET would discard.
+  const workspaceHydrated = workspaceVersion !== null || workspaceProblem === "load";
+  const workspaceHydratedRef = useRef(workspaceHydrated);
+  workspaceHydratedRef.current = workspaceHydrated;
   const [worksheetLimitReached, setWorksheetLimitReached] = useState(false);
   const [sqlFileNotice, setSqlFileNotice] = useState<{ kind: SqlFileNotice; scope: string } | null>(null);
   const [isReadingSqlFile, setIsReadingSqlFile] = useState(false);
@@ -689,9 +693,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     targetsByIdRef.current = targetsById;
   }, [targetsById]);
 
-  const { registerQueryInsertHandler } = useByoaCopilot();
+  const { registerQueryInsertHandler } = useByoaCopilotActions();
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
+      if (!workspaceHydratedRef.current) {
+        return { ok: false, reason: "unavailable" };
+      }
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
       if (target?.capability.queryKind !== "sql") {
@@ -736,8 +743,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       localWorkspaceChangedRef.current = true;
       setActiveTab("worksheet");
       return { ok: true };
-    }, { sqlSupported: isSqlInsertTarget });
-  }, [registerQueryInsertHandler, session, isSqlInsertTarget]);
+    }, { sqlSupported: isSqlInsertTarget && workspaceHydrated });
+  }, [registerQueryInsertHandler, session, isSqlInsertTarget, workspaceHydrated]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));

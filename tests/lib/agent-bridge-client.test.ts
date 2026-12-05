@@ -190,13 +190,73 @@ describe("lib/agent-bridge-client", () => {
         workspaces: [],
         ...override,
       };
-      const fetchMock = vi.fn()
-        .mockResolvedValueOnce(Response.json({ sessionToken: "ephemeral", expiresAt: "2026-12-05T20:00:00Z", capabilities }))
-        .mockResolvedValueOnce(Response.json(capabilities));
+      const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+        if (init?.method === "DELETE") return new Response(null, { status: 204 });
+        return String(url).endsWith("/v1/pair")
+          ? Response.json({ sessionToken: "ephemeral", expiresAt: "2026-12-05T20:00:00Z", capabilities })
+          : Response.json(capabilities);
+      });
       await expect(pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl: fetchMock }))
         .rejects.toMatchObject({ code: "protocol_mismatch" });
       await expect(getBridgeCapabilities(DEFAULT_BRIDGE_URL, "ephemeral", { fetchImpl: fetchMock }))
         .rejects.toMatchObject({ code: "protocol_mismatch" });
+    });
+
+    it("revokes a minted pairing session when its capabilities are incompatible", async () => {
+      const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+        if (init?.method === "DELETE") return new Response(null, { status: 204 });
+        return Response.json({
+          sessionToken: "minted-token", expiresAt: "2026-12-05T20:00:00Z",
+          capabilities: { protocolVersion: "controlhub.agent-bridge/v2" },
+        });
+      });
+      await expect(pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl: fetchMock }))
+        .rejects.toMatchObject({ code: "protocol_mismatch" });
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+        `${DEFAULT_BRIDGE_URL}/v1/auth/session`,
+        expect.objectContaining({
+          method: "DELETE",
+          headers: expect.objectContaining({ Authorization: "Bearer minted-token" }),
+        }),
+      ));
+    });
+
+    it("gives a late 200 pair response a fresh deadline to read its body", async () => {
+      vi.useFakeTimers();
+      try {
+        const headers = Promise.withResolvers<Response>();
+        const body = Promise.withResolvers<void>();
+        const fetchImpl = vi.fn<typeof fetch>().mockReturnValue(headers.promise);
+        const paired = expect(pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl }))
+          .resolves.toMatchObject({ sessionToken: "sess_late" });
+        const signal = fetchImpl.mock.calls[0]![1]!.signal!;
+        const response = new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+            return body.promise.then(() => {
+              if (signal.aborted) return;
+              controller.enqueue(new TextEncoder().encode(JSON.stringify({
+                sessionToken: "sess_late", expiresAt: "2026-12-05T20:00:00Z",
+                capabilities: {
+                  protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0",
+                  mcpConfigured: false, adapters: [], workspaces: [],
+                },
+              })));
+              controller.close();
+            });
+          },
+        }), { status: 200 });
+
+        await vi.advanceTimersByTimeAsync(14_500);
+        expect(signal.aborted).toBe(false);
+        headers.resolve(response);
+        await vi.advanceTimersByTimeAsync(2_000);
+        expect(signal.aborted).toBe(false);
+        body.resolve();
+        await paired;
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("rejects pairing without a token and discards untrusted HTTP codes and messages", async () => {
@@ -251,7 +311,7 @@ describe("lib/agent-bridge-client", () => {
 
     it.each([
       {
-        endpoint: "pairing", timeoutMs: 15_000, status: 200,
+        endpoint: "pairing", timeoutMs: 15_000, bodyTimeoutMs: 10_000, status: 200,
         request: (fetchImpl: typeof fetch) => pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl }),
       },
       {
@@ -284,7 +344,14 @@ describe("lib/agent-bridge-client", () => {
         endpoint: "disconnect", timeoutMs: DISCONNECT_TIMEOUT_MS, status: 502,
         request: (fetchImpl: typeof fetch) => disconnectBridge(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
       },
-    ])("aborts a stalled $endpoint response body at the request deadline", async ({ request, timeoutMs, status }) => {
+    ])("aborts a stalled $endpoint response body at the request deadline", async (
+      { request, timeoutMs, status, bodyTimeoutMs = timeoutMs }: {
+        request: (fetchImpl: typeof fetch) => Promise<unknown>;
+        timeoutMs: number;
+        status: number;
+        bodyTimeoutMs?: number;
+      },
+    ) => {
       vi.useFakeTimers();
       try {
         let response!: Response;
@@ -301,7 +368,7 @@ describe("lib/agent-bridge-client", () => {
         const result = request(fetchImpl).catch((error: unknown) => error);
         const signal = fetchImpl.mock.calls[0]![1]!.signal!;
 
-        await vi.advanceTimersByTimeAsync(timeoutMs - 1);
+        await vi.advanceTimersByTimeAsync(bodyTimeoutMs - 1);
         expect(response.bodyUsed).toBe(true);
         expect(signal?.aborted ?? false).toBe(false);
         await vi.advanceTimersByTimeAsync(1);

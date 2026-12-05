@@ -77,7 +77,11 @@ describe("lib/byoa-sql-extract", () => {
       "SELECT status, count(*) FROM events GROUP BY status",
       "SELECT count() FROM events ORDER BY count",
       "SELECT id, total FROM events WHERE (status = 'ok' AND total BETWEEN 10 AND 100) OR id >= 5 LIMIT 20",
-      "SELECT id FROM events WHERE total NOT BETWEEN 10.25 AND 100.50 AND status <> 'it''s ready'",
+      "SELECT id FROM events WHERE total NOT BETWEEN 10 AND 100 AND status <> 'it''s ready'",
+      "SELECT id FROM events WHERE id = 18446744073709551615",
+      "SELECT `id` FROM `events` WHERE `id` = 1 LIMIT 10",
+      "SELECT `group`, count(*) FROM `events` GROUP BY `group`",
+      "SELECT Count, count(*) FROM events WHERE Count > 5 GROUP BY Count",
       "select COUNT() from orders limit 0;",
       "SELECT id FROM orders WHERE (total > 10 AND status = 'DISTINCT') ORDER BY id ASC",
       "SELECT a,b,c,d,e,f,g,h FROM orders",
@@ -114,7 +118,9 @@ describe("lib/byoa-sql-extract", () => {
       "SELECT id FROM orders LIMIT 1.0",
       "SELECT id FROM orders LIMIT 1 0",
       "SELECT id FROM orders LIMIT 18446744073709551616",
-      "SELECT id FROM events WHERE id =",
+      "SELECT id FROM events WHERE id = 1.5",
+      "SELECT id FROM events WHERE id = 18446744073709551616",
+      "SELECT status, count(*) FROM events WHERE count > 5 GROUP BY status",
       "SELECT id FROM events WHERE id IN (1, 2)",
       "SELECT id FROM events WHERE status LIKE 'a%'",
       "SELECT id FROM events WHERE id = other_col",
@@ -139,6 +145,40 @@ describe("lib/byoa-sql-extract", () => {
     const proposals = extractSqlProposals(markdown, "clickhouse");
     expect(proposals.filter((sql) => !accepted.includes(sql))).toEqual([]);
     expect(proposals).toEqual(accepted);
+  });
+
+  it("matches ClickHouse predicate depth to the backend AST height", () => {
+    const where = "SELECT id FROM events WHERE ";
+    const wrapped = (expression: string, depth: number) =>
+      `${where}${"(".repeat(depth)}${expression}${")".repeat(depth)}`;
+    const chained = (terms: number) => `${where}${Array.from({ length: terms }, (_, index) => `id = ${index + 1}`).join(" AND ")}`;
+
+    expect(isReadOnlySqlProposal(wrapped("id = 1", 32), "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(wrapped("id = 1", 33), "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(wrapped("id = 1 AND id = 2", 31), "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(wrapped("id = 1 AND id = 2", 32), "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(chained(32), "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(chained(33), "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(chained(34), "clickhouse")).toBe(false);
+  });
+
+  it("enforces ClickHouse base-10 UInt64 literals and 1,024-byte strings", () => {
+    const where = "SELECT id FROM events WHERE ";
+    expect(isReadOnlySqlProposal(`${where}id = 18446744073709551615`, "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(`${where}id = 18446744073709551616`, "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(`${where}id = 1.5`, "clickhouse")).toBe(false);
+    const stringLiteral = (text: string) => where + "msg = '" + text + "'";
+    expect(isReadOnlySqlProposal(stringLiteral("a".repeat(1024)), "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(stringLiteral("a".repeat(1025)), "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(stringLiteral("\u00e9".repeat(513)), "clickhouse")).toBe(false);
+  });
+
+  it("accepts quoted ClickHouse identifiers but keeps count-alias checks case-exact", () => {
+    expect(isReadOnlySqlProposal("SELECT `id` FROM `events` WHERE `id` = 1 LIMIT 10", "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal('SELECT "id" FROM "events" WHERE "id" = 1', "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT Count, count(*) FROM events WHERE Count > 5 GROUP BY Count", "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT status, count(*) FROM events WHERE count > 5 GROUP BY status", "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal("SELECT `a.b` FROM events", "clickhouse")).toBe(false);
   });
 
   it("limits ClickHouse predicate depth and counts both BETWEEN literals", () => {
@@ -171,8 +211,13 @@ describe("lib/byoa-sql-extract", () => {
       "WITH update AS (SELECT 1) SELECT 2",
       "WITH update AS (SELECT 1 AS n) SELECT n FROM update",
       "WITH base AS (SELECT 1 AS n), update AS (SELECT 2 AS n) SELECT n FROM base JOIN update ON base.n = n",
+      "WITH update AS (SELECT 1 AS n) SELECT update.n FROM update",
+      "WITH update AS (SELECT 1 AS n) SELECT orders.id, update.n FROM orders, update",
+      "WITH update AS (SELECT 1 AS n) SELECT orders.id, update.* FROM orders, update",
     ];
     const rejected = [
+      "WITH update AS (DELETE FROM orders RETURNING id) SELECT update.id FROM update",
+      "WITH update AS (SELECT 1 AS n) SELECT n, update FROM orders",
       "WITH update AS (UPDATE users SET a = 1 RETURNING 1) SELECT n FROM update",
       "WITH update AS (SELECT 1), c AS (SELECT * FROM update) SELECT * FROM c",
       "WITH update AS (SELECT 1 AS n) SELECT update FROM users",

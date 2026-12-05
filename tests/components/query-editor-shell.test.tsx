@@ -1,6 +1,6 @@
 import type { ResultDisclosureMode } from "@/types/query-disclosure";
 import { NextIntlClientProvider } from "next-intl";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryResultColumn } from "@/types/query-execution";
@@ -388,6 +388,110 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       );
     });
     expect(screen.queryByRole("button", { name: /^run$/i })).toBeNull();
+  });
+
+  it("persists worksheet edits at 250ms without re-rendering the editor on Copilot SSE deltas", async () => {
+    const workspace = {
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    };
+    mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+    const saved = Promise.withResolvers<Awaited<ReturnType<typeof putQueryWorkspace>>>();
+    mockPutQueryWorkspace.mockReturnValueOnce(saved.promise);
+    let sse!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start: (controller) => { sse = controller; } });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return Response.json({
+        sessionToken: "token-test", expiresAt: "2026-12-05T20:00:00Z",
+        capabilities: {
+          protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0", mcpConfigured: false,
+          adapters: [{ id: "codex", displayName: "Codex", available: true }], workspaces: [],
+        },
+      });
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" });
+      if (url.endsWith("/v1/auth/session")) return new Response(null, { status: 204 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    const snapshot = vi.spyOn(WorksheetSession.prototype, "persistedSnapshot");
+    const { result, unmount } = renderCopilotWithWorksheet();
+    try {
+      await screen.findByRole("tab", { name: "Orders draft" });
+      await act(async () => {
+        await result.current.pair("http://127.0.0.1:4318", "PAIR-QB");
+        result.current.openWithContext({
+          action: "query_assist", envelope: buildQueryErrorContext({ targetId: 30 }),
+        });
+        await result.current.sendTurn("Suggest a query");
+      });
+      vi.useFakeTimers();
+      const statement = "SELECT id FROM orders";
+      fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: statement } });
+      const renders = snapshot.mock.calls.length;
+      const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      const emit = async (seq: number) => {
+        const event = { seq, sessionId: "session", turnId: "turn", type: "message.delta", payload: { delta: `chunk ${seq} ` } };
+        await act(async () => {
+          sse.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+        });
+        await advance(0);
+        expect(result.current.messages.at(-1)?.content).toContain(`chunk ${seq} `);
+      };
+
+      await advance(175);
+      await emit(1);
+      await advance(74);
+      expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+      await advance(1);
+      expect(mockPutQueryWorkspace).toHaveBeenCalledExactlyOnceWith(3, [
+        expect.objectContaining({ statement }),
+      ], expect.any(AbortSignal));
+      expect(snapshot).toHaveBeenCalledTimes(renders);
+
+      await advance(100);
+      await emit(2);
+      for (let seq = 3; seq <= 5; seq += 1) {
+        await advance(175);
+        await emit(seq);
+      }
+      expect(snapshot).toHaveBeenCalledTimes(renders);
+      expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+      await act(async () => saved.resolve({ ...workspace, version: 4 }));
+    } finally {
+      unmount();
+      snapshot.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("withholds Copilot SQL insertion until the saved worksheet workspace hydrates", async () => {
+    const saved = Promise.withResolvers<Awaited<ReturnType<typeof getQueryWorkspace>>>();
+    mockGetQueryWorkspace.mockReturnValueOnce(saved.promise);
+    const { result } = renderCopilotWithWorksheet();
+    const draft = { sql: "SELECT id FROM orders", targetId: 30, engine: "mysql" };
+
+    expect(result.current.isOnQueryWorkbench).toBe(true);
+    expect(result.current.canInsertSql).toBe(false);
+    expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: false, reason: "unavailable" });
+    expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+
+    await act(async () => saved.resolve({
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    }));
+    expect(result.current.canInsertSql).toBe(true);
+    act(() => {
+      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true });
+    });
+    expect(screen.getByRole("tab", { name: "Orders draft" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(draft.sql);
   });
 
   it("serializes autosaves and sends the latest queued draft with the returned version", async () => {
@@ -1053,6 +1157,8 @@ import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import * as byoaCopilot from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION } from "@/lib/agent-bridge-client";
+import { buildQueryErrorContext } from "@/lib/agent-context";
+import { WorksheetSession } from "@/lib/worksheet-session";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
 import { SchemaCatalog } from "@/lib/schema-catalog";
 import { EMPTY_FILTERS } from "@/lib/query-target-display";
@@ -1149,6 +1255,22 @@ function buildReadyTarget(overrides: DeepPartial<QueryTarget> = {}): QueryTarget
     },
     missingFields: [],
     ...overrides,
+  });
+}
+
+function renderCopilotWithWorksheet() {
+  const target = buildReadyTarget();
+  const store = new SchemaCatalog();
+  return renderHook(byoaCopilot.useByoaCopilot, {
+    wrapper: ({ children }) => (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ByoaCopilotProvider>
+          <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+            onActiveTargetChange={() => {}} schemaStore={store} />
+          {children}
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    ),
   });
 }
 
@@ -4253,11 +4375,11 @@ describe("worksheet tab structure (UX-03)", () => {
       capability: { queryKind: "unsupported", editorMode: "text", languageLabel: "Oracle SQL" },
     });
     mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(403, "query_not_allowed", "Unsupported target"));
-    const useCopilot = byoaCopilot.useByoaCopilot;
-    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useCopilot>["registerQueryInsertHandler"]>(() => () => {});
-    const openWithContext = vi.fn<ReturnType<typeof useCopilot>["openWithContext"]>();
-    const spy = vi.spyOn(byoaCopilot, "useByoaCopilot").mockImplementation(() => ({
-      ...useCopilot(), registerQueryInsertHandler, openWithContext,
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useActions>["registerQueryInsertHandler"]>(() => () => {});
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), registerQueryInsertHandler, openWithContext,
     }));
 
     try {
@@ -4305,11 +4427,11 @@ describe("worksheet tab structure (UX-03)", () => {
         errorCode: "", errorMessage: "",
       }],
     });
-    const useCopilot = byoaCopilot.useByoaCopilot;
-    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useCopilot>["registerQueryInsertHandler"]>(() => () => {});
-    const openWithContext = vi.fn<ReturnType<typeof useCopilot>["openWithContext"]>();
-    const spy = vi.spyOn(byoaCopilot, "useByoaCopilot").mockImplementation(() => ({
-      ...useCopilot(), registerQueryInsertHandler, openWithContext,
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useActions>["registerQueryInsertHandler"]>(() => () => {});
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), registerQueryInsertHandler, openWithContext,
     }));
 
     try {

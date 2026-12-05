@@ -1309,31 +1309,37 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
-  it.each([false, true])("locks background scroll only for an open mobile modal (mobile=%s)", async (mobile) => {
+  it.each([false, true])("locks background scroll on html and body only for an open mobile modal (mobile=%s)", async (mobile) => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const user = userEvent.setup();
     renderHarness({ openInitially: true });
     const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(document.documentElement.style.overflow).toBe(mobile ? "hidden" : "");
     expect(document.body.style.overflow).toBe(mobile ? "hidden" : "");
     if (mobile) {
       expect(drawer).toHaveAttribute("data-byoa-modal-open", "true");
       expect(screen.getByTestId("byoa-mobile-backdrop")).toHaveClass("overscroll-contain", "touch-none");
     }
     await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(document.documentElement.style.overflow).toBe("");
     expect(document.body.style.overflow).toBe("");
   });
 
-  it("restores a pre-existing body overflow lock when the mobile drawer closes", async () => {
+  it("restores pre-existing html and body overflow locks when the mobile drawer closes", async () => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const user = userEvent.setup();
+    document.documentElement.style.overflow = "auto";
     document.body.style.overflow = "scroll";
     try {
       renderHarness({ openInitially: true });
       await screen.findByTestId("byoa-copilot-drawer");
+      expect(document.documentElement.style.overflow).toBe("hidden");
       expect(document.body.style.overflow).toBe("hidden");
       await user.click(screen.getByTestId("byoa-drawer-close"));
+      expect(document.documentElement.style.overflow).toBe("auto");
       expect(document.body.style.overflow).toBe("scroll");
     } finally {
+      document.documentElement.style.overflow = "";
       document.body.style.overflow = "";
     }
   });

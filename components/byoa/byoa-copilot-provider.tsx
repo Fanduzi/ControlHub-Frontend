@@ -225,6 +225,22 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
 
 const ByoaCopilotContext = createContext<ByoaCopilotContextValue>(DEFAULT_BYOA_CONTEXT);
 
+// Streaming deltas update live transcript state constantly; consumers that only need control
+// actions subscribe here so an SSE delta never re-renders (and re-arms) their autosave timers.
+export type ByoaCopilotActions = Pick<
+  ByoaCopilotContextValue,
+  "setOpen" | "toggleOpen" | "openWithContext" | "registerQueryInsertHandler"
+>;
+
+const DEFAULT_BYOA_ACTIONS: ByoaCopilotActions = {
+  setOpen: DEFAULT_BYOA_CONTEXT.setOpen,
+  toggleOpen: DEFAULT_BYOA_CONTEXT.toggleOpen,
+  openWithContext: DEFAULT_BYOA_CONTEXT.openWithContext,
+  registerQueryInsertHandler: DEFAULT_BYOA_CONTEXT.registerQueryInsertHandler,
+};
+
+const ByoaCopilotActionsContext = createContext<ByoaCopilotActions>(DEFAULT_BYOA_ACTIONS);
+
 function resolveSafeBrowserOrigin(): string | undefined {
   if (typeof window === "undefined") return undefined;
   const raw = window.location?.origin;
@@ -1223,13 +1239,24 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     ],
   );
 
+  const actions = useMemo<ByoaCopilotActions>(
+    () => ({ setOpen, toggleOpen, openWithContext, registerQueryInsertHandler }),
+    [setOpen, toggleOpen, openWithContext, registerQueryInsertHandler],
+  );
+
   return (
-    <ByoaCopilotContext.Provider value={value}>
-      {children}
-    </ByoaCopilotContext.Provider>
+    <ByoaCopilotActionsContext.Provider value={actions}>
+      <ByoaCopilotContext.Provider value={value}>
+        {children}
+      </ByoaCopilotContext.Provider>
+    </ByoaCopilotActionsContext.Provider>
   );
 }
 
 export function useByoaCopilot(): ByoaCopilotContextValue {
   return useContext(ByoaCopilotContext);
+}
+
+export function useByoaCopilotActions(): ByoaCopilotActions {
+  return useContext(ByoaCopilotActionsContext);
 }

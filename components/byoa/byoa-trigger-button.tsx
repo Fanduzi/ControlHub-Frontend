@@ -3,7 +3,7 @@
 import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { useByoaCopilot, type QueryLocalBinding } from "@/components/byoa/byoa-copilot-provider";
+import { useByoaCopilotActions, type QueryLocalBinding } from "@/components/byoa/byoa-copilot-provider";
 import { Button } from "@/components/ui/button";
 import type { BridgeAction } from "@/lib/agent-bridge-client";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
@@ -41,7 +41,7 @@ export function ByoaTriggerButton({
   "data-testid": dataTestId = "byoa-trigger-button",
 }: ByoaTriggerButtonProps) {
   const t = useTranslations("byoa");
-  const { openWithContext } = useByoaCopilot();
+  const { openWithContext } = useByoaCopilotActions();
 
   function handleClick() {
     if (disabled) return;

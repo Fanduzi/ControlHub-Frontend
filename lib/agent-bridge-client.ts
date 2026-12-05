@@ -6,6 +6,7 @@ const SESSION_CREATE_TIMEOUT_MS = 45_000;
 const SESSION_CREATE_BODY_TIMEOUT_MS = 10_000;
 const APPROVAL_RESOLVE_TIMEOUT_MS = 15_000;
 const PAIR_TIMEOUT_MS = 15_000;
+const PAIR_BODY_TIMEOUT_MS = 10_000;
 const CAPABILITIES_TIMEOUT_MS = 10_000;
 const TURN_START_TIMEOUT_MS = 15_000;
 const TURN_CANCEL_TIMEOUT_MS = 8_000;
@@ -466,17 +467,25 @@ export async function pairBridge(
         },
         body: JSON.stringify({ pairingCode: code }),
       },
-      { ...options, signal: deadline.signal },
+      { ...options, signal: deadline.signal, onHeaders: () => deadline.reset(PAIR_BODY_TIMEOUT_MS) },
     );
     const body = await readBridgeJson(response) as Partial<BridgePairResponse> | null;
-    if (!isNonEmptyString(body?.sessionToken) || !isNonEmptyString(body.expiresAt)) {
-      throw new BridgeClientError("protocol_mismatch", response.status);
+    try {
+      if (!isNonEmptyString(body?.sessionToken) || !isNonEmptyString(body.expiresAt)) {
+        throw new BridgeClientError("protocol_mismatch", response.status);
+      }
+      return {
+        sessionToken: body.sessionToken,
+        expiresAt: body.expiresAt,
+        capabilities: validateCapabilities(body.capabilities, response.status),
+      };
+    } catch (error) {
+      // The bridge already minted this session, so a rejected pairing must not leave it authorized.
+      if (isNonEmptyString(body?.sessionToken)) {
+        void disconnectBridge(origin, body.sessionToken, { fetchImpl: options?.fetchImpl }).catch(() => {});
+      }
+      throw error;
     }
-    return {
-      sessionToken: body.sessionToken,
-      expiresAt: body.expiresAt,
-      capabilities: validateCapabilities(body.capabilities, response.status),
-    };
   } catch (error) {
     // A body timeout must preserve the 401 already parsed from the HTTP response.
     if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
