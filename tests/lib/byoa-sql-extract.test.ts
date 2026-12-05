@@ -70,20 +70,54 @@ describe("lib/byoa-sql-extract", () => {
     expect(extractSqlProposals(`\`\`\`sql\n${cte}\n\`\`\``, "clickhouse")).toEqual([]);
   });
 
-  it("requires a top-level FROM and rejects clauses outside the governed ClickHouse subset", () => {
-    const accepted = "SELECT id, total FROM events WHERE total > 10 LIMIT 50";
+  it("only extracts drafts in the governed single-table ClickHouse SELECT grammar", () => {
+    const accepted = [
+      "SELECT id, total FROM orders WHERE total > 10 ORDER BY total DESC LIMIT 50",
+      "SELECT status, count(*) AS cnt FROM orders GROUP BY status ORDER BY cnt DESC LIMIT 20",
+      "select COUNT() from orders limit 0;",
+      "SELECT id FROM orders WHERE (total > 10 AND status = 'DISTINCT') ORDER BY id ASC",
+      "SELECT a,b,c,d,e,f,g,h FROM orders",
+    ];
     const rejected = [
       "SELECT 1",
       "SELECT (SELECT id FROM events)",
       "SELECT DISTINCT id FROM events",
+      "SELECT id FROM a, b",
+      "SELECT id FROM (SELECT id FROM orders)",
+      "SELECT count(DISTINCT id) FROM orders",
+      "SELECT id FROM analytics.orders",
+      "SELECT id FROM orders o",
+      "SELECT id FROM orders.",
+      "SELECT * FROM orders",
+      "SELECT id AS order_id FROM orders",
+      "SELECT id, id FROM orders",
+      "SELECT id, FROM orders",
+      "SELECT a,b,c,d,e,f,g,h,i FROM orders",
+      "SELECT count(id) FROM orders",
+      "SELECT count(), count(*) AS cnt FROM orders",
+      "SELECT status, count(*) AS cnt FROM orders",
+      "SELECT id FROM orders GROUP BY id",
+      "SELECT status, count(*) AS cnt FROM orders GROUP BY status, id",
+      "SELECT status, count(*) AS cnt FROM orders GROUP BY id",
+      "SELECT id FROM orders ORDER BY id, total",
+      "SELECT id FROM orders ORDER BY total",
+      "SELECT id FROM orders LIMIT -1",
+      "SELECT id FROM orders LIMIT 10, 20",
+      "SELECT id FROM orders LIMIT 1.0",
+      "SELECT id FROM orders LIMIT 1 0",
+      "SELECT id FROM orders LIMIT 18446744073709551616",
+      "SELECT id FROM orders WHERE (id IN (SELECT id FROM events))",
+      "SELECT id FROM orders WHERE (id > 0) ORDER BY id LIMIT 1 OFFSET 1",
       ...[
         "UNION ALL SELECT id FROM events", "INTERSECT SELECT id FROM events", "EXCEPT SELECT id FROM events",
         "WINDOW w AS ()", "PREWHERE id > 0", "HAVING id > 0", "SETTINGS max_threads = 1",
         "FORMAT JSON", "JOIN other ON events.id = other.id", "FINAL", "SAMPLE 0.1",
+        "GROUP BY id WITH CUBE", "GROUP BY id WITH ROLLUP", "GROUP BY id WITH TOTALS",
+        "ORDER BY id WITH FILL", "ORDER BY id INTERPOLATE (id AS id)",
       ].map((clause) => `SELECT id FROM events ${clause}`),
     ];
-    const markdown = [...rejected, accepted].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
-    expect(extractSqlProposals(markdown, "clickhouse")).toEqual([accepted]);
+    const markdown = [...rejected, ...accepted].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
+    expect(extractSqlProposals(markdown, "clickhouse")).toEqual(accepted);
   });
 
   it.each(["postgresql", "mysql", "tidb", "generic"] as const)("requires an outer SELECT after WITH in %s", (dialect) => {
@@ -92,6 +126,24 @@ describe("lib/byoa-sql-extract", () => {
     const markdown = [...rejected.map((outer) => `WITH c AS (SELECT 1) ${outer}`), accepted]
       .map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
     expect(extractSqlProposals(markdown, dialect)).toEqual([accepted]);
+  });
+
+  it("walks PostgreSQL CTE headers with keyword names, column lists, and materialization", () => {
+    const accepted = [
+      "WITH show AS (SELECT 1 AS n) SELECT n FROM show",
+      "WITH RECURSIVE values(n) AS MATERIALIZED (SELECT 1) SELECT n FROM values",
+      'WITH "my_cte" AS NOT MATERIALIZED (SELECT (1) AS n), c AS (SELECT n FROM "my_cte") SELECT n FROM c',
+      "WITH update AS (SELECT 1) SELECT 2",
+    ];
+    const rejected = [
+      "WITH c AS (SELECT 1) VALUES (1)",
+      "WITH c AS (SELECT 1) TABLE users",
+      "WITH c AS (SELECT 1) unexpected SELECT 2",
+      "WITH c AS (SELECT 1), SELECT 2",
+      "WITH c AS NOT (SELECT 1) SELECT 2",
+    ];
+    const markdown = [...rejected, ...accepted].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
+    expect(extractSqlProposals(markdown, "postgresql")).toEqual(accepted);
   });
 
   it("allows nested VALUES inside a PostgreSQL CTE with an outer SELECT", () => {
@@ -201,7 +253,8 @@ describe("lib/byoa-sql-extract", () => {
     expect(extractSqlProposals("```postgresql\nSELECT /* /* nested */ */ 1\n```", "postgresql"))
       .toEqual(["SELECT /* /* nested */ */ 1"]);
     for (const dialect of ["mysql", "tidb", "clickhouse"] as const) {
-      expect(isReadOnlySqlProposal("SELECT 'foo\\'bar; SELECT 2' FROM orders", dialect)).toBe(true);
+      const from = dialect === "clickhouse" ? "id FROM orders WHERE label =" : "";
+      expect(isReadOnlySqlProposal(`SELECT ${from} 'foo\\'bar; SELECT 2'`, dialect)).toBe(true);
     }
   });
 

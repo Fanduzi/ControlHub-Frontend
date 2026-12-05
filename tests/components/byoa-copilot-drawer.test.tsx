@@ -1,3 +1,5 @@
+/// <reference types="vitest/jsdom" />
+
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
@@ -14,6 +16,7 @@ import {
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, type BridgeEvent } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildSavedInvestigationContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
+import { copyToClipboard } from "@/lib/clipboard";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
 
@@ -1297,6 +1300,22 @@ describe("ByoaCopilotDrawer", () => {
       expect(screen.getByRole("button", { name: "Topbar" })).toHaveFocus();
     } finally {
       clientRects.mockRestore();
+    }
+  });
+
+  it("copies the bridge setup command with a shell-quoted IPv6 console origin", async () => {
+    const previousUrl = window.location.href;
+    jsdom.reconfigure({ url: "http://[::1]:3000" });
+    try {
+      renderHarness({ openInitially: true });
+      fireEvent.click(screen.getByTestId("byoa-setup-toggle"));
+      fireEvent.click(screen.getByRole("button", { name: en.byoa.pairing.setupCopy }));
+      await waitFor(() => expect(copyToClipboard).toHaveBeenLastCalledWith(
+        expect.stringContaining("--allow-origin 'http://[::1]:3000' --workspace"),
+      ));
+      expect(await screen.findByRole("button", { name: en.byoa.pairing.setupCopied })).toBeInTheDocument();
+    } finally {
+      jsdom.reconfigure({ url: previousUrl });
     }
   });
 

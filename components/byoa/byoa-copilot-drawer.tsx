@@ -78,7 +78,7 @@ function buildBridgeSetupSnippet(consoleOrigin: string): string {
   return [
     `export CONTROLHUB_MCP_URL='${mcpUrl}'`,
     `export CONTROLHUB_PERSONAL_TOKEN='${DEFAULT_MCP_TOKEN_PLACEHOLDER}'`,
-    `controlhub-agent-bridge --allow-origin ${consoleOrigin} --workspace /path/to/your-repo`,
+    `controlhub-agent-bridge --allow-origin '${consoleOrigin.replaceAll("'", "'\\''")}' --workspace /path/to/your-repo`,
   ].join("\n");
 }
 

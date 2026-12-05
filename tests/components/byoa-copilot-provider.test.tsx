@@ -652,6 +652,35 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current).toMatchObject({ pendingApprovals: [], turnStatus: "streaming", turnErrorCode: null });
   });
 
+  it.each(["HTTP", "SSE"])("keeps a failed approval's error when another approval resolves over %s", async (resolution) => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Check the worksheet"); });
+    await act(async () => {
+      stream.emit(1, "approval.requested", { approvalId: "approval_a" });
+      stream.emit(2, "approval.requested", { approvalId: "approval_b" });
+    });
+
+    fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await act(async () => { await hook.result.current.resolveApproval("approval_a", "approve"); });
+    expect(hook.result.current.turnErrorCode).toBe("network_error");
+
+    if (resolution === "HTTP") {
+      fetchMock.mockResolvedValueOnce(Response.json({ approvalId: "approval_b", decision: "approve" }));
+      await act(async () => { await hook.result.current.resolveApproval("approval_b", "approve"); });
+    } else {
+      await act(async () => { stream.emit(3, "approval.resolved", { approvalId: "approval_b", decision: "approve" }); });
+    }
+    expect(hook.result.current.pendingApprovals.map(({ approvalId }) => approvalId)).toEqual(["approval_a"]);
+    expect(hook.result.current.turnErrorCode).toBe("network_error");
+
+    fetchMock.mockResolvedValueOnce(Response.json({ approvalId: "approval_a", decision: "approve" }));
+    await act(async () => { await hook.result.current.resolveApproval("approval_a", "approve"); });
+    expect(requestsTo("/approvals/approval_a")).toHaveLength(2);
+    expect(hook.result.current).toMatchObject({ pendingApprovals: [], turnErrorCode: null });
+  });
+
   it.each([401, 500])("checks HTTP %s for auth expiry even after SSE resolves the approval", async (status) => {
     const hook = await connect();
     const stream = eventStream();
