@@ -219,6 +219,22 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal(stringLiteral("\u00e9".repeat(513)), "clickhouse")).toBe(false);
   });
 
+  it.each([8193, 9020])("rejects %i-byte ClickHouse proposals while allowing the 8,192-byte boundary", (oversizedBytes) => {
+    const selectOfBytes = (bytes: number) => {
+      const statement = "SELECT id FROM events /* café */";
+      const padding = " ".repeat(bytes - Buffer.byteLength(statement, "utf8"));
+      return statement.replace("*/", `${padding}*/`);
+    };
+    const atLimit = selectOfBytes(8192);
+    const overLimit = selectOfBytes(oversizedBytes);
+    expect(isReadOnlySqlProposal(` \t${atLimit}\n `, "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(overLimit, "clickhouse")).toBe(false);
+    expect(extractSqlProposals(`\`\`\`sql\n${atLimit}\n\`\`\`\n\`\`\`sql\n${overLimit}\n\`\`\``, "clickhouse"))
+      .toEqual([atLimit]);
+    expect(isReadOnlySqlProposal(selectOfBytes(9020), "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal(selectOfBytes(9020), "mysql")).toBe(true);
+  });
+
   it("accepts quoted ClickHouse identifiers but keeps count-alias checks case-exact", () => {
     expect(isReadOnlySqlProposal("SELECT `id` FROM `events` WHERE `id` = 1 LIMIT 10", "clickhouse")).toBe(true);
     expect(isReadOnlySqlProposal('SELECT "id" FROM "events" WHERE "id" = 1', "clickhouse")).toBe(true);

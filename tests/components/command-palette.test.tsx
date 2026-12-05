@@ -81,6 +81,20 @@ describe("CommandPalette", () => {
     expect(onOpenChange).toHaveBeenCalledWith(true);
   });
 
+  it("closes an open command palette with the shortcut while a BYOA modal owns focus", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <button autoFocus data-byoa-modal-open="true">Close BYOA</button>
+        <CommandPalette open onOpenChange={onOpenChange} />
+      </NextIntlClientProvider>,
+    );
+
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "k", metaKey: true });
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
   it("shows the create-resource command for administrators", () => {
     renderPalette();
 

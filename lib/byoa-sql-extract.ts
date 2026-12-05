@@ -9,6 +9,7 @@ const SUPPORTED_SQL_FENCE_LANGUAGES = new Set([
 ]);
 
 const MAX_PROPOSAL_UTF8_BYTES = 16 * 1024;
+const MAX_CLICKHOUSE_PROPOSAL_UTF8_BYTES = 8 * 1024;
 
 const FORBIDDEN_MUTATION_KEYWORDS = new Set([
   "INSERT",
@@ -620,7 +621,8 @@ export function isReadOnlySqlProposal(sql: string, dialect: ByoaSqlDialect = "ge
   if (typeof sql !== "string") return false;
   const trimmed = trimAsciiWhitespace(sql);
   if (!trimmed) return false;
-  if (new TextEncoder().encode(trimmed).byteLength > MAX_PROPOSAL_UTF8_BYTES) {
+  const maxBytes = dialect === "clickhouse" ? MAX_CLICKHOUSE_PROPOSAL_UTF8_BYTES : MAX_PROPOSAL_UTF8_BYTES;
+  if (new TextEncoder().encode(trimmed).byteLength > maxBytes) {
     return false;
   }
 

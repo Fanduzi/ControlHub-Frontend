@@ -4,8 +4,9 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 
+import { CommandPalette } from "@/components/app-shell/command-palette";
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import {
@@ -14,6 +15,7 @@ import {
   type QueryInsertHandler,
 } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
+import { EnvironmentProvider } from "@/components/providers/environment-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, type BridgeEvent } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildSavedInvestigationContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import { copyToClipboard } from "@/lib/clipboard";
@@ -25,7 +27,7 @@ vi.mock("@/lib/clipboard", () => ({
 }));
 
 const { usePathnameMock } = vi.hoisted(() => ({ usePathnameMock: vi.fn(() => "/overview") }));
-vi.mock("next/navigation", () => ({ usePathname: usePathnameMock }));
+vi.mock("next/navigation", () => ({ usePathname: usePathnameMock, useRouter: () => ({ push: vi.fn() }) }));
 
 const MOCK_CAPABILITIES = {
   protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
@@ -317,7 +319,6 @@ describe("ByoaCopilotDrawer", () => {
     const response = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(response.promise);
     const drawer = screen.getByTestId("byoa-copilot-drawer");
-    expect(drawer).toHaveClass("z-[55]", "lg:z-40");
     const disconnect = screen.getByTestId("byoa-disconnect-button");
     await user.click(disconnect);
     expect(disconnect).toBeDisabled();
@@ -1566,7 +1567,7 @@ describe("ByoaCopilotDrawer", () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
-  it("leaves focus and keyboard handling with a competing dialog when it becomes modal", async () => {
+  it("leaves focus and keyboard handling with a competing alert dialog on resize and reclaims focus as it exits", async () => {
     const viewport = Object.assign(new EventTarget(), { matches: false });
     vi.stubGlobal("matchMedia", vi.fn((query: string) =>
       query === "(width < 64rem)" ? viewport : { matches: false },
@@ -1583,13 +1584,71 @@ describe("ByoaCopilotDrawer", () => {
       await act(async () => { await new Promise(requestAnimationFrame); });
 
       const { unmount: dismissDialog } = render(
-        <div role="dialog" aria-modal="true" aria-label="Command palette">
-          <button>Search commands</button>
-          <button>Close palette</button>
+        <div role="alertdialog" aria-modal="true" aria-label="Delete worksheet" className="z-50">
+          <button>Keep worksheet</button>
+          <button>Delete worksheet</button>
         </div>,
       );
-      const search = screen.getByRole("button", { name: "Search commands" });
-      act(() => search.focus());
+      const keep = screen.getByRole("button", { name: "Keep worksheet" });
+      act(() => keep.focus());
+      expect(keep).toHaveFocus();
+
+      act(() => {
+        viewport.matches = true;
+        viewport.dispatchEvent(new Event("change"));
+      });
+
+      expect(drawer).not.toHaveAttribute("aria-modal");
+      expect(keep).toHaveFocus();
+      expect(fireEvent.keyDown(keep, { key: "Tab" })).toBe(true);
+      const remove = screen.getByRole("button", { name: "Delete worksheet" });
+      act(() => remove.focus());
+      expect(remove).toHaveFocus();
+      expect(fireEvent.keyDown(remove, { key: "Escape" })).toBe(true);
+      expect(drawer).toHaveAttribute("data-state", "open");
+
+      const alert = screen.getByRole("alertdialog", { name: "Delete worksheet" });
+      alert.setAttribute("data-ending-style", "");
+      await waitFor(() => expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus());
+      expect(drawer).toHaveAttribute("aria-modal", "true");
+      dismissDialog();
+      await user.click(screen.getByTestId("byoa-drawer-close"));
+      expect(opener).toHaveFocus();
+    } finally {
+      clientRects.mockRestore();
+    }
+  });
+
+  it("layers mobile BYOA below the command palette and reclaims focus after the shortcut closes it", async () => {
+    const viewport = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", vi.fn((query: string) =>
+      query === "(width < 64rem)" ? viewport : { matches: false },
+    ));
+    const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue({ length: 1 } as DOMRectList);
+    fetchMock.mockImplementation(async () => Response.json({ role: "viewer", items: [] }));
+    function Surface() {
+      const [paletteOpen, setPaletteOpen] = useState(false);
+      return (
+        <NextIntlClientProvider locale="en" messages={en}>
+          <EnvironmentProvider>
+            <ByoaCopilotProvider>
+              <Harness />
+              <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+            </ByoaCopilotProvider>
+          </EnvironmentProvider>
+        </NextIntlClientProvider>
+      );
+    }
+    const user = userEvent.setup();
+    try {
+      render(<Surface />);
+      await user.click(screen.getByTestId("open-drawer-btn"));
+      const drawer = screen.getByTestId("byoa-copilot-drawer");
+      expect(drawer).not.toHaveAttribute("aria-modal");
+      fireEvent.keyDown(screen.getByTestId("byoa-drawer-close"), { key: "k", metaKey: true });
+      const palette = await screen.findByRole("dialog", { name: en.shell.openCommandPalette });
+      const search = within(palette).getByRole("combobox");
       expect(search).toHaveFocus();
 
       act(() => {
@@ -1597,18 +1656,20 @@ describe("ByoaCopilotDrawer", () => {
         viewport.dispatchEvent(new Event("change"));
       });
 
-      expect(drawer).toHaveAttribute("aria-modal", "true");
+      expect(palette).toHaveClass("z-50");
+      expect.soft(drawer).toHaveClass("z-[45]", "lg:z-40");
+      expect.soft(screen.getByTestId("byoa-mobile-backdrop")).toHaveClass("z-[44]");
+      expect.soft(drawer).not.toHaveAttribute("aria-modal");
+      expect.soft(drawer).not.toHaveAttribute("data-byoa-modal-open");
       expect(search).toHaveFocus();
-      expect(fireEvent.keyDown(search, { key: "Tab" })).toBe(true);
-      const closePalette = screen.getByRole("button", { name: "Close palette" });
-      act(() => closePalette.focus());
-      expect(closePalette).toHaveFocus();
-      expect(fireEvent.keyDown(closePalette, { key: "Escape" })).toBe(true);
-      expect(drawer).toHaveAttribute("data-state", "open");
+      fireEvent.keyDown(search, { key: "k", ctrlKey: true });
 
-      dismissDialog();
-      await user.click(screen.getByTestId("byoa-drawer-close"));
-      expect(opener).toHaveFocus();
+      await waitFor(() => {
+        expect(palette).not.toBeInTheDocument();
+        expect(drawer).toHaveAttribute("aria-modal", "true");
+        expect(drawer).toHaveAttribute("data-byoa-modal-open", "true");
+        expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+      });
     } finally {
       clientRects.mockRestore();
     }

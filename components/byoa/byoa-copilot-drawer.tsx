@@ -460,6 +460,8 @@ export function ByoaCopilotDrawer() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupCopied, setSetupCopied] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [hasCompetingDialog, setHasCompetingDialog] = useState(false);
+  const mobileModalActive = open && isMobileViewport && !hasCompetingDialog;
   const [rendered, setRendered] = useState(open);
   const [visible, setVisible] = useState(false);
   const [previousOpen, setPreviousOpen] = useState(open);
@@ -530,6 +532,20 @@ export function ByoaCopilotDrawer() {
     const timer = window.setTimeout(finishExit, 260);
     return () => window.clearTimeout(timer);
   }, [open, rendered, visible]);
+
+  useLayoutEffect(() => {
+    if (!open || !isMobileViewport) return;
+    const update = () => setHasCompetingDialog(hasCompetingOpenDialog(drawerRef.current));
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["role", "aria-modal", "inert", "aria-hidden", "hidden", "data-closed", "data-ending-style"],
+    });
+    return () => observer.disconnect();
+  }, [open, isMobileViewport]);
 
   useEffect(() => {
     if (!open || !isMobileViewport) return;
@@ -611,13 +627,15 @@ export function ByoaCopilotDrawer() {
   }, [open, setOpen]);
 
   useEffect(() => {
-    if (!open || !isMobileViewport) return;
+    if (!mobileModalActive) return;
     const drawer = drawerRef.current;
     const active = document.activeElement;
     if (drawer?.contains(active) || hasCompetingOpenDialog(drawer)) return;
-    if (active instanceof HTMLElement && active !== document.body) previousFocusRef.current = active;
+    if (active instanceof HTMLElement && active !== document.body && !active.closest('[role="dialog"], [role="alertdialog"]')) {
+      previousFocusRef.current = active;
+    }
     closeButtonRef.current?.focus();
-  }, [open, isMobileViewport]);
+  }, [mobileModalActive]);
 
   const lastMessage = messages.at(-1);
   const tailProgressKey = lastMessage
@@ -761,7 +779,7 @@ export function ByoaCopilotDrawer() {
         onClick={open ? () => setOpen(false) : undefined}
         onTransitionEnd={handleExitTransitionEnd}
         className={cn(
-          "ch-byoa-backdrop fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] lg:hidden overscroll-contain touch-none",
+          "ch-byoa-backdrop fixed inset-0 z-[44] bg-black/25 backdrop-blur-[1px] lg:hidden overscroll-contain touch-none",
           !open && "pointer-events-none",
         )}
       />
@@ -769,17 +787,17 @@ export function ByoaCopilotDrawer() {
         ref={drawerRef}
         role={open ? (isMobileViewport ? "dialog" : "complementary") : undefined}
         aria-label={t("drawerAriaLabel")}
-        aria-modal={open && isMobileViewport || undefined}
+        aria-modal={mobileModalActive ? "true" : undefined}
         aria-hidden={!open || undefined}
         inert={!open || undefined}
         data-testid="byoa-copilot-drawer"
         data-connection-status={connectionStatus}
         data-state={open ? "open" : "closed"}
         data-visible={visible ? "true" : "false"}
-        data-byoa-modal-open={open && isMobileViewport || undefined}
+        data-byoa-modal-open={mobileModalActive ? "true" : undefined}
         onTransitionEnd={handleExitTransitionEnd}
         className={cn(
-          "ch-byoa-drawer fixed inset-y-0 right-0 z-[55] lg:z-40 flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl dark:shadow-black/60",
+          "ch-byoa-drawer fixed inset-y-0 right-0 z-[45] lg:z-40 flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl dark:shadow-black/60",
           !open && "pointer-events-none",
         )}
       >
