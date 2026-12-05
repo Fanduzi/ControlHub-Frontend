@@ -1746,9 +1746,13 @@ describe("ByoaCopilotDrawer", () => {
     expect(deletes).toBe(1);
   });
 
-  it("keeps an already-accepted turn streaming when the 202 body read fails", async () => {
+  it.each([
+    { stopBeforeStarted: false },
+    { stopBeforeStarted: true },
+  ])("streams an accepted turn whose 202 body fails before turn.started (stopBeforeStarted: $stopBeforeStarted)", async ({ stopBeforeStarted }) => {
     const user = userEvent.setup();
     const sse = createControlledSseStream();
+    const turnId = `turn-${stopBeforeStarted ? "stopped" : "streamed"}`;
     let failBody!: () => void;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -1756,6 +1760,7 @@ describe("ByoaCopilotDrawer", () => {
       },
     });
     let deletes = 0;
+    let cancels = 0;
     fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
       const url = String(input);
       if (url.endsWith("/v1/pair")) return pairingResponse("token-test");
@@ -1764,6 +1769,10 @@ describe("ByoaCopilotDrawer", () => {
         return new Response(sse.stream, { headers: { "content-type": "text/event-stream" } });
       }
       if (url.endsWith("/v1/sessions/session/turns")) return new Response(body, { status: 202 });
+      if (url.endsWith("/v1/sessions/session/cancel")) {
+        cancels += 1;
+        return Response.json({ canceled: true });
+      }
       if (init?.method === "DELETE") {
         deletes += 1;
         return new Response(null, { status: 204 });
@@ -1777,17 +1786,33 @@ describe("ByoaCopilotDrawer", () => {
     await user.type(await screen.findByTestId("byoa-prompt-input"), "Explain the failing order query");
     await user.click(screen.getByTestId("byoa-send-button"));
 
-    await act(async () => {
-      sse.emit({ seq: 1, sessionId: "session", turnId: "turn", type: "turn.started", payload: {}, timestamp: "" });
-    });
+    // The accepted 202 body fails before SSE can name the turn.
     await act(async () => { failBody(); });
     await waitFor(() => expect(screen.getByTestId("byoa-status-live"))
+      .toHaveTextContent(en.byoa.status.starting));
+    if (stopBeforeStarted) {
+      await user.click(screen.getByTestId("byoa-stop-button"));
+      // No turn id yet: the Stop click stays pending instead of hitting the bridge.
+      expect(cancels).toBe(0);
+    }
+
+    await act(async () => {
+      sse.emit({ seq: 1, sessionId: "session", turnId, type: "turn.started", payload: {}, timestamp: "" });
+    });
+    const cancelRequests = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/cancel")).length;
+    if (stopBeforeStarted) {
+      await waitFor(() => expect(cancelRequests()).toBe(1));
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.canceling);
+      return;
+    }
+    await waitFor(() => expect(screen.getByTestId("byoa-status-live"))
       .toHaveTextContent(en.byoa.status.streaming));
+    expect(cancelRequests()).toBe(0);
     expect(deletes).toBe(0);
 
     await act(async () => {
-      sse.emit({ seq: 2, sessionId: "session", turnId: "turn", type: "message.delta", payload: { delta: "Live answer" }, timestamp: "" });
-      sse.emit({ seq: 3, sessionId: "session", turnId: "turn", type: "turn.completed", payload: { stopReason: "end_turn" }, timestamp: "" });
+      sse.emit({ seq: 2, sessionId: "session", turnId, type: "message.delta", payload: { delta: "Live answer" }, timestamp: "" });
+      sse.emit({ seq: 3, sessionId: "session", turnId, type: "turn.completed", payload: { stopReason: "end_turn" }, timestamp: "" });
     });
     expect(screen.getByTestId("byoa-transcript")).toHaveTextContent("Live answer");
     expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.completed);
