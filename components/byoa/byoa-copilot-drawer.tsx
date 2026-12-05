@@ -401,6 +401,14 @@ function TranscriptMessageCard({
   );
 }
 
+function hasCompetingOpenDialog(drawerEl: HTMLElement | null): boolean {
+  return Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')).some(
+    (dialog) => !drawerEl?.contains(dialog) &&
+      !dialog.closest('[inert], [aria-hidden="true"], [hidden], [data-closed], [data-ending-style], [data-state="closed"]') &&
+      dialog.getClientRects().length > 0 && window.getComputedStyle(dialog).visibility === "visible",
+  );
+}
+
 export function ByoaCopilotDrawer() {
   const t = useTranslations("byoa");
   const {
@@ -534,12 +542,16 @@ export function ByoaCopilotDrawer() {
   useEffect(() => {
     if (!open) return;
     const drawer = drawerRef.current;
-    const active = document.activeElement;
-    previousFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
     const focusDrawer = () => {
-      if (!drawer?.contains(document.activeElement)) closeButtonRef.current?.focus();
+      if (!drawer?.contains(document.activeElement) && !hasCompetingOpenDialog(drawer)) {
+        closeButtonRef.current?.focus();
+      }
     };
-    focusDrawer();
+    if (!hasCompetingOpenDialog(drawer)) {
+      const active = document.activeElement;
+      previousFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+      focusDrawer();
+    }
     const frame = window.requestAnimationFrame(focusDrawer);
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
@@ -547,13 +559,14 @@ export function ByoaCopilotDrawer() {
       // Escape during IME composition dismisses the candidate window, not the drawer.
       if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
+        if (hasCompetingOpenDialog(drawer)) return;
         event.preventDefault();
         setOpen(false);
         return;
       }
       if (event.key !== "Tab" || !mobileViewportRef.current) return;
       const root = drawer;
-      if (!root) return;
+      if (!root || hasCompetingOpenDialog(root)) return;
       const focusable = Array.from(
         root.querySelectorAll<HTMLElement>(
           'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -587,17 +600,21 @@ export function ByoaCopilotDrawer() {
       // Escape typed on an unrelated worksheet control must not yank focus out of it.
       if (!mobileViewportRef.current && activeElement && activeElement !== document.body &&
         !drawer?.contains(activeElement)) return;
-      const prev = previousFocusRef.current;
-      const trigger = prev?.isConnected && !prev.closest("[inert]")
-        ? prev : document.getElementById("topbar-byoa-toggle");
-      trigger?.focus();
+      const opener = previousFocusRef.current;
+      if (opener?.isConnected && !opener.closest("[inert]") &&
+        !opener.hasAttribute("disabled") && opener.getAttribute("aria-disabled") !== "true") {
+        opener.focus();
+        if (document.activeElement === opener) return;
+      }
+      document.getElementById("topbar-byoa-toggle")?.focus();
     };
   }, [open, setOpen]);
 
   useEffect(() => {
     if (!open || !isMobileViewport) return;
+    const drawer = drawerRef.current;
     const active = document.activeElement;
-    if (drawerRef.current?.contains(active)) return;
+    if (drawer?.contains(active) || hasCompetingOpenDialog(drawer)) return;
     if (active instanceof HTMLElement && active !== document.body) previousFocusRef.current = active;
     closeButtonRef.current?.focus();
   }, [open, isMobileViewport]);

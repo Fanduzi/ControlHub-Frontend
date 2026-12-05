@@ -754,6 +754,7 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
             mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
             await user.click(screen.getByRole("button", { name: "Retry" }));
             await screen.findByRole("tab", { name: "Orders draft" });
+            expect(screen.queryByRole("alert")).not.toBeInTheDocument();
             expect(insert).toBeEnabled();
           }
           if (!retryConfirmsDraft) await act(async () => saveResponse.resolve());
@@ -764,11 +765,18 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
           expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
           expect(insert).toBeEnabled();
 
-          // Use the workbench's Reload action after a save detects the newer server version.
+          // The conflict banner and the Inserted marker must agree before the user reloads.
+          const reconcile = Promise.withResolvers<typeof saved>();
           mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
-          mockGetQueryWorkspace.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
+          mockGetQueryWorkspace.mockReturnValueOnce(reconcile.promise).mockResolvedValueOnce(saved);
           fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: "SELECT 3" } });
-          await user.click(await screen.findByRole("button", { name: "Reload workspace" }));
+          await waitFor(() => expect(mockGetQueryWorkspace.mock.results.some(({ value }) => value === reconcile.promise)).toBe(true));
+          await act(async () => reconcile.resolve(saved));
+          const reload = screen.getByRole("button", { name: "Reload workspace" });
+          expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          expect(insert).toBeEnabled();
+          await user.click(reload);
           expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
           expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
           expect(insert).toBeDisabled();

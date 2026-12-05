@@ -272,6 +272,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   const [workspaceVersion, setWorkspaceVersion] = useState<number | null>(null);
   const [workspaceProblem, setWorkspaceProblem] = useState<"load" | "save" | null>(null);
   const [workspaceConflict, setWorkspaceConflict] = useState(false);
+  const [workspaceLoadedFromServer, setWorkspaceLoadedFromServer] = useState(false);
   // Copilot drafts must never land in pre-hydration state a later GET would discard.
   const workspaceHydrated = workspaceVersion !== null || workspaceProblem === "load";
   const workspaceHydratedRef = useRef(workspaceHydrated);
@@ -366,6 +367,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       applyWorkspaceVersion(workspace.version);
       setWorkspaceProblem(null);
       setWorkspaceConflict(false);
+      setWorkspaceLoadedFromServer(true);
       localWorkspaceChangedRef.current = false;
     } catch {
       if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
@@ -792,9 +794,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   useEffect(() => {
     if (!workspaceHydrated) return;
     syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)), {
-      authoritative: workspaceVersion !== null && !workspaceConflict && workspaceProblem !== "load",
+      authoritative: workspaceLoadedFromServer,
     });
-  }, [session, workspaceHydrated, workspaceVersion, workspaceConflict, workspaceProblem, worksheetIdKey, syncInsertedWorksheets]);
+  }, [session, workspaceHydrated, workspaceLoadedFromServer, worksheetIdKey, syncInsertedWorksheets]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));

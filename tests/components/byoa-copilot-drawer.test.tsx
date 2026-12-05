@@ -1566,12 +1566,64 @@ describe("ByoaCopilotDrawer", () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
-  it("moves focus from a worksheet control into the drawer when it becomes modal", async () => {
+  it("leaves focus and keyboard handling with a competing dialog when it becomes modal", async () => {
+    const viewport = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", vi.fn((query: string) =>
+      query === "(width < 64rem)" ? viewport : { matches: false },
+    ));
+    const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue({ length: 1 } as DOMRectList);
+    const user = userEvent.setup();
+    try {
+      renderHarness();
+      const opener = screen.getByTestId("open-drawer-btn");
+      await user.click(opener);
+      const drawer = screen.getByTestId("byoa-copilot-drawer");
+      expect(drawer).not.toHaveAttribute("aria-modal");
+      await act(async () => { await new Promise(requestAnimationFrame); });
+
+      const { unmount: dismissDialog } = render(
+        <div role="dialog" aria-modal="true" aria-label="Command palette">
+          <button>Search commands</button>
+          <button>Close palette</button>
+        </div>,
+      );
+      const search = screen.getByRole("button", { name: "Search commands" });
+      act(() => search.focus());
+      expect(search).toHaveFocus();
+
+      act(() => {
+        viewport.matches = true;
+        viewport.dispatchEvent(new Event("change"));
+      });
+
+      expect(drawer).toHaveAttribute("aria-modal", "true");
+      expect(search).toHaveFocus();
+      expect(fireEvent.keyDown(search, { key: "Tab" })).toBe(true);
+      const closePalette = screen.getByRole("button", { name: "Close palette" });
+      act(() => closePalette.focus());
+      expect(closePalette).toHaveFocus();
+      expect(fireEvent.keyDown(closePalette, { key: "Escape" })).toBe(true);
+      expect(drawer).toHaveAttribute("data-state", "open");
+
+      dismissDialog();
+      await user.click(screen.getByTestId("byoa-drawer-close"));
+      expect(opener).toHaveFocus();
+    } finally {
+      clientRects.mockRestore();
+    }
+  });
+
+  it.each([
+    { disabled: false, destination: "the worksheet control" },
+    { disabled: true, destination: "the topbar toggle when the worksheet control is disabled" },
+  ])("moves focus into the drawer on resize and restores it to $destination", async ({ disabled }) => {
     const viewport = Object.assign(new EventTarget(), { matches: false });
     vi.stubGlobal("matchMedia", vi.fn((query: string) =>
       query === "(width < 64rem)" ? viewport : { matches: false },
     ));
     const user = userEvent.setup();
+    render(<button id="topbar-byoa-toggle">Topbar BYOA</button>);
     renderHarness();
     await user.click(screen.getByTestId("open-drawer-btn"));
     const drawer = screen.getByTestId("byoa-copilot-drawer");
@@ -1589,8 +1641,9 @@ describe("ByoaCopilotDrawer", () => {
     expect(drawer).toHaveAttribute("aria-modal", "true");
     expect(drawer).toContainElement(document.activeElement as HTMLElement);
     expect(worksheetControl).not.toHaveFocus();
+    if (disabled) worksheetControl.setAttribute("disabled", "");
     await user.click(screen.getByTestId("byoa-drawer-close"));
-    expect(worksheetControl).toHaveFocus();
+    expect(disabled ? screen.getByRole("button", { name: "Topbar BYOA" }) : worksheetControl).toHaveFocus();
   });
 
   it.each([false, true])("locks background scroll on html and body only for an open mobile modal (mobile=%s)", async (mobile) => {
