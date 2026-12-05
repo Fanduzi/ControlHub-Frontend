@@ -74,6 +74,10 @@ describe("lib/byoa-sql-extract", () => {
     const accepted = [
       "SELECT id, total FROM orders WHERE total > 10 ORDER BY total DESC LIMIT 50",
       "SELECT status, count(*) AS cnt FROM orders GROUP BY status ORDER BY cnt DESC LIMIT 20",
+      "SELECT status, count(*) FROM events GROUP BY status",
+      "SELECT count() FROM events ORDER BY count",
+      "SELECT id, total FROM events WHERE (status = 'ok' AND total BETWEEN 10 AND 100) OR id >= 5 LIMIT 20",
+      "SELECT id FROM events WHERE total NOT BETWEEN 10.25 AND 100.50 AND status <> 'it''s ready'",
       "select COUNT() from orders limit 0;",
       "SELECT id FROM orders WHERE (total > 10 AND status = 'DISTINCT') ORDER BY id ASC",
       "SELECT a,b,c,d,e,f,g,h FROM orders",
@@ -95,6 +99,10 @@ describe("lib/byoa-sql-extract", () => {
       "SELECT a,b,c,d,e,f,g,h,i FROM orders",
       "SELECT count(id) FROM orders",
       "SELECT count(), count(*) AS cnt FROM orders",
+      "SELECT count, count(*) FROM events GROUP BY count",
+      "SELECT status, count(*) FROM events GROUP BY count",
+      "SELECT count(*) FROM events WHERE count = 1",
+      "SELECT count(*) AS cnt FROM events WHERE cnt = 1",
       "SELECT status, count(*) AS cnt FROM orders",
       "SELECT id FROM orders GROUP BY id",
       "SELECT status, count(*) AS cnt FROM orders GROUP BY status, id",
@@ -106,6 +114,17 @@ describe("lib/byoa-sql-extract", () => {
       "SELECT id FROM orders LIMIT 1.0",
       "SELECT id FROM orders LIMIT 1 0",
       "SELECT id FROM orders LIMIT 18446744073709551616",
+      "SELECT id FROM events WHERE id =",
+      "SELECT id FROM events WHERE id IN (1, 2)",
+      "SELECT id FROM events WHERE status LIKE 'a%'",
+      "SELECT id FROM events WHERE id = other_col",
+      "SELECT id FROM events WHERE NOT id = 1",
+      "SELECT id FROM events WHERE id BETWEEN 1 AND 2 OR",
+      "SELECT id FROM events WHERE id NOT = 1",
+      "SELECT id FROM events WHERE id = 0x10",
+      "SELECT id FROM events WHERE id = 1 . 5",
+      "SELECT id FROM events WHERE id = 1 extra",
+      "SELECT id FROM events WHERE id = 1 AND src.id = 2",
       "SELECT id FROM orders WHERE (id IN (SELECT id FROM events))",
       "SELECT id FROM orders WHERE (id > 0) ORDER BY id LIMIT 1 OFFSET 1",
       ...[
@@ -117,7 +136,23 @@ describe("lib/byoa-sql-extract", () => {
       ].map((clause) => `SELECT id FROM events ${clause}`),
     ];
     const markdown = [...rejected, ...accepted].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
-    expect(extractSqlProposals(markdown, "clickhouse")).toEqual(accepted);
+    const proposals = extractSqlProposals(markdown, "clickhouse");
+    expect(proposals.filter((sql) => !accepted.includes(sql))).toEqual([]);
+    expect(proposals).toEqual(accepted);
+  });
+
+  it("limits ClickHouse predicate depth and counts both BETWEEN literals", () => {
+    const where = "SELECT id FROM events WHERE ";
+    const nested = (depth: number) => where + "(".repeat(depth) + "id = 1" + ")".repeat(depth);
+    expect(isReadOnlySqlProposal(nested(32), "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(nested(33), "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(`${where}${"id = 1 AND ".repeat(30)}id BETWEEN 2 AND 3`, "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(`${where}${"id = 1 AND ".repeat(31)}id BETWEEN 2 AND 3`, "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(`${where}((id = 2)${" AND id = 1".repeat(32)})`, "clickhouse")).toBe(false);
+  });
+
+  it.each(["\\", "\r", "\n", "\0"])("rejects %j in ClickHouse predicate strings", (character) => {
+    expect(isReadOnlySqlProposal(`SELECT id FROM events WHERE status = 'a${character}b'`, "clickhouse")).toBe(false);
   });
 
   it.each(["postgresql", "mysql", "tidb", "generic"] as const)("requires an outer SELECT after WITH in %s", (dialect) => {
@@ -134,8 +169,14 @@ describe("lib/byoa-sql-extract", () => {
       "WITH RECURSIVE values(n) AS MATERIALIZED (SELECT 1) SELECT n FROM values",
       'WITH "my_cte" AS NOT MATERIALIZED (SELECT (1) AS n), c AS (SELECT n FROM "my_cte") SELECT n FROM c',
       "WITH update AS (SELECT 1) SELECT 2",
+      "WITH update AS (SELECT 1 AS n) SELECT n FROM update",
+      "WITH base AS (SELECT 1 AS n), update AS (SELECT 2 AS n) SELECT n FROM base JOIN update ON base.n = n",
     ];
     const rejected = [
+      "WITH update AS (UPDATE users SET a = 1 RETURNING 1) SELECT n FROM update",
+      "WITH update AS (SELECT 1), c AS (SELECT * FROM update) SELECT * FROM c",
+      "WITH update AS (SELECT 1 AS n) SELECT update FROM users",
+      "WITH update AS (SELECT 1 AS n) SELECT n FROM update()",
       "WITH c AS (SELECT 1) VALUES (1)",
       "WITH c AS (SELECT 1) TABLE users",
       "WITH c AS (SELECT 1) unexpected SELECT 2",
@@ -252,9 +293,8 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal("SELECT /* /* nested */ */ 1", "postgresql")).toBe(true);
     expect(extractSqlProposals("```postgresql\nSELECT /* /* nested */ */ 1\n```", "postgresql"))
       .toEqual(["SELECT /* /* nested */ */ 1"]);
-    for (const dialect of ["mysql", "tidb", "clickhouse"] as const) {
-      const from = dialect === "clickhouse" ? "id FROM orders WHERE label =" : "";
-      expect(isReadOnlySqlProposal(`SELECT ${from} 'foo\\'bar; SELECT 2'`, dialect)).toBe(true);
+    for (const dialect of ["mysql", "tidb"] as const) {
+      expect(isReadOnlySqlProposal("SELECT 'foo\\'bar; SELECT 2'", dialect)).toBe(true);
     }
   });
 

@@ -242,12 +242,54 @@ describe("BYOA request lifecycle", () => {
       pending.resolve(pairingResponse("token-stale"));
       expect(await oldPair).toEqual({ ok: false });
     });
-    expect(requestsTo("/v1/pair")[0]?.[1].signal.aborted).toBe(true);
+    expect(requestsTo("/v1/pair")[0]?.[1].signal.aborted).toBe(false);
     expect(hook.result.current.pairedBridgeUrl).toBe(replacementUrl);
     expect(hook.result.current.connectionStatus).toBe("connected");
     expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/auth/session`, expect.objectContaining({
       method: "DELETE", headers: expect.objectContaining({ Authorization: "Bearer token-stale" }),
     }));
+  });
+
+  it.each(["cancel", "unmount"] as const)("revokes a late pairing token after %s", async (action) => {
+    const hook = renderHook(useByoaCopilot, { wrapper: ByoaCopilotProvider });
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    let pairing!: ReturnType<typeof hook.result.current.pair>;
+    act(() => { pairing = hook.result.current.pair(DEFAULT_BRIDGE_URL, "code"); });
+    expect(hook.result.current.connectionStatus).toBe("pairing");
+
+    if (action === "unmount") {
+      hook.unmount();
+    } else {
+      act(() => hook.result.current.cancelPairing());
+      expect(hook.result.current.connectionStatus).toBe("disconnected");
+      expect(hook.result.current.connectionErrorCode).toBeNull();
+    }
+    expect(requestsTo("/v1/pair")[0]?.[1].signal.aborted).toBe(false);
+    expect(requestsTo("/v1/auth/session")).toHaveLength(0);
+
+    await act(async () => {
+      pending.resolve(pairingResponse("tok_late"));
+      expect(await pairing).toEqual({ ok: false });
+    });
+    expect(requestsTo("/v1/auth/session")).toEqual([[`${DEFAULT_BRIDGE_URL}/v1/auth/session`, expect.objectContaining({
+      method: "DELETE", headers: expect.objectContaining({ Authorization: "Bearer tok_late" }),
+    })]]);
+    if (action === "cancel") expect(hook.result.current.connectionStatus).toBe("disconnected");
+  });
+
+  it("ignores a failed stale pairing attempt after a replacement connects", async () => {
+    const hook = renderHook(useByoaCopilot, { wrapper: ByoaCopilotProvider });
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(pairingResponse("token-replacement"));
+    await act(async () => {
+      const oldPair = hook.result.current.pair(DEFAULT_BRIDGE_URL, "old-code");
+      await hook.result.current.pair(replacementUrl, "new-code");
+      pending.reject(new TypeError("Failed to fetch"));
+      expect(await oldPair).toEqual({ ok: false });
+    });
+    expect(hook.result.current.connectionStatus).toBe("connected");
+    expect(hook.result.current.connectionErrorCode).toBeNull();
   });
 
   it.each([200, 401])("ignores status %i from an aborted stream after re-pairing", async (status) => {

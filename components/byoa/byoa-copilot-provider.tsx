@@ -287,7 +287,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   // Ephemeral session token lives strictly in React memory — NEVER written to web storage.
   const connectionRef = useRef<BridgeConnection | null>(null);
-  const pairAbortRef = useRef<AbortController | null>(null);
+  // A pair request cannot be aborted: the bridge may already have spent the one-time code,
+  // so a late response still has to deliver its session token for revocation.
+  const pairingAttemptRef = useRef<symbol | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
   const activeAssistantMsgIdRef = useRef<string | null>(null);
   const activeTurnIdRef = useRef<string | null>(null);
@@ -381,8 +383,6 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const clearConnection = useCallback((errorCode: string | null) => {
     connectionGenRef.current += 1;
-    pairAbortRef.current?.abort();
-    pairAbortRef.current = null;
     detachSession();
     const connection = connectionRef.current;
     connectionRef.current = null;
@@ -425,7 +425,6 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => () => {
     connectionGenRef.current += 1;
-    pairAbortRef.current?.abort();
     detachSession();
     const connection = connectionRef.current;
     connectionRef.current = null;
@@ -848,19 +847,16 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       if (previous) {
         void disconnectBridge(previous.bridgeUrl, previous.sessionToken).catch(() => {});
       }
-      const controller = new AbortController();
-      pairAbortRef.current = controller;
+      const attempt = Symbol("pair");
+      pairingAttemptRef.current = attempt;
       const connectionGen = connectionGenRef.current;
 
       setEditableBridgeUrl(normalized);
       setConnectionStatus("pairing");
 
       try {
-        const result = await pairBridge(normalized, pairingCode, { signal: controller.signal });
-        if (
-          controller.signal.aborted ||
-          connectionGen !== connectionGenRef.current
-        ) {
+        const result = await pairBridge(normalized, pairingCode);
+        if (connectionGen !== connectionGenRef.current) {
           void disconnectBridge(normalized, result.sessionToken).catch(() => {});
           return { ok: false };
         }
@@ -890,7 +886,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         setDisconnectErrorCode(null);
         return { ok: true };
       } catch (error) {
-        if (controller.signal.aborted || connectionGen !== connectionGenRef.current) {
+        if (connectionGen !== connectionGenRef.current) {
           return { ok: false };
         }
         const errorCode = mapErrorCode(error);
@@ -898,8 +894,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         setConnectionErrorCode(errorCode);
         return { ok: false, errorCode };
       } finally {
-        if (pairAbortRef.current === controller) {
-          pairAbortRef.current = null;
+        if (pairingAttemptRef.current === attempt) {
+          pairingAttemptRef.current = null;
         }
       }
     },
@@ -907,9 +903,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   );
 
   const cancelPairing = useCallback(() => {
-    if (!pairAbortRef.current) return;
-    pairAbortRef.current.abort();
-    pairAbortRef.current = null;
+    if (!pairingAttemptRef.current) return;
     connectionGenRef.current += 1;
     setConnectionStatus("disconnected");
     setConnectionErrorCode(null);

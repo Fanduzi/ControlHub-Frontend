@@ -73,21 +73,28 @@ function resolveCurrentOriginForSnippet(): string {
   return "http://localhost:3000";
 }
 
+function shellSingleQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
 function buildBridgeSetupSnippet(consoleOrigin: string): string {
   const mcpUrl = resolveConfiguredControlHubMcpUrl();
   return [
-    `export CONTROLHUB_MCP_URL='${mcpUrl}'`,
-    `export CONTROLHUB_PERSONAL_TOKEN='${DEFAULT_MCP_TOKEN_PLACEHOLDER}'`,
-    `controlhub-agent-bridge --allow-origin '${consoleOrigin.replaceAll("'", "'\\''")}' --workspace /path/to/your-repo`,
+    `export CONTROLHUB_MCP_URL=${shellSingleQuote(mcpUrl)}`,
+    `export CONTROLHUB_PERSONAL_TOKEN=${shellSingleQuote(DEFAULT_MCP_TOKEN_PLACEHOLDER)}`,
+    `controlhub-agent-bridge --allow-origin ${shellSingleQuote(consoleOrigin)} --workspace /path/to/your-repo`,
   ].join("\n");
 }
 
-function summarizeContextChips(envelope: AgentContextEnvelopeV1): string[] {
+function summarizeContextChips(
+  envelope: AgentContextEnvelopeV1,
+  t: ReturnType<typeof useTranslations<"byoa">>,
+): string[] {
   const chips: string[] = [];
   const s = envelope.subject;
-  const push = (label: string, value: unknown) => {
+  const push = (key: string, value: unknown) => {
     if (typeof value === "string" || typeof value === "number") {
-      chips.push(`${label}: ${String(value)}`);
+      chips.push(`${t(`context.chips.${key}`)}: ${String(value)}`);
     }
   };
   push("target", s.targetId);
@@ -147,6 +154,7 @@ function SqlProposalCard({
   const [copied, setCopied] = useState(false);
 
   function handleInsert() {
+    if (insertFeedback === "inserted") return;
     if (!queryBinding) {
       setInsertFeedback("target_mismatch");
       return;
@@ -195,7 +203,7 @@ function SqlProposalCard({
           type="button"
           size="xs"
           variant="outline"
-          disabled={!canInsertSql}
+          disabled={!canInsertSql || insertFeedback === "inserted"}
           data-testid="byoa-insert-sql-button"
           onClick={handleInsert}
           className="gap-1.5"
@@ -496,6 +504,13 @@ export function ByoaCopilotDrawer() {
     return () => window.clearTimeout(timer);
   }, [open, rendered, visible]);
 
+  useEffect(() => {
+    if (!open || !isMobileViewport) return;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.body.style.overflow = previousOverflow; };
+  }, [open, isMobileViewport]);
+
   // Manage focus & Escape dismissal cleanly when the drawer opens/closes.
   useEffect(() => {
     if (!open) return;
@@ -600,7 +615,7 @@ export function ByoaCopilotDrawer() {
   const hasAvailableAdapter = Boolean(
     capabilities?.adapters.some((adapter) => adapter.available),
   );
-  const contextChips = contextEnvelope ? summarizeContextChips(contextEnvelope) : [];
+  const contextChips = contextEnvelope ? summarizeContextChips(contextEnvelope, t) : [];
   const contextKind = contextEnvelope?.kind === "query_error" && !contextEnvelope.subject.errorCode
     ? "query_worksheet" : contextEnvelope?.kind;
   const allowedTools = action ? BRIDGE_ACTION_ALLOWED_MCP_TOOLS[action] : [];
@@ -695,7 +710,7 @@ export function ByoaCopilotDrawer() {
         onClick={open ? () => setOpen(false) : undefined}
         onTransitionEnd={handleExitTransitionEnd}
         className={cn(
-          "ch-byoa-backdrop fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] lg:hidden",
+          "ch-byoa-backdrop fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] lg:hidden overscroll-contain touch-none",
           !open && "pointer-events-none",
         )}
       />
@@ -788,7 +803,7 @@ export function ByoaCopilotDrawer() {
 
         {/* Body */}
         {!isConnected ? (
-          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+          <div className="flex-1 space-y-4 overflow-y-auto overscroll-contain p-4">
             <div className="space-y-1">
               <h3 className="text-sm font-semibold text-foreground">{t("pairing.heading")}</h3>
               <p className="text-xs leading-relaxed text-muted-foreground">
@@ -1091,7 +1106,7 @@ export function ByoaCopilotDrawer() {
                 if (el.scrollTop === programmaticTop) return;
                 followTailRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
               }}
-              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4"
             >
               {action && contextEnvelope ? (
                 <section

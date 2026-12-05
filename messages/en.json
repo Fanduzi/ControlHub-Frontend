@@ -2687,6 +2687,20 @@
       "redactedBadge": "Execution redacted",
       "mcpToolsLabel": "Recommended MCP tools",
       "draftScopeNote": "save_investigation_draft requires explicit investigations:draft token scope",
+      "chips": {
+        "target": "target",
+        "engine": "engine",
+        "db": "db",
+        "schema": "schema",
+        "error": "error",
+        "exec": "exec",
+        "service": "service",
+        "run": "run",
+        "root": "root",
+        "node": "node",
+        "env": "env",
+        "depth": "depth"
+      },
       "kinds": {
         "query_worksheet": "Worksheet",
         "query_error": "Query error",

@@ -2687,6 +2687,20 @@
       "redactedBadge": "执行记录已脱敏",
       "mcpToolsLabel": "推荐 MCP 工具",
       "draftScopeNote": "调用 save_investigation_draft 需显式勾选 investigations:draft 令牌权限",
+      "chips": {
+        "target": "目标",
+        "engine": "引擎",
+        "db": "数据库",
+        "schema": "模式",
+        "error": "错误",
+        "exec": "执行",
+        "service": "服务",
+        "run": "运行",
+        "root": "根节点",
+        "node": "节点",
+        "env": "环境",
+        "depth": "深度"
+      },
       "kinds": {
         "query_worksheet": "工作表",
         "query_error": "查询错误",

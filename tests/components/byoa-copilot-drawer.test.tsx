@@ -472,12 +472,10 @@ describe("ByoaCopilotDrawer", () => {
     expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "end" });
   });
 
-  it("aborts a stalled pairing attempt from the drawer and re-enables Connect", async () => {
+  it("cancels a stalled pairing attempt without aborting its in-flight request", async () => {
     const user = userEvent.setup();
-    fetchMock.mockImplementationOnce((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
-      const signal = init!.signal!;
-      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
-    }));
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
     renderHarness({ openInitially: true });
     await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-CANCEL");
     await user.click(screen.getByTestId("byoa-connect-button"));
@@ -486,8 +484,16 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
     expect(screen.getByTestId("byoa-connect-button")).toBeEnabled();
     expect(screen.queryByTestId("byoa-cancel-pairing")).not.toBeInTheDocument();
-    expect(fetchMock.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+    expect(fetchMock.mock.calls[0]?.[1]?.signal.aborted).toBe(false);
     expect(screen.queryByTestId("byoa-pairing-error")).not.toBeInTheDocument();
+
+    // The bridge may have spent the code before the cancel, so its late token must be revoked.
+    await act(async () => pending.resolve(pairingResponse("tok_late")));
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:4318/v1/auth/session",
+      expect.objectContaining({ method: "DELETE", headers: expect.objectContaining({ Authorization: "Bearer tok_late" }) }),
+    );
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
   });
 
   it("follows an existing tool call's progress and summary updates", async () => {
@@ -1303,6 +1309,67 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
+  it.each([false, true])("locks background scroll only for an open mobile modal (mobile=%s)", async (mobile) => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const user = userEvent.setup();
+    renderHarness({ openInitially: true });
+    const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(document.body.style.overflow).toBe(mobile ? "hidden" : "");
+    if (mobile) {
+      expect(drawer).toHaveAttribute("data-byoa-modal-open", "true");
+      expect(screen.getByTestId("byoa-mobile-backdrop")).toHaveClass("overscroll-contain", "touch-none");
+    }
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(document.body.style.overflow).toBe("");
+  });
+
+  it("restores a pre-existing body overflow lock when the mobile drawer closes", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const user = userEvent.setup();
+    document.body.style.overflow = "scroll";
+    try {
+      renderHarness({ openInitially: true });
+      await screen.findByTestId("byoa-copilot-drawer");
+      expect(document.body.style.overflow).toBe("hidden");
+      await user.click(screen.getByTestId("byoa-drawer-close"));
+      expect(document.body.style.overflow).toBe("scroll");
+    } finally {
+      document.body.style.overflow = "";
+    }
+  });
+
+  it.each([
+    ["en", "target: 30"],
+    ["zh-CN", "目标: 30"],
+  ] as const)("localizes context chip labels in %s", async (locale, targetChip) => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"));
+    render(
+      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zhCN}>
+        <ByoaCopilotProvider>
+          <ByoaTriggerButton
+            action="query_assist"
+            envelope={buildQueryErrorContext({
+              targetId: 30,
+              engine: "postgresql",
+              database: "orders",
+              schema: "public",
+              errorCode: "query_timeout",
+            })}
+            data-testid="chip-trigger"
+          />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>,
+    );
+    await user.click(screen.getByTestId("chip-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    const chips = within(await screen.findByTestId("byoa-attached-context-card"));
+    expect(chips.getByText(targetChip)).toBeVisible();
+    if (locale === "zh-CN") expect(chips.queryByText(/^target: 30$/)).not.toBeInTheDocument();
+  });
+
   it("copies the bridge setup command with a shell-quoted IPv6 console origin", async () => {
     const previousUrl = window.location.href;
     jsdom.reconfigure({ url: "http://[::1]:3000" });
@@ -1316,6 +1383,21 @@ describe("ByoaCopilotDrawer", () => {
       expect(await screen.findByRole("button", { name: en.byoa.pairing.setupCopied })).toBeInTheDocument();
     } finally {
       jsdom.reconfigure({ url: previousUrl });
+    }
+  });
+
+  it("shell-quotes an apostrophe in the configured MCP URL", async () => {
+    vi.stubEnv("NEXT_PUBLIC_CONTROLHUB_MCP_URL", "https://mcp'edge.example.test");
+    try {
+      renderHarness({ openInitially: true });
+      fireEvent.click(screen.getByTestId("byoa-setup-toggle"));
+      fireEvent.click(screen.getByRole("button", { name: en.byoa.pairing.setupCopy }));
+      await waitFor(() => expect(copyToClipboard).toHaveBeenLastCalledWith(expect.stringContaining(
+        "export CONTROLHUB_MCP_URL='https://mcp'\\''edge.example.test'",
+      )));
+      expect(vi.mocked(copyToClipboard).mock.lastCall?.[0]).not.toContain("'https://mcp'edge");
+    } finally {
+      vi.unstubAllEnvs();
     }
   });
 
