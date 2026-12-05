@@ -98,6 +98,7 @@
   --motion-exit-standard: 140ms;
   --motion-enter-panel: 240ms;
   --motion-exit-panel: 165ms;
+  --motion-spatial: 240ms;
   --motion-shimmer: 1600ms;
 
   --motion-offset-xs: 4px;
@@ -452,6 +453,11 @@
     animation: ch-fade-rise var(--motion-enter-fast) var(--ease-out-fluid) both;
   }
 
+  /* Right-side BYOA Copilot drawer spatial arrival */
+  .ch-byoa-drawer {
+    animation: ch-byoa-drawer-in var(--motion-spatial) var(--ease-in-out-spatial) both;
+  }
+
   /* Opacity-only arrival safe for route wrappers and sticky-table containers */
   .ch-route-enter {
     animation: ch-fade-only var(--motion-enter-fast) var(--ease-out-fluid) both;
@@ -515,6 +521,17 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+@keyframes ch-byoa-drawer-in {
+  from {
+    opacity: 0.92;
+    translate: var(--motion-offset-sheet) 0;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
   }
 }
 
@@ -605,6 +622,7 @@
     --motion-tactile: 0ms;
     --motion-enter-panel: 0ms;
     --motion-exit-panel: 0ms;
+    --motion-spatial: 0ms;
 
     --motion-micro: 80ms;
     --motion-enter-fast: 90ms;
@@ -656,6 +674,7 @@
   }
 
   .ch-arrival,
+  .ch-byoa-drawer,
   .ch-result-fresh,
   .ch-result-fresh::after,
   .ch-theme-icon-in {

@@ -1049,6 +1049,9 @@ vi.mock("next-themes", () => ({
 }));
 
 import { QueryWorkbench } from "@/components/query/query-workbench";
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
+import { AGENT_BRIDGE_PROTOCOL_VERSION } from "@/lib/agent-bridge-client";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
 import { SchemaCatalog } from "@/lib/schema-catalog";
 import { EMPTY_FILTERS } from "@/lib/query-target-display";
@@ -4083,5 +4086,174 @@ describe("worksheet tab structure (UX-03)", () => {
       rowCount: 0,
       durationMs: 12000,
     });
+  });
+
+  it("opens BYOA query_assist from Query error/explain/history and inserts SQL draft into worksheet without auto-executing", async () => {
+    const user = userEvent.setup();
+    const target = {
+      ...buildReadyTarget({
+        resourceId: 30,
+        displayName: "Orders PG Dev",
+        connectionContext: { environment: "Development", engine: "postgresql" },
+        availableActions: { run: true, explain: true },
+      }),
+      connections: [
+        {
+          database: "orders",
+          defaultSchema: "public",
+          enabled: true,
+          environmentPolicy: "all_environments" as const,
+          runtime: "secret_resolved" as const,
+        },
+      ],
+    };
+    const store = new SchemaCatalog();
+    mockGetSchemaSchemas.mockResolvedValueOnce({
+      targetResourceId: 30,
+      database: "orders",
+      items: [{ name: "public" }],
+      pageInfo: pageInfoFor([]),
+    });
+    mockExecuteQueryTarget.mockRejectedValueOnce(
+      new QueryExecuteError(504, "query_timeout", "RAW_PG_SECRET"),
+    );
+
+    const encoder = new TextEncoder();
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        const events = [
+          {
+            seq: 1,
+            timestamp: "2026-12-05T12:00:00Z",
+            sessionId: "sess_qb",
+            turnId: "turn_qb",
+            type: "turn.started",
+            payload: { turnId: "turn_qb" },
+          },
+          {
+            seq: 2,
+            timestamp: "2026-12-05T12:00:01Z",
+            sessionId: "sess_qb",
+            turnId: "turn_qb",
+            type: "message.delta",
+            payload: {
+              delta:
+                "Suggested read-only query:\n```sql\nSELECT id, status FROM public.orders WHERE status = 'open' LIMIT 10;\n```",
+            },
+          },
+          {
+            seq: 3,
+            timestamp: "2026-12-05T12:00:02Z",
+            sessionId: "sess_qb",
+            turnId: "turn_qb",
+            type: "turn.completed",
+            payload: { turnId: "turn_qb", stopReason: "end_turn" },
+          },
+        ];
+        for (const ev of events) {
+          controller.enqueue(
+            encoder.encode(`id: ${ev.seq}\nevent: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`),
+          );
+        }
+        controller.close();
+      },
+    });
+
+    const bridgeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return new Response(
+          JSON.stringify({
+            sessionToken: "tok_qb_mem_only",
+            expiresAt: "2026-12-05T20:00:00Z",
+            capabilities: {
+              protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+              bridgeVersion: "0.1.0",
+              mcpConfigured: true,
+              adapters: [{ id: "codex", displayName: "Codex app-server", available: true }],
+              workspaces: [{ id: "ws-1", label: "orders-repo" }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            sessionId: "sess_qb",
+            adapter: "codex",
+            action: "query_assist",
+            workspaceId: "ws-1",
+            createdAt: "2026-12-05T12:00:00Z",
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes("/v1/sessions/sess_qb/events")) {
+        return new Response(sseBody, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      if (url.endsWith("/v1/sessions/sess_qb/turns")) {
+        return new Response(JSON.stringify({ turnId: "turn_qb" }), { status: 202 });
+      }
+      throw new Error(`Unexpected bridge fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", bridgeFetch);
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell
+              targets={[target]}
+              activeTarget={target}
+              targetSelectionVersion={0}
+              onActiveTargetChange={() => {}}
+              schemaStore={store}
+            />
+            <ByoaCopilotDrawer />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+
+      const connectionSelect = await screen.findByTestId("pg-connection-select");
+      await user.selectOptions(connectionSelect, "orders");
+      const schemaSelect = await screen.findByTestId("pg-schema-select");
+      await user.selectOptions(schemaSelect, "public");
+      const runButton = screen.getByRole("button", { name: /^Run$/ });
+      await waitFor(() => expect(runButton).toBeEnabled());
+
+      // Run fails once -> click Ask local agent from ExecuteErrorPanel
+      await user.click(runButton);
+      expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(1);
+
+      const byoaErrorBtn = await screen.findByTestId("query-error-byoa-trigger");
+      await user.click(byoaErrorBtn);
+      expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+
+      // Pair and send turn
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await user.click(await screen.findByTestId("byoa-quick-prompt-diagnose"));
+      await user.click(screen.getByTestId("byoa-send-button"));
+
+      const insertBtn = await screen.findByTestId("byoa-insert-sql-button");
+      await user.click(insertBtn);
+
+      // A new worksheet draft (Worksheet 2) is created & activated with the proposed SQL,
+      // and executeQueryTarget is NEVER called automatically!
+      expect(await screen.findByRole("tab", { name: /Worksheet 2/ })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(
+        "SELECT id, status FROM public.orders WHERE status = 'open' LIMIT 10;",
+      );
+      expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

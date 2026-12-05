@@ -5,6 +5,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useTranslations } from "next-intl";
 import { ExternalLink, X } from "lucide-react";
 
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/blocks/status-badge";
@@ -192,13 +193,23 @@ export function TopologyNodePopup({
               {t("topology.viewDetails")}
             </Button>
             {buildAgentContext ? (
-              <CopyAgentContextButton
-                buildEnvelope={buildAgentContext}
-                contextKey={agentContextKey}
-                compact
-                disabled={!open || agentContextDisabled}
-                data-testid="topology-node-copy-agent-context"
-              />
+              <>
+                <CopyAgentContextButton
+                  buildEnvelope={buildAgentContext}
+                  contextKey={agentContextKey}
+                  compact
+                  disabled={!open || agentContextDisabled}
+                  data-testid="topology-node-copy-agent-context"
+                />
+                <ByoaTriggerButton
+                  action="topology_qa"
+                  buildEnvelope={buildAgentContext}
+                  compact
+                  disabled={!open || agentContextDisabled}
+                  onTriggered={onClose}
+                  data-testid="topology-node-byoa-trigger"
+                />
+              </>
             ) : null}
           </div>
         </DialogPrimitive.Popup>

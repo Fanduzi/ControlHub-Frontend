@@ -3,6 +3,7 @@
 import type { RefObject } from "react";
 import { useTranslations } from "next-intl";
 
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
@@ -139,13 +140,22 @@ export function TopologyControls({
         </Select>
       </div>
       {buildAgentContext ? (
-        <CopyAgentContextButton
-          buildEnvelope={buildAgentContext}
-          contextKey={agentContextKey}
-          compact
-          disabled={agentContextDisabled}
-          data-testid="topology-copy-agent-context"
-        />
+        <>
+          <CopyAgentContextButton
+            buildEnvelope={buildAgentContext}
+            contextKey={agentContextKey}
+            compact
+            disabled={agentContextDisabled}
+            data-testid="topology-copy-agent-context"
+          />
+          <ByoaTriggerButton
+            action="topology_qa"
+            buildEnvelope={buildAgentContext}
+            compact
+            disabled={agentContextDisabled}
+            data-testid="topology-byoa-trigger"
+          />
+        </>
       ) : null}
       {!expanded && hasEdges && (
         <Button

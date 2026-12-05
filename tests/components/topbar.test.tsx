@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Topbar } from "@/components/app-shell/topbar";
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import messages from "@/messages/en.json";
 
 const replace = vi.fn();
@@ -430,5 +432,29 @@ describe("Topbar", () => {
     expect(replace).toHaveBeenLastCalledWith(
       "/resources?page=1&q=orders&environment=prod",
     );
+  });
+
+  it("toggles the BYOA Copilot drawer from the topbar button", async () => {
+    const user = userEvent.setup();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <ByoaCopilotProvider>
+          <Topbar pathname="/overview" />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>,
+    );
+
+    const toggle = screen.getByTestId("topbar-byoa-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
   });
 });

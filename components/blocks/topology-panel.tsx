@@ -15,6 +15,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
@@ -571,13 +572,22 @@ function TopologyPanelInner({
         </select>
       </label>
       {canShowTopologyAgentContext && (
-        <CopyAgentContextButton
-          buildEnvelope={() => buildTopologyEnvelope()}
-          contextKey={loadedSnapshot?.loadKey}
-          compact
-          disabled={!isTopologySnapshotReady}
-          data-testid="topology-copy-agent-context"
-        />
+        <>
+          <CopyAgentContextButton
+            buildEnvelope={() => buildTopologyEnvelope()}
+            contextKey={loadedSnapshot?.loadKey}
+            compact
+            disabled={!isTopologySnapshotReady}
+            data-testid="topology-copy-agent-context"
+          />
+          <ByoaTriggerButton
+            action="topology_qa"
+            buildEnvelope={() => buildTopologyEnvelope()}
+            compact
+            disabled={!isTopologySnapshotReady}
+            data-testid="topology-byoa-trigger"
+          />
+        </>
       )}
       {!inExpanded && hasEdges && (
         <Button ref={expandButtonRef} variant="outline" size="sm" onClick={() => setExpandedValue(true)} data-testid="topology-expand-button">

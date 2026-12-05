@@ -4,6 +4,8 @@ import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import InvestigationDetailPage from "@/app/(console)/investigations/[id]/page";
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { copyToClipboard } from "@/lib/clipboard";
 import en from "@/messages/en.json";
 import type { SavedInvestigationRun } from "@/types/investigation";
@@ -180,5 +182,31 @@ describe("/investigations/[id] page agent context handoff", () => {
     expect(secondCopied).not.toContain('"77"');
     const secondEnvelope = JSON.parse(secondCopied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
     expect(secondEnvelope.subject.executionRedacted).toBe(true);
+  });
+
+  it("opens BYOA Copilot drawer with saved_investigation context and preserves executionRedacted=true", async () => {
+    const user = userEvent.setup();
+    getInvestigationMock.mockResolvedValueOnce({
+      ...baseRun,
+      ownedByCaller: false,
+      execution: {
+        executionId: "77",
+        ownerOnlyRedacted: true,
+      },
+    });
+
+    const page = await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) });
+    render(
+      <ByoaCopilotProvider>
+        {page}
+        <ByoaCopilotDrawer />
+      </ByoaCopilotProvider>,
+    );
+
+    await user.click(screen.getByTestId("saved-investigation-byoa-trigger"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+    const card = screen.getByTestId("byoa-attached-context-card");
+    expect(card).toHaveTextContent("/investigations/12");
+    expect(card.textContent).not.toContain("exec: 77");
   });
 });

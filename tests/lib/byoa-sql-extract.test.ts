@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+
+import { extractSqlProposals, isReadOnlySqlProposal } from "@/lib/byoa-sql-extract";
+
+describe("lib/byoa-sql-extract", () => {
+  it("extracts trimmed, deduplicated read-only SQL blocks across supported engine tags", () => {
+    const markdown = [
+      "Here are two diagnostic queries:",
+      "```sql",
+      "  -- check slow pending orders",
+      "  SELECT id, status, created_at FROM orders WHERE status = 'pending' LIMIT 25;",
+      "```",
+      "",
+      "Duplicate block should be skipped:",
+      "```postgresql",
+      "-- check slow pending orders",
+      "SELECT id, status, created_at FROM orders WHERE status = 'pending' LIMIT 25;",
+      "```",
+      "",
+      "Another dialect block:",
+      "```clickhouse",
+      "WITH recent AS (SELECT service_id, count() AS cnt FROM events GROUP BY service_id)",
+      "SELECT service_id, cnt FROM recent ORDER BY cnt DESC LIMIT 10",
+      "```",
+      "",
+      "Non-SQL blocks must be ignored:",
+      "```json",
+      '{ "select": true }',
+      "```",
+      "```bash",
+      "SELECT 1",
+      "```",
+    ].join("\n");
+
+    const proposals = extractSqlProposals(markdown);
+    expect(proposals).toEqual([
+      "-- check slow pending orders\nSELECT id, status, created_at FROM orders WHERE status = 'pending' LIMIT 25;",
+      "WITH recent AS (SELECT service_id, count() AS cnt FROM events GROUP BY service_id)\nSELECT service_id, cnt FROM recent ORDER BY cnt DESC LIMIT 10",
+    ]);
+  });
+
+  it("supports mysql, postgres, and tilde fences, plus EXPLAIN/SHOW/DESCRIBE read-only statements", () => {
+    const markdown = [
+      "```mysql",
+      "SHOW INDEX FROM orders;",
+      "```",
+      "~~~postgres",
+      "EXPLAIN (ANALYZE, BUFFERS) SELECT 'DELETE FROM fake' AS note, created_at, deleted_at FROM orders LIMIT 5;",
+      "~~~",
+    ].join("\n");
+
+    expect(extractSqlProposals(markdown)).toEqual([
+      "SHOW INDEX FROM orders;",
+      "EXPLAIN (ANALYZE, BUFFERS) SELECT 'DELETE FROM fake' AS note, created_at, deleted_at FROM orders LIMIT 5;",
+    ]);
+  });
+
+  it("rejects DML, DDL, DCL, data-modifying CTEs, and multi-statement mutations", () => {
+    const unsafeStatements = [
+      "INSERT INTO orders (id) VALUES (1);",
+      "UPDATE orders SET status = 'done' WHERE id = 1;",
+      "DELETE FROM orders WHERE id = 1;",
+      "DROP TABLE orders;",
+      "ALTER TABLE orders ADD COLUMN foo INT;",
+      "TRUNCATE TABLE orders;",
+      "CREATE INDEX idx_orders_status ON orders(status);",
+      "GRANT SELECT ON orders TO public;",
+      "REVOKE ALL ON orders FROM public;",
+      "/* sneaky leading comment */ DELETE FROM orders;",
+      "-- comment\nUPDATE orders SET status = 'x';",
+      "WITH doomed AS (SELECT id FROM orders) DELETE FROM orders WHERE id IN (SELECT id FROM doomed);",
+      "WITH removed AS (DELETE FROM orders RETURNING id) SELECT * FROM removed;",
+      "SELECT 1; DROP TABLE orders;",
+      "SELECT * FROM orders INTO OUTFILE '/tmp/leak.csv';",
+      "SELECT * FROM orders FOR UPDATE;",
+      "-- comment only without statement",
+      "   ",
+    ];
+
+    for (const stmt of unsafeStatements) {
+      expect(isReadOnlySqlProposal(stmt), `must reject: ${stmt}`).toBe(false);
+    }
+
+    const markdown = unsafeStatements.map((s) => `\`\`\`sql\n${s}\n\`\`\``).join("\n\n");
+    expect(extractSqlProposals(markdown)).toEqual([]);
+  });
+
+  it("allows string literals and qualified columns that resemble keywords without false positives", () => {
+    expect(
+      isReadOnlySqlProposal(
+        `SELECT o.delete, "update", \`create\`, 'DROP TABLE users' AS sample FROM orders o WHERE o.status = 'active'`,
+      ),
+    ).toBe(true);
+    expect(isReadOnlySqlProposal("DESCRIBE orders")).toBe(true);
+    expect(isReadOnlySqlProposal("(SELECT 1) UNION ALL (SELECT 2)")).toBe(true);
+  });
+});

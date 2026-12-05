@@ -7,6 +7,8 @@ import { useTheme } from "next-themes";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, ChevronRight, Download, FileUp, ListTree, Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
+import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
@@ -685,6 +687,37 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   useEffect(() => {
     targetsByIdRef.current = targetsById;
   }, [targetsById]);
+
+  const { registerQueryInsertHandler } = useByoaCopilot();
+  useEffect(() => {
+    return registerQueryInsertHandler((statement: string) => {
+      const source = session.active;
+      const target = targetsByIdRef.current.get(source.targetResourceId);
+      const editorMode = target?.capability.editorMode;
+      if (editorMode === "redis" || editorMode === "mongo") {
+        return { ok: false, reason: "unavailable" };
+      }
+      if (session.list.length >= MAX_WORKSHEETS) {
+        setWorksheetLimitReached(true);
+        return { ok: false, reason: "limit" };
+      }
+      const restored = session.restoreDraft(
+        {
+          targetId: source.targetResourceId,
+          statement,
+          activeDatabase: source.activeDatabase,
+          activeSchema: source.activeSchema,
+        },
+        { enforceWorkspaceBudget: true },
+      );
+      if (!restored) {
+        return { ok: false, reason: "capacity" };
+      }
+      localWorkspaceChangedRef.current = true;
+      setActiveTab("worksheet");
+      return { ok: true };
+    });
+  }, [registerQueryInsertHandler, session]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));
@@ -2948,22 +2981,40 @@ function ExplainPanel({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {state.status === "ready" && state.response ? (
-            <CopyAgentContextButton
-              compact
-              contextKey={`query_explain:${state.response.targetResourceId || targetId}:${state.response.engine}:${database ?? ""}:${schema ?? ""}:${state.response.nodes.length}:${state.response.truncated ? "1" : "0"}:${state.response.risks.map((r) => r.code).join(",")}`}
-              buildEnvelope={() =>
-                buildQueryExplainContext({
-                  targetId: state.response!.targetResourceId || targetId,
-                  engine: state.response!.engine || targetEngine,
-                  database,
-                  schema,
-                  risks: state.response!.risks,
-                  nodeCount: state.response!.nodes.length,
-                  truncated: state.response!.truncated,
-                })
-              }
-              data-testid="explain-copy-agent-context"
-            />
+            <>
+              <CopyAgentContextButton
+                compact
+                contextKey={`query_explain:${state.response.targetResourceId || targetId}:${state.response.engine}:${database ?? ""}:${schema ?? ""}:${state.response.nodes.length}:${state.response.truncated ? "1" : "0"}:${state.response.risks.map((r) => r.code).join(",")}`}
+                buildEnvelope={() =>
+                  buildQueryExplainContext({
+                    targetId: state.response!.targetResourceId || targetId,
+                    engine: state.response!.engine || targetEngine,
+                    database,
+                    schema,
+                    risks: state.response!.risks,
+                    nodeCount: state.response!.nodes.length,
+                    truncated: state.response!.truncated,
+                  })
+                }
+                data-testid="explain-copy-agent-context"
+              />
+              <ByoaTriggerButton
+                action="query_assist"
+                compact
+                buildEnvelope={() =>
+                  buildQueryExplainContext({
+                    targetId: state.response!.targetResourceId || targetId,
+                    engine: state.response!.engine || targetEngine,
+                    database,
+                    schema,
+                    risks: state.response!.risks,
+                    nodeCount: state.response!.nodes.length,
+                    truncated: state.response!.truncated,
+                  })
+                }
+                data-testid="explain-byoa-trigger"
+              />
+            </>
           ) : null}
           <Button
             ref={closeRef}
@@ -4108,6 +4159,20 @@ function ExecuteErrorPanel({
             })
           }
           data-testid="query-error-copy-agent-context"
+        />
+        <ByoaTriggerButton
+          action="query_assist"
+          buildEnvelope={() =>
+            buildQueryErrorContext({
+              targetId,
+              engine: targetEngine,
+              database,
+              schema,
+              errorCode: error.code,
+              templateMode,
+            })
+          }
+          data-testid="query-error-byoa-trigger"
         />
       </div>
     </div>

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useLatchedValue } from "@/hooks/use-latched-value";
@@ -265,6 +266,24 @@ function HistoryDetailSheet({
                 })
               }
               data-testid="history-detail-copy-agent-context"
+            />
+            <ByoaTriggerButton
+              action="query_assist"
+              buildEnvelope={() =>
+                buildQueryExecutionContext({
+                  targetId: execution.targetResourceId,
+                  engine: execution.engine,
+                  database: execution.database,
+                  schema: execution.schema,
+                  executionId: execution.id,
+                  status: execution.status,
+                  errorCode: execution.errorCode,
+                  rowCount: execution.rowCount,
+                  durationMs: execution.durationMs,
+                })
+              }
+              onTriggered={onClose}
+              data-testid="history-detail-byoa-trigger"
             />
             <Button type="button" variant="outline" ref={closeButtonRef} onClick={onClose}>{t("history.detail.close")}</Button>
           </div>

@@ -1,0 +1,425 @@
+import { describe, expect, it, vi } from "vitest";
+
+import {
+  AGENT_BRIDGE_PROTOCOL_VERSION,
+  BridgeClientError,
+  DEFAULT_BRIDGE_URL,
+  cancelBridgeTurn,
+  checkBridgeHealth,
+  closeBridgeSession,
+  createBridgeSession,
+  disconnectBridge,
+  getBridgeCapabilities,
+  isBridgeAuthError,
+  normalizeLoopbackBridgeUrl,
+  pairBridge,
+  resolveBridgeApproval,
+  startBridgeTurn,
+  streamBridgeEvents,
+  type BridgeEvent,
+} from "@/lib/agent-bridge-client";
+import { buildQueryErrorContext } from "@/lib/agent-context";
+
+function createChunkedStream(chunks: readonly string[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const chunk of chunks) {
+        controller.enqueue(encoder.encode(chunk));
+      }
+      controller.close();
+    },
+  });
+}
+
+describe("lib/agent-bridge-client", () => {
+  describe("normalizeLoopbackBridgeUrl", () => {
+    it("accepts http and https loopback origins for 127.0.0.1, localhost, and [::1] and normalizes to bare origin", () => {
+      expect(normalizeLoopbackBridgeUrl(DEFAULT_BRIDGE_URL)).toBe("http://127.0.0.1:4318");
+      expect(normalizeLoopbackBridgeUrl("  http://127.0.0.1:4318/v1/health?x=1#frag  ")).toBe(
+        "http://127.0.0.1:4318",
+      );
+      expect(normalizeLoopbackBridgeUrl("HTTPS://LOCALHOST:8443/path")).toBe(
+        "https://localhost:8443",
+      );
+      expect(normalizeLoopbackBridgeUrl("http://[::1]:4318/")).toBe("http://[::1]:4318");
+      expect(normalizeLoopbackBridgeUrl("https://[::1]/extra")).toBe("https://[::1]");
+      expect(normalizeLoopbackBridgeUrl("http://127.0.0.1")).toBe("http://127.0.0.1");
+    });
+
+    it("fails closed on remote hosts, embedded credentials, non-http schemes, and non-literal loopback aliases", () => {
+      const rejected = [
+        "",
+        "   ",
+        "http://example.com:4318",
+        "https://evil.localhost.example.com:4318",
+        "http://localhost.evil.com:4318",
+        "http://127.0.0.2:4318",
+        "http://127.1:4318",
+        "http://0x7f000001:4318",
+        "http://0.0.0.0:4318",
+        "http://192.168.1.20:4318",
+        "http://user:pass@127.0.0.1:4318",
+        "http://127.0.0.1@evil.com:4318",
+        "ws://127.0.0.1:4318",
+        "file:///etc/passwd",
+        "javascript:alert(1)",
+        "http://127.0.0.1:0",
+        "http://127.0.0.1:70000",
+        "http://127.0.0.1:4318\\@evil.com",
+        "http://127.0.0.1:4318\nX-Injected: 1",
+      ];
+      for (const candidate of rejected) {
+        expect(normalizeLoopbackBridgeUrl(candidate), `should reject ${candidate}`).toBeNull();
+      }
+    });
+  });
+
+  describe("REST endpoints & fail-closed security", () => {
+    it("refuses to issue fetch calls for non-loopback bridge URLs", async () => {
+      const fetchMock = vi.fn();
+      await expect(
+        pairBridge("https://attacker.example.com", "secret-code-1234", { fetchImpl: fetchMock }),
+      ).rejects.toMatchObject({
+        name: "BridgeClientError",
+        code: "invalid_bridge_url",
+        status: 0,
+      });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("checks health, pairs with trimmed code, and strips secrets from errors", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              ok: true,
+              protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+              bridgeVersion: "0.1.0",
+              pairingAvailable: true,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              sessionToken: "ephemeral-token-xyz",
+              expiresAt: "2026-12-05T20:00:00Z",
+              capabilities: {
+                protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+                bridgeVersion: "0.1.0",
+                mcpConfigured: true,
+                adapters: [{ id: "codex", displayName: "Codex app-server", available: true }],
+                workspaces: [{ id: "ws-1", label: "order-service" }],
+              },
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              code: "unauthorized",
+              message:
+                "Rejected pairingCode=PAIR-SECRET-9999 with Bearer sess_leak_token and chmp_personal_secret",
+            }),
+            { status: 401, headers: { "content-type": "application/json" } },
+          ),
+        );
+
+      const health = await checkBridgeHealth("http://127.0.0.1:4318/ignored", {
+        fetchImpl: fetchMock,
+      });
+      expect(health.ok).toBe(true);
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        1,
+        "http://127.0.0.1:4318/v1/health",
+        expect.objectContaining({
+          method: "GET",
+          credentials: "omit",
+          cache: "no-store",
+        }),
+      );
+
+      const paired = await pairBridge("http://127.0.0.1:4318", "  PAIR-CODE-1234  ", {
+        fetchImpl: fetchMock,
+      });
+      expect(paired.sessionToken).toBe("ephemeral-token-xyz");
+      expect(fetchMock).toHaveBeenNthCalledWith(
+        2,
+        "http://127.0.0.1:4318/v1/pair",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ pairingCode: "PAIR-CODE-1234" }),
+          credentials: "omit",
+        }),
+      );
+
+      let caught: unknown;
+      try {
+        await pairBridge("http://127.0.0.1:4318", "PAIR-SECRET-9999", { fetchImpl: fetchMock });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(BridgeClientError);
+      const err = caught as BridgeClientError;
+      expect(err.status).toBe(401);
+      expect(err.code).toBe("unauthorized");
+      expect(isBridgeAuthError(err)).toBe(true);
+      expect(err.message).not.toContain("PAIR-SECRET-9999");
+      expect(err.message).not.toContain("sess_leak_token");
+      expect(err.message).not.toContain("chmp_personal_secret");
+    });
+
+    it("sends Bearer auth and canonical payloads for capabilities, sessions, turns, cancel, approvals, close, and disconnect", async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+              bridgeVersion: "0.1.0",
+              mcpConfigured: true,
+              adapters: [],
+              workspaces: [],
+            }),
+            { status: 200 },
+          ),
+        )
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({
+              sessionId: "sess_1",
+              adapter: "codex",
+              action: "query_assist",
+              workspaceId: "ws-1",
+              createdAt: "2026-12-05T12:00:00Z",
+            }),
+            { status: 201 },
+          ),
+        )
+        .mockResolvedValueOnce(new Response(JSON.stringify({ turnId: "turn_1" }), { status: 202 }))
+        .mockResolvedValueOnce(new Response(JSON.stringify({ canceled: true }), { status: 202 }))
+        .mockResolvedValueOnce(
+          new Response(
+            JSON.stringify({ approvalId: "appr_1", decision: "approve" }),
+            { status: 200 },
+          ),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 204 }))
+        .mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+      const token = "tok_ephemeral_secret";
+      const envelope = buildQueryErrorContext({
+        targetId: 30,
+        engine: "postgresql",
+        database: "orders",
+        schema: "public",
+        errorCode: "query_timeout",
+      });
+
+      await getBridgeCapabilities(DEFAULT_BRIDGE_URL, token, { fetchImpl: fetchMock });
+      const sess = await createBridgeSession(
+        DEFAULT_BRIDGE_URL,
+        token,
+        {
+          adapter: "codex",
+          workspaceId: "ws-1",
+          action: "query_assist",
+          context: envelope,
+        },
+        { fetchImpl: fetchMock },
+      );
+      expect(sess.sessionId).toBe("sess_1");
+
+      const turn = await startBridgeTurn(
+        DEFAULT_BRIDGE_URL,
+        token,
+        "sess_1",
+        { prompt: "Diagnose timeout", context: envelope },
+        { fetchImpl: fetchMock },
+      );
+      expect(turn.turnId).toBe("turn_1");
+
+      const cancel = await cancelBridgeTurn(DEFAULT_BRIDGE_URL, token, "sess_1", {
+        fetchImpl: fetchMock,
+      });
+      expect(cancel.canceled).toBe(true);
+
+      const approval = await resolveBridgeApproval(
+        DEFAULT_BRIDGE_URL,
+        token,
+        "sess_1",
+        "appr_1",
+        { decision: "approve", optionId: "allow_once" },
+        { fetchImpl: fetchMock },
+      );
+      expect(approval).toEqual({ approvalId: "appr_1", decision: "approve" });
+
+      await closeBridgeSession(DEFAULT_BRIDGE_URL, token, "sess_1", { fetchImpl: fetchMock });
+      await disconnectBridge(DEFAULT_BRIDGE_URL, token, { fetchImpl: fetchMock });
+
+      expect(fetchMock).toHaveBeenCalledTimes(7);
+      expect(fetchMock.mock.calls[4]?.[0]).toBe(
+        "http://127.0.0.1:4318/v1/sessions/sess_1/approvals/appr_1",
+      );
+      expect(fetchMock.mock.calls[4]?.[1]).toMatchObject({
+        method: "POST",
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${token}`,
+        }),
+        body: JSON.stringify({ decision: "approve", optionId: "allow_once" }),
+      });
+      expect(fetchMock.mock.calls[6]?.[0]).toBe("http://127.0.0.1:4318/v1/auth/session");
+      expect(fetchMock.mock.calls[6]?.[1]).toMatchObject({ method: "DELETE" });
+    });
+  });
+
+  describe("streamBridgeEvents (Fetch SSE parser)", () => {
+    it("parses chunk-split frames, multi-line data, CRLF boundaries, and ignores keepalive comments", async () => {
+      const event1 = JSON.stringify({
+        seq: 1,
+        timestamp: "2026-12-05T12:00:00Z",
+        sessionId: "sess_1",
+        turnId: "turn_1",
+        type: "message.delta",
+        payload: { delta: "Hello " },
+      });
+      // Multi-line JSON split across multiple data: lines and across arbitrary chunks
+      const event2Lines = [
+        "{",
+        '  "seq": 2,',
+        '  "timestamp": "2026-12-05T12:00:01Z",',
+        '  "sessionId": "sess_1",',
+        '  "turnId": "turn_1",',
+        '  "type": "turn.completed",',
+        '  "payload": { "turnId": "turn_1", "stopReason": "end_turn" }',
+        "}",
+      ];
+      const event2Frame =
+        "id: 2\r\nevent: turn.completed\r\n" +
+        event2Lines.map((line) => `data: ${line}`).join("\r\n") +
+        "\r\n\r\n";
+
+      const rawStream =
+        ": keepalive\n\n" +
+        `id: 1\nevent: message.delta\ndata: ${event1}\n\n` +
+        ": another keepalive\r\n\r\n" +
+        event2Frame;
+
+      // Split into tiny 7-char chunks to stress chunk boundaries and split \r\n pairs
+      const chunks: string[] = [];
+      for (let i = 0; i < rawStream.length; i += 7) {
+        chunks.push(rawStream.slice(i, i + 7));
+      }
+
+      const fetchMock = vi.fn().mockResolvedValueOnce(
+        new Response(createChunkedStream(chunks), {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        }),
+      );
+
+      const events: BridgeEvent[] = [];
+      const onOpen = vi.fn();
+
+      await streamBridgeEvents(DEFAULT_BRIDGE_URL, "tok_sse", "sess_1", {
+        afterSeq: 0,
+        fetchImpl: fetchMock,
+        onOpen,
+        onEvent: (ev) => events.push(ev),
+      });
+
+      expect(onOpen).toHaveBeenCalledOnce();
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:4318/v1/sessions/sess_1/events?afterSeq=0",
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Authorization: "Bearer tok_sse",
+            Accept: "text/event-stream",
+          }),
+        }),
+      );
+      expect(events).toHaveLength(2);
+      expect(events[0]).toMatchObject({
+        seq: 1,
+        type: "message.delta",
+        payload: { delta: "Hello " },
+      });
+      expect(events[1]).toMatchObject({
+        seq: 2,
+        type: "turn.completed",
+        payload: { turnId: "turn_1", stopReason: "end_turn" },
+      });
+    });
+
+    it("cleans up reader cleanly on AbortSignal without throwing unhandled errors", async () => {
+      const encoder = new TextEncoder();
+      const abortController = new AbortController();
+      const cancelSpy = vi.fn();
+      let streamController!: ReadableStreamDefaultController<Uint8Array>;
+
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          streamController = controller;
+          controller.enqueue(
+            encoder.encode(
+              'id: 1\nevent: turn.started\ndata: {"seq":1,"timestamp":"2026-12-05T12:00:00Z","sessionId":"sess_1","type":"turn.started","payload":{"turnId":"t1"}}\n\n',
+            ),
+          );
+        },
+        cancel() {
+          cancelSpy();
+        },
+      });
+
+      const fetchMock = vi.fn().mockResolvedValueOnce(
+        new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }),
+      );
+
+      const events: BridgeEvent[] = [];
+      const streamPromise = streamBridgeEvents(DEFAULT_BRIDGE_URL, "tok_abort", "sess_1", {
+        signal: abortController.signal,
+        fetchImpl: fetchMock,
+        onEvent: (ev) => {
+          events.push(ev);
+          abortController.abort();
+        },
+      });
+
+      await expect(streamPromise).resolves.toBeUndefined();
+      expect(events).toHaveLength(1);
+      expect(cancelSpy).toHaveBeenCalled();
+      expect(streamController).toBeDefined();
+    });
+
+    it("redacts bearer token if SSE endpoint returns non-2xx error echoing it", async () => {
+      const secretToken = "tok_super_secret_987654";
+      const fetchMock = vi.fn().mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            code: "unauthorized",
+            message: `Invalid token ${secretToken}`,
+          }),
+          { status: 401, headers: { "content-type": "application/json" } },
+        ),
+      );
+
+      let caught: unknown;
+      try {
+        await streamBridgeEvents(DEFAULT_BRIDGE_URL, secretToken, "sess_1", {
+          fetchImpl: fetchMock,
+          onEvent: () => {},
+        });
+      } catch (err) {
+        caught = err;
+      }
+
+      expect(caught).toBeInstanceOf(BridgeClientError);
+      expect((caught as BridgeClientError).status).toBe(401);
+      expect((caught as BridgeClientError).message).not.toContain(secretToken);
+    });
+  });
+});

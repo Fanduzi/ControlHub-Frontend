@@ -56,6 +56,8 @@ vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { copyToClipboard } from "@/lib/clipboard";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { TopologyPanel } from "@/components/blocks/topology-panel";
@@ -1035,5 +1037,53 @@ describe("TopologyPanel", () => {
     const copied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
     const envelope = JSON.parse(copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
     expect(envelope.subject).toMatchObject({ rootResourceId: 1, depth: 1, truncated: false });
+  });
+
+  it("wires BYOA topology_qa trigger across control bar and node popup while disabling during refetch", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    pathname = "/resources/1";
+    searchParams = new URLSearchParams();
+
+    let resolveRefetch!: (value: TopologyResponse) => void;
+    mockGetTopology
+      .mockResolvedValueOnce(mockTopologyResponse)
+      .mockImplementationOnce(
+        () => new Promise<TopologyResponse>((resolve) => { resolveRefetch = resolve; }),
+      );
+
+    renderWithProviders(
+      <ByoaCopilotProvider>
+        <TopologyPanel resourceId={1} />
+        <ByoaCopilotDrawer />
+      </ByoaCopilotProvider>,
+    );
+
+    const barByoaButton = await screen.findByTestId("topology-byoa-trigger");
+    await waitFor(() => expect(barByoaButton).toBeEnabled());
+
+    // Open BYOA from bar -> attaches topology_qa with canonical root path
+    await user.click(barByoaButton);
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+    expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/1");
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+
+    // Click node 2 -> node popup trigger attaches focused node and closes popup
+    await user.click(screen.getByTestId("topology-node-2"));
+    const nodeByoaButton = await screen.findByTestId("topology-node-byoa-trigger");
+    await user.click(nodeByoaButton);
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+    expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/1");
+    expect(screen.queryByTestId("topology-node-popup")).not.toBeInTheDocument();
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+
+    // Trigger refetch -> BYOA trigger disables until committed
+    await user.click(screen.getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+    await waitFor(() => expect(barByoaButton).toBeDisabled());
+
+    await act(async () => {
+      resolveRefetch({ ...mockTopologyResponse, depth: 2 });
+    });
+    await waitFor(() => expect(barByoaButton).toBeEnabled());
   });
 });

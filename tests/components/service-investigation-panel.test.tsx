@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { createTranslator } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
 import { copyToClipboard } from "@/lib/clipboard";
 import en from "@/messages/en.json";
@@ -192,6 +194,28 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
         latencyState: "available",
       });
       expect("serviceName" in envelope.subject).toBe(false);
+    });
+
+    it("opens BYOA Copilot drawer with redacted service_investigation context without leaking captureToken", async () => {
+      const user = userEvent.setup();
+      getTranslationsMock.mockResolvedValue(createTranslator({ locale, messages }));
+      const element = await ServiceInvestigationPanel({
+        investigation,
+        environment: "Staging",
+        locale,
+      });
+      render(
+        <ByoaCopilotProvider>
+          {element}
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>,
+      );
+
+      await user.click(screen.getByTestId("service-investigation-byoa-trigger"));
+      const drawer = screen.getByTestId("byoa-copilot-drawer");
+      expect(drawer).toBeInTheDocument();
+      expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/101");
+      expect(drawer.textContent).not.toContain("signed-review");
     });
   });
 }

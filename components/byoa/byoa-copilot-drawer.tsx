@@ -1,0 +1,1023 @@
+"use client";
+
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import {
+  AlertCircle,
+  Bot,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Eye,
+  EyeOff,
+  FileCode2,
+  Loader2,
+  PlugZap,
+  RotateCcw,
+  Send,
+  Square,
+  Terminal,
+  Unplug,
+  X,
+} from "lucide-react";
+import { useTranslations } from "next-intl";
+
+import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
+import {
+  useByoaCopilot,
+  type ByoaTranscriptMessage,
+  type QueryInsertResult,
+} from "@/components/byoa/byoa-copilot-provider";
+import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  normalizeLoopbackBridgeUrl,
+  type BridgeAction,
+} from "@/lib/agent-bridge-client";
+import {
+  DEFAULT_MCP_TOKEN_PLACEHOLDER,
+  resolveConfiguredControlHubMcpUrl,
+  type AgentContextEnvelopeV1,
+} from "@/lib/agent-context";
+import { extractSqlProposals } from "@/lib/byoa-sql-extract";
+import { copyToClipboard } from "@/lib/clipboard";
+import { cn } from "@/lib/utils";
+
+const QUICK_PROMPT_KEYS: Record<BridgeAction, readonly string[]> = {
+  query_assist: ["explain", "diagnose", "draftSql"],
+  investigation_draft: ["correlate", "dependencies"],
+  topology_qa: ["blastRadius", "spof"],
+};
+
+function resolveCurrentOriginForSnippet(): string {
+  if (typeof window !== "undefined" && window.location?.origin && window.location.origin !== "null") {
+    return window.location.origin;
+  }
+  return "http://localhost:3000";
+}
+
+function buildBridgeSetupSnippet(consoleOrigin: string): string {
+  const mcpUrl = resolveConfiguredControlHubMcpUrl();
+  return [
+    `export CONTROLHUB_MCP_URL='${mcpUrl}'`,
+    `export CONTROLHUB_PERSONAL_TOKEN='${DEFAULT_MCP_TOKEN_PLACEHOLDER}'`,
+    `controlhub-agent-bridge --allow-origin ${consoleOrigin} --workspace /path/to/your-repo`,
+  ].join("\n");
+}
+
+function summarizeContextChips(envelope: AgentContextEnvelopeV1): string[] {
+  const chips: string[] = [];
+  const s = envelope.subject;
+  const push = (label: string, value: unknown) => {
+    if (typeof value === "string" || typeof value === "number") {
+      chips.push(`${label}: ${String(value)}`);
+    }
+  };
+  push("target", s.targetId);
+  push("engine", s.engine);
+  push("db", s.database);
+  push("schema", s.schema);
+  push("error", s.errorCode);
+  push("exec", s.executionId);
+  push("service", s.serviceId);
+  push("run", s.runId);
+  push("root", s.rootResourceId);
+  push("node", s.focusedNodeId);
+  push("env", s.environmentId ?? envelope.environment?.id);
+  push("depth", s.depth);
+  return chips;
+}
+
+function translateBridgeError(
+  t: ReturnType<typeof useTranslations<"byoa">>,
+  code: string | null,
+): string | null {
+  if (!code) return null;
+  if (code === "no_adapter_available") {
+    return t("composer.noAdapterAvailable");
+  }
+  const knownCodes = new Set([
+    "invalid_bridge_url",
+    "unauthorized",
+    "rate_limited",
+    "origin_forbidden",
+    "network_error",
+    "turn_in_progress",
+    "session_expired",
+  ]);
+  if (knownCodes.has(code)) {
+    return t(`errors.${code}`);
+  }
+  return t("errors.generic", { code });
+}
+
+function SqlProposalCard({
+  sql,
+  canInsertSql,
+  onInsert,
+}: {
+  sql: string;
+  canInsertSql: boolean;
+  onInsert: (sql: string) => QueryInsertResult;
+}) {
+  const t = useTranslations("byoa");
+  const [insertFeedback, setInsertFeedback] = useState<
+    "idle" | "inserted" | "limit" | "capacity" | "unavailable"
+  >("idle");
+  const [copied, setCopied] = useState(false);
+
+  function handleInsert() {
+    const result = onInsert(sql);
+    if (result.ok) {
+      setInsertFeedback("inserted");
+    } else {
+      setInsertFeedback(result.reason);
+    }
+  }
+
+  async function handleCopySql() {
+    const ok = await copyToClipboard(sql);
+    if (ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    }
+  }
+
+  return (
+    <div
+      data-testid="byoa-sql-proposal-card"
+      className="mt-2 overflow-hidden rounded-lg border border-border bg-background/90"
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-border bg-muted/40 px-2.5 py-1.5">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+          <FileCode2 className="size-3.5 text-primary" aria-hidden="true" />
+          {t("sqlProposal.badge")}
+        </span>
+        <Button
+          type="button"
+          variant="ghost"
+          size="xs"
+          className="h-6 gap-1 px-1.5 text-[11px]"
+          onClick={() => void handleCopySql()}
+        >
+          {copied ? <Check className="size-3 text-[var(--status-success)]" /> : <Copy className="size-3" />}
+          {copied ? t("sqlProposal.copied") : t("sqlProposal.copyButton")}
+        </Button>
+      </div>
+      <pre className="max-h-44 overflow-auto px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground">
+        <code>{sql}</code>
+      </pre>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-2.5 py-2">
+        <span className="text-[11px] text-muted-foreground">
+          {canInsertSql ? t("sqlProposal.insertHelper") : t("sqlProposal.openWorkbenchHint")}
+        </span>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          disabled={!canInsertSql}
+          data-testid="byoa-insert-sql-button"
+          onClick={handleInsert}
+          className="gap-1.5"
+        >
+          {insertFeedback === "inserted" ? (
+            <Check className="size-3 text-[var(--status-success)]" aria-hidden="true" />
+          ) : null}
+          {insertFeedback === "inserted"
+            ? t("sqlProposal.inserted")
+            : t("sqlProposal.insertButton")}
+        </Button>
+      </div>
+      {insertFeedback === "limit" ||
+      insertFeedback === "capacity" ||
+      insertFeedback === "unavailable" ? (
+        <p
+          role="alert"
+          className="border-t border-border bg-[var(--status-warning-subtle)] px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300"
+        >
+          {insertFeedback === "limit"
+            ? t("sqlProposal.limitReached")
+            : insertFeedback === "capacity"
+              ? t("sqlProposal.capacityReached")
+              : t("sqlProposal.unavailable")}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function TranscriptMessageCard({
+  message,
+  action,
+  canInsertSql,
+  onInsertSql,
+}: {
+  message: ByoaTranscriptMessage;
+  action: BridgeAction | null;
+  canInsertSql: boolean;
+  onInsertSql: (sql: string) => QueryInsertResult;
+}) {
+  const t = useTranslations("byoa");
+  const [reasoningOpen, setReasoningOpen] = useState(false);
+
+  const sqlProposals = useMemo(() => {
+    if (message.role !== "assistant" || action !== "query_assist") {
+      return [];
+    }
+    return extractSqlProposals(message.content);
+  }, [action, message.content, message.role]);
+
+  if (message.role === "user") {
+    return (
+      <div className="flex justify-end">
+        <div className="max-w-[88%] rounded-xl border border-primary/20 bg-primary/10 px-3 py-2 text-sm text-foreground">
+          <p className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-primary">
+            {t("transcript.you")}
+          </p>
+          <p className="whitespace-pre-wrap break-words leading-relaxed">{message.content}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const errorText = message.errorCode ? translateBridgeError(t, message.errorCode) : null;
+
+  return (
+    <div
+      data-testid="byoa-assistant-message"
+      className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-foreground"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <Bot className="size-3.5 text-primary" aria-hidden="true" />
+          {t("transcript.assistant")}
+        </span>
+        {message.status === "streaming" ? (
+          <Loader2 className="size-3.5 animate-spin text-primary" aria-hidden="true" />
+        ) : message.status === "canceled" ? (
+          <Badge variant="outline" className="text-[10px]">
+            {t("transcript.statusCanceled")}
+          </Badge>
+        ) : message.status === "failed" ? (
+          <Badge
+            variant="outline"
+            className="border-destructive/40 text-[10px] text-destructive"
+          >
+            {t("transcript.statusFailed")}
+          </Badge>
+        ) : null}
+      </div>
+
+      {message.reasoning ? (
+        <div className="rounded-md border border-border/80 bg-background/60">
+          <button
+            type="button"
+            aria-expanded={reasoningOpen}
+            onClick={() => setReasoningOpen((prev) => !prev)}
+            className="flex w-full items-center gap-1.5 px-2 py-1 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground"
+          >
+            {reasoningOpen ? (
+              <ChevronDown className="size-3" aria-hidden="true" />
+            ) : (
+              <ChevronRight className="size-3" aria-hidden="true" />
+            )}
+            {t("transcript.reasoningToggle")}
+          </button>
+          <CollapsibleMotion open={reasoningOpen}>
+            <p className="border-t border-border/60 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">
+              {message.reasoning}
+            </p>
+          </CollapsibleMotion>
+        </div>
+      ) : null}
+
+      {message.toolCalls && message.toolCalls.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5" data-testid="byoa-tool-calls">
+          {message.toolCalls.map((tool) => (
+            <span
+              key={tool.toolCallId}
+              data-testid={`byoa-tool-pill-${tool.toolCallId}`}
+              data-tool-status={tool.status}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]",
+                tool.status === "running" &&
+                  "border-primary/35 bg-primary/8 text-foreground",
+                tool.status === "completed" &&
+                  "border-[var(--status-success-border)] bg-[var(--status-success-subtle)] text-foreground",
+                tool.status === "failed" &&
+                  "border-[var(--status-danger-border)] bg-[var(--status-danger-subtle)] text-destructive",
+              )}
+            >
+              {tool.status === "running" ? (
+                <Loader2 className="size-3 animate-spin text-primary" aria-hidden="true" />
+              ) : tool.status === "completed" ? (
+                <Check className="size-3 text-[var(--status-success)]" aria-hidden="true" />
+              ) : (
+                <AlertCircle className="size-3 text-destructive" aria-hidden="true" />
+              )}
+              <span className="font-mono">{tool.title || tool.name}</span>
+              <span className="text-[10px] text-muted-foreground">
+                {tool.status === "running"
+                  ? tool.progressMessage || t("transcript.toolRunning")
+                  : tool.status === "completed"
+                    ? tool.summary || t("transcript.toolCompleted")
+                    : tool.summary || t("transcript.toolFailed")}
+              </span>
+            </span>
+          ))}
+        </div>
+      ) : null}
+
+      {message.content ? (
+        <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">
+          {message.content}
+        </div>
+      ) : null}
+
+      {errorText ? (
+        <p role="alert" className="text-xs text-destructive">
+          {errorText}
+        </p>
+      ) : null}
+
+      {sqlProposals.map((sql) => (
+        <SqlProposalCard
+          key={sql}
+          sql={sql}
+          canInsertSql={canInsertSql}
+          onInsert={onInsertSql}
+        />
+      ))}
+    </div>
+  );
+}
+
+export function ByoaCopilotDrawer() {
+  const t = useTranslations("byoa");
+  const {
+    open,
+    setOpen,
+    bridgeUrl,
+    setBridgeUrl,
+    connectionStatus,
+    connectionErrorCode,
+    capabilities,
+    action,
+    contextEnvelope,
+    selectedAdapter,
+    setSelectedAdapter,
+    selectedWorkspaceId,
+    setSelectedWorkspaceId,
+    draftPrompt,
+    setDraftPrompt,
+    turnStatus,
+    turnErrorCode,
+    messages,
+    pendingApprovals,
+    canInsertSql,
+    insertSqlIntoWorksheet,
+    pair,
+    disconnect,
+    sendTurn,
+    cancelTurn,
+    resolveApproval,
+    resetSession,
+  } = useByoaCopilot();
+
+  const [pairingCode, setPairingCode] = useState("");
+  const [showPairingCode, setShowPairingCode] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupCopied, setSetupCopied] = useState(false);
+
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const promptInputRef = useRef<HTMLTextAreaElement>(null);
+  const transcriptEndRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  const normalizedUrl = useMemo(() => normalizeLoopbackBridgeUrl(bridgeUrl), [bridgeUrl]);
+  const urlInvalid = bridgeUrl.trim().length > 0 && normalizedUrl === null;
+
+  const setupSnippet = useMemo(
+    () => buildBridgeSetupSnippet(resolveCurrentOriginForSnippet()),
+    [],
+  );
+
+  // Manage focus & Escape dismissal cleanly when the drawer opens/closes.
+  useEffect(() => {
+    if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButtonRef.current?.focus();
+
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setOpen(false);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      const prev = previousFocusRef.current;
+      if (prev && prev.isConnected) {
+        prev.focus();
+      }
+    };
+  }, [open, setOpen]);
+
+  useEffect(() => {
+    if (open && transcriptEndRef.current && typeof transcriptEndRef.current.scrollIntoView === "function") {
+      transcriptEndRef.current.scrollIntoView({ block: "end" });
+    }
+  }, [messages.length, pendingApprovals.length, open]);
+
+  if (!open) {
+    return null;
+  }
+
+  const isConnected = connectionStatus === "connected";
+  const isPairing = connectionStatus === "pairing";
+  const isStreaming = turnStatus === "starting" || turnStatus === "streaming";
+  const isCanceling = turnStatus === "canceling";
+  const hasPendingApprovals = pendingApprovals.length > 0;
+  const hasAvailableAdapter = Boolean(
+    capabilities?.adapters.some((adapter) => adapter.available),
+  );
+  const contextChips = contextEnvelope ? summarizeContextChips(contextEnvelope) : [];
+  const connectionErrorText = translateBridgeError(t, connectionErrorCode);
+  const turnErrorText = translateBridgeError(t, turnErrorCode);
+
+  const statusLabel = hasPendingApprovals
+    ? t("status.approvalRequired")
+    : isStreaming
+      ? t("status.streaming")
+      : isPairing
+        ? t("status.pairing")
+        : isConnected
+          ? t("status.connected")
+          : t("status.disconnected");
+
+  const statusDotClass = hasPendingApprovals
+    ? "bg-[var(--status-warning)] animate-pulse motion-reduce:animate-none"
+    : isStreaming
+      ? "bg-primary animate-pulse motion-reduce:animate-none"
+      : isConnected
+        ? "bg-[var(--status-success)]"
+        : "bg-muted-foreground/50";
+
+  async function handlePairSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!normalizedUrl || !pairingCode.trim() || isPairing) return;
+    const result = await pair(bridgeUrl, pairingCode);
+    if (result.ok) {
+      setPairingCode("");
+      setShowPairingCode(false);
+    }
+  }
+
+  async function handlePromptSubmit(event: FormEvent) {
+    event.preventDefault();
+    if (!draftPrompt.trim() || isStreaming || isCanceling) return;
+    await sendTurn(draftPrompt);
+  }
+
+  function handlePromptKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      if (draftPrompt.trim() && !isStreaming && !isCanceling) {
+        void sendTurn(draftPrompt);
+      }
+    }
+  }
+
+  async function handleCopySetup() {
+    const ok = await copyToClipboard(setupSnippet);
+    if (ok) {
+      setSetupCopied(true);
+      window.setTimeout(() => setSetupCopied(false), 1800);
+    }
+  }
+
+  return (
+    <>
+      <div
+        aria-hidden="true"
+        data-testid="byoa-mobile-backdrop"
+        onClick={() => setOpen(false)}
+        className="fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] transition-opacity duration-[var(--motion-micro)] lg:hidden"
+      />
+      <aside
+        ref={drawerRef}
+        role="complementary"
+        aria-label={t("drawerAriaLabel")}
+        data-testid="byoa-copilot-drawer"
+        data-connection-status={connectionStatus}
+        className="ch-byoa-drawer fixed inset-y-0 right-0 z-[55] flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl transition-[transform,opacity] duration-[var(--motion-spatial)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none dark:shadow-black/60"
+      >
+        {/* Header */}
+        <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+          <div className="flex min-w-0 items-center gap-2">
+            <Bot className="size-4 shrink-0 text-primary" aria-hidden="true" />
+            <h2 className="truncate font-heading text-sm font-semibold text-foreground">
+              {t("drawerTitle")}
+            </h2>
+            <span
+              data-testid="byoa-status-pill"
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+            >
+              <span className={cn("size-1.5 rounded-full", statusDotClass)} aria-hidden="true" />
+              {statusLabel}
+            </span>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {isConnected && messages.length > 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                title={t("controls.resetSession")}
+                aria-label={t("controls.resetSession")}
+                data-testid="byoa-reset-session"
+                onClick={() => void resetSession()}
+              >
+                <RotateCcw className="size-3.5" />
+              </Button>
+            ) : null}
+            {isConnected ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="gap-1 text-xs text-muted-foreground hover:text-destructive"
+                data-testid="byoa-disconnect-button"
+                onClick={() => void disconnect()}
+              >
+                <Unplug className="size-3.5" aria-hidden="true" />
+                {t("controls.disconnect")}
+              </Button>
+            ) : null}
+            <Button
+              ref={closeButtonRef}
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label={t("closeDrawer")}
+              data-testid="byoa-drawer-close"
+              onClick={() => setOpen(false)}
+            >
+              <X className="size-4" />
+            </Button>
+          </div>
+        </header>
+
+        {/* Body */}
+        {!isConnected ? (
+          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold text-foreground">{t("pairing.heading")}</h3>
+              <p className="text-xs leading-relaxed text-muted-foreground">
+                {t("pairing.description")}
+              </p>
+            </div>
+
+            {action && contextEnvelope ? (
+              <div
+                data-testid="byoa-attached-context-card"
+                className="space-y-1.5 rounded-lg border border-border bg-muted/35 p-3 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Badge variant="secondary" className="text-[11px]">
+                    {t(`actions.${action}`)}
+                  </Badge>
+                  <span className="font-mono text-[11px] text-muted-foreground">
+                    {contextEnvelope.path}
+                  </span>
+                </div>
+                <p className="text-muted-foreground">
+                  {t(`context.kinds.${contextEnvelope.kind}`)}
+                </p>
+              </div>
+            ) : null}
+
+            <form onSubmit={(e) => void handlePairSubmit(e)} className="space-y-3">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="byoa-bridge-url"
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t("pairing.bridgeUrlLabel")}
+                </label>
+                <Input
+                  id="byoa-bridge-url"
+                  data-testid="byoa-bridge-url-input"
+                  type="url"
+                  inputMode="url"
+                  autoComplete="off"
+                  spellCheck={false}
+                  value={bridgeUrl}
+                  onChange={(event) => setBridgeUrl(event.target.value)}
+                  placeholder={t("pairing.bridgeUrlPlaceholder")}
+                  aria-invalid={urlInvalid || undefined}
+                  className={cn(
+                    "font-mono text-xs",
+                    urlInvalid && "border-destructive focus-visible:ring-destructive/40",
+                  )}
+                />
+                {urlInvalid ? (
+                  <p
+                    role="alert"
+                    data-testid="byoa-bridge-url-error"
+                    className="text-xs text-destructive"
+                  >
+                    {t("pairing.bridgeUrlInvalid")}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="byoa-pairing-code"
+                  className="block text-xs font-medium text-foreground"
+                >
+                  {t("pairing.codeLabel")}
+                </label>
+                <div className="relative">
+                  <Input
+                    id="byoa-pairing-code"
+                    data-testid="byoa-pairing-code-input"
+                    type={showPairingCode ? "text" : "password"}
+                    autoComplete="off"
+                    spellCheck={false}
+                    value={pairingCode}
+                    onChange={(event) => setPairingCode(event.target.value)}
+                    placeholder={t("pairing.codePlaceholder")}
+                    className="pr-9 font-mono text-xs"
+                  />
+                  <button
+                    type="button"
+                    aria-label={showPairingCode ? t("pairing.hideCode") : t("pairing.showCode")}
+                    onClick={() => setShowPairingCode((prev) => !prev)}
+                    className="absolute inset-y-0 right-1.5 inline-flex items-center px-1 text-muted-foreground hover:text-foreground"
+                  >
+                    {showPairingCode ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+                  </button>
+                </div>
+              </div>
+
+              {connectionErrorText ? (
+                <p
+                  role="alert"
+                  data-testid="byoa-pairing-error"
+                  className="ch-arrival rounded-md border border-[var(--status-danger-border)] bg-[var(--status-danger-subtle)] px-2.5 py-2 text-xs text-destructive"
+                >
+                  {connectionErrorText}
+                </p>
+              ) : null}
+
+              <Button
+                type="submit"
+                size="sm"
+                className="w-full gap-1.5"
+                data-testid="byoa-connect-button"
+                disabled={!normalizedUrl || !pairingCode.trim() || isPairing}
+              >
+                {isPairing ? (
+                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                ) : (
+                  <PlugZap className="size-3.5" aria-hidden="true" />
+                )}
+                {isPairing ? t("pairing.connecting") : t("pairing.connect")}
+              </Button>
+            </form>
+
+            {/* Collapsible Start local bridge snippet */}
+            <div className="rounded-lg border border-border bg-muted/25">
+              <button
+                type="button"
+                aria-expanded={setupOpen}
+                data-testid="byoa-setup-toggle"
+                onClick={() => setSetupOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs font-medium text-foreground hover:bg-muted/40"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <Terminal className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                  {t("pairing.setupToggle")}
+                </span>
+                {setupOpen ? (
+                  <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden="true" />
+                )}
+              </button>
+              <CollapsibleMotion open={setupOpen}>
+                <div className="space-y-2 border-t border-border p-3">
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      className="gap-1 text-[11px]"
+                      onClick={() => void handleCopySetup()}
+                    >
+                      {setupCopied ? (
+                        <Check className="size-3 text-[var(--status-success)]" />
+                      ) : (
+                        <Copy className="size-3" />
+                      )}
+                      {setupCopied ? t("pairing.setupCopied") : t("pairing.setupCopy")}
+                    </Button>
+                  </div>
+                  <pre className="overflow-x-auto rounded-md border border-border bg-background p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+                    <code>{setupSnippet}</code>
+                  </pre>
+                  <p className="text-[11px] leading-relaxed text-muted-foreground">
+                    {t("pairing.setupSafariNote")}
+                  </p>
+                </div>
+              </CollapsibleMotion>
+            </div>
+          </div>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">
+            {/* Runtime capabilities bar */}
+            <div className="space-y-2 border-b border-border bg-muted/25 px-4 py-2.5">
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-medium text-muted-foreground">
+                    {t("controls.adapterLabel")}
+                  </span>
+                  <select
+                    aria-label={t("controls.adapterLabel")}
+                    data-testid="byoa-adapter-select"
+                    value={selectedAdapter}
+                    disabled={isStreaming}
+                    onChange={(event) => setSelectedAdapter(event.target.value)}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60"
+                  >
+                    {(capabilities?.adapters ?? []).map((adapter) => (
+                      <option
+                        key={adapter.id}
+                        value={adapter.id}
+                        disabled={!adapter.available}
+                      >
+                        {adapter.available
+                          ? adapter.displayName
+                          : t("controls.adapterUnavailable", { name: adapter.displayName })}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="space-y-1">
+                  <span className="block text-[11px] font-medium text-muted-foreground">
+                    {t("controls.workspaceLabel")}
+                  </span>
+                  <select
+                    aria-label={t("controls.workspaceLabel")}
+                    data-testid="byoa-workspace-select"
+                    value={selectedWorkspaceId}
+                    disabled={isStreaming || (capabilities?.workspaces.length ?? 0) === 0}
+                    onChange={(event) => setSelectedWorkspaceId(event.target.value)}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60"
+                  >
+                    {(capabilities?.workspaces.length ?? 0) === 0 ? (
+                      <option value="">{t("controls.workspaceSandboxOnly")}</option>
+                    ) : (
+                      capabilities!.workspaces.map((workspace) => (
+                        <option key={workspace.id} value={workspace.id}>
+                          {workspace.label}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <span className="truncate font-mono text-muted-foreground">{bridgeUrl}</span>
+                <Badge
+                  variant="outline"
+                  data-testid="byoa-mcp-badge"
+                  className={cn(
+                    "text-[10px]",
+                    capabilities?.mcpConfigured
+                      ? "border-[var(--status-success-border)] bg-[var(--status-success-subtle)] text-foreground"
+                      : "border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] text-foreground",
+                  )}
+                >
+                  {capabilities?.mcpConfigured
+                    ? t("controls.mcpReady")
+                    : t("controls.mcpNotConfigured")}
+                </Badge>
+              </div>
+            </div>
+
+            {/* Attached context OR scoped-surface guidance (NO ungrounded chatbot!) */}
+            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+              {action && contextEnvelope ? (
+                <section
+                  data-testid="byoa-attached-context-card"
+                  className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Badge variant="default" className="text-[11px]">
+                        {t(`actions.${action}`)}
+                      </Badge>
+                      <span className="text-muted-foreground">
+                        {t(`context.kinds.${contextEnvelope.kind}`)}
+                      </span>
+                    </div>
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {contextEnvelope.path}
+                    </span>
+                  </div>
+
+                  {contextChips.length > 0 || contextEnvelope.subject.executionRedacted === true ? (
+                    <div className="flex flex-wrap gap-1">
+                      {contextChips.map((chip) => (
+                        <span
+                          key={chip}
+                          className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                        >
+                          {chip}
+                        </span>
+                      ))}
+                      {contextEnvelope.subject.executionRedacted === true ? (
+                        <span
+                          data-testid="byoa-context-redacted-badge"
+                          className="rounded border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-1.5 py-0.5 text-[10px] font-medium text-foreground"
+                        >
+                          {t("context.redactedBadge")}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {contextEnvelope.recommendedMcpTools.length > 0 ? (
+                    <div className="space-y-1 pt-0.5">
+                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                        {t("context.mcpToolsLabel")}
+                      </p>
+                      <div className="flex flex-wrap gap-1">
+                        {contextEnvelope.recommendedMcpTools.map((tool) => (
+                          <code
+                            key={tool}
+                            className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
+                          >
+                            {tool}
+                          </code>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
+                </section>
+              ) : (
+                <section
+                  data-testid="byoa-unattached-guidance"
+                  className="space-y-2.5 rounded-lg border border-dashed border-border bg-muted/25 p-4 text-xs"
+                >
+                  <h3 className="text-sm font-semibold text-foreground">
+                    {t("context.emptyTitle")}
+                  </h3>
+                  <p className="leading-relaxed text-muted-foreground">
+                    {t("context.emptyDescription")}
+                  </p>
+                  <ul className="list-disc space-y-1.5 pl-4 text-muted-foreground">
+                    <li>{t("context.surfaceQuery")}</li>
+                    <li>{t("context.surfaceInvestigation")}</li>
+                    <li>{t("context.surfaceTopology")}</li>
+                  </ul>
+                </section>
+              )}
+
+              {/* High-contrast Approval Cards */}
+              {pendingApprovals.map((approval) => (
+                <ByoaApprovalCard
+                  key={approval.approvalId}
+                  approval={approval}
+                  onResolve={(approvalId, decision, optionId) =>
+                    void resolveApproval(approvalId, decision, optionId)
+                  }
+                />
+              ))}
+
+              {/* Transcript */}
+              <div className="space-y-2.5" data-testid="byoa-transcript">
+                {messages.map((message) => (
+                  <TranscriptMessageCard
+                    key={message.id}
+                    message={message}
+                    action={action}
+                    canInsertSql={canInsertSql}
+                    onInsertSql={insertSqlIntoWorksheet}
+                  />
+                ))}
+                <div ref={transcriptEndRef} />
+              </div>
+            </div>
+
+            {/* Scoped Prompt Composer (only rendered when grounded context is attached) */}
+            {action && contextEnvelope ? (
+              <form
+                onSubmit={(e) => void handlePromptSubmit(e)}
+                className="space-y-2 border-t border-border bg-background/80 p-3"
+              >
+                <div className="flex flex-wrap gap-1.5">
+                  {QUICK_PROMPT_KEYS[action].map((chipKey) => {
+                    const chipPrompt = t(`quickPrompts.${action}.${chipKey}`);
+                    return (
+                      <button
+                        key={chipKey}
+                        type="button"
+                        disabled={isStreaming || isCanceling}
+                        data-testid={`byoa-quick-prompt-${chipKey}`}
+                        onClick={() => {
+                          setDraftPrompt(chipPrompt);
+                          promptInputRef.current?.focus();
+                        }}
+                        className="ch-interactive rounded-full border border-border bg-muted/50 px-2.5 py-1 text-[11px] text-foreground hover:border-primary/40 hover:bg-primary/10 disabled:opacity-50"
+                      >
+                        {chipPrompt}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {!hasAvailableAdapter ? (
+                  <p role="alert" className="text-xs text-destructive">
+                    {t("composer.noAdapterAvailable")}
+                  </p>
+                ) : null}
+
+                {turnErrorText ? (
+                  <p role="alert" data-testid="byoa-turn-error" className="text-xs text-destructive">
+                    {turnErrorText}
+                  </p>
+                ) : null}
+
+                <div className="space-y-2">
+                  <Textarea
+                    ref={promptInputRef}
+                    rows={2}
+                    aria-label={t("composer.promptLabel")}
+                    data-testid="byoa-prompt-input"
+                    value={draftPrompt}
+                    disabled={isStreaming || isCanceling || !hasAvailableAdapter}
+                    onChange={(event) => setDraftPrompt(event.target.value)}
+                    onKeyDown={handlePromptKeyDown}
+                    placeholder={t("composer.promptPlaceholder")}
+                    className="min-h-[60px] resize-none text-xs"
+                  />
+                  <div className="flex items-center justify-end gap-2">
+                    {isStreaming || isCanceling ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={isCanceling}
+                        data-testid="byoa-stop-button"
+                        onClick={() => void cancelTurn()}
+                        className="gap-1.5"
+                      >
+                        {isCanceling ? (
+                          <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Square className="size-3 fill-current" aria-hidden="true" />
+                        )}
+                        {isCanceling ? t("composer.stopping") : t("composer.stop")}
+                      </Button>
+                    ) : (
+                      <Button
+                        type="submit"
+                        size="sm"
+                        data-testid="byoa-send-button"
+                        disabled={!draftPrompt.trim() || !hasAvailableAdapter}
+                        className="gap-1.5"
+                      >
+                        <Send className="size-3.5" aria-hidden="true" />
+                        {t("composer.send")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              </form>
+            ) : null}
+          </div>
+        )}
+      </aside>
+    </>
+  );
+}
