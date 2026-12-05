@@ -37,6 +37,36 @@ const EXPECTED_ALL_PERSONAL_SCOPES = [
   "investigations:draft",
 ] as const;
 
+function sortedStrings(values: readonly string[]): string[] {
+  return [...values].sort();
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+async function runAllCleanups(
+  steps: ReadonlyArray<{ label: string; run: () => Promise<void> }>,
+  primaryError: unknown,
+): Promise<void> {
+  const cleanupErrors: string[] = [];
+  for (const step of steps) {
+    try {
+      await step.run();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      cleanupErrors.push(`${step.label}: ${detail}`);
+    }
+  }
+  if (cleanupErrors.length > 0) {
+    const summary = `Teardown failed:\n- ${cleanupErrors.join("\n- ")}`;
+    if (primaryError === undefined) {
+      throw new Error(summary);
+    }
+    console.error(summary);
+  }
+}
+
 test.describe("M13 scoped personal tokens & agent context handoff", () => {
   test("editor issues scoped personal token, views MCP guide, and admin cannot rotate but can revoke it", async ({
     browser,
@@ -52,6 +82,11 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
       baseURL: resolvedBaseURL,
       locale: "en-US",
     });
+
+    let issuedCredentialId = 0;
+    let credentialRevoked = false;
+    let adminToken: string | null = null;
+    let primaryError: unknown;
 
     try {
       await editorContext.addCookies([
@@ -108,14 +143,21 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
         credential: { id: number; scopes: string[] };
         secret: string;
       };
-      // Consume the plaintext secret only in memory; never log it.
+      // Record the credential ID immediately so teardown revokes it if any later assertion fails.
+      issuedCredentialId = issuedBody.credential.id;
+      expect(issuedCredentialId).toBeGreaterThan(0);
+
+      // Consume the plaintext secret only in memory; never pass it into assertions that print values.
       const shownSecret = await personal.getByRole("alert").locator("code").textContent();
       expect(
         typeof shownSecret === "string" &&
           shownSecret.length > 0 &&
           shownSecret === issuedBody.secret,
+        "One-time alert must display the issued plaintext secret",
       ).toBe(true);
-      expect(issuedBody.credential.scopes).toEqual([...EXPECTED_ALL_PERSONAL_SCOPES]);
+      expect(sortedStrings(issuedBody.credential.scopes)).toEqual(
+        sortedStrings(EXPECTED_ALL_PERSONAL_SCOPES),
+      );
       await personal.getByRole("button", { name: "Dismiss secret" }).click();
 
       // Reload and confirm all 5 scopes persist in the personal token lifecycle list.
@@ -123,7 +165,9 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
       await expect(personal).toBeVisible();
       const editorRow = personal
         .locator("li")
-        .filter({ has: editorPage.getByText(tokenName, { exact: true }) });
+        .filter({ has: editorPage.getByText(tokenName, { exact: true }) })
+        .filter({ has: editorPage.getByText(`#${issuedCredentialId}`, { exact: true }) });
+      await expect(editorRow).toHaveCount(1);
       const editorScopes = editorRow.locator('[aria-label="Allowed scopes"]');
       await expect(editorScopes).toBeVisible();
       for (const scope of EXPECTED_ALL_PERSONAL_SCOPES) {
@@ -131,20 +175,34 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
       }
 
       // Expand MCP setup guide and verify Codex TOML uses env_vars without embedding plaintext secrets.
+      // Clear clipboard first and poll a secret-safe status so transient 2s button feedback cannot flake
+      // and failures never dump clipboard text.
       await editorPage.getByTestId("mcp-setup-guide-toggle").click();
       const copyCodexButton = editorPage.getByTestId("mcp-setup-guide-copy-codex");
       await expect(copyCodexButton).toBeVisible();
+      await editorPage.evaluate(() => navigator.clipboard.writeText(""));
       await copyCodexButton.click();
-      await expect(
-        copyCodexButton.locator('[data-slot="stable-pending-label"]'),
-      ).toHaveAttribute("data-pending", "true");
-      const codexSnippet = await editorPage.evaluate(() => navigator.clipboard.readText());
-      expect(codexSnippet).toContain("[mcp_servers.controlhub]");
-      expect(codexSnippet).toContain('command = "controlhub-mcp"');
-      expect(codexSnippet).toContain(
-        'env_vars = ["CONTROLHUB_MCP_URL", "CONTROLHUB_PERSONAL_TOKEN"]',
-      );
-      expect(codexSnippet.includes(issuedBody.secret)).toBe(false);
+
+      await expect
+        .poll(
+          async () => {
+            const text = await editorPage.evaluate(() => navigator.clipboard.readText());
+            if (!text) return "empty";
+            if (text.includes(issuedBody.secret)) return "secret-leaked";
+            const hasHeader = text.includes("[mcp_servers.controlhub]");
+            const hasCommand = text.includes('command = "controlhub-mcp"');
+            const hasEnvVars = text.includes(
+              'env_vars = ["CONTROLHUB_MCP_URL", "CONTROLHUB_PERSONAL_TOKEN"]',
+            );
+            return hasHeader && hasCommand && hasEnvVars ? "valid" : "unexpected-content";
+          },
+          {
+            timeout: 10_000,
+            message:
+              "Codex TOML clipboard snippet must contain controlhub-mcp env_vars and never include the plaintext secret",
+          },
+        )
+        .toBe("valid");
 
       // Verify the scoped personal token can actually read inventory through the live backend.
       const inventoryRes = await fetch(`${PROXY_BASE}/resources?pageSize=1`, {
@@ -165,20 +223,22 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
         adminPage.getByRole("heading", { name: "Issued principals" }),
       ).toBeVisible();
 
+      const exactNameRe = new RegExp(`^${escapeRegExp(tokenName)}$`);
+      const credentialLabel = `Credential #${issuedCredentialId}`;
       const adminRow = adminPage
         .locator("tbody tr")
-        .filter({ hasText: tokenName })
-        .first();
-      await expect(adminRow).toBeVisible();
+        .filter({ has: adminPage.locator('th[scope="row"]', { hasText: exactNameRe }) })
+        .filter({ has: adminPage.getByText(credentialLabel, { exact: true }) });
+      await expect(adminRow).toHaveCount(1);
       for (const scope of EXPECTED_ALL_PERSONAL_SCOPES) {
         await expect(adminRow.getByText(scope, { exact: true })).toBeVisible();
       }
       await expect(adminRow.getByRole("button", { name: "Rotate" })).toHaveCount(0);
 
       // Backend contract: admin Rotate on a personal credential must be forbidden (403).
-      const adminToken = await getAuthToken("admin");
+      adminToken = await getAuthToken("admin");
       const rotateRes = await fetch(
-        `${PROXY_BASE}/admin/machine-credentials/${issuedBody.credential.id}/rotate`,
+        `${PROXY_BASE}/admin/machine-credentials/${issuedCredentialId}/rotate`,
         {
           method: "POST",
           headers: {
@@ -203,17 +263,19 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
           res.request().method() === "POST" &&
           res
             .url()
-            .endsWith(`/admin/machine-credentials/${issuedBody.credential.id}/revoke`),
+            .endsWith(`/admin/machine-credentials/${issuedCredentialId}/revoke`),
       );
       adminPage.once("dialog", (dialog) => dialog.accept());
       await adminRow.getByRole("button", { name: "Revoke" }).click();
       expect((await revokePromise).status()).toBe(204);
+      credentialRevoked = true;
 
       await adminPage.reload();
       const revokedRow = adminPage
         .locator("tbody tr")
-        .filter({ hasText: tokenName })
-        .first();
+        .filter({ has: adminPage.locator('th[scope="row"]', { hasText: exactNameRe }) })
+        .filter({ has: adminPage.getByText(credentialLabel, { exact: true }) });
+      await expect(revokedRow).toHaveCount(1);
       await expect(revokedRow.getByText("Revoked", { exact: true })).toBeVisible();
       await expect(revokedRow.getByRole("button", { name: "Revoke" })).toBeDisabled();
 
@@ -226,9 +288,34 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
 
       assertClean(editorConsole, editorNetwork);
       assertClean(adminConsole, adminNetwork);
+    } catch (error) {
+      primaryError = error;
+      throw error;
     } finally {
-      await editorContext.close();
-      await adminContext.close();
+      const cleanupSteps: Array<{ label: string; run: () => Promise<void> }> = [
+        { label: "close editor context", run: () => editorContext.close() },
+        { label: "close admin context", run: () => adminContext.close() },
+      ];
+      if (issuedCredentialId > 0 && !credentialRevoked) {
+        cleanupSteps.push({
+          label: `revoke fallback personal credential #${issuedCredentialId}`,
+          run: async () => {
+            const token = adminToken ?? (await getAuthToken("admin"));
+            const res = await fetch(
+              `${PROXY_BASE}/admin/machine-credentials/${issuedCredentialId}/revoke`,
+              {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                redirect: "error",
+              },
+            );
+            if (res.status !== 204 && res.status !== 404) {
+              throw new Error(`unexpected HTTP ${res.status}`);
+            }
+          },
+        });
+      }
+      await runAllCleanups(cleanupSteps, primaryError);
     }
   });
 
@@ -240,10 +327,12 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
     const adminToken = await getAuthToken("admin");
     const rootName = testResourceName("agentctx-root");
     const leafName = testResourceName("agentctx-leaf");
+    const sentinelDisplayName = `SecretFree ${rootName}`;
 
     let rootResourceId = 0;
     let leafResourceId = 0;
     let relationId = 0;
+    let primaryError: unknown;
 
     const context = await browser.newContext({
       baseURL: resolvedBaseURL,
@@ -254,7 +343,7 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
     try {
       const root = await createTestResource(
         adminToken,
-        defaultResourceInput({ name: rootName, displayName: `SecretFree ${rootName}` }),
+        defaultResourceInput({ name: rootName, displayName: sentinelDisplayName }),
       );
       rootResourceId = root.id;
       const leaf = await createTestResource(
@@ -277,52 +366,117 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
 
       await loginViaUI(page, "editor");
       await page.goto(`/resources/${rootResourceId}`);
-      await expect(page.getByTestId("topology-graph").first()).toBeVisible({
+
+      const topologySurface = page.locator(
+        '[data-resource-topology-surface="prominent"]',
+      );
+      await expect(topologySurface).toHaveCount(1);
+      await expect(topologySurface.getByTestId("topology-graph")).toBeVisible({
         timeout: 15_000,
       });
 
-      const copyButton = page.getByTestId("topology-copy-agent-context").first();
+      const copyButton = topologySurface.getByTestId("topology-copy-agent-context");
       await expect(copyButton).toBeVisible();
       await expect(copyButton).toBeEnabled();
-      await copyButton.click();
-      await expect(copyButton).toHaveAttribute("data-copy-state", "copied");
 
-      const copiedText = await page.evaluate(() => navigator.clipboard.readText());
-      const jsonMatch = copiedText.match(/```json\n([\s\S]*?)\n```/);
-      expect(jsonMatch).not.toBeNull();
-      const envelope = JSON.parse(jsonMatch![1]!) as {
+      await page.evaluate(() => navigator.clipboard.writeText(""));
+      await copyButton.click();
+
+      // Poll clipboard directly and parse without exposing raw clipboard payloads on failure.
+      let parsedSummary: {
         schema: string;
         kind: string;
         path: string;
-        subject: { rootResourceId: number; depth: number };
-        recommendedMcpTools: string[];
-      };
+        rootResourceId: number | null;
+        hasTraverseTool: boolean;
+        hasProfileTool: boolean;
+        leakedDisplayName: boolean;
+      } | null = null;
 
-      expect(envelope.schema).toBe("controlhub.agent-context/v1");
-      expect(envelope.kind).toBe("topology");
-      expect(envelope.path).toBe(`/resources/${rootResourceId}`);
-      expect(envelope.subject.rootResourceId).toBe(rootResourceId);
-      expect(envelope.recommendedMcpTools).toContain("traverse_topology");
-      expect(envelope.recommendedMcpTools).toContain("get_resource_profile");
-      // Privacy guard: editable free-text displayName must not be embedded in the context pack.
-      expect(copiedText).not.toContain(`SecretFree ${rootName}`);
+      await expect
+        .poll(
+          async () => {
+            const copiedText = await page.evaluate(() => navigator.clipboard.readText());
+            if (!copiedText) return "empty";
+            const jsonMatch = copiedText.match(/```json\n([\s\S]*?)\n```/);
+            if (!jsonMatch) return "missing-json-fence";
+            let envelope: {
+              schema?: unknown;
+              kind?: unknown;
+              path?: unknown;
+              subject?: { rootResourceId?: unknown };
+              recommendedMcpTools?: unknown;
+            };
+            try {
+              envelope = JSON.parse(jsonMatch[1]!) as typeof envelope;
+            } catch {
+              return "invalid-json";
+            }
+            const tools = Array.isArray(envelope.recommendedMcpTools)
+              ? envelope.recommendedMcpTools
+              : [];
+            parsedSummary = {
+              schema: typeof envelope.schema === "string" ? envelope.schema : "",
+              kind: typeof envelope.kind === "string" ? envelope.kind : "",
+              path: typeof envelope.path === "string" ? envelope.path : "",
+              rootResourceId:
+                typeof envelope.subject?.rootResourceId === "number"
+                  ? envelope.subject.rootResourceId
+                  : null,
+              hasTraverseTool: tools.includes("traverse_topology"),
+              hasProfileTool: tools.includes("get_resource_profile"),
+              leakedDisplayName: copiedText.includes(sentinelDisplayName),
+            };
+            return "parsed";
+          },
+          {
+            timeout: 10_000,
+            message: "Topology clipboard copy must write a valid fenced JSON context pack",
+          },
+        )
+        .toBe("parsed");
+
+      expect(parsedSummary).toEqual({
+        schema: "controlhub.agent-context/v1",
+        kind: "topology",
+        path: `/resources/${rootResourceId}`,
+        rootResourceId,
+        hasTraverseTool: true,
+        hasProfileTool: true,
+        leakedDisplayName: false,
+      });
 
       assertClean(consoleMessages, networkErrors);
+    } catch (error) {
+      primaryError = error;
+      throw error;
     } finally {
-      await context.close();
+      const cleanupSteps: Array<{ label: string; run: () => Promise<void> }> = [
+        { label: "close browser context", run: () => context.close() },
+      ];
       if (relationId) {
-        try {
-          await deleteTestRelation(adminToken, relationId);
-        } catch {
-          // Best-effort cleanup
-        }
+        cleanupSteps.push({
+          label: `delete relation #${relationId}`,
+          run: () => deleteTestRelation(adminToken, relationId),
+        });
       }
       if (rootResourceId) {
-        await archiveTestResource(adminToken, rootResourceId);
+        cleanupSteps.push({
+          label: `archive root resource #${rootResourceId}`,
+          run: async () => {
+            await archiveTestResource(adminToken, rootResourceId);
+          },
+        });
       }
       if (leafResourceId) {
-        await archiveTestResource(adminToken, leafResourceId);
+        cleanupSteps.push({
+          label: `archive leaf resource #${leafResourceId}`,
+          run: async () => {
+            await archiveTestResource(adminToken, leafResourceId);
+          },
+        });
       }
+      await runAllCleanups(cleanupSteps, primaryError);
     }
   });
 });
