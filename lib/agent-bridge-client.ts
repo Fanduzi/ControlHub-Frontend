@@ -3,6 +3,8 @@ import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
 const SESSION_CREATE_TIMEOUT_MS = 45_000;
+const SESSION_CREATE_BODY_TIMEOUT_MS = 10_000;
+const APPROVAL_RESOLVE_TIMEOUT_MS = 15_000;
 const PAIR_TIMEOUT_MS = 15_000;
 const CAPABILITIES_TIMEOUT_MS = 10_000;
 const TURN_START_TIMEOUT_MS = 15_000;
@@ -371,17 +373,24 @@ function validateCapabilities(value: unknown, status: number): BridgeCapabilitie
 function withDeadline(
   callerSignal: AbortSignal | undefined,
   timeoutMs: number,
-): { signal: AbortSignal; clear: () => void } {
+): { signal: AbortSignal; reset: (nextTimeoutMs: number) => void; clear: () => void } {
   callerSignal?.throwIfAborted();
   const controller = new AbortController();
   const abortRequest = () => controller.abort(callerSignal?.reason);
   callerSignal?.addEventListener("abort", abortRequest, { once: true });
-  const timer = setTimeout(
-    () => controller.abort(new BridgeClientError("network_error", 0)),
-    timeoutMs,
-  );
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const reset = (nextTimeoutMs: number) => {
+    if (controller.signal.aborted) return;
+    clearTimeout(timer);
+    timer = setTimeout(
+      () => controller.abort(new BridgeClientError("network_error", 0)),
+      nextTimeoutMs,
+    );
+  };
+  reset(timeoutMs);
   return {
     signal: controller.signal,
+    reset,
     clear: () => {
       clearTimeout(timer);
       callerSignal?.removeEventListener("abort", abortRequest);
@@ -546,7 +555,7 @@ export async function createBridgeSession(
       },
       { ...options, signal: deadline.signal },
     );
-    deadline.clear();
+    deadline.reset(SESSION_CREATE_BODY_TIMEOUT_MS);
     const body = await readBridgeJson(response) as Partial<BridgeSessionResponse> | null;
     if (!isNonEmptyString(body?.sessionId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return body as BridgeSessionResponse;
@@ -627,16 +636,24 @@ export async function resolveBridgeApproval(
   options?: BridgeRequestOptions,
 ): Promise<BridgeApprovalResolveResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  const response = await performBridgeFetch(
-    `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(approvalId)}`,
-    {
-      method: "POST",
-      headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify(input),
-    },
-    options,
-  );
-  return (await response.json()) as BridgeApprovalResolveResponse;
+  const deadline = withDeadline(options?.signal, APPROVAL_RESOLVE_TIMEOUT_MS);
+  try {
+    const response = await performBridgeFetch(
+      `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/approvals/${encodeURIComponent(approvalId)}`,
+      {
+        method: "POST",
+        headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
+        body: JSON.stringify(input),
+      },
+      { ...options, signal: deadline.signal },
+    );
+    return (await readBridgeJson(response)) as BridgeApprovalResolveResponse;
+  } catch (error) {
+    deadline.signal.throwIfAborted();
+    throw error;
+  } finally {
+    deadline.clear();
+  }
 }
 
 export async function closeBridgeSession(

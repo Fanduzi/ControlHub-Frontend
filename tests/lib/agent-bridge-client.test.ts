@@ -215,7 +215,7 @@ describe("lib/agent-bridge-client", () => {
         .rejects.toMatchObject({ code: "unknown_error", message: "unknown_error", status: 500 });
     });
 
-    it("lets session startup exceed 30 seconds and reads a 201 body past the 45-second deadline", async () => {
+    it("gives a late 201 session response a fresh deadline to read its body", async () => {
       vi.useFakeTimers();
       try {
         const headers = Promise.withResolvers<Response>();
@@ -237,10 +237,10 @@ describe("lib/agent-bridge-client", () => {
           },
         }), { status: 201 });
 
-        await vi.advanceTimersByTimeAsync(31_000);
+        await vi.advanceTimersByTimeAsync(44_000);
         expect(signal.aborted).toBe(false);
         headers.resolve(response);
-        await vi.advanceTimersByTimeAsync(46_000);
+        await vi.advanceTimersByTimeAsync(2_000);
         expect(signal.aborted).toBe(false);
         body.resolve();
         await resolved;
@@ -257,6 +257,18 @@ describe("lib/agent-bridge-client", () => {
       {
         endpoint: "capabilities", timeoutMs: 10_000, status: 200,
         request: (fetchImpl: typeof fetch) => getBridgeCapabilities(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
+      },
+      {
+        endpoint: "session create", timeoutMs: 10_000, status: 201,
+        request: (fetchImpl: typeof fetch) => createBridgeSession(DEFAULT_BRIDGE_URL, "token", {
+          adapter: "codex", action: "query_assist", context: buildQueryErrorContext({ targetId: 30 }),
+        }, { fetchImpl }),
+      },
+      {
+        endpoint: "approval resolve", timeoutMs: 15_000, status: 200,
+        request: (fetchImpl: typeof fetch) => resolveBridgeApproval(DEFAULT_BRIDGE_URL, "token", "sess_1", "appr_1", {
+          decision: "approve",
+        }, { fetchImpl }),
       },
       {
         endpoint: "turn start", timeoutMs: 15_000, status: 200,
@@ -281,7 +293,7 @@ describe("lib/agent-bridge-client", () => {
           response = new Response(new ReadableStream<Uint8Array>({
             start(controller) {
               controller.enqueue(new TextEncoder().encode("{"));
-              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+              signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
             },
           }), { status });
           return response;
@@ -291,9 +303,9 @@ describe("lib/agent-bridge-client", () => {
 
         await vi.advanceTimersByTimeAsync(timeoutMs - 1);
         expect(response.bodyUsed).toBe(true);
-        expect(signal.aborted).toBe(false);
+        expect(signal?.aborted ?? false).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
-        expect(signal.aborted).toBe(true);
+        expect(signal?.aborted).toBe(true);
         expect(await result).toMatchObject({ code: "network_error", status: 0 });
       } finally {
         vi.useRealTimers();

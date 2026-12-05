@@ -215,15 +215,21 @@ describe("ByoaCopilotDrawer", () => {
     expect(card.getAllByRole("code").map((tool) => tool.textContent)).toEqual(expected);
   });
 
-  it("disables worksheet insertion for assistant SQL with no local binding", async () => {
-    const insertHandler = vi.fn<QueryInsertHandler>().mockReturnValue({ ok: true });
+  it.each([true, false])("disables unbound SQL insertion and explains the current destination (workbench=%s)", async (isOnWorkbench) => {
+    const insertHandler = isOnWorkbench ? vi.fn<QueryInsertHandler>().mockReturnValue({ ok: true }) : undefined;
     const { emit } = await startTurn({ withBinding: false, insertHandler });
     await act(async () => {
       emit(1, "message.delta", { delta: "```sql\nSELECT 1;\n```" });
       emit(2, "turn.completed", { stopReason: "end_turn" });
     });
-    expect(screen.getByTestId("byoa-insert-sql-button")).toBeDisabled();
-    expect(insertHandler).not.toHaveBeenCalled();
+    const proposal = within(screen.getByTestId("byoa-sql-proposal-card"));
+    expect(proposal.getByTestId("byoa-insert-sql-button")).toBeDisabled();
+    if (isOnWorkbench) {
+      expect(proposal.getByText("Switch to a matching SQL worksheet to insert directly.")).toBeVisible();
+      expect(proposal.queryByText(en.byoa.sqlProposal.openWorkbenchHint)).not.toBeInTheDocument();
+    } else {
+      expect(proposal.getByText(en.byoa.sqlProposal.openWorkbenchHint)).toBeVisible();
+    }
   });
 
   it.each([
@@ -329,8 +335,8 @@ describe("ByoaCopilotDrawer", () => {
     const card = within(screen.getByTestId("byoa-approval-card-scope"));
     expect(card.getByTestId("byoa-approval-option-scope-opt-1")).toHaveAccessibleName("Allow always");
     expect(card.queryByRole("button", { name: "Allow once" })).toBeNull();
-    expect(card.getByTestId("byoa-approval-option-scope-opt-2")).toHaveAccessibleName("Reject once: Reject always");
-    expect(card.getByTestId("byoa-approval-option-scope-opt-3")).toHaveAccessibleName("Reject once: Allow once");
+    expect(card.getByTestId("byoa-approval-option-scope-opt-2")).toHaveAccessibleName("Reject once (1): Reject always");
+    expect(card.getByTestId("byoa-approval-option-scope-opt-3")).toHaveAccessibleName("Reject once (2): Allow once");
     expect(card.getByRole("button", { name: en.byoa.approval.unsupportedOption })).toBeDisabled();
   });
 
@@ -354,8 +360,10 @@ describe("ByoaCopilotDrawer", () => {
   });
 
   it.each([
-    { names: ["  Scope A  ", "Scope B"], labels: ["Allow once: Scope A", "Allow once: Scope B"] },
-    { names: ["Same name", " Same name "], labels: ["Allow once (1)", "Allow once (2)"] },
+    { names: ["  Scope A  ", "Scope B"], labels: ["Allow once (1): Scope A", "Allow once (2): Scope B"] },
+    { names: ["Scope", "Scope\u200B"], labels: ["Allow once (1): Scope", "Allow once (2): Scope"] },
+    { names: ["Café", "Cafe\u0301"], labels: ["Allow once (1): Café", "Allow once (2): Café"] },
+    { names: ["Same name", " Same name "], labels: ["Allow once (1): Same name", "Allow once (2): Same name"] },
     { names: ["   ", "\n"], labels: ["Allow once (1)", "Allow once (2)"] },
   ])("uses canonical approval labels and distinguishes duplicate kinds with names $names", ({ names, labels }) => {
     render(
@@ -376,9 +384,30 @@ describe("ByoaCopilotDrawer", () => {
       </NextIntlClientProvider>,
     );
     const card = within(screen.getByTestId("byoa-approval-card-hinted"));
-    expect(card.getByTestId("byoa-approval-option-hinted-opt-0")).toHaveAccessibleName(labels[0]);
-    expect(card.getByTestId("byoa-approval-option-hinted-opt-1")).toHaveAccessibleName(labels[1]);
+    const firstOption = card.getByTestId("byoa-approval-option-hinted-opt-0");
+    const secondOption = card.getByTestId("byoa-approval-option-hinted-opt-1");
+    expect(firstOption).toHaveAccessibleName(labels[0]);
+    expect(secondOption).toHaveAccessibleName(labels[1]);
+    expect(firstOption).toHaveClass("whitespace-normal", "break-words");
+    expect(secondOption).toHaveClass("whitespace-normal", "break-words");
     expect(card.getByTestId("byoa-approval-option-hinted-always")).toHaveAccessibleName("Allow always");
+  });
+
+  it("scrolls to a replacement approval when both events arrive in one batch", async () => {
+    const { emit } = await startTurn();
+    await act(async () => { emit(1, "approval.requested", { approvalId: "approval-1" }); });
+    expect(screen.getByTestId("byoa-approval-card-approval-1")).toBeVisible();
+    scrollIntoView.mockClear();
+
+    await act(async () => {
+      emit(2, "approval.resolved", { approvalId: "approval-1", decision: "approve" });
+      emit(3, "approval.requested", { approvalId: "approval-2", detail: "Review\n".repeat(100) });
+    });
+    const approvals = screen.getByTestId("byoa-approval-section");
+    expect(within(approvals).getByTestId("byoa-approval-card-approval-2")).toBeVisible();
+    expect(within(approvals).queryByTestId("byoa-approval-card-approval-1")).not.toBeInTheDocument();
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(approvals.parentElement?.lastElementChild);
   });
 
   it("keeps following the live tail after an approval scroll and resolution", async () => {

@@ -2736,6 +2736,7 @@
       "inserted": "Inserted into draft",
       "insertHelper": "Loads into the draft only — Backend enforces read-only governance when you click Run",
       "openWorkbenchHint": "Open Query Workbench to insert directly",
+      "sqlWorksheetRequired": "Switch to a matching SQL worksheet to insert directly.",
       "copyButton": "Copy SQL",
       "copied": "Copied",
       "limitReached": "Worksheet limit reached — close a tab first",

@@ -590,6 +590,36 @@ describe("BYOA request lifecycle", () => {
     expect(options?.[1]?.kind).toBe("allow_once");
   });
 
+  it("makes an approval interactive again after the response body times out", async () => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Check the worksheet"); });
+    await act(async () => { stream.emit(1, "approval.requested", { approvalId: "approval_1" }); });
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(async (_url: string, init?: RequestInit) => {
+      const signal = init?.signal;
+      return new Response(new ReadableStream({
+        start(controller) {
+          signal?.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+      }));
+    });
+
+    let approval!: Promise<void>;
+    act(() => { approval = hook.result.current.resolveApproval("approval_1", "approve"); });
+    expect(hook.result.current.pendingApprovals[0]?.submitting).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(hook.result.current.pendingApprovals[0]).toMatchObject({ approvalId: "approval_1", submitting: false });
+    expect(hook.result.current.turnErrorCode).toBe("network_error");
+    await approval;
+
+    fetchMock.mockResolvedValueOnce(Response.json({ approvalId: "approval_1", decision: "decline" }));
+    await act(async () => { await hook.result.current.resolveApproval("approval_1", "decline"); });
+    expect(requestsTo("/approvals/approval_1")).toHaveLength(2);
+    expect(hook.result.current.pendingApprovals).toEqual([]);
+  });
+
   it("keeps approval submission single-flight before React renders the disabled controls", async () => {
     const hook = await connect();
     const stream = eventStream();

@@ -293,6 +293,10 @@ function isStatementReadOnly(tokens: readonly SqlToken[]): boolean {
   );
 }
 
+function trimAsciiWhitespace(value: string): string {
+  return value.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
+}
+
 /**
  * Deterministic client-side pre-filter for SQL proposals offered as one-click
  * worksheet draft inserts. Rejects obvious mutations, multiple statements,
@@ -301,7 +305,7 @@ function isStatementReadOnly(tokens: readonly SqlToken[]): boolean {
  */
 export function isReadOnlySqlProposal(sql: string, dialect: ByoaSqlDialect = "generic"): boolean {
   if (typeof sql !== "string") return false;
-  const trimmed = sql.trim();
+  const trimmed = trimAsciiWhitespace(sql);
   if (!trimmed) return false;
   if (new TextEncoder().encode(trimmed).byteLength > MAX_PROPOSAL_UTF8_BYTES) {
     return false;
@@ -319,7 +323,7 @@ export function isReadOnlySqlProposal(sql: string, dialect: ByoaSqlDialect = "ge
 
 function normalizeBlockSql(lines: readonly string[], fenceIndent: number): string {
   const dedented = lines.map((line) => line.replace(/^ {0,3}/, (indent) => indent.slice(fenceIndent)));
-  return dedented.join("\n").trim();
+  return trimAsciiWhitespace(dedented.join("\n"));
 }
 
 /**

@@ -39,6 +39,11 @@ describe("lib/byoa-sql-extract", () => {
     ]);
   });
 
+  it("preserves non-ASCII whitespace in a PostgreSQL alias at the SQL block boundary", () => {
+    expect(extractSqlProposals("```sql\nSELECT 1 AS label\u00a0\n```", "postgresql"))
+      .toEqual(["SELECT 1 AS label\u00a0"]);
+  });
+
   it("supports mysql, postgres, and tilde fences, plus EXPLAIN/SHOW/DESCRIBE read-only statements", () => {
     const markdown = [
       "```mysql",

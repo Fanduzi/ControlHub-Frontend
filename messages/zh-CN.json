@@ -2736,6 +2736,7 @@
       "inserted": "已插入草稿",
       "insertHelper": "仅载入草稿 — 点击运行后由后端强制执行只读治理",
       "openWorkbenchHint": "打开查询工作台即可一键载入草稿",
+      "sqlWorksheetRequired": "切换到匹配的 SQL 工作表后可直接插入。",
       "copyButton": "复制 SQL",
       "copied": "已复制",
       "limitReached": "工作表数量已达上限，请先关闭标签页",

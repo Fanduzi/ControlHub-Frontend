@@ -101,10 +101,14 @@ function TopologyPanelInner({
   const [byoaClosingExpanded, setByoaClosingExpanded] = useState(false);
   const [optimisticExpanded, setOptimisticExpanded] = useState(false);
   const pendingExpandedRef = useRef<boolean | null>(null);
+  const prevUrlExpandedRef = useRef(urlExpanded);
 
   useEffect(() => {
-    if (urlSync && pendingExpandedRef.current === urlExpanded) pendingExpandedRef.current = null;
-  }, [urlSync, urlExpanded, urlParams]);
+    if (prevUrlExpandedRef.current !== urlExpanded) {
+      prevUrlExpandedRef.current = urlExpanded;
+      pendingExpandedRef.current = null;
+    }
+  }, [urlExpanded]);
 
   const depth = urlSync ? urlDepth : localDepth;
   const direction = urlSync ? urlDirection : localDirection;
@@ -239,13 +243,13 @@ function TopologyPanelInner({
       }
       setOptimisticExpanded(urlSync && v);
       if (urlSync) {
-        pendingExpandedRef.current = v;
+        pendingExpandedRef.current = v === urlExpanded ? null : v;
         updateUrlParams({ topologyExpanded: v ? "1" : null });
       } else {
         setLocalExpanded(v);
       }
     },
-    [byoaOpen, urlSync, updateUrlParams, setByoaOpen],
+    [byoaOpen, urlSync, urlExpanded, updateUrlParams, setByoaOpen],
   );
 
   function closeForByoa() {

@@ -689,6 +689,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   }, [targetsById]);
 
   const { registerQueryInsertHandler } = useByoaCopilot();
+  const sqlSupported = Boolean(worksheetTarget && !isNativeCommandTarget);
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       const source = session.active;
@@ -735,8 +736,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       localWorkspaceChangedRef.current = true;
       setActiveTab("worksheet");
       return { ok: true };
-    });
-  }, [registerQueryInsertHandler, session]);
+    }, { sqlSupported });
+  }, [registerQueryInsertHandler, session, sqlSupported]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));

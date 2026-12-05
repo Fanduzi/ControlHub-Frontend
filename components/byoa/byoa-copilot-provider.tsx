@@ -153,9 +153,10 @@ export interface ByoaCopilotContextValue {
   messages: ByoaTranscriptMessage[];
   pendingApprovals: ByoaPendingApproval[];
 
+  isOnQueryWorkbench: boolean;
   canInsertSql: boolean;
   insertSqlIntoWorksheet: QueryInsertHandler;
-  registerQueryInsertHandler: (handler: QueryInsertHandler) => () => void;
+  registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
   beginSignOut: () => void;
@@ -205,6 +206,7 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   turnErrorCode: null,
   messages: [],
   pendingApprovals: [],
+  isOnQueryWorkbench: false,
   canInsertSql: false,
   insertSqlIntoWorksheet: () => ({ ok: false, reason: "unavailable" }),
   registerQueryInsertHandler: () => () => {},
@@ -279,7 +281,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [turnErrorCode, setTurnErrorCode] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<ByoaPendingApproval[]>([]);
-  const [canInsertSql, setCanInsertSql] = useState(false);
+  const [querySqlSupported, setQuerySqlSupported] = useState<boolean | null>(null);
+  const isOnQueryWorkbench = querySqlSupported !== null;
+  const canInsertSql = querySqlSupported === true;
 
   // Ephemeral session token lives strictly in React memory — NEVER written to web storage.
   const connectionRef = useRef<BridgeConnection | null>(null);
@@ -289,7 +293,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const activeTurnIdRef = useRef<string | null>(null);
   const lastSeqRef = useRef(0);
   const sseAbortRef = useRef<AbortController | null>(null);
-  const queryInsertHandlerRef = useRef<QueryInsertHandler | null>(null);
+  const queryInsertHandlerRef = useRef<{ handler: QueryInsertHandler; sqlSupported: boolean } | null>(null);
   const turnStatusRef = useRef<ByoaTurnStatus>("idle");
   const actionRef = useRef<BridgeAction | null>(null);
   const contextEnvelopeRef = useRef<AgentContextEnvelopeV1 | null>(null);
@@ -775,19 +779,21 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     [resetSession, setDraftPrompt],
   );
 
-  const registerQueryInsertHandler = useCallback((handler: QueryInsertHandler) => {
-    queryInsertHandlerRef.current = handler;
-    setCanInsertSql(true);
+  const registerQueryInsertHandler = useCallback<ByoaCopilotContextValue["registerQueryInsertHandler"]>((handler, options) => {
+    const registration = { handler, sqlSupported: options?.sqlSupported !== false };
+    queryInsertHandlerRef.current = registration;
+    setQuerySqlSupported(registration.sqlSupported);
     return () => {
-      if (queryInsertHandlerRef.current === handler) {
+      if (queryInsertHandlerRef.current === registration) {
         queryInsertHandlerRef.current = null;
-        setCanInsertSql(false);
+        setQuerySqlSupported(null);
       }
     };
   }, []);
 
   const insertSqlIntoWorksheet = useCallback<QueryInsertHandler>((draft) => {
-    return queryInsertHandlerRef.current?.(draft) ?? { ok: false, reason: "unavailable" };
+    const registration = queryInsertHandlerRef.current;
+    return registration?.sqlSupported ? registration.handler(draft) : { ok: false, reason: "unavailable" };
   }, []);
 
   const selectAdapter = useCallback((adapterId: string) => {
@@ -1138,6 +1144,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       turnErrorCode,
       messages,
       pendingApprovals,
+      isOnQueryWorkbench,
       canInsertSql,
       insertSqlIntoWorksheet,
       registerQueryInsertHandler,
@@ -1168,6 +1175,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       forceLocalDisconnect,
       draftPrompt,
       insertSqlIntoWorksheet,
+      isOnQueryWorkbench,
       messages,
       open,
       openWithContext,

@@ -1093,6 +1093,30 @@ describe("TopologyPanel", () => {
     expect(push).toHaveBeenNthCalledWith(2, "/resources/1?topologyExpanded=1&topologyDepth=2");
   });
 
+  it("preserves the expanded history entry after collapsing an uncommitted expansion", async () => {
+    const user = userEvent.setup();
+    const panel = () => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(panel());
+
+    await user.click(screen.getByTestId("topology-expand-button"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1?topologyExpanded=1");
+    expect(searchParams.has("topologyExpanded")).toBe(false);
+    await user.click(screen.getByTestId("topology-exit-expanded"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1");
+    expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+
+    searchParams = new URLSearchParams("topologyExpanded=1");
+    rerender(panel());
+    const overlay = screen.getByTestId("topology-expanded-overlay");
+    await user.click(within(overlay).getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1?topologyExpanded=1&topologyDepth=2");
+  });
+
   it("hands focus to BYOA and keeps it when Browser Back restores the expanded topology URL", async () => {
     const user = userEvent.setup();
     searchParams = new URLSearchParams("topologyExpanded=1");

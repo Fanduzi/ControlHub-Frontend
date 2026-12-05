@@ -4115,7 +4115,9 @@ describe("worksheet tab structure (UX-03)", () => {
     { engine: "redis", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
     { engine: "mongodb", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
     { engine: "mongo", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
-  ] as const)("scopes $engine BYOA drafts for $source ($historyDatabase, $historySchema), inserts=$inserts", async (scenario) => {
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true, source: "workbench", switchTo: "redis" },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true, source: "workbench", switchTo: "mongo" },
+  ] as const)("scopes $engine BYOA drafts for $source ($historyDatabase, $historySchema), inserts=$inserts, switch=$switchTo", async (scenario) => {
     const { engine, activeDatabase, historyDatabase, inserts } = scenario;
     const source = "source" in scenario ? scenario.source : "history";
     const user = userEvent.setup();
@@ -4140,10 +4142,19 @@ describe("worksheet tab structure (UX-03)", () => {
         pageInfo: pageInfoFor([]),
       });
     }
+    const switchTo = "switchTo" in scenario ? scenario.switchTo : undefined;
+    const nativeTarget = switchTo ? buildReadyTarget({
+      resourceId: 31,
+      connectionContext: { engine: switchTo === "mongo" ? "mongodb" : "redis" },
+      capability: { queryKind: switchTo, editorMode: switchTo, languageLabel: switchTo },
+    }) : null;
     mockGetQueryWorkspace.mockResolvedValueOnce({
       version: 1,
       updatedAt: "2026-12-05T12:00:00Z",
-      worksheets: [{ id: "source", name: "Source worksheet", targetResourceId: 30, activeDatabase, activeSchema, statement: "SELECT 0" }],
+      worksheets: [
+        { id: "source", name: "Source worksheet", targetResourceId: 30, activeDatabase, activeSchema, statement: "SELECT 0" },
+        ...(nativeTarget ? [{ id: "native", name: "Native worksheet", targetResourceId: 31, activeDatabase: null, statement: "" }] : []),
+      ],
     });
     mockListQueryExecutions.mockResolvedValue({
       nextCursor: null,
@@ -4180,7 +4191,7 @@ describe("worksheet tab structure (UX-03)", () => {
       render(
         <NextIntlClientProvider locale="en" messages={enMessages}>
           <ByoaCopilotProvider>
-            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+            <QueryEditorShell targets={nativeTarget ? [target, nativeTarget] : [target]} activeTarget={target} targetSelectionVersion={0}
               onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
             <ByoaCopilotDrawer />
           </ByoaCopilotProvider>
@@ -4201,6 +4212,17 @@ describe("worksheet tab structure (UX-03)", () => {
         expect(insert).toBeDisabled();
         expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
         return;
+      }
+      if (nativeTarget) {
+        expect(insert).toBeEnabled();
+        const destination = screen.getByRole("tab", { name: "Native worksheet" });
+        await user.click(destination);
+        expect(destination).toHaveAttribute("aria-selected", "true");
+        expect(insert).toBeDisabled();
+        expect(screen.getByText("Switch to a matching SQL worksheet to insert directly.")).toBeVisible();
+        expect(screen.queryByText(enMessages.byoa.sqlProposal.openWorkbenchHint)).not.toBeInTheDocument();
+        await user.click(screen.getByRole("tab", { name: "Source worksheet" }));
+        expect(insert).toBeEnabled();
       }
       await user.click(insert);
 

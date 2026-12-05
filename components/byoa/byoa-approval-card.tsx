@@ -31,7 +31,8 @@ function isApprovalOptionKind(kind: string | undefined): kind is ApprovalOptionK
 }
 
 function sanitizeOptionHint(name: string): string {
-  return name.replace(/\p{Bidi_Control}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 48).trimEnd();
+  const cleaned = name.replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim().normalize("NFC");
+  return [...cleaned].slice(0, 48).join("").trimEnd();
 }
 
 export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps) {
@@ -46,15 +47,9 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
   const submitting = Boolean(approval.submitting);
   const kindTotals: Partial<Record<ApprovalOptionKind, number>> = {};
   const kindOccurrences: Partial<Record<ApprovalOptionKind, number>> = {};
-  const kindNameCounts: Partial<Record<ApprovalOptionKind, Map<string, number>>> = {};
-  const optionHints = options?.map(({ name, kind }) => {
-    if (!isApprovalOptionKind(kind)) return "";
-    kindTotals[kind] = (kindTotals[kind] ?? 0) + 1;
-    const hint = sanitizeOptionHint(name);
-    const counts = (kindNameCounts[kind] ??= new Map<string, number>());
-    counts.set(hint, (counts.get(hint) ?? 0) + 1);
-    return hint;
-  });
+  for (const { kind } of options ?? []) {
+    if (isApprovalOptionKind(kind)) kindTotals[kind] = (kindTotals[kind] ?? 0) + 1;
+  }
 
   return (
     <section
@@ -105,15 +100,16 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {options !== undefined ? (
-          options.map(({ optionId, kind }, index) => {
+          options.map(({ optionId, kind, name }) => {
             const valid = isApprovalOptionKind(kind);
             const decision = valid ? OPTION_DECISIONS[kind] : null;
             let label = valid ? t(`approval.optionKinds.${kind}`) : t("approval.unsupportedOption");
             if (valid && (kindTotals[kind] ?? 0) > 1) {
               const occurrence = (kindOccurrences[kind] ?? 0) + 1;
               kindOccurrences[kind] = occurrence;
-              const hint = optionHints?.[index];
-              label += hint && kindNameCounts[kind]?.get(hint) === 1 ? `: ${hint}` : ` (${occurrence})`;
+              const hint = sanitizeOptionHint(name);
+              label += ` (${occurrence})`;
+              if (hint) label += `: ${hint}`;
             }
             return (
               <Button
@@ -121,6 +117,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
                 type="button"
                 size="sm"
                 variant={decision === "approve" ? "default" : "outline"}
+                className="h-auto min-h-8 max-w-full shrink whitespace-normal break-words py-1.5 text-left"
                 disabled={submitting || decision === null}
                 data-testid={`byoa-approval-option-${approval.approvalId}-${optionId}`}
                 onClick={() => {

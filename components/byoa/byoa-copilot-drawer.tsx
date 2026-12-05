@@ -125,14 +125,19 @@ function SqlProposalCard({
   sql,
   queryBinding,
   canInsertSql,
+  isOnQueryWorkbench,
   onInsert,
 }: {
   sql: string;
   queryBinding: QueryLocalBinding | null;
   canInsertSql: boolean;
+  isOnQueryWorkbench: boolean;
   onInsert: QueryInsertHandler;
 }) {
   const t = useTranslations("byoa");
+  const insertHelperKey = canInsertSql
+    ? "sqlProposal.insertHelper"
+    : isOnQueryWorkbench ? "sqlProposal.sqlWorksheetRequired" : "sqlProposal.openWorkbenchHint";
   const [insertFeedback, setInsertFeedback] = useState<
     "idle" | "inserted" | Exclude<QueryInsertResult, { ok: true }>["reason"]
   >("idle");
@@ -181,7 +186,7 @@ function SqlProposalCard({
       </pre>
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border bg-muted/25 px-2.5 py-2">
         <span className="text-[11px] text-muted-foreground">
-          {canInsertSql ? t("sqlProposal.insertHelper") : t("sqlProposal.openWorkbenchHint")}
+          {t(insertHelperKey)}
         </span>
         <Button
           type="button"
@@ -225,10 +230,12 @@ function SqlProposalCard({
 function TranscriptMessageCard({
   message,
   canInsertSql,
+  isOnQueryWorkbench,
   onInsertSql,
 }: {
   message: ByoaTranscriptMessage;
   canInsertSql: boolean;
+  isOnQueryWorkbench: boolean;
   onInsertSql: QueryInsertHandler;
 }) {
   const t = useTranslations("byoa");
@@ -358,6 +365,7 @@ function TranscriptMessageCard({
           sql={sql}
           queryBinding={queryBinding ?? null}
           canInsertSql={canInsertSql && Boolean(queryBinding)}
+          isOnQueryWorkbench={isOnQueryWorkbench}
           onInsert={onInsertSql}
         />
       ))}
@@ -394,6 +402,7 @@ export function ByoaCopilotDrawer() {
     messages,
     pendingApprovals,
     canInsertSql,
+    isOnQueryWorkbench,
     insertSqlIntoWorksheet,
     pair,
     cancelPairing,
@@ -419,6 +428,8 @@ export function ByoaCopilotDrawer() {
   const followTailRef = useRef(true);
   const programmaticScrollTopRef = useRef<number | null>(null);
   const previousMessageCountRef = useRef(messages.length);
+  const previousTailProgressKeyRef = useRef("");
+  const previousApprovalKeyRef = useRef("");
   const previousOpenRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const mobileViewportRef = useRef(false);
@@ -509,21 +520,29 @@ export function ByoaCopilotDrawer() {
     ])
     : "";
 
+  const approvalKey = pendingApprovals.map((approval) => approval.approvalId).join("|");
+
   useEffect(() => {
-    if ((open && !previousOpenRef.current) || messages.length > previousMessageCountRef.current) {
+    const opened = open && !previousOpenRef.current;
+    const messageCountChanged = messages.length !== previousMessageCountRef.current;
+    const tailProgressed = tailProgressKey !== previousTailProgressKeyRef.current;
+    const approvalArrived = approvalKey !== "" && approvalKey !== previousApprovalKeyRef.current;
+    if (opened || messages.length > previousMessageCountRef.current) {
       followTailRef.current = true;
     }
     previousOpenRef.current = open;
     previousMessageCountRef.current = messages.length;
+    previousTailProgressKeyRef.current = tailProgressKey;
+    previousApprovalKeyRef.current = open ? approvalKey : "";
 
     const container = transcriptScrollRef.current;
-    if (open && container && followTailRef.current) {
+    if (open && container && followTailRef.current && (opened || messageCountChanged || tailProgressed || approvalArrived)) {
       const previousTop = container.scrollTop;
       transcriptEndRef.current?.scrollIntoView?.({ block: "end" });
       // Ignore the scroll event for this position without consuming a later manual scroll.
       if (container.scrollTop !== previousTop) programmaticScrollTopRef.current = container.scrollTop;
     }
-  }, [open, messages.length, tailProgressKey, pendingApprovals.length]);
+  }, [open, messages.length, tailProgressKey, approvalKey]);
 
   if (!open) {
     return null;
@@ -1089,6 +1108,7 @@ export function ByoaCopilotDrawer() {
                     key={message.id}
                     message={message}
                     canInsertSql={canInsertSql}
+                    isOnQueryWorkbench={isOnQueryWorkbench}
                     onInsertSql={insertSqlIntoWorksheet}
                   />
                 ))}
