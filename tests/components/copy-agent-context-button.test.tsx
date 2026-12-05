@@ -1,4 +1,5 @@
-import { hydrateRoot } from "react-dom/client";
+import { useLayoutEffect } from "react";
+import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -136,53 +137,84 @@ describe("CopyAgentContextButton", () => {
       () => new Promise<boolean>((resolve) => { resolveFirst = resolve; }),
     );
 
-    const { rerender } = render(
-      <NextIntlClientProvider locale="en" messages={en}>
-        <CopyAgentContextButton
-          contextKey="ctx-A"
-          buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
-        />
-      </NextIntlClientProvider>,
-    );
+    function ResolveOnLayoutCommit({ run }: { run: boolean }) {
+      useLayoutEffect(() => {
+        if (run) {
+          resolveFirst(true);
+        }
+      }, [run]);
+      return null;
+    }
 
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Copy agent context" }));
-    });
+    const container = document.createElement("div");
+    document.body.appendChild(container);
+    const root = createRoot(container);
+    try {
+      await act(async () => {
+        root.render(
+          <NextIntlClientProvider locale="en" messages={en}>
+            <ResolveOnLayoutCommit run={false} />
+            <CopyAgentContextButton
+              contextKey="ctx-A"
+              buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
+            />
+          </NextIntlClientProvider>,
+        );
+      });
 
-    // Context changes before ctx-A's copy promise resolves
-    rerender(
-      <NextIntlClientProvider locale="en" messages={en}>
-        <CopyAgentContextButton
-          contextKey="ctx-B"
-          buildEnvelope={() => buildQueryErrorContext({ targetId: 2, errorCode: "query_timeout" })}
-        />
-      </NextIntlClientProvider>,
-    );
+      const button = container.querySelector("button")!;
+      await act(async () => {
+        fireEvent.click(button);
+      });
 
-    await act(async () => {
-      resolveFirst(true);
-      await Promise.resolve();
-    });
+      // Commit ctx-B outside act() so passive useEffect is scheduled on a
+      // separate task after layout commit, resolving ctx-A's copy promise in
+      // that exact commit-to-effect window before ctx-B's useEffect runs.
+      const actEnv = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+      const prevActEnv = actEnv.IS_REACT_ACT_ENVIRONMENT;
+      actEnv.IS_REACT_ACT_ENVIRONMENT = false;
+      try {
+        root.render(
+          <NextIntlClientProvider locale="en" messages={en}>
+            <ResolveOnLayoutCommit run />
+            <CopyAgentContextButton
+              contextKey="ctx-B"
+              buildEnvelope={() => buildQueryErrorContext({ targetId: 2, errorCode: "query_timeout" })}
+            />
+          </NextIntlClientProvider>,
+        );
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      } finally {
+        actEnv.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
+      }
 
-    expect(screen.getByRole("button", { name: "Copy agent context" })).toHaveAttribute(
-      "data-copy-state",
-      "idle",
-    );
-    expect(screen.getByRole("status")).toHaveTextContent("");
+      // Now flush ctx-B's scheduled passive useEffect and any resulting updates.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
 
-    // Switching back to ctx-A (revision 2) must also never reveal ctx-A's revision-0 copy result
-    rerender(
-      <NextIntlClientProvider locale="en" messages={en}>
-        <CopyAgentContextButton
-          contextKey="ctx-A"
-          buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
-        />
-      </NextIntlClientProvider>,
-    );
-    expect(screen.getByRole("button", { name: "Copy agent context" })).toHaveAttribute(
-      "data-copy-state",
-      "idle",
-    );
+      expect(button).toHaveAttribute("data-copy-state", "idle");
+      expect(container.querySelector('[role="status"]')).toHaveTextContent("");
+
+      // Switching back to ctx-A (revision 2) must also never reveal ctx-A's revision-0 copy result
+      await act(async () => {
+        root.render(
+          <NextIntlClientProvider locale="en" messages={en}>
+            <ResolveOnLayoutCommit run={false} />
+            <CopyAgentContextButton
+              contextKey="ctx-A"
+              buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
+            />
+          </NextIntlClientProvider>,
+        );
+      });
+      expect(button).toHaveAttribute("data-copy-state", "idle");
+    } finally {
+      await act(async () => {
+        root.unmount();
+      });
+      container.remove();
+    }
   });
 
   it("never resurrects stale Copied state across A -> B -> A context round-trip and locks all 3 label slots in one grid", async () => {
