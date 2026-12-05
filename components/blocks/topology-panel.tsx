@@ -99,12 +99,14 @@ function TopologyPanelInner({
   const [localRelationType, setLocalRelationType] = useState<string>();
   const [localExpanded, setLocalExpanded] = useState(false);
   const [byoaClosingExpanded, setByoaClosingExpanded] = useState(false);
+  const [optimisticExpanded, setOptimisticExpanded] = useState(false);
 
   const depth = urlSync ? urlDepth : localDepth;
   const direction = urlSync ? urlDirection : localDirection;
   const relationType = urlSync ? parsedUrlRelationType : localRelationType;
   if (byoaClosingExpanded && urlSync && !urlExpanded) setByoaClosingExpanded(false);
-  const expanded = (urlSync ? urlExpanded : localExpanded) && !byoaClosingExpanded;
+  if (optimisticExpanded && urlSync && urlExpanded) setOptimisticExpanded(false);
+  const expanded = (urlSync ? urlExpanded || optimisticExpanded : localExpanded) && !byoaClosingExpanded;
   // Browser Back can restore `topologyExpanded=1` behind an open BYOA drawer; two focus
   // traps must never stack, so the dialog stays closed until the drawer closes.
   const dialogExpanded = expanded && !byoaOpen;
@@ -225,6 +227,7 @@ function TopologyPanelInner({
         // Expanding is an explicit request for the fullscreen view; never queue it behind BYOA.
         if (byoaOpen) setByoaOpen(false);
       }
+      setOptimisticExpanded(urlSync && v);
       if (urlSync) {
         updateUrlParams({ topologyExpanded: v ? "1" : null });
       } else {

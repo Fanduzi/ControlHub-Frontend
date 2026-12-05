@@ -249,6 +249,49 @@ describe("lib/agent-bridge-client", () => {
       }
     });
 
+    it.each([
+      {
+        endpoint: "turn start", timeoutMs: 15_000, status: 200,
+        request: (fetchImpl: typeof fetch) => startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", {
+          prompt: "Draft a query", context: buildQueryErrorContext({ targetId: 30 }),
+        }, { fetchImpl }),
+      },
+      {
+        endpoint: "turn cancel", timeoutMs: 8_000, status: 200,
+        request: (fetchImpl: typeof fetch) => cancelBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", { fetchImpl }),
+      },
+      {
+        endpoint: "disconnect", timeoutMs: DISCONNECT_TIMEOUT_MS, status: 502,
+        request: (fetchImpl: typeof fetch) => disconnectBridge(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
+      },
+    ])("aborts a stalled $endpoint response body at the request deadline", async ({ request, timeoutMs, status }) => {
+      vi.useFakeTimers();
+      try {
+        let response!: Response;
+        const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+          const signal = init!.signal!;
+          response = new Response(new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("{"));
+              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+            },
+          }), { status });
+          return response;
+        });
+        const result = request(fetchImpl).catch((error: unknown) => error);
+        const signal = fetchImpl.mock.calls[0]![1]!.signal!;
+
+        await vi.advanceTimersByTimeAsync(timeoutMs - 1);
+        expect(response.bodyUsed).toBe(true);
+        expect(signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signal.aborted).toBe(true);
+        expect(await result).toMatchObject({ code: "network_error", status: 0 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("bounds a stalled disconnect request", async () => {
       vi.useFakeTimers();
       try {

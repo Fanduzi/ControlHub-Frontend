@@ -4107,21 +4107,40 @@ describe("worksheet tab structure (UX-03)", () => {
     { engine: "tidb", activeDatabase: null, historyDatabase: "", inserts: true },
     { engine: "tidb", activeDatabase: "app_db", historyDatabase: "other_db", inserts: false },
     { engine: "clickhouse", activeDatabase: null, historyDatabase: "analytics", inserts: true },
-  ] as const)("hands $engine history ($historyDatabase) to a worksheet with database $activeDatabase", async ({
-    engine, activeDatabase, historyDatabase, inserts,
-  }) => {
+    { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: " public ", inserts: true },
+    { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: "app_db", historySchema: " public ", inserts: false },
+    { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: "public", inserts: false },
+  ] as const)("hands $engine history ($historyDatabase, $historySchema) to a worksheet with database $activeDatabase (inserts=$inserts)", async (scenario) => {
+    const { engine, activeDatabase, historyDatabase, inserts } = scenario;
     const user = userEvent.setup();
+    const activeSchema = engine === "postgresql" ? " public " : null;
     const target = buildReadyTarget({ connectionContext: { engine } });
+    if (engine === "postgresql") {
+      target.connections = [{
+        database: activeDatabase,
+        defaultSchema: activeSchema!,
+        enabled: true,
+        environmentPolicy: "all_environments",
+        runtime: "secret_resolved",
+      }];
+      mockGetSchemaSchemas.mockResolvedValue({
+        targetResourceId: 30,
+        database: activeDatabase,
+        items: [{ name: activeSchema! }],
+        pageInfo: pageInfoFor([]),
+      });
+    }
     mockGetQueryWorkspace.mockResolvedValueOnce({
       version: 1,
       updatedAt: "2026-12-05T12:00:00Z",
-      worksheets: [{ id: "source", name: "Source worksheet", targetResourceId: 30, activeDatabase, statement: "SELECT 0" }],
+      worksheets: [{ id: "source", name: "Source worksheet", targetResourceId: 30, activeDatabase, activeSchema, statement: "SELECT 0" }],
     });
     mockListQueryExecutions.mockResolvedValue({
       nextCursor: null,
       items: [{
         kind: "execution", id: 505, clientExecutionId: "cid-505", targetResourceId: 30, actor: { displayName: "Alice" },
-        engine, database: historyDatabase, schema: "", statementDigest: "sha256:abc", statementPreview: "SELECT 1",
+        engine, database: historyDatabase, schema: scenario.historySchema ?? "",
+        statementDigest: "sha256:abc", statementPreview: "SELECT 1",
         canRestore: true, status: "success", rowCount: 1, durationMs: 1, createdAt: "2026-12-05T12:00:00Z",
         errorCode: "", errorMessage: "",
       }],
@@ -4170,7 +4189,7 @@ describe("worksheet tab structure (UX-03)", () => {
       if (inserts) {
         expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue("SELECT 2;");
         await waitFor(() => expect(mockPutQueryWorkspace.mock.calls.at(-1)?.[1]).toEqual(
-          expect.arrayContaining([expect.objectContaining({ statement: "SELECT 2;", activeDatabase })]),
+          expect.arrayContaining([expect.objectContaining({ statement: "SELECT 2;", activeDatabase, activeSchema })]),
         ));
       } else {
         expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);

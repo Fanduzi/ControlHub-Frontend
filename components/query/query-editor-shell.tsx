@@ -693,8 +693,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
-      const bindingDb = database?.trim() || null;
-      const bindingSchema = schema?.trim() || null;
+      const normalizeScope = (value: string | null | undefined) => (value == null || value === "" ? null : value);
+      const bindingDb = normalizeScope(database);
+      const bindingSchema = normalizeScope(schema);
       const targetEngine = target?.connectionContext.engine;
       if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
         return { ok: false, reason: "target_mismatch" };

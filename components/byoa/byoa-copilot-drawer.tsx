@@ -502,8 +502,11 @@ export function ByoaCopilotDrawer() {
 
   const lastMessage = messages.at(-1);
   const tailProgressKey = lastMessage
-    ? [lastMessage.id, lastMessage.content.length, lastMessage.reasoning?.length,
-      lastMessage.toolCalls?.length, lastMessage.status].join(":")
+    ? JSON.stringify([
+      lastMessage.id, lastMessage.content.length, lastMessage.reasoning?.length, lastMessage.status,
+      lastMessage.toolCalls?.map(({ toolCallId, status, progressMessage, summary }) =>
+        [toolCallId, status, progressMessage, summary]),
+    ])
     : "";
 
   useEffect(() => {
@@ -514,7 +517,7 @@ export function ByoaCopilotDrawer() {
     previousMessageCountRef.current = messages.length;
 
     const count = pendingApprovals.length;
-    if (open && count > previousApprovalCountRef.current) {
+    if (open && followTailRef.current && count > previousApprovalCountRef.current) {
       approvalsRef.current?.scrollIntoView?.({ block: "start" });
     } else if (open && count === 0 && followTailRef.current) {
       transcriptEndRef.current?.scrollIntoView?.({ block: "end" });

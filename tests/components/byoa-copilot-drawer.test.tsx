@@ -4,6 +4,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect } from "react";
 
+import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import {
   ByoaCopilotProvider,
@@ -332,6 +333,69 @@ describe("ByoaCopilotDrawer", () => {
     expect(card.getByTestId("byoa-approval-option-scope-opt-2")).toHaveAccessibleName("Reject once (1)");
     expect(card.getByTestId("byoa-approval-option-scope-opt-3")).toHaveAccessibleName("Reject once (2)");
     expect(card.getByRole("button", { name: en.byoa.approval.unsupportedOption })).toBeDisabled();
+  });
+
+  it("disables an approval option whose kind is not a string", () => {
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaApprovalCard
+          approval={{
+            approvalId: "malformed",
+            sessionId: "session",
+            kind: "permission",
+            title: "Approval required",
+            options: [{ optionId: "opt-1", kind: ["allow_always"] as unknown as string, name: "Allow always" }],
+          }}
+          onResolve={vi.fn()}
+        />
+      </NextIntlClientProvider>,
+    );
+    const button = screen.getByRole("button", { name: en.byoa.approval.unsupportedOption });
+    expect(button).toBeDisabled();
+  });
+
+  it("follows an existing tool call's progress and summary updates", async () => {
+    const { emit } = await startTurn();
+    await act(async () => {
+      emit(1, "tool.started", { toolCallId: "tool-1", name: "describe_table" });
+      emit(2, "tool.progress", { toolCallId: "tool-1", message: "Scanning columns" });
+    });
+    const transcript = screen.getByTestId("byoa-transcript");
+    scrollIntoView.mockClear();
+    await act(async () => {
+      emit(3, "tool.progress", { toolCallId: "tool-1", message: "Loading columns" });
+    });
+    expect(transcript).toHaveTextContent("Loading columns");
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.lastElementChild);
+
+    await act(async () => {
+      emit(4, "tool.completed", { toolCallId: "tool-1", summary: "Columns loaded" });
+    });
+    scrollIntoView.mockClear();
+    await act(async () => {
+      emit(5, "tool.completed", { toolCallId: "tool-1", summary: "Columns loaded and verified" });
+    });
+    expect(transcript).toHaveTextContent("Columns loaded and verified");
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.lastElementChild);
+  });
+
+  it("keeps the viewport in place when an approval arrives during manual scrollback", async () => {
+    const { emit } = await startTurn();
+    const scrollContainer = screen.getByTestId("byoa-transcript").parentElement!;
+    scrollIntoView.mockClear();
+    Object.defineProperties(scrollContainer, {
+      scrollHeight: { value: 1500, configurable: true },
+      clientHeight: { value: 200, configurable: true },
+      scrollTop: { value: 0, writable: true },
+    });
+    fireEvent.scroll(scrollContainer);
+    await act(async () => {
+      emit(1, "approval.requested", { approvalId: "approval-scrolled", kind: "command" });
+    });
+    expect(screen.getByTestId("byoa-approval-card-approval-scrolled")).toBeInTheDocument();
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it.each(["POST first", "completion first"] as const)(

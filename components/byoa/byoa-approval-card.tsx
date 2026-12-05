@@ -27,7 +27,7 @@ const OPTION_DECISIONS = {
 type ApprovalOptionKind = keyof typeof OPTION_DECISIONS;
 
 function isApprovalOptionKind(kind: string | undefined): kind is ApprovalOptionKind {
-  return kind !== undefined && Object.hasOwn(OPTION_DECISIONS, kind);
+  return typeof kind === "string" && Object.hasOwn(OPTION_DECISIONS, kind);
 }
 
 export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps) {

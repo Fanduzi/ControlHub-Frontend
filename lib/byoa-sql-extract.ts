@@ -96,13 +96,34 @@ function matchDollarTag(source: string, index: number): string | null {
   return null;
 }
 
+function scanPostgresQuoteContinuation(sql: string, start: number): number {
+  let idx = start;
+  let sawNewline = false;
+  while (idx < sql.length) {
+    const c = sql[idx]!;
+    if (c === "\r" || c === "\n") {
+      sawNewline = true;
+      idx += 1;
+    } else if (c === " " || c === "\t" || c === "\f" || c === "\v") {
+      idx += 1;
+    } else if (c === "-" && sql[idx + 1] === "-") {
+      idx += 2;
+      while (idx < sql.length && sql[idx] !== "\n" && sql[idx] !== "\r") {
+        idx += 1;
+      }
+    } else {
+      break;
+    }
+  }
+  return sawNewline && sql[idx] === "'" ? idx + 1 : -1;
+}
+
 function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
   const tokens: SqlToken[] = [];
   const mySqlFamily = dialect === "mysql" || dialect === "tidb";
   // The parser used by the governed ClickHouse worksheet (internal/service/clickhouse_select.go)
   // closes block comments at the first `*/`. Match that policy even though ClickHouse supports nesting.
   const postgres = dialect === "postgresql";
-  const quoteContinuation = /(?:[ \t\f\v]|--[^\r\n]*)*[\r\n](?:[ \t\f\v\r\n]|--[^\r\n]*)*'/y;
   const backslashEscapesStrings = mySqlFamily || dialect === "clickhouse";
   let i = 0;
   let prevWasDot = false;
@@ -160,9 +181,9 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
           i += 2;
         } else if (sql[i] === "'") {
           // A newline can continue this literal, including its original escape mode.
-          quoteContinuation.lastIndex = i + 1;
-          if (!postgres || !quoteContinuation.test(sql)) break;
-          i = quoteContinuation.lastIndex;
+          const nextStart = postgres ? scanPostgresQuoteContinuation(sql, i + 1) : -1;
+          if (nextStart === -1) break;
+          i = nextStart;
         } else {
           i += 1;
         }
@@ -199,7 +220,8 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       const tag = matchDollarTag(sql, i);
       if (tag) {
         const closeIdx = sql.indexOf(tag, i + tag.length);
-        i = closeIdx === -1 ? sql.length : closeIdx + tag.length;
+        if (closeIdx === -1) return null;
+        i = closeIdx + tag.length;
         prevWasDot = false;
         tokens.push({ kind: "other" });
         continue;
@@ -226,9 +248,9 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
-    if (/[A-Za-z_]/.test(ch)) {
+    if (/[A-Za-z_\u0080-\uFFFF]/.test(ch)) {
       let end = i + 1;
-      while (end < sql.length && /[A-Za-z0-9_$]/.test(sql[end]!)) {
+      while (end < sql.length && /[A-Za-z0-9_$\u0080-\uFFFF]/.test(sql[end]!)) {
         end += 1;
       }
       tokens.push({

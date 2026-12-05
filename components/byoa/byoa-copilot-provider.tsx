@@ -617,9 +617,15 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           command: typeof payload.command === "string" ? payload.command : undefined,
           cwd: typeof payload.cwd === "string" ? payload.cwd : undefined,
           options: "options" in payload
-            ? (Array.isArray(payload.options) ? payload.options : []).filter((option) =>
-                typeof option?.optionId === "string" && option.optionId && typeof option.name === "string",
-              )
+            ? (Array.isArray(payload.options) ? payload.options : [])
+                .filter((option) =>
+                  typeof option?.optionId === "string" && option.optionId && typeof option.name === "string",
+                )
+                .map(({ optionId, name, kind }) => ({
+                  optionId,
+                  name,
+                  kind: typeof kind === "string" ? kind : undefined,
+                }))
             : undefined,
         };
         setPendingApprovals((previous) => {
@@ -888,7 +894,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       if (connectionGen === connectionGenRef.current) clearConnection(null);
     } catch (error) {
       if (connectionGen !== connectionGenRef.current) return;
-      if (isBridgeAuthError(error)) clearConnection(null);
+      if (error instanceof BridgeClientError && error.status === 401) clearConnection(null);
       else setDisconnectErrorCode(mapErrorCode(error));
     } finally {
       disconnectingRef.current = false;

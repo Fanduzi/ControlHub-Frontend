@@ -120,6 +120,22 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current).toMatchObject({ connectionStatus: "disconnected", disconnectErrorCode: null });
   });
 
+  it("keeps the connection and bearer token when revocation returns 500 with an unauthorized code", async () => {
+    const hook = await connect();
+    fetchMock.mockResolvedValueOnce(Response.json({ error: { code: "unauthorized" } }, { status: 500 }));
+    await act(async () => { await hook.result.current.disconnect(); });
+    expect(hook.result.current).toMatchObject({
+      connectionStatus: "connected", isDisconnecting: false, disconnectErrorCode: "unauthorized",
+    });
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await act(async () => { await hook.result.current.disconnect(); });
+    const revocations = requestsTo("/v1/auth/session");
+    expect(revocations).toHaveLength(2);
+    expect(revocations[1]?.[1].headers.Authorization).toBe("Bearer token-original");
+    expect(hook.result.current).toMatchObject({ connectionStatus: "disconnected", disconnectErrorCode: null });
+  });
+
   it.each(["reset", "action", "adapter", "workspace", "disconnect", "unmount"] as const)(
     "reclaims session creation superseded by %s and never posts the old prompt",
     async (change) => {
@@ -516,6 +532,27 @@ describe("BYOA request lifecycle", () => {
     queueTurn(eventStream());
     await act(async () => { await hook.result.current.sendTurn("Next prompt"); });
     expect(requestsTo("/turns")).toHaveLength(2);
+  });
+
+  it("preserves only string kinds on approval options from the bridge", async () => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Check the worksheet"); });
+    await act(async () => {
+      stream.emit(1, "approval.requested", {
+        approvalId: "approval_1",
+        options: [
+          { optionId: "malformed", name: "Allow always", kind: ["allow_always"] },
+          { optionId: "valid", name: "Allow once", kind: "allow_once" },
+        ],
+      });
+    });
+    const options = hook.result.current.pendingApprovals[0]?.options;
+    expect(options).toHaveLength(2);
+    expect(options?.[0]?.optionId).toBe("malformed");
+    expect(options?.[0]?.kind).toBeUndefined();
+    expect(options?.[1]?.kind).toBe("allow_once");
   });
 
   it("keeps approval submission single-flight before React renders the disabled controls", async () => {

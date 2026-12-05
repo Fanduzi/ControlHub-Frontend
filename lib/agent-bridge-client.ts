@@ -559,7 +559,6 @@ export async function startBridgeTurn(
       },
       { ...options, signal: deadline.signal },
     );
-    deadline.clear();
     const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
     if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return { turnId: body.turnId };
@@ -588,7 +587,6 @@ export async function cancelBridgeTurn(
       },
       { ...options, signal: deadline.signal },
     );
-    deadline.clear();
     const body = await readBridgeJson(response) as Partial<BridgeTurnCancelResponse> | null;
     if (typeof body?.canceled !== "boolean") {
       throw new BridgeClientError("protocol_mismatch", response.status);

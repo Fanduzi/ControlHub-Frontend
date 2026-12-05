@@ -178,8 +178,18 @@ describe("lib/byoa-sql-extract", () => {
     ]);
   });
 
+  it("accepts an apostrophe inside a PostgreSQL line comment after a string", () => {
+    const query = "SELECT 'ok'\n-- don't treat this apostrophe as continuation\nFROM orders";
+    expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
+  });
+
+  it("accepts many consecutive PostgreSQL line comments after a string", () => {
+    const query = `SELECT 'ok'\n${"--   \n".repeat(40)}FROM orders`;
+    expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
+  });
+
   it.each(["\n", "\r"])("preserves escape mode in continued PostgreSQL E-strings (%j)", (newline) => {
-    for (const gap of [newline, ` -- first comment${newline}-- second comment${newline}`]) {
+    for (const gap of [newline, ` -- first comment${newline}-- second comment${newline}`, `${newline}-- comment${newline}`]) {
       const query = `SELECT E'a'${gap}'b\\'c; SELECT 2'`;
       expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
       expect(isReadOnlySqlProposal(`${query}; SELECT 2`, "postgresql")).toBe(false);
@@ -191,6 +201,16 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal("SELECT $标签$SELECT 1; DROP TABLE x$标签$", "postgresql")).toBe(true);
     expect(isReadOnlySqlProposal("SELECT $1$ + $2$", "postgresql")).toBe(true);
     expect(isReadOnlySqlProposal("SELECT $1$; DROP TABLE x; SELECT $1$", "postgresql")).toBe(false);
+  });
+
+  it("rejects an unterminated PostgreSQL dollar-quoted literal", () => {
+    expect(isReadOnlySqlProposal("SELECT $tag$hello", "postgresql")).toBe(false);
+  });
+
+  it.each(["标签$tag$", "café$tag$"])("recognizes %s as a PostgreSQL identifier", (identifier) => {
+    const query = `SELECT ${identifier} FROM t`;
+    expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal(`${query}; DROP TABLE x`, "postgresql")).toBe(false);
   });
 
   it("keeps dollar quoting PostgreSQL-only and rejects multi-statement user variables", () => {

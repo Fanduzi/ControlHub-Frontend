@@ -1048,21 +1048,26 @@ describe("TopologyPanel", () => {
     expect(envelope.subject).toMatchObject({ rootResourceId: 1, depth: 1, truncated: false });
   });
 
-  it("closes BYOA and opens fullscreen on the same Expand click", async () => {
+  it.each([false, true])("closes BYOA and opens fullscreen on the same Expand click (urlSync=%s)", async (urlSync) => {
     const user = userEvent.setup();
     renderWithProviders(
       <ByoaCopilotProvider>
-        <TopologyPanel resourceId={1} initialTopology={mockTopologyResponse} />
+        <TopologyPanel resourceId={1} urlSync={urlSync} initialTopology={mockTopologyResponse} />
         <ByoaCopilotDrawer />
       </ByoaCopilotProvider>,
     );
     await user.click(await screen.findByTestId("topology-byoa-trigger"));
     expect(screen.getByTestId("byoa-copilot-drawer")).toBeVisible();
     await user.click(screen.getByTestId("topology-expand-button"));
+    if (urlSync) {
+      expect(push).toHaveBeenCalledWith("/resources/1?topologyExpanded=1");
+      expect(searchParams.has("topologyExpanded")).toBe(false);
+    }
     expect(screen.queryByTestId("byoa-copilot-drawer")).toBeNull();
     expect(screen.getByTestId("topology-expanded-overlay")).toBeVisible();
 
     await user.click(screen.getByTestId("topology-exit-expanded"));
+    expect(screen.queryByTestId("topology-expanded-overlay")).toBeNull();
     await user.click(screen.getByTestId("topology-byoa-trigger"));
     await user.click(screen.getByTestId("byoa-drawer-close"));
     expect(screen.queryByTestId("topology-expanded-overlay")).toBeNull();
