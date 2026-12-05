@@ -1542,6 +1542,31 @@ describe("ByoaCopilotDrawer", () => {
     if (!available) expect(screen.getByTestId("byoa-prompt-input")).toBeDisabled();
   });
 
+  it("keeps desktop worksheet focus when pairing resolves while the user is typing elsewhere", async () => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    const worksheet = document.createElement("input");
+    document.body.append(worksheet);
+    try {
+      renderHarness();
+      await user.click(screen.getByTestId("harness-query-trigger"));
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+      const codeInput = screen.getByTestId("byoa-pairing-code-input");
+      await user.type(codeInput, "PAIR-WORKSHEET");
+      await user.keyboard("{Enter}");
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "pairing");
+      await user.click(worksheet);
+      expect(worksheet).toHaveFocus();
+      await act(async () => { pending.resolve(pairingResponse("token-worksheet")); });
+
+      expect(worksheet).toHaveFocus();
+      expect(screen.getByTestId("byoa-prompt-input")).not.toHaveFocus();
+    } finally {
+      worksheet.remove();
+    }
+  });
+
   it("contains focus on mobile and restores it to the topbar when the opener disappears", async () => {
     vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
       matches: query === "(width < 64rem)", addEventListener: vi.fn(), removeEventListener: vi.fn(),

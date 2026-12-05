@@ -632,7 +632,9 @@ export function ByoaCopilotDrawer() {
     previousConnectionStatusRef.current = connectionStatus;
     if (!open || !justConnected) return;
     const drawer = drawerRef.current;
-    if (!drawer || drawer.contains(document.activeElement) || hasCompetingOpenDialog(drawer)) return;
+    const active = document.activeElement;
+    if (!drawer || (active !== null && active !== document.body && active !== document.documentElement) ||
+      hasCompetingOpenDialog(drawer)) return;
     const prompt = promptInputRef.current;
     if (prompt && !prompt.disabled) prompt.focus();
     else closeButtonRef.current?.focus();

@@ -353,12 +353,6 @@ function isCommaSeparatedFromItem(
   return inFrom && depth === 0;
 }
 
-const SQL_GROUP_PAREN_KEYWORDS = new Set([
-  "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "IN", "EXISTS", "UNION", "INTERSECT", "EXCEPT",
-  "AS", "ON", "CASE", "WHEN", "THEN", "ELSE", "BY", "HAVING", "VALUES", "ALL", "ANY", "SOME",
-  "ARRAY", "DISTINCT", "JOIN", "LATERAL", "MATERIALIZED",
-]);
-
 function hasForbiddenSqlTokens(
   tokens: readonly SqlToken[],
   ctes?: { names: ReadonlySet<string>; nameIndexes: ReadonlySet<number> },
@@ -368,8 +362,11 @@ function hasForbiddenSqlTokens(
   return tokens.some((token, index) => {
     if (token.kind === "lparen") {
       const previous = tokens[index - 1];
-      const isCall = previous?.kind === "identifier" || (previous?.kind === "word" &&
-        (previous.dotPrefixed || !SQL_GROUP_PAREN_KEYWORDS.has(previous.value)));
+      const next = sqlKeyword(tokens[index + 1]);
+      // Only SUBSTRING/OVERLAY use `... FROM ... FOR <length>`; all other parens,
+      // including JSON_ARRAY(SELECT ...) and ARRAY(SELECT ...), stay grouped.
+      const isCall = (sqlKeyword(previous) === "SUBSTRING" || sqlKeyword(previous) === "OVERLAY") &&
+        next !== "SELECT" && next !== "WITH";
       parenStack.push(isCall ? "call" : "group");
     } else if (token.kind === "rparen") {
       parenStack.pop();
