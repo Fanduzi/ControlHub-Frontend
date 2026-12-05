@@ -280,7 +280,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [streamReconnecting, setStreamReconnecting] = useState(false);
   const [turnErrorCode, setTurnErrorCode] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
-  const [pendingApprovals, setPendingApprovals] = useState<ByoaPendingApproval[]>([]);
+  const [pendingApprovals, setPendingApprovalsState] = useState<ByoaPendingApproval[]>([]);
   const [querySqlSupported, setQuerySqlSupported] = useState<boolean | null>(null);
   const isOnQueryWorkbench = querySqlSupported !== null;
   const canInsertSql = querySqlSupported === true;
@@ -307,6 +307,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const turnGenRef = useRef(0);
   const sendingTurnRef = useRef<TurnSubmission | null>(null);
   const cancelPendingRef = useRef(false);
+  const pendingApprovalsRef = useRef<ByoaPendingApproval[]>([]);
   const resolvingApprovalIdsRef = useRef(new Set<string>());
   const cancelingSessionRef = useRef<ReturnType<typeof cancelBridgeTurn> | null>(null);
   const cancelTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -317,6 +318,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     turnStatusRef.current = next;
     setTurnStatusState(next);
     if (next === "idle" || next === "error") setStreamReconnecting(false);
+  }, []);
+
+  const setPendingApprovals = useCallback((
+    update: ByoaPendingApproval[] | ((previous: ByoaPendingApproval[]) => ByoaPendingApproval[]),
+  ) => {
+    const next = typeof update === "function" ? update(pendingApprovalsRef.current) : update;
+    pendingApprovalsRef.current = next;
+    setPendingApprovalsState(next);
   }, []);
 
   const setDraftPrompt = useCallback((prompt: string) => {
@@ -361,7 +370,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     if (connection && sessionId) {
       await closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
     }
-  }, [detachSession, setTurnStatus]);
+  }, [detachSession, setPendingApprovals, setTurnStatus]);
 
   const clearConnection = useCallback((errorCode: string | null) => {
     connectionGenRef.current += 1;
@@ -381,7 +390,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setConnectionErrorCode(errorCode);
     setDisconnectErrorCode(null);
     return connection;
-  }, [detachSession, setTurnStatus]);
+  }, [detachSession, setPendingApprovals, setTurnStatus]);
 
   const handleAuthExpired = useCallback((connectionGen: number) => {
     if (connectionGen === connectionGenRef.current) clearConnection("session_expired");
@@ -405,7 +414,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setTurnStatus(status === "failed" ? "error" : "idle");
     setTurnErrorCode(errorCode ?? null);
     setPendingApprovals([]);
-  }, [clearCancelTimeout, setTurnStatus]);
+  }, [clearCancelTimeout, setPendingApprovals, setTurnStatus]);
 
   useEffect(() => () => {
     connectionGenRef.current += 1;
@@ -672,7 +681,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         break;
       }
     }
-  }, [detachSession, finishTurn, requestTurnCancellation]);
+  }, [detachSession, finishTurn, requestTurnCancellation, setPendingApprovals]);
 
   const ensureEventStream = useCallback((
     connection: BridgeConnection,
@@ -1094,7 +1103,10 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           handleAuthExpired(connectionGen);
           return;
         }
-        if (!stillCurrent()) return;
+        if (!stillCurrent() || turnStatusRef.current === "idle" ||
+          !pendingApprovalsRef.current.some((item) => item.approvalId === approvalId)) {
+          return;
+        }
         if (error instanceof BridgeClientError && error.status === 404) {
           setPendingApprovals((previous) =>
             previous.filter((item) => item.approvalId !== approvalId),
@@ -1111,7 +1123,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         resolving.delete(approvalId);
       }
     },
-    [cancelTurn, handleAuthExpired],
+    [cancelTurn, handleAuthExpired, setPendingApprovals],
   );
 
   const value = useMemo<ByoaCopilotContextValue>(

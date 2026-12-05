@@ -665,6 +665,49 @@ describe("BYOA request lifecycle", () => {
     expect(requestsTo(cancelPath)).toHaveLength(1);
   });
 
+  it("ignores a stalled approval HTTP failure after the canceled turn has settled", async () => {
+    function ApprovalControls() {
+      const { pendingApprovals, resolveApproval } = useByoaCopilot();
+      const approval = pendingApprovals[0];
+      return approval ? <ByoaApprovalCard approval={approval} onResolve={resolveApproval} /> : null;
+    }
+    const hook = await connect(({ children }) => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>
+          {children}
+          <ApprovalControls />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    ));
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Check the worksheet"); });
+    await act(async () => { stream.emit(1, "approval.requested", { approvalId: "approval_1" }); });
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(async (_url: string, { signal }: { signal: AbortSignal }) =>
+      new Response(new ReadableStream({
+        start(controller) {
+          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+      }))).mockResolvedValueOnce(Response.json({ canceled: true }));
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: en.byoa.approval.cancelTurn })); });
+    const approvalSignal = requestsTo(`/sessions/${sessionId}/approvals/approval_1`)[0]?.[1].signal;
+    expect(approvalSignal.aborted).toBe(false);
+
+    await act(async () => {
+      stream.emit(2, "approval.resolved", { approvalId: "approval_1", decision: "cancel" });
+      stream.emit(3, "turn.completed", { stopReason: "cancelled" });
+    });
+    expect(screen.queryByTestId("byoa-approval-card-approval_1")).not.toBeInTheDocument();
+    expect(hook.result.current.turnStatus).toBe("idle");
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(approvalSignal.aborted).toBe(true);
+    expect(requestsTo(`/sessions/${sessionId}/cancel`)).toHaveLength(1);
+    expect(hook.result.current.turnErrorCode).toBeNull();
+  });
+
   it("keeps approval submission single-flight before React renders the disabled controls", async () => {
     const hook = await connect();
     const stream = eventStream();

@@ -10,17 +10,6 @@ const SUPPORTED_SQL_FENCE_LANGUAGES = new Set([
 
 const MAX_PROPOSAL_UTF8_BYTES = 16 * 1024;
 
-const ALLOWED_LEADING_KEYWORDS = new Set([
-  "SELECT",
-  "WITH",
-  "SHOW",
-  "DESCRIBE",
-  "DESC",
-  "EXPLAIN",
-  "VALUES",
-  "TABLE",
-]);
-
 const FORBIDDEN_MUTATION_KEYWORDS = new Set([
   "INSERT",
   "UPDATE",
@@ -272,7 +261,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
   return tokens;
 }
 
-function isStatementReadOnly(tokens: readonly SqlToken[]): boolean {
+function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialect): boolean {
   let startIndex = 0;
   while (startIndex < tokens.length && tokens[startIndex]!.kind === "lparen") {
     startIndex += 1;
@@ -282,7 +271,7 @@ function isStatementReadOnly(tokens: readonly SqlToken[]): boolean {
   if (!first || first.kind !== "word" || first.dotPrefixed) {
     return false;
   }
-  if (!ALLOWED_LEADING_KEYWORDS.has(first.value)) {
+  if (first.value !== "SELECT" && (first.value !== "WITH" || dialect === "clickhouse")) {
     return false;
   }
 
@@ -316,9 +305,9 @@ export function isReadOnlySqlProposal(sql: string, dialect: ByoaSqlDialect = "ge
   const start = tokens.findIndex((token) => token.kind !== "semicolon");
   if (start === -1) return false;
   const end = tokens.findIndex((token, index) => index > start && token.kind === "semicolon");
-  if (end === -1) return isStatementReadOnly(tokens.slice(start));
+  if (end === -1) return isStatementReadOnly(tokens.slice(start), dialect);
   return tokens.slice(end).every((token) => token.kind === "semicolon") &&
-    isStatementReadOnly(tokens.slice(start, end));
+    isStatementReadOnly(tokens.slice(start, end), dialect);
 }
 
 function normalizeBlockSql(lines: readonly string[], fenceIndent: number): string {

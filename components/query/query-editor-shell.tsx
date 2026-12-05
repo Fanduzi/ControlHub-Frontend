@@ -1928,6 +1928,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               (item): item is QueryExecutionHistoryExecution =>
                 item.kind === "execution" && item.id === activeWorksheet.history.selectedRecordId,
             ) ?? null}
+            canInsertSqlDraft={isSqlInsertTarget}
             onOpenDetail={openHistoryDetail}
             onCloseDetail={closeHistoryDetail}
             onRestoreStatement={restoreHistoryStatement}

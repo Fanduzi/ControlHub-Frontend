@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -424,7 +425,13 @@ export function ByoaCopilotDrawer() {
   const [setupCopied, setSetupCopied] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
   const [rendered, setRendered] = useState(open);
-  if (open && !rendered) setRendered(true);
+  const [visible, setVisible] = useState(false);
+  const [previousOpen, setPreviousOpen] = useState(open);
+  if (open !== previousOpen) {
+    setPreviousOpen(open);
+    setVisible(open && rendered);
+    if (open) setRendered(true);
+  }
 
   const drawerRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -460,16 +467,29 @@ export function ByoaCopilotDrawer() {
     return () => query.removeEventListener("change", update);
   }, []);
 
-  useEffect(() => {
-    if (open || !rendered) return;
+  useLayoutEffect(() => {
+    if (!rendered) return;
+    const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (open) {
+      if (visible) return;
+      const show = () => setVisible(true);
+      if (reduceMotion) {
+        show();
+        return;
+      }
+      // Commit the hidden styles so the first animation frame can transition from them.
+      void drawerRef.current?.offsetWidth;
+      const frame = window.requestAnimationFrame(show);
+      return () => window.cancelAnimationFrame(frame);
+    }
     const finishExit = () => setRendered(false);
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (reduceMotion) {
       finishExit();
       return;
     }
-    const timer = window.setTimeout(finishExit, 220);
+    const timer = window.setTimeout(finishExit, 260);
     return () => window.clearTimeout(timer);
-  }, [open, rendered]);
+  }, [open, rendered, visible]);
 
   // Manage focus & Escape dismissal cleanly when the drawer opens/closes.
   useEffect(() => {
@@ -561,7 +581,7 @@ export function ByoaCopilotDrawer() {
     }
   }, [open, messages.length, tailProgressKey, approvalKey]);
 
-  if (!open && !rendered) {
+  if (!rendered) {
     return null;
   }
 
@@ -652,6 +672,7 @@ export function ByoaCopilotDrawer() {
         aria-hidden="true"
         data-testid="byoa-mobile-backdrop"
         data-state={open ? "open" : "closed"}
+        data-visible={visible ? "true" : "false"}
         onClick={open ? () => setOpen(false) : undefined}
         className={cn(
           "ch-byoa-backdrop fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] lg:hidden",
@@ -668,9 +689,11 @@ export function ByoaCopilotDrawer() {
         data-testid="byoa-copilot-drawer"
         data-connection-status={connectionStatus}
         data-state={open ? "open" : "closed"}
+        data-visible={visible ? "true" : "false"}
         data-byoa-modal-open={open && isMobileViewport || undefined}
-        onAnimationEnd={(event) => {
-          if (!open && event.target === event.currentTarget && event.animationName === "ch-byoa-drawer-out") {
+        onTransitionEnd={(event) => {
+          if (!open && event.target === event.currentTarget &&
+            (event.propertyName === "opacity" || event.propertyName === "translate")) {
             setRendered(false);
           }
         }}

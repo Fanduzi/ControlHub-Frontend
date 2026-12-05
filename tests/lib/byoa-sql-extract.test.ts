@@ -18,10 +18,9 @@ describe("lib/byoa-sql-extract", () => {
       "```",
       "",
       "Another dialect block:",
-      "```clickhouse",
-      "WITH recent AS (SELECT service_id, count() AS cnt FROM events GROUP BY service_id)",
-      "SELECT service_id, cnt FROM recent ORDER BY cnt DESC LIMIT 10",
-      "```",
+      "~~~clickhouse",
+      "SELECT service_id, count() AS cnt FROM events GROUP BY service_id ORDER BY cnt DESC LIMIT 10",
+      "~~~",
       "",
       "Non-SQL blocks must be ignored:",
       "```json",
@@ -35,7 +34,7 @@ describe("lib/byoa-sql-extract", () => {
     const proposals = extractSqlProposals(markdown);
     expect(proposals).toEqual([
       "-- check slow pending orders\nSELECT id, status, created_at FROM orders WHERE status = 'pending' LIMIT 25;",
-      "WITH recent AS (SELECT service_id, count() AS cnt FROM events GROUP BY service_id)\nSELECT service_id, cnt FROM recent ORDER BY cnt DESC LIMIT 10",
+      "SELECT service_id, count() AS cnt FROM events GROUP BY service_id ORDER BY cnt DESC LIMIT 10",
     ]);
   });
 
@@ -44,20 +43,30 @@ describe("lib/byoa-sql-extract", () => {
       .toEqual(["SELECT 1 AS label\u00a0"]);
   });
 
-  it("supports mysql, postgres, and tilde fences, plus EXPLAIN/SHOW/DESCRIBE read-only statements", () => {
-    const markdown = [
-      "```mysql",
-      "SHOW INDEX FROM orders;",
-      "```",
-      "~~~postgres",
-      "EXPLAIN (ANALYZE, BUFFERS) SELECT 'DELETE FROM fake' AS note, created_at, deleted_at FROM orders LIMIT 5;",
-      "~~~",
-    ].join("\n");
+  it("accepts SELECT proposals for every SQL dialect but rejects non-governed leading statements", () => {
+    for (const dialect of ["mysql", "postgresql", "clickhouse", "tidb", "generic"] as const) {
+      expect(extractSqlProposals(`\`\`\`sql\nSELECT 1\n\`\`\``, dialect), dialect).toEqual(["SELECT 1"]);
+    }
+    const markdown = ["```mysql", "SHOW INDEX FROM orders;", "```", "~~~postgres",
+      "EXPLAIN (ANALYZE, BUFFERS) SELECT created_at FROM orders LIMIT 5;", "~~~"].join("\n");
+    expect(extractSqlProposals(markdown)).toEqual([]);
+  });
 
-    expect(extractSqlProposals(markdown)).toEqual([
-      "SHOW INDEX FROM orders;",
-      "EXPLAIN (ANALYZE, BUFFERS) SELECT 'DELETE FROM fake' AS note, created_at, deleted_at FROM orders LIMIT 5;",
-    ]);
+  it("rejects worksheet drafts that ControlHub's governed result-disclosure policy refuses", () => {
+    for (const sql of ["DESCRIBE query_e2e_items", "DESC users", "SHOW TABLES", "EXPLAIN SELECT 1", "VALUES (1)", "TABLE users"]) {
+      expect(isReadOnlySqlProposal(sql), `must reject: ${sql}`).toBe(false);
+      expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``), sql).toEqual([]);
+    }
+  });
+
+  it("allows WITH only on dialects whose governed worksheet accepts CTEs", () => {
+    const cte = "WITH cte AS (SELECT 1) SELECT * FROM cte";
+    for (const dialect of ["postgresql", "mysql", "tidb", "generic"] as const) {
+      expect(isReadOnlySqlProposal(cte, dialect), dialect).toBe(true);
+      expect(extractSqlProposals(`\`\`\`sql\n${cte}\n\`\`\``, dialect), dialect).toEqual([cte]);
+    }
+    expect(isReadOnlySqlProposal(cte, "clickhouse")).toBe(false);
+    expect(extractSqlProposals(`\`\`\`sql\n${cte}\n\`\`\``, "clickhouse")).toEqual([]);
   });
 
   it("rejects DML, DDL, DCL, data-modifying CTEs, and multi-statement mutations", () => {
@@ -116,7 +125,6 @@ describe("lib/byoa-sql-extract", () => {
         `SELECT o.delete, "update", \`create\`, 'DROP TABLE users' AS sample FROM orders o WHERE o.status = 'active'`,
       ),
     ).toBe(true);
-    expect(isReadOnlySqlProposal("DESCRIBE orders")).toBe(true);
     expect(isReadOnlySqlProposal("(SELECT 1) UNION ALL (SELECT 2)")).toBe(true);
     expect(isReadOnlySqlProposal("SELECT 'INTO /*! literal; */', $$a;b$$; /* ; */", "postgresql")).toBe(true);
   });

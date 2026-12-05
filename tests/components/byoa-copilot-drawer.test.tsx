@@ -24,13 +24,6 @@ vi.mock("@/lib/clipboard", () => ({
 const { usePathnameMock } = vi.hoisted(() => ({ usePathnameMock: vi.fn(() => "/overview") }));
 vi.mock("next/navigation", () => ({ usePathname: usePathnameMock }));
 
-vi.hoisted(() => {
-  // React selects the DOM event name at import time, and jsdom omits AnimationEvent.
-  if (!("AnimationEvent" in window)) {
-    Object.defineProperty(window, "AnimationEvent", { configurable: true, value: Event });
-  }
-});
-
 const MOCK_CAPABILITIES = {
   protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
   bridgeVersion: "0.1.0",
@@ -391,6 +384,8 @@ describe("ByoaCopilotDrawer", () => {
     { names: ["Scope", "Scope\u200B"], labels: ["Allow once (1): Scope", "Allow once (2): Scope"] },
     { names: ["Café", "Cafe\u0301"], labels: ["Allow once (1): Café", "Allow once (2): Café"] },
     { names: ["e\u034F\u0301", "Plain"], labels: ["Allow once (1): é", "Allow once (2): Plain"] },
+    { names: ["e\u{E0100}\u0301", "Plain"], labels: ["Allow once (1): é", "Allow once (2): Plain"] },
+    { names: ["read\tonly\nscope", "Plain"], labels: ["Allow once (1): read only scope", "Allow once (2): Plain"] },
     { names: ["x".repeat(60), "Plain"], labels: [`Allow once (1): ${"x".repeat(48)}`, "Allow once (2): Plain"] },
     { names: ["Same name", " Same name "], labels: ["Allow once (1): Same name", "Allow once (2): Same name"] },
     { names: ["   ", "\n"], labels: ["Allow once (1)", "Allow once (2)"] },
@@ -1152,35 +1147,55 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
   });
 
-  it("plays the drawer exit before unmounting on animationend", async () => {
+  it("plays the drawer transition before unmounting on transitionend", async () => {
     const user = userEvent.setup();
     renderHarness({ openInitially: true });
     const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    await waitFor(() => expect(drawer).toHaveAttribute("data-visible", "true"));
     expect(drawer).toHaveAttribute("data-state", "open");
     await user.click(screen.getByTestId("byoa-drawer-close"));
     expect(drawer).toHaveAttribute("data-state", "closed");
+    expect(drawer).toHaveAttribute("data-visible", "false");
     expect(drawer).toHaveAttribute("aria-hidden", "true");
     expect(drawer).toHaveClass("pointer-events-none");
     expect(drawer).toHaveAttribute("inert");
     const backdrop = screen.getByTestId("byoa-mobile-backdrop");
     expect(backdrop).toHaveAttribute("data-state", "closed");
+    expect(backdrop).toHaveAttribute("data-visible", "false");
     expect(backdrop).toHaveClass("pointer-events-none");
 
-    const exitEnd = new Event("animationend", { bubbles: true });
-    Object.defineProperty(exitEnd, "animationName", { value: "ch-byoa-drawer-out" });
+    const exitEnd = new Event("transitionend", { bubbles: true });
+    Object.defineProperty(exitEnd, "propertyName", { value: "opacity" });
     fireEvent(drawer, exitEnd);
     expect(drawer).not.toBeInTheDocument();
     expect(backdrop).not.toBeInTheDocument();
   });
 
-  it("unmounts the exit after the fallback timer when no animationend arrives", () => {
+  it("mounts off-screen and flips data-visible on the next frame", () => {
+    vi.useFakeTimers();
+    try {
+      renderHarness();
+      fireEvent.click(screen.getByTestId("open-drawer-btn"));
+      const drawer = screen.getByTestId("byoa-copilot-drawer");
+      expect(drawer).toHaveAttribute("data-visible", "false");
+      expect(screen.getByTestId("byoa-mobile-backdrop")).toHaveAttribute("data-visible", "false");
+      act(() => { vi.advanceTimersToNextFrame(); });
+      expect(drawer).toHaveAttribute("data-visible", "true");
+      expect(screen.getByTestId("byoa-mobile-backdrop")).toHaveAttribute("data-visible", "true");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("unmounts the exit after the fallback timer when no transitionend arrives", () => {
     vi.useFakeTimers();
     try {
       renderHarness({ openInitially: true });
-      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+      act(() => { vi.advanceTimersByTime(16); });
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-visible", "true");
       fireEvent.click(screen.getByTestId("byoa-drawer-close"));
-      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
-      act(() => { vi.advanceTimersByTime(219); });
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-visible", "false");
+      act(() => { vi.advanceTimersByTime(259); });
       expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
       act(() => { vi.advanceTimersByTime(1); });
       expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
@@ -1189,16 +1204,25 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
-  it("cancels the pending exit unmount when the drawer re-opens", () => {
+  it("reverses a mid-exit close in place when the drawer re-opens", () => {
     vi.useFakeTimers();
     try {
       renderHarness({ openInitially: true });
+      act(() => { vi.advanceTimersByTime(16); });
+      const drawer = screen.getByTestId("byoa-copilot-drawer");
+      const backdrop = screen.getByTestId("byoa-mobile-backdrop");
       fireEvent.click(screen.getByTestId("byoa-drawer-close"));
-      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
+      expect(drawer).toHaveAttribute("data-visible", "false");
+      expect(backdrop).toHaveAttribute("data-visible", "false");
       fireEvent.click(screen.getByTestId("open-drawer-btn"));
-      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+      expect(screen.getByTestId("byoa-copilot-drawer")).toBe(drawer);
+      expect(screen.getByTestId("byoa-mobile-backdrop")).toBe(backdrop);
+      expect(drawer).toHaveAttribute("data-state", "open");
+      expect(drawer).toHaveAttribute("data-visible", "true");
+      expect(backdrop).toHaveAttribute("data-visible", "true");
       act(() => { vi.advanceTimersByTime(500); });
-      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+      expect(drawer).toHaveAttribute("data-state", "open");
+      expect(drawer).toHaveAttribute("data-visible", "true");
     } finally {
       vi.useRealTimers();
     }
@@ -1211,7 +1235,9 @@ describe("ByoaCopilotDrawer", () => {
       removeEventListener: vi.fn(),
     })));
     renderHarness({ openInitially: true });
-    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+    const drawer = screen.getByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveAttribute("data-state", "open");
+    expect(drawer).toHaveAttribute("data-visible", "true");
     fireEvent.click(screen.getByTestId("byoa-drawer-close"));
     expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
   });

@@ -454,18 +454,28 @@
     animation: ch-fade-rise var(--motion-enter-fast) var(--ease-out-fluid) both;
   }
 
-  /* Right-side BYOA Copilot drawer spatial arrival and exit */
-  .ch-byoa-drawer[data-state="open"] {
-    animation: ch-byoa-drawer-in var(--motion-spatial) var(--ease-in-out-spatial) both;
+  .ch-byoa-drawer {
+    transition: translate var(--motion-spatial) var(--ease-in-out-spatial),
+      opacity var(--motion-spatial) var(--ease-in-out-spatial);
   }
-  .ch-byoa-drawer[data-state="closed"] {
-    animation: ch-byoa-drawer-out var(--motion-exit) var(--ease-in-out-spatial) both;
+  .ch-byoa-drawer[data-visible="false"] {
+    opacity: 0;
+    translate: var(--motion-offset-sheet) 0;
+    transition-duration: var(--motion-exit);
   }
-  .ch-byoa-backdrop[data-state="open"] {
-    animation: ch-fade-only var(--motion-micro) var(--ease-out-fluid) both;
+  .ch-byoa-drawer[data-visible="true"] {
+    opacity: 1;
+    translate: 0 0;
   }
-  .ch-byoa-backdrop[data-state="closed"] {
-    animation: ch-fade-out var(--motion-exit) var(--ease-out-fluid) both;
+  .ch-byoa-backdrop {
+    transition: opacity var(--motion-micro) var(--ease-out-fluid);
+  }
+  .ch-byoa-backdrop[data-visible="false"] {
+    opacity: 0;
+    transition-duration: var(--motion-exit);
+  }
+  .ch-byoa-backdrop[data-visible="true"] {
+    opacity: 1;
   }
 
   /* Opacity-only arrival safe for route wrappers and sticky-table containers */
@@ -531,37 +541,6 @@
   }
   to {
     opacity: 1;
-  }
-}
-
-@keyframes ch-byoa-drawer-in {
-  from {
-    opacity: 0.92;
-    translate: var(--motion-offset-sheet) 0;
-  }
-  to {
-    opacity: 1;
-    translate: 0 0;
-  }
-}
-
-@keyframes ch-fade-out {
-  from {
-    opacity: 1;
-  }
-  to {
-    opacity: 0;
-  }
-}
-
-@keyframes ch-byoa-drawer-out {
-  from {
-    opacity: 1;
-    translate: 0 0;
-  }
-  to {
-    opacity: 0;
-    translate: var(--motion-offset-sheet) 0;
   }
 }
 
@@ -694,9 +673,12 @@
     transition: none !important;
   }
 
-  .ch-arrival,
   .ch-byoa-drawer,
-  .ch-byoa-backdrop,
+  .ch-byoa-backdrop {
+    transition: none !important;
+  }
+
+  .ch-arrival,
   .ch-result-fresh,
   .ch-result-fresh::after,
   .ch-theme-icon-in {

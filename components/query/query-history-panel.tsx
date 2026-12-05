@@ -57,6 +57,7 @@ type QueryHistoryPanelProps = {
   onClearFilter: () => void;
   onLoadMore: () => void;
   detailExecution: QueryExecutionHistoryExecution | null;
+  canInsertSqlDraft?: boolean;
   onOpenDetail: (execution: QueryExecutionRecord) => void;
   onCloseDetail: () => void;
   onRestoreStatement?: (execution: QueryExecutionRecord) => void;
@@ -135,6 +136,7 @@ function formatAbsoluteTime(iso: string, locale: string): string {
 function HistoryDetailSheet({
   open,
   execution,
+  canInsertSqlDraft,
   onClose,
   onClosed,
   triggerRef,
@@ -146,6 +148,7 @@ function HistoryDetailSheet({
   open: boolean;
   /** Detail sheets exist only for persisted terminal rows (kind=execution). */
   execution: QueryExecutionHistoryExecution | null;
+  canInsertSqlDraft?: boolean;
   onClose: () => void;
   onClosed: () => void;
   triggerRef: React.RefObject<HTMLElement | null>;
@@ -176,6 +179,8 @@ function HistoryDetailSheet({
   if (!execution) return null;
 
   const canRestore = execution.canRestore;
+  const canBindSqlDraft = canInsertSqlDraft === true && execution.targetResourceId > 0 &&
+    ["mysql", "postgresql", "clickhouse", "tidb"].includes(execution.engine.trim().toLowerCase());
 
   return (
     <Sheet
@@ -275,9 +280,7 @@ function HistoryDetailSheet({
             />
             <ByoaTriggerButton
               action="query_assist"
-              localQueryBinding={["mysql", "postgresql", "clickhouse", "tidb"].includes(
-                execution.engine.trim().toLowerCase(),
-              ) ? {
+              localQueryBinding={canBindSqlDraft ? {
                 targetId: execution.targetResourceId,
                 engine: execution.engine,
                 database: execution.database || null,
@@ -312,7 +315,7 @@ function HistoryDetailSheet({
 
 export function QueryHistoryPanel({
   status, items, error, onRetry, nextCursor, filter, isLoadingMore, appendError,
-  onApplyFilter, onClearFilter, onLoadMore, detailExecution, onOpenDetail, onCloseDetail,
+  onApplyFilter, onClearFilter, onLoadMore, detailExecution, canInsertSqlDraft, onOpenDetail, onCloseDetail,
   onRestoreStatement, restoreError, isRestoringStatement, restoreBlocked,
 }: QueryHistoryPanelProps) {
   const t = useTranslations("queryWorkbench");
@@ -565,6 +568,7 @@ export function QueryHistoryPanel({
       <HistoryDetailSheet
         open={Boolean(detailExecution)}
         execution={latchedDetail}
+        canInsertSqlDraft={canInsertSqlDraft}
         onClose={onCloseDetail}
         onClosed={clearLatchedDetail}
         triggerRef={detailTriggerRef}

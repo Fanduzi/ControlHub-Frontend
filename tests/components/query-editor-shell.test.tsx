@@ -4289,6 +4289,49 @@ describe("worksheet tab structure (UX-03)", () => {
     }
   });
 
+  it("withholds SQL insertion for a history row whose live target no longer supports SQL", async () => {
+    const user = userEvent.setup();
+    const target = buildReadyTarget({
+      capability: { queryKind: "unsupported", editorMode: "text", languageLabel: "Oracle SQL" },
+    });
+    mockListQueryExecutions.mockResolvedValue({
+      nextCursor: null,
+      items: [{
+        kind: "execution", id: 506, clientExecutionId: "cid-506", targetResourceId: 30, actor: { displayName: "Alice" },
+        engine: "mysql", database: "", schema: "",
+        statementDigest: "sha256:def", statementPreview: "SELECT 1",
+        canRestore: true, status: "success", rowCount: 1, durationMs: 1, createdAt: "2026-12-05T12:00:00Z",
+        errorCode: "", errorMessage: "",
+      }],
+    });
+    const useCopilot = byoaCopilot.useByoaCopilot;
+    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useCopilot>["registerQueryInsertHandler"]>(() => () => {});
+    const openWithContext = vi.fn<ReturnType<typeof useCopilot>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilot").mockImplementation(() => ({
+      ...useCopilot(), registerQueryInsertHandler, openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await user.click(await screen.findByRole("tab", { name: /query history/i }));
+      await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
+      await user.click(await screen.findByTestId("history-detail-byoa-trigger"));
+      expect(openWithContext.mock.lastCall?.[0]).toMatchObject({
+        envelope: { subject: { targetId: 30, engine: "mysql" } },
+        localQueryBinding: undefined,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("keeps an exact PostgreSQL draft destination while sanitizing bridge requests", async () => {
     const user = userEvent.setup();
     const database = "sales warehouse";
