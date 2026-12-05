@@ -178,11 +178,19 @@ describe("lib/byoa-sql-extract", () => {
     ]);
   });
 
-  it.each(["\n", "\r"])('preserves escape mode in a continued PostgreSQL E-string (%j)', (newline) => {
-    const query = `SELECT E'foo'${newline}'bar\\'; SELECT 2'`;
-    expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
-    expect(isReadOnlySqlProposal(`${query}; SELECT 2`, "postgresql")).toBe(false);
-    expect(isReadOnlySqlProposal(query.slice(0, -1), "postgresql")).toBe(false);
+  it.each(["\n", "\r"])("preserves escape mode in continued PostgreSQL E-strings (%j)", (newline) => {
+    for (const gap of [newline, ` -- first comment${newline}-- second comment${newline}`]) {
+      const query = `SELECT E'a'${gap}'b\\'c; SELECT 2'`;
+      expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
+      expect(isReadOnlySqlProposal(`${query}; SELECT 2`, "postgresql")).toBe(false);
+      expect(isReadOnlySqlProposal(query.slice(0, -1), "postgresql")).toBe(false);
+    }
+  });
+
+  it("recognizes Unicode PostgreSQL dollar tags and leaves digit-first tags unquoted", () => {
+    expect(isReadOnlySqlProposal("SELECT $标签$SELECT 1; DROP TABLE x$标签$", "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT $1$ + $2$", "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT $1$; DROP TABLE x; SELECT $1$", "postgresql")).toBe(false);
   });
 
   it("keeps dollar quoting PostgreSQL-only and rejects multi-statement user variables", () => {

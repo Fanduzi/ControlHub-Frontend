@@ -2661,6 +2661,8 @@
     },
     "controls": {
       "disconnect": "Disconnect",
+      "retryDisconnect": "Retry disconnect",
+      "clearLocally": "Clear locally",
       "resetSession": "New session",
       "adapterLabel": "Adapter",
       "adapterUnavailable": "{name} (unavailable)",
@@ -2754,6 +2756,12 @@
       "cancelTurn": "Cancel turn",
       "submitting": "Sending decision…",
       "unsupportedOption": "This option is not supported and cannot be approved here.",
+      "optionKinds": {
+        "allow_once": "Allow once",
+        "allow_always": "Allow always",
+        "reject_once": "Reject once",
+        "reject_always": "Reject always"
+      },
       "helper": "ControlHub never auto-approves local agent actions."
     },
     "errors": {
@@ -2778,7 +2786,9 @@
       "turn_canceled": "The local agent turn was canceled.",
       "turn_interrupted": "The bridge could not confirm cancellation. The session was closed locally. You can send a new prompt.",
       "approval_failed": "The approval decision could not be applied.",
-      "session_expired": "Bridge session expired. Pair again to continue."
+      "session_expired": "Bridge session expired. Pair again to continue.",
+      "disconnectFailed": "Bridge revocation could not be confirmed.",
+      "disconnectFailedDetail": "The local bridge may still hold an authorized session and the agent process may still be running. Retry the disconnect, or clear the connection locally if the bridge is already stopped."
     }
   }
 }

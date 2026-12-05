@@ -12,7 +12,7 @@ import {
 } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, type BridgeEvent } from "@/lib/agent-bridge-client";
-import { buildQueryErrorContext, buildServiceInvestigationContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
+import { buildQueryErrorContext, buildSavedInvestigationContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
 
@@ -231,15 +231,16 @@ describe("ByoaCopilotDrawer", () => {
     ["zh-CN", "调用 save_investigation_draft 需显式勾选 investigations:draft 令牌权限"],
   ] as const)("qualifies the investigation draft tool's scope in %s", async (locale, scopeNote) => {
     const user = userEvent.setup();
-    const envelope = buildServiceInvestigationContext({
+    const envelope = buildSavedInvestigationContext({
+      runId: 7,
       serviceId: 30,
       environmentId: 1,
       windowStart: "2026-12-05T10:00:00Z",
       windowEnd: "2026-12-05T12:00:00Z",
-      dependencyIds: [],
       topologyTruncated: false,
       deploymentTruncated: false,
     });
+    expect(envelope.recommendedMcpTools).not.toContain("save_investigation_draft");
     fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
       .mockResolvedValue(new Response(null, { status: 204 }));
     render(
@@ -259,6 +260,78 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByText(scopeNote)).toBeInTheDocument();
     await user.click(screen.getByTestId("query-trigger"));
     expect(screen.queryByText(scopeNote)).not.toBeInTheDocument();
+  });
+
+  it.each(["retry", "clear locally"])("lets the operator %s after bridge revocation fails", async (action) => {
+    const { user } = await startTurn();
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(response.promise);
+    const drawer = screen.getByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveClass("z-[55]", "lg:z-40");
+    const disconnect = screen.getByTestId("byoa-disconnect-button");
+    await user.click(disconnect);
+    expect(disconnect).toBeDisabled();
+    expect(drawer).toHaveAttribute("data-connection-status", "connected");
+    await act(async () => { response.reject(new TypeError("Network unavailable")); });
+
+    const banner = screen.getByTestId("byoa-disconnect-error");
+    expect(banner).toHaveAttribute("role", "alert");
+    expect(banner).toHaveTextContent(en.byoa.errors.disconnectFailed);
+    expect(banner).toHaveTextContent(en.byoa.errors.disconnectFailedDetail);
+    await user.click(within(banner).getByTestId(action === "retry"
+      ? "byoa-retry-disconnect" : "byoa-force-local-disconnect"));
+    expect(drawer).toHaveAttribute("data-connection-status", "disconnected");
+    expect(screen.queryByTestId("byoa-disconnect-error")).toBeNull();
+    const revocations = fetchMock.mock.calls.filter(([url, init]) =>
+      String(url).endsWith("/v1/auth/session") && init.method === "DELETE");
+    expect(revocations).toHaveLength(action === "retry" ? 2 : 1);
+  });
+
+  it("follows text appended to the last message until the operator scrolls away", async () => {
+    const { emit } = await startTurn();
+    const transcript = screen.getByTestId("byoa-transcript");
+    const scrollContainer = transcript.parentElement!;
+    scrollIntoView.mockClear();
+    await act(async () => { emit(1, "message.delta", { delta: "First chunk" }); });
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
+    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.lastElementChild);
+
+    scrollIntoView.mockClear();
+    Object.defineProperties(scrollContainer, {
+      scrollHeight: { value: 500 },
+      clientHeight: { value: 200 },
+      scrollTop: { value: 200, writable: true },
+    });
+    fireEvent.scroll(scrollContainer);
+    await act(async () => { emit(2, "message.delta", { delta: " and more" }); });
+    expect(transcript).toHaveTextContent("First chunk and more");
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    scrollContainer.scrollTop = 260;
+    fireEvent.scroll(scrollContainer);
+    await act(async () => { emit(3, "message.delta", { delta: " again" }); });
+    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
+  });
+
+  it("labels ACP buttons by their permission scope even when runtime names are misleading", async () => {
+    const { emit } = await startTurn();
+    await act(async () => {
+      emit(1, "approval.requested", {
+        approvalId: "scope",
+        options: [
+          { optionId: "opt-1", kind: "allow_always", name: "Allow once" },
+          { optionId: "opt-2", kind: "reject_once", name: "Reject always" },
+          { optionId: "opt-3", kind: "reject_once", name: "Allow once" },
+          { optionId: "opt-4", kind: "unknown", name: "Approve" },
+        ],
+      });
+    });
+    const card = within(screen.getByTestId("byoa-approval-card-scope"));
+    expect(card.getByTestId("byoa-approval-option-scope-opt-1")).toHaveAccessibleName("Allow always");
+    expect(card.queryByRole("button", { name: "Allow once" })).toBeNull();
+    expect(card.getByTestId("byoa-approval-option-scope-opt-2")).toHaveAccessibleName("Reject once (1)");
+    expect(card.getByTestId("byoa-approval-option-scope-opt-3")).toHaveAccessibleName("Reject once (2)");
+    expect(card.getByRole("button", { name: en.byoa.approval.unsupportedOption })).toBeDisabled();
   });
 
   it.each(["POST first", "completion first"] as const)(

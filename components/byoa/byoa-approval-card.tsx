@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import type { ByoaPendingApproval } from "@/components/byoa/byoa-copilot-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import type { BridgeApprovalDecision, BridgeApprovalOption } from "@/lib/agent-bridge-client";
+import type { BridgeApprovalDecision } from "@/lib/agent-bridge-client";
 
 interface ByoaApprovalCardProps {
   approval: ByoaPendingApproval;
@@ -17,12 +17,17 @@ interface ByoaApprovalCardProps {
   ) => void;
 }
 
-function decisionForOption(
-  option: BridgeApprovalOption,
-): BridgeApprovalDecision | null {
-  if (option.kind === "allow_once" || option.kind === "allow_always") return "approve";
-  if (option.kind === "reject_once" || option.kind === "reject_always") return "decline";
-  return null;
+const OPTION_DECISIONS = {
+  allow_once: "approve",
+  allow_always: "approve",
+  reject_once: "decline",
+  reject_always: "decline",
+} as const;
+
+type ApprovalOptionKind = keyof typeof OPTION_DECISIONS;
+
+function isApprovalOptionKind(kind: string | undefined): kind is ApprovalOptionKind {
+  return kind !== undefined && Object.hasOwn(OPTION_DECISIONS, kind);
 }
 
 export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps) {
@@ -35,6 +40,11 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
       : "permission";
   const options = approval.options;
   const submitting = Boolean(approval.submitting);
+  const kindTotals: Partial<Record<ApprovalOptionKind, number>> = {};
+  const kindOccurrences: Partial<Record<ApprovalOptionKind, number>> = {};
+  for (const { kind } of options ?? []) {
+    if (isApprovalOptionKind(kind)) kindTotals[kind] = (kindTotals[kind] ?? 0) + 1;
+  }
 
   return (
     <section
@@ -85,22 +95,28 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {options !== undefined ? (
-          options.map((option) => {
-            const decision = decisionForOption(option);
+          options.map(({ optionId, kind }) => {
+            const valid = isApprovalOptionKind(kind);
+            const decision = valid ? OPTION_DECISIONS[kind] : null;
+            let label = valid ? t(`approval.optionKinds.${kind}`) : t("approval.unsupportedOption");
+            if (valid && (kindTotals[kind] ?? 0) > 1) {
+              const occurrence = (kindOccurrences[kind] ?? 0) + 1;
+              kindOccurrences[kind] = occurrence;
+              label += ` (${occurrence})`;
+            }
             return (
               <Button
-                key={option.optionId}
+                key={optionId}
                 type="button"
                 size="sm"
                 variant={decision === "approve" ? "default" : "outline"}
                 disabled={submitting || decision === null}
-                title={decision === null ? t("approval.unsupportedOption") : undefined}
-                data-testid={`byoa-approval-option-${approval.approvalId}-${option.optionId}`}
+                data-testid={`byoa-approval-option-${approval.approvalId}-${optionId}`}
                 onClick={() => {
-                  if (decision) onResolve(approval.approvalId, decision, option.optionId);
+                  if (decision) onResolve(approval.approvalId, decision, optionId);
                 }}
               >
-                {option.name}
+                {label}
               </Button>
             );
           })

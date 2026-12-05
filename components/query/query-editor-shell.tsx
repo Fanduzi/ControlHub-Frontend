@@ -693,25 +693,26 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
-      const expectedSchema = target?.connectionContext.engine === "postgresql"
-        ? source.activeSchema ?? target.connections?.find((row) => row.database === source.activeDatabase)?.defaultSchema ?? null
-        : null;
-      if (
-        targetId !== source.targetResourceId ||
-        (engine != null && engine !== target?.connectionContext.engine) ||
-        (database ?? null) !== source.activeDatabase ||
-        (schema ?? null) !== expectedSchema
-      ) {
+      const bindingDb = database?.trim() || null;
+      const bindingSchema = schema?.trim() || null;
+      const targetEngine = target?.connectionContext.engine;
+      if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
         return { ok: false, reason: "target_mismatch" };
       }
       if (!target || target.capability.editorMode === "redis" || target.capability.editorMode === "mongo") {
         return { ok: false, reason: "unavailable" };
       }
-      if (target.connectionContext.engine === "postgresql" &&
-        !target.connections?.some((row) =>
-          row.database === database && row.enabled && row.runtime === "secret_resolved",
-        )
-      ) {
+      if (targetEngine === "postgresql") {
+        const expectedSchema = source.activeSchema ?? target.connections?.find(
+          (row) => row.database === source.activeDatabase,
+        )?.defaultSchema ?? null;
+        if (
+          bindingDb !== source.activeDatabase || bindingSchema !== expectedSchema ||
+          !target.connections?.some((row) =>
+            row.database === bindingDb && row.enabled && row.runtime === "secret_resolved",
+          )
+        ) return { ok: false, reason: "target_mismatch" };
+      } else if (bindingDb !== null && source.activeDatabase !== null && bindingDb !== source.activeDatabase) {
         return { ok: false, reason: "target_mismatch" };
       }
       if (session.list.length >= MAX_WORKSHEETS) {
@@ -722,8 +723,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         {
           targetId,
           statement: sql,
-          activeDatabase: database ?? null,
-          activeSchema: schema ?? null,
+          activeDatabase: targetEngine === "clickhouse" ? source.activeDatabase : bindingDb ?? source.activeDatabase,
+          activeSchema: targetEngine === "postgresql" ? bindingSchema : null,
         },
         { enforceWorkspaceBudget: true },
       );

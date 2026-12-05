@@ -375,6 +375,8 @@ export function ByoaCopilotDrawer() {
     pairedBridgeUrl,
     connectionStatus,
     connectionErrorCode,
+    isDisconnecting,
+    disconnectErrorCode,
     capabilities,
     action,
     contextEnvelope,
@@ -395,6 +397,7 @@ export function ByoaCopilotDrawer() {
     insertSqlIntoWorksheet,
     pair,
     disconnect,
+    forceLocalDisconnect,
     sendTurn,
     cancelTurn,
     resolveApproval,
@@ -411,8 +414,12 @@ export function ByoaCopilotDrawer() {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const promptInputRef = useRef<HTMLTextAreaElement>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
+  const transcriptScrollRef = useRef<HTMLDivElement>(null);
+  const followTailRef = useRef(true);
   const approvalsRef = useRef<HTMLDivElement>(null);
   const previousApprovalCountRef = useRef(0);
+  const previousMessageCountRef = useRef(messages.length);
+  const previousOpenRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const mobileViewportRef = useRef(false);
 
@@ -493,15 +500,27 @@ export function ByoaCopilotDrawer() {
     };
   }, [open, setOpen]);
 
+  const lastMessage = messages.at(-1);
+  const tailProgressKey = lastMessage
+    ? [lastMessage.id, lastMessage.content.length, lastMessage.reasoning?.length,
+      lastMessage.toolCalls?.length, lastMessage.status].join(":")
+    : "";
+
   useEffect(() => {
+    if ((open && !previousOpenRef.current) || messages.length > previousMessageCountRef.current) {
+      followTailRef.current = true;
+    }
+    previousOpenRef.current = open;
+    previousMessageCountRef.current = messages.length;
+
     const count = pendingApprovals.length;
     if (open && count > previousApprovalCountRef.current) {
       approvalsRef.current?.scrollIntoView?.({ block: "start" });
-    } else if (open && count === 0) {
+    } else if (open && count === 0 && followTailRef.current) {
       transcriptEndRef.current?.scrollIntoView?.({ block: "end" });
     }
     previousApprovalCountRef.current = open ? count : 0;
-  }, [open, messages.length, pendingApprovals.length]);
+  }, [open, messages.length, tailProgressKey, pendingApprovals.length]);
 
   if (!open) {
     return null;
@@ -523,7 +542,7 @@ export function ByoaCopilotDrawer() {
   const allowedTools = action ? BRIDGE_ACTION_ALLOWED_MCP_TOOLS[action] : [];
   const recommendedTools = contextEnvelope?.recommendedMcpTools.filter((tool) => allowedTools.includes(tool));
   const recommendedMcpTools = recommendedTools?.length ? recommendedTools : allowedTools;
-  const draftScopeNote = recommendedMcpTools.includes("save_investigation_draft") ? (
+  const draftScopeNote = allowedTools.includes("save_investigation_draft") ? (
     <p className="text-[11px] leading-relaxed text-muted-foreground">
       {t("context.draftScopeNote")}
     </p>
@@ -534,7 +553,7 @@ export function ByoaCopilotDrawer() {
   const streamStatus = streamReconnecting ? "reconnecting"
     : turnStatus === "idle" ? connectionStatus : turnStatus;
   const statusKey = hasPendingApprovals ? "approvalRequired" : streamStatus;
-  const lastMessageStatus = messages.at(-1)?.status;
+  const lastMessageStatus = lastMessage?.status;
   const liveStatus = streamStatus === "connected" && (lastMessageStatus === "completed" || lastMessageStatus === "canceled")
     ? lastMessageStatus : streamStatus;
   const announcement = liveStatus === "error" && turnErrorText
@@ -604,7 +623,7 @@ export function ByoaCopilotDrawer() {
         data-testid="byoa-copilot-drawer"
         data-connection-status={connectionStatus}
         data-byoa-modal-open={isMobileViewport || undefined}
-        className="ch-byoa-drawer fixed inset-y-0 right-0 z-[55] flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl transition-[transform,opacity] duration-[var(--motion-spatial)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none dark:shadow-black/60"
+        className="ch-byoa-drawer fixed inset-y-0 right-0 z-[55] lg:z-40 flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl transition-[transform,opacity] duration-[var(--motion-spatial)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none dark:shadow-black/60"
       >
         {/* Header */}
         <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -649,9 +668,14 @@ export function ByoaCopilotDrawer() {
                 size="xs"
                 className="gap-1 text-xs text-muted-foreground hover:text-destructive"
                 data-testid="byoa-disconnect-button"
+                disabled={isDisconnecting}
                 onClick={() => void disconnect()}
               >
-                <Unplug className="size-3.5" aria-hidden="true" />
+                {isDisconnecting ? (
+                  <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                ) : (
+                  <Unplug className="size-3.5" aria-hidden="true" />
+                )}
                 {t("controls.disconnect")}
               </Button>
             ) : null}
@@ -914,8 +938,53 @@ export function ByoaCopilotDrawer() {
               </div>
             </div>
 
+            {/* Revocation is unconfirmed: the bridge stays paired until the operator retries or clears locally. */}
+            {disconnectErrorCode ? (
+              <div
+                role="alert"
+                data-testid="byoa-disconnect-error"
+                className="space-y-2 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-xs text-foreground"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <div className="space-y-1">
+                    <p className="font-medium">{t("errors.disconnectFailed")}</p>
+                    <p className="text-muted-foreground">{t("errors.disconnectFailedDetail")}</p>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2 pl-5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    data-testid="byoa-retry-disconnect"
+                    disabled={isDisconnecting}
+                    onClick={() => void disconnect()}
+                  >
+                    {t("controls.retryDisconnect")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-testid="byoa-force-local-disconnect"
+                    disabled={isDisconnecting}
+                    onClick={forceLocalDisconnect}
+                  >
+                    {t("controls.clearLocally")}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
             {/* Attached context OR scoped-surface guidance (NO ungrounded chatbot!) */}
-            <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">
+            <div
+              ref={transcriptScrollRef}
+              onScroll={(event) => {
+                const el = event.currentTarget;
+                followTailRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
+              }}
+              className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
+            >
               {action && contextEnvelope ? (
                 <section
                   data-testid="byoa-attached-context-card"

@@ -83,8 +83,11 @@ type SqlToken =
 
 function matchDollarTag(source: string, index: number): string | null {
   if (source[index] !== "$") return null;
-  let end = index + 1;
-  while (end < source.length && /[A-Za-z0-9_]/.test(source[end]!)) {
+  if (source[index + 1] === "$") return "$$";
+  // PostgreSQL tags start with a letter or non-ASCII character, never an ASCII digit.
+  if (!/[A-Za-z_\u0080-\uFFFF]/.test(source[index + 1] ?? "")) return null;
+  let end = index + 2;
+  while (end < source.length && /[A-Za-z0-9_\u0080-\uFFFF]/.test(source[end]!)) {
     end += 1;
   }
   if (end < source.length && source[end] === "$") {
@@ -99,7 +102,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
   // The parser used by the governed ClickHouse worksheet (internal/service/clickhouse_select.go)
   // closes block comments at the first `*/`. Match that policy even though ClickHouse supports nesting.
   const postgres = dialect === "postgresql";
-  const quoteContinuation = /[ \t\f\v]*[\r\n][ \t\f\v\r\n]*'/y;
+  const quoteContinuation = /(?:[ \t\f\v]|--[^\r\n]*)*[\r\n](?:[ \t\f\v\r\n]|--[^\r\n]*)*'/y;
   const backslashEscapesStrings = mySqlFamily || dialect === "clickhouse";
   let i = 0;
   let prevWasDot = false;

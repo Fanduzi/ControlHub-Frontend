@@ -4,6 +4,7 @@ import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
   BridgeClientError,
   DEFAULT_BRIDGE_URL,
+  DISCONNECT_TIMEOUT_MS,
   cancelBridgeTurn,
   checkBridgeHealth,
   closeBridgeSession,
@@ -212,6 +213,58 @@ describe("lib/agent-bridge-client", () => {
         .rejects.toMatchObject({ code: "protocol_mismatch" });
       await expect(getBridgeCapabilities(DEFAULT_BRIDGE_URL, "opaque-token-example", { fetchImpl: fetchMock }))
         .rejects.toMatchObject({ code: "unknown_error", message: "unknown_error", status: 500 });
+    });
+
+    it("lets session startup exceed 30 seconds and reads a 201 body past the 45-second deadline", async () => {
+      vi.useFakeTimers();
+      try {
+        const headers = Promise.withResolvers<Response>();
+        const body = Promise.withResolvers<void>();
+        const fetchImpl = vi.fn<typeof fetch>().mockReturnValue(headers.promise);
+        const session = createBridgeSession(DEFAULT_BRIDGE_URL, "token", {
+          adapter: "codex", action: "query_assist", context: buildQueryErrorContext({ targetId: 30 }),
+        }, { fetchImpl });
+        const resolved = expect(session).resolves.toMatchObject({ sessionId: "sess_slow" });
+        const signal = fetchImpl.mock.calls[0]![1]!.signal!;
+        const response = new Response(new ReadableStream<Uint8Array>({
+          start(controller) {
+            signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+            return body.promise.then(() => {
+              if (signal.aborted) return;
+              controller.enqueue(new TextEncoder().encode('{"sessionId":"sess_slow"}'));
+              controller.close();
+            });
+          },
+        }), { status: 201 });
+
+        await vi.advanceTimersByTimeAsync(31_000);
+        expect(signal.aborted).toBe(false);
+        headers.resolve(response);
+        await vi.advanceTimersByTimeAsync(46_000);
+        expect(signal.aborted).toBe(false);
+        body.resolve();
+        await resolved;
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("bounds a stalled disconnect request", async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchImpl = vi.fn<typeof fetch>().mockImplementation((_url, init) =>
+          new Promise((_resolve, reject) => {
+            const signal = init?.signal;
+            signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+          }),
+        );
+        const disconnect = disconnectBridge(DEFAULT_BRIDGE_URL, "token", { fetchImpl });
+        const rejected = expect(disconnect).rejects.toMatchObject({ code: "network_error" });
+        await vi.advanceTimersByTimeAsync(DISCONNECT_TIMEOUT_MS);
+        await rejected;
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("sends Bearer auth and canonical payloads for capabilities, sessions, turns, cancel, approvals, close, and disconnect", async () => {

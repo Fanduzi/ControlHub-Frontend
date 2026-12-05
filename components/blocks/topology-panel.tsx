@@ -77,7 +77,7 @@ function TopologyPanelInner({
   const router = useRouter();
   const pathname = usePathname();
   const urlParams = useSearchParams();
-  const { open: byoaOpen } = useByoaCopilot();
+  const { open: byoaOpen, setOpen: setByoaOpen } = useByoaCopilot();
   const isEnvironmentTopology = environmentId !== undefined;
 
   // --- State: URL-synced or local ---
@@ -222,6 +222,8 @@ function TopologyPanelInner({
       if (v) {
         byoaHandoffRef.current = false;
         setByoaClosingExpanded(false);
+        // Expanding is an explicit request for the fullscreen view; never queue it behind BYOA.
+        if (byoaOpen) setByoaOpen(false);
       }
       if (urlSync) {
         updateUrlParams({ topologyExpanded: v ? "1" : null });
@@ -229,7 +231,7 @@ function TopologyPanelInner({
         setLocalExpanded(v);
       }
     },
-    [urlSync, updateUrlParams],
+    [byoaOpen, urlSync, updateUrlParams, setByoaOpen],
   );
 
   function closeForByoa() {

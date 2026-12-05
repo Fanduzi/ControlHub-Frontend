@@ -278,8 +278,8 @@ function HistoryDetailSheet({
               localQueryBinding={{
                 targetId: execution.targetResourceId,
                 engine: execution.engine,
-                database: execution.database,
-                schema: execution.schema,
+                database: execution.database?.trim() || null,
+                schema: execution.schema?.trim() || null,
               }}
               buildEnvelope={() =>
                 buildQueryExecutionContext({

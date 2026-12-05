@@ -1048,6 +1048,26 @@ describe("TopologyPanel", () => {
     expect(envelope.subject).toMatchObject({ rootResourceId: 1, depth: 1, truncated: false });
   });
 
+  it("closes BYOA and opens fullscreen on the same Expand click", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ByoaCopilotProvider>
+        <TopologyPanel resourceId={1} initialTopology={mockTopologyResponse} />
+        <ByoaCopilotDrawer />
+      </ByoaCopilotProvider>,
+    );
+    await user.click(await screen.findByTestId("topology-byoa-trigger"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeVisible();
+    await user.click(screen.getByTestId("topology-expand-button"));
+    expect(screen.queryByTestId("byoa-copilot-drawer")).toBeNull();
+    expect(screen.getByTestId("topology-expanded-overlay")).toBeVisible();
+
+    await user.click(screen.getByTestId("topology-exit-expanded"));
+    await user.click(screen.getByTestId("topology-byoa-trigger"));
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(screen.queryByTestId("topology-expanded-overlay")).toBeNull();
+  });
+
   it("hands focus to BYOA and keeps it when Browser Back restores the expanded topology URL", async () => {
     const user = userEvent.setup();
     searchParams = new URLSearchParams("topologyExpanded=1");

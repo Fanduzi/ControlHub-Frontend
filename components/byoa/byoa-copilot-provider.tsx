@@ -45,6 +45,7 @@ import { containsSecretLikePattern, type AgentContextEnvelopeV1 } from "@/lib/ag
 
 export type ByoaConnectionStatus = "disconnected" | "pairing" | "connected";
 export type ByoaTurnStatus = "idle" | "starting" | "streaming" | "canceling" | "error";
+export const CANCEL_TERMINAL_TIMEOUT_MS = 10_000;
 
 export interface ByoaToolCallItem {
   toolCallId: string;
@@ -129,6 +130,8 @@ export interface ByoaCopilotContextValue {
   pairedBridgeUrl: string;
   connectionStatus: ByoaConnectionStatus;
   connectionErrorCode: string | null;
+  isDisconnecting: boolean;
+  disconnectErrorCode: string | null;
   sessionExpiresAt: string | null;
   capabilities: BridgeCapabilities | null;
 
@@ -159,6 +162,7 @@ export interface ByoaCopilotContextValue {
   endSignOut: () => void;
   pair: (bridgeUrlInput: string, pairingCode: string) => Promise<PairResult>;
   disconnect: () => Promise<void>;
+  forceLocalDisconnect: () => void;
   sendTurn: (promptText?: string) => Promise<void>;
   cancelTurn: () => Promise<void>;
   resolveApproval: (
@@ -181,6 +185,8 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   pairedBridgeUrl: DEFAULT_BRIDGE_URL,
   connectionStatus: "disconnected",
   connectionErrorCode: null,
+  isDisconnecting: false,
+  disconnectErrorCode: null,
   sessionExpiresAt: null,
   capabilities: null,
   action: null,
@@ -206,6 +212,7 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   endSignOut: () => {},
   pair: async () => ({ ok: false, errorCode: "unavailable" }),
   disconnect: NOOP_ASYNC,
+  forceLocalDisconnect: () => {},
   sendTurn: NOOP_ASYNC,
   cancelTurn: NOOP_ASYNC,
   resolveApproval: NOOP_ASYNC,
@@ -246,6 +253,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [connectionStatus, setConnectionStatus] =
     useState<ByoaConnectionStatus>("disconnected");
   const [connectionErrorCode, setConnectionErrorCode] = useState<string | null>(null);
+  const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [disconnectErrorCode, setDisconnectErrorCode] = useState<string | null>(null);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<BridgeCapabilities | null>(null);
 
@@ -288,6 +297,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const cancelPendingRef = useRef(false);
   const resolvingApprovalIdsRef = useRef(new Set<string>());
   const cancelingSessionRef = useRef<ReturnType<typeof cancelBridgeTurn> | null>(null);
+  const cancelTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const disconnectingRef = useRef(false);
   const signingOutRef = useRef(false);
 
   const setTurnStatus = useCallback((next: ByoaTurnStatus) => {
@@ -301,11 +312,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setPrompt(prompt);
   }, []);
 
+  const clearCancelTimeout = useCallback(() => {
+    if (cancelTimeoutRef.current !== null) clearTimeout(cancelTimeoutRef.current);
+    cancelTimeoutRef.current = null;
+  }, []);
+
   const detachSession = useCallback(() => {
     sessionGenRef.current += 1;
     turnGenRef.current += 1;
     const sessionId = activeSessionIdRef.current;
     if (sendingTurnRef.current?.phase === "turnSubmitted") sendingTurnRef.current.controller.abort();
+    // A detached create remains in flight so its response can identify the session to reclaim.
     sendingTurnRef.current = null;
     setIsSubmittingTurn(false);
     sseAbortRef.current?.abort();
@@ -318,8 +335,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     cancelPendingRef.current = false;
     cancelingSessionRef.current = null;
     setIsCanceling(false);
+    clearCancelTimeout();
     return sessionId;
-  }, []);
+  }, [clearCancelTimeout]);
 
   const resetSession = useCallback(async () => {
     const connection = connectionRef.current;
@@ -349,6 +367,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setTurnErrorCode(null);
     setConnectionStatus("disconnected");
     setConnectionErrorCode(errorCode);
+    setDisconnectErrorCode(null);
     return connection;
   }, [detachSession, setTurnStatus]);
 
@@ -364,6 +383,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     activeAssistantMsgIdRef.current = null;
     activeTurnIdRef.current = null;
     cancelPendingRef.current = false;
+    clearCancelTimeout();
     setIsCanceling(cancelingSessionRef.current !== null);
     if (messageId) {
       setMessages((previous) => previous.map((message) =>
@@ -373,7 +393,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setTurnStatus(status === "failed" ? "error" : "idle");
     setTurnErrorCode(errorCode ?? null);
     setPendingApprovals([]);
-  }, [setTurnStatus]);
+  }, [clearCancelTimeout, setTurnStatus]);
 
   useEffect(() => () => {
     connectionGenRef.current += 1;
@@ -400,12 +420,28 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     if (!cancelPendingRef.current || !connection || !sessionId || !activeTurnIdRef.current) return;
     cancelPendingRef.current = false;
     const connectionGen = connectionGenRef.current;
+    const sessionGen = sessionGenRef.current;
+    const turnGen = turnGenRef.current;
+    const stillCanceling = () =>
+      connectionGen === connectionGenRef.current &&
+      sessionGen === sessionGenRef.current &&
+      turnGen === turnGenRef.current &&
+      turnStatusRef.current === "canceling";
     // Cancellation is per session, so a terminal event alone cannot unlock Send.
     const request = cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId);
     cancelingSessionRef.current = request;
     try {
       // An inactive turn can have a terminal event still in transit.
       await request;
+      if (stillCanceling()) {
+        // ACP can acknowledge Stop without sending a terminal event.
+        cancelTimeoutRef.current = setTimeout(() => {
+          if (!stillCanceling()) return;
+          finishTurn("canceled", "turn_canceled");
+          detachSession();
+          void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
+        }, CANCEL_TERMINAL_TIMEOUT_MS);
+      }
     } catch (error) {
       if (cancelingSessionRef.current !== request) return;
       // Retire the session before Send can start a turn that the late cancel could interrupt.
@@ -417,7 +453,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         setIsCanceling(turnStatusRef.current === "canceling");
       }
     }
-  }, [handleAuthExpired, interruptSession]);
+  }, [detachSession, finishTurn, handleAuthExpired, interruptSession]);
 
   const cancelTurn = useCallback(async () => {
     const connection = connectionRef.current;
@@ -817,6 +853,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         selectedWorkspaceIdRef.current = firstWorkspaceId;
         setConnectionStatus("connected");
         setConnectionErrorCode(null);
+        setDisconnectErrorCode(null);
         return { ok: true };
       } catch (error) {
         if (controller.signal.aborted || connectionGen !== connectionGenRef.current) {
@@ -836,10 +873,31 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   );
 
   const disconnect = useCallback(async () => {
-    const connection = clearConnection(null);
-    if (connection) {
-      await disconnectBridge(connection.bridgeUrl, connection.sessionToken).catch(() => {});
+    const connection = connectionRef.current;
+    const connectionGen = connectionGenRef.current;
+    if (!connection) {
+      clearConnection(null);
+      return;
     }
+    if (disconnectingRef.current) return;
+    disconnectingRef.current = true;
+    setIsDisconnecting(true);
+    setDisconnectErrorCode(null);
+    try {
+      await disconnectBridge(connection.bridgeUrl, connection.sessionToken);
+      if (connectionGen === connectionGenRef.current) clearConnection(null);
+    } catch (error) {
+      if (connectionGen !== connectionGenRef.current) return;
+      if (isBridgeAuthError(error)) clearConnection(null);
+      else setDisconnectErrorCode(mapErrorCode(error));
+    } finally {
+      disconnectingRef.current = false;
+      setIsDisconnecting(false);
+    }
+  }, [clearConnection]);
+
+  const forceLocalDisconnect = useCallback(() => {
+    clearConnection(null);
   }, [clearConnection]);
 
   const sendTurn = useCallback(
@@ -1041,6 +1099,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       pairedBridgeUrl,
       connectionStatus,
       connectionErrorCode,
+      isDisconnecting,
+      disconnectErrorCode,
       sessionExpiresAt,
       capabilities,
       action,
@@ -1066,6 +1126,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       endSignOut,
       pair,
       disconnect,
+      forceLocalDisconnect,
       sendTurn,
       cancelTurn,
       resolveApproval,
@@ -1081,6 +1142,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       connectionStatus,
       contextEnvelope,
       disconnect,
+      disconnectErrorCode,
+      isDisconnecting,
+      forceLocalDisconnect,
       draftPrompt,
       insertSqlIntoWorksheet,
       messages,

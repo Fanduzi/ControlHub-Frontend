@@ -2661,6 +2661,8 @@
     },
     "controls": {
       "disconnect": "断开",
+      "retryDisconnect": "重试断开",
+      "clearLocally": "仅在本地清除",
       "resetSession": "新会话",
       "adapterLabel": "适配器",
       "adapterUnavailable": "{name}（不可用）",
@@ -2754,6 +2756,12 @@
       "cancelTurn": "取消本轮",
       "submitting": "提交决定中…",
       "unsupportedOption": "该选项不受支持，无法在此批准。",
+      "optionKinds": {
+        "allow_once": "仅允许本次",
+        "allow_always": "始终允许",
+        "reject_once": "拒绝本次",
+        "reject_always": "始终拒绝"
+      },
       "helper": "ControlHub 绝不会自动批准本地智能体的执行请求。"
     },
     "errors": {
@@ -2778,7 +2786,9 @@
       "turn_canceled": "本地智能体本轮已取消。",
       "turn_interrupted": "桥接服务未能确认取消。控制台已关闭该会话，你可以发送新提示。",
       "approval_failed": "确认决定无法应用。",
-      "session_expired": "桥接会话已过期，请重新配对后继续。"
+      "session_expired": "桥接会话已过期，请重新配对后继续。",
+      "disconnectFailed": "无法确认桥接会话已被撤销。",
+      "disconnectFailedDetail": "本地桥接服务可能仍持有已授权的会话，智能体进程也可能仍在运行。请重试断开；若桥接服务已停止，可选择仅在本地清除。"
     }
   }
 }

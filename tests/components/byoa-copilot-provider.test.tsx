@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { CANCEL_TERMINAL_TIMEOUT_MS, ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL, type BridgeEvent } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext } from "@/lib/agent-context";
 
@@ -85,6 +85,39 @@ describe("BYOA request lifecycle", () => {
       expect(init.headers.Authorization).toBe("Bearer token-original");
     }
     expect(requestsTo("/v1/auth/session")[0]?.[1]).toMatchObject({ method: "DELETE", keepalive: true });
+  });
+
+  it("keeps the connection during revocation and allows retry after failure", async () => {
+    const hook = await connect();
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(response.promise);
+    let disconnect!: Promise<void>;
+    act(() => {
+      disconnect = hook.result.current.disconnect();
+      void hook.result.current.disconnect();
+    });
+    expect(requestsTo("/v1/auth/session")).toHaveLength(1);
+    expect(hook.result.current).toMatchObject({ connectionStatus: "connected", isDisconnecting: true });
+
+    await act(async () => {
+      response.resolve(Response.json({ code: "internal_error" }, { status: 500 }));
+      await disconnect;
+    });
+    expect(hook.result.current).toMatchObject({
+      connectionStatus: "connected", isDisconnecting: false, disconnectErrorCode: "internal_error",
+    });
+    await act(async () => { await hook.result.current.disconnect(); });
+    expect(requestsTo("/v1/auth/session")).toHaveLength(2);
+    expect(hook.result.current).toMatchObject({
+      connectionStatus: "disconnected", isDisconnecting: false, disconnectErrorCode: null,
+    });
+  });
+
+  it("clears the connection when the bridge returns 401 on revocation", async () => {
+    const hook = await connect();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    await act(async () => { await hook.result.current.disconnect(); });
+    expect(hook.result.current).toMatchObject({ connectionStatus: "disconnected", disconnectErrorCode: null });
   });
 
   it.each(["reset", "action", "adapter", "workspace", "disconnect", "unmount"] as const)(
@@ -318,6 +351,64 @@ describe("BYOA request lifecycle", () => {
     expect(requestsTo("/turns")).toHaveLength(0);
     expect(requestsTo("/cancel")).toHaveLength(0);
     expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/sessions/${sessionId}`, expect.objectContaining({ method: "DELETE" }));
+  });
+
+  it("starts a replacement prompt before the stopped session creation settles", async () => {
+    const hook = await connect();
+    const oldResponse = Promise.withResolvers<Response>();
+    const nextResponse = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(oldResponse.promise).mockReturnValueOnce(nextResponse.promise);
+    let oldSend!: Promise<void>;
+    let nextSend!: Promise<void>;
+    act(() => { oldSend = hook.result.current.sendTurn("Stop this prompt"); });
+    await act(async () => { await hook.result.current.cancelTurn(); });
+    act(() => { nextSend = hook.result.current.sendTurn("Next prompt"); });
+    expect(requestsTo("/v1/sessions")).toHaveLength(2);
+
+    await act(async () => {
+      oldResponse.resolve(Response.json({ sessionId: "sess_old" }, { status: 201 }));
+      await oldSend;
+    });
+    expect(requestsTo("/v1/sessions/sess_old")[0]?.[1]).toMatchObject({ method: "DELETE" });
+    expect(hook.result.current.turnStatus).toBe("starting");
+    expect(requestsTo("/turns")).toHaveLength(0);
+
+    fetchMock.mockResolvedValueOnce(eventStream().response).mockResolvedValueOnce(Response.json({ turnId: "turn_1" }));
+    await act(async () => {
+      nextResponse.resolve(Response.json({ sessionId }, { status: 201 }));
+      await nextSend;
+    });
+    expect(requestsTo("/turns")[0]?.[1]).toMatchObject({ body: expect.stringContaining("Next prompt") });
+  });
+
+  it.each([false, true])("bounds acknowledged cancellation while SSE stays open (terminal event: %s)", async (terminalEvent) => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("First prompt"); });
+    vi.useFakeTimers();
+    fetchMock.mockResolvedValueOnce(Response.json({ canceled: true }));
+    await act(async () => { await hook.result.current.cancelTurn(); });
+    expect(hook.result.current).toMatchObject({ turnStatus: "canceling", isCanceling: true });
+    expect(stream.response.body?.locked).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(CANCEL_TERMINAL_TIMEOUT_MS - 1); });
+    expect(requestsTo(`/sessions/${sessionId}`)).toHaveLength(0);
+    if (terminalEvent) {
+      await act(async () => { stream.emit(1, "turn.completed", { stopReason: "cancelled" }); });
+      expect(hook.result.current.turnStatus).toBe("idle");
+    }
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(hook.result.current).toMatchObject({
+      turnStatus: "idle", isCanceling: false, turnErrorCode: terminalEvent ? null : "turn_canceled",
+    });
+    if (terminalEvent) {
+      expect(requestsTo(`/sessions/${sessionId}`)).toHaveLength(0);
+    } else {
+      expect(requestsTo(`/sessions/${sessionId}`)[0]?.[1]).toMatchObject({ method: "DELETE" });
+      queueTurn(eventStream());
+      await act(async () => { await hook.result.current.sendTurn("Next prompt"); });
+      expect(requestsTo("/turns")).toHaveLength(2);
+    }
   });
 
   it.each(["timeout", "network error"])("retires the session after an uncertain cancel from a %s", async (failure) => {

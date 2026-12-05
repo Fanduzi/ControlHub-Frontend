@@ -2,9 +2,10 @@ import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
-const SESSION_CREATE_TIMEOUT_MS = 15_000;
+const SESSION_CREATE_TIMEOUT_MS = 45_000;
 const TURN_START_TIMEOUT_MS = 15_000;
 const TURN_CANCEL_TIMEOUT_MS = 8_000;
+export const DISCONNECT_TIMEOUT_MS = 8_000;
 
 export type BridgeAction = "query_assist" | "investigation_draft" | "topology_qa";
 
@@ -473,15 +474,23 @@ export async function disconnectBridge(
   options?: BridgeRequestOptions,
 ): Promise<void> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  await performBridgeFetch(
-    `${origin}/v1/auth/session`,
-    {
-      method: "DELETE",
-      headers: authHeaders(sessionToken),
-      keepalive: true,
-    },
-    options,
-  );
+  const deadline = withDeadline(options?.signal, DISCONNECT_TIMEOUT_MS);
+  try {
+    await performBridgeFetch(
+      `${origin}/v1/auth/session`,
+      {
+        method: "DELETE",
+        headers: authHeaders(sessionToken),
+        keepalive: true,
+      },
+      { ...options, signal: deadline.signal },
+    );
+  } catch (error) {
+    deadline.signal.throwIfAborted();
+    throw error;
+  } finally {
+    deadline.clear();
+  }
 }
 
 export async function getBridgeCapabilities(
@@ -519,6 +528,7 @@ export async function createBridgeSession(
       },
       { ...options, signal: deadline.signal },
     );
+    deadline.clear();
     const body = await readBridgeJson(response) as Partial<BridgeSessionResponse> | null;
     if (!isNonEmptyString(body?.sessionId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return body as BridgeSessionResponse;
@@ -549,6 +559,7 @@ export async function startBridgeTurn(
       },
       { ...options, signal: deadline.signal },
     );
+    deadline.clear();
     const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
     if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return { turnId: body.turnId };
@@ -577,6 +588,7 @@ export async function cancelBridgeTurn(
       },
       { ...options, signal: deadline.signal },
     );
+    deadline.clear();
     const body = await readBridgeJson(response) as Partial<BridgeTurnCancelResponse> | null;
     if (typeof body?.canceled !== "boolean") {
       throw new BridgeClientError("protocol_mismatch", response.status);

@@ -4099,6 +4099,89 @@ describe("worksheet tab structure (UX-03)", () => {
     });
   });
 
+  it.each([
+    { engine: "mysql", activeDatabase: "app_db", historyDatabase: "", inserts: true },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true },
+    { engine: "mysql", activeDatabase: "app_db", historyDatabase: "other_db", inserts: false },
+    { engine: "tidb", activeDatabase: "app_db", historyDatabase: "", inserts: true },
+    { engine: "tidb", activeDatabase: null, historyDatabase: "", inserts: true },
+    { engine: "tidb", activeDatabase: "app_db", historyDatabase: "other_db", inserts: false },
+    { engine: "clickhouse", activeDatabase: null, historyDatabase: "analytics", inserts: true },
+  ] as const)("hands $engine history ($historyDatabase) to a worksheet with database $activeDatabase", async ({
+    engine, activeDatabase, historyDatabase, inserts,
+  }) => {
+    const user = userEvent.setup();
+    const target = buildReadyTarget({ connectionContext: { engine } });
+    mockGetQueryWorkspace.mockResolvedValueOnce({
+      version: 1,
+      updatedAt: "2026-12-05T12:00:00Z",
+      worksheets: [{ id: "source", name: "Source worksheet", targetResourceId: 30, activeDatabase, statement: "SELECT 0" }],
+    });
+    mockListQueryExecutions.mockResolvedValue({
+      nextCursor: null,
+      items: [{
+        kind: "execution", id: 505, clientExecutionId: "cid-505", targetResourceId: 30, actor: { displayName: "Alice" },
+        engine, database: historyDatabase, schema: "", statementDigest: "sha256:abc", statementPreview: "SELECT 1",
+        canRestore: true, status: "success", rowCount: 1, durationMs: 1, createdAt: "2026-12-05T12:00:00Z",
+        errorCode: "", errorMessage: "",
+      }],
+    });
+    const events = [
+      { seq: 1, type: "message.delta", payload: { delta: "```sql\nSELECT 2;\n```" } },
+      { seq: 2, type: "turn.completed", payload: { stopReason: "end_turn" } },
+    ].map((event) => `data: ${JSON.stringify({ ...event, sessionId: "session", turnId: "turn" })}\n\n`).join("");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return Response.json({
+        sessionToken: "token-test", expiresAt: "2026-12-05T20:00:00Z",
+        capabilities: {
+          protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0", mcpConfigured: false,
+          adapters: [{ id: "codex", displayName: "Codex", available: true }], workspaces: [],
+        },
+      });
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(events, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" });
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+            <ByoaCopilotDrawer />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await screen.findByRole("tab", { name: "Source worksheet" });
+      await user.click(screen.getByRole("tab", { name: /query history/i }));
+      await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
+      await user.click(await screen.findByTestId("history-detail-byoa-trigger"));
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
+      await user.click(screen.getByTestId("byoa-send-button"));
+      await user.click(await screen.findByTestId("byoa-insert-sql-button"));
+
+      if (inserts) {
+        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue("SELECT 2;");
+        await waitFor(() => expect(mockPutQueryWorkspace.mock.calls.at(-1)?.[1]).toEqual(
+          expect.arrayContaining([expect.objectContaining({ statement: "SELECT 2;", activeDatabase })]),
+        ));
+      } else {
+        expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+        expect(screen.getByRole("tab", { name: "Source worksheet" })).toHaveAttribute("aria-selected", "true");
+      }
+      expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps an exact PostgreSQL draft destination while sanitizing bridge requests", async () => {
     const user = userEvent.setup();
     const database = "sales warehouse";
@@ -4222,7 +4305,7 @@ describe("worksheet tab structure (UX-03)", () => {
     });
     vi.stubGlobal("fetch", bridgeFetch);
 
-    const renderSurface = (selected = target as typeof otherTarget, version = 0, primary = target) => (
+    const renderSurface = (selected: QueryTarget = target, version = 0, primary: QueryTarget = target) => (
       <NextIntlClientProvider locale="en" messages={enMessages}>
         <ByoaCopilotProvider>
           <QueryEditorShell
@@ -4272,6 +4355,14 @@ describe("worksheet tab structure (UX-03)", () => {
       rerender(renderSurface(disabled, 2, disabled));
       await waitFor(() => expect(screen.getByRole("tab", { name: /Worksheet 1/ })).toHaveAttribute("aria-selected", "true"));
       await user.click(insert);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+
+      const unresolved = { ...target, connections: target.connections.map((connection) => ({
+        ...connection, runtime: "secret_missing" as const,
+      })) };
+      rerender(renderSurface(unresolved, 2, unresolved));
+      await user.click(insert);
+      expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
       expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
 
       rerender(renderSurface(target, 2));
