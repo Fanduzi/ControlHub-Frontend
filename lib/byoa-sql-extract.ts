@@ -96,8 +96,10 @@ function matchDollarTag(source: string, index: number): string | null {
 function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
   const tokens: SqlToken[] = [];
   const mySqlFamily = dialect === "mysql" || dialect === "tidb";
-  // Only PostgreSQL nests block comments; elsewhere the first `*/` closes the comment.
-  const nestsBlockComments = dialect === "postgresql";
+  // The parser used by the governed ClickHouse worksheet (internal/service/clickhouse_select.go)
+  // closes block comments at the first `*/`. Match that policy even though ClickHouse supports nesting.
+  const postgres = dialect === "postgresql";
+  const quoteContinuation = /[ \t\f\v]*[\r\n][ \t\f\v\r\n]*'/y;
   const backslashEscapesStrings = mySqlFamily || dialect === "clickhouse";
   let i = 0;
   let prevWasDot = false;
@@ -128,7 +130,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       i += 2;
       let depth = 1;
       while (i < sql.length && depth > 0) {
-        if (nestsBlockComments && sql[i] === "/" && sql[i + 1] === "*") {
+        if (postgres && sql[i] === "/" && sql[i + 1] === "*") {
           if (sql[i + 2] === "!") return null;
           depth += 1;
           i += 2;
@@ -154,12 +156,16 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
         } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;
         } else if (sql[i] === "'") {
-          i += 1;
-          break;
+          // A newline can continue this literal, including its original escape mode.
+          quoteContinuation.lastIndex = i + 1;
+          if (!postgres || !quoteContinuation.test(sql)) break;
+          i = quoteContinuation.lastIndex;
         } else {
           i += 1;
         }
       }
+      if (i === sql.length) return null;
+      i += 1;
       prevWasDot = false;
       tokens.push({ kind: "other" });
       continue;
@@ -185,8 +191,8 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
-    // PostgreSQL dollar-quoted string ($tag$...$tag$)
-    if (ch === "$") {
+    // PostgreSQL dollar-quoted string ($tag$...$tag$).
+    if (ch === "$" && postgres) {
       const tag = matchDollarTag(sql, i);
       if (tag) {
         const closeIdx = sql.indexOf(tag, i + tag.length);

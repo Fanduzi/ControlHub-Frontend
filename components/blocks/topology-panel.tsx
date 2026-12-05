@@ -44,6 +44,7 @@ type TopologyPanelProps = {
   compact?: boolean;
   urlSync?: boolean;
   initialTopology?: TopologyResponse | null;
+  onBeforeOpenByoa?: () => void;
 };
 
 type TopologyLoadedSnapshot = {
@@ -70,6 +71,7 @@ function TopologyPanelInner({
   compact = false,
   urlSync = false,
   initialTopology,
+  onBeforeOpenByoa,
 }: TopologyPanelProps) {
   const t = useTranslations();
   const router = useRouter();
@@ -230,7 +232,8 @@ function TopologyPanelInner({
     [urlSync, updateUrlParams],
   );
 
-  function closeExpandedForByoa() {
+  function closeForByoa() {
+    onBeforeOpenByoa?.();
     if (!dialogExpanded) return;
     byoaHandoffRef.current = true;
     // Close synchronously before BYOA opens; URL-synced collapse would otherwise
@@ -606,7 +609,7 @@ function TopologyPanelInner({
             buildEnvelope={() => buildTopologyEnvelope()}
             compact
             disabled={!isTopologySnapshotReady}
-            onBeforeOpen={inExpanded ? closeExpandedForByoa : undefined}
+            onBeforeOpen={closeForByoa}
             data-testid={inExpanded ? "topology-expanded-byoa-trigger" : "topology-byoa-trigger"}
           />
         </>
@@ -784,6 +787,7 @@ function TopologyPanelInner({
               onRelationTypeChange={setRelationTypeValue}
               onExpandedChange={setExpandedValue}
               expandButtonRef={expandButtonRef}
+              onByoaBeforeOpen={closeForByoa}
               buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
               agentContextKey={loadedSnapshot?.loadKey}
               agentContextDisabled={!isTopologySnapshotReady}
@@ -836,7 +840,7 @@ function TopologyPanelInner({
                     onDirectionChange={setDirectionValue}
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
-                    onByoaBeforeOpen={closeExpandedForByoa}
+                    onByoaBeforeOpen={closeForByoa}
                     buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
                     agentContextKey={loadedSnapshot?.loadKey}
                     agentContextDisabled={!isTopologySnapshotReady}
@@ -858,7 +862,7 @@ function TopologyPanelInner({
           position={latchedNodePopup.position}
           returnFocusRef={nodePopupReturnFocusRef}
           onClose={() => setSelectedNodePopup(null)}
-          onByoaTriggered={closeExpandedForByoa}
+          onByoaTriggered={closeForByoa}
           onCloseComplete={clearLatchedNodePopup}
           onNavigate={(path) => router.push(path)}
           getRoleLabel={getRoleLabel}

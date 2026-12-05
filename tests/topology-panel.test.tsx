@@ -2,7 +2,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { act } from "react";
+import { act, useState } from "react";
 
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
@@ -56,12 +56,21 @@ vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
+vi.mock("@/lib/auth-role", () => ({ useAdminRole: () => false }));
+
+vi.mock("@/services/resources", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/resources")>(),
+  getEffectiveValues: vi.fn().mockResolvedValue({ values: {} }),
+}));
+
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ResourceDetailSheet } from "@/components/resources/resource-detail-sheet";
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { copyToClipboard } from "@/lib/clipboard";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { TopologyPanel } from "@/components/blocks/topology-panel";
 import type { TopologyResponse } from "@/types/resource";
+import type { ResourceListViewModel } from "@/types/view-models";
 
 const mockGetTopology = vi.mocked(getResourceTopology);
 const mockGetEnvironmentTopology = vi.mocked(getEnvironmentTopology);
@@ -1069,6 +1078,58 @@ describe("TopologyPanel", () => {
 
     await user.click(screen.getByTestId("byoa-drawer-close"));
     expect(await screen.findByTestId("topology-expanded-byoa-trigger")).toBeInTheDocument();
+  });
+
+  it.each(["toolbar", "node popup"])("closes the resource detail sheet when its compact topology %s opens BYOA", async (source) => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const resource: ResourceListViewModel = {
+      ...mockTopologyResponse.nodes[0]!,
+      resourceType: "database_cluster",
+      environmentName: "Production",
+      ownerName: "Database Team",
+      labels: {},
+      createdAt: "2026-04-11T12:00:00Z",
+      updatedAt: "2026-04-11T12:00:00Z",
+      archivedAt: null,
+      archivedBy: null,
+      archiveReason: null,
+      isArchived: false,
+    };
+    mockGetTopology.mockResolvedValueOnce(mockTopologyResponse);
+
+    function Surface() {
+      const [open, setOpen] = useState(true);
+      return (
+        <ByoaCopilotProvider>
+          <ResourceDetailSheet
+            open={open}
+            onOpenChange={(nextOpen) => {
+              onOpenChange(nextOpen);
+              setOpen(nextOpen);
+            }}
+            resource={resource}
+          />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      );
+    }
+
+    renderWithProviders(<Surface />);
+    const sheet = screen.getByRole("dialog", { name: resource.displayName });
+    const toolbarTrigger = within(sheet).getByTestId("topology-byoa-trigger");
+    await waitFor(() => expect(toolbarTrigger).toBeEnabled());
+    if (source === "node popup") {
+      await user.click(within(sheet).getByTestId("topology-node-2"));
+      await user.click(await screen.findByTestId("topology-node-byoa-trigger"));
+    } else {
+      await user.click(toolbarTrigger);
+    }
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.queryByRole("dialog", { name: resource.displayName })).not.toBeInTheDocument();
+    const drawer = await screen.findByRole("complementary", { name: en.byoa.drawerAriaLabel });
+    expect(within(drawer).getByRole("button", { name: en.byoa.closeDrawer })).toHaveFocus();
   });
 
   it("wires BYOA topology_qa trigger across control bar and node popup while disabling during refetch", async () => {

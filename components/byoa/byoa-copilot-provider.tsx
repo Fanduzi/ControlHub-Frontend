@@ -305,8 +305,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     sessionGenRef.current += 1;
     turnGenRef.current += 1;
     const sessionId = activeSessionIdRef.current;
-    // Creation must be allowed to return its ID so a stale caller can delete it.
-    if (sessionId) sendingTurnRef.current?.controller.abort();
+    if (sendingTurnRef.current?.phase === "turnSubmitted") sendingTurnRef.current.controller.abort();
     sendingTurnRef.current = null;
     setIsSubmittingTurn(false);
     sseAbortRef.current?.abort();
@@ -387,6 +386,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
   }, [detachSession]);
 
+  const interruptSession = useCallback((connection: BridgeConnection, errorCode: string) => {
+    finishTurn("failed", errorCode);
+    const sessionId = detachSession();
+    if (sessionId) {
+      void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
+    }
+  }, [detachSession, finishTurn]);
+
   const requestTurnCancellation = useCallback(async () => {
     const connection = connectionRef.current;
     const sessionId = activeSessionIdRef.current;
@@ -400,19 +407,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       // An inactive turn can have a terminal event still in transit.
       await request;
     } catch (error) {
-      if (cancelingSessionRef.current !== request || !activeAssistantMsgIdRef.current) return;
+      if (cancelingSessionRef.current !== request) return;
+      // Retire the session before Send can start a turn that the late cancel could interrupt.
+      interruptSession(connection, mapErrorCode(error));
       if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
-      else {
-        setTurnErrorCode(mapErrorCode(error));
-        setTurnStatus("streaming");
-      }
     } finally {
       if (cancelingSessionRef.current === request) {
         cancelingSessionRef.current = null;
         setIsCanceling(turnStatusRef.current === "canceling");
       }
     }
-  }, [handleAuthExpired, setTurnStatus]);
+  }, [handleAuthExpired, interruptSession]);
 
   const cancelTurn = useCallback(async () => {
     const connection = connectionRef.current;
@@ -421,7 +426,6 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
     const startup = sendingTurnRef.current;
     if (startup?.phase === "preTurnSubmit") {
-      startup.controller.abort();
       finishTurn("canceled");
       const sessionId = detachSession();
       if (sessionId) {
@@ -615,14 +619,6 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [detachSession, finishTurn, requestTurnCancellation]);
-
-  const interruptSession = useCallback((connection: BridgeConnection, errorCode: string) => {
-    finishTurn("failed", errorCode);
-    const sessionId = detachSession();
-    if (sessionId) {
-      void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
-    }
-  }, [detachSession, finishTurn]);
 
   const ensureEventStream = useCallback((
     connection: BridgeConnection,
@@ -920,8 +916,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
               action: currentAction,
               context: currentContext,
             },
-            { signal: startup.controller.signal },
           );
+          // Stop may have invalidated this generation, but the created session still needs reclaiming.
           if (!stillCurrent()) {
             void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, created.sessionId).catch(() => {});
             return;

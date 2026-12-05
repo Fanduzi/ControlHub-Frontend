@@ -42,7 +42,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { normalizeBridgeErrorCode, normalizeLoopbackBridgeUrl, type BridgeAction } from "@/lib/agent-bridge-client";
+import {
+  BRIDGE_ACTION_ALLOWED_MCP_TOOLS,
+  normalizeBridgeErrorCode,
+  normalizeLoopbackBridgeUrl,
+  type BridgeAction,
+} from "@/lib/agent-bridge-client";
 import {
   DEFAULT_MCP_TOKEN_PLACEHOLDER,
   resolveConfiguredControlHubMcpUrl,
@@ -515,7 +520,10 @@ export function ByoaCopilotDrawer() {
   const contextChips = contextEnvelope ? summarizeContextChips(contextEnvelope) : [];
   const contextKind = contextEnvelope?.kind === "query_error" && !contextEnvelope.subject.errorCode
     ? "query_worksheet" : contextEnvelope?.kind;
-  const draftScopeNote = contextEnvelope?.recommendedMcpTools.includes("save_investigation_draft") ? (
+  const allowedTools = action ? BRIDGE_ACTION_ALLOWED_MCP_TOOLS[action] : [];
+  const recommendedTools = contextEnvelope?.recommendedMcpTools.filter((tool) => allowedTools.includes(tool));
+  const recommendedMcpTools = recommendedTools?.length ? recommendedTools : allowedTools;
+  const draftScopeNote = recommendedMcpTools.includes("save_investigation_draft") ? (
     <p className="text-[11px] leading-relaxed text-muted-foreground">
       {t("context.draftScopeNote")}
     </p>
@@ -948,13 +956,13 @@ export function ByoaCopilotDrawer() {
                     </div>
                   ) : null}
 
-                  {contextEnvelope.recommendedMcpTools.length > 0 ? (
+                  {recommendedMcpTools.length > 0 ? (
                     <div className="space-y-1 pt-0.5">
                       <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
                         {t("context.mcpToolsLabel")}
                       </p>
                       <div className="flex flex-wrap gap-1">
-                        {contextEnvelope.recommendedMcpTools.map((tool) => (
+                        {recommendedMcpTools.map((tool) => (
                           <code
                             key={tool}
                             className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"

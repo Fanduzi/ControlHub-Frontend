@@ -2,9 +2,25 @@ import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
+const SESSION_CREATE_TIMEOUT_MS = 15_000;
 const TURN_START_TIMEOUT_MS = 15_000;
+const TURN_CANCEL_TIMEOUT_MS = 8_000;
 
 export type BridgeAction = "query_assist" | "investigation_draft" | "topology_qa";
+
+// Mirrors MCPToolsForAction in the bridge backend.
+export const BRIDGE_ACTION_ALLOWED_MCP_TOOLS: Record<BridgeAction, readonly string[]> = {
+  query_assist: ["list_targets", "describe_table", "explain_query", "get_pg_lock_evidence"],
+  investigation_draft: [
+    "list_resources", "get_resource_profile", "traverse_topology", "list_targets",
+    "describe_table", "explain_query", "get_pg_lock_evidence", "get_service_investigation",
+    "get_deployment_investigation", "list_investigations", "get_investigation", "save_investigation_draft",
+  ],
+  topology_qa: [
+    "list_resources", "get_resource_profile", "traverse_topology", "get_service_investigation",
+    "get_deployment_investigation", "list_investigations", "get_investigation",
+  ],
+};
 
 export interface BridgeAdapterInfo {
   id: string;
@@ -349,6 +365,27 @@ function validateCapabilities(value: unknown, status: number): BridgeCapabilitie
   return body as BridgeCapabilities;
 }
 
+function withDeadline(
+  callerSignal: AbortSignal | undefined,
+  timeoutMs: number,
+): { signal: AbortSignal; clear: () => void } {
+  callerSignal?.throwIfAborted();
+  const controller = new AbortController();
+  const abortRequest = () => controller.abort(callerSignal?.reason);
+  callerSignal?.addEventListener("abort", abortRequest, { once: true });
+  const timer = setTimeout(
+    () => controller.abort(new BridgeClientError("network_error", 0)),
+    timeoutMs,
+  );
+  return {
+    signal: controller.signal,
+    clear: () => {
+      clearTimeout(timer);
+      callerSignal?.removeEventListener("abort", abortRequest);
+    },
+  };
+}
+
 async function performBridgeFetch(
   url: string,
   init: RequestInit,
@@ -471,18 +508,26 @@ export async function createBridgeSession(
   options?: BridgeRequestOptions,
 ): Promise<BridgeSessionResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  const response = await performBridgeFetch(
-    `${origin}/v1/sessions`,
-    {
-      method: "POST",
-      headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify(input),
-    },
-    options,
-  );
-  const body = await readBridgeJson(response) as Partial<BridgeSessionResponse> | null;
-  if (!isNonEmptyString(body?.sessionId)) throw new BridgeClientError("protocol_mismatch", response.status);
-  return body as BridgeSessionResponse;
+  const deadline = withDeadline(options?.signal, SESSION_CREATE_TIMEOUT_MS);
+  try {
+    const response = await performBridgeFetch(
+      `${origin}/v1/sessions`,
+      {
+        method: "POST",
+        headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
+        body: JSON.stringify(input),
+      },
+      { ...options, signal: deadline.signal },
+    );
+    const body = await readBridgeJson(response) as Partial<BridgeSessionResponse> | null;
+    if (!isNonEmptyString(body?.sessionId)) throw new BridgeClientError("protocol_mismatch", response.status);
+    return body as BridgeSessionResponse;
+  } catch (error) {
+    deadline.signal.throwIfAborted();
+    throw error;
+  } finally {
+    deadline.clear();
+  }
 }
 
 export async function startBridgeTurn(
@@ -493,12 +538,7 @@ export async function startBridgeTurn(
   options?: BridgeRequestOptions,
 ): Promise<BridgeTurnStartResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  const controller = new AbortController();
-  const callerSignal = options?.signal;
-  const abortRequest = () => controller.abort(callerSignal?.reason);
-  callerSignal?.throwIfAborted();
-  callerSignal?.addEventListener("abort", abortRequest, { once: true });
-  const timer = setTimeout(() => controller.abort(new BridgeClientError("network_error", 0)), TURN_START_TIMEOUT_MS);
+  const deadline = withDeadline(options?.signal, TURN_START_TIMEOUT_MS);
   try {
     const response = await performBridgeFetch(
       `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/turns`,
@@ -507,17 +547,16 @@ export async function startBridgeTurn(
         headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
         body: JSON.stringify(input),
       },
-      { ...options, signal: controller.signal },
+      { ...options, signal: deadline.signal },
     );
     const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
     if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return { turnId: body.turnId };
   } catch (error) {
-    controller.signal.throwIfAborted();
+    deadline.signal.throwIfAborted();
     throw error;
   } finally {
-    clearTimeout(timer);
-    callerSignal?.removeEventListener("abort", abortRequest);
+    deadline.clear();
   }
 }
 
@@ -525,22 +564,30 @@ export async function cancelBridgeTurn(
   bridgeUrl: string,
   sessionToken: string,
   sessionId: string,
-  options?: BridgeRequestOptions,
+  options?: BridgeRequestOptions & { timeoutMs?: number },
 ): Promise<BridgeTurnCancelResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  const response = await performBridgeFetch(
-    `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/cancel`,
-    {
-      method: "POST",
-      headers: authHeaders(sessionToken),
-    },
-    options,
-  );
-  const body = await readBridgeJson(response) as Partial<BridgeTurnCancelResponse> | null;
-  if (typeof body?.canceled !== "boolean") {
-    throw new BridgeClientError("protocol_mismatch", response.status);
+  const deadline = withDeadline(options?.signal, options?.timeoutMs ?? TURN_CANCEL_TIMEOUT_MS);
+  try {
+    const response = await performBridgeFetch(
+      `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/cancel`,
+      {
+        method: "POST",
+        headers: authHeaders(sessionToken),
+      },
+      { ...options, signal: deadline.signal },
+    );
+    const body = await readBridgeJson(response) as Partial<BridgeTurnCancelResponse> | null;
+    if (typeof body?.canceled !== "boolean") {
+      throw new BridgeClientError("protocol_mismatch", response.status);
+    }
+    return { canceled: body.canceled };
+  } catch (error) {
+    deadline.signal.throwIfAborted();
+    throw error;
+  } finally {
+    deadline.clear();
   }
-  return { canceled: body.canceled };
 }
 
 export async function resolveBridgeApproval(

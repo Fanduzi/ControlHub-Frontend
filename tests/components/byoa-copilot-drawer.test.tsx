@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import {
 } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, type BridgeEvent } from "@/lib/agent-bridge-client";
-import { buildQueryErrorContext, buildServiceInvestigationContext } from "@/lib/agent-context";
+import { buildQueryErrorContext, buildServiceInvestigationContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
 
@@ -68,10 +68,12 @@ function Harness({
   insertHandler,
   openInitially = false,
   withBinding = true,
+  recommendedMcpTools,
 }: {
   insertHandler?: QueryInsertHandler;
   openInitially?: boolean;
   withBinding?: boolean;
+  recommendedMcpTools?: AgentContextEnvelopeV1["recommendedMcpTools"];
 }) {
   const { setOpen, registerQueryInsertHandler } = useByoaCopilot();
 
@@ -102,7 +104,7 @@ function Harness({
       <ByoaTriggerButton
         action="query_assist"
           localQueryBinding={withBinding ? { targetId: 30, engine: "postgresql", database: "orders", schema: "public" } : undefined}
-        envelope={queryEnvelope}
+        envelope={recommendedMcpTools ? { ...queryEnvelope, recommendedMcpTools } : queryEnvelope}
         data-testid="harness-query-trigger"
       />
       <ByoaCopilotDrawer />
@@ -115,6 +117,7 @@ function renderHarness(options?: {
   openInitially?: boolean;
   locale?: "en" | "zh-CN";
   withBinding?: boolean;
+  recommendedMcpTools?: AgentContextEnvelopeV1["recommendedMcpTools"];
 }) {
   const locale = options?.locale ?? "en";
   return render(
@@ -124,6 +127,7 @@ function renderHarness(options?: {
           insertHandler={options?.insertHandler}
           openInitially={options?.openInitially}
           withBinding={options?.withBinding}
+          recommendedMcpTools={options?.recommendedMcpTools}
         />
       </ByoaCopilotProvider>
     </NextIntlClientProvider>,
@@ -192,6 +196,23 @@ describe("ByoaCopilotDrawer", () => {
         sse.emit({ seq, sessionId: "session", turnId: "turn", type, payload, timestamp: "" }),
     };
   }
+
+  it.each([
+    { recommended: ["explain_query", "run_readonly_query", "get_resource_profile"], expected: ["explain_query"] },
+    { recommended: ["run_readonly_query", "get_resource_profile"], expected: ["list_targets", "describe_table", "explain_query", "get_pg_lock_evidence"] },
+  ])("only recommends bridge-allowed tools for query assist with $recommended", async ({ recommended, expected }) => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"));
+    renderHarness({ recommendedMcpTools: recommended });
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+
+    const label = await screen.findByText(en.byoa.context.mcpToolsLabel);
+    const card = within(screen.getByTestId("byoa-attached-context-card"));
+    expect(label).toBeVisible();
+    expect(card.getAllByRole("code").map((tool) => tool.textContent)).toEqual(expected);
+  });
 
   it("reports a destination mismatch instead of inserting from the sanitized envelope", async () => {
     const insertHandler = vi.fn<QueryInsertHandler>().mockReturnValue({ ok: true });

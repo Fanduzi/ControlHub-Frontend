@@ -551,6 +551,7 @@ export function ResourceDetailSheet({
               key={`${activeResource.id}:${activeResource.isArchived}`}
               resourceId={activeResource.id}
               compact
+              onBeforeOpenByoa={() => onOpenChange(false)}
             />
           </DetailPanel>
 

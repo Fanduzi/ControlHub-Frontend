@@ -113,7 +113,7 @@ describe("lib/byoa-sql-extract", () => {
     ).toBe(true);
     expect(isReadOnlySqlProposal("DESCRIBE orders")).toBe(true);
     expect(isReadOnlySqlProposal("(SELECT 1) UNION ALL (SELECT 2)")).toBe(true);
-    expect(isReadOnlySqlProposal("SELECT 'INTO /*! literal; */', $$a;b$$; /* ; */")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT 'INTO /*! literal; */', $$a;b$$; /* ; */", "postgresql")).toBe(true);
   });
 
   it.each([
@@ -173,8 +173,27 @@ describe("lib/byoa-sql-extract", () => {
       "    ';",
       "  ```",
     ].join("\n");
-    expect(extractSqlProposals(markdown)).toEqual([
+    expect(extractSqlProposals(markdown, "postgresql")).toEqual([
       "SELECT $$a\n    dollar continuation\n  $$, 'b\n    string continuation\n  ';",
     ]);
+  });
+
+  it.each(["\n", "\r"])('preserves escape mode in a continued PostgreSQL E-string (%j)', (newline) => {
+    const query = `SELECT E'foo'${newline}'bar\\'; SELECT 2'`;
+    expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal(`${query}; SELECT 2`, "postgresql")).toBe(false);
+    expect(isReadOnlySqlProposal(query.slice(0, -1), "postgresql")).toBe(false);
+  });
+
+  it("keeps dollar quoting PostgreSQL-only and rejects multi-statement user variables", () => {
+    for (const dialect of ["mysql", "tidb", "clickhouse", "generic"] as const) {
+      for (const sql of ["SELECT @a$1, @b$1; SELECT 2", "SELECT $1; SELECT 2", "SELECT $a$; SELECT $a$"]) {
+        expect(isReadOnlySqlProposal(sql, dialect), `must reject in ${dialect}: ${sql}`).toBe(false);
+        expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``, dialect)).toEqual([]);
+      }
+    }
+    expect(isReadOnlySqlProposal("SELECT @a$1, @b$1", "mysql")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT $tag$a;b$tag$; SELECT 2", "postgresql")).toBe(false);
+    expect(isReadOnlySqlProposal("SELECT $$a;b$$", "postgresql")).toBe(true);
   });
 });
