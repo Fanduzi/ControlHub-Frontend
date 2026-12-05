@@ -176,14 +176,64 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(accepted);
   });
 
-  it("rejects bare ClickHouse count aliases that conflict with governed SQL syntax", () => {
-    const rejected = ["OVER", "FILTER", "WINDOW", "QUALIFY"];
-    expect(rejected.filter((alias) =>
-      isReadOnlySqlProposal(`SELECT count(*) ${alias} FROM events`, "clickhouse"),
-    )).toEqual([]);
-    for (const alias of ["cnt", "total", '"OVER"']) {
+  it.each([
+    "alter", "and", "as", "between", "by", "case", "create", "cross", "describe", "distinct", "drop",
+    "else", "except", "explain", "format", "from", "grant", "group", "having", "ilike", "in", "inner",
+    "insert", "interval", "into", "is", "kill", "like", "limit", "not", "offset", "on", "optimize", "or",
+    "order", "prewhere", "rename", "select", "settings", "show", "then", "truncate", "union", "use",
+    "using", "when", "where", "window", "with",
+  ])("requires quoting for the ClickHouse table name %s", (name) => {
+    expect(isReadOnlySqlProposal(`SELECT id FROM ${name}`, "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(`SELECT id FROM \`${name}\``, "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal(`SELECT id FROM "${name}"`, "clickhouse")).toBe(true);
+  });
+
+  it.each(["where", "group", "order", "limit", "from", "settings", "format", "insert", "set", "update"])(
+    "accepts %s as an explicit ClickHouse count alias and an ORDER BY reference",
+    (alias) => {
+      const sql = `SELECT count(*) AS ${alias} FROM events`;
+      expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(true);
+      expect(isReadOnlySqlProposal(`${sql} ORDER BY ${alias} LIMIT 10`, "clickhouse")).toBe(true);
+      expect(isReadOnlySqlProposal(`${sql} WHERE ${alias} = 1`, "clickhouse")).toBe(false);
+    },
+  );
+
+  it.each([
+    ["SELECT count(*) AS not FROM events", true],
+    ["SELECT count(*) AS not FROM events ORDER BY not LIMIT 10", false],
+    ['SELECT count(*) AS not FROM events ORDER BY "not" DESC LIMIT 10', true],
+    ["SELECT count(*) AS where FROM events ORDER BY where DESC", false],
+    ["SELECT count(*) AS where FROM events ORDER BY `where` DESC", true],
+    ["SELECT count(*) AS interval FROM events ORDER BY interval DESC", true],
+    ["SELECT DISTINCT FROM events", false],
+    ["SELECT id, distinct FROM events", true],
+    ["SELECT drop FROM events WHERE where = 1 AND order NOT BETWEEN 2 AND 3 LIMIT 10", true],
+    ["SELECT id FROM events WHERE (distinct = 1)", false],
+    ["SELECT id FROM events WHERE (`distinct` = 1)", true],
+    ["SELECT group, count(*) FROM events GROUP BY group ORDER BY group LIMIT 10", true],
+    ["SELECT all, count(*) FROM events GROUP BY all", false],
+    ["SELECT cube, count(*) FROM events GROUP BY cube", false],
+    ["SELECT rollup, count(*) FROM events GROUP BY rollup", false],
+    ["SELECT distinct, count(*) FROM events GROUP BY distinct", false],
+    ['SELECT "all", count(*) FROM events GROUP BY "all"', true],
+    ["SELECT id FROM replace", true],
+    ["SELECT id FROM update", true],
+    ["SELECT id FROM events; DROP TABLE events", false],
+    ["SELECT id FROM events INTO OUTFILE 'data'", false],
+    ["SELECT count(*) AS update FROM events WHERE update() = 1", false],
+  ] as const)("applies ClickHouse keyword rules to %s (accepted: %s)", (sql, accepted) => {
+    expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(accepted);
+  });
+
+  it("accepts only bare ClickHouse count aliases that the parser reads as identifiers", () => {
+    for (const alias of ["OVER", "WINDOW", "GLOBAL", "REGEXP", "APPLY", "REPLACE"]) {
+      expect(isReadOnlySqlProposal(`SELECT count(*) ${alias} FROM events`, "clickhouse"), alias).toBe(false);
+    }
+    for (const alias of ["cnt", "total", '"OVER"', "FILTER", "QUALIFY", "UPDATE"]) {
       expect(isReadOnlySqlProposal(`SELECT count(*) ${alias} FROM events`, "clickhouse"), alias).toBe(true);
     }
+    expect(isReadOnlySqlProposal("SELECT count(*) FILTER (WHERE id = 1) FROM events", "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal("SELECT count(*) cnt FROM events QUALIFY cnt = 1", "clickhouse")).toBe(false);
   });
 
   it.each([

@@ -293,17 +293,22 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
   return tokens;
 }
 
-// clickhouse-sql-parser v0.5.7 reads these as projection syntax, never as a column name.
-const CLICKHOUSE_PROJECTION_KEYWORDS = new Set(["DISTINCT", "NOT", "ON", "TOP"]);
-const CLICKHOUSE_CLAUSE_KEYWORDS = new Set(["WHERE", "GROUP", "ORDER", "LIMIT"]);
-// Reserved words, projection modifiers, and operators rejected as bare aliases by
-// clickhouse-sql-parser v0.5.7, plus FILTER and QUALIFY for governed proposals.
+// The parser reads these as modifiers or operators at the start of a SELECT list.
+const CLICKHOUSE_FIRST_PROJECTION_KEYWORDS = new Set(["DISTINCT", "ON", "TOP"]);
+const CLICKHOUSE_GROUP_BY_KEYWORDS = new Set(["ALL", "CUBE", "DISTINCT", "ROLLUP"]);
+const CLICKHOUSE_ORDER_DIRECTIONS = new Set(["ASC", "DESC", "ASCENDING", "DESCENDING"]);
+// Mirrors reservedKeywords in clickhouse-sql-parser v0.5.7. Most expressions can
+// still use these names when the next token makes the identifier unambiguous.
+const CLICKHOUSE_RESERVED_KEYWORDS = new Set([
+  "ALTER", "AND", "AS", "BETWEEN", "BY", "CASE", "CREATE", "CROSS", "DESCRIBE", "DISTINCT", "DROP", "ELSE",
+  "EXCEPT", "EXPLAIN", "FORMAT", "FROM", "GRANT", "GROUP", "HAVING", "ILIKE", "IN", "INNER", "INSERT",
+  "INTERVAL", "INTO", "IS", "KILL", "LIKE", "LIMIT", "NOT", "OFFSET", "ON", "OPTIMIZE", "OR", "ORDER",
+  "PREWHERE", "RENAME", "SELECT", "SETTINGS", "SHOW", "THEN", "TRUNCATE", "UNION", "USE", "USING",
+  "WHEN", "WHERE", "WINDOW", "WITH",
+]);
+// These also begin operators or modifiers after count(), before a bare alias can be read.
 const CLICKHOUSE_DISALLOWED_BARE_ALIASES = new Set([
-  "ALTER", "AND", "APPLY", "AS", "BETWEEN", "BY", "CASE", "CREATE", "CROSS", "DESCRIBE", "DISTINCT",
-  "DROP", "ELSE", "EXCEPT", "EXPLAIN", "FILTER", "FORMAT", "FROM", "GLOBAL", "GRANT", "GROUP", "HAVING",
-  "ILIKE", "IN", "INNER", "INSERT", "INTERVAL", "INTO", "IS", "KILL", "LIKE", "LIMIT", "NOT", "OFFSET",
-  "ON", "OPTIMIZE", "OR", "ORDER", "OVER", "PREWHERE", "QUALIFY", "REGEXP", "RENAME", "REPLACE", "SELECT",
-  "SETTINGS", "SHOW", "THEN", "TRUNCATE", "UNION", "USE", "USING", "WHEN", "WHERE", "WINDOW", "WITH",
+  ...CLICKHOUSE_RESERVED_KEYWORDS, "APPLY", "GLOBAL", "OVER", "REGEXP", "REPLACE",
 ]);
 
 function sqlKeyword(token: SqlToken | undefined): string | undefined {
@@ -423,22 +428,26 @@ function hasValidWithOuterSelect(tokens: readonly SqlToken[]): {
   return sqlKeyword(tokens[index]) === "SELECT" ? { names, nameIndexes, outerStartIndex: index } : null;
 }
 
+function clickHouseAliasName(token: SqlToken | undefined): string | undefined {
+  // After AS, the parser accepts any keyword. chColumnName still enforces the identifier format.
+  if (token?.kind === "identifier" || (token?.kind === "word" && !token.dotPrefixed)) {
+    return CLICKHOUSE_IDENTIFIER.test(token.name) ? token.name : undefined;
+  }
+  return undefined;
+}
+
+function clickHouseTableName(token: SqlToken | undefined): string | undefined {
+  if (CLICKHOUSE_RESERVED_KEYWORDS.has(sqlKeyword(token) ?? "")) return undefined;
+  return clickHouseAliasName(token);
+}
+
 function clickHouseColumnName(token: SqlToken | undefined): string | undefined {
-  // Mirrors chColumnName: quoted and unquoted identifiers resolve to their physical, case-exact name.
-  if (token?.kind === "identifier") {
-    return CLICKHOUSE_COLUMN_NAME.test(token.name) ? token.name : undefined;
-  }
-  if (token?.kind !== "word" || token.dotPrefixed || !CLICKHOUSE_COLUMN_NAME.test(token.name)) {
-    return undefined;
-  }
-  if (CLICKHOUSE_CLAUSE_KEYWORDS.has(token.value) || ["FROM", "BY", "AS", "ASC", "DESC"].includes(token.value)) {
-    return undefined;
-  }
-  return token.name;
+  // NOT starts a unary expression before the parser considers identifier lookahead.
+  return sqlKeyword(token) === "NOT" ? undefined : clickHouseAliasName(token);
 }
 
 const CLICKHOUSE_COMPARISON_OPERATORS = new Set(["=", "==", "!=", "<>", "<", "<=", ">", ">="]);
-const CLICKHOUSE_COLUMN_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+const CLICKHOUSE_IDENTIFIER = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
 const CLICKHOUSE_MAX_PREDICATE_DEPTH = 32;
 const CLICKHOUSE_MAX_PREDICATE_LITERALS = 32;
 const CLICKHOUSE_MAX_UINT64 = BigInt("18446744073709551615");
@@ -485,8 +494,9 @@ function isValidClickHousePredicate(
   // ancestors above a comparison. This equals the depth Go's compile() reaches.
   function atom(depth: number): number | null {
     if (tokens[position]?.kind === "lparen") {
-      if (depth >= CLICKHOUSE_MAX_PREDICATE_DEPTH) return null;
       position += 1;
+      // The parser tries a DISTINCT list or a subquery at this position.
+      if (depth >= CLICKHOUSE_MAX_PREDICATE_DEPTH || atKeyword("DISTINCT") || atKeyword("SELECT")) return null;
       const inner = disjunction(depth + 1);
       if (inner === null || tokens[position]?.kind !== "rparen") return null;
       position += 1;
@@ -537,8 +547,8 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
   while (true) {
     let name = clickHouseColumnName(tokens[index]);
     const keyword = sqlKeyword(tokens[index]);
-    if (!name || columns.size === 8 || keyword === "NOT" ||
-      (columns.size === 0 && keyword !== undefined && CLICKHOUSE_PROJECTION_KEYWORDS.has(keyword))) return false;
+    if (!name || columns.size === 8 ||
+      (columns.size === 0 && CLICKHOUSE_FIRST_PROJECTION_KEYWORDS.has(keyword ?? ""))) return false;
     const isCount = name.toUpperCase() === "COUNT" && tokens[index + 1]?.kind === "lparen";
     index += 1;
     if (isCount) {
@@ -550,12 +560,12 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
       name = "count";
       const aliasKeyword = sqlKeyword(tokens[index]);
       if (aliasKeyword === "AS") {
-        const alias = clickHouseColumnName(tokens[index + 1]);
+        const alias = clickHouseAliasName(tokens[index + 1]);
         if (!alias) return false;
         name = alias;
         index += 2;
       } else if (!CLICKHOUSE_DISALLOWED_BARE_ALIASES.has(aliasKeyword ?? "")) {
-        const alias = clickHouseColumnName(tokens[index]);
+        const alias = clickHouseAliasName(tokens[index]);
         if (alias) {
           name = alias;
           index += 1;
@@ -569,34 +579,43 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
     index += 1;
   }
 
-  if (sqlKeyword(tokens[index]) !== "FROM" || !clickHouseColumnName(tokens[index + 1])) return false;
+  if (sqlKeyword(tokens[index]) !== "FROM" || !clickHouseTableName(tokens[index + 1])) return false;
   index += 2;
   if (sqlKeyword(tokens[index]) === "WHERE") {
     const start = ++index;
-    while (index < tokens.length && !CLICKHOUSE_CLAUSE_KEYWORDS.has(sqlKeyword(tokens[index]) ?? "")) {
+    while (index < tokens.length) {
+      const keyword = sqlKeyword(tokens[index]);
+      // The clause names can also be predicate columns, as in WHERE order = 1.
+      if (((keyword === "GROUP" || keyword === "ORDER") && sqlKeyword(tokens[index + 1]) === "BY") ||
+        (keyword === "LIMIT" && tokens[index + 1]?.kind === "digits")) break;
       index += 1;
     }
-    if (index === start || !isValidClickHousePredicate(tokens.slice(start, index), countAlias)) {
-      return false;
-    }
+    if (!isValidClickHousePredicate(tokens.slice(start, index), countAlias)) return false;
   }
 
   let grouped = false;
   if (sqlKeyword(tokens[index]) === "GROUP") {
-    const group = clickHouseColumnName(tokens[index + 2]);
+    const groupToken = tokens[index + 2];
+    const group = clickHouseColumnName(groupToken);
     if (sqlKeyword(tokens[index + 1]) !== "BY" || !countAlias ||
-      !group || group === countAlias || !columns.has(group)) return false;
+      !group || group === countAlias || !columns.has(group) ||
+      CLICKHOUSE_GROUP_BY_KEYWORDS.has(sqlKeyword(groupToken) ?? "")) return false;
     grouped = true;
     index += 3;
   }
   if (countAlias && columns.size !== (grouped ? 2 : 1)) return false;
 
   if (sqlKeyword(tokens[index]) === "ORDER") {
-    const order = clickHouseColumnName(tokens[index + 2]);
+    const orderToken = tokens[index + 2];
+    const order = clickHouseColumnName(orderToken);
     if (sqlKeyword(tokens[index + 1]) !== "BY" || !order || !columns.has(order)) return false;
     index += 3;
-    const direction = sqlKeyword(tokens[index]);
-    if (direction === "ASC" || direction === "DESC" || direction === "ASCENDING" || direction === "DESCENDING") {
+    if (CLICKHOUSE_ORDER_DIRECTIONS.has(sqlKeyword(tokens[index]) ?? "")) {
+      const keyword = sqlKeyword(orderToken);
+      // A direction does not disambiguate a reserved name. INTERVAL falls back
+      // to an identifier, while CAST and EXTRACT start dedicated expressions.
+      if (keyword !== "INTERVAL" &&
+        (!clickHouseTableName(orderToken) || keyword === "CAST" || keyword === "EXTRACT")) return false;
       index += 1;
     }
   }
@@ -611,8 +630,8 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
 
 function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialect): boolean {
   if (dialect === "clickhouse") {
-    return sqlKeyword(tokens[0]) === "SELECT" && !hasForbiddenSqlTokens(tokens) &&
-      isValidGovernedClickHouseSelect(tokens);
+    // The governed grammar consumes the entire SELECT and allows mutation words as identifiers.
+    return sqlKeyword(tokens[0]) === "SELECT" && isValidGovernedClickHouseSelect(tokens);
   }
 
   let startIndex = 0;
