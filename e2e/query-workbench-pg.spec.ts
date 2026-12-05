@@ -1442,7 +1442,7 @@ test.describe("PG paging, key lifecycle, fault injection and invalid context", (
     await branch.click();
     await expect(child).toBeVisible();
     await branch.click();
-    await page.getByRole("button", { name: "Text" }).click();
+    await panel.getByRole("button", { name: "Text", exact: true }).click();
     const text = page.getByTestId("explain-text");
     await expect(text).toContainText("cost=");
     await expect(text).toContainText("items");
