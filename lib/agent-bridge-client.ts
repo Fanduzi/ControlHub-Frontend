@@ -482,7 +482,9 @@ export async function pairBridge(
     } catch (error) {
       // The bridge already minted this session, so a rejected pairing must not leave it authorized.
       if (isNonEmptyString(body?.sessionToken)) {
-        void disconnectBridge(origin, body.sessionToken, { fetchImpl: options?.fetchImpl }).catch(() => {});
+        // Revocation has its own deadline and must preserve the pairing error.
+        deadline.clear();
+        await disconnectBridge(origin, body.sessionToken, { fetchImpl: options?.fetchImpl }).catch(() => {});
       }
       throw error;
     }

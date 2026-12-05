@@ -202,23 +202,33 @@ describe("lib/agent-bridge-client", () => {
         .rejects.toMatchObject({ code: "protocol_mismatch" });
     });
 
-    it("revokes a minted pairing session when its capabilities are incompatible", async () => {
+    it.each([204, 500])("awaits revocation of an incompatible pairing before rejecting (DELETE %i)", async (status) => {
+      const revocation = Promise.withResolvers<Response>();
       const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
-        if (init?.method === "DELETE") return new Response(null, { status: 204 });
+        if (init?.method === "DELETE") return revocation.promise;
         return Response.json({
           sessionToken: "minted-token", expiresAt: "2026-12-05T20:00:00Z",
           capabilities: { protocolVersion: "controlhub.agent-bridge/v2" },
         });
       });
-      await expect(pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl: fetchMock }))
-        .rejects.toMatchObject({ code: "protocol_mismatch" });
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
-        `${DEFAULT_BRIDGE_URL}/v1/auth/session`,
-        expect.objectContaining({
-          method: "DELETE",
-          headers: expect.objectContaining({ Authorization: "Bearer minted-token" }),
-        }),
-      ));
+      const rejected = vi.fn();
+      const pairing = pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl: fetchMock }).catch(rejected);
+      try {
+        await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
+          `${DEFAULT_BRIDGE_URL}/v1/auth/session`,
+          expect.objectContaining({
+            method: "DELETE",
+            headers: expect.objectContaining({ Authorization: "Bearer minted-token" }),
+          }),
+        ));
+        expect(rejected).not.toHaveBeenCalled();
+      } finally {
+        revocation.resolve(new Response(null, { status }));
+      }
+      await pairing;
+      expect(rejected).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        code: "protocol_mismatch", status: 200,
+      }));
     });
 
     it("gives a late 200 pair response a fresh deadline to read its body", async () => {

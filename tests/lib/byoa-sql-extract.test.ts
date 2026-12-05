@@ -162,6 +162,17 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal(chained(34), "clickhouse")).toBe(false);
   });
 
+  it.each([2_000, 7_000])("rejects %i nested ClickHouse parentheses without exhausting the stack", (depth) => {
+    const sql = `SELECT id FROM events WHERE ${"(".repeat(depth)}id = 1${")".repeat(depth)}`;
+    expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``, "clickhouse")).toEqual([]);
+  });
+
+  it("rejects standalone ! in ClickHouse predicates but accepts !=", () => {
+    const where = "SELECT id FROM events WHERE ";
+    expect(isReadOnlySqlProposal(`${where}id ! BETWEEN 1 AND 2`, "clickhouse")).toBe(false);
+    expect(isReadOnlySqlProposal(`${where}id != 1`, "clickhouse")).toBe(true);
+  });
+
   it("enforces ClickHouse base-10 UInt64 literals and 1,024-byte strings", () => {
     const where = "SELECT id FROM events WHERE ";
     expect(isReadOnlySqlProposal(`${where}id = 18446744073709551615`, "clickhouse")).toBe(true);
@@ -305,6 +316,11 @@ describe("lib/byoa-sql-extract", () => {
     ["mysql", "SELECT 1 # comment\r; SELECT 2"],
   ] as const)("rejects multiple statements in %s for %s", (dialect, sql) => {
     expect(isReadOnlySqlProposal(sql, dialect)).toBe(false);
+    expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``, dialect)).toEqual([]);
+  });
+
+  it.each(["mysql", "postgresql", "clickhouse", "tidb", "generic"] as const)("rejects unterminated block comments in %s", (dialect) => {
+    const sql = "SELECT id FROM events /* unclosed";
     expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``, dialect)).toEqual([]);
   });
 

@@ -238,6 +238,27 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
+  it("keeps a proposal inserted after the drawer unmounts and reopens", async () => {
+    const insertHandler = vi.fn<QueryInsertHandler>().mockReturnValue({ ok: true });
+    const { emit, user } = await startTurn({ insertHandler });
+    await act(async () => {
+      emit(1, "message.delta", { delta: "```sql\nSELECT 1;\n```" });
+      emit(2, "turn.completed", { stopReason: "end_turn" });
+    });
+
+    await user.click(screen.getByTestId("byoa-insert-sql-button"));
+    expect(insertHandler).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    await waitFor(() => expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument());
+    await user.click(screen.getByTestId("open-drawer-btn"));
+
+    const insertButton = screen.getByTestId("byoa-insert-sql-button");
+    expect(insertButton).toHaveTextContent(en.byoa.sqlProposal.inserted);
+    expect(insertButton).toBeDisabled();
+    await user.click(insertButton);
+    expect(insertHandler).toHaveBeenCalledTimes(1);
+  });
+
   it("treats the /query route as the workbench even without an editor insert handler", async () => {
     usePathnameMock.mockReturnValue("/query");
     try {
@@ -1312,35 +1333,42 @@ describe("ByoaCopilotDrawer", () => {
   it.each([false, true])("locks background scroll on html and body only for an open mobile modal (mobile=%s)", async (mobile) => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const user = userEvent.setup();
-    renderHarness({ openInitially: true });
+    const { unmount } = renderHarness({ openInitially: true });
     const drawer = await screen.findByTestId("byoa-copilot-drawer");
-    expect(document.documentElement.style.overflow).toBe(mobile ? "hidden" : "");
-    expect(document.body.style.overflow).toBe(mobile ? "hidden" : "");
+    const root = document.documentElement;
+    expect(root.classList.contains("ch-byoa-scroll-lock")).toBe(mobile);
+    expect(root.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
     if (mobile) {
       expect(drawer).toHaveAttribute("data-byoa-modal-open", "true");
       expect(screen.getByTestId("byoa-mobile-backdrop")).toHaveClass("overscroll-contain", "touch-none");
     }
     await user.click(screen.getByTestId("byoa-drawer-close"));
-    expect(document.documentElement.style.overflow).toBe("");
-    expect(document.body.style.overflow).toBe("");
+    expect(root).not.toHaveClass("ch-byoa-scroll-lock");
+
+    await user.click(screen.getByTestId("open-drawer-btn"));
+    expect(root.classList.contains("ch-byoa-scroll-lock")).toBe(mobile);
+    unmount();
+    expect(root).not.toHaveClass("ch-byoa-scroll-lock");
   });
 
-  it("restores pre-existing html and body overflow locks when the mobile drawer closes", async () => {
+  it("keeps its mobile scroll lock when an outgoing sheet clears inline overflow", async () => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const user = userEvent.setup();
-    document.documentElement.style.overflow = "auto";
-    document.body.style.overflow = "scroll";
+    const root = document.documentElement;
+    root.style.overflow = "hidden";
     try {
       renderHarness({ openInitially: true });
       await screen.findByTestId("byoa-copilot-drawer");
-      expect(document.documentElement.style.overflow).toBe("hidden");
-      expect(document.body.style.overflow).toBe("hidden");
+      expect(root.style.overflow).toBe("hidden");
+      expect(root).toHaveClass("ch-byoa-scroll-lock");
+      root.style.overflow = "";
+      expect(root).toHaveClass("ch-byoa-scroll-lock");
       await user.click(screen.getByTestId("byoa-drawer-close"));
-      expect(document.documentElement.style.overflow).toBe("auto");
-      expect(document.body.style.overflow).toBe("scroll");
+      expect(root).not.toHaveClass("ch-byoa-scroll-lock");
+      expect(root.style.overflow).toBe("");
     } finally {
-      document.documentElement.style.overflow = "";
-      document.body.style.overflow = "";
+      root.style.overflow = "";
     }
   });
 

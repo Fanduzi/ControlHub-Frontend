@@ -136,13 +136,17 @@ function SqlProposalCard({
   queryBinding,
   canInsertSql,
   isOnQueryWorkbench,
+  alreadyInserted,
   onInsert,
+  onInserted,
 }: {
   sql: string;
   queryBinding: QueryLocalBinding | null;
   canInsertSql: boolean;
   isOnQueryWorkbench: boolean;
+  alreadyInserted: boolean;
   onInsert: QueryInsertHandler;
+  onInserted: () => void;
 }) {
   const t = useTranslations("byoa");
   const insertHelperKey = canInsertSql
@@ -152,15 +156,17 @@ function SqlProposalCard({
     "idle" | "inserted" | Exclude<QueryInsertResult, { ok: true }>["reason"]
   >("idle");
   const [copied, setCopied] = useState(false);
+  const inserted = alreadyInserted || insertFeedback === "inserted";
 
   function handleInsert() {
-    if (insertFeedback === "inserted") return;
+    if (inserted) return;
     if (!queryBinding) {
       setInsertFeedback("target_mismatch");
       return;
     }
     const result = onInsert({ ...queryBinding, sql });
     setInsertFeedback(result.ok ? "inserted" : result.reason);
+    if (result.ok) onInserted();
   }
 
   async function handleCopySql() {
@@ -203,17 +209,15 @@ function SqlProposalCard({
           type="button"
           size="xs"
           variant="outline"
-          disabled={!canInsertSql || insertFeedback === "inserted"}
+          disabled={!canInsertSql || inserted}
           data-testid="byoa-insert-sql-button"
           onClick={handleInsert}
           className="gap-1.5"
         >
-          {insertFeedback === "inserted" ? (
+          {inserted ? (
             <Check className="size-3 text-[var(--status-success)]" aria-hidden="true" />
           ) : null}
-          {insertFeedback === "inserted"
-            ? t("sqlProposal.inserted")
-            : t("sqlProposal.insertButton")}
+          {inserted ? t("sqlProposal.inserted") : t("sqlProposal.insertButton")}
         </Button>
       </div>
       {insertFeedback === "limit" ||
@@ -243,11 +247,15 @@ function TranscriptMessageCard({
   canInsertSql,
   isOnQueryWorkbench,
   onInsertSql,
+  insertedProposalKeys,
+  markProposalInserted,
 }: {
   message: ByoaTranscriptMessage;
   canInsertSql: boolean;
   isOnQueryWorkbench: boolean;
   onInsertSql: QueryInsertHandler;
+  insertedProposalKeys: ReadonlySet<string>;
+  markProposalInserted: (proposalKey: string) => void;
 }) {
   const t = useTranslations("byoa");
   const [reasoningOpen, setReasoningOpen] = useState(false);
@@ -370,16 +378,21 @@ function TranscriptMessageCard({
         </p>
       ) : null}
 
-      {sqlProposals.map((sql) => (
-        <SqlProposalCard
-          key={sql}
-          sql={sql}
-          queryBinding={queryBinding ?? null}
-          canInsertSql={canInsertSql && Boolean(queryBinding)}
-          isOnQueryWorkbench={isOnQueryWorkbench}
-          onInsert={onInsertSql}
-        />
-      ))}
+      {sqlProposals.map((sql) => {
+        const proposalKey = `${message.id}:${sql}`;
+        return (
+          <SqlProposalCard
+            key={proposalKey}
+            sql={sql}
+            queryBinding={queryBinding ?? null}
+            canInsertSql={canInsertSql && Boolean(queryBinding)}
+            isOnQueryWorkbench={isOnQueryWorkbench}
+            alreadyInserted={insertedProposalKeys.has(proposalKey)}
+            onInsert={onInsertSql}
+            onInserted={() => markProposalInserted(proposalKey)}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -415,6 +428,8 @@ export function ByoaCopilotDrawer() {
     canInsertSql,
     isOnQueryWorkbench,
     insertSqlIntoWorksheet,
+    insertedProposalKeys,
+    markProposalInserted,
     pair,
     cancelPairing,
     disconnect,
@@ -506,16 +521,9 @@ export function ByoaCopilotDrawer() {
 
   useEffect(() => {
     if (!open || !isMobileViewport) return;
-    // Chromium on mobile still scrolls the root scroller, so lock html as well as body.
     const root = document.documentElement;
-    const previousRootOverflow = root.style.overflow;
-    const previousOverflow = document.body.style.overflow;
-    root.style.overflow = "hidden";
-    document.body.style.overflow = "hidden";
-    return () => {
-      root.style.overflow = previousRootOverflow;
-      document.body.style.overflow = previousOverflow;
-    };
+    root.classList.add("ch-byoa-scroll-lock");
+    return () => root.classList.remove("ch-byoa-scroll-lock");
   }, [open, isMobileViewport]);
 
   // Manage focus & Escape dismissal cleanly when the drawer opens/closes.
@@ -1202,6 +1210,8 @@ export function ByoaCopilotDrawer() {
                     canInsertSql={canInsertSql}
                     isOnQueryWorkbench={onQueryWorkbench}
                     onInsertSql={insertSqlIntoWorksheet}
+                    insertedProposalKeys={insertedProposalKeys}
+                    markProposalInserted={markProposalInserted}
                   />
                 ))}
               </div>

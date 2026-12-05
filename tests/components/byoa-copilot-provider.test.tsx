@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 
-import { CANCEL_TERMINAL_TIMEOUT_MS, ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { CANCEL_TERMINAL_TIMEOUT_MS, ByoaCopilotProvider, useByoaCopilot, useByoaCopilotActions } from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL, type BridgeEvent } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildTopologyContext } from "@/lib/agent-context";
 import en from "@/messages/en.json";
@@ -75,6 +75,13 @@ describe("BYOA request lifecycle", () => {
       .mockResolvedValueOnce(stream.response)
       .mockResolvedValueOnce(Response.json({ turnId: "turn_1" }));
   }
+
+  it("freezes default and provider actions", () => {
+    const defaults = renderHook(useByoaCopilotActions);
+    const provider = renderHook(useByoaCopilotActions, { wrapper: ByoaCopilotProvider });
+    expect(Object.isFrozen(defaults.result.current)).toBe(true);
+    expect(Object.isFrozen(provider.result.current)).toBe(true);
+  });
 
   it("keeps authenticated requests and unmount revocation on the paired listener after editing the URL", async () => {
     const hook = await connect();

@@ -162,6 +162,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
           i += 1;
         }
       }
+      if (depth > 0) return null;
       continue;
     }
 
@@ -244,13 +245,6 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
 
     if (ch === "(" || ch === ")") {
       tokens.push({ kind: ch === "(" ? "lparen" : "rparen" });
-      prevWasDot = false;
-      i += 1;
-      continue;
-    }
-
-    if (dialect === "clickhouse" && ch === "!") {
-      tokens.push({ kind: "word", value: "NOT", name: "NOT", dotPrefixed: false });
       prevWasDot = false;
       i += 1;
       continue;
@@ -461,10 +455,11 @@ function isValidClickHousePredicate(
 
   // Returns the AST height of the parsed predicate: the number of binary or parenthesized
   // ancestors above a comparison. This equals the depth Go's compile() reaches.
-  function atom(): number | null {
+  function atom(depth: number): number | null {
     if (tokens[position]?.kind === "lparen") {
+      if (depth >= CLICKHOUSE_MAX_PREDICATE_DEPTH) return null;
       position += 1;
-      const inner = disjunction();
+      const inner = disjunction(depth + 1);
       if (inner === null || tokens[position]?.kind !== "rparen") return null;
       position += 1;
       return inner + 1;
@@ -481,29 +476,29 @@ function isValidClickHousePredicate(
     return literal() ? 0 : null;
   }
 
-  function conjunction(): number | null {
-    let height = atom();
+  function conjunction(depth: number): number | null {
+    let height = atom(depth);
     if (height === null) return null;
     while (acceptKeyword("AND")) {
-      const right = atom();
+      const right = atom(depth);
       if (right === null) return null;
       height = Math.max(height, right) + 1;
     }
     return height;
   }
 
-  function disjunction(): number | null {
-    let height = conjunction();
+  function disjunction(depth: number): number | null {
+    let height = conjunction(depth);
     if (height === null) return null;
     while (acceptKeyword("OR")) {
-      const right = conjunction();
+      const right = conjunction(depth);
       if (right === null) return null;
       height = Math.max(height, right) + 1;
     }
     return height;
   }
 
-  const height = disjunction();
+  const height = disjunction(0);
   return height !== null && height <= CLICKHOUSE_MAX_PREDICATE_DEPTH && position === tokens.length;
 }
 

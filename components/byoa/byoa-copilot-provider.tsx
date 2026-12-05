@@ -156,6 +156,8 @@ export interface ByoaCopilotContextValue {
   isOnQueryWorkbench: boolean;
   canInsertSql: boolean;
   insertSqlIntoWorksheet: QueryInsertHandler;
+  insertedProposalKeys: ReadonlySet<string>;
+  markProposalInserted: (proposalKey: string) => void;
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
@@ -209,6 +211,8 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   isOnQueryWorkbench: false,
   canInsertSql: false,
   insertSqlIntoWorksheet: () => ({ ok: false, reason: "unavailable" }),
+  insertedProposalKeys: new Set(),
+  markProposalInserted: () => {},
   registerQueryInsertHandler: () => () => {},
   openWithContext: () => {},
   beginSignOut: () => {},
@@ -227,17 +231,17 @@ const ByoaCopilotContext = createContext<ByoaCopilotContextValue>(DEFAULT_BYOA_C
 
 // Streaming deltas update live transcript state constantly; consumers that only need control
 // actions subscribe here so an SSE delta never re-renders (and re-arms) their autosave timers.
-export type ByoaCopilotActions = Pick<
+export type ByoaCopilotActions = Readonly<Pick<
   ByoaCopilotContextValue,
   "setOpen" | "toggleOpen" | "openWithContext" | "registerQueryInsertHandler"
->;
+>>;
 
-const DEFAULT_BYOA_ACTIONS: ByoaCopilotActions = {
+const DEFAULT_BYOA_ACTIONS: ByoaCopilotActions = Object.freeze({
   setOpen: DEFAULT_BYOA_CONTEXT.setOpen,
   toggleOpen: DEFAULT_BYOA_CONTEXT.toggleOpen,
   openWithContext: DEFAULT_BYOA_CONTEXT.openWithContext,
   registerQueryInsertHandler: DEFAULT_BYOA_CONTEXT.registerQueryInsertHandler,
-};
+});
 
 const ByoaCopilotActionsContext = createContext<ByoaCopilotActions>(DEFAULT_BYOA_ACTIONS);
 
@@ -296,6 +300,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [streamReconnecting, setStreamReconnecting] = useState(false);
   const [turnErrorCode, setTurnErrorCodeState] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
+  const [insertedProposalKeys, setInsertedProposalKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [pendingApprovals, setPendingApprovalsState] = useState<ByoaPendingApproval[]>([]);
   const [querySqlSupported, setQuerySqlSupported] = useState<boolean | null>(null);
   const isOnQueryWorkbench = querySqlSupported !== null;
@@ -385,10 +390,15 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     return sessionId;
   }, [clearCancelTimeout]);
 
+  const markProposalInserted = useCallback((proposalKey: string) => {
+    setInsertedProposalKeys((previous) => previous.has(proposalKey) ? previous : new Set([...previous, proposalKey]));
+  }, []);
+
   const resetSession = useCallback(async () => {
     const connection = connectionRef.current;
     const sessionId = detachSession();
     setMessages([]);
+    setInsertedProposalKeys(new Set());
     setPendingApprovals([]);
     setTurnStatus("idle");
     setTurnErrorCode(null);
@@ -407,6 +417,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setCapabilities(null);
     setPendingApprovals([]);
     setMessages([]);
+    setInsertedProposalKeys(new Set());
     setTurnStatus("idle");
     setTurnErrorCode(null);
     setConnectionStatus("disconnected");
@@ -1182,6 +1193,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       isOnQueryWorkbench,
       canInsertSql,
       insertSqlIntoWorksheet,
+      insertedProposalKeys,
+      markProposalInserted,
       registerQueryInsertHandler,
       openWithContext,
       beginSignOut,
@@ -1210,7 +1223,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       forceLocalDisconnect,
       draftPrompt,
       insertSqlIntoWorksheet,
+      insertedProposalKeys,
       isOnQueryWorkbench,
+      markProposalInserted,
       messages,
       open,
       openWithContext,
@@ -1240,7 +1255,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   );
 
   const actions = useMemo<ByoaCopilotActions>(
-    () => ({ setOpen, toggleOpen, openWithContext, registerQueryInsertHandler }),
+    () => Object.freeze({ setOpen, toggleOpen, openWithContext, registerQueryInsertHandler }),
     [setOpen, toggleOpen, openWithContext, registerQueryInsertHandler],
   );
 
