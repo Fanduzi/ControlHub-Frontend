@@ -293,11 +293,8 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
   return tokens;
 }
 
-const CLICKHOUSE_UNSUPPORTED_KEYWORDS = new Set([
-  "SELECT", "DISTINCT", "UNION", "INTERSECT", "EXCEPT", "WITH", "WINDOW", "PREWHERE", "HAVING",
-  "SETTINGS", "FORMAT", "JOIN", "FINAL", "SAMPLE", "OFFSET", "CUBE", "ROLLUP", "TOTALS",
-  "FILL", "INTERPOLATE", "TOP",
-]);
+// clickhouse-sql-parser v0.5.7 reads these as projection syntax, never as a column name.
+const CLICKHOUSE_PROJECTION_KEYWORDS = new Set(["DISTINCT", "NOT", "ON", "TOP"]);
 const CLICKHOUSE_CLAUSE_KEYWORDS = new Set(["WHERE", "GROUP", "ORDER", "LIMIT"]);
 // Reserved words, projection modifiers, and operators rejected as bare aliases by
 // clickhouse-sql-parser v0.5.7, plus FILTER and QUALIFY for governed proposals.
@@ -534,15 +531,14 @@ function isValidClickHousePredicate(
 }
 
 function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
-  if (tokens.some((token, index) => index > 0 && token.kind === "word" &&
-    CLICKHOUSE_UNSUPPORTED_KEYWORDS.has(token.value))) return false;
-
   const columns = new Set<string>();
   let countAlias: string | undefined;
   let index = 1;
   while (true) {
     let name = clickHouseColumnName(tokens[index]);
-    if (!name || columns.size === 8) return false;
+    const keyword = sqlKeyword(tokens[index]);
+    if (!name || columns.size === 8 || keyword === "NOT" ||
+      (columns.size === 0 && keyword !== undefined && CLICKHOUSE_PROJECTION_KEYWORDS.has(keyword))) return false;
     const isCount = name.toUpperCase() === "COUNT" && tokens[index + 1]?.kind === "lparen";
     index += 1;
     if (isCount) {
@@ -552,13 +548,13 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
       if (tokens[index]?.kind !== "rparen") return false;
       index += 1;
       name = "count";
-      const keyword = sqlKeyword(tokens[index]);
-      if (keyword === "AS") {
+      const aliasKeyword = sqlKeyword(tokens[index]);
+      if (aliasKeyword === "AS") {
         const alias = clickHouseColumnName(tokens[index + 1]);
         if (!alias) return false;
         name = alias;
         index += 2;
-      } else if (!CLICKHOUSE_DISALLOWED_BARE_ALIASES.has(keyword ?? "")) {
+      } else if (!CLICKHOUSE_DISALLOWED_BARE_ALIASES.has(aliasKeyword ?? "")) {
         const alias = clickHouseColumnName(tokens[index]);
         if (alias) {
           name = alias;

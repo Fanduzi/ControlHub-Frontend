@@ -162,6 +162,20 @@ describe("lib/byoa-sql-extract", () => {
     expect(proposals).toEqual(accepted);
   });
 
+  it.each([
+    ["SELECT count(*) AS settings FROM events", true],
+    ["SELECT count(*) AS format FROM events", true],
+    ["SELECT id FROM events SETTINGS max_threads = 1", false],
+    ["SELECT id FROM events FORMAT JSON", false],
+    ["SELECT DISTINCT id FROM events", false],
+    ["SELECT TOP 10 id FROM events", false],
+    ["SELECT id FROM events UNION ALL SELECT id FROM events", false],
+    ["SELECT count(*) OVER FROM events", false],
+    ["SELECT count(*) AS over FROM events", true],
+  ] as const)("matches the governed ClickHouse grammar for %s (accepted: %s)", (sql, accepted) => {
+    expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(accepted);
+  });
+
   it("rejects bare ClickHouse count aliases that conflict with governed SQL syntax", () => {
     const rejected = ["OVER", "FILTER", "WINDOW", "QUALIFY"];
     expect(rejected.filter((alias) =>

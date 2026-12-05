@@ -36,6 +36,7 @@ function Harness() {
     <>
       <textarea id="byoa-prompt-input" aria-label="BYOA prompt" />
       <button type="button" id="byoa-drawer-close">BYOA drawer close</button>
+      <svg width={10} height={10} tabIndex={0} aria-label="workbench edge" />
       <QueryHistoryPanel
         status="ready"
         items={[record]}
@@ -95,4 +96,36 @@ describe("QueryHistoryPanel BYOA handoff", () => {
       }
     },
   );
+
+  it("keeps focus on a focusable SVG edge during the handoff exit", async () => {
+    const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue({ length: 1 } as DOMRectList);
+    const user = userEvent.setup();
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={en}>
+          <ByoaCopilotProvider>
+            <Harness />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await user.click(await screen.findByRole("button", { name: /SELECT 1/ }));
+      const sheet = await screen.findByRole("dialog");
+      const exit = Promise.withResolvers<void>();
+      sheet.getAnimations = () => [{ finished: exit.promise } as unknown as Animation];
+
+      await user.click(screen.getByTestId("history-detail-byoa-trigger"));
+      await waitFor(() => expect(sheet).toHaveAttribute("inert"));
+      const edge = screen.getByLabelText("workbench edge");
+      act(() => edge.focus());
+      expect(edge).toHaveFocus();
+
+      exit.resolve();
+      await waitFor(() => expect(sheet).not.toBeInTheDocument());
+      expect(edge).toHaveFocus();
+      expect(document.getElementById("byoa-drawer-close")).not.toHaveFocus();
+    } finally {
+      clientRects.mockRestore();
+    }
+  });
 });

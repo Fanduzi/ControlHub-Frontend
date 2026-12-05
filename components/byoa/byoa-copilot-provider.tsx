@@ -599,6 +599,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (cancelingSessionRef.current !== request) return;
       if (!accepted && error instanceof BridgeClientError && [202, 204, 409].includes(error.status)) return;
+      // Acceptance may have arrived while this cancel was in flight: the finally
+      // block then owns the retry, and only a failed retry retires the session.
+      const retryQueued = !accepted && cancelPendingRef.current &&
+        (turnAcceptedRef.current || activeTurnIdRef.current !== null);
+      if (retryQueued && !isBridgeAuthError(error)) return;
       // Retire the session before Send can start a turn that the late cancel could interrupt.
       interruptSession(connection, mapErrorCode(error));
       if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);

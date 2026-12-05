@@ -37,6 +37,7 @@ function Surface() {
       <button type="button" ref={returnFocusRef}>Graph node</button>
       <textarea id="byoa-prompt-input" aria-label="BYOA prompt" />
       <button type="button" id="byoa-drawer-close">Close BYOA</button>
+      <svg><g tabIndex={0} aria-label="topology edge" /></svg>
       <TopologyNodePopup
         open={open}
         data={node}
@@ -115,4 +116,33 @@ describe("TopologyNodePopup", () => {
       }
     },
   );
+
+  it("keeps focus on a focusable SVG edge during the handoff exit", async () => {
+    const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue({ length: 1 } as DOMRectList);
+    const user = userEvent.setup();
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={en}>
+          <Surface />
+        </NextIntlClientProvider>,
+      );
+      const popup = await screen.findByTestId("topology-node-popup");
+      const exit = Promise.withResolvers<void>();
+      popup.getAnimations = () => [{ finished: exit.promise } as unknown as Animation];
+
+      await user.click(screen.getByTestId("topology-node-byoa-trigger"));
+      await waitFor(() => expect(popup).toHaveAttribute("inert"));
+      const edge = screen.getByLabelText("topology edge");
+      act(() => edge.focus());
+      expect(edge).toHaveFocus();
+
+      exit.resolve();
+      await waitFor(() => expect(popup).not.toBeInTheDocument());
+      expect(edge).toHaveFocus();
+      expect(document.getElementById("byoa-drawer-close")).not.toHaveFocus();
+    } finally {
+      clientRects.mockRestore();
+    }
+  });
 });

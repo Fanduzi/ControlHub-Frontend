@@ -168,7 +168,7 @@ function HistoryDetailSheet({
   const finalFocus = useCallback((): HTMLElement | false => {
     if (byoaHandoffRef.current) {
       const active = document.activeElement;
-      if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement &&
+      if (active instanceof Element && active !== document.body && active !== document.documentElement &&
         !document.getElementById(sheetId)?.contains(active)) return false;
       return document.getElementById("byoa-drawer-close") ?? false;
     }

@@ -617,6 +617,50 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "canceled" });
   });
 
+  it.each(["retry succeeds", "retry fails"])(
+    "follows up a post-acceptance cancel after the pre-acceptance request fails (%s)",
+    async (outcome) => {
+      const hook = await connect();
+      const stream = eventStream();
+      const post = Promise.withResolvers<Response>();
+      const firstCancel = Promise.withResolvers<Response>();
+      const secondCancel = Promise.withResolvers<Response>();
+      fetchMock.mockResolvedValueOnce(Response.json({ sessionId }))
+        .mockResolvedValueOnce(stream.response)
+        .mockReturnValueOnce(post.promise)
+        .mockReturnValueOnce(firstCancel.promise)
+        .mockReturnValueOnce(secondCancel.promise);
+      let startup!: Promise<void>;
+      await act(async () => { startup = hook.result.current.sendTurn("Stop this prompt"); });
+      await act(async () => { void hook.result.current.cancelTurn(); });
+      expect(requestsTo("/cancel")).toHaveLength(1);
+      await act(async () => { stream.emit(1, "turn.started"); });
+
+      await act(async () => { firstCancel.reject(new TypeError("Network unavailable")); });
+
+      expect(requestsTo("/cancel")).toHaveLength(2);
+      expect(requestsTo(`/sessions/${sessionId}`)).toHaveLength(0);
+      expect(hook.result.current.turnStatus).toBe("canceling");
+
+      await act(async () => {
+        post.resolve(Response.json({ turnId: "turn_1" }, { status: 202 }));
+        await startup;
+      });
+      if (outcome === "retry succeeds") {
+        await act(async () => { secondCancel.resolve(Response.json({ canceled: true }, { status: 202 })); });
+        await act(async () => { stream.emit(2, "turn.completed", { stopReason: "cancelled" }); });
+        expect(hook.result.current).toMatchObject({ turnStatus: "idle", isCanceling: false });
+        expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "canceled" });
+        expect(requestsTo(`/sessions/${sessionId}`)).toHaveLength(0);
+      } else {
+        await act(async () => { secondCancel.reject(new TypeError("Network unavailable")); });
+        expect(hook.result.current.turnStatus).toBe("error");
+        expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/sessions/${sessionId}`,
+          expect.objectContaining({ method: "DELETE" }));
+      }
+    },
+  );
+
   it.each(["started before Stop", "started after Stop", "POST headers", "terminal before cancel settles"])(
     "serializes cancellation during submission with %s",
     async (source) => {
