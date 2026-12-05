@@ -176,6 +176,11 @@ function HistoryDetailSheet({
     return closeButtonRef.current ?? false;
   }, []);
 
+  // Reset only on open: the close handoff must survive deferred exit + finalFocus.
+  useEffect(() => {
+    if (open) byoaHandoffRef.current = false;
+  }, [open]);
+
   if (!execution) return null;
 
   const canRestore = execution.canRestore;
@@ -189,10 +194,7 @@ function HistoryDetailSheet({
         if (!nextOpen) onClose();
       }}
       onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) {
-          byoaHandoffRef.current = false;
-          onClosed();
-        }
+        if (!nextOpen) onClosed();
       }}
     >
       <SheetContent

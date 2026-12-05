@@ -693,7 +693,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     targetsByIdRef.current = targetsById;
   }, [targetsById]);
 
-  const { registerQueryInsertHandler } = useByoaCopilotActions();
+  const { registerQueryInsertHandler, syncInsertedWorksheets } = useByoaCopilotActions();
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       if (!workspaceHydratedRef.current) {
@@ -742,9 +742,17 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       }
       localWorkspaceChangedRef.current = true;
       setActiveTab("worksheet");
-      return { ok: true };
+      return { ok: true, worksheetId: session.active.id };
     }, { sqlSupported: isSqlInsertTarget && workspaceHydrated });
   }, [registerQueryInsertHandler, session, isSqlInsertTarget, workspaceHydrated]);
+
+  // A local draft that a load failure never persisted disappears with its
+  // session; release the Copilot "Inserted" lock so the draft can be reinserted.
+  const worksheetIdKey = worksheets.map((worksheet) => worksheet.id).join("\n");
+  useEffect(() => {
+    if (!workspaceHydrated) return;
+    syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)));
+  }, [session, workspaceHydrated, worksheetIdKey, syncInsertedWorksheets]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));

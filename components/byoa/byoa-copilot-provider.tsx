@@ -91,7 +91,7 @@ export type QueryLocalBinding = Readonly<{
 export type QuerySqlDraft = QueryLocalBinding & { sql: string };
 
 export type QueryInsertResult =
-  | { ok: true }
+  | { ok: true; worksheetId?: string }
   | { ok: false; reason: "limit" | "capacity" | "unavailable" | "target_mismatch" };
 
 export type QueryInsertHandler = (draft: QuerySqlDraft) => QueryInsertResult;
@@ -156,9 +156,11 @@ export interface ByoaCopilotContextValue {
   isOnQueryWorkbench: boolean;
   canInsertSql: boolean;
   insertSqlIntoWorksheet: QueryInsertHandler;
-  insertedProposalKeys: ReadonlySet<string>;
-  markProposalInserted: (proposalKey: string) => void;
+  insertedProposalKeys: ReadonlyMap<string, string | null>;
+  markProposalInserted: (proposalKey: string, worksheetId?: string) => void;
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
+  /** Drop insertions whose draft worksheet no longer exists in the live session. */
+  syncInsertedWorksheets: (activeWorksheetIds: ReadonlySet<string>) => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
   beginSignOut: () => void;
@@ -211,9 +213,10 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   isOnQueryWorkbench: false,
   canInsertSql: false,
   insertSqlIntoWorksheet: () => ({ ok: false, reason: "unavailable" }),
-  insertedProposalKeys: new Set(),
+  insertedProposalKeys: new Map(),
   markProposalInserted: () => {},
   registerQueryInsertHandler: () => () => {},
+  syncInsertedWorksheets: () => {},
   openWithContext: () => {},
   beginSignOut: () => {},
   endSignOut: () => {},
@@ -233,7 +236,7 @@ const ByoaCopilotContext = createContext<ByoaCopilotContextValue>(DEFAULT_BYOA_C
 // actions subscribe here so an SSE delta never re-renders (and re-arms) their autosave timers.
 export type ByoaCopilotActions = Readonly<Pick<
   ByoaCopilotContextValue,
-  "setOpen" | "toggleOpen" | "openWithContext" | "registerQueryInsertHandler"
+  "setOpen" | "toggleOpen" | "openWithContext" | "registerQueryInsertHandler" | "syncInsertedWorksheets"
 >>;
 
 const DEFAULT_BYOA_ACTIONS: ByoaCopilotActions = Object.freeze({
@@ -241,6 +244,7 @@ const DEFAULT_BYOA_ACTIONS: ByoaCopilotActions = Object.freeze({
   toggleOpen: DEFAULT_BYOA_CONTEXT.toggleOpen,
   openWithContext: DEFAULT_BYOA_CONTEXT.openWithContext,
   registerQueryInsertHandler: DEFAULT_BYOA_CONTEXT.registerQueryInsertHandler,
+  syncInsertedWorksheets: DEFAULT_BYOA_CONTEXT.syncInsertedWorksheets,
 });
 
 const ByoaCopilotActionsContext = createContext<ByoaCopilotActions>(DEFAULT_BYOA_ACTIONS);
@@ -300,7 +304,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [streamReconnecting, setStreamReconnecting] = useState(false);
   const [turnErrorCode, setTurnErrorCodeState] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
-  const [insertedProposalKeys, setInsertedProposalKeys] = useState<ReadonlySet<string>>(() => new Set());
+  const [insertedProposalKeys, setInsertedProposalKeys] = useState<ReadonlyMap<string, string | null>>(() => new Map());
   const [pendingApprovals, setPendingApprovalsState] = useState<ByoaPendingApproval[]>([]);
   const [querySqlSupported, setQuerySqlSupported] = useState<boolean | null>(null);
   const isOnQueryWorkbench = querySqlSupported !== null;
@@ -390,15 +394,28 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     return sessionId;
   }, [clearCancelTimeout]);
 
-  const markProposalInserted = useCallback((proposalKey: string) => {
-    setInsertedProposalKeys((previous) => previous.has(proposalKey) ? previous : new Set([...previous, proposalKey]));
+  const markProposalInserted = useCallback((proposalKey: string, worksheetId?: string) => {
+    setInsertedProposalKeys((previous) => {
+      const next = worksheetId ?? null;
+      return previous.get(proposalKey) === next ? previous : new Map(previous).set(proposalKey, next);
+    });
+  }, []);
+
+  const syncInsertedWorksheets = useCallback((activeWorksheetIds: ReadonlySet<string>) => {
+    setInsertedProposalKeys((previous) => {
+      const next = new Map(previous);
+      for (const [proposalKey, worksheetId] of previous) {
+        if (worksheetId !== null && !activeWorksheetIds.has(worksheetId)) next.delete(proposalKey);
+      }
+      return next.size === previous.size ? previous : next;
+    });
   }, []);
 
   const resetSession = useCallback(async () => {
     const connection = connectionRef.current;
     const sessionId = detachSession();
     setMessages([]);
-    setInsertedProposalKeys(new Set());
+    setInsertedProposalKeys(new Map());
     setPendingApprovals([]);
     setTurnStatus("idle");
     setTurnErrorCode(null);
@@ -417,7 +434,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setCapabilities(null);
     setPendingApprovals([]);
     setMessages([]);
-    setInsertedProposalKeys(new Set());
+    setInsertedProposalKeys(new Map());
     setTurnStatus("idle");
     setTurnErrorCode(null);
     setConnectionStatus("disconnected");
@@ -1197,6 +1214,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       markProposalInserted,
       registerQueryInsertHandler,
       openWithContext,
+      syncInsertedWorksheets,
       beginSignOut,
       endSignOut,
       pair,
@@ -1246,6 +1264,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       sessionExpiresAt,
       setDraftPrompt,
       streamReconnecting,
+      syncInsertedWorksheets,
       toggleOpen,
       turnErrorCode,
       turnStatus,
@@ -1255,8 +1274,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   );
 
   const actions = useMemo<ByoaCopilotActions>(
-    () => Object.freeze({ setOpen, toggleOpen, openWithContext, registerQueryInsertHandler }),
-    [setOpen, toggleOpen, openWithContext, registerQueryInsertHandler],
+    () => Object.freeze({ setOpen, toggleOpen, openWithContext, registerQueryInsertHandler, syncInsertedWorksheets }),
+    [setOpen, toggleOpen, openWithContext, registerQueryInsertHandler, syncInsertedWorksheets],
   );
 
   return (

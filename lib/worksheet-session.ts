@@ -785,7 +785,14 @@ export class WorksheetSession {
   }
 
   setActiveDatabase(database: string | null): void {
-    this.patch(this.active.id, { activeDatabase: database });
+    const worksheet = this.active;
+    if (worksheet.activeDatabase === database) return;
+    // No explain AbortController: a bumped requestGeneration drops a late plan,
+    // the same invalidation selectConnection applies on a scope change.
+    this.patch(worksheet.id, {
+      activeDatabase: database,
+      explain: invalidateExplainState(worksheet.explain),
+    });
   }
 
   /**

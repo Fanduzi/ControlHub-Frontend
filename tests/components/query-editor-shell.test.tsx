@@ -488,10 +488,78 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     }));
     expect(result.current.canInsertSql).toBe(true);
     act(() => {
-      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true });
+      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true, worksheetId: expect.any(String) });
     });
     expect(screen.getByRole("tab", { name: "Orders draft" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(draft.sql);
+  });
+
+  it("re-enables a Copilot SQL proposal when its unsaved draft is lost across a remount", async () => {
+    const user = userEvent.setup();
+    // The load failure makes the inserted draft local-only: autosave never persists it.
+    mockGetQueryWorkspace.mockRejectedValue(new Error("workspace unavailable"));
+    const target = buildReadyTarget();
+    const proposedSql = "SELECT id FROM events LIMIT 2;";
+    const events = [
+      { seq: 1, type: "message.delta", payload: { delta: `\`\`\`sql\n${proposedSql}\n\`\`\`` } },
+      { seq: 2, type: "turn.completed", payload: { stopReason: "end_turn" } },
+    ].map((event) => `data: ${JSON.stringify({ ...event, sessionId: "session", turnId: "turn" })}\n\n`).join("");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return Response.json({
+        sessionToken: "token-test", expiresAt: "2026-12-05T20:00:00Z",
+        capabilities: {
+          protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0", mcpConfigured: false,
+          adapters: [{ id: "codex", displayName: "Codex", available: true }], workspaces: [],
+        },
+      });
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(events, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" });
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    const shell = (key: string) => (
+      <QueryEditorShell key={key} targets={[target]} activeTarget={target} targetSelectionVersion={0}
+        onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+    );
+    const surface = (mounted: boolean) => (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ByoaCopilotProvider>
+          {mounted ? shell("live") : null}
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+    try {
+      const { rerender } = render(surface(true));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+      await user.click(await screen.findByTestId("query-workbench-byoa-trigger"));
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
+      await user.click(screen.getByTestId("byoa-send-button"));
+      const insert = await screen.findByTestId("byoa-insert-sql-button");
+      expect(insert).toBeEnabled();
+      await user.click(insert);
+      expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+      expect(insert).toBeDisabled();
+
+      rerender(surface(false));
+      rerender(surface(true));
+
+      const rearmed = await screen.findByTestId("byoa-insert-sql-button");
+      await waitFor(() => expect(rearmed).toBeEnabled());
+      expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+      await user.click(rearmed);
+      expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+      expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+      expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("serializes autosaves and sends the latest queued draft with the returned version", async () => {

@@ -1926,3 +1926,47 @@ describe("WorksheetSession run scope", () => {
     expect(execute).not.toHaveBeenCalled();
   });
 });
+
+describe("WorksheetSession database scope", () => {
+  const plan = {
+    targetResourceId: 1,
+    engine: "mysql",
+    formatVersion: 1,
+    nodes: [{ id: "n1", operation: "table_access", access: "full_scan", relation: "orders" }],
+    risks: [],
+    truncated: false,
+  };
+
+  it("drops a ready Explain plan when the active database changes", async () => {
+    const explain = vi.fn().mockResolvedValue(plan);
+    const session = createSession({ explain });
+    session.editStatement("SELECT 1");
+    session.setActiveDatabase("db_a");
+    await session.explain();
+    expect(session.active.explain.status).toBe("ready");
+
+    session.setActiveDatabase("db_b");
+
+    expect(session.active.activeDatabase).toBe("db_b");
+    expect(session.active.explain).toMatchObject({
+      status: "idle",
+      response: null,
+      statementIdentity: null,
+      targetId: null,
+    });
+  });
+
+  it("keeps the plan when the same database is re-selected", async () => {
+    const explain = vi.fn().mockResolvedValue(plan);
+    const session = createSession({ explain });
+    session.editStatement("SELECT 1");
+    session.setActiveDatabase("db_a");
+    await session.explain();
+    const generation = session.active.explain.requestGeneration;
+
+    session.setActiveDatabase("db_a");
+
+    expect(session.active.explain.status).toBe("ready");
+    expect(session.active.explain.requestGeneration).toBe(generation);
+  });
+});

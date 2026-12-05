@@ -1330,6 +1330,46 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
+  it("leaves Escape-time focus on an unrelated desktop control and still restores the opener from inside", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    function Surface() {
+      const { setOpen } = useByoaCopilot();
+      return (
+        <>
+          <button onClick={() => setOpen(true)}>Open agent</button>
+          <button data-testid="external-worksheet-control">Worksheet control</button>
+          <ByoaCopilotDrawer />
+        </>
+      );
+    }
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>{children}</ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+    const user = userEvent.setup();
+    render(<Surface />, { wrapper });
+    const opener = screen.getByRole("button", { name: "Open agent" });
+    const external = screen.getByTestId("external-worksheet-control");
+
+    await user.click(opener);
+    const drawer = screen.getByTestId("byoa-copilot-drawer");
+    expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+    // The open effect refocuses the drawer on the next frame; focus the external control after it.
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    act(() => external.focus());
+    expect(external).toHaveFocus();
+    fireEvent.keyDown(external, { key: "Escape" });
+    await waitFor(() => expect(drawer).toHaveAttribute("data-state", "closed"));
+    expect(external).toHaveFocus();
+
+    await user.click(opener);
+    const close = screen.getByTestId("byoa-drawer-close");
+    expect(close).toHaveFocus();
+    fireEvent.keyDown(close, { key: "Escape" });
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
+
   it.each([false, true])("locks background scroll on html and body only for an open mobile modal (mobile=%s)", async (mobile) => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const user = userEvent.setup();

@@ -146,17 +146,18 @@ function SqlProposalCard({
   isOnQueryWorkbench: boolean;
   alreadyInserted: boolean;
   onInsert: QueryInsertHandler;
-  onInserted: () => void;
+  onInserted: (worksheetId?: string) => void;
 }) {
   const t = useTranslations("byoa");
   const insertHelperKey = canInsertSql
     ? "sqlProposal.insertHelper"
     : isOnQueryWorkbench ? "sqlProposal.sqlWorksheetRequired" : "sqlProposal.openWorkbenchHint";
   const [insertFeedback, setInsertFeedback] = useState<
-    "idle" | "inserted" | Exclude<QueryInsertResult, { ok: true }>["reason"]
+    "idle" | Exclude<QueryInsertResult, { ok: true }>["reason"]
   >("idle");
   const [copied, setCopied] = useState(false);
-  const inserted = alreadyInserted || insertFeedback === "inserted";
+  // The provider map owns success so a lost draft can re-enable this button.
+  const inserted = alreadyInserted;
 
   function handleInsert() {
     if (inserted) return;
@@ -165,8 +166,12 @@ function SqlProposalCard({
       return;
     }
     const result = onInsert({ ...queryBinding, sql });
-    setInsertFeedback(result.ok ? "inserted" : result.reason);
-    if (result.ok) onInserted();
+    if (result.ok) {
+      setInsertFeedback("idle");
+      onInserted(result.worksheetId);
+      return;
+    }
+    setInsertFeedback(result.reason);
   }
 
   async function handleCopySql() {
@@ -254,8 +259,8 @@ function TranscriptMessageCard({
   canInsertSql: boolean;
   isOnQueryWorkbench: boolean;
   onInsertSql: QueryInsertHandler;
-  insertedProposalKeys: ReadonlySet<string>;
-  markProposalInserted: (proposalKey: string) => void;
+  insertedProposalKeys: ReadonlyMap<string, string | null>;
+  markProposalInserted: (proposalKey: string, worksheetId?: string) => void;
 }) {
   const t = useTranslations("byoa");
   const [reasoningOpen, setReasoningOpen] = useState(false);
@@ -389,7 +394,7 @@ function TranscriptMessageCard({
             isOnQueryWorkbench={isOnQueryWorkbench}
             alreadyInserted={insertedProposalKeys.has(proposalKey)}
             onInsert={onInsertSql}
-            onInserted={() => markProposalInserted(proposalKey)}
+            onInserted={(worksheetId) => markProposalInserted(proposalKey, worksheetId)}
           />
         );
       })}
@@ -529,10 +534,11 @@ export function ByoaCopilotDrawer() {
   // Manage focus & Escape dismissal cleanly when the drawer opens/closes.
   useEffect(() => {
     if (!open) return;
+    const drawer = drawerRef.current;
     const active = document.activeElement;
     previousFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
     const focusDrawer = () => {
-      if (!drawerRef.current?.contains(document.activeElement)) closeButtonRef.current?.focus();
+      if (!drawer?.contains(document.activeElement)) closeButtonRef.current?.focus();
     };
     focusDrawer();
     const frame = window.requestAnimationFrame(focusDrawer);
@@ -545,7 +551,7 @@ export function ByoaCopilotDrawer() {
         return;
       }
       if (event.key !== "Tab" || !mobileViewportRef.current) return;
-      const root = drawerRef.current;
+      const root = drawer;
       if (!root) return;
       const focusable = Array.from(
         root.querySelectorAll<HTMLElement>(
@@ -566,7 +572,7 @@ export function ByoaCopilotDrawer() {
       }
     };
     const containFocus = () => {
-      if (mobileViewportRef.current && !drawerRef.current?.closest('[aria-hidden="true"], [inert]')) {
+      if (mobileViewportRef.current && !drawer?.closest('[aria-hidden="true"], [inert]')) {
         focusDrawer();
       }
     };
@@ -576,6 +582,10 @@ export function ByoaCopilotDrawer() {
       window.cancelAnimationFrame(frame);
       window.removeEventListener("keydown", handleKeyDown);
       document.removeEventListener("focusin", containFocus);
+      const activeElement = document.activeElement;
+      // Escape typed on an unrelated worksheet control must not yank focus out of it.
+      if (!mobileViewportRef.current && activeElement && activeElement !== document.body &&
+        !drawer?.contains(activeElement)) return;
       const prev = previousFocusRef.current;
       const trigger = prev?.isConnected && !prev.closest("[inert]")
         ? prev : document.getElementById("topbar-byoa-toggle");
