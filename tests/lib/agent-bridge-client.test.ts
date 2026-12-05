@@ -82,7 +82,7 @@ describe("lib/agent-bridge-client", () => {
         pairBridge("https://attacker.example.com", "secret-code-1234", { fetchImpl: fetchMock }),
       ).rejects.toMatchObject({
         name: "BridgeClientError",
-        code: "invalid_bridge_url",
+        code: "invalid_loopback_url",
         status: 0,
       });
       expect(fetchMock).not.toHaveBeenCalled();
@@ -152,6 +152,7 @@ describe("lib/agent-bridge-client", () => {
         "http://127.0.0.1:4318/v1/pair",
         expect.objectContaining({
           method: "POST",
+          redirect: "error",
           body: JSON.stringify({ pairingCode: "PAIR-CODE-1234" }),
           credentials: "omit",
         }),
@@ -171,6 +172,46 @@ describe("lib/agent-bridge-client", () => {
       expect(err.message).not.toContain("PAIR-SECRET-9999");
       expect(err.message).not.toContain("sess_leak_token");
       expect(err.message).not.toContain("chmp_personal_secret");
+    });
+
+    it.each([
+      { protocolVersion: "controlhub.agent-bridge/v2" },
+      { adapters: null },
+      { adapters: [{ id: "codex", displayName: "Codex", available: "yes" }] },
+      { workspaces: {} },
+      { workspaces: [{ id: "ws-1" }] },
+    ])("rejects incompatible pairing and capabilities responses with %j", async (override) => {
+      const capabilities = {
+        protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+        bridgeVersion: "0.1.0",
+        mcpConfigured: false,
+        adapters: [],
+        workspaces: [],
+        ...override,
+      };
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(Response.json({ sessionToken: "ephemeral", expiresAt: "2026-12-05T20:00:00Z", capabilities }))
+        .mockResolvedValueOnce(Response.json(capabilities));
+      await expect(pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl: fetchMock }))
+        .rejects.toMatchObject({ code: "protocol_mismatch" });
+      await expect(getBridgeCapabilities(DEFAULT_BRIDGE_URL, "ephemeral", { fetchImpl: fetchMock }))
+        .rejects.toMatchObject({ code: "protocol_mismatch" });
+    });
+
+    it("rejects pairing without a token and discards untrusted HTTP codes and messages", async () => {
+      const fetchMock = vi.fn()
+        .mockResolvedValueOnce(Response.json({
+          sessionToken: "  ", expiresAt: "2026-12-05T20:00:00Z",
+          capabilities: {
+            protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0",
+            mcpConfigured: false, adapters: [], workspaces: [],
+          },
+        }))
+        .mockResolvedValueOnce(Response.json({ code: "opaque-token-example", message: "untrusted details" }, { status: 500 }));
+      await expect(pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl: fetchMock }))
+        .rejects.toMatchObject({ code: "protocol_mismatch" });
+      await expect(getBridgeCapabilities(DEFAULT_BRIDGE_URL, "opaque-token-example", { fetchImpl: fetchMock }))
+        .rejects.toMatchObject({ code: "unknown_error", message: "unknown_error", status: 500 });
     });
 
     it("sends Bearer auth and canonical payloads for capabilities, sessions, turns, cancel, approvals, close, and disconnect", async () => {
@@ -204,7 +245,7 @@ describe("lib/agent-bridge-client", () => {
         .mockResolvedValueOnce(new Response(JSON.stringify({ canceled: true }), { status: 202 }))
         .mockResolvedValueOnce(
           new Response(
-            JSON.stringify({ approvalId: "appr_1", decision: "approve" }),
+            JSON.stringify({ approvalId: "appr_1", decision: "approve", optionId: "allow_once" }),
             { status: 200 },
           ),
         )
@@ -256,7 +297,7 @@ describe("lib/agent-bridge-client", () => {
         { decision: "approve", optionId: "allow_once" },
         { fetchImpl: fetchMock },
       );
-      expect(approval).toEqual({ approvalId: "appr_1", decision: "approve" });
+      expect(approval).toEqual({ approvalId: "appr_1", decision: "approve", optionId: "allow_once" });
 
       await closeBridgeSession(DEFAULT_BRIDGE_URL, token, "sess_1", { fetchImpl: fetchMock });
       await disconnectBridge(DEFAULT_BRIDGE_URL, token, { fetchImpl: fetchMock });
@@ -273,7 +314,7 @@ describe("lib/agent-bridge-client", () => {
         body: JSON.stringify({ decision: "approve", optionId: "allow_once" }),
       });
       expect(fetchMock.mock.calls[6]?.[0]).toBe("http://127.0.0.1:4318/v1/auth/session");
-      expect(fetchMock.mock.calls[6]?.[1]).toMatchObject({ method: "DELETE" });
+      expect(fetchMock.mock.calls[6]?.[1]).toMatchObject({ method: "DELETE", keepalive: true });
     });
   });
 
@@ -336,6 +377,7 @@ describe("lib/agent-bridge-client", () => {
       expect(fetchMock).toHaveBeenCalledWith(
         "http://127.0.0.1:4318/v1/sessions/sess_1/events?afterSeq=0",
         expect.objectContaining({
+          redirect: "error",
           headers: expect.objectContaining({
             Authorization: "Bearer tok_sse",
             Accept: "text/event-stream",
@@ -366,7 +408,8 @@ describe("lib/agent-bridge-client", () => {
           streamController = controller;
           controller.enqueue(
             encoder.encode(
-              'id: 1\nevent: turn.started\ndata: {"seq":1,"timestamp":"2026-12-05T12:00:00Z","sessionId":"sess_1","type":"turn.started","payload":{"turnId":"t1"}}\n\n',
+              'id: 1\nevent: turn.started\ndata: {"seq":1,"timestamp":"2026-12-05T12:00:00Z","sessionId":"sess_1","type":"turn.started","payload":{"turnId":"t1"}}\n\n' +
+              'data: {"seq":2,"sessionId":"sess_1","type":"message.delta","payload":{"delta":"late"}}\n\n',
             ),
           );
         },
@@ -393,6 +436,60 @@ describe("lib/agent-bridge-client", () => {
       expect(events).toHaveLength(1);
       expect(cancelSpy).toHaveBeenCalled();
       expect(streamController).toBeDefined();
+    });
+
+    it("requires an SSE media type before opening the stream", async () => {
+      const onOpen = vi.fn();
+      const onEvent = vi.fn();
+      await expect(streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+        fetchImpl: vi.fn().mockResolvedValue(Response.json({ ok: true })), onOpen, onEvent,
+      })).rejects.toMatchObject({ code: "protocol_mismatch" });
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(onEvent).not.toHaveBeenCalled();
+    });
+
+    it("drops invalid or replayed envelopes and only emits controlled turn failure codes", async () => {
+      const valid = { seq: 6, sessionId: "session", type: "message.delta", payload: { delta: "hello" } };
+      const events = [
+        { ...valid, seq: undefined },
+        { ...valid, seq: 0 },
+        { ...valid, seq: -1 },
+        { ...valid, seq: Number.NaN },
+        { ...valid, seq: 6.5 },
+        { ...valid, sessionId: undefined },
+        { ...valid, sessionId: " " },
+        { ...valid, sessionId: "other-session" },
+        { ...valid, type: undefined },
+        { ...valid, type: "unrecognized" },
+        { ...valid, seq: 5 },
+        valid,
+        valid,
+        { ...valid, seq: 7, type: "turn.failed", payload: { code: "opaque-token-example", message: "untrusted details" } },
+      ];
+      const body = events.map((event) => `id: 6\nevent: message.delta\ndata: ${JSON.stringify(event)}\n\n`).join("");
+      const onEvent = vi.fn();
+      await streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+        fetchImpl: vi.fn().mockResolvedValue(new Response(body, { headers: { "content-type": "text/event-stream; charset=utf-8" } })),
+        afterSeq: 5,
+        onEvent,
+      });
+      expect(onEvent.mock.calls.map(([event]) => event)).toEqual([
+        { ...valid, timestamp: "" },
+        { seq: 7, timestamp: "", sessionId: "session", type: "turn.failed", payload: { code: "unknown_error" } },
+      ]);
+    });
+
+    it("never reports readiness when fetch returns after the stream was aborted", async () => {
+      const pending = Promise.withResolvers<Response>();
+      const abort = new AbortController();
+      const onOpen = vi.fn();
+      const stream = streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+        fetchImpl: vi.fn().mockReturnValue(pending.promise), signal: abort.signal, onOpen, onEvent: vi.fn(),
+      });
+      abort.abort();
+      pending.resolve(new Response(createChunkedStream([]), { headers: { "content-type": "text/event-stream" } }));
+      await stream;
+      expect(onOpen).not.toHaveBeenCalled();
     });
 
     it("redacts bearer token if SSE endpoint returns non-2xx error echoing it", async () => {

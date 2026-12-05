@@ -54,10 +54,27 @@ const FORBIDDEN_MUTATION_KEYWORDS = new Set([
   "COMMIT",
   "ROLLBACK",
   "SAVEPOINT",
+  "INTO",
+  "SET",
+  "USE",
+]);
+
+const FORBIDDEN_FUNCTIONS = new Set([
+  "PG_TERMINATE_BACKEND",
+  "PG_CANCEL_BACKEND",
+  "PG_RELOAD_CONF",
+  "PG_ROTATE_LOGFILE",
+  "SET_CONFIG",
+  "LO_IMPORT",
+  "LO_EXPORT",
+  "PG_READ_FILE",
+  "PG_WRITE_FILE",
+  "DBLINK_EXEC",
 ]);
 
 type SqlToken =
   | { kind: "word"; value: string; dotPrefixed: boolean }
+  | { kind: "identifier"; value: string }
   | { kind: "lparen" }
   | { kind: "semicolon" }
   | { kind: "other" };
@@ -74,7 +91,7 @@ function matchDollarTag(source: string, index: number): string | null {
   return null;
 }
 
-function tokenizeSqlForSafety(sql: string): SqlToken[] {
+function tokenizeSqlForSafety(sql: string): SqlToken[] | null {
   const tokens: SqlToken[] = [];
   let i = 0;
   let prevWasDot = false;
@@ -103,12 +120,14 @@ function tokenizeSqlForSafety(sql: string): SqlToken[] {
       continue;
     }
 
-    // Block comment (/* ... */), handling nested comments conservatively
+    // MySQL version comments contain executable SQL.
     if (ch === "/" && next === "*") {
+      if (sql[i + 2] === "!") return null;
       i += 2;
       let depth = 1;
       while (i < sql.length && depth > 0) {
         if (sql[i] === "/" && sql[i + 1] === "*") {
+          if (sql[i + 2] === "!") return null;
           depth += 1;
           i += 2;
         } else if (sql[i] === "*" && sql[i + 1] === "/") {
@@ -144,19 +163,20 @@ function tokenizeSqlForSafety(sql: string): SqlToken[] {
     // Double-quoted or backtick-quoted identifier
     if (ch === '"' || ch === "`") {
       const quote = ch;
-      i += 1;
+      const start = ++i;
       while (i < sql.length) {
         if (sql[i] === quote && sql[i + 1] === quote) {
           i += 2;
         } else if (sql[i] === quote) {
-          i += 1;
           break;
         } else {
           i += 1;
         }
       }
+      if (i === sql.length) return null;
+      tokens.push({ kind: "identifier", value: sql.slice(start, i).toUpperCase() });
+      i += 1;
       prevWasDot = false;
-      tokens.push({ kind: "other" });
       continue;
     }
 
@@ -229,35 +249,17 @@ function isStatementReadOnly(tokens: readonly SqlToken[]): boolean {
     return false;
   }
 
-  let prevWord: string | null = null;
-  for (const token of tokens) {
-    if (token.kind !== "word") {
-      prevWord = null;
-      continue;
-    }
-    if (!token.dotPrefixed) {
-      if (FORBIDDEN_MUTATION_KEYWORDS.has(token.value)) {
-        return false;
-      }
-      if (
-        prevWord === "INTO" &&
-        (token.value === "OUTFILE" || token.value === "DUMPFILE")
-      ) {
-        return false;
-      }
-      prevWord = token.value;
-    } else {
-      prevWord = null;
-    }
-  }
-
-  return true;
+  return !tokens.some((token, index) =>
+    ((token.kind === "word" || token.kind === "identifier") &&
+      FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") ||
+    (token.kind === "word" && !token.dotPrefixed && FORBIDDEN_MUTATION_KEYWORDS.has(token.value)),
+  );
 }
 
 /**
  * Deterministic client-side pre-filter for SQL proposals offered as one-click
- * worksheet draft inserts. Rejects obvious mutations/DDL/DCL, multi-statement
- * mutation payloads, and empty or oversized blocks. The backend still enforces
+ * worksheet draft inserts. Rejects obvious mutations, multiple statements,
+ * and empty or oversized blocks. The backend still enforces
  * authoritative read-only governance whenever an operator manually clicks Run.
  */
 export function isReadOnlySqlProposal(sql: string): boolean {
@@ -269,41 +271,17 @@ export function isReadOnlySqlProposal(sql: string): boolean {
   }
 
   const tokens = tokenizeSqlForSafety(trimmed);
-  const statements: SqlToken[][] = [];
-  let current: SqlToken[] = [];
-  for (const token of tokens) {
-    if (token.kind === "semicolon") {
-      if (current.length > 0) {
-        statements.push(current);
-        current = [];
-      }
-    } else {
-      current.push(token);
-    }
-  }
-  if (current.length > 0) {
-    statements.push(current);
-  }
-
-  if (statements.length === 0) {
-    return false;
-  }
-  return statements.every(isStatementReadOnly);
+  if (!tokens) return false;
+  const start = tokens.findIndex((token) => token.kind !== "semicolon");
+  if (start === -1) return false;
+  const end = tokens.findIndex((token, index) => index > start && token.kind === "semicolon");
+  if (end === -1) return isStatementReadOnly(tokens.slice(start));
+  return tokens.slice(end).every((token) => token.kind === "semicolon") &&
+    isStatementReadOnly(tokens.slice(start, end));
 }
 
-function normalizeBlockSql(lines: readonly string[]): string {
-  const nonEmpty = lines.filter((line) => line.trim().length > 0);
-  if (nonEmpty.length === 0) return "";
-  let minIndent = Infinity;
-  for (const line of nonEmpty) {
-    const match = /^[ \t]*/.exec(line);
-    const indent = match ? match[0].length : 0;
-    if (indent < minIndent) minIndent = indent;
-  }
-  const dedented =
-    minIndent > 0 && Number.isFinite(minIndent)
-      ? lines.map((line) => line.slice(Math.min(minIndent, line.length)))
-      : lines;
+function normalizeBlockSql(lines: readonly string[], fenceIndent: number): string {
+  const dedented = lines.map((line) => line.replace(/^ {0,3}/, (indent) => indent.slice(fenceIndent)));
   return dedented.join("\n").trim();
 }
 
@@ -325,17 +303,18 @@ export function extractSqlProposals(markdown: string): string[] {
   let inFence = false;
   let fenceChar: "`" | "~" = "`";
   let fenceLen = 0;
+  let fenceIndent = 0;
   let fenceMatchesSql = false;
   let blockLines: string[] = [];
 
-  const openFenceRe = /^ {0,3}(`{3,}|~{3,})([^\n]*)$/;
+  const openFenceRe = /^( {0,3})(`{3,}|~{3,})([^\n]*)$/;
 
   for (const line of lines) {
     if (!inFence) {
       const match = openFenceRe.exec(line);
       if (match) {
-        const marker = match[1]!;
-        const info = match[2]!.trim();
+        const marker = match[2]!;
+        const info = match[3]!.trim();
         // Per CommonMark, backtick info strings cannot contain backticks.
         if (marker[0] === "`" && info.includes("`")) {
           continue;
@@ -343,6 +322,7 @@ export function extractSqlProposals(markdown: string): string[] {
         inFence = true;
         fenceChar = marker[0] as "`" | "~";
         fenceLen = marker.length;
+        fenceIndent = match[1]!.length;
         const language = (info.split(/\s+/)[0] ?? "").toLowerCase();
         fenceMatchesSql = SUPPORTED_SQL_FENCE_LANGUAGES.has(language);
         blockLines = [];
@@ -353,7 +333,7 @@ export function extractSqlProposals(markdown: string): string[] {
     const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`);
     if (closeRe.test(line)) {
       if (fenceMatchesSql) {
-        const sql = normalizeBlockSql(blockLines);
+        const sql = normalizeBlockSql(blockLines, fenceIndent);
         if (sql && !seen.has(sql) && isReadOnlySqlProposal(sql)) {
           seen.add(sql);
           proposals.push(sql);

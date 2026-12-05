@@ -19,6 +19,7 @@ import {
   createBridgeSession,
   disconnectBridge,
   isBridgeAuthError,
+  normalizeBridgeErrorCode,
   normalizeLoopbackBridgeUrl,
   pairBridge,
   resolveBridgeApproval,
@@ -40,10 +41,7 @@ import {
   type TurnFailedPayload,
   type TurnStartedPayload,
 } from "@/lib/agent-bridge-client";
-import {
-  containsSecretLikePattern,
-  type AgentContextEnvelopeV1,
-} from "@/lib/agent-context";
+import { containsSecretLikePattern, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
 
 export type ByoaConnectionStatus = "disconnected" | "pairing" | "connected";
 export type ByoaTurnStatus = "idle" | "starting" | "streaming" | "canceling" | "error";
@@ -67,6 +65,7 @@ export interface ByoaTranscriptMessage {
   toolCalls?: ByoaToolCallItem[];
   status?: "streaming" | "completed" | "failed" | "canceled";
   errorCode?: string;
+  sourceContext?: QuerySourceContext;
 }
 
 export interface ByoaPendingApproval {
@@ -81,11 +80,20 @@ export interface ByoaPendingApproval {
   submitting?: boolean;
 }
 
+export type QuerySourceContext = Readonly<{
+  targetId: number;
+  database?: string;
+  schema?: string;
+  engine?: string;
+}>;
+
+export type QuerySqlDraft = QuerySourceContext & { sql: string };
+
 export type QueryInsertResult =
   | { ok: true }
-  | { ok: false; reason: "limit" | "capacity" | "unavailable" };
+  | { ok: false; reason: "limit" | "capacity" | "unavailable" | "target_mismatch" };
 
-export type QueryInsertHandler = (sql: string) => QueryInsertResult;
+export type QueryInsertHandler = (draft: QuerySqlDraft) => QueryInsertResult;
 
 export interface OpenWithContextInput {
   action: BridgeAction;
@@ -98,14 +106,21 @@ export interface PairResult {
   errorCode?: string;
 }
 
+type BridgeConnection = Readonly<{
+  bridgeUrl: string;
+  sessionToken: string;
+  expiresAt: string;
+}>;
+
 export interface ByoaCopilotContextValue {
   available: boolean;
   open: boolean;
   setOpen: (next: boolean) => void;
   toggleOpen: () => void;
 
-  bridgeUrl: string;
-  setBridgeUrl: (next: string) => void;
+  editableBridgeUrl: string;
+  setEditableBridgeUrl: (next: string) => void;
+  pairedBridgeUrl: string;
   connectionStatus: ByoaConnectionStatus;
   connectionErrorCode: string | null;
   sessionExpiresAt: string | null;
@@ -121,12 +136,13 @@ export interface ByoaCopilotContextValue {
   draftPrompt: string;
   setDraftPrompt: (prompt: string) => void;
   turnStatus: ByoaTurnStatus;
+  streamReconnecting: boolean;
   turnErrorCode: string | null;
   messages: ByoaTranscriptMessage[];
   pendingApprovals: ByoaPendingApproval[];
 
   canInsertSql: boolean;
-  insertSqlIntoWorksheet: (sql: string) => QueryInsertResult;
+  insertSqlIntoWorksheet: QueryInsertHandler;
   registerQueryInsertHandler: (handler: QueryInsertHandler) => () => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
@@ -149,8 +165,9 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   open: false,
   setOpen: () => {},
   toggleOpen: () => {},
-  bridgeUrl: DEFAULT_BRIDGE_URL,
-  setBridgeUrl: () => {},
+  editableBridgeUrl: DEFAULT_BRIDGE_URL,
+  setEditableBridgeUrl: () => {},
+  pairedBridgeUrl: DEFAULT_BRIDGE_URL,
   connectionStatus: "disconnected",
   connectionErrorCode: null,
   sessionExpiresAt: null,
@@ -164,6 +181,7 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   draftPrompt: "",
   setDraftPrompt: () => {},
   turnStatus: "idle",
+  streamReconnecting: false,
   turnErrorCode: null,
   messages: [],
   pendingApprovals: [],
@@ -196,10 +214,18 @@ function resolveSafeBrowserOrigin(): string | undefined {
 }
 
 function mapErrorCode(error: unknown): string {
-  if (error instanceof BridgeClientError) {
-    return error.code;
-  }
-  return "network_error";
+  return error instanceof BridgeClientError ? error.code : "unknown_error";
+}
+
+function querySourceContext(envelope: AgentContextEnvelopeV1): QuerySourceContext | undefined {
+  const { targetId, database, schema, engine } = envelope.subject;
+  if (typeof targetId !== "number") return undefined;
+  return {
+    targetId,
+    database: typeof database === "string" ? database : undefined,
+    schema: typeof schema === "string" ? schema : undefined,
+    engine: typeof engine === "string" ? engine : undefined,
+  };
 }
 
 let messageCounter = 0;
@@ -210,7 +236,9 @@ function nextMessageId(prefix: string): string {
 
 export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const [bridgeUrl, setBridgeUrl] = useState<string>(DEFAULT_BRIDGE_URL);
+  // Editable pairing form draft. Once paired, requests only use connectionRef.
+  const [editableBridgeUrl, setEditableBridgeUrl] = useState<string>(DEFAULT_BRIDGE_URL);
+  const [pairedBridgeUrl, setPairedBridgeUrl] = useState<string>(DEFAULT_BRIDGE_URL);
   const [connectionStatus, setConnectionStatus] =
     useState<ByoaConnectionStatus>("disconnected");
   const [connectionErrorCode, setConnectionErrorCode] = useState<string | null>(null);
@@ -219,26 +247,25 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const [action, setAction] = useState<BridgeAction | null>(null);
   const [contextEnvelope, setContextEnvelope] = useState<AgentContextEnvelopeV1 | null>(null);
-  const [selectedAdapter, setSelectedAdapter] = useState<string>("");
-  const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>("");
+  const [selectedAdapter, setAdapter] = useState("");
+  const [selectedWorkspaceId, setWorkspace] = useState("");
 
-  const [draftPrompt, setDraftPrompt] = useState<string>("");
-  const [turnStatus, setTurnStatus] = useState<ByoaTurnStatus>("idle");
+  const [draftPrompt, setPrompt] = useState("");
+  const [turnStatus, setTurnStatusState] = useState<ByoaTurnStatus>("idle");
+  const [streamReconnecting, setStreamReconnecting] = useState(false);
   const [turnErrorCode, setTurnErrorCode] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
   const [pendingApprovals, setPendingApprovals] = useState<ByoaPendingApproval[]>([]);
   const [canInsertSql, setCanInsertSql] = useState(false);
 
   // Ephemeral session token lives strictly in React memory — NEVER written to web storage.
-  const sessionTokenRef = useRef<string | null>(null);
-  const bridgeUrlRef = useRef<string>(DEFAULT_BRIDGE_URL);
+  const connectionRef = useRef<BridgeConnection | null>(null);
+  const pairAbortRef = useRef<AbortController | null>(null);
   const activeSessionIdRef = useRef<string | null>(null);
-  const sessionBoundKeyRef = useRef<string | null>(null);
   const activeAssistantMsgIdRef = useRef<string | null>(null);
-  const activeTurnTerminalRef = useRef<boolean>(false);
-  const lastSeqRef = useRef<number>(0);
+  const activeTurnIdRef = useRef<string | null>(null);
+  const lastSeqRef = useRef(0);
   const sseAbortRef = useRef<AbortController | null>(null);
-  const sseActiveRef = useRef<boolean>(false);
   const queryInsertHandlerRef = useRef<QueryInsertHandler | null>(null);
   const turnStatusRef = useRef<ByoaTurnStatus>("idle");
   const actionRef = useRef<BridgeAction | null>(null);
@@ -247,160 +274,135 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const selectedWorkspaceIdRef = useRef<string>("");
   const draftPromptRef = useRef<string>("");
   const capabilitiesRef = useRef<BridgeCapabilities | null>(null);
+  const connectionGenRef = useRef(0);
+  const sessionGenRef = useRef(0);
+  const turnGenRef = useRef(0);
+  const sendingTurnRef = useRef<AbortController | null>(null);
+  const resolvingApprovalIdsRef = useRef(new Set<string>());
+  const cancelRequestedForTurnGenRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    bridgeUrlRef.current = bridgeUrl;
-  }, [bridgeUrl]);
-
-  useEffect(() => {
-    turnStatusRef.current = turnStatus;
-  }, [turnStatus]);
-
-  useEffect(() => {
-    actionRef.current = action;
-  }, [action]);
-
-  useEffect(() => {
-    contextEnvelopeRef.current = contextEnvelope;
-  }, [contextEnvelope]);
-
-  useEffect(() => {
-    selectedAdapterRef.current = selectedAdapter;
-  }, [selectedAdapter]);
-
-  useEffect(() => {
-    selectedWorkspaceIdRef.current = selectedWorkspaceId;
-  }, [selectedWorkspaceId]);
-
-  useEffect(() => {
-    draftPromptRef.current = draftPrompt;
-  }, [draftPrompt]);
-
-  useEffect(() => {
-    capabilitiesRef.current = capabilities;
-  }, [capabilities]);
-
-  const stopSseStream = useCallback(() => {
-    if (sseAbortRef.current) {
-      sseAbortRef.current.abort();
-      sseAbortRef.current = null;
-    }
-    sseActiveRef.current = false;
+  const setTurnStatus = useCallback((next: ByoaTurnStatus) => {
+    turnStatusRef.current = next;
+    setTurnStatusState(next);
+    if (next === "idle" || next === "error") setStreamReconnecting(false);
   }, []);
 
-  const teardownBridgeSession = useCallback(
-    async (notifyServer: boolean) => {
-      stopSseStream();
-      const sessionId = activeSessionIdRef.current;
-      const token = sessionTokenRef.current;
-      const url = bridgeUrlRef.current;
-      activeSessionIdRef.current = null;
-      sessionBoundKeyRef.current = null;
-      activeAssistantMsgIdRef.current = null;
-      activeTurnTerminalRef.current = true;
-      lastSeqRef.current = 0;
+  const setDraftPrompt = useCallback((prompt: string) => {
+    draftPromptRef.current = prompt;
+    setPrompt(prompt);
+  }, []);
 
-      if (notifyServer && sessionId && token) {
-        try {
-          await closeBridgeSession(url, token, sessionId);
-        } catch {
-          // Best-effort cleanup on close/switch.
-        }
-      }
-    },
-    [stopSseStream],
-  );
-
-  const handleAuthExpired = useCallback(() => {
-    stopSseStream();
-    sessionTokenRef.current = null;
+  const detachSession = useCallback(() => {
+    sessionGenRef.current += 1;
+    turnGenRef.current += 1;
+    const sessionId = activeSessionIdRef.current;
+    // Creation must be allowed to return its ID so a stale caller can delete it.
+    if (sessionId) sendingTurnRef.current?.abort();
+    sendingTurnRef.current = null;
+    sseAbortRef.current?.abort();
+    sseAbortRef.current = null;
     activeSessionIdRef.current = null;
-    sessionBoundKeyRef.current = null;
     activeAssistantMsgIdRef.current = null;
-    activeTurnTerminalRef.current = true;
+    activeTurnIdRef.current = null;
     lastSeqRef.current = 0;
-    setSessionExpiresAt(null);
-    setCapabilities(null);
+    resolvingApprovalIdsRef.current = new Set();
+    cancelRequestedForTurnGenRef.current = null;
+    return sessionId;
+  }, []);
+
+  const resetSession = useCallback(async () => {
+    const connection = connectionRef.current;
+    const sessionId = detachSession();
+    setMessages([]);
     setPendingApprovals([]);
     setTurnStatus("idle");
     setTurnErrorCode(null);
+    if (connection && sessionId) {
+      await closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
+    }
+  }, [detachSession, setTurnStatus]);
+
+  const clearConnection = useCallback((errorCode: string | null) => {
+    connectionGenRef.current += 1;
+    pairAbortRef.current?.abort();
+    pairAbortRef.current = null;
+    detachSession();
+    const connection = connectionRef.current;
+    connectionRef.current = null;
+    capabilitiesRef.current = null;
+    setSessionExpiresAt(null);
+    setCapabilities(null);
+    setPendingApprovals([]);
+    setMessages([]);
+    setTurnStatus("idle");
+    setTurnErrorCode(null);
     setConnectionStatus("disconnected");
-    setConnectionErrorCode("session_expired");
-  }, [stopSseStream]);
+    setConnectionErrorCode(errorCode);
+    return connection;
+  }, [detachSession, setTurnStatus]);
 
-  // Abort any open SSE connection when the AppShell unmounts.
-  useEffect(() => {
-    return () => {
-      if (sseAbortRef.current) {
-        sseAbortRef.current.abort();
-        sseAbortRef.current = null;
-      }
-      sseActiveRef.current = false;
-    };
-  }, []);
+  const handleAuthExpired = useCallback((connectionGen: number) => {
+    if (connectionGen === connectionGenRef.current) clearConnection("session_expired");
+  }, [clearConnection]);
 
-  const handleBridgeEvent = useCallback((event: BridgeEvent) => {
-    if (
-      event.sessionId &&
-      activeSessionIdRef.current &&
-      event.sessionId !== activeSessionIdRef.current
-    ) {
+  const finishTurn = useCallback((
+    status: "completed" | "canceled" | "failed",
+    errorCode?: string,
+  ) => {
+    const messageId = activeAssistantMsgIdRef.current;
+    activeAssistantMsgIdRef.current = null;
+    activeTurnIdRef.current = null;
+    if (messageId) {
+      setMessages((previous) => previous.map((message) =>
+        message.id === messageId ? { ...message, status, errorCode } : message,
+      ));
+    }
+    setTurnStatus(status === "failed" ? "error" : "idle");
+    setTurnErrorCode(errorCode ?? null);
+    setPendingApprovals([]);
+  }, [setTurnStatus]);
+
+  useEffect(() => () => {
+    connectionGenRef.current += 1;
+    pairAbortRef.current?.abort();
+    detachSession();
+    const connection = connectionRef.current;
+    connectionRef.current = null;
+    if (connection) {
+      void disconnectBridge(connection.bridgeUrl, connection.sessionToken).catch(() => {});
+    }
+  }, [detachSession]);
+
+  const handleBridgeEvent = useCallback((event: BridgeEvent, sessionGen: number) => {
+    if (sessionGen !== sessionGenRef.current) return;
+    if (activeSessionIdRef.current === null || event.sessionId !== activeSessionIdRef.current) return;
+    if (!Number.isSafeInteger(event.seq) || event.seq <= lastSeqRef.current) return;
+    lastSeqRef.current = event.seq;
+
+    if (event.type === "session.closed") {
+      if (activeAssistantMsgIdRef.current) finishTurn("failed", "stream_disconnected");
+      detachSession();
       return;
     }
-
-    if (typeof event.seq === "number" && event.seq > 0) {
-      if (event.seq <= lastSeqRef.current) {
-        return;
-      }
-      lastSeqRef.current = event.seq;
-    }
+    const targetId = activeAssistantMsgIdRef.current;
+    if (!targetId || (activeTurnIdRef.current && event.turnId && event.turnId !== activeTurnIdRef.current)) return;
 
     const updateActiveAssistant = (
       updater: (message: ByoaTranscriptMessage) => ByoaTranscriptMessage,
-    ) => {
-      const targetId = activeAssistantMsgIdRef.current;
-      setMessages((previous) => {
-        if (targetId) {
-          let found = false;
-          const next = previous.map((msg) => {
-            if (msg.id === targetId) {
-              found = true;
-              return updater(msg);
-            }
-            return msg;
-          });
-          if (found) return next;
-        }
-        const fallbackId = targetId ?? nextMessageId("assistant");
-        activeAssistantMsgIdRef.current = fallbackId;
-        return [
-          ...previous,
-          updater({
-            id: fallbackId,
-            role: "assistant",
-            turnId: event.turnId,
-            content: "",
-            reasoning: "",
-            toolCalls: [],
-            status: "streaming",
-          }),
-        ];
-      });
-    };
+    ) => setMessages((previous) => previous.map((message) =>
+      message.id === targetId ? updater(message) : message,
+    ));
 
     switch (event.type) {
       case "session.ready":
         break;
       case "turn.started": {
         const payload = event.payload as TurnStartedPayload;
-        const turnId = payload.turnId ?? event.turnId;
-        activeTurnTerminalRef.current = false;
-        setTurnStatus("streaming");
-        updateActiveAssistant((msg) => ({
-          ...msg,
-          turnId: turnId ?? msg.turnId,
-          status: "streaming",
-        }));
+        const turnId = event.turnId ?? payload.turnId;
+        if (typeof turnId === "string" && turnId) {
+          activeTurnIdRef.current = turnId;
+          updateActiveAssistant((msg) => ({ ...msg, turnId }));
+        }
         break;
       }
       case "message.delta": {
@@ -504,13 +506,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         if (typeof payload.approvalId !== "string" || !payload.approvalId) break;
         const approval: ByoaPendingApproval = {
           approvalId: payload.approvalId,
-          sessionId: event.sessionId || activeSessionIdRef.current || "",
+          sessionId: event.sessionId,
           kind: typeof payload.kind === "string" ? payload.kind : "permission",
           title: typeof payload.title === "string" && payload.title ? payload.title : "Approval required",
           detail: typeof payload.detail === "string" ? payload.detail : undefined,
           command: typeof payload.command === "string" ? payload.command : undefined,
           cwd: typeof payload.cwd === "string" ? payload.cwd : undefined,
-          options: Array.isArray(payload.options) ? payload.options : undefined,
+          options: "options" in payload
+            ? (Array.isArray(payload.options) ? payload.options : []).filter((option) =>
+                typeof option?.optionId === "string" && option.optionId && typeof option.name === "string",
+              )
+            : undefined,
         };
         setPendingApprovals((previous) => {
           if (previous.some((item) => item.approvalId === approval.approvalId)) {
@@ -529,129 +535,96 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         break;
       }
       case "turn.completed": {
-        const payload = event.payload as TurnCompletedPayload;
-        const canceled =
-          payload.stopReason === "cancelled" || payload.stopReason === "canceled";
-        activeTurnTerminalRef.current = true;
-        updateActiveAssistant((msg) => ({
-          ...msg,
-          status: canceled ? "canceled" : "completed",
-        }));
-        activeAssistantMsgIdRef.current = null;
-        setTurnStatus("idle");
-        setPendingApprovals([]);
+        const { stopReason } = event.payload as TurnCompletedPayload;
+        finishTurn(
+          turnStatusRef.current === "canceling" || stopReason === "cancelled" || stopReason === "canceled"
+            ? "canceled" : "completed",
+        );
         break;
       }
       case "turn.failed": {
-        const payload = event.payload as TurnFailedPayload;
-        const errorCode =
-          typeof payload.code === "string" && payload.code ? payload.code : "bridge_error";
-        activeTurnTerminalRef.current = true;
-        updateActiveAssistant((msg) => ({
-          ...msg,
-          status: "failed",
-          errorCode,
-        }));
-        activeAssistantMsgIdRef.current = null;
-        setTurnStatus("error");
-        setTurnErrorCode(errorCode);
-        setPendingApprovals([]);
-        break;
-      }
-      case "session.closed": {
-        activeSessionIdRef.current = null;
-        sessionBoundKeyRef.current = null;
-        setPendingApprovals([]);
-        if (!activeTurnTerminalRef.current && activeAssistantMsgIdRef.current) {
-          activeTurnTerminalRef.current = true;
-          updateActiveAssistant((msg) => ({
-            ...msg,
-            status: msg.status === "streaming" ? "canceled" : msg.status,
-          }));
-          activeAssistantMsgIdRef.current = null;
-          setTurnStatus("idle");
-        }
+        const { code } = event.payload as TurnFailedPayload;
+        const errorCode = normalizeBridgeErrorCode(code);
+        if (errorCode === "turn_canceled") finishTurn("canceled");
+        else finishTurn("failed", errorCode);
         break;
       }
     }
-  }, []);
+  }, [detachSession, finishTurn]);
 
-  const ensureEventStream = useCallback(
-    async (sessionId: string): Promise<void> => {
-      if (sseActiveRef.current && activeSessionIdRef.current === sessionId) {
-        return;
-      }
-      const token = sessionTokenRef.current;
-      if (!token) {
-        throw new BridgeClientError("unauthorized", 401, "Not paired");
-      }
+  const interruptSession = useCallback((connection: BridgeConnection, errorCode: string) => {
+    finishTurn("failed", errorCode);
+    const sessionId = detachSession();
+    if (sessionId) {
+      void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
+    }
+  }, [detachSession, finishTurn]);
 
-      stopSseStream();
-      const controller = new AbortController();
-      sseAbortRef.current = controller;
-      sseActiveRef.current = true;
+  const ensureEventStream = useCallback((
+    connection: BridgeConnection,
+    sessionId: string,
+    connectionGen: number,
+    sessionGen: number,
+    turnGen: number,
+  ): Promise<void> => {
+    sseAbortRef.current?.abort();
+    const controller = new AbortController();
+    sseAbortRef.current = controller;
+    const { signal } = controller;
+    const isCurrent = () =>
+      !signal.aborted &&
+      connectionGen === connectionGenRef.current &&
+      sessionGen === sessionGenRef.current &&
+      (turnGen === turnGenRef.current || cancelRequestedForTurnGenRef.current === turnGen) &&
+      activeSessionIdRef.current === sessionId;
 
-      let resolveOpened!: () => void;
-      let rejectOpened!: (error: unknown) => void;
+    return new Promise<void>((resolve, reject) => {
+      const abortOpen = () => reject(signal.reason);
+      signal.addEventListener("abort", abortOpen, { once: true });
       let opened = false;
-      const openPromise = new Promise<void>((resolve, reject) => {
-        resolveOpened = resolve;
-        rejectOpened = reject;
+      const retryDelays = [250, 750, 1500];
+
+      async function readStream() {
+        for (let attempt = 0; isCurrent(); attempt += 1) {
+          try {
+            await streamBridgeEvents(connection.bridgeUrl, connection.sessionToken, sessionId, {
+              afterSeq: lastSeqRef.current,
+              signal,
+              onOpen: () => {
+                if (!isCurrent()) return;
+                opened = true;
+                setStreamReconnecting(false);
+                resolve();
+              },
+              onEvent: (event) => {
+                if (isCurrent()) handleBridgeEvent(event, sessionGen);
+              },
+            });
+            if (!opened) throw new BridgeClientError("stream_disconnected", 0);
+          } catch (error) {
+            if (!isCurrent()) return;
+            if (!opened || isBridgeAuthError(error)) throw error;
+          }
+          if (!isCurrent() || activeAssistantMsgIdRef.current === null) return;
+          const delay = retryDelays[attempt];
+          if (delay === undefined) throw new BridgeClientError("stream_disconnected", 0);
+          setStreamReconnecting(true);
+          await new Promise((resume) => setTimeout(resume, delay));
+        }
+      }
+
+      void readStream().catch((error: unknown) => {
+        if (!opened) reject(error);
+        else if (isCurrent()) {
+          if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
+          else interruptSession(connection, mapErrorCode(error));
+        }
+      }).finally(() => {
+        signal.removeEventListener("abort", abortOpen);
+        if (sseAbortRef.current === controller) sseAbortRef.current = null;
       });
-
-      void streamBridgeEvents(bridgeUrlRef.current, token, sessionId, {
-        afterSeq: lastSeqRef.current,
-        signal: controller.signal,
-        onOpen: () => {
-          opened = true;
-          resolveOpened();
-        },
-        onEvent: handleBridgeEvent,
-      })
-        .then(() => {
-          if (!opened) {
-            opened = true;
-            resolveOpened();
-          }
-          if (sseAbortRef.current === controller) {
-            sseActiveRef.current = false;
-          }
-        })
-        .catch((error) => {
-          if (sseAbortRef.current === controller) {
-            sseActiveRef.current = false;
-          }
-          if (!opened) {
-            opened = true;
-            rejectOpened(error);
-            return;
-          }
-          if (controller.signal.aborted) {
-            return;
-          }
-          if (isBridgeAuthError(error)) {
-            handleAuthExpired();
-            return;
-          }
-          if (!activeTurnTerminalRef.current && activeAssistantMsgIdRef.current) {
-            activeTurnTerminalRef.current = true;
-            const errCode = mapErrorCode(error);
-            const targetId = activeAssistantMsgIdRef.current;
-            activeAssistantMsgIdRef.current = null;
-            setMessages((previous) =>
-              previous.map((msg) =>
-                msg.id === targetId ? { ...msg, status: "failed", errorCode: errCode } : msg,
-              ),
-            );
-            setTurnStatus("error");
-            setTurnErrorCode(errCode);
-          }
-        });
-
-      await openPromise;
-    },
-    [handleAuthExpired, handleBridgeEvent, stopSseStream],
-  );
+    });
+  }, [handleAuthExpired, handleBridgeEvent, interruptSession]);
 
   const toggleOpen = useCallback(() => {
     setOpen((prev) => !prev);
@@ -666,26 +639,25 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           : { ...input.envelope, origin: browserOrigin };
 
       const prevAction = actionRef.current;
+      const previous = contextEnvelopeRef.current?.subject;
+      const next = resolvedEnvelope.subject;
+      if (prevAction && (
+        prevAction !== input.action ||
+        (input.action === "query_assist" && (
+          previous?.targetId !== next.targetId || previous?.engine !== next.engine ||
+          previous?.database !== next.database || previous?.schema !== next.schema
+        ))
+      )) {
+        void resetSession();
+      }
       actionRef.current = input.action;
       contextEnvelopeRef.current = resolvedEnvelope;
       setAction(input.action);
       setContextEnvelope(resolvedEnvelope);
-      setTurnErrorCode(null);
-      if (typeof input.initialPrompt === "string") {
-        draftPromptRef.current = input.initialPrompt;
-        setDraftPrompt(input.initialPrompt);
-      }
-
-      if (prevAction && prevAction !== input.action) {
-        void teardownBridgeSession(true);
-        setMessages([]);
-        setPendingApprovals([]);
-        setTurnStatus("idle");
-      }
-
+      if (typeof input.initialPrompt === "string") setDraftPrompt(input.initialPrompt);
       setOpen(true);
     },
-    [teardownBridgeSession],
+    [resetSession, setDraftPrompt],
   );
 
   const registerQueryInsertHandler = useCallback((handler: QueryInsertHandler) => {
@@ -699,31 +671,60 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  const insertSqlIntoWorksheet = useCallback((sql: string): QueryInsertResult => {
-    const handler = queryInsertHandlerRef.current;
-    if (!handler) {
-      return { ok: false, reason: "unavailable" };
-    }
-    return handler(sql);
+  const insertSqlIntoWorksheet = useCallback<QueryInsertHandler>((draft) => {
+    return queryInsertHandlerRef.current?.(draft) ?? { ok: false, reason: "unavailable" };
   }, []);
+
+  const selectAdapter = useCallback((adapterId: string) => {
+    if (adapterId === selectedAdapterRef.current) return;
+    selectedAdapterRef.current = adapterId;
+    setAdapter(adapterId);
+    void resetSession();
+  }, [resetSession]);
+
+  const selectWorkspace = useCallback((workspaceId: string) => {
+    if (workspaceId === selectedWorkspaceIdRef.current) return;
+    selectedWorkspaceIdRef.current = workspaceId;
+    setWorkspace(workspaceId);
+    void resetSession();
+  }, [resetSession]);
 
   const pair = useCallback(
     async (bridgeUrlInput: string, pairingCode: string): Promise<PairResult> => {
       const normalized = normalizeLoopbackBridgeUrl(bridgeUrlInput);
       if (!normalized) {
-        setConnectionErrorCode("invalid_bridge_url");
-        return { ok: false, errorCode: "invalid_bridge_url" };
+        setConnectionErrorCode("invalid_loopback_url");
+        return { ok: false, errorCode: "invalid_loopback_url" };
       }
 
-      setBridgeUrl(normalized);
-      bridgeUrlRef.current = normalized;
+      const previous = clearConnection(null);
+      if (previous) {
+        void disconnectBridge(previous.bridgeUrl, previous.sessionToken).catch(() => {});
+      }
+      const controller = new AbortController();
+      pairAbortRef.current = controller;
+      const connectionGen = connectionGenRef.current;
+
+      setEditableBridgeUrl(normalized);
       setConnectionStatus("pairing");
-      setConnectionErrorCode(null);
 
       try {
-        const result = await pairBridge(normalized, pairingCode);
-        sessionTokenRef.current = result.sessionToken;
-        setSessionExpiresAt(result.expiresAt);
+        const result = await pairBridge(normalized, pairingCode, { signal: controller.signal });
+        if (
+          controller.signal.aborted ||
+          connectionGen !== connectionGenRef.current
+        ) {
+          void disconnectBridge(normalized, result.sessionToken).catch(() => {});
+          return { ok: false };
+        }
+        const connection: BridgeConnection = {
+          bridgeUrl: normalized,
+          sessionToken: result.sessionToken,
+          expiresAt: result.expiresAt,
+        };
+        connectionRef.current = connection;
+        setPairedBridgeUrl(connection.bridgeUrl);
+        setSessionExpiresAt(connection.expiresAt);
         setCapabilities(result.capabilities);
         capabilitiesRef.current = result.capabilities;
 
@@ -733,74 +734,51 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           "";
         const firstWorkspaceId = result.capabilities.workspaces[0]?.id ?? "";
 
-        setSelectedAdapter(firstAvailableAdapter);
+        setAdapter(firstAvailableAdapter);
         selectedAdapterRef.current = firstAvailableAdapter;
-        setSelectedWorkspaceId(firstWorkspaceId);
+        setWorkspace(firstWorkspaceId);
         selectedWorkspaceIdRef.current = firstWorkspaceId;
         setConnectionStatus("connected");
         setConnectionErrorCode(null);
         return { ok: true };
       } catch (error) {
+        if (controller.signal.aborted || connectionGen !== connectionGenRef.current) {
+          return { ok: false };
+        }
         const errorCode = mapErrorCode(error);
-        sessionTokenRef.current = null;
         setConnectionStatus("disconnected");
         setConnectionErrorCode(errorCode);
         return { ok: false, errorCode };
+      } finally {
+        if (pairAbortRef.current === controller) {
+          pairAbortRef.current = null;
+        }
       }
     },
-    [],
+    [clearConnection],
   );
 
   const disconnect = useCallback(async () => {
-    stopSseStream();
-    const token = sessionTokenRef.current;
-    const url = bridgeUrlRef.current;
-    sessionTokenRef.current = null;
-    activeSessionIdRef.current = null;
-    sessionBoundKeyRef.current = null;
-    activeAssistantMsgIdRef.current = null;
-    activeTurnTerminalRef.current = true;
-    lastSeqRef.current = 0;
-
-    setConnectionStatus("disconnected");
-    setConnectionErrorCode(null);
-    setSessionExpiresAt(null);
-    setCapabilities(null);
-    setPendingApprovals([]);
-    setMessages([]);
-    setTurnStatus("idle");
-    setTurnErrorCode(null);
-
-    if (token) {
-      try {
-        await disconnectBridge(url, token);
-      } catch {
-        // Ignore network/401 errors when clearing client state.
-      }
+    const connection = clearConnection(null);
+    if (connection) {
+      await disconnectBridge(connection.bridgeUrl, connection.sessionToken).catch(() => {});
     }
-  }, [stopSseStream]);
-
-  const resetSession = useCallback(async () => {
-    await teardownBridgeSession(true);
-    setMessages([]);
-    setPendingApprovals([]);
-    setTurnStatus("idle");
-    setTurnErrorCode(null);
-  }, [teardownBridgeSession]);
+  }, [clearConnection]);
 
   const sendTurn = useCallback(
     async (promptText?: string) => {
-      const token = sessionTokenRef.current;
+      const connection = connectionRef.current;
       const currentAction = actionRef.current;
       const currentContext = contextEnvelopeRef.current;
       const currentAdapter = selectedAdapterRef.current;
       const currentWorkspaceId = selectedWorkspaceIdRef.current;
       const prompt = (promptText ?? draftPromptRef.current).trim();
 
-      if (!token || !currentAction || !currentContext || !prompt) {
+      if (!connection || !currentAction || !currentContext || !prompt) {
         return;
       }
       if (
+        sendingTurnRef.current ||
         turnStatusRef.current === "starting" ||
         turnStatusRef.current === "streaming" ||
         turnStatusRef.current === "canceling"
@@ -817,18 +795,29 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const startup = new AbortController();
+      sendingTurnRef.current = startup;
+      const connectionGen = connectionGenRef.current;
+      const sessionGen = sessionGenRef.current;
+      const turnGen = ++turnGenRef.current;
+      cancelRequestedForTurnGenRef.current = null;
+      const stillCurrent = () =>
+        connectionGen === connectionGenRef.current &&
+        sessionGen === sessionGenRef.current &&
+        turnGen === turnGenRef.current && cancelRequestedForTurnGenRef.current !== turnGen;
+      const sourceContext = currentAction === "query_assist" ? querySourceContext(currentContext) : undefined;
+
       setDraftPrompt("");
-      draftPromptRef.current = "";
       setTurnErrorCode(null);
       setTurnStatus("starting");
-      activeTurnTerminalRef.current = false;
+      activeTurnIdRef.current = null;
 
       const userMsgId = nextMessageId("user");
       const assistantMsgId = nextMessageId("assistant");
       activeAssistantMsgIdRef.current = assistantMsgId;
       setMessages((previous) => [
         ...previous,
-        { id: userMsgId, role: "user", content: prompt },
+        { id: userMsgId, role: "user", content: prompt, sourceContext },
         {
           id: assistantMsgId,
           role: "assistant",
@@ -836,102 +825,109 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           reasoning: "",
           toolCalls: [],
           status: "streaming",
+          sourceContext,
         },
       ]);
 
       try {
-        const desiredKey = `${currentAdapter}:${currentWorkspaceId}:${currentAction}`;
         let sessionId = activeSessionIdRef.current;
-
-        if (!sessionId || sessionBoundKeyRef.current !== desiredKey) {
-          if (sessionId) {
-            await teardownBridgeSession(true);
-            activeAssistantMsgIdRef.current = assistantMsgId;
-            activeTurnTerminalRef.current = false;
+        if (!sessionId) {
+          const created = await createBridgeSession(
+            connection.bridgeUrl,
+            connection.sessionToken,
+            {
+              adapter: currentAdapter,
+              ...(currentWorkspaceId ? { workspaceId: currentWorkspaceId } : {}),
+              action: currentAction,
+              context: currentContext,
+            },
+            { signal: startup.signal },
+          );
+          if (!stillCurrent()) {
+            void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, created.sessionId).catch(() => {});
+            return;
           }
-          const created = await createBridgeSession(bridgeUrlRef.current, token, {
-            adapter: currentAdapter,
-            ...(currentWorkspaceId ? { workspaceId: currentWorkspaceId } : {}),
-            action: currentAction,
-            context: currentContext,
-          });
           sessionId = created.sessionId;
           activeSessionIdRef.current = sessionId;
-          sessionBoundKeyRef.current = desiredKey;
-          lastSeqRef.current = 0;
         }
 
-        await ensureEventStream(sessionId);
+        await ensureEventStream(connection, sessionId, connectionGen, sessionGen, turnGen);
+        if (!stillCurrent() || activeAssistantMsgIdRef.current !== assistantMsgId) return;
 
-        const started = await startBridgeTurn(bridgeUrlRef.current, token, sessionId, {
-          prompt,
-          context: currentContext,
-        });
-
-        setMessages((previous) =>
-          previous.map((msg) =>
-            msg.id === assistantMsgId ? { ...msg, turnId: started.turnId } : msg,
-          ),
+        const started = await startBridgeTurn(
+          connection.bridgeUrl,
+          connection.sessionToken,
+          sessionId,
+          { prompt, context: currentContext },
+          { signal: startup.signal },
         );
-        if (!activeTurnTerminalRef.current) {
+        if (!stillCurrent()) return;
+
+        setMessages((previous) => previous.map((message) =>
+          message.id === assistantMsgId ? { ...message, turnId: started.turnId } : message,
+        ));
+        if (activeAssistantMsgIdRef.current === assistantMsgId) {
+          activeTurnIdRef.current = started.turnId;
           setTurnStatus("streaming");
         }
       } catch (error) {
-        if (isBridgeAuthError(error)) {
-          handleAuthExpired();
-          return;
+        if (!stillCurrent()) return;
+        if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
+        else if (activeAssistantMsgIdRef.current === assistantMsgId) {
+          interruptSession(connection, mapErrorCode(error));
         }
-        const errorCode = mapErrorCode(error);
-        activeTurnTerminalRef.current = true;
-        activeAssistantMsgIdRef.current = null;
-        setMessages((previous) =>
-          previous.map((msg) =>
-            msg.id === assistantMsgId
-              ? { ...msg, status: "failed", errorCode }
-              : msg,
-          ),
-        );
-        setTurnStatus("error");
-        setTurnErrorCode(errorCode);
+      } finally {
+        if (sendingTurnRef.current === startup) sendingTurnRef.current = null;
       }
     },
-    [ensureEventStream, handleAuthExpired, teardownBridgeSession],
+    [ensureEventStream, handleAuthExpired, interruptSession, setDraftPrompt, setTurnStatus],
   );
 
   const cancelTurn = useCallback(async () => {
-    const token = sessionTokenRef.current;
-    const sessionId = activeSessionIdRef.current;
-    if (!token || !sessionId) return;
-    if (turnStatusRef.current !== "starting" && turnStatusRef.current !== "streaming") {
+    const connection = connectionRef.current;
+    const status = turnStatusRef.current;
+    if (!connection || (status !== "starting" && status !== "streaming")) return;
+    const connectionGen = connectionGenRef.current;
+    const interruptedTurn = turnGenRef.current;
+    cancelRequestedForTurnGenRef.current = interruptedTurn;
+    const cancelGen = ++turnGenRef.current;
+
+    if (status === "starting") {
+      finishTurn("canceled");
+      const sessionId = detachSession();
+      cancelRequestedForTurnGenRef.current = interruptedTurn;
+      if (sessionId) {
+        // Reclaim the session even when the adapter has yet to acknowledge the turn.
+        const sessionGen = sessionGenRef.current;
+        const canceledGen = turnGenRef.current;
+        const cancel = cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId)
+          .then((response) => response.canceled, () => false);
+        const close = closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
+        if (!(await cancel) && connectionGen === connectionGenRef.current &&
+          sessionGen === sessionGenRef.current && canceledGen === turnGenRef.current) {
+          setTurnErrorCode("turn_interrupted");
+        }
+        await close;
+      }
       return;
     }
 
+    const sessionId = activeSessionIdRef.current;
+    if (!sessionId) return;
+    const sessionGen = sessionGenRef.current;
+    const stillCurrent = () => connectionGen === connectionGenRef.current &&
+      sessionGen === sessionGenRef.current && cancelGen === turnGenRef.current;
     setTurnStatus("canceling");
     try {
-      await cancelBridgeTurn(bridgeUrlRef.current, token, sessionId);
-      if (!sseActiveRef.current && !activeTurnTerminalRef.current) {
-        activeTurnTerminalRef.current = true;
-        const targetId = activeAssistantMsgIdRef.current;
-        activeAssistantMsgIdRef.current = null;
-        if (targetId) {
-          setMessages((previous) =>
-            previous.map((msg) =>
-              msg.id === targetId ? { ...msg, status: "canceled" } : msg,
-            ),
-          );
-        }
-        setTurnStatus("idle");
-        setPendingApprovals([]);
-      }
+      const { canceled } = await cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId);
+      if (!stillCurrent() || !activeAssistantMsgIdRef.current) return;
+      if (!canceled) interruptSession(connection, "turn_interrupted");
     } catch (error) {
-      if (isBridgeAuthError(error)) {
-        handleAuthExpired();
-        return;
-      }
-      setTurnStatus("streaming");
-      setTurnErrorCode(mapErrorCode(error));
+      if (!stillCurrent() || !activeAssistantMsgIdRef.current) return;
+      if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
+      else interruptSession(connection, mapErrorCode(error));
     }
-  }, [handleAuthExpired]);
+  }, [detachSession, finishTurn, handleAuthExpired, interruptSession, setTurnStatus]);
 
   const resolveApproval = useCallback(
     async (
@@ -939,9 +935,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       decision: BridgeApprovalDecision,
       optionId?: string,
     ) => {
-      const token = sessionTokenRef.current;
+      const connection = connectionRef.current;
       const sessionId = activeSessionIdRef.current;
-      if (!token || !sessionId) return;
+      if (!connection || !sessionId) return;
+      const resolving = resolvingApprovalIdsRef.current;
+      if (resolving.has(approvalId)) return;
+      resolving.add(approvalId);
+      const connectionGen = connectionGenRef.current;
+      const sessionGen = sessionGenRef.current;
+      const turnGen = turnGenRef.current;
+      const stillCurrent = () => connectionGen === connectionGenRef.current &&
+        sessionGen === sessionGenRef.current && turnGen === turnGenRef.current;
 
       setPendingApprovals((previous) =>
         previous.map((item) =>
@@ -951,8 +955,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
       try {
         await resolveBridgeApproval(
-          bridgeUrlRef.current,
-          token,
+          connection.bridgeUrl,
+          connection.sessionToken,
           sessionId,
           approvalId,
           {
@@ -960,12 +964,15 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             ...(optionId ? { optionId } : {}),
           },
         );
+        if (!stillCurrent()) return;
         setPendingApprovals((previous) =>
           previous.filter((item) => item.approvalId !== approvalId),
         );
+        if (decision === "cancel") void cancelTurn();
       } catch (error) {
+        if (!stillCurrent()) return;
         if (isBridgeAuthError(error)) {
-          handleAuthExpired();
+          handleAuthExpired(connectionGen);
           return;
         }
         if (error instanceof BridgeClientError && error.status === 404) {
@@ -980,9 +987,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           ),
         );
         setTurnErrorCode(mapErrorCode(error));
+      } finally {
+        resolving.delete(approvalId);
       }
     },
-    [handleAuthExpired],
+    [cancelTurn, handleAuthExpired],
   );
 
   const value = useMemo<ByoaCopilotContextValue>(
@@ -991,8 +1000,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       open,
       setOpen,
       toggleOpen,
-      bridgeUrl,
-      setBridgeUrl,
+      editableBridgeUrl,
+      setEditableBridgeUrl,
+      pairedBridgeUrl,
       connectionStatus,
       connectionErrorCode,
       sessionExpiresAt,
@@ -1000,12 +1010,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       action,
       contextEnvelope,
       selectedAdapter,
-      setSelectedAdapter,
+      setSelectedAdapter: selectAdapter,
       selectedWorkspaceId,
-      setSelectedWorkspaceId,
+      setSelectedWorkspaceId: selectWorkspace,
       draftPrompt,
       setDraftPrompt,
       turnStatus,
+      streamReconnecting,
       turnErrorCode,
       messages,
       pendingApprovals,
@@ -1022,7 +1033,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }),
     [
       action,
-      bridgeUrl,
+      editableBridgeUrl,
       canInsertSql,
       cancelTurn,
       capabilities,
@@ -1035,15 +1046,20 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       messages,
       open,
       openWithContext,
+      pairedBridgeUrl,
       pair,
       pendingApprovals,
       registerQueryInsertHandler,
       resetSession,
       resolveApproval,
+      selectAdapter,
       selectedAdapter,
       selectedWorkspaceId,
+      selectWorkspace,
       sendTurn,
       sessionExpiresAt,
+      setDraftPrompt,
+      streamReconnecting,
       toggleOpen,
       turnErrorCode,
       turnStatus,

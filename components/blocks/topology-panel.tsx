@@ -136,6 +136,7 @@ function TopologyPanelInner({
   const panelFocusFallbackRef = useRef<HTMLSpanElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const exitExpandedRef = useRef<HTMLButtonElement>(null);
+  const byoaHandoffRef = useRef(false);
   const nodePopupReturnFocusRef = useRef<HTMLElement | null>(null);
   const [selectedNodePopup, setSelectedNodePopup] = useState<{
     data: TopologyNodeData;
@@ -209,6 +210,7 @@ function TopologyPanelInner({
 
   const setExpandedValue = useCallback(
     (v: boolean) => {
+      if (v) byoaHandoffRef.current = false;
       if (urlSync) {
         updateUrlParams({ topologyExpanded: v ? "1" : null });
       } else {
@@ -217,6 +219,12 @@ function TopologyPanelInner({
     },
     [urlSync, updateUrlParams],
   );
+
+  function closeExpandedForByoa() {
+    if (!expanded) return;
+    byoaHandoffRef.current = true;
+    setExpandedValue(false);
+  }
 
   const setRootResourceId = useCallback(
     (value: number | undefined) => {
@@ -585,6 +593,7 @@ function TopologyPanelInner({
             buildEnvelope={() => buildTopologyEnvelope()}
             compact
             disabled={!isTopologySnapshotReady}
+            onTriggered={closeExpandedForByoa}
             data-testid="topology-byoa-trigger"
           />
         </>
@@ -779,7 +788,9 @@ function TopologyPanelInner({
           <DialogPrimitive.Backdrop className="ch-overlay-backdrop fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
           <DialogPrimitive.Popup
             initialFocus={exitExpandedRef}
-            finalFocus={() => expandButtonRef.current ?? panelFocusFallbackRef.current}
+            finalFocus={() => byoaHandoffRef.current
+              ? document.getElementById("byoa-drawer-close") ?? false
+              : expandButtonRef.current ?? panelFocusFallbackRef.current}
             inert={!expanded || undefined}
             aria-label={t("topology.title")}
             data-testid="topology-expanded-overlay"
@@ -812,6 +823,7 @@ function TopologyPanelInner({
                     onDirectionChange={setDirectionValue}
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
+                    onByoaTriggered={closeExpandedForByoa}
                     buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
                     agentContextKey={loadedSnapshot?.loadKey}
                     agentContextDisabled={!isTopologySnapshotReady}
@@ -833,6 +845,7 @@ function TopologyPanelInner({
           position={latchedNodePopup.position}
           returnFocusRef={nodePopupReturnFocusRef}
           onClose={() => setSelectedNodePopup(null)}
+          onByoaTriggered={closeExpandedForByoa}
           onCloseComplete={clearLatchedNodePopup}
           onNavigate={(path) => router.push(path)}
           getRoleLabel={getRoleLabel}

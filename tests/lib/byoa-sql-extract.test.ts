@@ -6,7 +6,7 @@ describe("lib/byoa-sql-extract", () => {
   it("extracts trimmed, deduplicated read-only SQL blocks across supported engine tags", () => {
     const markdown = [
       "Here are two diagnostic queries:",
-      "```sql",
+      "  ```sql",
       "  -- check slow pending orders",
       "  SELECT id, status, created_at FROM orders WHERE status = 'pending' LIMIT 25;",
       "```",
@@ -71,6 +71,26 @@ describe("lib/byoa-sql-extract", () => {
       "WITH doomed AS (SELECT id FROM orders) DELETE FROM orders WHERE id IN (SELECT id FROM doomed);",
       "WITH removed AS (DELETE FROM orders RETURNING id) SELECT * FROM removed;",
       "SELECT 1; DROP TABLE orders;",
+      "SELECT 1; SELECT 2;",
+      "/*!40101 SET @x = 1 */ SELECT 1;",
+      "SELECT 1 /*!50000 UNION SELECT 2 */;",
+      "SELECT id INTO new_orders FROM orders;",
+      "SELECT pg_catalog.pg_terminate_backend(1);",
+      'SELECT pg_catalog."pg_cancel_backend"(1);',
+      "SELECT pg_reload_conf();",
+      "SELECT pg_rotate_logfile();",
+      "SELECT set_config('search_path', 'other', false);",
+      "SELECT lo_import('file');",
+      "SELECT lo_export(123, 'file');",
+      "SELECT pg_read_file('file');",
+      "SELECT pg_write_file('file', 'text');",
+      "SELECT dblink_exec('connection', '...');",
+      "CALL refresh_orders();",
+      "DO $$ BEGIN NULL; END $$;",
+      "COPY orders TO STDOUT;",
+      "LOCK TABLE orders;",
+      "SET search_path TO orders;",
+      "USE orders;",
       "SELECT * FROM orders INTO OUTFILE '/tmp/leak.csv';",
       "SELECT * FROM orders FOR UPDATE;",
       "-- comment only without statement",
@@ -93,5 +113,21 @@ describe("lib/byoa-sql-extract", () => {
     ).toBe(true);
     expect(isReadOnlySqlProposal("DESCRIBE orders")).toBe(true);
     expect(isReadOnlySqlProposal("(SELECT 1) UNION ALL (SELECT 2)")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT 'INTO /*! literal; */', $$a;b$$; /* ; */")).toBe(true);
+  });
+
+  it("only removes the opening fence's indentation from multiline literals", () => {
+    const markdown = [
+      "  ```postgresql",
+      "    SELECT $$a",
+      "      dollar continuation",
+      "    $$, 'b",
+      "      string continuation",
+      "    ';",
+      "  ```",
+    ].join("\n");
+    expect(extractSqlProposals(markdown)).toEqual([
+      "SELECT $$a\n    dollar continuation\n  $$, 'b\n    string continuation\n  ';",
+    ]);
   });
 });

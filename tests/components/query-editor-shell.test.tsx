@@ -4003,13 +4003,16 @@ describe("worksheet tab structure (UX-03)", () => {
 
     render(
       <NextIntlClientProvider locale="en" messages={enMessages}>
-        <QueryEditorShell
-          targets={[target]}
-          activeTarget={target}
-          targetSelectionVersion={0}
-          onActiveTargetChange={() => {}}
-          schemaStore={store}
-        />
+        <ByoaCopilotProvider>
+          <QueryEditorShell
+            targets={[target]}
+            activeTarget={target}
+            targetSelectionVersion={0}
+            onActiveTargetChange={() => {}}
+            schemaStore={store}
+          />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
       </NextIntlClientProvider>,
     );
 
@@ -4086,9 +4089,17 @@ describe("worksheet tab structure (UX-03)", () => {
       rowCount: 0,
       durationMs: 12000,
     });
+
+    await user.click(screen.getByTestId("history-detail-byoa-trigger"));
+    const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(within(drawer).getByTestId("byoa-attached-context-card")).toHaveTextContent("Execution record");
+    await waitFor(() => {
+      expect(screen.queryByTestId("history-detail-byoa-trigger")).not.toBeInTheDocument();
+      expect(within(drawer).getByTestId("byoa-drawer-close")).toHaveFocus();
+    });
   });
 
-  it("opens BYOA query_assist from Query error/explain/history and inserts SQL draft into worksheet without auto-executing", async () => {
+  it("sends fresh worksheet context and inserts the returned draft only into its bound target", async () => {
     const user = userEvent.setup();
     const target = {
       ...buildReadyTarget({
@@ -4107,21 +4118,21 @@ describe("worksheet tab structure (UX-03)", () => {
         },
       ],
     };
+    const otherTarget = buildReadyTarget({ resourceId: 31, displayName: "Other target" });
     const store = new SchemaCatalog();
-    mockGetSchemaSchemas.mockResolvedValueOnce({
+    mockGetSchemaSchemas.mockResolvedValue({
       targetResourceId: 30,
       database: "orders",
-      items: [{ name: "public" }],
+      items: [{ name: "public" }, { name: "reporting" }],
       pageInfo: pageInfoFor([]),
     });
-    mockExecuteQueryTarget.mockRejectedValueOnce(
-      new QueryExecuteError(504, "query_timeout", "RAW_PG_SECRET"),
-    );
 
     const encoder = new TextEncoder();
+    let emitTurn!: () => void;
     const sseBody = new ReadableStream<Uint8Array>({
       start(controller) {
-        const events = [
+        emitTurn = () => {
+          const events = [
           {
             seq: 1,
             timestamp: "2026-12-05T12:00:00Z",
@@ -4149,13 +4160,12 @@ describe("worksheet tab structure (UX-03)", () => {
             type: "turn.completed",
             payload: { turnId: "turn_qb", stopReason: "end_turn" },
           },
-        ];
-        for (const ev of events) {
-          controller.enqueue(
-            encoder.encode(`id: ${ev.seq}\nevent: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`),
-          );
-        }
-        controller.close();
+          ];
+          for (const ev of events) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
+          }
+          controller.close();
+        };
       },
     });
 
@@ -4196,62 +4206,69 @@ describe("worksheet tab structure (UX-03)", () => {
         });
       }
       if (url.endsWith("/v1/sessions/sess_qb/turns")) {
+        emitTurn();
         return new Response(JSON.stringify({ turnId: "turn_qb" }), { status: 202 });
       }
       throw new Error(`Unexpected bridge fetch: ${url}`);
     });
     vi.stubGlobal("fetch", bridgeFetch);
 
+    const renderSurface = (selected = target as typeof otherTarget, version = 0, primary = target) => (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ByoaCopilotProvider>
+          <QueryEditorShell
+            targets={[primary, otherTarget]}
+            activeTarget={selected}
+            targetSelectionVersion={version}
+            onActiveTargetChange={() => {}}
+            schemaStore={store}
+          />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+
     try {
-      render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
-          <ByoaCopilotProvider>
-            <QueryEditorShell
-              targets={[target]}
-              activeTarget={target}
-              targetSelectionVersion={0}
-              onActiveTargetChange={() => {}}
-              schemaStore={store}
-            />
-            <ByoaCopilotDrawer />
-          </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
-      );
-
-      const connectionSelect = await screen.findByTestId("pg-connection-select");
-      await user.selectOptions(connectionSelect, "orders");
-      const schemaSelect = await screen.findByTestId("pg-schema-select");
-      await user.selectOptions(schemaSelect, "public");
-      const runButton = screen.getByRole("button", { name: /^Run$/ });
-      await waitFor(() => expect(runButton).toBeEnabled());
-
-      // Run fails once -> click Ask local agent from ExecuteErrorPanel
-      await user.click(runButton);
-      expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(1);
-
-      const byoaErrorBtn = await screen.findByTestId("query-error-byoa-trigger");
-      await user.click(byoaErrorBtn);
-      expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
-
-      // Pair and send turn
+      const { rerender } = render(renderSurface());
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), "orders");
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "public");
+      await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+      expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("Worksheet");
       await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
       await user.click(screen.getByTestId("byoa-connect-button"));
-      await user.click(await screen.findByTestId("byoa-quick-prompt-diagnose"));
+      await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
       await user.click(screen.getByTestId("byoa-send-button"));
 
-      const insertBtn = await screen.findByTestId("byoa-insert-sql-button");
-      await user.click(insertBtn);
+      const create = bridgeFetch.mock.calls.find(([url]) => String(url).endsWith("/v1/sessions"));
+      expect(JSON.parse(String(create?.[1]?.body)).context).toMatchObject({
+        schema: "controlhub.agent-context/v1", kind: "query_error", path: "/query",
+        subject: { targetId: 30, engine: "postgresql", database: "orders", schema: "public" },
+      });
+      expect(JSON.parse(String(create?.[1]?.body)).context.subject).not.toHaveProperty("errorCode");
 
-      // A new worksheet draft (Worksheet 2) is created & activated with the proposed SQL,
-      // and executeQueryTarget is NEVER called automatically!
-      expect(await screen.findByRole("tab", { name: /Worksheet 2/ })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      const insert = await screen.findByTestId("byoa-insert-sql-button");
+      rerender(renderSurface(otherTarget, 1));
+      await waitFor(() => expect(screen.getByRole("tab", { name: /Worksheet 2/ })).toHaveAttribute("aria-selected", "true"));
+      await user.click(insert);
+      expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+
+      const disabled = { ...target, connections: target.connections.map((connection) => ({ ...connection, enabled: false })) };
+      rerender(renderSurface(disabled, 2, disabled));
+      await waitFor(() => expect(screen.getByRole("tab", { name: /Worksheet 1/ })).toHaveAttribute("aria-selected", "true"));
+      await user.click(insert);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+
+      rerender(renderSurface(target, 2));
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "reporting");
+      await user.click(insert);
+      expect(await screen.findByRole("tab", { name: /Worksheet 3/ })).toHaveAttribute("aria-selected", "true");
       expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(
         "SELECT id, status FROM public.orders WHERE status = 'open' LIMIT 10;",
       );
-      expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId("pg-connection-select")).toHaveValue("orders");
+      expect(screen.getByTestId("pg-schema-select")).toHaveValue("public");
+      expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
     }

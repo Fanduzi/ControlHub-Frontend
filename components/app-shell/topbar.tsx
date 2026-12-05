@@ -311,7 +311,9 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         type="button"
         variant={byoa.open ? "secondary" : "outline"}
         size="sm"
-        aria-label={t("byoa.topbarAriaLabel")}
+        id="topbar-byoa-toggle"
+        aria-label={`${t("byoa.topbarAriaLabel")} — ${byoa.connectionStatus === "pairing"
+          ? t("byoa.status.pairing") : t(`byoa.topbarStatus.${byoaStatus}`)}`}
         aria-expanded={byoa.open}
         data-testid="topbar-byoa-toggle"
         data-byoa-status={byoaStatus}
@@ -395,6 +397,17 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               void (async () => {
                 setSigningOut(true);
                 setSignOutFailed(false);
+                let bridgeTimeout: ReturnType<typeof setTimeout> | undefined;
+                try {
+                  await Promise.race([
+                    byoa.disconnect(),
+                    new Promise((resolve) => { bridgeTimeout = setTimeout(resolve, 1500); }),
+                  ]);
+                } catch {
+                  // An unreachable local bridge must still allow console sign-out.
+                } finally {
+                  clearTimeout(bridgeTimeout);
+                }
                 let cleared = false;
                 try {
                   const response = await fetch("/api/operator-session", {

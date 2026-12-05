@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { act } from "react";
@@ -1067,23 +1067,38 @@ describe("TopologyPanel", () => {
     expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/1");
     await user.click(screen.getByTestId("byoa-drawer-close"));
 
-    // Click node 2 -> node popup trigger attaches focused node and closes popup
-    await user.click(screen.getByTestId("topology-node-2"));
+    // Both the expanded toolbar and a node detail opened within it hand off focus to BYOA.
+    await user.click(screen.getByTestId("topology-expand-button"));
+    const expanded = await screen.findByTestId("topology-expanded-overlay");
+    await user.click(within(expanded).getByTestId("topology-byoa-trigger"));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: en.topology.title })).not.toBeInTheDocument();
+      expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+    });
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+
+    await user.click(screen.getByTestId("topology-expand-button"));
+    await user.click(within(await screen.findByTestId("topology-expanded-overlay")).getByTestId("topology-node-2"));
     const nodeByoaButton = await screen.findByTestId("topology-node-byoa-trigger");
     await user.click(nodeByoaButton);
     expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
     expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/1");
-    expect(screen.queryByTestId("topology-node-popup")).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByTestId("topology-node-popup")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: en.topology.title })).not.toBeInTheDocument();
+      expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+    });
     await user.click(screen.getByTestId("byoa-drawer-close"));
 
     // Trigger refetch -> BYOA trigger disables until committed
+    const restoredTrigger = screen.getByTestId("topology-byoa-trigger");
     await user.click(screen.getByTestId("topology-depth-select"));
     await user.click(screen.getByTestId("topology-depth-2"));
-    await waitFor(() => expect(barByoaButton).toBeDisabled());
+    await waitFor(() => expect(restoredTrigger).toBeDisabled());
 
     await act(async () => {
       resolveRefetch({ ...mockTopologyResponse, depth: 2 });
     });
-    await waitFor(() => expect(barByoaButton).toBeEnabled());
+    await waitFor(() => expect(restoredTrigger).toBeEnabled());
   });
 });

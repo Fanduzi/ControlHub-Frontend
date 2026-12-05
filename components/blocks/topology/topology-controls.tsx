@@ -28,6 +28,7 @@ type TopologyControlsProps = {
   expandButtonRef?: RefObject<HTMLButtonElement | null>;
   buildAgentContext?: () => AgentContextEnvelopeV1;
   agentContextKey?: string;
+  onByoaTriggered?: () => void;
   agentContextDisabled?: boolean;
 };
 
@@ -54,6 +55,7 @@ export function TopologyControls({
   expandButtonRef,
   buildAgentContext,
   agentContextKey,
+  onByoaTriggered,
   agentContextDisabled = false,
 }: TopologyControlsProps) {
   const t = useTranslations();
@@ -153,6 +155,7 @@ export function TopologyControls({
             buildEnvelope={buildAgentContext}
             compact
             disabled={agentContextDisabled}
+            onTriggered={onByoaTriggered}
             data-testid="topology-byoa-trigger"
           />
         </>

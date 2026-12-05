@@ -1,0 +1,254 @@
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL, type BridgeEvent } from "@/lib/agent-bridge-client";
+import { buildQueryErrorContext } from "@/lib/agent-context";
+
+const replacementUrl = "http://localhost:4319";
+const sessionId = "sess_current";
+const worksheetContext = {
+  action: "query_assist" as const,
+  envelope: buildQueryErrorContext({ targetId: 30, engine: "postgresql", database: "orders", schema: "public" }),
+};
+
+function pairingResponse(sessionToken: string) {
+  return Response.json({
+    sessionToken,
+    expiresAt: "2026-12-05T20:00:00Z",
+    capabilities: {
+      protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+      bridgeVersion: "0.1.0",
+      mcpConfigured: false,
+      adapters: [{ id: "codex", displayName: "Codex", available: true }],
+      workspaces: [],
+    },
+  });
+}
+
+function eventStream() {
+  let streamController!: ReadableStreamDefaultController<Uint8Array>;
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({ start: (controller) => { streamController = controller; } });
+  return {
+    response: new Response(body, { headers: { "content-type": "text/event-stream" } }),
+    emit(seq: number, type: BridgeEvent["type"], payload: BridgeEvent["payload"] = {}) {
+      const event = { seq, sessionId, turnId: "turn_1", type, payload };
+      streamController.enqueue(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
+    },
+    close: () => streamController.close(),
+  };
+}
+
+describe("BYOA request lifecycle", () => {
+  let fetchMock: ReturnType<typeof vi.fn>;
+  const requestsTo = (path: string) => fetchMock.mock.calls.filter(([url]) => String(url).endsWith(path));
+
+  beforeEach(() => {
+    fetchMock = vi.fn().mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected bridge route ${url}`);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function connect() {
+    const hook = renderHook(useByoaCopilot, { wrapper: ByoaCopilotProvider });
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-original"));
+    await act(async () => { await hook.result.current.pair(DEFAULT_BRIDGE_URL, "code"); });
+    act(() => hook.result.current.openWithContext(worksheetContext));
+    return hook;
+  }
+
+  function queueTurn(stream: ReturnType<typeof eventStream>) {
+    fetchMock.mockResolvedValueOnce(Response.json({ sessionId }))
+      .mockResolvedValueOnce(stream.response)
+      .mockResolvedValueOnce(Response.json({ turnId: "turn_1" }));
+  }
+
+  it("keeps authenticated requests and unmount revocation on the paired listener after editing the URL", async () => {
+    const hook = await connect();
+    act(() => hook.result.current.setEditableBridgeUrl(replacementUrl));
+    queueTurn(eventStream());
+    await act(async () => { await hook.result.current.sendTurn("Draft a query"); });
+    hook.unmount();
+
+    const authenticated = fetchMock.mock.calls.slice(1);
+    expect(authenticated).toHaveLength(4);
+    for (const [url, init] of authenticated) {
+      expect(new URL(String(url)).origin).toBe(DEFAULT_BRIDGE_URL);
+      expect(init.headers.Authorization).toBe("Bearer token-original");
+    }
+    expect(requestsTo("/v1/auth/session")[0]?.[1]).toMatchObject({ method: "DELETE", keepalive: true });
+  });
+
+  it.each(["reset", "action", "adapter", "workspace", "disconnect", "unmount"] as const)(
+    "reclaims session creation superseded by %s and never posts the old prompt",
+    async (change) => {
+      const hook = await connect();
+      const created = Promise.withResolvers<Response>();
+      fetchMock.mockReturnValueOnce(created.promise);
+      let send!: Promise<void>;
+      act(() => {
+        send = hook.result.current.sendTurn("Old prompt");
+        void hook.result.current.sendTurn("Duplicate click");
+      });
+      expect(requestsTo("/v1/sessions")).toHaveLength(1);
+      expect(requestsTo("/v1/sessions")[0]?.[1].signal).toBeInstanceOf(AbortSignal);
+
+      await act(async () => {
+        switch (change) {
+          case "reset": await hook.result.current.resetSession(); break;
+          case "action": hook.result.current.openWithContext({ ...worksheetContext, action: "investigation_draft" }); break;
+          case "adapter": hook.result.current.setSelectedAdapter("acp"); break;
+          case "workspace": hook.result.current.setSelectedWorkspaceId("another-workspace"); break;
+          case "disconnect": await hook.result.current.disconnect(); break;
+          case "unmount": hook.unmount(); break;
+        }
+        created.resolve(Response.json({ sessionId: "sess_old" }));
+        await send;
+      });
+      expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/sessions/sess_old`, expect.objectContaining({
+        method: "DELETE", headers: expect.objectContaining({ Authorization: "Bearer token-original" }),
+      }));
+      expect(requestsTo("/turns")).toHaveLength(0);
+    },
+  );
+
+  it("revokes a late pairing token without installing it over a replacement pair", async () => {
+    const hook = renderHook(useByoaCopilot, { wrapper: ByoaCopilotProvider });
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(pairingResponse("token-replacement"));
+    await act(async () => {
+      const oldPair = hook.result.current.pair(DEFAULT_BRIDGE_URL, "old-code");
+      await hook.result.current.pair(replacementUrl, "new-code");
+      pending.resolve(pairingResponse("token-stale"));
+      expect(await oldPair).toEqual({ ok: false });
+    });
+    expect(requestsTo("/v1/pair")[0]?.[1].signal.aborted).toBe(true);
+    expect(hook.result.current.pairedBridgeUrl).toBe(replacementUrl);
+    expect(hook.result.current.connectionStatus).toBe("connected");
+    expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/auth/session`, expect.objectContaining({
+      method: "DELETE", headers: expect.objectContaining({ Authorization: "Bearer token-stale" }),
+    }));
+  });
+
+  it.each([200, 401])("ignores status %i from an aborted stream after re-pairing", async (status) => {
+    const hook = await connect();
+    const pendingStream = Promise.withResolvers<Response>();
+    fetchMock.mockResolvedValueOnce(Response.json({ sessionId })).mockReturnValueOnce(pendingStream.promise);
+    let startup!: Promise<void>;
+    await act(async () => { startup = hook.result.current.sendTurn("Old prompt"); });
+    expect(requestsTo(`/sessions/${sessionId}/events?afterSeq=0`)).toHaveLength(1);
+    await act(async () => { await hook.result.current.disconnect(); });
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-replacement"));
+    await act(async () => {
+      await hook.result.current.pair(replacementUrl, "new-code");
+      pendingStream.resolve(status === 401 ? Response.json({ code: "unauthorized" }, { status }) : eventStream().response);
+      await startup;
+    });
+    expect(hook.result.current.connectionStatus).toBe("connected");
+    expect(hook.result.current.pairedBridgeUrl).toBe(replacementUrl);
+    expect(hook.result.current.turnStatus).toBe("idle");
+    expect(requestsTo("/turns")).toHaveLength(0);
+  });
+
+  it("resumes a turn after EOF from the last sequence and clears it on completion", async () => {
+    const hook = await connect();
+    const first = eventStream();
+    const resumed = eventStream();
+    queueTurn(first);
+    fetchMock.mockResolvedValueOnce(resumed.response);
+    await act(async () => { await hook.result.current.sendTurn("Draft a query"); });
+    vi.useFakeTimers();
+    await act(async () => { first.emit(2, "message.delta", { delta: "First " }); first.close(); });
+    expect(hook.result.current.streamReconnecting).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(requestsTo(`/sessions/${sessionId}/events?afterSeq=2`)).toHaveLength(1);
+    await act(async () => {
+      resumed.emit(2, "message.delta", { delta: "duplicate" });
+      resumed.emit(3, "message.delta", { delta: "second" });
+      resumed.emit(4, "turn.completed");
+      resumed.close();
+    });
+    expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "completed", content: "First second" });
+    expect(hook.result.current.turnStatus).toBe("idle");
+    expect(hook.result.current.streamReconnecting).toBe(false);
+    expect(requestsTo("/turns")).toHaveLength(1);
+  });
+
+  it("fails an interrupted turn after three unsuccessful replays", async () => {
+    const hook = await connect();
+    const first = eventStream();
+    queueTurn(first);
+    await act(async () => { await hook.result.current.sendTurn("Draft a query"); });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const replay = eventStream();
+      replay.close();
+      fetchMock.mockResolvedValueOnce(replay.response);
+    }
+    vi.useFakeTimers();
+    await act(async () => { first.close(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(requestsTo(`/sessions/${sessionId}/events?afterSeq=0`)).toHaveLength(4);
+    expect(hook.result.current.turnStatus).toBe("error");
+    expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "failed", errorCode: "stream_disconnected" });
+    expect(hook.result.current.streamReconnecting).toBe(false);
+  });
+
+  it.each(["create", "start"] as const)("stops immediately during %s and reclaims the session", async (phase) => {
+    const hook = await connect();
+    const pending = Promise.withResolvers<Response>();
+    if (phase === "start") {
+      fetchMock.mockResolvedValueOnce(Response.json({ sessionId })).mockResolvedValueOnce(eventStream().response);
+    }
+    fetchMock.mockReturnValueOnce(pending.promise);
+    let startup!: Promise<void>;
+    await act(async () => { startup = hook.result.current.sendTurn("Stop this prompt"); });
+    if (phase === "start") {
+      expect(requestsTo("/turns")).toHaveLength(1);
+      fetchMock.mockResolvedValueOnce(Response.json({ canceled: false }));
+    }
+    await act(async () => { await hook.result.current.cancelTurn(); });
+    expect(hook.result.current.turnStatus).toBe("idle");
+    expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "canceled" });
+    await act(async () => {
+      pending.resolve(Response.json(phase === "start" ? { turnId: "late_turn" } : { sessionId }));
+      await startup;
+    });
+    expect(hook.result.current.messages.at(-1)?.turnId).toBeUndefined();
+    expect(requestsTo("/turns")).toHaveLength(phase === "start" ? 1 : 0);
+    expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/sessions/${sessionId}`, expect.objectContaining({ method: "DELETE" }));
+    if (phase === "start") {
+      expect(requestsTo("/turns")[0]?.[1].signal.aborted).toBe(true);
+      expect(requestsTo("/cancel")).toHaveLength(1);
+      expect(hook.result.current.turnErrorCode).toBe("turn_interrupted");
+    }
+  });
+
+  it("keeps approval submission single-flight before React renders the disabled controls", async () => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Check the worksheet"); });
+    await act(async () => { stream.emit(1, "approval.requested", { approvalId: "approval_1" }); });
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(response.promise);
+    let approval!: Promise<void>;
+    act(() => {
+      approval = hook.result.current.resolveApproval("approval_1", "approve");
+      void hook.result.current.resolveApproval("approval_1", "decline");
+    });
+    expect(requestsTo("/approvals/approval_1")).toHaveLength(1);
+    await act(async () => {
+      response.resolve(Response.json({ approvalId: "approval_1", decision: "approve" }));
+      await approval;
+    });
+    expect(hook.result.current.pendingApprovals).toEqual([]);
+  });
+});

@@ -1,4 +1,4 @@
-import { containsSecretLikePattern, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
+import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
@@ -82,21 +82,26 @@ export interface BridgeApprovalResolveInput {
 export interface BridgeApprovalResolveResponse {
   approvalId: string;
   decision: BridgeApprovalDecision;
+  optionId?: string;
 }
 
-export type BridgeEventType =
-  | "session.ready"
-  | "turn.started"
-  | "message.delta"
-  | "reasoning.delta"
-  | "tool.started"
-  | "tool.progress"
-  | "tool.completed"
-  | "approval.requested"
-  | "approval.resolved"
-  | "turn.completed"
-  | "turn.failed"
-  | "session.closed";
+const BRIDGE_EVENT_TYPES = [
+  "session.ready",
+  "turn.started",
+  "message.delta",
+  "reasoning.delta",
+  "tool.started",
+  "tool.progress",
+  "tool.completed",
+  "approval.requested",
+  "approval.resolved",
+  "turn.completed",
+  "turn.failed",
+  "session.closed",
+] as const;
+
+export type BridgeEventType = (typeof BRIDGE_EVENT_TYPES)[number];
+const bridgeEventTypes = new Set<string>(BRIDGE_EVENT_TYPES);
 
 export interface SessionReadyPayload {
   adapter?: string;
@@ -189,67 +194,26 @@ export interface StreamBridgeEventsOptions extends BridgeRequestOptions {
 }
 
 const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const MAX_ERROR_BODY_CHARS = 2048;
-const MAX_ERROR_MESSAGE_CHARS = 240;
+const BRIDGE_ERROR_CODES = new Set([
+  "unauthorized", "forbidden", "rate_limited", "bad_request", "not_found",
+  "turn_in_progress", "session_limit_reached", "adapter_unavailable", "payload_too_large",
+  "internal_error", "protocol_mismatch", "invalid_loopback_url", "network_error",
+  "stream_disconnected", "turn_failed", "turn_canceled", "approval_failed",
+]);
 
-const SECRET_REDACTION_PATTERNS: readonly RegExp[] = [
-  /\bBearer\s+\S+/gi,
-  /\bBasic\s+[A-Za-z0-9+/=]{4,}/gi,
-  /\bchmp_[A-Za-z0-9._-]+/gi,
-  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/g,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/gi,
-  /([a-z][a-z0-9+.-]*:\/\/)[^/\s@]+@/gi,
-  /((?:password|passwd|pwd|secret|token|pairing[_-]?code|api[_-]?key|access[_-]?token|authorization)\s*[:=]\s*)\S+/gi,
-];
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-export function sanitizeBridgeErrorMessage(
-  raw: string | null | undefined,
-  fallbackCode: string,
-  secrets: readonly (string | null | undefined)[] = [],
-): string {
-  if (typeof raw !== "string") return fallbackCode;
-  let cleaned = raw.replace(/[\r\n\0]+/g, " ").trim();
-  if (!cleaned) return fallbackCode;
-
-  for (const secret of secrets) {
-    if (typeof secret === "string" && secret.trim().length >= 4) {
-      cleaned = cleaned.replace(new RegExp(escapeRegExp(secret.trim()), "g"), "[redacted]");
-    }
-  }
-
-  for (const pattern of SECRET_REDACTION_PATTERNS) {
-    cleaned = cleaned.replace(pattern, (_match, prefix?: string) =>
-      typeof prefix === "string" ? `${prefix}[redacted]` : "[redacted]",
-    );
-  }
-
-  cleaned = cleaned.trim();
-  if (!cleaned || containsSecretLikePattern(cleaned)) {
-    return fallbackCode;
-  }
-  if (cleaned.length > MAX_ERROR_MESSAGE_CHARS) {
-    return `${cleaned.slice(0, MAX_ERROR_MESSAGE_CHARS - 1)}…`;
-  }
-  return cleaned;
+export function normalizeBridgeErrorCode(raw: unknown): string {
+  return typeof raw === "string" && BRIDGE_ERROR_CODES.has(raw) ? raw : "unknown_error";
 }
 
 export class BridgeClientError extends Error {
   readonly status: number;
   readonly code: string;
 
-  constructor(
-    code: string,
-    status: number,
-    message?: string,
-    secrets: readonly (string | null | undefined)[] = [],
-  ) {
-    super(sanitizeBridgeErrorMessage(message, code, secrets));
+  constructor(code: unknown, status: number) {
+    const safeCode = normalizeBridgeErrorCode(code);
+    super(safeCode);
     this.name = "BridgeClientError";
-    this.code = code;
+    this.code = safeCode;
     this.status = status;
   }
 }
@@ -329,90 +293,64 @@ export function normalizeLoopbackBridgeUrl(raw: string): string | null {
 function requireLoopbackOrigin(bridgeUrl: string): string {
   const origin = normalizeLoopbackBridgeUrl(bridgeUrl);
   if (!origin) {
-    throw new BridgeClientError(
-      "invalid_bridge_url",
-      0,
-      "Bridge URL must be a local loopback origin (127.0.0.1, localhost, or [::1]).",
-    );
+    throw new BridgeClientError("invalid_loopback_url", 0);
   }
   return origin;
 }
 
-function defaultCodeForStatus(status: number): string {
-  switch (status) {
-    case 400:
-      return "bad_request";
-    case 401:
-      return "unauthorized";
-    case 403:
-      return "origin_forbidden";
-    case 404:
-      return "not_found";
-    case 409:
-      return "conflict";
-    case 429:
-      return "rate_limited";
-    default:
-      return status >= 500 ? "bridge_internal_error" : "bridge_error";
-  }
-}
-
-function sanitizeMachineCode(raw: unknown, fallback: string): string {
-  if (typeof raw !== "string") return fallback;
-  const trimmed = raw.trim();
-  if (!/^[a-z0-9._-]{1,64}$/i.test(trimmed)) return fallback;
-  return trimmed;
-}
-
-async function parseBridgeHttpError(
-  response: Response,
-  secrets: readonly (string | null | undefined)[] = [],
-): Promise<BridgeClientError> {
-  const fallbackCode = defaultCodeForStatus(response.status);
-  let rawText = "";
+async function parseBridgeHttpError(response: Response): Promise<BridgeClientError> {
+  const fallbackCodes: Record<number, string> = {
+    400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
+    409: "turn_in_progress", 413: "payload_too_large", 429: "rate_limited",
+  };
+  const fallback = fallbackCodes[response.status] ?? (response.status >= 500 ? "internal_error" : "unknown_error");
   try {
-    rawText = (await response.text()).slice(0, MAX_ERROR_BODY_CHARS);
-  } catch {
-    return new BridgeClientError(fallbackCode, response.status, fallbackCode, secrets);
-  }
-
-  if (!rawText.trim()) {
-    return new BridgeClientError(fallbackCode, response.status, fallbackCode, secrets);
-  }
-
-  try {
-    const parsed = JSON.parse(rawText) as {
+    const raw = await response.text();
+    const body = JSON.parse(raw.slice(0, 2048)) as {
       code?: unknown;
-      message?: unknown;
-      error?: unknown;
-    };
-    const nestedError =
-      parsed.error && typeof parsed.error === "object"
-        ? (parsed.error as { code?: unknown; message?: unknown })
-        : null;
-    const code = sanitizeMachineCode(
-      parsed.code ??
-        nestedError?.code ??
-        (typeof parsed.error === "string" ? parsed.error : undefined),
-      fallbackCode,
-    );
-    const messageCandidate =
-      typeof parsed.message === "string"
-        ? parsed.message
-        : typeof nestedError?.message === "string"
-          ? nestedError.message
-          : code;
-    return new BridgeClientError(code, response.status, messageCandidate, secrets);
+      error?: string | { code?: unknown };
+    } | null;
+    const code = body?.code ?? (typeof body?.error === "string" ? body.error : body?.error?.code);
+    return new BridgeClientError(code ?? fallback, response.status);
   } catch {
-    return new BridgeClientError(fallbackCode, response.status, rawText, secrets);
+    return new BridgeClientError(fallback, response.status);
   }
+}
+
+async function readBridgeJson(response: Response): Promise<unknown> {
+  try {
+    return await response.json();
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new BridgeClientError("protocol_mismatch", response.status);
+  }
+}
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function validateCapabilities(value: unknown, status: number): BridgeCapabilities {
+  const body = value as Partial<BridgeCapabilities> | null;
+  if (
+    body?.protocolVersion !== AGENT_BRIDGE_PROTOCOL_VERSION ||
+    typeof body.bridgeVersion !== "string" || typeof body.mcpConfigured !== "boolean" ||
+    !Array.isArray(body.adapters) || !body.adapters.every((adapter) =>
+      isNonEmptyString(adapter?.id) && isNonEmptyString(adapter.displayName) && typeof adapter.available === "boolean",
+    ) ||
+    !Array.isArray(body.workspaces) || !body.workspaces.every((workspace) =>
+      isNonEmptyString(workspace?.id) && isNonEmptyString(workspace.label),
+    )
+  ) {
+    throw new BridgeClientError("protocol_mismatch", status);
+  }
+  return body as BridgeCapabilities;
 }
 
 async function performBridgeFetch(
   url: string,
   init: RequestInit,
   options: BridgeRequestOptions = {},
-  secrets: readonly (string | null | undefined)[] = [],
 ): Promise<Response> {
   const fetchFn = options.fetchImpl ?? fetch;
   let response: Response;
@@ -422,18 +360,16 @@ async function performBridgeFetch(
       cache: "no-store",
       mode: "cors",
       credentials: "omit",
+      redirect: "error",
       signal: options.signal,
     });
-  } catch (error) {
-    if (options.signal?.aborted) {
-      throw new BridgeClientError("aborted", 0, "Request aborted", secrets);
-    }
-    const rawMessage = error instanceof Error ? error.message : "Network error";
-    throw new BridgeClientError("network_error", 0, rawMessage, secrets);
+  } catch {
+    options.signal?.throwIfAborted();
+    throw new BridgeClientError("network_error", 0);
   }
 
   if (!response.ok) {
-    throw await parseBridgeHttpError(response, secrets);
+    throw await parseBridgeHttpError(response);
   }
   return response;
 }
@@ -480,9 +416,16 @@ export async function pairBridge(
       body: JSON.stringify({ pairingCode: code }),
     },
     options,
-    [code],
   );
-  return (await response.json()) as BridgePairResponse;
+  const body = await readBridgeJson(response) as Partial<BridgePairResponse> | null;
+  if (!isNonEmptyString(body?.sessionToken) || !isNonEmptyString(body.expiresAt)) {
+    throw new BridgeClientError("protocol_mismatch", response.status);
+  }
+  return {
+    sessionToken: body.sessionToken,
+    expiresAt: body.expiresAt,
+    capabilities: validateCapabilities(body.capabilities, response.status),
+  };
 }
 
 export async function disconnectBridge(
@@ -496,9 +439,9 @@ export async function disconnectBridge(
     {
       method: "DELETE",
       headers: authHeaders(sessionToken),
+      keepalive: true,
     },
     options,
-    [sessionToken],
   );
 }
 
@@ -515,9 +458,8 @@ export async function getBridgeCapabilities(
       headers: authHeaders(sessionToken),
     },
     options,
-    [sessionToken],
   );
-  return (await response.json()) as BridgeCapabilities;
+  return validateCapabilities(await readBridgeJson(response), response.status);
 }
 
 export async function createBridgeSession(
@@ -535,9 +477,10 @@ export async function createBridgeSession(
       body: JSON.stringify(input),
     },
     options,
-    [sessionToken],
   );
-  return (await response.json()) as BridgeSessionResponse;
+  const body = await readBridgeJson(response) as Partial<BridgeSessionResponse> | null;
+  if (!isNonEmptyString(body?.sessionId)) throw new BridgeClientError("protocol_mismatch", response.status);
+  return body as BridgeSessionResponse;
 }
 
 export async function startBridgeTurn(
@@ -556,9 +499,10 @@ export async function startBridgeTurn(
       body: JSON.stringify(input),
     },
     options,
-    [sessionToken],
   );
-  return (await response.json()) as BridgeTurnStartResponse;
+  const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
+  if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);
+  return { turnId: body.turnId };
 }
 
 export async function cancelBridgeTurn(
@@ -575,9 +519,12 @@ export async function cancelBridgeTurn(
       headers: authHeaders(sessionToken),
     },
     options,
-    [sessionToken],
   );
-  return (await response.json()) as BridgeTurnCancelResponse;
+  const body = await readBridgeJson(response) as Partial<BridgeTurnCancelResponse> | null;
+  if (typeof body?.canceled !== "boolean") {
+    throw new BridgeClientError("protocol_mismatch", response.status);
+  }
+  return { canceled: body.canceled };
 }
 
 export async function resolveBridgeApproval(
@@ -597,7 +544,6 @@ export async function resolveBridgeApproval(
       body: JSON.stringify(input),
     },
     options,
-    [sessionToken],
   );
   return (await response.json()) as BridgeApprovalResolveResponse;
 }
@@ -616,38 +562,27 @@ export async function closeBridgeSession(
       headers: authHeaders(sessionToken),
     },
     options,
-    [sessionToken],
   );
 }
 
-function parseSseEventFrame(
-  eventId: string | undefined,
-  eventType: string | undefined,
-  dataLines: readonly string[],
-  defaultSessionId: string,
-): BridgeEvent | null {
+function parseSseEventFrame(dataLines: readonly string[]): BridgeEvent | null {
   if (dataLines.length === 0) return null;
-  const rawData = dataLines.join("\n");
   try {
-    const parsed = JSON.parse(rawData) as Partial<BridgeEvent>;
-    if (!parsed || typeof parsed !== "object") return null;
-    const seqFromBody = typeof parsed.seq === "number" && Number.isFinite(parsed.seq) ? parsed.seq : undefined;
-    const seqFromId = eventId && /^\d+$/.test(eventId.trim()) ? Number(eventId.trim()) : 0;
-    const type =
-      typeof parsed.type === "string" && parsed.type.length > 0
-        ? (parsed.type as BridgeEventType)
-        : ((eventType ?? "") as BridgeEventType);
-    if (!type) return null;
-    const payload =
-      parsed.payload && typeof parsed.payload === "object"
-        ? (parsed.payload as Record<string, unknown>)
-        : {};
+    const parsed = JSON.parse(dataLines.join("\n")) as Partial<BridgeEvent> | null;
+    if (
+      typeof parsed?.seq !== "number" || !Number.isSafeInteger(parsed.seq) || parsed.seq <= 0 ||
+      !isNonEmptyString(parsed.sessionId) || !parsed.type || !bridgeEventTypes.has(parsed.type)
+    ) return null;
+    let payload = parsed.payload && typeof parsed.payload === "object" ? parsed.payload : {};
+    if (parsed.type === "turn.failed") {
+      payload = { code: normalizeBridgeErrorCode(payload.code) };
+    }
     return {
-      seq: seqFromBody ?? seqFromId,
+      seq: parsed.seq,
       timestamp: typeof parsed.timestamp === "string" ? parsed.timestamp : "",
-      sessionId: typeof parsed.sessionId === "string" ? parsed.sessionId : defaultSessionId,
+      sessionId: parsed.sessionId,
       ...(typeof parsed.turnId === "string" ? { turnId: parsed.turnId } : {}),
-      type,
+      type: parsed.type,
       payload,
     };
   } catch {
@@ -661,8 +596,7 @@ function parseSseEventFrame(
  * multi-line `data:` frames, `id:`/`event:` fields, `: keepalive` comments,
  * and deterministic `AbortSignal` cleanup.
  *
- * Resolves cleanly when the stream terminates or `signal` aborts; throws
- * `BridgeClientError` on non-2xx responses or unexpected stream failures.
+ * Ends cleanly on EOF or abort. `onOpen` only runs for a live SSE response.
  */
 export async function streamBridgeEvents(
   bridgeUrl: string,
@@ -693,50 +627,41 @@ export async function streamBridgeEvents(
       cache: "no-store",
       mode: "cors",
       credentials: "omit",
+      redirect: "error",
       signal: options.signal,
     });
-  } catch (error) {
-    if (options.signal?.aborted) {
-      return;
-    }
-    const rawMessage = error instanceof Error ? error.message : "Network error";
-    throw new BridgeClientError("network_error", 0, rawMessage, [sessionToken]);
+  } catch {
+    options.signal?.throwIfAborted();
+    throw new BridgeClientError("network_error", 0);
   }
 
-  if (!response.ok) {
-    throw await parseBridgeHttpError(response, [sessionToken]);
+  if (options.signal?.aborted) {
+    await response.body?.cancel().catch(() => {});
+    return;
   }
+  if (!response.ok) throw await parseBridgeHttpError(response);
 
-  if (!response.body) {
-    throw new BridgeClientError(
-      "stream_unavailable",
-      response.status,
-      "Event stream body unavailable",
-      [sessionToken],
-    );
+  const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+  if (!response.body || contentType !== "text/event-stream") {
+    void response.body?.cancel().catch(() => {});
+    throw new BridgeClientError("protocol_mismatch", response.status);
   }
-
-  options.onOpen?.();
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8");
 
   let buffer = "";
   let skipLeadingLf = false;
-  let eventId: string | undefined;
-  let eventType: string | undefined;
+  let lastSeq = afterSeq;
   let dataLines: string[] = [];
 
   const dispatchFrame = () => {
-    if (dataLines.length > 0) {
-      const event = parseSseEventFrame(eventId, eventType, dataLines, sessionId);
-      if (event) {
-        options.onEvent(event);
-      }
-    }
-    eventId = undefined;
-    eventType = undefined;
+    if (options.signal?.aborted) return;
+    const event = parseSseEventFrame(dataLines);
     dataLines = [];
+    if (!event || event.sessionId !== sessionId || event.seq <= lastSeq) return;
+    lastSeq = event.seq;
+    options.onEvent(event);
   };
 
   const processLine = (line: string) => {
@@ -760,13 +685,7 @@ export async function streamBridgeEvents(
         value = value.slice(1);
       }
     }
-    if (field === "id") {
-      if (!value.includes("\0")) {
-        eventId = value;
-      }
-    } else if (field === "event") {
-      eventType = value;
-    } else if (field === "data") {
+    if (field === "data") {
       dataLines.push(value);
     }
   };
@@ -811,8 +730,10 @@ export async function streamBridgeEvents(
   options.signal?.addEventListener("abort", handleAbort, { once: true });
 
   try {
+    options.onOpen?.();
     while (!options.signal?.aborted) {
       const { value, done } = await reader.read();
+      if (options.signal?.aborted) return;
       if (done) {
         buffer += decoder.decode();
         drainBuffer(true);
@@ -821,14 +742,12 @@ export async function streamBridgeEvents(
       if (value) {
         buffer += decoder.decode(value, { stream: true });
         drainBuffer(false);
+        if (options.signal?.aborted) return;
       }
     }
-  } catch (error) {
-    if (options.signal?.aborted) {
-      return;
-    }
-    const rawMessage = error instanceof Error ? error.message : "Stream read failed";
-    throw new BridgeClientError("stream_error", 0, rawMessage, [sessionToken]);
+  } catch {
+    if (options.signal?.aborted) return;
+    throw new BridgeClientError("stream_disconnected", 0);
   } finally {
     options.signal?.removeEventListener("abort", handleAbort);
     try {

@@ -33,17 +33,16 @@ import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import {
   useByoaCopilot,
   type ByoaTranscriptMessage,
+  type QueryInsertHandler,
   type QueryInsertResult,
+  type QuerySqlDraft,
 } from "@/components/byoa/byoa-copilot-provider";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  normalizeLoopbackBridgeUrl,
-  type BridgeAction,
-} from "@/lib/agent-bridge-client";
+import { normalizeBridgeErrorCode, normalizeLoopbackBridgeUrl, type BridgeAction } from "@/lib/agent-bridge-client";
 import {
   DEFAULT_MCP_TOKEN_PLACEHOLDER,
   resolveConfiguredControlHubMcpUrl,
@@ -106,43 +105,29 @@ function translateBridgeError(
   if (code === "no_adapter_available") {
     return t("composer.noAdapterAvailable");
   }
-  const knownCodes = new Set([
-    "invalid_bridge_url",
-    "unauthorized",
-    "rate_limited",
-    "origin_forbidden",
-    "network_error",
-    "turn_in_progress",
-    "session_expired",
-  ]);
-  if (knownCodes.has(code)) {
-    return t(`errors.${code}`);
-  }
-  return t("errors.generic", { code });
+  if (code === "session_expired" || code === "turn_interrupted") return t(`errors.${code}`);
+  return t(`errors.${normalizeBridgeErrorCode(code)}`);
 }
 
 function SqlProposalCard({
-  sql,
+  draft,
   canInsertSql,
   onInsert,
 }: {
-  sql: string;
+  draft: QuerySqlDraft;
   canInsertSql: boolean;
-  onInsert: (sql: string) => QueryInsertResult;
+  onInsert: QueryInsertHandler;
 }) {
+  const { sql } = draft;
   const t = useTranslations("byoa");
   const [insertFeedback, setInsertFeedback] = useState<
-    "idle" | "inserted" | "limit" | "capacity" | "unavailable"
+    "idle" | "inserted" | Exclude<QueryInsertResult, { ok: true }>["reason"]
   >("idle");
   const [copied, setCopied] = useState(false);
 
   function handleInsert() {
-    const result = onInsert(sql);
-    if (result.ok) {
-      setInsertFeedback("inserted");
-    } else {
-      setInsertFeedback(result.reason);
-    }
+    const result = onInsert(draft);
+    setInsertFeedback(result.ok ? "inserted" : result.reason);
   }
 
   async function handleCopySql() {
@@ -200,16 +185,20 @@ function SqlProposalCard({
       </div>
       {insertFeedback === "limit" ||
       insertFeedback === "capacity" ||
-      insertFeedback === "unavailable" ? (
+      insertFeedback === "unavailable" ||
+      insertFeedback === "target_mismatch" ? (
         <p
           role="alert"
+          data-testid="byoa-sql-insert-error"
           className="border-t border-border bg-[var(--status-warning-subtle)] px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300"
         >
           {insertFeedback === "limit"
             ? t("sqlProposal.limitReached")
             : insertFeedback === "capacity"
               ? t("sqlProposal.capacityReached")
-              : t("sqlProposal.unavailable")}
+              : insertFeedback === "target_mismatch"
+                ? t("sqlProposal.targetMismatch")
+                : t("sqlProposal.unavailable")}
         </p>
       ) : null}
     </div>
@@ -218,24 +207,20 @@ function SqlProposalCard({
 
 function TranscriptMessageCard({
   message,
-  action,
   canInsertSql,
   onInsertSql,
 }: {
   message: ByoaTranscriptMessage;
-  action: BridgeAction | null;
   canInsertSql: boolean;
-  onInsertSql: (sql: string) => QueryInsertResult;
+  onInsertSql: QueryInsertHandler;
 }) {
   const t = useTranslations("byoa");
   const [reasoningOpen, setReasoningOpen] = useState(false);
-
+  const { sourceContext } = message;
   const sqlProposals = useMemo(() => {
-    if (message.role !== "assistant" || action !== "query_assist") {
-      return [];
-    }
+    if (message.role !== "assistant" || !sourceContext) return [];
     return extractSqlProposals(message.content);
-  }, [action, message.content, message.role]);
+  }, [message.content, message.role, sourceContext]);
 
   if (message.role === "user") {
     return (
@@ -350,10 +335,10 @@ function TranscriptMessageCard({
         </p>
       ) : null}
 
-      {sqlProposals.map((sql) => (
+      {sourceContext && sqlProposals.map((sql) => (
         <SqlProposalCard
           key={sql}
-          sql={sql}
+          draft={{ ...sourceContext, sql }}
           canInsertSql={canInsertSql}
           onInsert={onInsertSql}
         />
@@ -367,8 +352,9 @@ export function ByoaCopilotDrawer() {
   const {
     open,
     setOpen,
-    bridgeUrl,
-    setBridgeUrl,
+    editableBridgeUrl,
+    setEditableBridgeUrl,
+    pairedBridgeUrl,
     connectionStatus,
     connectionErrorCode,
     capabilities,
@@ -381,6 +367,7 @@ export function ByoaCopilotDrawer() {
     draftPrompt,
     setDraftPrompt,
     turnStatus,
+    streamReconnecting,
     turnErrorCode,
     messages,
     pendingApprovals,
@@ -398,49 +385,103 @@ export function ByoaCopilotDrawer() {
   const [showPairingCode, setShowPairingCode] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupCopied, setSetupCopied] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
 
   const drawerRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const promptInputRef = useRef<HTMLTextAreaElement>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
+  const approvalsRef = useRef<HTMLDivElement>(null);
+  const previousApprovalCountRef = useRef(0);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const mobileViewportRef = useRef(false);
 
-  const normalizedUrl = useMemo(() => normalizeLoopbackBridgeUrl(bridgeUrl), [bridgeUrl]);
-  const urlInvalid = bridgeUrl.trim().length > 0 && normalizedUrl === null;
+  const normalizedUrl = useMemo(() => normalizeLoopbackBridgeUrl(editableBridgeUrl), [editableBridgeUrl]);
+  const urlInvalid = editableBridgeUrl.trim().length > 0 && normalizedUrl === null;
 
   const setupSnippet = useMemo(
     () => buildBridgeSetupSnippet(resolveCurrentOriginForSnippet()),
     [],
   );
 
+  useEffect(() => {
+    if (typeof window.matchMedia !== "function") return;
+    const query = window.matchMedia("(width < 64rem)");
+    const update = () => {
+      mobileViewportRef.current = query.matches;
+      setIsMobileViewport(query.matches);
+    };
+    update();
+    query.addEventListener("change", update);
+    return () => query.removeEventListener("change", update);
+  }, []);
+
   // Manage focus & Escape dismissal cleanly when the drawer opens/closes.
   useEffect(() => {
     if (!open) return;
-    previousFocusRef.current =
-      document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    closeButtonRef.current?.focus();
+    const active = document.activeElement;
+    previousFocusRef.current = active instanceof HTMLElement && active !== document.body ? active : null;
+    const focusDrawer = () => {
+      if (!drawerRef.current?.contains(document.activeElement)) closeButtonRef.current?.focus();
+    };
+    focusDrawer();
+    const frame = window.requestAnimationFrame(focusDrawer);
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented) return;
       if (event.key === "Escape") {
         event.preventDefault();
         setOpen(false);
+        return;
+      }
+      if (event.key !== "Tab" || !mobileViewportRef.current) return;
+      const root = drawerRef.current;
+      if (!root) return;
+      const focusable = Array.from(
+        root.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.getClientRects().length > 0 &&
+        !element.closest('[inert], [hidden], [aria-hidden="true"]'));
+      if (focusable.length === 0) return;
+      const first = focusable[0]!;
+      const last = focusable[focusable.length - 1]!;
+      const active = document.activeElement;
+      if (event.shiftKey && (active === first || !root.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (active === last || !root.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    const containFocus = () => {
+      if (mobileViewportRef.current && !drawerRef.current?.closest('[aria-hidden="true"], [inert]')) {
+        focusDrawer();
       }
     };
     window.addEventListener("keydown", handleKeyDown);
+    document.addEventListener("focusin", containFocus);
     return () => {
+      window.cancelAnimationFrame(frame);
       window.removeEventListener("keydown", handleKeyDown);
+      document.removeEventListener("focusin", containFocus);
       const prev = previousFocusRef.current;
-      if (prev && prev.isConnected) {
-        prev.focus();
-      }
+      const trigger = prev?.isConnected && !prev.closest("[inert]")
+        ? prev : document.getElementById("topbar-byoa-toggle");
+      trigger?.focus();
     };
   }, [open, setOpen]);
 
   useEffect(() => {
-    if (open && transcriptEndRef.current && typeof transcriptEndRef.current.scrollIntoView === "function") {
-      transcriptEndRef.current.scrollIntoView({ block: "end" });
+    const count = pendingApprovals.length;
+    if (open && count > previousApprovalCountRef.current) {
+      approvalsRef.current?.scrollIntoView?.({ block: "start" });
+    } else if (open && count === 0) {
+      transcriptEndRef.current?.scrollIntoView?.({ block: "end" });
     }
-  }, [messages.length, pendingApprovals.length, open]);
+    previousApprovalCountRef.current = open ? count : 0;
+  }, [open, messages.length, pendingApprovals.length]);
 
   if (!open) {
     return null;
@@ -455,18 +496,18 @@ export function ByoaCopilotDrawer() {
     capabilities?.adapters.some((adapter) => adapter.available),
   );
   const contextChips = contextEnvelope ? summarizeContextChips(contextEnvelope) : [];
+  const contextKind = contextEnvelope?.kind === "query_error" && !contextEnvelope.subject.errorCode
+    ? "query_worksheet" : contextEnvelope?.kind;
   const connectionErrorText = translateBridgeError(t, connectionErrorCode);
   const turnErrorText = translateBridgeError(t, turnErrorCode);
 
-  const statusLabel = hasPendingApprovals
-    ? t("status.approvalRequired")
-    : isStreaming
-      ? t("status.streaming")
-      : isPairing
-        ? t("status.pairing")
-        : isConnected
-          ? t("status.connected")
-          : t("status.disconnected");
+  const statusKey = hasPendingApprovals ? "approvalRequired"
+    : streamReconnecting ? "reconnecting"
+      : turnStatus === "starting" || turnStatus === "streaming" || turnStatus === "canceling" || turnStatus === "error"
+        ? turnStatus : connectionStatus;
+  const lastMessageStatus = messages.at(-1)?.status;
+  const announcement = statusKey === "connected" && (lastMessageStatus === "completed" || lastMessageStatus === "canceled")
+    ? t(`status.${lastMessageStatus}`) : t(`status.${statusKey}`);
 
   const statusDotClass = hasPendingApprovals
     ? "bg-[var(--status-warning)] animate-pulse motion-reduce:animate-none"
@@ -479,7 +520,7 @@ export function ByoaCopilotDrawer() {
   async function handlePairSubmit(event: FormEvent) {
     event.preventDefault();
     if (!normalizedUrl || !pairingCode.trim() || isPairing) return;
-    const result = await pair(bridgeUrl, pairingCode);
+    const result = await pair(editableBridgeUrl, pairingCode);
     if (result.ok) {
       setPairingCode("");
       setShowPairingCode(false);
@@ -493,6 +534,13 @@ export function ByoaCopilotDrawer() {
   }
 
   function handlePromptKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (
+      event.nativeEvent.isComposing ||
+      event.keyCode === 229 ||
+      event.defaultPrevented
+    ) {
+      return;
+    }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
       if (draftPrompt.trim() && !isStreaming && !isCanceling) {
@@ -519,8 +567,9 @@ export function ByoaCopilotDrawer() {
       />
       <aside
         ref={drawerRef}
-        role="complementary"
+        role={isMobileViewport ? "dialog" : "complementary"}
         aria-label={t("drawerAriaLabel")}
+        aria-modal={isMobileViewport || undefined}
         data-testid="byoa-copilot-drawer"
         data-connection-status={connectionStatus}
         className="ch-byoa-drawer fixed inset-y-0 right-0 z-[55] flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl transition-[transform,opacity] duration-[var(--motion-spatial)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none dark:shadow-black/60"
@@ -537,7 +586,10 @@ export function ByoaCopilotDrawer() {
               className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border bg-muted/60 px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
             >
               <span className={cn("size-1.5 rounded-full", statusDotClass)} aria-hidden="true" />
-              {statusLabel}
+              {t(`status.${statusKey}`)}
+            </span>
+            <span className="sr-only" role="status" aria-live="polite" data-testid="byoa-status-live">
+              {announcement}
             </span>
           </div>
 
@@ -574,6 +626,7 @@ export function ByoaCopilotDrawer() {
               variant="ghost"
               size="icon-sm"
               aria-label={t("closeDrawer")}
+              id="byoa-drawer-close"
               data-testid="byoa-drawer-close"
               onClick={() => setOpen(false)}
             >
@@ -606,7 +659,7 @@ export function ByoaCopilotDrawer() {
                   </span>
                 </div>
                 <p className="text-muted-foreground">
-                  {t(`context.kinds.${contextEnvelope.kind}`)}
+                  {t(`context.kinds.${contextKind}`)}
                 </p>
               </div>
             ) : null}
@@ -626,9 +679,10 @@ export function ByoaCopilotDrawer() {
                   inputMode="url"
                   autoComplete="off"
                   spellCheck={false}
-                  value={bridgeUrl}
-                  onChange={(event) => setBridgeUrl(event.target.value)}
+                  value={editableBridgeUrl}
+                  onChange={(event) => setEditableBridgeUrl(event.target.value)}
                   placeholder={t("pairing.bridgeUrlPlaceholder")}
+                  disabled={isPairing}
                   aria-invalid={urlInvalid || undefined}
                   className={cn(
                     "font-mono text-xs",
@@ -806,7 +860,7 @@ export function ByoaCopilotDrawer() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="truncate font-mono text-muted-foreground">{bridgeUrl}</span>
+                <span className="truncate font-mono text-muted-foreground">{pairedBridgeUrl}</span>
                 <Badge
                   variant="outline"
                   data-testid="byoa-mcp-badge"
@@ -837,7 +891,7 @@ export function ByoaCopilotDrawer() {
                         {t(`actions.${action}`)}
                       </Badge>
                       <span className="text-muted-foreground">
-                        {t(`context.kinds.${contextEnvelope.kind}`)}
+                        {t(`context.kinds.${contextKind}`)}
                       </span>
                     </div>
                     <span className="font-mono text-[11px] text-muted-foreground">
@@ -904,15 +958,17 @@ export function ByoaCopilotDrawer() {
               )}
 
               {/* High-contrast Approval Cards */}
-              {pendingApprovals.map((approval) => (
-                <ByoaApprovalCard
-                  key={approval.approvalId}
-                  approval={approval}
-                  onResolve={(approvalId, decision, optionId) =>
-                    void resolveApproval(approvalId, decision, optionId)
-                  }
-                />
-              ))}
+              {hasPendingApprovals ? <div ref={approvalsRef} className="space-y-2" data-testid="byoa-approval-section">
+                {pendingApprovals.map((approval) => (
+                  <ByoaApprovalCard
+                    key={approval.approvalId}
+                    approval={approval}
+                    onResolve={(approvalId, decision, optionId) =>
+                      void resolveApproval(approvalId, decision, optionId)
+                    }
+                  />
+                ))}
+              </div> : null}
 
               {/* Transcript */}
               <div className="space-y-2.5" data-testid="byoa-transcript">
@@ -920,7 +976,6 @@ export function ByoaCopilotDrawer() {
                   <TranscriptMessageCard
                     key={message.id}
                     message={message}
-                    action={action}
                     canInsertSql={canInsertSql}
                     onInsertSql={insertSqlIntoWorksheet}
                   />

@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -35,6 +35,14 @@ const MOCK_CAPABILITIES = {
   ],
   workspaces: [{ id: "ws-1", label: "order-service" }],
 };
+
+function pairingResponse(sessionToken: string) {
+  return Response.json({
+    sessionToken,
+    expiresAt: "2026-12-05T20:00:00Z",
+    capabilities: MOCK_CAPABILITIES,
+  });
+}
 
 function createControlledSseStream() {
   const encoder = new TextEncoder();
@@ -132,8 +140,12 @@ function collectLeafKeys(node: Record<string, unknown>, prefix = ""): string[] {
 
 describe("ByoaCopilotDrawer", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
+  const scrollDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView");
+  const scrollIntoView = vi.fn();
 
   beforeEach(() => {
+    scrollIntoView.mockClear();
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
     window.localStorage.clear();
@@ -141,6 +153,8 @@ describe("ByoaCopilotDrawer", () => {
   });
 
   afterEach(() => {
+    if (scrollDescriptor) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", scrollDescriptor);
+    else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
     vi.unstubAllGlobals();
     window.localStorage.clear();
     window.sessionStorage.clear();
@@ -188,18 +202,12 @@ describe("ByoaCopilotDrawer", () => {
       en.byoa.errors.rate_limited,
     );
 
-    // Pair cleanly — token MUST stay in React memory only
-    fetchMock.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          sessionToken: "mem_only_token_secret_42",
-          expiresAt: "2026-12-05T20:00:00Z",
-          capabilities: MOCK_CAPABILITIES,
-        }),
-        { status: 200 },
-      ),
-    );
+    // Pair cleanly — URL edits are locked while the request is pending.
+    const pendingPair = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pendingPair.promise);
     await user.click(connectButton);
+    expect(urlInput).toBeDisabled();
+    await act(async () => pendingPair.resolve(pairingResponse("mem_only_token_secret_42")));
 
     await waitFor(() => {
       expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute(
@@ -274,9 +282,16 @@ describe("ByoaCopilotDrawer", () => {
     await user.click(screen.getByTestId("byoa-connect-button"));
     await screen.findByTestId("byoa-prompt-input");
 
-    // Click quick prompt chip and submit
+    // Enter commits an IME candidate first. Only ordinary Enter sends the turn.
     await user.click(screen.getByTestId("byoa-quick-prompt-diagnose"));
-    await user.click(screen.getByTestId("byoa-send-button"));
+    const composer = screen.getByTestId("byoa-prompt-input");
+    fireEvent.keyDown(composer, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(composer, { key: "Enter", keyCode: 229 });
+    composer.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+    fireEvent.keyDown(composer, { key: "Enter" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(composer).toHaveValue(en.byoa.quickPrompts.query_assist.diagnose);
+    fireEvent.keyDown(composer, { key: "Enter" });
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -363,9 +378,13 @@ describe("ByoaCopilotDrawer", () => {
     const insertBtn = screen.getByTestId("byoa-insert-sql-button");
     await user.click(insertBtn);
     expect(insertHandler).toHaveBeenCalledTimes(1);
-    expect(insertHandler).toHaveBeenCalledWith(
-      "SELECT id, status FROM orders WHERE status = 'pending' LIMIT 20;",
-    );
+    expect(insertHandler).toHaveBeenCalledWith({
+      sql: "SELECT id, status FROM orders WHERE status = 'pending' LIMIT 20;",
+      targetId: 30,
+      engine: "postgresql",
+      database: "orders",
+      schema: "public",
+    });
     expect(insertBtn).toHaveTextContent(en.byoa.sqlProposal.inserted);
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/execute")),
@@ -482,6 +501,8 @@ describe("ByoaCopilotDrawer", () => {
     // Approval card renders and NEVER auto-approves
     const card = await screen.findByTestId("byoa-approval-card-appr_cmd_1");
     expect(card).toHaveTextContent("git status -s");
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByTestId("byoa-approval-section"));
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "start" });
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/approvals/")),
     ).toBe(false);
@@ -514,11 +535,16 @@ describe("ByoaCopilotDrawer", () => {
           options: [
             { optionId: "allow_once", name: "Allow once", kind: "allow_once" },
             { optionId: "reject_once", name: "Reject", kind: "reject_once" },
+            { optionId: "unrecognized", name: "Allow?", kind: "allow_sometimes" },
+            { optionId: "missing", name: "Unnamed permission type" },
           ],
         },
       });
     });
     await screen.findByTestId("byoa-approval-card-appr_acp_2");
+    expect(screen.getByTestId("byoa-approval-option-unrecognized")).toBeDisabled();
+    expect(screen.getByTestId("byoa-approval-option-missing")).toBeDisabled();
+    expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.approvalRequired);
     await user.click(screen.getByTestId("byoa-approval-option-reject_once"));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
@@ -593,6 +619,9 @@ describe("ByoaCopilotDrawer", () => {
       if (url.endsWith("/v1/sessions/sess_esc/turns")) {
         return new Response(JSON.stringify({ turnId: "turn_esc" }), { status: 202 });
       }
+      if (url.endsWith("/v1/sessions/sess_esc/cancel")) {
+        return Response.json({ canceled: true });
+      }
       if (url.includes("/approvals/appr_cancel_1")) {
         return new Response(
           JSON.stringify({ approvalId: "appr_cancel_1", decision: "cancel" }),
@@ -644,15 +673,72 @@ describe("ByoaCopilotDrawer", () => {
       );
     });
 
-    // Escape closes the drawer cleanly
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:4318/v1/sessions/sess_esc/cancel", expect.objectContaining({ method: "POST" }),
+    );
+
+    // A nested control can consume Escape before the drawer handles it.
+    const prompt = screen.getByTestId("byoa-prompt-input");
+    prompt.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+    fireEvent.keyDown(prompt, { key: "Escape" });
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
+  });
+
+  it("contains focus on mobile and restores it to the topbar when the opener disappears", async () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
+      .mockReturnValue({ length: 1 } as DOMRectList);
+    function Surface({ showTrigger }: { showTrigger: boolean }) {
+      const { setOpen } = useByoaCopilot();
+      return (
+        <>
+          <button id="topbar-byoa-toggle">Topbar</button>
+          {showTrigger && <button onClick={() => setOpen(true)}>Open agent</button>}
+          <ByoaCopilotDrawer />
+        </>
+      );
+    }
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>{children}</ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+    const user = userEvent.setup();
+    try {
+      const { rerender } = render(<Surface showTrigger />, { wrapper });
+      await user.click(screen.getByRole("button", { name: "Open agent" }));
+      expect(screen.getByRole("dialog", { name: en.byoa.drawerAriaLabel })).toHaveAttribute("aria-modal", "true");
+      const close = screen.getByTestId("byoa-drawer-close");
+      expect(close).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(screen.getByTestId("byoa-setup-toggle")).toHaveFocus();
+      await user.tab();
+      expect(close).toHaveFocus();
+      rerender(<Surface showTrigger={false} />);
+      await user.keyboard("{Escape}");
+      expect(screen.getByRole("button", { name: "Topbar" })).toHaveFocus();
+    } finally {
+      clientRects.mockRestore();
+    }
   });
 
   it("maintains complete EN and zh-CN i18n parity for byoa messages", () => {
     const enKeys = collectLeafKeys(en.byoa as unknown as Record<string, unknown>);
     const zhKeys = collectLeafKeys(zhCN.byoa as unknown as Record<string, unknown>);
     expect(zhKeys).toEqual(enKeys);
+    expect(zhCN.byoa.quickPrompts.query_assist.explain).toBe("分析并优化查询计划");
+    expect(zhCN.byoa.quickPrompts.query_assist.explain).not.toMatch(/执行|运行/);
+    expect(en.byoa.sqlProposal.badge).toBe("SQL draft");
+    expect(zhCN.byoa.sqlProposal.badge).toBe("SQL 草稿");
+    for (const messages of [en, zhCN]) {
+      expect(messages.byoa.errors.network_error).toContain("--allow-origin");
+      expect(Object.keys(messages.byoa.errors)).toEqual(expect.arrayContaining([
+        "forbidden", "session_limit_reached", "adapter_unavailable", "internal_error", "payload_too_large",
+        "rate_limited", "unauthorized", "turn_in_progress", "protocol_mismatch",
+      ]));
+    }
     expect(enKeys.length).toBeGreaterThan(40);
   });
 });

@@ -690,12 +690,21 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   const { registerQueryInsertHandler } = useByoaCopilot();
   useEffect(() => {
-    return registerQueryInsertHandler((statement: string) => {
+    return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
-      const editorMode = target?.capability.editorMode;
-      if (editorMode === "redis" || editorMode === "mongo") {
+      if (targetId !== source.targetResourceId || (engine && engine !== target?.connectionContext.engine)) {
+        return { ok: false, reason: "target_mismatch" };
+      }
+      if (!target || target.capability.editorMode === "redis" || target.capability.editorMode === "mongo") {
         return { ok: false, reason: "unavailable" };
+      }
+      if (target.connectionContext.engine === "postgresql" && database &&
+        !target.connections?.some((row) =>
+          row.database === database && row.enabled && row.runtime === "secret_resolved",
+        )
+      ) {
+        return { ok: false, reason: "target_mismatch" };
       }
       if (session.list.length >= MAX_WORKSHEETS) {
         setWorksheetLimitReached(true);
@@ -703,10 +712,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       }
       const restored = session.restoreDraft(
         {
-          targetId: source.targetResourceId,
-          statement,
-          activeDatabase: source.activeDatabase,
-          activeSchema: source.activeSchema,
+          targetId,
+          statement: sql,
+          activeDatabase: database ?? null,
+          activeSchema: schema ?? null,
         },
         { enforceWorkspaceBudget: true },
       );
@@ -1488,6 +1497,21 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
             <span className="hidden sm:inline">{t("sqlFile.download")}</span>
           </Button>
         )}
+        {worksheetTarget ? (
+          <ByoaTriggerButton
+            action="query_assist"
+            compact
+            buildEnvelope={() =>
+              buildQueryErrorContext({
+                targetId: activeWorksheet.targetResourceId,
+                engine: worksheetEngine,
+                database: activeWorksheet.activeDatabase,
+                schema: resolvedSchema,
+              })
+            }
+            data-testid="query-workbench-byoa-trigger"
+          />
+        ) : null}
         {renamingWorksheetId === null ? (
           <>
             <button

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Topbar } from "@/components/app-shell/topbar";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
+import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL } from "@/lib/agent-bridge-client";
 import messages from "@/messages/en.json";
 
 const replace = vi.fn();
@@ -352,6 +353,54 @@ describe("Topbar", () => {
         );
       });
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it.each(["revoked", "unreachable"])("signs out after the local bridge is %s", async (outcome) => {
+      const user = userEvent.setup();
+      const revocation = Promise.withResolvers<Response>();
+      const bridgeRevoke = `${DEFAULT_BRIDGE_URL}/v1/auth/session`;
+      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
+        if (url === `${DEFAULT_BRIDGE_URL}/v1/pair`) {
+          return Promise.resolve(Response.json({
+            sessionToken: "paired-token",
+            expiresAt: "2026-12-05T20:00:00Z",
+            capabilities: {
+              protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0",
+              mcpConfigured: false, adapters: [], workspaces: [],
+            },
+          }));
+        }
+        if (url === bridgeRevoke) return revocation.promise;
+        return Promise.resolve(init?.method === "DELETE"
+          ? new Response(null, { status: 204 }) : new Response(null, { status: 401 }));
+      });
+      render(
+        <NextIntlClientProvider locale="en" messages={messages}>
+          <ByoaCopilotProvider>
+            <Topbar pathname="/overview" />
+            <ByoaCopilotDrawer />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      const toggle = screen.getByTestId("topbar-byoa-toggle");
+      expect(toggle).toHaveAccessibleName(/not paired/i);
+      await user.click(toggle);
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-OK");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await waitFor(() => expect(toggle).toHaveAccessibleName(/paired with local bridge/i));
+      await user.click(screen.getByTestId("byoa-drawer-close"));
+      await openMenuAndClickSignOut(user);
+
+      expect(fetchMock).toHaveBeenCalledWith(bridgeRevoke, expect.objectContaining({
+        method: "DELETE", keepalive: true, headers: expect.objectContaining({ Authorization: "Bearer paired-token" }),
+      }));
+      expect(fetchMock).not.toHaveBeenCalledWith("/api/operator-session", expect.objectContaining({ method: "DELETE" }));
+      expect(locationMock.replace).not.toHaveBeenCalled();
+      if (outcome === "revoked") revocation.resolve(new Response(null, { status: 204 }));
+      await waitFor(() => {
+        expect(fetchMock).toHaveBeenCalledWith("/api/operator-session", expect.objectContaining({ method: "DELETE" }));
+        expect(locationMock.replace).toHaveBeenCalledWith("http://localhost:3100/login");
+      }, { timeout: 2500 });
     });
 
     it("fails closed on network failure: stays in the console and never presents a logged-out state", async () => {

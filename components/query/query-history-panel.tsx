@@ -159,11 +159,14 @@ function HistoryDetailSheet({
   const previewCopy = useStatementPreviewCopy();
   const errorCopy = useHistoryErrorCopy();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const byoaHandoffRef = useRef(false);
 
-  const finalFocus = useCallback((): HTMLElement | false | void => {
+  const finalFocus = useCallback((): HTMLElement | false => {
+    if (byoaHandoffRef.current) {
+      return document.getElementById("byoa-drawer-close") ?? false;
+    }
     const el = triggerRef.current;
-    if (el && el.isConnected) return el;
-    return false;
+    return el?.isConnected ? el : false;
   }, [triggerRef]);
 
   const initialFocus = useCallback((): HTMLElement | false | void => {
@@ -181,7 +184,10 @@ function HistoryDetailSheet({
         if (!nextOpen) onClose();
       }}
       onOpenChangeComplete={(nextOpen) => {
-        if (!nextOpen) onClosed();
+        if (!nextOpen) {
+          byoaHandoffRef.current = false;
+          onClosed();
+        }
       }}
     >
       <SheetContent
@@ -282,7 +288,10 @@ function HistoryDetailSheet({
                   durationMs: execution.durationMs,
                 })
               }
-              onTriggered={onClose}
+              onTriggered={() => {
+                byoaHandoffRef.current = true;
+                onClose();
+              }}
               data-testid="history-detail-byoa-trigger"
             />
             <Button type="button" variant="outline" ref={closeButtonRef} onClick={onClose}>{t("history.detail.close")}</Button>

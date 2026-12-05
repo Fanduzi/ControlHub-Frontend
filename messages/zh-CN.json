@@ -2619,6 +2619,12 @@
   "byoa": {
     "topbarToggle": "BYOA",
     "topbarAriaLabel": "BYOA 本地协查",
+    "topbarStatus": {
+      "idle": "未配对本地桥接服务",
+      "connected": "已配对本地桥接服务",
+      "streaming": "本地智能体正在响应",
+      "approval": "本地智能体正在等待确认"
+    },
     "drawerTitle": "本地智能体协查",
     "drawerAriaLabel": "本地智能体协查抽屉",
     "closeDrawer": "关闭本地智能体协查",
@@ -2627,7 +2633,13 @@
       "disconnected": "未连接",
       "pairing": "配对中…",
       "connected": "已连接",
+      "starting": "正在启动本轮…",
       "streaming": "响应中",
+      "reconnecting": "正在重新连接…",
+      "canceling": "正在停止…",
+      "completed": "本轮已完成",
+      "canceled": "本轮已取消",
+      "error": "本轮已中断",
       "approvalRequired": "待确认"
     },
     "pairing": {
@@ -2666,12 +2678,13 @@
       "attachedHeading": "已关联控制台上下文",
       "emptyTitle": "请先从控制台页面附加上下文",
       "emptyDescription": "本地智能体协查仅面向受治理的控制台场景，不提供无上下文泛聊。请在以下页面点击“本地协查”：",
-      "surfaceQuery": "查询工作台 — 查询错误、Explain 计划与执行历史",
+      "surfaceQuery": "查询工作台 — 工作表、查询错误、Explain 计划与执行历史",
       "surfaceInvestigation": "服务与已保存排查 — 关联发布记录与依赖影响",
       "surfaceTopology": "资源与环境拓扑 — 爆炸半径与依赖影响分析",
       "redactedBadge": "执行记录已脱敏",
       "mcpToolsLabel": "推荐 MCP 工具",
       "kinds": {
+        "query_worksheet": "工作表",
         "query_error": "查询错误",
         "query_explain": "Explain 计划",
         "query_execution": "执行记录",
@@ -2682,7 +2695,7 @@
     },
     "quickPrompts": {
       "query_assist": {
-        "explain": "解释并优化执行计划",
+        "explain": "分析并优化查询计划",
         "diagnose": "诊断查询错误",
         "draftSql": "起草只读 SELECT 查询"
       },
@@ -2714,16 +2727,17 @@
       "toolFailed": "失败"
     },
     "sqlProposal": {
-      "badge": "只读 SQL 建议",
+      "badge": "SQL 草稿",
       "insertButton": "插入工作表草稿",
       "inserted": "已插入草稿",
-      "insertHelper": "仅载入草稿，需手动点击运行才会执行",
+      "insertHelper": "仅载入草稿 — 点击运行后由后端强制执行只读治理",
       "openWorkbenchHint": "打开查询工作台即可一键载入草稿",
       "copyButton": "复制 SQL",
       "copied": "已复制",
       "limitReached": "工作表数量已达上限，请先关闭标签页",
       "capacityReached": "工作区存储配额已满",
-      "unavailable": "当前查询目标不支持插入 SQL 草稿"
+      "unavailable": "当前查询目标不支持插入 SQL 草稿",
+      "targetMismatch": "该草稿生成时绑定的目标、数据库或 Schema 与当前工作表不一致，请先切换到对应目标再插入。"
     },
     "approval": {
       "badge": "需要人工确认",
@@ -2738,17 +2752,30 @@
       "decline": "拒绝",
       "cancelTurn": "取消本轮",
       "submitting": "提交决定中…",
+      "unsupportedOption": "该选项不受支持，无法在此批准。",
       "helper": "ControlHub 绝不会自动批准本地智能体的执行请求。"
     },
     "errors": {
-      "invalid_bridge_url": "桥接地址必须为本机回环源（127.0.0.1、localhost 或 [::1]）。",
       "unauthorized": "配对码或会话已失效或被拒绝，请重新配对。",
       "rate_limited": "失败次数过多，配对已锁定。请重启本地桥接服务以生成新的配对码。",
-      "origin_forbidden": "本地桥接服务拒绝了当前来源。请使用匹配当前控制台的 --allow-origin 参数重启。",
-      "network_error": "无法连接本地桥接服务，请确认其已在回环地址上运行。",
+      "network_error": "无法连接本地桥接服务，请检查回环地址，并使用匹配当前控制台的 --allow-origin 参数启动。",
       "turn_in_progress": "当前会话已有正在运行的轮次。",
-      "session_expired": "桥接会话已过期，请重新配对后继续。",
-      "generic": "桥接请求失败（{code}）。"
+      "forbidden": "本地桥接服务拒绝了请求，请检查回环地址和 --allow-origin 参数。",
+      "session_limit_reached": "本地桥接服务会话数已达上限，请关闭会话或重启服务。",
+      "adapter_unavailable": "所选本地智能体适配器不可用。",
+      "internal_error": "本地桥接服务内部错误，请查看其日志。",
+      "payload_too_large": "请求或响应超出本地桥接服务的大小限制。",
+      "protocol_mismatch": "本地桥接服务协议版本不兼容，请升级 controlhub-agent-bridge。",
+      "bad_request": "本地桥接服务拒绝了该请求格式。",
+      "not_found": "本地桥接服务已不存在该会话或确认请求。",
+      "invalid_loopback_url": "桥接地址必须为本机回环源（127.0.0.1、localhost 或 [::1]）。",
+      "unknown_error": "本地桥接服务发生未识别的错误。",
+      "stream_disconnected": "事件流在轮次结束前断开。",
+      "turn_failed": "本地智能体本轮执行失败。",
+      "turn_canceled": "本地智能体本轮已取消。",
+      "turn_interrupted": "桥接服务未能确认取消。控制台已关闭该会话，你可以发送新提示。",
+      "approval_failed": "确认决定无法应用。",
+      "session_expired": "桥接会话已过期，请重新配对后继续。"
     }
   }
 }

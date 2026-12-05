@@ -17,15 +17,12 @@ interface ByoaApprovalCardProps {
   ) => void;
 }
 
-function decisionForOption(option: BridgeApprovalOption): BridgeApprovalDecision {
-  const kind = (option.kind ?? "").toLowerCase();
-  if (kind.startsWith("reject") || kind.includes("deny") || kind.includes("decline")) {
-    return "decline";
-  }
-  if (kind.includes("cancel")) {
-    return "cancel";
-  }
-  return "approve";
+function decisionForOption(
+  option: BridgeApprovalOption,
+): BridgeApprovalDecision | null {
+  if (option.kind === "allow_once" || option.kind === "allow_always") return "approve";
+  if (option.kind === "reject_once" || option.kind === "reject_always") return "decline";
+  return null;
 }
 
 export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps) {
@@ -36,7 +33,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
     approval.kind === "permission"
       ? approval.kind
       : "permission";
-  const hasOptions = Array.isArray(approval.options) && approval.options.length > 0;
+  const options = approval.options;
   const submitting = Boolean(approval.submitting);
 
   return (
@@ -87,35 +84,26 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
       ) : null}
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
-        {hasOptions ? (
-          <>
-            {approval.options!.map((option) => {
-              const decision = decisionForOption(option);
-              return (
-                <Button
-                  key={option.optionId}
-                  type="button"
-                  size="sm"
-                  variant={decision === "approve" ? "default" : "outline"}
-                  disabled={submitting}
-                  data-testid={`byoa-approval-option-${option.optionId}`}
-                  onClick={() => onResolve(approval.approvalId, decision, option.optionId)}
-                >
-                  {option.name}
-                </Button>
-              );
-            })}
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={submitting}
-              data-testid={`byoa-approval-cancel-${approval.approvalId}`}
-              onClick={() => onResolve(approval.approvalId, "cancel")}
-            >
-              {t("approval.cancelTurn")}
-            </Button>
-          </>
+        {options !== undefined ? (
+          options.map((option) => {
+            const decision = decisionForOption(option);
+            return (
+              <Button
+                key={option.optionId}
+                type="button"
+                size="sm"
+                variant={decision === "approve" ? "default" : "outline"}
+                disabled={submitting || decision === null}
+                title={decision === null ? t("approval.unsupportedOption") : undefined}
+                data-testid={`byoa-approval-option-${option.optionId}`}
+                onClick={() => {
+                  if (decision) onResolve(approval.approvalId, decision, option.optionId);
+                }}
+              >
+                {option.name}
+              </Button>
+            );
+          })
         ) : (
           <>
             <Button
@@ -139,18 +127,18 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
             >
               {t("approval.decline")}
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              disabled={submitting}
-              data-testid={`byoa-approval-cancel-${approval.approvalId}`}
-              onClick={() => onResolve(approval.approvalId, "cancel")}
-            >
-              {t("approval.cancelTurn")}
-            </Button>
           </>
         )}
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          disabled={submitting}
+          data-testid={`byoa-approval-cancel-${approval.approvalId}`}
+          onClick={() => onResolve(approval.approvalId, "cancel")}
+        >
+          {t("approval.cancelTurn")}
+        </Button>
       </div>
 
       <p className="text-[11px] text-muted-foreground">
