@@ -52,6 +52,11 @@ vi.mock("@/services/topology", () => ({
   },
 }));
 
+vi.mock("@/lib/clipboard", () => ({
+  copyToClipboard: vi.fn().mockResolvedValue(true),
+}));
+
+import { copyToClipboard } from "@/lib/clipboard";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { TopologyPanel } from "@/components/blocks/topology-panel";
 import type { TopologyResponse } from "@/types/resource";
@@ -777,6 +782,71 @@ describe("TopologyPanel", () => {
     await user.click(screen.getByTestId("topology-exit-expanded"));
     await waitFor(() => {
       expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+    });
+  });
+
+  it("hides agent context handoff in candidate workspace without root and copies focused node context from popup", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    vi.mocked(copyToClipboard).mockClear();
+
+    // Candidate workspace (no root selected) hides the copy button
+    pathname = "/topology";
+    searchParams = new URLSearchParams("environment=prod");
+    mockGetEnvironmentTopology.mockResolvedValueOnce({
+      ...mockTopologyResponse,
+      candidates: mockTopologyResponse.nodes,
+    });
+    const candidateView = renderWithProviders(<TopologyPanel environmentId={7} urlSync />);
+    await waitFor(() => expect(screen.getByTestId("topology-candidate-workspace")).toBeInTheDocument());
+    expect(screen.queryByTestId("topology-copy-agent-context")).toBeNull();
+    candidateView.unmount();
+
+    // Resource topology shows control-bar copy button and node-popup copy button with focused node metadata
+    pathname = "/resources/1";
+    searchParams = new URLSearchParams();
+    mockGetTopology.mockResolvedValueOnce({
+      ...mockTopologyResponse,
+      truncated: true,
+      problems: [
+        {
+          resourceId: 2,
+          resourceName: "order-mysql-primary-prod",
+          resourceType: "database_instance",
+          severity: "warning",
+          problems: [{ severity: "warning", code: "single_point_of_failure", message: "spof" }],
+        },
+      ],
+    });
+    renderWithProviders(<TopologyPanel resourceId={1} />);
+
+    const barCopyButton = await screen.findByTestId("topology-copy-agent-context");
+    await waitFor(() => expect(barCopyButton).toBeEnabled());
+    await user.click(barCopyButton);
+
+    const barText = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
+    const barEnvelope = JSON.parse(barText.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(barEnvelope.kind).toBe("topology");
+    expect(barEnvelope.subject).toMatchObject({
+      rootResourceId: 1,
+      depth: 1,
+      direction: "both",
+      truncated: true,
+      problemCount: 1,
+    });
+    expect("focusedNodeId" in barEnvelope.subject).toBe(false);
+
+    // Clicking a node opens the popup with Copy agent context passing focusedNodeId & focusedNodeName
+    await user.click(screen.getByTestId("topology-node-2"));
+    const popupCopyButton = await screen.findByTestId("topology-node-copy-agent-context");
+    await user.click(popupCopyButton);
+
+    const popupText = vi.mocked(copyToClipboard).mock.calls[1]?.[0] ?? "";
+    const popupEnvelope = JSON.parse(popupText.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(popupEnvelope.kind).toBe("topology");
+    expect(popupEnvelope.subject).toMatchObject({
+      rootResourceId: 1,
+      focusedNodeId: 2,
+      focusedNodeName: "Order MySQL Primary Prod",
     });
   });
 });

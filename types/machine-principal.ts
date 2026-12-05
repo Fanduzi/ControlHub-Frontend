@@ -7,7 +7,19 @@ export const MACHINE_PRINCIPAL_SCOPES = [
   { value: "deployments:write", label: "Deployments write" },
 ] as const;
 
-export type MachineScope = (typeof MACHINE_PRINCIPAL_SCOPES)[number]["value"];
+export const PERSONAL_MACHINE_SCOPES = [
+  { value: "governed-select", label: "Governed select" },
+  { value: "inventory:read", label: "Inventory read" },
+  { value: "relations:read", label: "Relations read" },
+  { value: "investigations:read", label: "Investigations read" },
+  { value: "investigations:draft", label: "Investigations draft" },
+] as const;
+
+export type PersonalMachineScope = (typeof PERSONAL_MACHINE_SCOPES)[number]["value"];
+
+export type MachineScope =
+  | (typeof MACHINE_PRINCIPAL_SCOPES)[number]["value"]
+  | PersonalMachineScope;
 
 export type MachineCredential = {
   id: number;
@@ -29,11 +41,13 @@ export type MachinePrincipal = {
   createdAt: string;
 };
 
-/** Safe lifecycle metadata returned by the administrator list endpoint. */
+/** Safe lifecycle metadata returned by list endpoints. */
 export type MachineCredentialLifecycle = Pick<
   MachineCredential,
   "id" | "createdAt" | "expiresAt" | "lastUsedAt" | "revokedAt"
->;
+> & {
+  scopes?: MachineScope[];
+};
 
 export type MachinePrincipalListItem = MachinePrincipal & {
   ownerInvalidated?: boolean;

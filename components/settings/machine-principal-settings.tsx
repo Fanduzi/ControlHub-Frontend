@@ -17,6 +17,7 @@ import {
 } from "@/services/machine-principals";
 import {
   MACHINE_PRINCIPAL_SCOPES,
+  PERSONAL_MACHINE_SCOPES,
   type MachineCredential,
   type MachineCredentialLifecycle,
   type MachinePrincipal,
@@ -120,8 +121,15 @@ export function MachinePrincipalSettings() {
   }
 
   function lifecycleOf(credential: MachineCredential): MachineCredentialLifecycle {
-    const { id, createdAt, expiresAt, lastUsedAt, revokedAt } = credential;
-    return { id, createdAt, expiresAt, lastUsedAt, revokedAt };
+    const { id, createdAt, expiresAt, lastUsedAt, revokedAt, scopes: credentialScopes } = credential;
+    return {
+      id,
+      createdAt,
+      expiresAt,
+      lastUsedAt,
+      revokedAt,
+      ...(credentialScopes?.length ? { scopes: credentialScopes } : {}),
+    };
   }
 
   function addIssuedCredential(principal: MachinePrincipal, credential: MachineCredential) {
@@ -359,7 +367,7 @@ export function MachinePrincipalSettings() {
           <fieldset className="mt-4">
             <legend className="text-sm font-medium text-foreground">{copy.replacementScopes}</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {(rotation.item.ownerUserId ? MACHINE_PRINCIPAL_SCOPES.filter((scope) => scope.value === "governed-select") : MACHINE_PRINCIPAL_SCOPES).map((scope) => (
+              {(rotation.item.ownerUserId ? PERSONAL_MACHINE_SCOPES : MACHINE_PRINCIPAL_SCOPES).map((scope) => (
                 <label key={scope.value} className="flex items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"

@@ -7,11 +7,13 @@ import { useTheme } from "next-themes";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, ChevronRight, Download, FileUp, ListTree, Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { buildQueryErrorContext, buildQueryExplainContext } from "@/lib/agent-context";
 
 import type { QueryTarget } from "@/types/query-target";
 import type {
@@ -1780,6 +1782,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               error={activeWorksheet.error}
               schemaStore={schemaStore}
               targetId={activeWorksheet.targetResourceId}
+              targetName={worksheetTarget?.displayName || worksheetTarget?.resourceName}
+              environmentName={worksheetTarget?.connectionContext.environment}
               activeDatabase={effectiveCompletionDatabase}
               activeSchema={resolvedSchema}
               metadataError={metadataError}
@@ -1856,6 +1860,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
             restoreError={historyRestoreError}
             isRestoringStatement={isRestoringHistoryStatement}
             restoreBlocked={worksheets.length >= MAX_WORKSHEETS}
+            environmentName={worksheetTarget?.connectionContext.environment}
           />
         </div>
       ) : displayedTab === "savedStatements" && worksheetTarget ? (
@@ -2131,6 +2136,8 @@ function ReadyWorksheet({
   error,
   schemaStore,
   targetId,
+  targetName,
+  environmentName,
   activeDatabase,
   activeSchema,
   metadataError,
@@ -2185,6 +2192,8 @@ function ReadyWorksheet({
   error: QueryExecuteError | null;
   schemaStore: SchemaCatalog;
   targetId: number;
+  targetName?: string;
+  environmentName?: string;
   activeDatabase: string | null;
   activeSchema: string | null;
   metadataError: boolean;
@@ -2539,7 +2548,18 @@ function ReadyWorksheet({
         {batch ? (
           <WorksheetBatchPanel key={batch.id} batch={batch} exportEnabled={exportEnabled} postgres={engine === "postgresql"} />
         ) : error ? (
-          <ExecuteErrorPanel error={error} onRetry={onRun} engine={mongo ? "mongo" : redis ? "redis" : undefined} />
+          <ExecuteErrorPanel
+            error={error}
+            onRetry={onRun}
+            engine={mongo ? "mongo" : redis ? "redis" : undefined}
+            targetId={targetId}
+            targetName={targetName}
+            targetEngine={engine}
+            database={activeDatabase}
+            schema={activeSchema}
+            environmentName={environmentName}
+            templateMode={templateMode}
+          />
         ) : result ? (
           <>
             <ExecuteResult
@@ -2621,6 +2641,12 @@ function ReadyWorksheet({
             onRetry={onExplain}
             triggerRef={explainTriggerRef}
             fallbackFocusRef={runButtonRef}
+            targetId={targetId}
+            targetName={targetName}
+            targetEngine={engine}
+            database={activeDatabase}
+            schema={activeSchema}
+            environmentName={environmentName}
           />
         )}
         </div>
@@ -2805,12 +2831,24 @@ function ExplainPanel({
   onRetry,
   triggerRef,
   fallbackFocusRef,
+  targetId,
+  targetName,
+  targetEngine,
+  database,
+  schema,
+  environmentName,
 }: {
   state: ExplainState;
   onClose: () => void;
   onRetry: () => void;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
   fallbackFocusRef?: React.RefObject<HTMLButtonElement | null>;
+  targetId: number;
+  targetName?: string;
+  targetEngine?: string;
+  database: string | null;
+  schema: string | null;
+  environmentName?: string;
 }) {
   const t = useTranslations("queryWorkbench");
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -2923,17 +2961,39 @@ function ExplainPanel({
             </SlidingSegmentedControl>
           ) : null}
         </div>
-        <Button
-          ref={closeRef}
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={handleClose}
-          aria-label={t("explain.close")}
-          data-testid="explain-close"
-        >
-          {t("explain.close")}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {state.status === "ready" && state.response ? (
+            <CopyAgentContextButton
+              compact
+              buildEnvelope={() =>
+                buildQueryExplainContext({
+                  path: typeof window !== "undefined" ? window.location.pathname : "/query",
+                  environment: environmentName ? { name: environmentName } : undefined,
+                  targetId: state.response!.targetResourceId || targetId,
+                  targetName,
+                  engine: state.response!.engine || targetEngine,
+                  database,
+                  schema,
+                  risks: state.response!.risks,
+                  nodeCount: state.response!.nodes.length,
+                  truncated: state.response!.truncated,
+                })
+              }
+              data-testid="explain-copy-agent-context"
+            />
+          ) : null}
+          <Button
+            ref={closeRef}
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={handleClose}
+            aria-label={t("explain.close")}
+            data-testid="explain-close"
+          >
+            {t("explain.close")}
+          </Button>
+        </div>
       </div>
 
       {state.status === "loading" && (
@@ -4016,10 +4076,24 @@ function ExecuteErrorPanel({
   error,
   onRetry,
   engine,
+  targetId,
+  targetName,
+  targetEngine,
+  database,
+  schema,
+  environmentName,
+  templateMode,
 }: {
   error: QueryExecuteError;
   onRetry: () => void;
   engine?: "redis" | "mongo";
+  targetId: number;
+  targetName?: string;
+  targetEngine?: string;
+  database: string | null;
+  schema: string | null;
+  environmentName?: string;
+  templateMode?: boolean;
 }) {
   const t = useTranslations("queryWorkbench");
   const copyCode = executeErrorCopyCode(error.code);
@@ -4036,11 +4110,29 @@ function ExecuteErrorPanel({
         <TriangleAlert className="size-4 shrink-0" aria-hidden />
         {validationCopy !== null && copyCode === "validation_failed" ? t(validationCopy) : t(`error.${copyCode}`)}
       </p>
-      {showRetry ? (
-        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          {t("error.retry")}
-        </Button>
-      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {showRetry ? (
+          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+            {t("error.retry")}
+          </Button>
+        ) : null}
+        <CopyAgentContextButton
+          buildEnvelope={() =>
+            buildQueryErrorContext({
+              path: typeof window !== "undefined" ? window.location.pathname : "/query",
+              environment: environmentName ? { name: environmentName } : undefined,
+              targetId,
+              targetName,
+              engine: targetEngine,
+              database,
+              schema,
+              errorCode: error.code,
+              templateMode,
+            })
+          }
+          data-testid="query-error-copy-agent-context"
+        />
+      </div>
     </div>
   );
 }

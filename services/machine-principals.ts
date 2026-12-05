@@ -4,6 +4,7 @@ import type {
   MachineCredentialRotateRequest,
   MachinePrincipalCreateRequest,
   MachinePrincipalListResponse,
+  MachineScope,
 } from "@/types/machine-principal";
 
 function requestBody(input: MachinePrincipalCreateRequest | MachineCredentialRotateRequest) {
@@ -48,11 +49,18 @@ export function listOwnMachinePrincipals(): Promise<MachinePrincipalListResponse
 }
 
 export function createOwnMachinePrincipal(
-  input: { name: string; lifetimeDays: number },
+  input: { name: string; lifetimeDays: number; scopes?: MachineScope[] },
 ): Promise<MachineCredentialIssue> {
+  const body: Record<string, unknown> = {
+    name: input.name,
+    lifetimeDays: input.lifetimeDays,
+  };
+  if (input.scopes && input.scopes.length > 0) {
+    body.scopes = input.scopes;
+  }
   return apiClient<MachineCredentialIssue>("/me/machine-principals", {
     method: "POST",
-    body: JSON.stringify({ name: input.name, lifetimeDays: input.lifetimeDays }),
+    body: JSON.stringify(body),
   });
 }
 

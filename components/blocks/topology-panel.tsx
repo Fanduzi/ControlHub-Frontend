@@ -15,10 +15,12 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { buildTopologyContext } from "@/lib/agent-context";
 import { mapTopologyToFlow, type TopologyNodeData, type LayerBand } from "@/lib/topology-mapper";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { cn } from "@/lib/utils";
@@ -298,6 +300,46 @@ function TopologyPanelInner({
   const isInitialLoading = loading && topology === null;
   const isRefetching = loading && topology !== null;
   const isDatabase = topology?.isDatabaseTopology ?? false;
+  const effectiveRootResourceId = isEnvironmentTopology
+    ? (rootResourceId ?? (isCandidateWorkspace ? undefined : topology?.rootResourceId))
+    : (topology?.rootResourceId ?? resourceId);
+
+  const buildTopologyEnvelope = useCallback(
+    (focusedNode?: { id: number; name: string }) => {
+      const rootId = effectiveRootResourceId ?? 0;
+      const envId =
+        environmentId ??
+        topology?.nodes.find((node) => node.isRoot)?.environmentId ??
+        topology?.nodes[0]?.environmentId;
+      const problemCount = topology?.problems ? topology.problems.length : undefined;
+      return buildTopologyContext({
+        path: pathname || (environmentId !== undefined ? "/topology" : `/resources/${rootId}`),
+        rootResourceId: rootId,
+        environmentId: envId,
+        depth,
+        direction: isEnvironmentTopology ? undefined : direction,
+        relationType: isEnvironmentTopology ? undefined : relationType,
+        focusedNodeId: focusedNode?.id,
+        focusedNodeName: focusedNode?.name,
+        truncated: topology?.truncated,
+        problemCount,
+      });
+    },
+    [
+      depth,
+      direction,
+      effectiveRootResourceId,
+      environmentId,
+      isEnvironmentTopology,
+      pathname,
+      relationType,
+      topology,
+    ],
+  );
+
+  const canShowTopologyAgentContext = Boolean(
+    effectiveRootResourceId && !isCandidateWorkspace && !unavailable,
+  );
 
   const getTypeLabel = useCallback(
     (resourceType: string): string => {
@@ -453,6 +495,14 @@ function TopologyPanelInner({
           {[1, 2, 3, 4].map((value) => <option key={value} value={value}>{value}</option>)}
         </select>
       </label>
+      {canShowTopologyAgentContext && (
+        <CopyAgentContextButton
+          buildEnvelope={() => buildTopologyEnvelope()}
+          compact
+          disabled={isInitialLoading}
+          data-testid="topology-copy-agent-context"
+        />
+      )}
       {!inExpanded && hasEdges && (
         <Button ref={expandButtonRef} variant="outline" size="sm" onClick={() => setExpandedValue(true)} data-testid="topology-expand-button">
           {t("topology.expandButton")}
@@ -626,6 +676,8 @@ function TopologyPanelInner({
               onRelationTypeChange={setRelationTypeValue}
               onExpandedChange={setExpandedValue}
               expandButtonRef={expandButtonRef}
+              buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
+              agentContextDisabled={isInitialLoading}
             />}
           {renderStatusAndGraph(false)}
         </>
@@ -673,6 +725,8 @@ function TopologyPanelInner({
                     onDirectionChange={setDirectionValue}
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
+                    buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
+                    agentContextDisabled={isInitialLoading}
                   />}
               </div>
             </div>
@@ -695,6 +749,15 @@ function TopologyPanelInner({
           onNavigate={(path) => router.push(path)}
           getRoleLabel={getRoleLabel}
           getTypeLabel={getTypeLabel}
+          buildAgentContext={
+            effectiveRootResourceId
+              ? () =>
+                  buildTopologyEnvelope({
+                    id: latchedNodePopup.data.id,
+                    name: latchedNodePopup.data.displayName || latchedNodePopup.data.name,
+                  })
+              : undefined
+          }
         />
       )}
     </div>

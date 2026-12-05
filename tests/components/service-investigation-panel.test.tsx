@@ -1,13 +1,18 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createTranslator } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
+import { copyToClipboard } from "@/lib/clipboard";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
 import type { InvestigationErrorRate, ServiceInvestigation } from "@/types/resource";
 
 const getTranslationsMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/clipboard", () => ({
+  copyToClipboard: vi.fn().mockResolvedValue(true),
+}));
 vi.mock("next-intl/server", () => ({ getTranslations: getTranslationsMock }));
 vi.mock("next-intl", async (importOriginal) => ({
   ...(await importOriginal<typeof import("next-intl")>()),
@@ -161,6 +166,30 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
       expect(visibilitySelect).toHaveValue("personal");
       expect(screen.getByRole("option", { name: en.pages.resourceDetail.serviceInvestigation.save.visibilityOptions.personal })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: en.pages.resourceDetail.serviceInvestigation.save.visibilityOptions.shared })).toBeInTheDocument();
+    });
+
+    it("copies a redacted service_investigation agent context pack without leaking captureToken", async () => {
+      const user = userEvent.setup();
+      vi.mocked(copyToClipboard).mockClear();
+      await renderPanel(investigation);
+
+      await user.click(screen.getByTestId("service-investigation-copy-agent-context"));
+
+      expect(copyToClipboard).toHaveBeenCalledTimes(1);
+      const copied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
+      expect(copied).toContain("controlhub-mcp");
+      expect(copied).not.toContain("signed-review");
+      const jsonBlock = copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}";
+      const envelope = JSON.parse(jsonBlock);
+      expect(envelope.kind).toBe("service_investigation");
+      expect(envelope.subject).toMatchObject({
+        serviceId: 101,
+        serviceName: "orders-api",
+        environmentId: 2,
+        deploymentEventId: "orders-1",
+        dependencyIds: [55],
+        latencyState: "available",
+      });
     });
   });
 }

@@ -79,17 +79,123 @@ describe("MachinePersonalTokens", () => {
     fireEvent.change(screen.getByLabelText("Lifetime (days)"), { target: { value: "90" } });
     await user.click(screen.getByRole("button", { name: "Issue token" }));
 
-    // The API selects the scope and computes expiry against its own clock.
-    expect(screen.queryByRole("checkbox")).toBeNull();
+    // Default "Query only" preset keeps the backward-compatible /me payload.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(5);
+    expect(screen.getByRole("checkbox", { name: /governed-select/ })).toBeChecked();
     expect(mockCreate).toHaveBeenCalledWith({ name: "my laptop agent", lifetimeDays: 90 });
     const secret = await screen.findByText("chmp_abcdefghijklmnop.personal-secret");
     expect(secret).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("This plaintext secret is shown once");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("This plaintext secret is shown once");
+    expect(alert.querySelectorAll("code")).toHaveLength(1);
 
     await user.click(screen.getByRole("button", { name: "Copy secret" }));
     expect(mockCopy).toHaveBeenCalledWith("chmp_abcdefghijklmnop.personal-secret");
+
+    await user.click(screen.getByRole("button", { name: "Copy MCP config" }));
+    const mcpSnippet = JSON.parse(mockCopy.mock.calls[1]?.[0] ?? "{}");
+    expect(mcpSnippet).toEqual({
+      mcpServers: {
+        controlhub: {
+          command: "controlhub-mcp",
+          env: {
+            CONTROLHUB_MCP_URL: window.location.origin,
+            CONTROLHUB_PERSONAL_TOKEN: "chmp_abcdefghijklmnop.personal-secret",
+          },
+        },
+      },
+    });
+
     await user.click(screen.getByRole("button", { name: "Dismiss secret" }));
     expect(screen.queryByText("chmp_abcdefghijklmnop.personal-secret")).toBeNull();
+  });
+
+  it("supports the Full read-only Copilot preset, custom scope toggles, and empty scope validation", async () => {
+    const user = userEvent.setup();
+    mockCreate.mockResolvedValue({
+      principal: { id: 12, name: "copilot-agent", createdByUserId: 41, ownerUserId: 41, createdAt: new Date().toISOString() },
+      credential: {
+        id: 25,
+        machinePrincipalId: 12,
+        scopes: ["governed-select", "inventory:read", "relations:read", "investigations:read", "investigations:draft"],
+        expiresAt: activeExpiry,
+        lastUsedAt: null,
+        revokedAt: null,
+        rotatedFromCredentialId: null,
+        createdAt: new Date().toISOString(),
+      },
+      secret: "chmp_copilot.secret",
+    });
+    renderPersonal();
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+
+    await user.type(screen.getByLabelText("Token name"), "copilot-agent");
+    await user.click(screen.getByRole("button", { name: "Full read-only Copilot" }));
+    expect(screen.getByRole("checkbox", { name: /investigations:read/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /investigations:draft/ })).toBeChecked();
+
+    await user.click(screen.getByRole("button", { name: "Issue token" }));
+    expect(mockCreate).toHaveBeenCalledWith({
+      name: "copilot-agent",
+      lifetimeDays: 30,
+      scopes: [
+        "governed-select",
+        "inventory:read",
+        "relations:read",
+        "investigations:read",
+        "investigations:draft",
+      ],
+    });
+    const issuedRow = await screen.findByText("copilot-agent");
+    expect(issuedRow.closest("li")).toHaveTextContent("investigations:read");
+    expect(issuedRow.closest("li")).toHaveTextContent("investigations:draft");
+
+    // Unchecking all scopes blocks submission before calling the API.
+    await user.click(screen.getByRole("button", { name: "Query only" }));
+    await user.click(screen.getByRole("checkbox", { name: /governed-select/ }));
+    await user.type(screen.getByLabelText("Token name"), "empty-scopes");
+    await user.click(screen.getByRole("button", { name: "Issue token" }));
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText("Select at least one scope.")).toBeInTheDocument();
+  });
+
+  it("renders read-only scope badges on listed tokens and provides a collapsible MCP setup guide", async () => {
+    const user = userEvent.setup();
+    mockList.mockResolvedValue({
+      items: [
+        personalItem({
+          credentials: [
+            {
+              id: 21,
+              createdAt: new Date().toISOString(),
+              expiresAt: activeExpiry,
+              lastUsedAt: null,
+              revokedAt: null,
+              scopes: ["governed-select", "inventory:read", "investigations:read"],
+            },
+          ],
+        }),
+      ],
+    });
+    renderPersonal();
+    await waitFor(() => expect(screen.getByText("my laptop agent")).toBeInTheDocument());
+
+    const tokenListItem = screen.getByText("my laptop agent").closest("li")!;
+    expect(tokenListItem).toHaveTextContent("governed-select");
+    expect(tokenListItem).toHaveTextContent("inventory:read");
+    expect(tokenListItem).toHaveTextContent("investigations:read");
+
+    const toggle = screen.getByTestId("mcp-setup-guide-toggle");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
+    await user.click(screen.getByTestId("mcp-setup-guide-copy"));
+    const guideSnippet = JSON.parse(mockCopy.mock.calls[0]?.[0] ?? "{}");
+    expect(guideSnippet.mcpServers.controlhub.command).toBe("controlhub-mcp");
+    expect(guideSnippet.mcpServers.controlhub.env.CONTROLHUB_PERSONAL_TOKEN).toBe(
+      "<YOUR_PERSONAL_TOKEN>",
+    );
   });
 
   it("waits for the initial lifecycle list before accepting mutations", async () => {

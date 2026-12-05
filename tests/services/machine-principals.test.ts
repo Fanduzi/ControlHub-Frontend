@@ -27,10 +27,26 @@ describe("machine-principal service", () => {
   it("routes personal operations only through /me with caller-independent request data", async () => {
     await listOwnMachinePrincipals();
     await createOwnMachinePrincipal({ name: "local client", lifetimeDays: 90 });
+    await createOwnMachinePrincipal({
+      name: "copilot client",
+      lifetimeDays: 30,
+      scopes: ["governed-select", "investigations:read", "investigations:draft"],
+    });
     await revokeOwnMachineCredential(8);
     expect(mockApiClient.mock.calls).toEqual([
       ["/me/machine-principals"],
       ["/me/machine-principals", { method: "POST", body: JSON.stringify({ name: "local client", lifetimeDays: 90 }) }],
+      [
+        "/me/machine-principals",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            name: "copilot client",
+            lifetimeDays: 30,
+            scopes: ["governed-select", "investigations:read", "investigations:draft"],
+          }),
+        },
+      ],
       ["/me/machine-credentials/8/revoke", { method: "POST" }],
     ]);
   });

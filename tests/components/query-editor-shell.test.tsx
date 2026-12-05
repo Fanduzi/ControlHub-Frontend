@@ -1055,6 +1055,7 @@ import { EMPTY_FILTERS } from "@/lib/query-target-display";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   executeQueryTarget,
+  explainQueryTarget,
   getQueryExecutionStatement,
   listQueryExecutions,
   navigateRelatedRecords,
@@ -1071,6 +1072,7 @@ import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 
 const mockExecuteQueryTarget = vi.mocked(executeQueryTarget);
+const mockExplainQueryTarget = vi.mocked(explainQueryTarget);
 const mockGetQueryExecutionStatement = vi.mocked(getQueryExecutionStatement);
 const mockGetQueryWorkspace = vi.mocked(getQueryWorkspace);
 const mockPutQueryWorkspace = vi.mocked(putQueryWorkspace);
@@ -3898,5 +3900,153 @@ describe("worksheet tab structure (UX-03)", () => {
     expect(screen.getByRole("tab", { name: /工作表 2/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "关闭 工作表 2" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重命名 工作表 2" })).toBeInTheDocument();
+  });
+
+  it("copies redacted agent context packs from ExecuteErrorPanel, ExplainPanel, and HistoryDetailSheet", async () => {
+    const user = userEvent.setup();
+    const target = {
+      ...buildReadyTarget({
+        resourceId: 30,
+        displayName: "Orders PG Dev",
+        connectionContext: { environment: "Development", engine: "postgresql" },
+        availableActions: { run: true, explain: true },
+      }),
+      connections: [
+        {
+          database: "orders",
+          defaultSchema: "public",
+          enabled: true,
+          environmentPolicy: "all_environments" as const,
+          runtime: "secret_resolved" as const,
+        },
+      ],
+    };
+    const store = new SchemaCatalog();
+    mockGetSchemaSchemas.mockResolvedValueOnce({
+      targetResourceId: 30,
+      database: "orders",
+      items: [{ name: "public" }],
+      pageInfo: pageInfoFor([]),
+    });
+    mockExecuteQueryTarget.mockRejectedValueOnce(
+      new QueryExecuteError(504, "query_timeout", "RAW_PG_SECRET_DSN_LEAK"),
+    );
+    mockExplainQueryTarget.mockResolvedValueOnce({
+      targetResourceId: 30,
+      engine: "postgresql",
+      formatVersion: 1,
+      nodes: [
+        { id: "n1", operation: "table_access", access: "full_scan", relation: "orders" },
+        { id: "n2", operation: "sort", access: "unknown" },
+      ],
+      risks: [{ code: "full_table_scan", severity: "warning" }],
+      truncated: false,
+    });
+    mockListQueryExecutions.mockResolvedValueOnce({
+      items: [
+        {
+          kind: "execution",
+          id: 505,
+          targetResourceId: 30,
+          clientExecutionId: "cid-505",
+          actor: { displayName: "Alice" },
+          engine: "postgresql",
+          database: "orders",
+          schema: "public",
+          statementDigest: "sha256:abc",
+          statementPreview: "SELECT secret_token FROM audit_private",
+          canRestore: true,
+          status: "timeout",
+          rowCount: 0,
+          durationMs: 12000,
+          errorCode: "query_timeout",
+          errorMessage: "RAW_HISTORY_ERROR_SECRET",
+          createdAt: "2026-12-03T12:00:00Z",
+        },
+      ],
+      nextCursor: null,
+    });
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <QueryEditorShell
+          targets={[target]}
+          activeTarget={target}
+          targetSelectionVersion={0}
+          onActiveTargetChange={() => {}}
+          schemaStore={store}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    const connectionSelect = await screen.findByTestId("pg-connection-select");
+    await user.selectOptions(connectionSelect, "orders");
+    const schemaSelect = await screen.findByTestId("pg-schema-select");
+    await user.selectOptions(schemaSelect, "public");
+    const runButton = screen.getByRole("button", { name: /^Run$/ });
+    await waitFor(() => expect(runButton).toBeEnabled());
+
+    // 1. ExecuteErrorPanel copy
+    await user.click(runButton);
+    const errorCopyBtn = await screen.findByTestId("query-error-copy-agent-context");
+    await user.click(errorCopyBtn);
+    const errorPack = mockCopyToClipboard.mock.calls[0]?.[0] ?? "";
+    expect(errorPack).not.toContain("RAW_PG_SECRET_DSN_LEAK");
+    const errorEnvelope = JSON.parse(errorPack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(errorEnvelope.kind).toBe("query_error");
+    expect(errorEnvelope.subject).toMatchObject({
+      targetId: 30,
+      targetName: "Orders PG Dev",
+      engine: "postgresql",
+      database: "orders",
+      schema: "public",
+      errorCode: "query_timeout",
+    });
+
+    // 2. ExplainPanel copy
+    await user.click(screen.getByRole("button", { name: /^Explain$/ }));
+    const explainCopyBtn = await screen.findByTestId("explain-copy-agent-context");
+    await user.click(explainCopyBtn);
+    const explainPack = mockCopyToClipboard.mock.calls[1]?.[0] ?? "";
+    const explainEnvelope = JSON.parse(explainPack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(explainEnvelope.kind).toBe("query_explain");
+    expect(explainEnvelope.subject).toMatchObject({
+      targetId: 30,
+      targetName: "Orders PG Dev",
+      engine: "postgresql",
+      database: "orders",
+      schema: "public",
+      risks: ["full_table_scan"],
+      nodeCount: 2,
+      truncated: false,
+    });
+
+    // 3. HistoryDetailSheet copy
+    await user.click(screen.getByRole("tab", { name: /history/i }));
+    const historyRow = await screen.findByRole("button", { name: /SELECT secret_token/i });
+    await user.click(historyRow);
+    const historyCopyBtn = await screen.findByTestId("history-detail-copy-agent-context");
+    await user.click(historyCopyBtn);
+    const historyPack = mockCopyToClipboard.mock.calls[2]?.[0] ?? "";
+    expect(historyPack).not.toContain("RAW_HISTORY_ERROR_SECRET");
+    expect(historyPack).not.toContain("secret_token");
+    const historyEnvelope = JSON.parse(historyPack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(historyEnvelope.kind).toBe("query_execution");
+    expect(historyEnvelope.recommendedMcpTools).toEqual([
+      "get_pg_lock_evidence",
+      "describe_table",
+      "explain_query",
+    ]);
+    expect(historyEnvelope.subject).toMatchObject({
+      targetId: 30,
+      engine: "postgresql",
+      database: "orders",
+      schema: "public",
+      executionId: 505,
+      status: "timeout",
+      errorCode: "query_timeout",
+      rowCount: 0,
+      durationMs: 12000,
+    });
   });
 });

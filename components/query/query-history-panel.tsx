@@ -4,8 +4,10 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { buildQueryExecutionContext } from "@/lib/agent-context";
 
 import { Button } from "@/components/ui/button";
 import { PGLockEvidence } from "./pg-lock-evidence";
@@ -60,6 +62,7 @@ type QueryHistoryPanelProps = {
   restoreError?: string | null;
   isRestoringStatement?: boolean;
   restoreBlocked?: boolean;
+  environmentName?: string;
 };
 
 const STATUS_TONE: Record<QueryExecutionStatus | QueryExecutionClaimStatus, string> = {
@@ -139,6 +142,7 @@ function HistoryDetailSheet({
   restoreError,
   isRestoringStatement = false,
   restoreBlocked = false,
+  environmentName,
 }: {
   open: boolean;
   /** Detail sheets exist only for persisted terminal rows (kind=execution). */
@@ -150,6 +154,7 @@ function HistoryDetailSheet({
   restoreError?: string | null;
   isRestoringStatement?: boolean;
   restoreBlocked?: boolean;
+  environmentName?: string;
 }) {
   const t = useTranslations("queryWorkbench");
   const locale = useLocale();
@@ -229,23 +234,44 @@ function HistoryDetailSheet({
               <p role="alert" className="ch-arrival mb-2 text-sm text-amber-700 dark:text-amber-300">
                 {t("workspace.limitReached")}
               </p>
-            ) : <>
-              {restoreError ? (
-                <p role="alert" className="ch-arrival mb-2 text-sm text-rose-700 dark:text-rose-300">
-                  {restoreError === "query_execution_not_found"
-                    ? t("error.query_execution_not_found")
-                    : t("history.restoreFailed")}
-                </p>
-              ) : null}
-              <Button type="button" variant="outline" className="mr-2" disabled={isRestoringStatement} onClick={() => onRestoreStatement(execution)}>
+            ) : restoreError ? (
+              <p role="alert" className="ch-arrival mb-2 text-sm text-rose-700 dark:text-rose-300">
+                {restoreError === "query_execution_not_found"
+                  ? t("error.query_execution_not_found")
+                  : t("history.restoreFailed")}
+              </p>
+            ) : null
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            {canRestore && onRestoreStatement && !restoreBlocked ? (
+              <Button type="button" variant="outline" disabled={isRestoringStatement} onClick={() => onRestoreStatement(execution)}>
                 {isRestoringStatement ? (
                   <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
                 ) : null}
                 {t("history.restore")}
               </Button>
-            </>
-          ) : null}
-          <Button type="button" variant="outline" ref={closeButtonRef} onClick={onClose}>{t("history.detail.close")}</Button>
+            ) : null}
+            <CopyAgentContextButton
+              locale={locale}
+              buildEnvelope={() =>
+                buildQueryExecutionContext({
+                  path: typeof window !== "undefined" ? window.location.pathname : "/query",
+                  environment: environmentName ? { name: environmentName } : undefined,
+                  targetId: execution.targetResourceId,
+                  engine: execution.engine,
+                  database: execution.database,
+                  schema: execution.schema,
+                  executionId: execution.id,
+                  status: execution.status,
+                  errorCode: execution.errorCode,
+                  rowCount: execution.rowCount,
+                  durationMs: execution.durationMs,
+                })
+              }
+              data-testid="history-detail-copy-agent-context"
+            />
+            <Button type="button" variant="outline" ref={closeButtonRef} onClick={onClose}>{t("history.detail.close")}</Button>
+          </div>
         </div>
       </SheetContent>
     </Sheet>
@@ -255,7 +281,7 @@ function HistoryDetailSheet({
 export function QueryHistoryPanel({
   status, items, error, onRetry, nextCursor, filter, isLoadingMore, appendError,
   onApplyFilter, onClearFilter, onLoadMore, detailExecution, onOpenDetail, onCloseDetail,
-  onRestoreStatement, restoreError, isRestoringStatement, restoreBlocked,
+  onRestoreStatement, restoreError, isRestoringStatement, restoreBlocked, environmentName,
 }: QueryHistoryPanelProps) {
   const t = useTranslations("queryWorkbench");
   const locale = useLocale();
@@ -514,6 +540,7 @@ export function QueryHistoryPanel({
         restoreError={restoreError}
         isRestoringStatement={isRestoringStatement}
         restoreBlocked={restoreBlocked}
+        environmentName={environmentName}
       />
     </div>
   );
