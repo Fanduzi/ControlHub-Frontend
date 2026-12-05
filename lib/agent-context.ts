@@ -1,9 +1,12 @@
 import { CONTROLLED_ERROR_CODES } from "@/lib/controlled-error-codes";
-import type { ExplainRisk, ExplainRiskCode } from "@/types/query-execution";
+import type { ExplainRisk, ExplainRiskCode, QueryExecutionStatus } from "@/types/query-execution";
 import type { InvestigationVisibility } from "@/types/investigation";
 import type { InvestigationErrorRate, InvestigationLatency } from "@/types/resource";
 
 export const AGENT_CONTEXT_SCHEMA_V1 = "controlhub.agent-context/v1" as const;
+
+export const DEFAULT_MCP_URL_PLACEHOLDER = "https://<your-controlhub-api-origin>";
+export const DEFAULT_MCP_TOKEN_PLACEHOLDER = "<YOUR_PERSONAL_TOKEN>";
 
 export type AgentContextKind =
   | "query_error"
@@ -15,7 +18,6 @@ export type AgentContextKind =
 
 export interface AgentContextEnvironment {
   id?: number | null;
-  name?: string | null;
 }
 
 export interface AgentContextEnvelopeV1 {
@@ -30,10 +32,8 @@ export interface AgentContextEnvelopeV1 {
 
 export interface QueryErrorContextInput {
   origin?: string | null;
-  path?: string | null;
   environment?: AgentContextEnvironment | null;
   targetId: number;
-  targetName?: string | null;
   engine?: string | null;
   database?: string | null;
   schema?: string | null;
@@ -43,10 +43,8 @@ export interface QueryErrorContextInput {
 
 export interface QueryExplainContextInput {
   origin?: string | null;
-  path?: string | null;
   environment?: AgentContextEnvironment | null;
   targetId: number;
-  targetName?: string | null;
   engine?: string | null;
   database?: string | null;
   schema?: string | null;
@@ -57,7 +55,6 @@ export interface QueryExplainContextInput {
 
 export interface QueryExecutionContextInput {
   origin?: string | null;
-  path?: string | null;
   environment?: AgentContextEnvironment | null;
   targetId: number;
   engine?: string | null;
@@ -72,10 +69,7 @@ export interface QueryExecutionContextInput {
 
 export interface ServiceInvestigationContextInput {
   origin?: string | null;
-  path?: string | null;
-  environmentName?: string | null;
   serviceId: number;
-  serviceName: string;
   environmentId: number;
   windowStart: string;
   windowEnd: string;
@@ -83,33 +77,29 @@ export interface ServiceInvestigationContextInput {
   dependencyIds: readonly number[];
   topologyTruncated: boolean;
   deploymentTruncated: boolean;
-  latencyState?: InvestigationLatency["state"] | null;
-  errorRateState?: InvestigationErrorRate["state"] | null;
+  latencyState?: InvestigationLatency["state"] | string | null;
+  errorRateState?: InvestigationErrorRate["state"] | string | null;
 }
 
 export interface SavedInvestigationContextInput {
   origin?: string | null;
-  path?: string | null;
-  environmentName?: string | null;
   runId: number;
   serviceId: number;
-  serviceName: string;
   environmentId: number;
-  visibility?: InvestigationVisibility | null;
+  visibility?: InvestigationVisibility | string | null;
   windowStart: string;
   windowEnd: string;
   deploymentEventId?: string | null;
   topologyTruncated: boolean;
   deploymentTruncated: boolean;
   executionId?: string | null;
-  hasExecution?: boolean;
   ownerOnlyRedacted?: boolean;
   ownedByCaller?: boolean;
 }
 
 export interface TopologyContextInput {
   origin?: string | null;
-  path?: string | null;
+  routeScope?: "resource" | "environment";
   environment?: AgentContextEnvironment | null;
   rootResourceId: number;
   environmentId?: number | null;
@@ -117,7 +107,6 @@ export interface TopologyContextInput {
   direction?: string | null;
   relationType?: string | null;
   focusedNodeId?: number | null;
-  focusedNodeName?: string | null;
   truncated?: boolean;
   problemCount?: number | null;
 }
@@ -137,13 +126,98 @@ const EXPLAIN_RISK_CODE_SET = new Set<ExplainRiskCode>([
   "unknown_plan_shape",
 ]);
 
-const DEFAULT_MCP_ORIGIN_PLACEHOLDER = "https://controlhub.example.com";
-const DEFAULT_MCP_TOKEN_PLACEHOLDER = "<YOUR_PERSONAL_TOKEN>";
+const ALLOWED_ENGINES = new Set<string>([
+  "mysql",
+  "postgresql",
+  "tidb",
+  "clickhouse",
+  "redis",
+  "mongo",
+  "mongodb",
+]);
+
+const ALLOWED_EXECUTION_STATUSES = new Set<QueryExecutionStatus>([
+  "success",
+  "rejected",
+  "failed",
+  "timeout",
+  "cancelled",
+]);
+
+const ALLOWED_METRIC_STATES = new Set<InvestigationLatency["state"]>([
+  "available",
+  "no_data",
+  "source_unavailable",
+  "disabled",
+]);
+
+const ALLOWED_TOPOLOGY_DIRECTIONS = new Set<string>([
+  "both",
+  "upstream",
+  "downstream",
+]);
+
+const ALLOWED_TOPOLOGY_RELATION_TYPES = new Set<string>([
+  "depends_on",
+  "member_of",
+  "runs_on",
+  "points_to",
+  "fronts",
+  "manages",
+  "replicates_to",
+]);
+
+const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
+  /[\r\n\0]/,
+  /\bchmp_/i,
+  /\bBearer\s+\S+/i,
+  /\bBasic\s+[A-Za-z0-9+/=]{4,}/i,
+  /[a-z][a-z0-9+.-]*:\/\/[^/\s@]+@/i,
+  /(?:^|[\s&;?,])(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?token|auth|authorization|cookie|session[_-]?id)\s*[:=]\s*\S/i,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/i,
+  /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/,
+];
+
+const SAFE_IDENTIFIER_MAX_LEN = 128;
+
+export function containsSecretLikePattern(value: string): boolean {
+  return SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(value));
+}
 
 function normalizeNonEmptyString(value: string | null | undefined): string | undefined {
   if (typeof value !== "string") return undefined;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function normalizeSafeIdentifier(value: string | null | undefined): string | undefined {
+  const trimmed = normalizeNonEmptyString(value);
+  if (!trimmed) return undefined;
+  if (trimmed.length > SAFE_IDENTIFIER_MAX_LEN) return undefined;
+  if (/\s/.test(trimmed)) return undefined;
+  if (containsSecretLikePattern(trimmed)) return undefined;
+  return trimmed;
+}
+
+function normalizeIsoTimestamp(value: string | null | undefined): string | undefined {
+  const trimmed = normalizeSafeIdentifier(value);
+  if (!trimmed) return undefined;
+  if (Number.isNaN(Date.parse(trimmed))) return undefined;
+  return trimmed;
+}
+
+function normalizePositiveInt(value: number | null | undefined): number | undefined {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
+    return undefined;
+  }
+  return value;
+}
+
+function normalizeNonNegativeInt(value: number | null | undefined): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
+    return undefined;
+  }
+  return Math.trunc(value);
 }
 
 function normalizeOrigin(value: string | null | undefined): string | undefined {
@@ -159,15 +233,33 @@ function normalizeOrigin(value: string | null | undefined): string | undefined {
   }
 }
 
-function normalizePath(value: string | null | undefined, fallback: string): string {
+/**
+ * Validates an explicit MCP API origin: must be a bare HTTPS origin
+ * (`https://host[:port]` with no credentials, path, query, or fragment).
+ */
+export function normalizeStrictHttpsOrigin(
+  value: string | null | undefined,
+): string | undefined {
   const trimmed = normalizeNonEmptyString(value);
-  if (!trimmed) return fallback;
-  return trimmed.startsWith("/") ? trimmed : `/${trimmed}`;
+  if (!trimmed || trimmed === "null") return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:") return undefined;
+    if (parsed.username !== "" || parsed.password !== "") return undefined;
+    if (parsed.search !== "" || parsed.hash !== "") return undefined;
+    if (parsed.pathname !== "/" && parsed.pathname !== "") return undefined;
+    if (parsed.origin === "null") return undefined;
+    if (trimmed !== parsed.origin && trimmed !== `${parsed.origin}/`) return undefined;
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
 }
 
-function normalizeFiniteNumber(value: number | null | undefined): number | undefined {
-  if (typeof value !== "number" || !Number.isFinite(value)) return undefined;
-  return value;
+export function resolveConfiguredControlHubMcpUrl(
+  configuredOrigin: string | null | undefined = process.env.NEXT_PUBLIC_CONTROLHUB_MCP_URL,
+): string {
+  return normalizeStrictHttpsOrigin(configuredOrigin) ?? DEFAULT_MCP_URL_PLACEHOLDER;
 }
 
 function normalizeControlledErrorCode(value: string | null | undefined): string | undefined {
@@ -176,31 +268,88 @@ function normalizeControlledErrorCode(value: string | null | undefined): string 
   return CONTROLLED_ERROR_CODE_SET.has(trimmed) ? trimmed : undefined;
 }
 
+function normalizeEngine(value: string | null | undefined): string | undefined {
+  const trimmed = normalizeNonEmptyString(value)?.toLowerCase();
+  if (!trimmed) return undefined;
+  return ALLOWED_ENGINES.has(trimmed) ? trimmed : undefined;
+}
+
+function normalizeExecutionStatus(
+  value: string | null | undefined,
+): QueryExecutionStatus | undefined {
+  const trimmed = normalizeNonEmptyString(value)?.toLowerCase();
+  if (!trimmed) return undefined;
+  return ALLOWED_EXECUTION_STATUSES.has(trimmed as QueryExecutionStatus)
+    ? (trimmed as QueryExecutionStatus)
+    : undefined;
+}
+
+function normalizeMetricState(
+  value: string | null | undefined,
+): InvestigationLatency["state"] | undefined {
+  const trimmed = normalizeNonEmptyString(value);
+  if (!trimmed) return undefined;
+  return ALLOWED_METRIC_STATES.has(trimmed as InvestigationLatency["state"])
+    ? (trimmed as InvestigationLatency["state"])
+    : undefined;
+}
+
+function normalizeTopologyDirection(value: string | null | undefined): string | undefined {
+  const trimmed = normalizeNonEmptyString(value)?.toLowerCase();
+  if (!trimmed) return undefined;
+  return ALLOWED_TOPOLOGY_DIRECTIONS.has(trimmed) ? trimmed : undefined;
+}
+
+function normalizeTopologyRelationType(value: string | null | undefined): string | undefined {
+  const trimmed = normalizeNonEmptyString(value)?.toLowerCase();
+  if (!trimmed || trimmed === "all") return undefined;
+  return ALLOWED_TOPOLOGY_RELATION_TYPES.has(trimmed) ? trimmed : undefined;
+}
+
 function normalizeEnvironment(
   env: AgentContextEnvironment | null | undefined,
 ): AgentContextEnvironment | undefined {
   if (!env) return undefined;
-  const id = normalizeFiniteNumber(env.id);
-  const name = normalizeNonEmptyString(env.name);
-  if (id === undefined && name === undefined) return undefined;
-  const compact: AgentContextEnvironment = {};
-  if (id !== undefined) compact.id = id;
-  if (name !== undefined) compact.name = name;
-  return compact;
+  const id = normalizePositiveInt(env.id);
+  if (id === undefined) return undefined;
+  return { id };
+}
+
+function sanitizeLeafValue(value: unknown): unknown {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.length === 0 || containsSecretLikePattern(trimmed)) return undefined;
+    return trimmed;
+  }
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : undefined;
+  }
+  if (typeof value === "boolean") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    const items: unknown[] = [];
+    for (const item of value) {
+      const clean = sanitizeLeafValue(item);
+      if (clean !== undefined) items.push(clean);
+    }
+    return items;
+  }
+  if (typeof value === "object") {
+    const nested = compactSubject(value as Record<string, unknown>);
+    return Object.keys(nested).length > 0 ? nested : undefined;
+  }
+  return undefined;
 }
 
 function compactSubject(entries: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(entries)) {
-    if (value === undefined || value === null) continue;
-    if (typeof value === "string") {
-      const trimmed = value.trim();
-      if (trimmed.length === 0) continue;
-      result[key] = trimmed;
-      continue;
+    const clean = sanitizeLeafValue(value);
+    if (clean !== undefined) {
+      result[key] = clean;
     }
-    if (typeof value === "number" && !Number.isFinite(value)) continue;
-    result[key] = value;
   }
   return result;
 }
@@ -215,7 +364,7 @@ function createEnvelope(params: {
 }): AgentContextEnvelopeV1 {
   const origin = normalizeOrigin(params.origin);
   const environment = normalizeEnvironment(params.environment);
-  const envelope: AgentContextEnvelopeV1 = {
+  return {
     schema: AGENT_CONTEXT_SCHEMA_V1,
     kind: params.kind,
     ...(origin ? { origin } : {}),
@@ -224,7 +373,6 @@ function createEnvelope(params: {
     subject: compactSubject(params.subject),
     recommendedMcpTools: [...params.recommendedMcpTools],
   };
-  return envelope;
 }
 
 function normalizeExplainRisks(
@@ -251,14 +399,13 @@ export function buildQueryErrorContext(input: QueryErrorContextInput): AgentCont
   return createEnvelope({
     kind: "query_error",
     origin: input.origin,
-    path: normalizePath(input.path, "/query"),
+    path: "/query",
     environment: input.environment,
     subject: {
-      targetId: input.targetId,
-      targetName: input.targetName,
-      engine: input.engine,
-      database: input.database,
-      schema: input.schema,
+      targetId: normalizePositiveInt(input.targetId),
+      engine: normalizeEngine(input.engine),
+      database: normalizeSafeIdentifier(input.database),
+      schema: normalizeSafeIdentifier(input.schema),
       errorCode: normalizeControlledErrorCode(input.errorCode),
       ...(input.templateMode ? { templateMode: true } : {}),
     },
@@ -267,23 +414,18 @@ export function buildQueryErrorContext(input: QueryErrorContextInput): AgentCont
 }
 
 export function buildQueryExplainContext(input: QueryExplainContextInput): AgentContextEnvelopeV1 {
-  const nodeCount =
-    typeof input.nodeCount === "number" && Number.isFinite(input.nodeCount) && input.nodeCount >= 0
-      ? Math.trunc(input.nodeCount)
-      : 0;
   return createEnvelope({
     kind: "query_explain",
     origin: input.origin,
-    path: normalizePath(input.path, "/query"),
+    path: "/query",
     environment: input.environment,
     subject: {
-      targetId: input.targetId,
-      targetName: input.targetName,
-      engine: input.engine,
-      database: input.database,
-      schema: input.schema,
+      targetId: normalizePositiveInt(input.targetId),
+      engine: normalizeEngine(input.engine),
+      database: normalizeSafeIdentifier(input.database),
+      schema: normalizeSafeIdentifier(input.schema),
       risks: normalizeExplainRisks(input.risks),
-      nodeCount,
+      nodeCount: normalizeNonNegativeInt(input.nodeCount) ?? 0,
       truncated: Boolean(input.truncated),
     },
     recommendedMcpTools: ["explain_query", "describe_table", "get_resource_profile"],
@@ -293,27 +435,28 @@ export function buildQueryExplainContext(input: QueryExplainContextInput): Agent
 export function buildQueryExecutionContext(
   input: QueryExecutionContextInput,
 ): AgentContextEnvelopeV1 {
-  const normalizedEngine = normalizeNonEmptyString(input.engine);
-  const isPostgres = normalizedEngine?.toLowerCase() === "postgresql";
+  const normalizedEngine = normalizeEngine(input.engine);
+  const isPostgres = normalizedEngine === "postgresql";
   const executionId =
     typeof input.executionId === "string"
-      ? normalizeNonEmptyString(input.executionId)
-      : normalizeFiniteNumber(input.executionId);
+      ? normalizeSafeIdentifier(input.executionId)
+      : normalizePositiveInt(input.executionId);
+
   return createEnvelope({
     kind: "query_execution",
     origin: input.origin,
-    path: normalizePath(input.path, "/query"),
+    path: "/query",
     environment: input.environment,
     subject: {
-      targetId: input.targetId,
+      targetId: normalizePositiveInt(input.targetId),
       engine: normalizedEngine,
-      database: input.database,
-      schema: input.schema,
+      database: normalizeSafeIdentifier(input.database),
+      schema: normalizeSafeIdentifier(input.schema),
       executionId,
-      status: input.status,
+      status: normalizeExecutionStatus(input.status),
       errorCode: normalizeControlledErrorCode(input.errorCode),
-      rowCount: normalizeFiniteNumber(input.rowCount),
-      durationMs: normalizeFiniteNumber(input.durationMs),
+      rowCount: normalizeNonNegativeInt(input.rowCount),
+      durationMs: normalizeNonNegativeInt(input.durationMs),
     },
     recommendedMcpTools: isPostgres
       ? ["get_pg_lock_evidence", "describe_table", "explain_query"]
@@ -324,29 +467,28 @@ export function buildQueryExecutionContext(
 export function buildServiceInvestigationContext(
   input: ServiceInvestigationContextInput,
 ): AgentContextEnvelopeV1 {
+  const serviceId = normalizePositiveInt(input.serviceId);
+  const environmentId = normalizePositiveInt(input.environmentId);
   const dependencyIds = Array.from(
     new Set(input.dependencyIds.filter((id) => Number.isSafeInteger(id) && id > 0)),
   );
+
   return createEnvelope({
     kind: "service_investigation",
     origin: input.origin,
-    path: normalizePath(input.path, `/resources/${input.serviceId}`),
-    environment: {
-      id: input.environmentId,
-      name: input.environmentName,
-    },
+    path: serviceId !== undefined ? `/resources/${serviceId}` : "/resources",
+    environment: environmentId !== undefined ? { id: environmentId } : undefined,
     subject: {
-      serviceId: input.serviceId,
-      serviceName: input.serviceName,
-      environmentId: input.environmentId,
-      windowStart: input.windowStart,
-      windowEnd: input.windowEnd,
-      deploymentEventId: input.deploymentEventId,
+      serviceId,
+      environmentId,
+      windowStart: normalizeIsoTimestamp(input.windowStart),
+      windowEnd: normalizeIsoTimestamp(input.windowEnd),
+      deploymentEventId: normalizeSafeIdentifier(input.deploymentEventId),
       dependencyIds,
       topologyTruncated: Boolean(input.topologyTruncated),
       deploymentTruncated: Boolean(input.deploymentTruncated),
-      latencyState: input.latencyState,
-      errorRateState: input.errorRateState,
+      latencyState: normalizeMetricState(input.latencyState),
+      errorRateState: normalizeMetricState(input.errorRateState),
     },
     recommendedMcpTools: [
       "get_service_investigation",
@@ -361,39 +503,34 @@ export function buildServiceInvestigationContext(
 export function buildSavedInvestigationContext(
   input: SavedInvestigationContextInput,
 ): AgentContextEnvelopeV1 {
+  const runId = normalizePositiveInt(input.runId);
+  const serviceId = normalizePositiveInt(input.serviceId);
+  const environmentId = normalizePositiveInt(input.environmentId);
   const visibility: InvestigationVisibility =
     input.visibility === "shared" ? "shared" : "personal";
-  const normalizedExecutionId = normalizeNonEmptyString(input.executionId);
-  const canIncludeExecutionId =
-    !input.ownerOnlyRedacted && input.ownedByCaller !== false;
-  const shouldMarkRedacted =
-    Boolean(input.ownerOnlyRedacted) ||
-    (!canIncludeExecutionId &&
-      (input.hasExecution !== false || normalizedExecutionId !== undefined));
+  const isRedacted =
+    input.ownerOnlyRedacted === true || input.ownedByCaller === false;
+  const executionId = isRedacted
+    ? undefined
+    : normalizeSafeIdentifier(input.executionId);
 
   return createEnvelope({
     kind: "saved_investigation",
     origin: input.origin,
-    path: normalizePath(input.path, `/investigations/${input.runId}`),
-    environment: {
-      id: input.environmentId,
-      name: input.environmentName,
-    },
+    path: runId !== undefined ? `/investigations/${runId}` : "/investigations",
+    environment: environmentId !== undefined ? { id: environmentId } : undefined,
     subject: {
-      runId: input.runId,
-      serviceId: input.serviceId,
-      serviceName: input.serviceName,
-      environmentId: input.environmentId,
+      runId,
+      serviceId,
+      environmentId,
       visibility,
-      windowStart: input.windowStart,
-      windowEnd: input.windowEnd,
-      deploymentEventId: input.deploymentEventId,
+      windowStart: normalizeIsoTimestamp(input.windowStart),
+      windowEnd: normalizeIsoTimestamp(input.windowEnd),
+      deploymentEventId: normalizeSafeIdentifier(input.deploymentEventId),
       topologyTruncated: Boolean(input.topologyTruncated),
       deploymentTruncated: Boolean(input.deploymentTruncated),
-      ...(canIncludeExecutionId && normalizedExecutionId
-        ? { executionId: normalizedExecutionId }
-        : {}),
-      ...(shouldMarkRedacted ? { executionRedacted: true } : {}),
+      ...(executionId ? { executionId } : {}),
+      ...(isRedacted ? { executionRedacted: true } : {}),
     },
     recommendedMcpTools: [
       "get_investigation",
@@ -405,32 +542,30 @@ export function buildSavedInvestigationContext(
 }
 
 export function buildTopologyContext(input: TopologyContextInput): AgentContextEnvelopeV1 {
-  const relationType = normalizeNonEmptyString(input.relationType);
-  const normalizedRelationType = relationType === "all" ? undefined : relationType;
-  const envId = normalizeFiniteNumber(input.environmentId) ?? normalizeFiniteNumber(input.environment?.id);
-  const envName = normalizeNonEmptyString(input.environment?.name);
-  const problemCount =
-    typeof input.problemCount === "number" &&
-    Number.isFinite(input.problemCount) &&
-    input.problemCount >= 0
-      ? Math.trunc(input.problemCount)
-      : undefined;
+  const rootResourceId = normalizePositiveInt(input.rootResourceId);
+  const environmentId =
+    normalizePositiveInt(input.environmentId) ?? normalizePositiveInt(input.environment?.id);
+  const canonicalPath =
+    input.routeScope === "environment"
+      ? "/topology"
+      : rootResourceId !== undefined
+        ? `/resources/${rootResourceId}`
+        : "/topology";
 
   return createEnvelope({
     kind: "topology",
     origin: input.origin,
-    path: normalizePath(input.path, `/resources/${input.rootResourceId}`),
-    environment: envId !== undefined || envName !== undefined ? { id: envId, name: envName } : undefined,
+    path: canonicalPath,
+    environment: environmentId !== undefined ? { id: environmentId } : undefined,
     subject: {
-      rootResourceId: input.rootResourceId,
-      environmentId: normalizeFiniteNumber(input.environmentId),
-      depth: input.depth,
-      direction: input.direction,
-      relationType: normalizedRelationType,
-      focusedNodeId: normalizeFiniteNumber(input.focusedNodeId),
-      focusedNodeName: input.focusedNodeName,
+      rootResourceId,
+      environmentId,
+      depth: normalizePositiveInt(input.depth),
+      direction: normalizeTopologyDirection(input.direction),
+      relationType: normalizeTopologyRelationType(input.relationType),
+      focusedNodeId: normalizePositiveInt(input.focusedNodeId),
       ...(typeof input.truncated === "boolean" ? { truncated: input.truncated } : {}),
-      problemCount,
+      problemCount: normalizeNonNegativeInt(input.problemCount),
     },
     recommendedMcpTools: [
       "traverse_topology",
@@ -449,20 +584,45 @@ export function formatAgentContextPack(
   const header = isChinese
     ? [
         "ControlHub 智能体上下文：请使用本地智能体（Codex / Claude Code / Gemini CLI）通过 `controlhub-mcp` 调用 `recommendedMcpTools` 中的工具继续排查。",
-        "请严格遵守 ControlHub 只读治理边界，不得绕过治理策略或请求明文凭据、DSN 或写操作。",
+        "请严格遵守只读治理边界（勿请求凭据或 DSN）；仅当操作员显式授予 `investigations:draft` 时，才可调用 `save_investigation_draft` 保存个人草稿。",
       ].join("\n")
     : [
-        "ControlHub agent context: use your local agent (Codex / Claude Code / Gemini CLI) with `controlhub-mcp` and the tools listed in `recommendedMcpTools`.",
-        "Respect ControlHub read-only governance boundaries; never request credentials, DSNs, or write mutations.",
+        "ControlHub agent context: use your local agent (Codex / Claude Code / Gemini CLI) with `controlhub-mcp` and `recommendedMcpTools`.",
+        "Stay within read-only governance (never request credentials or DSNs); only call `save_investigation_draft` for a personal draft if `investigations:draft` was explicitly granted.",
       ].join("\n");
 
   return `${header}\n\n\`\`\`json\n${JSON.stringify(envelope, null, 2)}\n\`\`\``;
 }
 
+export function buildControlHubCodexTomlSnippet(): string {
+  return [
+    "[mcp_servers.controlhub]",
+    'command = "controlhub-mcp"',
+    'env_vars = ["CONTROLHUB_MCP_URL", "CONTROLHUB_PERSONAL_TOKEN"]',
+  ].join("\n");
+}
+
+function shellSingleQuote(value: string): string {
+  return `'${value.replace(/'/g, "'\\''")}'`;
+}
+
+export function buildControlHubShellEnvSnippet(
+  input: ControlHubMcpConfigInput = {},
+): string {
+  const mcpUrl = resolveConfiguredControlHubMcpUrl(input.origin);
+  const token =
+    normalizeNonEmptyString(input.tokenPlaceholderOrSecret) ??
+    DEFAULT_MCP_TOKEN_PLACEHOLDER;
+  return [
+    `export CONTROLHUB_MCP_URL=${shellSingleQuote(mcpUrl)}`,
+    `export CONTROLHUB_PERSONAL_TOKEN=${shellSingleQuote(token)}`,
+  ].join("\n");
+}
+
 export function buildControlHubMcpConfigSnippet(
   input: ControlHubMcpConfigInput = {},
 ): string {
-  const origin = normalizeOrigin(input.origin) ?? DEFAULT_MCP_ORIGIN_PLACEHOLDER;
+  const mcpUrl = resolveConfiguredControlHubMcpUrl(input.origin);
   const token =
     normalizeNonEmptyString(input.tokenPlaceholderOrSecret) ??
     DEFAULT_MCP_TOKEN_PLACEHOLDER;
@@ -473,7 +633,7 @@ export function buildControlHubMcpConfigSnippet(
         controlhub: {
           command: "controlhub-mcp",
           env: {
-            CONTROLHUB_MCP_URL: origin,
+            CONTROLHUB_MCP_URL: mcpUrl,
             CONTROLHUB_PERSONAL_TOKEN: token,
           },
         },

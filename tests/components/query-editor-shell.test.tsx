@@ -3042,6 +3042,37 @@ describe("Phase 38W-3: template execution through the governed route", () => {
     expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
   });
 
+  it("copies a redacted query_error pack on failed parameterized template execution without leaking parameter values", async () => {
+    mockExecuteSavedStatementTemplate.mockRejectedValueOnce(
+      new QueryExecuteError(504, "query_timeout", "RAW_TEMPLATE_BACKEND_SECRET"),
+    );
+    const user = userEvent.setup();
+    renderReady();
+    await loadTemplate(user);
+    await user.type(screen.getByLabelText("status value"), "chmp_secret_param_ssn_999");
+    await user.type(screen.getByLabelText("min_id value"), "5");
+
+    await user.click(screen.getByRole("button", { name: /^run$/i }));
+    const copyBtn = await screen.findByTestId("query-error-copy-agent-context");
+    mockCopyToClipboard.mockClear();
+    await user.click(copyBtn);
+
+    const copied = mockCopyToClipboard.mock.calls[0]?.[0] ?? "";
+    expect(copied).not.toContain("chmp_secret_param_ssn_999");
+    expect(copied).not.toContain("RAW_TEMPLATE_BACKEND_SECRET");
+    expect(copied).not.toContain("Local MySQL Dev");
+    expect(copied).not.toContain('"targetName"');
+    const envelope = JSON.parse(copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(envelope.kind).toBe("query_error");
+    expect(envelope.path).toBe("/query");
+    expect(envelope.subject).toMatchObject({
+      targetId: 30,
+      engine: "mysql",
+      errorCode: "query_timeout",
+      templateMode: true,
+    });
+  });
+
   it("stays disabled until every required value is entered", async () => {
     const user = userEvent.setup();
     renderReady();
@@ -3992,27 +4023,30 @@ describe("worksheet tab structure (UX-03)", () => {
     await user.click(errorCopyBtn);
     const errorPack = mockCopyToClipboard.mock.calls[0]?.[0] ?? "";
     expect(errorPack).not.toContain("RAW_PG_SECRET_DSN_LEAK");
+    expect(errorPack).not.toContain("Orders PG Dev");
     const errorEnvelope = JSON.parse(errorPack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
     expect(errorEnvelope.kind).toBe("query_error");
+    expect(errorEnvelope.path).toBe("/query");
     expect(errorEnvelope.subject).toMatchObject({
       targetId: 30,
-      targetName: "Orders PG Dev",
       engine: "postgresql",
       database: "orders",
       schema: "public",
       errorCode: "query_timeout",
     });
+    expect("targetName" in errorEnvelope.subject).toBe(false);
 
     // 2. ExplainPanel copy
     await user.click(screen.getByRole("button", { name: /^Explain$/ }));
     const explainCopyBtn = await screen.findByTestId("explain-copy-agent-context");
     await user.click(explainCopyBtn);
     const explainPack = mockCopyToClipboard.mock.calls[1]?.[0] ?? "";
+    expect(explainPack).not.toContain("Orders PG Dev");
     const explainEnvelope = JSON.parse(explainPack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
     expect(explainEnvelope.kind).toBe("query_explain");
+    expect(explainEnvelope.path).toBe("/query");
     expect(explainEnvelope.subject).toMatchObject({
       targetId: 30,
-      targetName: "Orders PG Dev",
       engine: "postgresql",
       database: "orders",
       schema: "public",
@@ -4020,6 +4054,7 @@ describe("worksheet tab structure (UX-03)", () => {
       nodeCount: 2,
       truncated: false,
     });
+    expect("targetName" in explainEnvelope.subject).toBe(false);
 
     // 3. HistoryDetailSheet copy
     await user.click(screen.getByRole("tab", { name: /history/i }));

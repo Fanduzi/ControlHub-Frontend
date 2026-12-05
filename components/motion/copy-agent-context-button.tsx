@@ -7,6 +7,7 @@ import { CopyMorphIcon } from "@/components/motion/icon-morph";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Button } from "@/components/ui/button";
 import {
+  containsSecretLikePattern,
   formatAgentContextPack,
   type AgentContextEnvelopeV1,
 } from "@/lib/agent-context";
@@ -31,9 +32,16 @@ export type CopyAgentContextButtonProps = BaseCopyAgentContextButtonProps &
 
 function resolveBrowserOrigin(): string | undefined {
   if (typeof window === "undefined") return undefined;
-  const origin = window.location?.origin;
-  if (!origin || origin === "null") return undefined;
-  return origin;
+  const raw = window.location?.origin;
+  if (!raw || raw === "null" || containsSecretLikePattern(raw)) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    if (parsed.origin === "null") return undefined;
+    return parsed.origin;
+  } catch {
+    return undefined;
+  }
 }
 
 export function CopyAgentContextButton({
@@ -51,6 +59,7 @@ export function CopyAgentContextButton({
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyOpRef = useRef(0);
   const mountedRef = useRef(true);
 
   function clearCopyTimer() {
@@ -62,8 +71,10 @@ export function CopyAgentContextButton({
 
   useEffect(() => {
     mountedRef.current = true;
+    const opRef = copyOpRef;
     return () => {
       mountedRef.current = false;
+      opRef.current += 1;
       clearCopyTimer();
     };
   }, []);
@@ -89,14 +100,15 @@ export function CopyAgentContextButton({
       raw.origin || !browserOrigin ? raw : { ...raw, origin: browserOrigin };
     const pack = formatAgentContextPack(resolvedEnvelope, resolvedLocale);
 
+    const opId = ++copyOpRef.current;
     const ok = await copyToClipboard(pack);
-    if (!mountedRef.current) return;
+    if (!mountedRef.current || copyOpRef.current !== opId) return;
     clearCopyTimer();
     setCopied(ok);
     setCopyError(!ok);
     if (ok) {
       copyTimerRef.current = setTimeout(() => {
-        if (!mountedRef.current) return;
+        if (!mountedRef.current || copyOpRef.current !== opId) return;
         setCopied(false);
         copyTimerRef.current = null;
       }, 2000);
@@ -104,7 +116,7 @@ export function CopyAgentContextButton({
   }
 
   return (
-    <span className={cn("inline-flex flex-wrap items-center gap-1.5", className)}>
+    <span className={cn("inline-flex flex-col items-start", className)}>
       <Button
         type="button"
         variant="outline"
@@ -126,14 +138,17 @@ export function CopyAgentContextButton({
           showSpinner={false}
         />
       </Button>
-      {copyError ? (
-        <span
-          role="status"
-          className="ch-arrival text-xs text-destructive"
-        >
-          {copyFailedLabel}
-        </span>
-      ) : null}
+      <span
+        role="status"
+        aria-live="polite"
+        className={
+          copyError
+            ? "ch-arrival mt-1 text-xs leading-tight text-destructive"
+            : "sr-only"
+        }
+      >
+        {copyError ? copyFailedLabel : copied ? copiedLabel : ""}
+      </span>
     </span>
   );
 }

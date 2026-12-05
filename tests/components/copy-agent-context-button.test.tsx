@@ -1,4 +1,6 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -24,20 +26,27 @@ describe("CopyAgentContextButton", () => {
     vi.useRealTimers();
   });
 
-  it("copies formatted context with browser origin and resets copied state after 2000ms", async () => {
+  it("keeps a mounted polite live region, copies formatted context with browser origin, and resets after 2000ms", async () => {
     vi.useFakeTimers();
     const envelope = buildQueryErrorContext({
       targetId: 7,
-      targetName: "orders-pg",
       engine: "postgresql",
       errorCode: "query_timeout",
     });
 
-    render(
+    const { container } = render(
       <NextIntlClientProvider locale="en" messages={en}>
         <CopyAgentContextButton envelope={envelope} />
       </NextIntlClientProvider>,
     );
+
+    const status = screen.getByRole("status");
+    expect(status).toHaveAttribute("aria-live", "polite");
+    expect(status).toHaveTextContent("");
+    expect(status).toHaveClass("sr-only");
+
+    // Reduced-motion classes present on the morph icon
+    expect(container.innerHTML).toContain("motion-reduce:transition-opacity");
 
     const button = screen.getByRole("button", { name: "Copy agent context" });
     await act(async () => {
@@ -51,14 +60,18 @@ describe("CopyAgentContextButton", () => {
     expect(copiedText).toContain(`"origin": "${window.location.origin}"`);
     expect(copiedText).toContain(`"errorCode": "query_timeout"`);
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(status).toHaveTextContent("Copied");
+    expect(status).toHaveClass("sr-only");
 
     act(() => {
       vi.advanceTimersByTime(2000);
     });
     expect(screen.getByRole("button", { name: "Copy agent context" })).toBeInTheDocument();
+    expect(status).toHaveTextContent("");
   });
 
-  it("invokes buildEnvelope lazily on click and formats Chinese copy under zh-CN", async () => {
+  it("supports keyboard activation (Enter and Space) and formats Chinese copy under zh-CN", async () => {
+    const user = userEvent.setup();
     const buildEnvelope = vi.fn(() =>
       buildQueryErrorContext({
         targetId: 9,
@@ -76,18 +89,19 @@ describe("CopyAgentContextButton", () => {
     expect(buildEnvelope).not.toHaveBeenCalled();
 
     const button = screen.getByRole("button", { name: "复制智能体上下文" });
-    await act(async () => {
-      fireEvent.click(button);
-      await Promise.resolve();
-    });
+    button.focus();
+    await user.keyboard("{Enter}");
 
     expect(buildEnvelope).toHaveBeenCalledTimes(1);
     const copiedText = mockCopy.mock.calls[0]?.[0] ?? "";
     expect(copiedText).toContain("只读治理边界");
     expect(copiedText).toContain(`"targetId": 9`);
+
+    await user.keyboard(" ");
+    expect(buildEnvelope).toHaveBeenCalledTimes(2);
   });
 
-  it("renders inline status error feedback when clipboard copy fails", async () => {
+  it("surfaces inline below-button status error without throwing when clipboard copy fails", async () => {
     mockCopy.mockResolvedValueOnce(false);
     const envelope = buildQueryErrorContext({ targetId: 3, errorCode: "internal_error" });
 
@@ -102,8 +116,25 @@ describe("CopyAgentContextButton", () => {
       await Promise.resolve();
     });
 
-    expect(screen.getByRole("status")).toHaveTextContent("Could not copy context.");
+    const status = screen.getByRole("status");
+    expect(status).toHaveTextContent("Could not copy context.");
+    expect(status).not.toHaveClass("sr-only");
     expect(screen.getByRole("button", { name: "Copy agent context" })).toBeInTheDocument();
+  });
+
+  it("renders deterministically on the server without invoking buildEnvelope or reading window", () => {
+    const buildEnvelope = vi.fn(() =>
+      buildQueryErrorContext({ targetId: 3, errorCode: "internal_error" }),
+    );
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CopyAgentContextButton buildEnvelope={buildEnvelope} />
+      </NextIntlClientProvider>,
+    );
+
+    expect(buildEnvelope).not.toHaveBeenCalled();
+    expect(html).toContain("Copy agent context");
+    expect(html).toContain('role="status"');
   });
 
   it("cleans up pending reset timer cleanly on unmount", async () => {

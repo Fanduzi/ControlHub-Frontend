@@ -24,6 +24,7 @@ type TopologyNodePopupProps = {
   getRoleLabel: (role: string) => string | null;
   getTypeLabel: (resourceType: string) => string;
   buildAgentContext?: () => AgentContextEnvelopeV1;
+  agentContextDisabled?: boolean;
 };
 
 export function TopologyNodePopup({
@@ -37,6 +38,7 @@ export function TopologyNodePopup({
   getRoleLabel,
   getTypeLabel,
   buildAgentContext,
+  agentContextDisabled = false,
 }: TopologyNodePopupProps) {
   const t = useTranslations();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -172,7 +174,7 @@ export function TopologyNodePopup({
             )}
           </div>
 
-          <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-border pt-3">
+          <div className="mt-3 flex flex-wrap items-start gap-2 border-t border-border pt-3">
             <Button
               variant="outline"
               size="sm"
@@ -191,7 +193,7 @@ export function TopologyNodePopup({
               <CopyAgentContextButton
                 buildEnvelope={buildAgentContext}
                 compact
-                disabled={!open}
+                disabled={!open || agentContextDisabled}
                 data-testid="topology-node-copy-agent-context"
               />
             ) : null}

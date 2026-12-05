@@ -62,7 +62,6 @@ type QueryHistoryPanelProps = {
   restoreError?: string | null;
   isRestoringStatement?: boolean;
   restoreBlocked?: boolean;
-  environmentName?: string;
 };
 
 const STATUS_TONE: Record<QueryExecutionStatus | QueryExecutionClaimStatus, string> = {
@@ -142,7 +141,6 @@ function HistoryDetailSheet({
   restoreError,
   isRestoringStatement = false,
   restoreBlocked = false,
-  environmentName,
 }: {
   open: boolean;
   /** Detail sheets exist only for persisted terminal rows (kind=execution). */
@@ -154,7 +152,6 @@ function HistoryDetailSheet({
   restoreError?: string | null;
   isRestoringStatement?: boolean;
   restoreBlocked?: boolean;
-  environmentName?: string;
 }) {
   const t = useTranslations("queryWorkbench");
   const locale = useLocale();
@@ -242,7 +239,7 @@ function HistoryDetailSheet({
               </p>
             ) : null
           ) : null}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-start gap-2">
             {canRestore && onRestoreStatement && !restoreBlocked ? (
               <Button type="button" variant="outline" disabled={isRestoringStatement} onClick={() => onRestoreStatement(execution)}>
                 {isRestoringStatement ? (
@@ -255,8 +252,6 @@ function HistoryDetailSheet({
               locale={locale}
               buildEnvelope={() =>
                 buildQueryExecutionContext({
-                  path: typeof window !== "undefined" ? window.location.pathname : "/query",
-                  environment: environmentName ? { name: environmentName } : undefined,
                   targetId: execution.targetResourceId,
                   engine: execution.engine,
                   database: execution.database,
@@ -281,7 +276,7 @@ function HistoryDetailSheet({
 export function QueryHistoryPanel({
   status, items, error, onRetry, nextCursor, filter, isLoadingMore, appendError,
   onApplyFilter, onClearFilter, onLoadMore, detailExecution, onOpenDetail, onCloseDetail,
-  onRestoreStatement, restoreError, isRestoringStatement, restoreBlocked, environmentName,
+  onRestoreStatement, restoreError, isRestoringStatement, restoreBlocked,
 }: QueryHistoryPanelProps) {
   const t = useTranslations("queryWorkbench");
   const locale = useLocale();
@@ -540,7 +535,6 @@ export function QueryHistoryPanel({
         restoreError={restoreError}
         isRestoringStatement={isRestoringStatement}
         restoreBlocked={restoreBlocked}
-        environmentName={environmentName}
       />
     </div>
   );

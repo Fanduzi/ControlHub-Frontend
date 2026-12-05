@@ -102,7 +102,7 @@ describe("/investigations/[id] page agent context handoff", () => {
     );
   });
 
-  it("includes executionId when caller owns the run and it is not ownerOnlyRedacted", async () => {
+  it("includes executionId when caller owns the run and it is not ownerOnlyRedacted, using canonical IDs only", async () => {
     const user = userEvent.setup();
     getInvestigationMock.mockResolvedValueOnce(baseRun);
 
@@ -118,23 +118,22 @@ describe("/investigations/[id] page agent context handoff", () => {
     expect(envelope.subject).toMatchObject({
       runId: 12,
       serviceId: 101,
-      serviceName: "orders-api",
       environmentId: 2,
       visibility: "shared",
       executionId: "77",
     });
+    expect("serviceName" in envelope.subject).toBe(false);
     expect("executionRedacted" in envelope.subject).toBe(false);
   });
 
-  it("strips executionId and marks executionRedacted=true for non-owners or ownerOnlyRedacted runs", async () => {
+  it("sets executionRedacted=true when ownerOnlyRedacted is true alone (even if ownedByCaller is true and executionId absent)", async () => {
     const user = userEvent.setup();
     getInvestigationMock.mockResolvedValueOnce({
       ...baseRun,
-      ownedByCaller: false,
+      ownedByCaller: true,
       execution: {
-        ...baseRun.execution,
-        executionId: "77",
         ownerOnlyRedacted: true,
+        summary: baseRun.execution?.summary,
       },
     });
 
@@ -144,8 +143,42 @@ describe("/investigations/[id] page agent context handoff", () => {
 
     const copied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
     expect(copied).not.toContain('"executionId"');
-    expect(copied).not.toContain('"77"');
     const envelope = JSON.parse(copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
     expect(envelope.subject.executionRedacted).toBe(true);
+  });
+
+  it("sets executionRedacted=true when ownedByCaller is false alone (with or without execution)", async () => {
+    const user = userEvent.setup();
+    getInvestigationMock.mockResolvedValueOnce({
+      ...baseRun,
+      ownedByCaller: false,
+      execution: undefined,
+    });
+
+    const first = render(await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) }));
+    await user.click(screen.getByTestId("saved-investigation-copy-agent-context"));
+    const firstCopied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
+    const firstEnvelope = JSON.parse(firstCopied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect("executionId" in firstEnvelope.subject).toBe(false);
+    expect(firstEnvelope.subject.executionRedacted).toBe(true);
+    first.unmount();
+
+    vi.mocked(copyToClipboard).mockClear();
+    getInvestigationMock.mockResolvedValueOnce({
+      ...baseRun,
+      ownedByCaller: false,
+      execution: {
+        executionId: "77",
+        ownerOnlyRedacted: false,
+      },
+    });
+
+    render(await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) }));
+    await user.click(screen.getByTestId("saved-investigation-copy-agent-context"));
+    const secondCopied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
+    expect(secondCopied).not.toContain('"executionId"');
+    expect(secondCopied).not.toContain('"77"');
+    const secondEnvelope = JSON.parse(secondCopied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(secondEnvelope.subject.executionRedacted).toBe(true);
   });
 });

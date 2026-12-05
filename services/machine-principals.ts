@@ -4,7 +4,7 @@ import type {
   MachineCredentialRotateRequest,
   MachinePrincipalCreateRequest,
   MachinePrincipalListResponse,
-  MachineScope,
+  PersonalMachineScope,
 } from "@/types/machine-principal";
 
 function requestBody(input: MachinePrincipalCreateRequest | MachineCredentialRotateRequest) {
@@ -49,7 +49,7 @@ export function listOwnMachinePrincipals(): Promise<MachinePrincipalListResponse
 }
 
 export function createOwnMachinePrincipal(
-  input: { name: string; lifetimeDays: number; scopes?: MachineScope[] },
+  input: { name: string; lifetimeDays: number; scopes?: PersonalMachineScope[] },
 ): Promise<MachineCredentialIssue> {
   const body: Record<string, unknown> = {
     name: input.name,

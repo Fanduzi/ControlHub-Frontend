@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { ChevronDown } from "lucide-react";
 import { useLocale } from "next-intl";
 
@@ -8,7 +8,11 @@ import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { CopyMorphIcon } from "@/components/motion/icon-morph";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { buildControlHubMcpConfigSnippet } from "@/lib/agent-context";
+import {
+  buildControlHubCodexTomlSnippet,
+  buildControlHubMcpConfigSnippet,
+  buildControlHubShellEnvSnippet,
+} from "@/lib/agent-context";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   getMachinePrincipalCopy,
@@ -34,20 +38,10 @@ const PERSONAL_FULL_COPILOT_SCOPES: readonly PersonalMachineScope[] = [
   "inventory:read",
   "relations:read",
   "investigations:read",
-  "investigations:draft",
 ];
 
-const emptySubscribe = () => () => {};
-
-function getBrowserOriginSnapshot(): string {
-  if (typeof window === "undefined") return "";
-  const origin = window.location?.origin;
-  return origin && origin !== "null" ? origin : "";
-}
-
-function getServerOriginSnapshot(): string {
-  return "";
-}
+type SecretCopyTarget = "secret" | "env" | "json";
+type GuideCopyTarget = "codex" | "env" | "json";
 
 function formatDate(value: string, locale: string) {
   const date = new Date(value);
@@ -80,11 +74,6 @@ function personalScopeDescription(
 export function MachinePersonalTokens() {
   const locale = useLocale();
   const copy = getMachinePrincipalCopy(locale);
-  const browserOrigin = useSyncExternalStore(
-    emptySubscribe,
-    getBrowserOriginSnapshot,
-    getServerOriginSnapshot,
-  );
   const [items, setItems] = useState<MachinePrincipalListItem[]>([]);
   const [name, setName] = useState("");
   const [lifetimeDays, setLifetimeDays] = useState("30");
@@ -97,30 +86,22 @@ export function MachinePersonalTokens() {
   const [pending, setPending] = useState<Set<number>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [oneTimeSecret, setOneTimeSecret] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
-  const [copiedMcpConfig, setCopiedMcpConfig] = useState(false);
-  const [mcpConfigCopyError, setMcpConfigCopyError] = useState(false);
+  const [copiedSecretTarget, setCopiedSecretTarget] = useState<SecretCopyTarget | null>(null);
+  const [secretCopyError, setSecretCopyError] = useState<SecretCopyTarget | null>(null);
   const [mcpGuideOpen, setMcpGuideOpen] = useState(false);
-  const [copiedGuideConfig, setCopiedGuideConfig] = useState(false);
+  const [copiedGuideTarget, setCopiedGuideTarget] = useState<GuideCopyTarget | null>(null);
   const [guideCopyError, setGuideCopyError] = useState(false);
 
   const mountedRef = useRef(true);
-  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const mcpCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const secretCopyOpRef = useRef(0);
+  const guideCopyOpRef = useRef(0);
+  const secretCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const guideCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  function clearCopyTimer() {
-    if (copyTimerRef.current) {
-      clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = null;
-    }
-  }
-
-  function clearMcpCopyTimer() {
-    if (mcpCopyTimerRef.current) {
-      clearTimeout(mcpCopyTimerRef.current);
-      mcpCopyTimerRef.current = null;
+  function clearSecretCopyTimer() {
+    if (secretCopyTimerRef.current) {
+      clearTimeout(secretCopyTimerRef.current);
+      secretCopyTimerRef.current = null;
     }
   }
 
@@ -131,12 +112,22 @@ export function MachinePersonalTokens() {
     }
   }
 
+  function resetSecretCopyState() {
+    secretCopyOpRef.current += 1;
+    clearSecretCopyTimer();
+    setCopiedSecretTarget(null);
+    setSecretCopyError(null);
+  }
+
   useEffect(() => {
     mountedRef.current = true;
+    const secretOp = secretCopyOpRef;
+    const guideOp = guideCopyOpRef;
     return () => {
       mountedRef.current = false;
-      clearCopyTimer();
-      clearMcpCopyTimer();
+      secretOp.current += 1;
+      guideOp.current += 1;
+      clearSecretCopyTimer();
       clearGuideCopyTimer();
     };
   }, []);
@@ -177,6 +168,40 @@ export function MachinePersonalTokens() {
     });
   }
 
+  function copyFromSecretAlert(target: SecretCopyTarget, payload: string) {
+    const opId = ++secretCopyOpRef.current;
+    void copyToClipboard(payload).then((done) => {
+      if (!mountedRef.current || secretCopyOpRef.current !== opId) return;
+      clearSecretCopyTimer();
+      setCopiedSecretTarget(done ? target : null);
+      setSecretCopyError(done ? null : target);
+      if (done) {
+        secretCopyTimerRef.current = setTimeout(() => {
+          if (!mountedRef.current || secretCopyOpRef.current !== opId) return;
+          setCopiedSecretTarget(null);
+          secretCopyTimerRef.current = null;
+        }, 2000);
+      }
+    });
+  }
+
+  function copyFromGuide(target: GuideCopyTarget, payload: string) {
+    const opId = ++guideCopyOpRef.current;
+    void copyToClipboard(payload).then((done) => {
+      if (!mountedRef.current || guideCopyOpRef.current !== opId) return;
+      clearGuideCopyTimer();
+      setCopiedGuideTarget(done ? target : null);
+      setGuideCopyError(!done);
+      if (done) {
+        guideCopyTimerRef.current = setTimeout(() => {
+          if (!mountedRef.current || guideCopyOpRef.current !== opId) return;
+          setCopiedGuideTarget(null);
+          guideCopyTimerRef.current = null;
+        }, 2000);
+      }
+    });
+  }
+
   async function handleCreate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (loading || submitting) return;
@@ -191,12 +216,7 @@ export function MachinePersonalTokens() {
     }
     setError(null);
     setOneTimeSecret(null);
-    clearCopyTimer();
-    clearMcpCopyTimer();
-    setCopied(false);
-    setCopyError(false);
-    setCopiedMcpConfig(false);
-    setMcpConfigCopyError(false);
+    resetSecretCopyState();
     setSubmitting(true);
     try {
       const issue = await createOwnMachinePrincipal(
@@ -267,10 +287,9 @@ export function MachinePersonalTokens() {
     }
   }
 
-  const mcpGuideSnippet = buildControlHubMcpConfigSnippet({
-    origin: browserOrigin || undefined,
-    tokenPlaceholderOrSecret: "<YOUR_PERSONAL_TOKEN>",
-  });
+  const codexTomlSnippet = buildControlHubCodexTomlSnippet();
+  const shellEnvPlaceholderSnippet = buildControlHubShellEnvSnippet();
+  const mcpJsonPlaceholderSnippet = buildControlHubMcpConfigSnippet();
 
   return (
     <section aria-labelledby="personal-tokens-title" className="space-y-4">
@@ -304,30 +323,16 @@ export function MachinePersonalTokens() {
           <code className="mt-3 block break-all rounded-md border border-border bg-background p-3 text-sm text-foreground">
             {oneTimeSecret}
           </code>
+          <p className="mt-2 text-xs text-muted-foreground">{copy.secretDoNotCommitNote}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
               className="ch-interactive inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 active:bg-primary/85 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              onClick={() => {
-                void copyToClipboard(oneTimeSecret).then((done) => {
-                  if (!mountedRef.current) return;
-                  setCopied(done);
-                  setCopyError(!done);
-                  setMcpConfigCopyError(false);
-                  clearCopyTimer();
-                  if (done) {
-                    copyTimerRef.current = setTimeout(() => {
-                      if (!mountedRef.current) return;
-                      setCopied(false);
-                      copyTimerRef.current = null;
-                    }, 2000);
-                  }
-                });
-              }}
+              onClick={() => copyFromSecretAlert("secret", oneTimeSecret)}
             >
-              <CopyMorphIcon copied={copied} />
+              <CopyMorphIcon copied={copiedSecretTarget === "secret"} />
               <StablePendingLabel
-                pending={copied}
+                pending={copiedSecretTarget === "secret"}
                 idle={copy.copySecret}
                 pendingLabel={copy.copied}
                 showSpinner={false}
@@ -336,30 +341,34 @@ export function MachinePersonalTokens() {
             <button
               type="button"
               className="ch-interactive inline-flex items-center gap-1.5 rounded-md border border-border bg-background/80 px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-              onClick={() => {
-                const snippet = buildControlHubMcpConfigSnippet({
-                  origin: getBrowserOriginSnapshot() || undefined,
-                  tokenPlaceholderOrSecret: oneTimeSecret,
-                });
-                void copyToClipboard(snippet).then((done) => {
-                  if (!mountedRef.current) return;
-                  setCopiedMcpConfig(done);
-                  setMcpConfigCopyError(!done);
-                  setCopyError(false);
-                  clearMcpCopyTimer();
-                  if (done) {
-                    mcpCopyTimerRef.current = setTimeout(() => {
-                      if (!mountedRef.current) return;
-                      setCopiedMcpConfig(false);
-                      mcpCopyTimerRef.current = null;
-                    }, 2000);
-                  }
-                });
-              }}
+              onClick={() =>
+                copyFromSecretAlert(
+                  "env",
+                  buildControlHubShellEnvSnippet({ tokenPlaceholderOrSecret: oneTimeSecret }),
+                )
+              }
             >
-              <CopyMorphIcon copied={copiedMcpConfig} />
+              <CopyMorphIcon copied={copiedSecretTarget === "env"} />
               <StablePendingLabel
-                pending={copiedMcpConfig}
+                pending={copiedSecretTarget === "env"}
+                idle={copy.copyShellEnv}
+                pendingLabel={copy.copied}
+                showSpinner={false}
+              />
+            </button>
+            <button
+              type="button"
+              className="ch-interactive inline-flex items-center gap-1.5 rounded-md border border-border bg-background/80 px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              onClick={() =>
+                copyFromSecretAlert(
+                  "json",
+                  buildControlHubMcpConfigSnippet({ tokenPlaceholderOrSecret: oneTimeSecret }),
+                )
+              }
+            >
+              <CopyMorphIcon copied={copiedSecretTarget === "json"} />
+              <StablePendingLabel
+                pending={copiedSecretTarget === "json"}
                 idle={copy.copyMcpConfig}
                 pendingLabel={copy.copied}
                 showSpinner={false}
@@ -369,26 +378,16 @@ export function MachinePersonalTokens() {
               type="button"
               className="ch-interactive rounded-md border border-border px-3 py-2 text-sm font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
               onClick={() => {
-                clearCopyTimer();
-                clearMcpCopyTimer();
+                resetSecretCopyState();
                 setOneTimeSecret(null);
-                setCopied(false);
-                setCopyError(false);
-                setCopiedMcpConfig(false);
-                setMcpConfigCopyError(false);
               }}
             >
               {copy.dismissSecret}
             </button>
           </div>
-          {copyError && (
+          {secretCopyError !== null && (
             <p role="status" className="ch-arrival mt-2 text-sm text-destructive">
-              {copy.copyFailed}
-            </p>
-          )}
-          {mcpConfigCopyError && (
-            <p role="status" className="ch-arrival mt-2 text-sm text-destructive">
-              {copy.mcpConfigCopyFailed}
+              {secretCopyError === "secret" ? copy.copyFailed : copy.mcpConfigCopyFailed}
             </p>
           )}
         </div>
@@ -425,42 +424,40 @@ export function MachinePersonalTokens() {
         </div>
 
         <fieldset className="mt-4 space-y-2.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <legend className="text-sm font-medium text-foreground">
-              {copy.personalScopesLabel}
-            </legend>
-            <div
-              role="group"
-              aria-label={copy.personalScopePresetsLabel}
-              className="flex flex-wrap items-center gap-1.5"
+          <legend className="text-sm font-medium text-foreground">
+            {copy.personalScopesLabel}
+          </legend>
+          <div
+            role="group"
+            aria-label={copy.personalScopePresetsLabel}
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            <button
+              type="button"
+              aria-pressed={isQueryOnlyPreset}
+              onClick={() => setSelectedScopes([...PERSONAL_QUERY_ONLY_SCOPES])}
+              className={cn(
+                "ch-interactive rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isQueryOnlyPreset
+                  ? "border-border bg-accent text-accent-foreground"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
             >
-              <button
-                type="button"
-                aria-pressed={isQueryOnlyPreset}
-                onClick={() => setSelectedScopes([...PERSONAL_QUERY_ONLY_SCOPES])}
-                className={cn(
-                  "ch-interactive rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isQueryOnlyPreset
-                    ? "border-primary/40 bg-primary/10 text-primary"
-                    : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {copy.personalPresetQueryOnly}
-              </button>
-              <button
-                type="button"
-                aria-pressed={isFullCopilotPreset}
-                onClick={() => setSelectedScopes([...PERSONAL_FULL_COPILOT_SCOPES])}
-                className={cn(
-                  "ch-interactive rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isFullCopilotPreset
-                    ? "border-primary/40 bg-primary/10 text-primary"
-                    : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
-                )}
-              >
-                {copy.personalPresetFullCopilot}
-              </button>
-            </div>
+              {copy.personalPresetQueryOnly}
+            </button>
+            <button
+              type="button"
+              aria-pressed={isFullCopilotPreset}
+              onClick={() => setSelectedScopes([...PERSONAL_FULL_COPILOT_SCOPES])}
+              className={cn(
+                "ch-interactive rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isFullCopilotPreset
+                  ? "border-border bg-accent text-accent-foreground"
+                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+              )}
+            >
+              {copy.personalPresetFullCopilot}
+            </button>
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
@@ -613,50 +610,84 @@ export function MachinePersonalTokens() {
           />
         </button>
         <CollapsibleMotion open={mcpGuideOpen}>
-          <div className="space-y-3 border-t border-border px-4 py-3">
+          <div className="space-y-4 border-t border-border px-4 py-3">
             <p className="text-xs leading-5 text-muted-foreground">{copy.mcpGuideNote}</p>
-            <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
-              <code>{mcpGuideSnippet}</code>
-            </pre>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-testid="mcp-setup-guide-copy"
-                className="ch-interactive inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => {
-                  const snippet = buildControlHubMcpConfigSnippet({
-                    origin: getBrowserOriginSnapshot() || undefined,
-                    tokenPlaceholderOrSecret: "<YOUR_PERSONAL_TOKEN>",
-                  });
-                  void copyToClipboard(snippet).then((done) => {
-                    if (!mountedRef.current) return;
-                    setCopiedGuideConfig(done);
-                    setGuideCopyError(!done);
-                    clearGuideCopyTimer();
-                    if (done) {
-                      guideCopyTimerRef.current = setTimeout(() => {
-                        if (!mountedRef.current) return;
-                        setCopiedGuideConfig(false);
-                        guideCopyTimerRef.current = null;
-                      }, 2000);
-                    }
-                  });
-                }}
-              >
-                <CopyMorphIcon copied={copiedGuideConfig} />
-                <StablePendingLabel
-                  pending={copiedGuideConfig}
-                  idle={copy.copyMcpGuideConfig}
-                  pendingLabel={copy.copied}
-                  showSpinner={false}
-                />
-              </button>
-              {guideCopyError && (
-                <span role="status" className="ch-arrival text-xs text-destructive">
-                  {copy.mcpConfigCopyFailed}
-                </span>
-              )}
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-foreground">{copy.mcpGuideCodexTitle}</p>
+                <button
+                  type="button"
+                  data-testid="mcp-setup-guide-copy-codex"
+                  className="ch-interactive inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => copyFromGuide("codex", codexTomlSnippet)}
+                >
+                  <CopyMorphIcon copied={copiedGuideTarget === "codex"} />
+                  <StablePendingLabel
+                    pending={copiedGuideTarget === "codex"}
+                    idle={copy.copyCodexToml}
+                    pendingLabel={copy.copied}
+                    showSpinner={false}
+                  />
+                </button>
+              </div>
+              <p className="text-xs text-muted-foreground">{copy.mcpGuideCodexHint}</p>
+              <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
+                <code>{codexTomlSnippet}</code>
+              </pre>
             </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-foreground">{copy.mcpGuideEnvTitle}</p>
+                <button
+                  type="button"
+                  data-testid="mcp-setup-guide-copy-env"
+                  className="ch-interactive inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => copyFromGuide("env", shellEnvPlaceholderSnippet)}
+                >
+                  <CopyMorphIcon copied={copiedGuideTarget === "env"} />
+                  <StablePendingLabel
+                    pending={copiedGuideTarget === "env"}
+                    idle={copy.copyGuideEnv}
+                    pendingLabel={copy.copied}
+                    showSpinner={false}
+                  />
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
+                <code>{shellEnvPlaceholderSnippet}</code>
+              </pre>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-foreground">{copy.mcpGuideJsonTitle}</p>
+                <button
+                  type="button"
+                  data-testid="mcp-setup-guide-copy-json"
+                  className="ch-interactive inline-flex items-center gap-1.5 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => copyFromGuide("json", mcpJsonPlaceholderSnippet)}
+                >
+                  <CopyMorphIcon copied={copiedGuideTarget === "json"} />
+                  <StablePendingLabel
+                    pending={copiedGuideTarget === "json"}
+                    idle={copy.copyMcpGuideConfig}
+                    pendingLabel={copy.copied}
+                    showSpinner={false}
+                  />
+                </button>
+              </div>
+              <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
+                <code>{mcpJsonPlaceholderSnippet}</code>
+              </pre>
+            </div>
+
+            {guideCopyError && (
+              <p role="status" className="ch-arrival text-xs text-destructive">
+                {copy.mcpConfigCopyFailed}
+              </p>
+            )}
           </div>
         </CollapsibleMotion>
       </div>

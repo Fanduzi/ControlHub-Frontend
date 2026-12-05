@@ -182,14 +182,16 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
       const jsonBlock = copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}";
       const envelope = JSON.parse(jsonBlock);
       expect(envelope.kind).toBe("service_investigation");
+      expect(envelope.path).toBe("/resources/101");
+      expect(envelope.environment).toEqual({ id: 2 });
       expect(envelope.subject).toMatchObject({
         serviceId: 101,
-        serviceName: "orders-api",
         environmentId: 2,
         deploymentEventId: "orders-1",
         dependencyIds: [55],
         latencyState: "available",
       });
+      expect("serviceName" in envelope.subject).toBe(false);
     });
   });
 }

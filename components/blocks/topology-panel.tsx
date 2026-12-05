@@ -44,6 +44,23 @@ type TopologyPanelProps = {
   initialTopology?: TopologyResponse | null;
 };
 
+type TopologyLoadedSnapshot = {
+  loadKey: string;
+  rootResourceId: number;
+  environmentId?: number;
+  depth: number;
+  direction?: TopologyParams["direction"];
+  relationType?: string;
+  routeScope: "resource" | "environment";
+};
+
+function parseTopologyDirectionParam(
+  raw: string | null,
+): NonNullable<TopologyParams["direction"]> {
+  if (raw === "upstream" || raw === "downstream") return raw;
+  return "both";
+}
+
 function TopologyPanelInner({
   resourceId,
   environmentId,
@@ -64,8 +81,7 @@ function TopologyPanelInner({
   const urlDepth = urlDepthCandidate && urlDepthCandidate <= (isEnvironmentTopology ? 4 : 2)
     ? urlDepthCandidate
     : defaultDepth;
-  const urlDirection =
-    (urlParams.get("topologyDirection") ?? "both") as TopologyParams["direction"];
+  const urlDirection = parseTopologyDirectionParam(urlParams.get("topologyDirection"));
   const urlRelationType = urlParams.get("topologyRelationType");
   const parsedUrlRelationType = TOPOLOGY_RELATION_TYPES.includes(
     urlRelationType as (typeof TOPOLOGY_RELATION_TYPES)[number],
@@ -88,6 +104,22 @@ function TopologyPanelInner({
     : `resource:${resourceId ?? ""}`;
 
   const [topology, setTopology] = useState<TopologyResponse | null>(initialTopology ?? null);
+  const [loadedSnapshot, setLoadedSnapshot] = useState<TopologyLoadedSnapshot | null>(() =>
+    initialTopology
+      ? {
+          loadKey: `${topologyScope}::${defaultDepth}:both:`,
+          rootResourceId: initialTopology.rootResourceId,
+          environmentId:
+            environmentId ??
+            initialTopology.nodes.find((node) => node.isRoot)?.environmentId ??
+            initialTopology.nodes[0]?.environmentId,
+          depth: defaultDepth,
+          direction: isEnvironmentTopology ? undefined : "both",
+          relationType: undefined,
+          routeScope: isEnvironmentTopology ? "environment" : "resource",
+        }
+      : null,
+  );
   const [loading, setLoading] = useState(!initialTopology);
   const [error, setError] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -206,16 +238,37 @@ function TopologyPanelInner({
               ...(rel ? { relationType: rel } : {}),
             }, { signal: controller.signal });
         if (controller.signal.aborted || generation !== topologyRequestGeneration.current) return;
+        const resolvedLoadKey = `${topologyScope}:${rootResourceId ?? ""}:${d}:${dir ?? "both"}:${rel ?? ""}`;
         setTopology(result);
-        loadedParamsRef.current = `${topologyScope}:${rootResourceId ?? ""}:${d}:${dir ?? "both"}:${rel ?? ""}`;
+        setLoadedSnapshot(
+          result
+            ? {
+                loadKey: resolvedLoadKey,
+                rootResourceId: isEnvironmentTopology
+                  ? (rootResourceId ?? result.rootResourceId)
+                  : result.rootResourceId,
+                environmentId:
+                  environmentId ??
+                  result.nodes.find((node) => node.isRoot)?.environmentId ??
+                  result.nodes[0]?.environmentId,
+                depth: d,
+                direction: isEnvironmentTopology ? undefined : dir,
+                relationType: isEnvironmentTopology ? undefined : rel,
+                routeScope: isEnvironmentTopology ? "environment" : "resource",
+              }
+            : null,
+        );
+        loadedParamsRef.current = resolvedLoadKey;
       } catch (err) {
         if (controller.signal.aborted || generation !== topologyRequestGeneration.current) return;
         if (err instanceof TopologyNotAvailableError) {
           setUnavailable(true);
           setTopology(null);
+          setLoadedSnapshot(null);
         } else {
           setError(t(isEnvironmentTopology ? "topology.environmentErrorTitle" : "topology.errorTitle"));
           setTopology(null);
+          setLoadedSnapshot(null);
         }
       } finally {
         if (!controller.signal.aborted && generation === topologyRequestGeneration.current) {
@@ -300,41 +353,40 @@ function TopologyPanelInner({
   const isInitialLoading = loading && topology === null;
   const isRefetching = loading && topology !== null;
   const isDatabase = topology?.isDatabaseTopology ?? false;
+  const currentLoadKey = `${topologyScope}:${rootResourceId ?? ""}:${depth}:${direction ?? "both"}:${relationType ?? ""}`;
   const effectiveRootResourceId = isEnvironmentTopology
-    ? (rootResourceId ?? (isCandidateWorkspace ? undefined : topology?.rootResourceId))
-    : (topology?.rootResourceId ?? resourceId);
+    ? (rootResourceId ?? (isCandidateWorkspace ? undefined : loadedSnapshot?.rootResourceId))
+    : (loadedSnapshot?.rootResourceId ?? resourceId);
+
+  const isTopologySnapshotReady = Boolean(
+    !loading &&
+    !error &&
+    !unavailable &&
+    !isCandidateWorkspace &&
+    topology &&
+    loadedSnapshot &&
+    loadedSnapshot.rootResourceId > 0 &&
+    loadedSnapshot.loadKey === currentLoadKey,
+  );
 
   const buildTopologyEnvelope = useCallback(
-    (focusedNode?: { id: number; name: string }) => {
-      const rootId = effectiveRootResourceId ?? 0;
-      const envId =
-        environmentId ??
-        topology?.nodes.find((node) => node.isRoot)?.environmentId ??
-        topology?.nodes[0]?.environmentId;
+    (focusedNodeId?: number) => {
+      const snapshot = loadedSnapshot;
+      const rootId = snapshot?.rootResourceId ?? 0;
       const problemCount = topology?.problems ? topology.problems.length : undefined;
       return buildTopologyContext({
-        path: pathname || (environmentId !== undefined ? "/topology" : `/resources/${rootId}`),
+        routeScope: snapshot?.routeScope ?? (isEnvironmentTopology ? "environment" : "resource"),
         rootResourceId: rootId,
-        environmentId: envId,
-        depth,
-        direction: isEnvironmentTopology ? undefined : direction,
-        relationType: isEnvironmentTopology ? undefined : relationType,
-        focusedNodeId: focusedNode?.id,
-        focusedNodeName: focusedNode?.name,
+        environmentId: snapshot?.environmentId,
+        depth: snapshot?.depth ?? depth,
+        direction: snapshot?.direction,
+        relationType: snapshot?.relationType,
+        focusedNodeId,
         truncated: topology?.truncated,
         problemCount,
       });
     },
-    [
-      depth,
-      direction,
-      effectiveRootResourceId,
-      environmentId,
-      isEnvironmentTopology,
-      pathname,
-      relationType,
-      topology,
-    ],
+    [depth, isEnvironmentTopology, loadedSnapshot, topology],
   );
 
   const canShowTopologyAgentContext = Boolean(
@@ -499,7 +551,7 @@ function TopologyPanelInner({
         <CopyAgentContextButton
           buildEnvelope={() => buildTopologyEnvelope()}
           compact
-          disabled={isInitialLoading}
+          disabled={!isTopologySnapshotReady}
           data-testid="topology-copy-agent-context"
         />
       )}
@@ -677,7 +729,7 @@ function TopologyPanelInner({
               onExpandedChange={setExpandedValue}
               expandButtonRef={expandButtonRef}
               buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
-              agentContextDisabled={isInitialLoading}
+              agentContextDisabled={!isTopologySnapshotReady}
             />}
           {renderStatusAndGraph(false)}
         </>
@@ -726,7 +778,7 @@ function TopologyPanelInner({
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
                     buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
-                    agentContextDisabled={isInitialLoading}
+                    agentContextDisabled={!isTopologySnapshotReady}
                   />}
               </div>
             </div>
@@ -750,14 +802,11 @@ function TopologyPanelInner({
           getRoleLabel={getRoleLabel}
           getTypeLabel={getTypeLabel}
           buildAgentContext={
-            effectiveRootResourceId
-              ? () =>
-                  buildTopologyEnvelope({
-                    id: latchedNodePopup.data.id,
-                    name: latchedNodePopup.data.displayName || latchedNodePopup.data.name,
-                  })
+            canShowTopologyAgentContext
+              ? () => buildTopologyEnvelope(latchedNodePopup.data.id)
               : undefined
           }
+          agentContextDisabled={!isTopologySnapshotReady}
         />
       )}
     </div>

@@ -27,10 +27,8 @@ export default async function InvestigationDetailPage({ params }: { params: Prom
   const canIncludePrivateExecution =
     !run.execution?.ownerOnlyRedacted && run.ownedByCaller !== false;
   const agentContextEnvelope = buildSavedInvestigationContext({
-    path: `/investigations/${run.id}`,
     runId: run.id,
     serviceId: run.serviceId,
-    serviceName: run.evidence.service.name,
     environmentId: run.environmentId,
     visibility: run.visibility,
     windowStart: run.evidence.windowStart,
@@ -38,7 +36,6 @@ export default async function InvestigationDetailPage({ params }: { params: Prom
     deploymentEventId: run.evidence.selected?.eventId,
     topologyTruncated: run.evidence.topologyTruncated,
     deploymentTruncated: run.evidence.deploymentTruncated,
-    hasExecution: Boolean(run.execution),
     executionId: canIncludePrivateExecution ? run.execution?.executionId : undefined,
     ownerOnlyRedacted: run.execution?.ownerOnlyRedacted,
     ownedByCaller: run.ownedByCaller,

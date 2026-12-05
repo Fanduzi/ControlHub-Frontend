@@ -17,9 +17,17 @@ export const PERSONAL_MACHINE_SCOPES = [
 
 export type PersonalMachineScope = (typeof PERSONAL_MACHINE_SCOPES)[number]["value"];
 
+/** Backend wire scopes that may appear on machine credentials outside interactive pickers. */
+export type AdditionalServiceMachineScope =
+  | "inventory:ingest"
+  | "health:write"
+  | "inventory:catalog-sync";
+
+/** Full 11-scope wire enum matching Backend OpenAPI MachineScope. */
 export type MachineScope =
   | (typeof MACHINE_PRINCIPAL_SCOPES)[number]["value"]
-  | PersonalMachineScope;
+  | PersonalMachineScope
+  | AdditionalServiceMachineScope;
 
 export type MachineCredential = {
   id: number;

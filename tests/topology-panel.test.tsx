@@ -835,7 +835,7 @@ describe("TopologyPanel", () => {
     });
     expect("focusedNodeId" in barEnvelope.subject).toBe(false);
 
-    // Clicking a node opens the popup with Copy agent context passing focusedNodeId & focusedNodeName
+    // Clicking a node opens the popup with Copy agent context passing canonical focusedNodeId only
     await user.click(screen.getByTestId("topology-node-2"));
     const popupCopyButton = await screen.findByTestId("topology-node-copy-agent-context");
     await user.click(popupCopyButton);
@@ -843,10 +843,79 @@ describe("TopologyPanel", () => {
     const popupText = vi.mocked(copyToClipboard).mock.calls[1]?.[0] ?? "";
     const popupEnvelope = JSON.parse(popupText.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
     expect(popupEnvelope.kind).toBe("topology");
+    expect(popupEnvelope.path).toBe("/resources/1");
     expect(popupEnvelope.subject).toMatchObject({
       rootResourceId: 1,
       focusedNodeId: 2,
-      focusedNodeName: "Order MySQL Primary Prod",
     });
+    expect("focusedNodeName" in popupEnvelope.subject).toBe(false);
+  });
+
+  it("disables agent context copy while a refetch is in flight so two graphs can never be mixed", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    vi.mocked(copyToClipboard).mockClear();
+
+    let resolveRefetch!: (value: TopologyResponse) => void;
+    mockGetTopology
+      .mockResolvedValueOnce({
+        ...mockTopologyResponse,
+        depth: 1,
+        truncated: false,
+      })
+      .mockImplementationOnce(
+        () => new Promise<TopologyResponse>((resolve) => { resolveRefetch = resolve; }),
+      );
+
+    renderWithProviders(<TopologyPanel resourceId={1} />);
+
+    const copyBtn = await screen.findByTestId("topology-copy-agent-context");
+    await waitFor(() => expect(copyBtn).toBeEnabled());
+
+    // Change depth to 2 -> refetch starts and remains pending
+    await user.click(screen.getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+
+    await waitFor(() => expect(copyBtn).toBeDisabled());
+    expect(mockGetTopology).toHaveBeenCalledTimes(2);
+
+    // Resolve depth=2 graph -> button re-enables and copies strictly matching depth=2 snapshot
+    await act(async () => {
+      resolveRefetch({
+        ...mockTopologyResponse,
+        depth: 2,
+        truncated: true,
+      });
+    });
+
+    await waitFor(() => expect(copyBtn).toBeEnabled());
+    await user.click(copyBtn);
+
+    const text = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
+    const envelope = JSON.parse(text.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(envelope.subject).toMatchObject({
+      rootResourceId: 1,
+      depth: 2,
+      direction: "both",
+      truncated: true,
+    });
+  });
+
+  it("fails closed for an invalid topologyDirection URL parameter", async () => {
+    searchParams = new URLSearchParams("topologyDirection=evil_chmp_secret");
+    mockGetTopology.mockResolvedValueOnce(mockTopologyResponse);
+
+    renderWithProviders(<TopologyPanel resourceId={1} urlSync />);
+
+    await waitFor(() =>
+      expect(mockGetTopology).toHaveBeenCalledWith(1, { depth: 1 }, expect.anything()),
+    );
+    const copyBtn = await screen.findByTestId("topology-copy-agent-context");
+    await waitFor(() => expect(copyBtn).toBeEnabled());
+    vi.mocked(copyToClipboard).mockClear();
+    await userEvent.setup({ pointerEventsCheck: 0 }).click(copyBtn);
+    const copied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
+    expect(copied).not.toContain("evil_chmp_secret");
+    const envelope = JSON.parse(copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    expect(envelope.subject.direction).toBe("both");
   });
 });

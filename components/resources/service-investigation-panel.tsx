@@ -22,10 +22,7 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
   const format = (value: string) => formatDateTime(value, locale);
   const { service, selected } = investigation;
   const agentContextEnvelope = buildServiceInvestigationContext({
-    path: `/resources/${service.serviceId}`,
-    environmentName: environment,
     serviceId: service.serviceId,
-    serviceName: service.name,
     environmentId: investigation.environmentId,
     windowStart: investigation.windowStart,
     windowEnd: investigation.windowEnd,
