@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -137,10 +137,27 @@ describe("CopyAgentContextButton", () => {
       () => new Promise<boolean>((resolve) => { resolveFirst = resolve; }),
     );
 
+    const eventOrder: string[] = [];
+    let resolveLayoutCommitted!: () => void;
+    const layoutCommitted = new Promise<void>((resolve) => { resolveLayoutCommitted = resolve; });
+    let resolvePassiveFlushed!: () => void;
+    const passiveFlushed = new Promise<void>((resolve) => { resolvePassiveFlushed = resolve; });
+
     function ResolveOnLayoutCommit({ run }: { run: boolean }) {
       useLayoutEffect(() => {
         if (run) {
+          eventOrder.push("layout-commit");
           resolveFirst(true);
+          void Promise.resolve().then(() => {
+            eventOrder.push("clipboard-settled");
+          });
+          resolveLayoutCommitted();
+        }
+      }, [run]);
+      useEffect(() => {
+        if (run) {
+          eventOrder.push("passive-effect");
+          resolvePassiveFlushed();
         }
       }, [run]);
       return null;
@@ -183,16 +200,18 @@ describe("CopyAgentContextButton", () => {
             />
           </NextIntlClientProvider>,
         );
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await layoutCommitted;
+        await passiveFlushed;
       } finally {
         actEnv.IS_REACT_ACT_ENVIRONMENT = prevActEnv;
       }
 
-      // Now flush ctx-B's scheduled passive useEffect and any resulting updates.
+      // Flush any resulting React state updates deterministically.
       await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await Promise.resolve();
       });
 
+      expect(eventOrder).toEqual(["layout-commit", "clipboard-settled", "passive-effect"]);
       expect(button).toHaveAttribute("data-copy-state", "idle");
       expect(container.querySelector('[role="status"]')).toHaveTextContent("");
 
