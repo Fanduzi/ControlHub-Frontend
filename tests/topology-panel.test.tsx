@@ -1073,6 +1073,26 @@ describe("TopologyPanel", () => {
     expect(screen.queryByTestId("topology-expanded-overlay")).toBeNull();
   });
 
+  it("preserves pending URL expansion when changing depth before navigation commits", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ByoaCopilotProvider>
+        <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
+        <ByoaCopilotDrawer />
+      </ByoaCopilotProvider>,
+    );
+    await user.click(await screen.findByTestId("topology-byoa-trigger"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeVisible();
+    await user.click(screen.getByTestId("topology-expand-button"));
+    expect(push).toHaveBeenNthCalledWith(1, "/resources/1?topologyExpanded=1");
+    expect(searchParams.has("topologyExpanded")).toBe(false);
+
+    const overlay = screen.getByTestId("topology-expanded-overlay");
+    await user.click(within(overlay).getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+    expect(push).toHaveBeenNthCalledWith(2, "/resources/1?topologyExpanded=1&topologyDepth=2");
+  });
+
   it("hands focus to BYOA and keeps it when Browser Back restores the expanded topology URL", async () => {
     const user = userEvent.setup();
     searchParams = new URLSearchParams("topologyExpanded=1");

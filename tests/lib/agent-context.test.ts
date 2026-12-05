@@ -77,6 +77,17 @@ describe("lib/agent-context", () => {
     expect(serialized).not.toContain("user:secret");
   });
 
+  it("rejects space-padded PostgreSQL database and schema names without rewriting them", () => {
+    const { subject } = buildQueryErrorContext({
+      targetId: 42,
+      engine: "postgresql",
+      database: " app_db ",
+      schema: " public ",
+    });
+    expect(subject.database).toBeUndefined();
+    expect(subject.schema).toBeUndefined();
+  });
+
   it("drops synthetic credentials, Go MySQL DSNs, Bearer tokens, and unvalidated enums from metadata leaves", () => {
     const goMysqlTcpDsn = "controlhub:secret@tcp(127.0.0.1:3306)/controlhub_e2e?parseTime=true";
     const goMysqlUnixDsn = "root:pw@unix(/tmp/mysql.sock)/prod";

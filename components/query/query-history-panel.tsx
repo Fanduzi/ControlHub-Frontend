@@ -275,7 +275,9 @@ function HistoryDetailSheet({
             />
             <ByoaTriggerButton
               action="query_assist"
-              localQueryBinding={{
+              localQueryBinding={["redis", "mongo", "mongodb"].includes(
+                execution.engine.trim().toLowerCase(),
+              ) ? undefined : {
                 targetId: execution.targetResourceId,
                 engine: execution.engine,
                 database: execution.database || null,

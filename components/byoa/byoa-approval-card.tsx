@@ -30,6 +30,10 @@ function isApprovalOptionKind(kind: string | undefined): kind is ApprovalOptionK
   return typeof kind === "string" && Object.hasOwn(OPTION_DECISIONS, kind);
 }
 
+function sanitizeOptionHint(name: string): string {
+  return name.replace(/\p{Bidi_Control}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 48).trimEnd();
+}
+
 export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps) {
   const t = useTranslations("byoa");
   const kindKey =
@@ -42,9 +46,15 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
   const submitting = Boolean(approval.submitting);
   const kindTotals: Partial<Record<ApprovalOptionKind, number>> = {};
   const kindOccurrences: Partial<Record<ApprovalOptionKind, number>> = {};
-  for (const { kind } of options ?? []) {
-    if (isApprovalOptionKind(kind)) kindTotals[kind] = (kindTotals[kind] ?? 0) + 1;
-  }
+  const kindNameCounts: Partial<Record<ApprovalOptionKind, Map<string, number>>> = {};
+  const optionHints = options?.map(({ name, kind }) => {
+    if (!isApprovalOptionKind(kind)) return "";
+    kindTotals[kind] = (kindTotals[kind] ?? 0) + 1;
+    const hint = sanitizeOptionHint(name);
+    const counts = (kindNameCounts[kind] ??= new Map<string, number>());
+    counts.set(hint, (counts.get(hint) ?? 0) + 1);
+    return hint;
+  });
 
   return (
     <section
@@ -95,14 +105,15 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
 
       <div className="flex flex-wrap items-center gap-2 pt-1">
         {options !== undefined ? (
-          options.map(({ optionId, kind }) => {
+          options.map(({ optionId, kind }, index) => {
             const valid = isApprovalOptionKind(kind);
             const decision = valid ? OPTION_DECISIONS[kind] : null;
             let label = valid ? t(`approval.optionKinds.${kind}`) : t("approval.unsupportedOption");
             if (valid && (kindTotals[kind] ?? 0) > 1) {
               const occurrence = (kindOccurrences[kind] ?? 0) + 1;
               kindOccurrences[kind] = occurrence;
-              label += ` (${occurrence})`;
+              const hint = optionHints?.[index];
+              label += hint && kindNameCounts[kind]?.get(hint) === 1 ? `: ${hint}` : ` (${occurrence})`;
             }
             return (
               <Button

@@ -133,7 +133,8 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
     const next = sql[i + 1];
 
     // Whitespace
-    if (/\s/.test(ch)) {
+    // PostgreSQL scan.l treats only ASCII whitespace as whitespace; U+00A0 is an identifier character.
+    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v") {
       i += 1;
       continue;
     }

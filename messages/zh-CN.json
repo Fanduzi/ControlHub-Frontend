@@ -2654,6 +2654,7 @@
       "hideCode": "隐藏配对码",
       "connect": "连接",
       "connecting": "连接中…",
+      "cancel": "取消",
       "setupToggle": "如何启动本地桥接服务",
       "setupCopy": "复制命令",
       "setupCopied": "已复制",

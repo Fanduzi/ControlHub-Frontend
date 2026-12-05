@@ -196,12 +196,11 @@ function normalizeNonEmptyString(value: string | null | undefined): string | und
 }
 
 function normalizeSafeDbIdentifier(value: string | null | undefined): string | undefined {
-  const trimmed = normalizeNonEmptyString(value);
-  if (!trimmed) return undefined;
-  if (trimmed.length > SAFE_IDENTIFIER_MAX_LEN) return undefined;
-  if (!SAFE_DB_IDENTIFIER_RE.test(trimmed)) return undefined;
-  if (containsSecretLikePattern(trimmed)) return undefined;
-  return trimmed;
+  if (typeof value !== "string" || value.length === 0) return undefined;
+  if (value.length > SAFE_IDENTIFIER_MAX_LEN) return undefined;
+  if (!SAFE_DB_IDENTIFIER_RE.test(value)) return undefined;
+  if (containsSecretLikePattern(value)) return undefined;
+  return value;
 }
 
 function normalizeSafeEventIdentifier(value: string | null | undefined): string | undefined {

@@ -215,15 +215,14 @@ describe("ByoaCopilotDrawer", () => {
     expect(card.getAllByRole("code").map((tool) => tool.textContent)).toEqual(expected);
   });
 
-  it("reports a destination mismatch instead of inserting from the sanitized envelope", async () => {
+  it("disables worksheet insertion for assistant SQL with no local binding", async () => {
     const insertHandler = vi.fn<QueryInsertHandler>().mockReturnValue({ ok: true });
-    const { user, emit } = await startTurn({ withBinding: false, insertHandler });
+    const { emit } = await startTurn({ withBinding: false, insertHandler });
     await act(async () => {
       emit(1, "message.delta", { delta: "```sql\nSELECT 1;\n```" });
       emit(2, "turn.completed", { stopReason: "end_turn" });
     });
-    await user.click(screen.getByTestId("byoa-insert-sql-button"));
-    expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(en.byoa.sqlProposal.targetMismatch);
+    expect(screen.getByTestId("byoa-insert-sql-button")).toBeDisabled();
     expect(insertHandler).not.toHaveBeenCalled();
   });
 
@@ -295,7 +294,7 @@ describe("ByoaCopilotDrawer", () => {
     scrollIntoView.mockClear();
     await act(async () => { emit(1, "message.delta", { delta: "First chunk" }); });
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
-    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.lastElementChild);
+    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.parentElement?.lastElementChild);
 
     scrollIntoView.mockClear();
     Object.defineProperties(scrollContainer, {
@@ -330,8 +329,8 @@ describe("ByoaCopilotDrawer", () => {
     const card = within(screen.getByTestId("byoa-approval-card-scope"));
     expect(card.getByTestId("byoa-approval-option-scope-opt-1")).toHaveAccessibleName("Allow always");
     expect(card.queryByRole("button", { name: "Allow once" })).toBeNull();
-    expect(card.getByTestId("byoa-approval-option-scope-opt-2")).toHaveAccessibleName("Reject once (1)");
-    expect(card.getByTestId("byoa-approval-option-scope-opt-3")).toHaveAccessibleName("Reject once (2)");
+    expect(card.getByTestId("byoa-approval-option-scope-opt-2")).toHaveAccessibleName("Reject once: Reject always");
+    expect(card.getByTestId("byoa-approval-option-scope-opt-3")).toHaveAccessibleName("Reject once: Allow once");
     expect(card.getByRole("button", { name: en.byoa.approval.unsupportedOption })).toBeDisabled();
   });
 
@@ -354,6 +353,86 @@ describe("ByoaCopilotDrawer", () => {
     expect(button).toBeDisabled();
   });
 
+  it.each([
+    { names: ["  Scope A  ", "Scope B"], labels: ["Allow once: Scope A", "Allow once: Scope B"] },
+    { names: ["Same name", " Same name "], labels: ["Allow once (1)", "Allow once (2)"] },
+    { names: ["   ", "\n"], labels: ["Allow once (1)", "Allow once (2)"] },
+  ])("uses canonical approval labels and distinguishes duplicate kinds with names $names", ({ names, labels }) => {
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaApprovalCard
+          approval={{
+            approvalId: "hinted",
+            sessionId: "session",
+            kind: "permission",
+            title: "Approval required",
+            options: [
+              ...names.map((name, index) => ({ optionId: `opt-${index}`, kind: "allow_once", name })),
+              { optionId: "always", kind: "allow_always", name: "Allow once" },
+            ],
+          }}
+          onResolve={vi.fn()}
+        />
+      </NextIntlClientProvider>,
+    );
+    const card = within(screen.getByTestId("byoa-approval-card-hinted"));
+    expect(card.getByTestId("byoa-approval-option-hinted-opt-0")).toHaveAccessibleName(labels[0]);
+    expect(card.getByTestId("byoa-approval-option-hinted-opt-1")).toHaveAccessibleName(labels[1]);
+    expect(card.getByTestId("byoa-approval-option-hinted-always")).toHaveAccessibleName("Allow always");
+  });
+
+  it("keeps following the live tail after an approval scroll and resolution", async () => {
+    const { emit } = await startTurn();
+    const transcript = screen.getByTestId("byoa-transcript");
+    const scrollContainer = transcript.parentElement!;
+    Object.defineProperties(scrollContainer, {
+      scrollHeight: { value: 2400 },
+      clientHeight: { value: 400 },
+      scrollTop: { value: 2000, writable: true },
+    });
+    await act(async () => {
+      emit(1, "message.delta", { delta: "Long transcript\n".repeat(100) });
+      emit(2, "tool.started", { toolCallId: "tool-1", name: "describe_table" });
+    });
+    scrollIntoView.mockImplementationOnce(() => { scrollContainer.scrollTop = 1600; });
+    await act(async () => {
+      emit(3, "approval.requested", { approvalId: "long-approval", kind: "command", detail: "Review\n".repeat(100) });
+    });
+    expect(transcript.nextElementSibling).toBe(screen.getByTestId("byoa-approval-section"));
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(scrollContainer.lastElementChild);
+    fireEvent.scroll(scrollContainer);
+
+    await act(async () => { emit(4, "approval.resolved", { approvalId: "long-approval", decision: "approve" }); });
+    expect(screen.queryByTestId("byoa-approval-section")).not.toBeInTheDocument();
+    scrollIntoView.mockClear();
+    await act(async () => {
+      emit(5, "tool.progress", { toolCallId: "tool-1", message: "Loading columns" });
+      emit(6, "message.delta", { delta: "After approval" });
+    });
+    expect(transcript).toHaveTextContent("Loading columns");
+    expect(transcript).toHaveTextContent("After approval");
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(scrollContainer.lastElementChild);
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "end" });
+  });
+
+  it("aborts a stalled pairing attempt from the drawer and re-enables Connect", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockImplementationOnce((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+      const signal = init!.signal!;
+      signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    }));
+    renderHarness({ openInitially: true });
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-CANCEL");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    expect(screen.getByTestId("byoa-connect-button")).toBeDisabled();
+    await user.click(screen.getByTestId("byoa-cancel-pairing"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
+    expect(screen.getByTestId("byoa-connect-button")).toBeEnabled();
+    expect(screen.queryByTestId("byoa-cancel-pairing")).not.toBeInTheDocument();
+    expect(fetchMock.mock.calls[0]?.[1]?.signal.aborted).toBe(true);
+    expect(screen.queryByTestId("byoa-pairing-error")).not.toBeInTheDocument();
+  });
+
   it("follows an existing tool call's progress and summary updates", async () => {
     const { emit } = await startTurn();
     await act(async () => {
@@ -367,7 +446,7 @@ describe("ByoaCopilotDrawer", () => {
     });
     expect(transcript).toHaveTextContent("Loading columns");
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
-    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.lastElementChild);
+    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.parentElement?.lastElementChild);
 
     await act(async () => {
       emit(4, "tool.completed", { toolCallId: "tool-1", summary: "Columns loaded" });
@@ -378,7 +457,7 @@ describe("ByoaCopilotDrawer", () => {
     });
     expect(transcript).toHaveTextContent("Columns loaded and verified");
     expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
-    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.lastElementChild);
+    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.parentElement?.lastElementChild);
   });
 
   it("keeps the viewport in place when an approval arrives during manual scrollback", async () => {
@@ -393,8 +472,10 @@ describe("ByoaCopilotDrawer", () => {
     fireEvent.scroll(scrollContainer);
     await act(async () => {
       emit(1, "approval.requested", { approvalId: "approval-scrolled", kind: "command" });
+      emit(2, "message.delta", { delta: "New text while reading earlier messages" });
     });
     expect(screen.getByTestId("byoa-approval-card-approval-scrolled")).toBeInTheDocument();
+    expect(screen.getByTestId("byoa-transcript")).toHaveTextContent("New text while reading earlier messages");
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
@@ -822,8 +903,8 @@ describe("ByoaCopilotDrawer", () => {
     // Approval card renders and NEVER auto-approves
     const card = await screen.findByTestId("byoa-approval-card-appr_cmd_1");
     expect(card).toHaveTextContent("git status -s");
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByTestId("byoa-approval-section"));
-    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "start" });
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByTestId("byoa-transcript").parentElement?.lastElementChild);
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "end" });
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/approvals/")),
     ).toBe(false);

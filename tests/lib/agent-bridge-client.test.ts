@@ -251,6 +251,14 @@ describe("lib/agent-bridge-client", () => {
 
     it.each([
       {
+        endpoint: "pairing", timeoutMs: 15_000, status: 200,
+        request: (fetchImpl: typeof fetch) => pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl }),
+      },
+      {
+        endpoint: "capabilities", timeoutMs: 10_000, status: 200,
+        request: (fetchImpl: typeof fetch) => getBridgeCapabilities(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
+      },
+      {
         endpoint: "turn start", timeoutMs: 15_000, status: 200,
         request: (fetchImpl: typeof fetch) => startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", {
           prompt: "Draft a query", context: buildQueryErrorContext({ targetId: 30 }),
@@ -292,7 +300,16 @@ describe("lib/agent-bridge-client", () => {
       }
     });
 
-    it("bounds a stalled disconnect request", async () => {
+    it.each([
+      {
+        endpoint: "pairing", timeoutMs: 15_000,
+        request: (fetchImpl: typeof fetch) => pairBridge(DEFAULT_BRIDGE_URL, "code", { fetchImpl }),
+      },
+      {
+        endpoint: "disconnect", timeoutMs: DISCONNECT_TIMEOUT_MS,
+        request: (fetchImpl: typeof fetch) => disconnectBridge(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
+      },
+    ])("bounds a stalled $endpoint request before headers arrive", async ({ request, timeoutMs }) => {
       vi.useFakeTimers();
       try {
         const fetchImpl = vi.fn<typeof fetch>().mockImplementation((_url, init) =>
@@ -301,9 +318,8 @@ describe("lib/agent-bridge-client", () => {
             signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
           }),
         );
-        const disconnect = disconnectBridge(DEFAULT_BRIDGE_URL, "token", { fetchImpl });
-        const rejected = expect(disconnect).rejects.toMatchObject({ code: "network_error" });
-        await vi.advanceTimersByTimeAsync(DISCONNECT_TIMEOUT_MS);
+        const rejected = expect(request(fetchImpl)).rejects.toMatchObject({ code: "network_error" });
+        await vi.advanceTimersByTimeAsync(timeoutMs);
         await rejected;
       } finally {
         vi.useRealTimers();

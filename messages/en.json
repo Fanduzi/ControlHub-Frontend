@@ -2654,6 +2654,7 @@
       "hideCode": "Hide pairing code",
       "connect": "Connect",
       "connecting": "Connecting…",
+      "cancel": "Cancel",
       "setupToggle": "Start local bridge",
       "setupCopy": "Copy command",
       "setupCopied": "Copied",

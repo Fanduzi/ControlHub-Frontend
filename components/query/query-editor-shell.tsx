@@ -1511,7 +1511,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           <ByoaTriggerButton
             action="query_assist"
             compact
-            localQueryBinding={{
+            localQueryBinding={isNativeCommandTarget ? undefined : {
               targetId: activeWorksheet.targetResourceId,
               engine: worksheetEngine,
               database: activeWorksheet.activeDatabase,
@@ -4211,7 +4211,7 @@ function ExecuteErrorPanel({
         />
         <ByoaTriggerButton
           action="query_assist"
-          localQueryBinding={{ targetId, engine: targetEngine, database, schema }}
+          localQueryBinding={engine ? undefined : { targetId, engine: targetEngine, database, schema }}
           buildEnvelope={() =>
             buildQueryErrorContext({
               targetId,

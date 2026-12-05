@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CANCEL_TERMINAL_TIMEOUT_MS, ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL, type BridgeEvent } from "@/lib/agent-bridge-client";
-import { buildQueryErrorContext } from "@/lib/agent-context";
+import { buildQueryErrorContext, buildTopologyContext } from "@/lib/agent-context";
 
 const replacementUrl = "http://localhost:4319";
 const sessionId = "sess_current";
@@ -168,6 +168,41 @@ describe("BYOA request lifecycle", () => {
       expect(requestsTo("/turns")).toHaveLength(0);
     },
   );
+
+  it("keeps the session for reordered topology context and clears it on a new resource", async () => {
+    const hook = await connect();
+    const action = "topology_qa";
+    const envelope = buildTopologyContext({ rootResourceId: 30, depth: 1 });
+    act(() => hook.result.current.openWithContext({ action, envelope }));
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Explain resource A"); });
+    await act(async () => {
+      stream.emit(1, "message.delta", { delta: "Resource A reply" });
+      stream.emit(2, "approval.requested", { approvalId: "approval-a", kind: "permission" });
+    });
+    expect(hook.result.current.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ content: "Resource A reply" }),
+    ]));
+    expect(hook.result.current.pendingApprovals).toHaveLength(1);
+    const sessionPath = `/v1/sessions/${sessionId}`;
+
+    const subject = Object.fromEntries(Object.entries(envelope.subject).reverse());
+    act(() => hook.result.current.openWithContext({ action, envelope: { ...envelope, subject } }));
+    expect(requestsTo(sessionPath)).toHaveLength(0);
+    expect(hook.result.current.pendingApprovals).toHaveLength(1);
+
+    await act(async () => {
+      stream.emit(3, "message.delta", { delta: "Late resource A reply" });
+      stream.emit(4, "approval.requested", { approvalId: "late-approval-a", kind: "permission" });
+      hook.result.current.openWithContext({ action, envelope: buildTopologyContext({ rootResourceId: 31, depth: 1 }) });
+    });
+    expect(requestsTo(sessionPath)).toEqual([[`${DEFAULT_BRIDGE_URL}${sessionPath}`, expect.objectContaining({ method: "DELETE" })]]);
+    expect(hook.result.current.contextEnvelope?.subject.rootResourceId).toBe(31);
+    expect(hook.result.current.messages).toEqual([]);
+    expect(hook.result.current.pendingApprovals).toEqual([]);
+    expect(hook.result.current.turnStatus).toBe("idle");
+  });
 
   it("revokes a late pairing token without installing it over a replacement pair", async () => {
     const hook = renderHook(useByoaCopilot, { wrapper: ByoaCopilotProvider });

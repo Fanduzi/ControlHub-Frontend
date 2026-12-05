@@ -4110,11 +4110,21 @@ describe("worksheet tab structure (UX-03)", () => {
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: " public ", inserts: true },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: "app_db", historySchema: " public ", inserts: false },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: "public", inserts: false },
-  ] as const)("hands $engine history ($historyDatabase, $historySchema) to a worksheet with database $activeDatabase (inserts=$inserts)", async (scenario) => {
+    { engine: "redis", activeDatabase: null, historyDatabase: "", inserts: false, source: "workbench" },
+    { engine: "mongodb", activeDatabase: null, historyDatabase: "", inserts: false, source: "workbench" },
+    { engine: "redis", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
+    { engine: "mongodb", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
+    { engine: "mongo", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
+  ] as const)("scopes $engine BYOA drafts for $source ($historyDatabase, $historySchema), inserts=$inserts", async (scenario) => {
     const { engine, activeDatabase, historyDatabase, inserts } = scenario;
+    const source = "source" in scenario ? scenario.source : "history";
     const user = userEvent.setup();
     const activeSchema = engine === "postgresql" ? " public " : null;
-    const target = buildReadyTarget({ connectionContext: { engine } });
+    const nativeMode = engine === "redis" ? "redis" : engine === "mongo" || engine === "mongodb" ? "mongo" : undefined;
+    const target = buildReadyTarget({
+      connectionContext: { engine },
+      ...(nativeMode ? { capability: { queryKind: nativeMode, editorMode: nativeMode, languageLabel: engine } } : {}),
+    });
     if (engine === "postgresql") {
       target.connections = [{
         database: activeDatabase,
@@ -4177,14 +4187,22 @@ describe("worksheet tab structure (UX-03)", () => {
         </NextIntlClientProvider>,
       );
       await screen.findByRole("tab", { name: "Source worksheet" });
-      await user.click(screen.getByRole("tab", { name: /query history/i }));
-      await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
-      await user.click(await screen.findByTestId("history-detail-byoa-trigger"));
+      if (source === "history") {
+        await user.click(screen.getByRole("tab", { name: /query history/i }));
+        await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
+      }
+      await user.click(await screen.findByTestId(source === "history" ? "history-detail-byoa-trigger" : "query-workbench-byoa-trigger"));
       await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
       await user.click(screen.getByTestId("byoa-connect-button"));
       await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
       await user.click(screen.getByTestId("byoa-send-button"));
-      await user.click(await screen.findByTestId("byoa-insert-sql-button"));
+      const insert = await screen.findByTestId("byoa-insert-sql-button");
+      if (nativeMode) {
+        expect(insert).toBeDisabled();
+        expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
+        return;
+      }
+      await user.click(insert);
 
       if (inserts) {
         expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue("SELECT 2;");

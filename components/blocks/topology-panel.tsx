@@ -100,6 +100,11 @@ function TopologyPanelInner({
   const [localExpanded, setLocalExpanded] = useState(false);
   const [byoaClosingExpanded, setByoaClosingExpanded] = useState(false);
   const [optimisticExpanded, setOptimisticExpanded] = useState(false);
+  const pendingExpandedRef = useRef<boolean | null>(null);
+
+  useEffect(() => {
+    if (urlSync && pendingExpandedRef.current === urlExpanded) pendingExpandedRef.current = null;
+  }, [urlSync, urlExpanded, urlParams]);
 
   const depth = urlSync ? urlDepth : localDepth;
   const direction = urlSync ? urlDirection : localDirection;
@@ -172,6 +177,11 @@ function TopologyPanelInner({
     (updates: Record<string, string | null>) => {
       if (!urlSync) return;
       const params = new URLSearchParams(urlParams.toString());
+      // A pending expand/collapse push may not have committed to searchParams yet.
+      if (!("topologyExpanded" in updates)) {
+        if (pendingExpandedRef.current === true) params.set("topologyExpanded", "1");
+        else if (pendingExpandedRef.current === false) params.delete("topologyExpanded");
+      }
       for (const [key, value] of Object.entries(updates)) {
         if (value) {
           params.set(key, value);
@@ -229,6 +239,7 @@ function TopologyPanelInner({
       }
       setOptimisticExpanded(urlSync && v);
       if (urlSync) {
+        pendingExpandedRef.current = v;
         updateUrlParams({ topologyExpanded: v ? "1" : null });
       } else {
         setLocalExpanded(v);

@@ -3,6 +3,8 @@ import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
 const SESSION_CREATE_TIMEOUT_MS = 45_000;
+const PAIR_TIMEOUT_MS = 15_000;
+const CAPABILITIES_TIMEOUT_MS = 10_000;
 const TURN_START_TIMEOUT_MS = 15_000;
 const TURN_CANCEL_TIMEOUT_MS = 8_000;
 export const DISCONNECT_TIMEOUT_MS = 8_000;
@@ -445,27 +447,35 @@ export async function pairBridge(
 ): Promise<BridgePairResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
   const code = pairingCode.trim();
-  const response = await performBridgeFetch(
-    `${origin}/v1/pair`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
+  const deadline = withDeadline(options?.signal, PAIR_TIMEOUT_MS);
+  try {
+    const response = await performBridgeFetch(
+      `${origin}/v1/pair`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ pairingCode: code }),
       },
-      body: JSON.stringify({ pairingCode: code }),
-    },
-    options,
-  );
-  const body = await readBridgeJson(response) as Partial<BridgePairResponse> | null;
-  if (!isNonEmptyString(body?.sessionToken) || !isNonEmptyString(body.expiresAt)) {
-    throw new BridgeClientError("protocol_mismatch", response.status);
+      { ...options, signal: deadline.signal },
+    );
+    const body = await readBridgeJson(response) as Partial<BridgePairResponse> | null;
+    if (!isNonEmptyString(body?.sessionToken) || !isNonEmptyString(body.expiresAt)) {
+      throw new BridgeClientError("protocol_mismatch", response.status);
+    }
+    return {
+      sessionToken: body.sessionToken,
+      expiresAt: body.expiresAt,
+      capabilities: validateCapabilities(body.capabilities, response.status),
+    };
+  } catch (error) {
+    deadline.signal.throwIfAborted();
+    throw error;
+  } finally {
+    deadline.clear();
   }
-  return {
-    sessionToken: body.sessionToken,
-    expiresAt: body.expiresAt,
-    capabilities: validateCapabilities(body.capabilities, response.status),
-  };
 }
 
 export async function disconnectBridge(
@@ -499,15 +509,23 @@ export async function getBridgeCapabilities(
   options?: BridgeRequestOptions,
 ): Promise<BridgeCapabilities> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  const response = await performBridgeFetch(
-    `${origin}/v1/capabilities`,
-    {
-      method: "GET",
-      headers: authHeaders(sessionToken),
-    },
-    options,
-  );
-  return validateCapabilities(await readBridgeJson(response), response.status);
+  const deadline = withDeadline(options?.signal, CAPABILITIES_TIMEOUT_MS);
+  try {
+    const response = await performBridgeFetch(
+      `${origin}/v1/capabilities`,
+      {
+        method: "GET",
+        headers: authHeaders(sessionToken),
+      },
+      { ...options, signal: deadline.signal },
+    );
+    return validateCapabilities(await readBridgeJson(response), response.status);
+  } catch (error) {
+    deadline.signal.throwIfAborted();
+    throw error;
+  } finally {
+    deadline.clear();
+  }
 }
 
 export async function createBridgeSession(

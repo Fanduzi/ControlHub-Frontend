@@ -161,6 +161,7 @@ export interface ByoaCopilotContextValue {
   beginSignOut: () => void;
   endSignOut: () => void;
   pair: (bridgeUrlInput: string, pairingCode: string) => Promise<PairResult>;
+  cancelPairing: () => void;
   disconnect: () => Promise<void>;
   forceLocalDisconnect: () => void;
   sendTurn: (promptText?: string) => Promise<void>;
@@ -211,6 +212,7 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   beginSignOut: () => {},
   endSignOut: () => {},
   pair: async () => ({ ok: false, errorCode: "unavailable" }),
+  cancelPairing: () => {},
   disconnect: NOOP_ASYNC,
   forceLocalDisconnect: () => {},
   sendTurn: NOOP_ASYNC,
@@ -243,6 +245,12 @@ let messageCounter = 0;
 function nextMessageId(prefix: string): string {
   messageCounter += 1;
   return `${prefix}-${Date.now()}-${messageCounter}`;
+}
+
+function contextSubjectSignature(envelope: AgentContextEnvelopeV1 | null): string {
+  if (!envelope) return "";
+  const subject = Object.fromEntries(Object.keys(envelope.subject).sort().map((key) => [key, envelope.subject[key]]));
+  return JSON.stringify([envelope.kind, envelope.path, subject]);
 }
 
 export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
@@ -747,16 +755,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       const binding = input.localQueryBinding;
       const next = input.action === "query_assist" && binding &&
         binding.targetId === resolvedEnvelope.subject.targetId ? { ...binding } : null;
-      const previousSubject = previous ?? contextEnvelopeRef.current?.subject;
-      const nextSubject = next ?? resolvedEnvelope.subject;
-      if (prevAction && (
-        prevAction !== input.action ||
-        (input.action === "query_assist" && (
-          (previous === null) !== (next === null) ||
-          previousSubject?.targetId !== nextSubject.targetId || previousSubject?.engine !== nextSubject.engine ||
-          previousSubject?.database !== nextSubject.database || previousSubject?.schema !== nextSubject.schema
-        ))
-      )) {
+      const bindingChanged = input.action === "query_assist" && (
+        (previous === null) !== (next === null) ||
+        previous?.targetId !== next?.targetId || previous?.engine !== next?.engine ||
+        previous?.database !== next?.database || previous?.schema !== next?.schema
+      );
+      if (prevAction && (prevAction !== input.action || bindingChanged ||
+        contextSubjectSignature(contextEnvelopeRef.current) !== contextSubjectSignature(resolvedEnvelope))) {
         void resetSession();
       }
       actionRef.current = input.action;
@@ -877,6 +882,15 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     },
     [clearConnection],
   );
+
+  const cancelPairing = useCallback(() => {
+    if (!pairAbortRef.current) return;
+    pairAbortRef.current.abort();
+    pairAbortRef.current = null;
+    connectionGenRef.current += 1;
+    setConnectionStatus("disconnected");
+    setConnectionErrorCode(null);
+  }, []);
 
   const disconnect = useCallback(async () => {
     const connection = connectionRef.current;
@@ -1131,6 +1145,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       beginSignOut,
       endSignOut,
       pair,
+      cancelPairing,
       disconnect,
       forceLocalDisconnect,
       sendTurn,
@@ -1160,6 +1175,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       endSignOut,
       pairedBridgeUrl,
       pair,
+      cancelPairing,
       pendingApprovals,
       registerQueryInsertHandler,
       resetSession,

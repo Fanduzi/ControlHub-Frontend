@@ -207,7 +207,7 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal("SELECT $tag$hello", "postgresql")).toBe(false);
   });
 
-  it.each(["标签$tag$", "café$tag$"])("recognizes %s as a PostgreSQL identifier", (identifier) => {
+  it.each(["标签$tag$", "café$tag$", "\u00a0$tag$"])("recognizes %j as a PostgreSQL identifier", (identifier) => {
     const query = `SELECT ${identifier} FROM t`;
     expect(isReadOnlySqlProposal(query, "postgresql")).toBe(true);
     expect(isReadOnlySqlProposal(`${query}; DROP TABLE x`, "postgresql")).toBe(false);

@@ -357,7 +357,7 @@ function TranscriptMessageCard({
           key={sql}
           sql={sql}
           queryBinding={queryBinding ?? null}
-          canInsertSql={canInsertSql}
+          canInsertSql={canInsertSql && Boolean(queryBinding)}
           onInsert={onInsertSql}
         />
       ))}
@@ -396,6 +396,7 @@ export function ByoaCopilotDrawer() {
     canInsertSql,
     insertSqlIntoWorksheet,
     pair,
+    cancelPairing,
     disconnect,
     forceLocalDisconnect,
     sendTurn,
@@ -416,8 +417,7 @@ export function ByoaCopilotDrawer() {
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const transcriptScrollRef = useRef<HTMLDivElement>(null);
   const followTailRef = useRef(true);
-  const approvalsRef = useRef<HTMLDivElement>(null);
-  const previousApprovalCountRef = useRef(0);
+  const programmaticScrollTopRef = useRef<number | null>(null);
   const previousMessageCountRef = useRef(messages.length);
   const previousOpenRef = useRef(false);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -516,13 +516,13 @@ export function ByoaCopilotDrawer() {
     previousOpenRef.current = open;
     previousMessageCountRef.current = messages.length;
 
-    const count = pendingApprovals.length;
-    if (open && followTailRef.current && count > previousApprovalCountRef.current) {
-      approvalsRef.current?.scrollIntoView?.({ block: "start" });
-    } else if (open && count === 0 && followTailRef.current) {
+    const container = transcriptScrollRef.current;
+    if (open && container && followTailRef.current) {
+      const previousTop = container.scrollTop;
       transcriptEndRef.current?.scrollIntoView?.({ block: "end" });
+      // Ignore the scroll event for this position without consuming a later manual scroll.
+      if (container.scrollTop !== previousTop) programmaticScrollTopRef.current = container.scrollTop;
     }
-    previousApprovalCountRef.current = open ? count : 0;
   }, [open, messages.length, tailProgressKey, pendingApprovals.length]);
 
   if (!open) {
@@ -803,20 +803,33 @@ export function ByoaCopilotDrawer() {
                 </p>
               ) : null}
 
-              <Button
-                type="submit"
-                size="sm"
-                className="w-full gap-1.5"
-                data-testid="byoa-connect-button"
-                disabled={!normalizedUrl || !pairingCode.trim() || isPairing}
-              >
+              <div className="flex gap-2">
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="flex-1 gap-1.5"
+                  data-testid="byoa-connect-button"
+                  disabled={!normalizedUrl || !pairingCode.trim() || isPairing}
+                >
+                  {isPairing ? (
+                    <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <PlugZap className="size-3.5" aria-hidden="true" />
+                  )}
+                  {isPairing ? t("pairing.connecting") : t("pairing.connect")}
+                </Button>
                 {isPairing ? (
-                  <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                ) : (
-                  <PlugZap className="size-3.5" aria-hidden="true" />
-                )}
-                {isPairing ? t("pairing.connecting") : t("pairing.connect")}
-              </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="byoa-cancel-pairing"
+                    onClick={cancelPairing}
+                  >
+                    {t("pairing.cancel")}
+                  </Button>
+                ) : null}
+              </div>
             </form>
 
             {/* Collapsible Start local bridge snippet */}
@@ -984,6 +997,9 @@ export function ByoaCopilotDrawer() {
               ref={transcriptScrollRef}
               onScroll={(event) => {
                 const el = event.currentTarget;
+                const programmaticTop = programmaticScrollTopRef.current;
+                programmaticScrollTopRef.current = null;
+                if (el.scrollTop === programmaticTop) return;
                 followTailRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
               }}
               className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4"
@@ -1066,19 +1082,6 @@ export function ByoaCopilotDrawer() {
                 </section>
               )}
 
-              {/* High-contrast Approval Cards */}
-              {hasPendingApprovals ? <div ref={approvalsRef} className="space-y-2" data-testid="byoa-approval-section">
-                {pendingApprovals.map((approval) => (
-                  <ByoaApprovalCard
-                    key={approval.approvalId}
-                    approval={approval}
-                    onResolve={(approvalId, decision, optionId) =>
-                      void resolveApproval(approvalId, decision, optionId)
-                    }
-                  />
-                ))}
-              </div> : null}
-
               {/* Transcript */}
               <div className="space-y-2.5" data-testid="byoa-transcript">
                 {messages.map((message) => (
@@ -1089,8 +1092,22 @@ export function ByoaCopilotDrawer() {
                     onInsertSql={insertSqlIntoWorksheet}
                   />
                 ))}
-                <div ref={transcriptEndRef} />
               </div>
+
+              {hasPendingApprovals ? (
+                <div className="space-y-2" data-testid="byoa-approval-section">
+                  {pendingApprovals.map((approval) => (
+                    <ByoaApprovalCard
+                      key={approval.approvalId}
+                      approval={approval}
+                      onResolve={(approvalId, decision, optionId) =>
+                        void resolveApproval(approvalId, decision, optionId)
+                      }
+                    />
+                  ))}
+                </div>
+              ) : null}
+              <div ref={transcriptEndRef} />
             </div>
 
             {/* Scoped Prompt Composer (only rendered when grounded context is attached) */}
