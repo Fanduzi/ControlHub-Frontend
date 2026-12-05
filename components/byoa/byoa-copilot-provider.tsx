@@ -433,11 +433,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         if (worksheetId === null) continue;
         let nextStatus = persistedIds?.has(worksheetId) ? "persisted" : status;
         if (activeWorksheetIds && !activeWorksheetIds.has(worksheetId)) {
-          if (authoritative) {
+          // A detached draft may still be committed by a late in-flight PUT,
+          // so keep it until persistedIds confirms it.
+          if (authoritative && status !== "detached_local") {
             (next ??= new Map(previous)).delete(proposalKey);
             continue;
           }
-          // A failed load can hide a draft while an earlier PUT still owns its save.
           if (nextStatus === "local") nextStatus = "detached_local";
         }
         if (nextStatus !== status) {
@@ -1134,9 +1135,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           connection.sessionToken,
           sessionId,
           request,
-          { signal: startup.controller.signal },
+          {
+            signal: startup.controller.signal,
+            onAccepted: () => { startup.accepted = true; },
+          },
         );
-        startup.accepted = true;
         if (!stillCurrent()) return;
 
         setMessages((previous) => previous.map((message) =>

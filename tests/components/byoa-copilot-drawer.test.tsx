@@ -761,10 +761,7 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
   });
 
-  it.each([
-    { phase: "pending", accepted: false },
-    { phase: "accepted", accepted: true },
-  ])("recovers from a reconnect 401 with a $phase turn POST", async ({ accepted }) => {
+  it.each(["pending", "accepted headers", "accepted body"] as const)("recovers from a reconnect 401 with a turn POST at %s", async (phase) => {
     const user = userEvent.setup();
     const sse = createControlledSseStream();
     const post = Promise.withResolvers<Response>();
@@ -788,7 +785,17 @@ describe("ByoaCopilotDrawer", () => {
     await user.type(await screen.findByTestId("byoa-prompt-input"), prompt);
     await user.click(screen.getByTestId("byoa-send-button"));
     const signal = await postStarted.promise;
-    if (accepted) {
+    if (phase === "accepted headers") {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+      });
+      const response = new Response(body, { status: 202 });
+      await act(async () => post.resolve(response));
+      expect(response.bodyUsed).toBe(true);
+    }
+    if (phase === "accepted body") {
       await act(async () => post.resolve(Response.json({ turnId: "turn" }, { status: 202 })));
       expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.streaming);
     }
@@ -796,11 +803,11 @@ describe("ByoaCopilotDrawer", () => {
 
     await act(async () => sse.close());
     expect(await screen.findByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
-    expect(signal.aborted).toBe(!accepted);
+    expect(signal.aborted).toBe(phase !== "accepted body");
 
     await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-AGAIN");
     await user.click(screen.getByTestId("byoa-connect-button"));
-    expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue(accepted ? "" : prompt);
+    expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue(phase === "pending" ? prompt : "");
   });
 
   it.each(["en", "zh-CN"] as const)("gives localized recovery guidance when the agent exits in %s", async (locale) => {

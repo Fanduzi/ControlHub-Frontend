@@ -36,11 +36,11 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       version: 0,
       updatedAt: "2026-08-30T00:00:00Z",
     });
-    mockPutQueryWorkspace.mockResolvedValue({
-      worksheets: [],
-      version: 1,
+    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => ({
+      worksheets,
+      version: version + 1,
       updatedAt: "2026-08-30T00:00:00Z",
-    });
+    }));
     mockGetQueryTargets.mockResolvedValue({
       items: [],
       pageInfo: pageInfoFor([]),
@@ -497,10 +497,13 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
   it.each([
     "unsaved", "left before autosave", "saved", "retry then reload", "retry then remount",
     "save response lost with omitted schema", "late PUT after failed remount", "PUT response missing the draft",
+    "Retry GET before late PUT", "Retry GET finds draft during conflict",
   ])("reconciles the Inserted marker across workspace loads (%s)", async (kind) => {
-    const conflict = kind === "retry then reload" || kind === "retry then remount";
+    const retryBeforeCommit = kind === "Retry GET before late PUT";
+    const retryConfirmsDraft = kind === "Retry GET finds draft during conflict";
+    const conflict = kind === "retry then reload" || kind === "retry then remount" || retryConfirmsDraft;
     const omittedSchema = kind === "save response lost with omitted schema";
-    const latePut = kind === "late PUT after failed remount";
+    const latePut = kind === "late PUT after failed remount" || retryBeforeCommit || retryConfirmsDraft;
     const missingDraft = kind === "PUT response missing the draft";
     const expectsSave = kind === "saved" || conflict || omittedSchema || latePut || missingDraft;
     const user = userEvent.setup();
@@ -610,12 +613,29 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
           expect(insert).toBeEnabled();
           expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
           if (missingDraft) return;
-          await act(async () => saveResponse.resolve());
+          if (retryBeforeCommit) {
+            mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+            await user.click(screen.getByRole("button", { name: "Retry" }));
+            await screen.findByRole("tab", { name: "Orders draft" });
+            expect(insert).toBeEnabled();
+          }
+          if (!retryConfirmsDraft) await act(async () => saveResponse.resolve());
         }
-        expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
-        expect(insert).toBeDisabled();
+        if (!retryConfirmsDraft) {
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+        }
 
         mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+        if (retryBeforeCommit) {
+          rerender(surface(false));
+          rerender(surface(true));
+          expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+          return;
+        }
         if (conflict) {
           await user.click(fallbackInsert!);
           expect(fallbackInsert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
@@ -623,6 +643,9 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
           await user.click(screen.getByRole("button", { name: "Retry" }));
           const reload = await screen.findByRole("button", { name: "Reload workspace" });
           expect(fallbackInsert).toBeDisabled();
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          if (retryConfirmsDraft) await act(async () => saveResponse.resolve());
 
           if (kind === "retry then remount") {
             rerender(surface(false));
@@ -688,7 +711,10 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     }
   });
 
-  it("serializes autosaves and sends the latest queued draft with the returned version", async () => {
+  it.each([
+    { response: "matching", foreign: false },
+    { response: "foreign", foreign: true },
+  ])("reconciles a queued autosave after a $response PUT response", async ({ foreign }) => {
     mockGetQueryWorkspace.mockResolvedValueOnce({
       version: 3,
       updatedAt: "2026-08-30T00:00:00Z",
@@ -701,13 +727,7 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       }],
     });
     const firstSave = Promise.withResolvers<Awaited<ReturnType<typeof putQueryWorkspace>>>();
-    mockPutQueryWorkspace
-      .mockReturnValueOnce(firstSave.promise)
-      .mockResolvedValueOnce({
-        version: 5,
-        updatedAt: "2026-08-30T00:02:00Z",
-        worksheets: [],
-      });
+    mockPutQueryWorkspace.mockReturnValueOnce(firstSave.promise);
     const user = userEvent.setup();
     renderReady();
 
@@ -722,13 +742,23 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     await new Promise((resolve) => window.setTimeout(resolve, 300));
     expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
 
+    const submitted = mockPutQueryWorkspace.mock.calls[0]![1];
     await act(async () => {
       firstSave.resolve({
-        version: 4,
+        version: foreign ? 5 : 4,
         updatedAt: "2026-08-30T00:01:00Z",
-        worksheets: [],
+        worksheets: foreign
+          ? submitted.map((worksheet) => ({ ...worksheet, statement: "select other_tab" }))
+          : submitted,
       });
     });
+
+    if (foreign) {
+      expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("alert")).toHaveTextContent(/workspace changed elsewhere/i);
+      expect(statement).toHaveValue("select latest_draft");
+      return;
+    }
 
     await waitFor(() => expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2));
     expect(mockPutQueryWorkspace.mock.calls[0]?.[0]).toBe(3);

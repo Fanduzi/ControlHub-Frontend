@@ -399,7 +399,7 @@ function withDeadline(
 async function performBridgeFetch(
   url: string,
   init: RequestInit,
-  options: BridgeRequestOptions & { onHeaders?: () => void } = {},
+  options: BridgeRequestOptions & { onHeaders?: () => void; onAccepted?: () => void } = {},
 ): Promise<Response> {
   const fetchFn = options.fetchImpl ?? fetch;
   let response: Response;
@@ -421,6 +421,7 @@ async function performBridgeFetch(
   if (!response.ok) {
     throw await parseBridgeHttpError(response);
   }
+  options.onAccepted?.();
   return response;
 }
 
@@ -585,7 +586,7 @@ export async function startBridgeTurn(
   sessionToken: string,
   sessionId: string,
   input: BridgeTurnStartInput,
-  options?: BridgeRequestOptions,
+  options?: BridgeRequestOptions & { onAccepted?: () => void },
 ): Promise<BridgeTurnStartResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
   const deadline = withDeadline(options?.signal, TURN_START_TIMEOUT_MS);

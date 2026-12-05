@@ -333,6 +333,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   const loadWorkspace = useCallback(async (replaceEmpty = false) => {
     try {
       const workspace = await getQueryWorkspace();
+      confirmInsertedWorksheets(workspace.worksheets);
       if (!replaceEmpty && workspace.worksheets.length > 0 && localWorkspaceChangedRef.current) {
         applyWorkspaceVersion(workspace.version);
         setWorkspaceProblem(null);
@@ -357,7 +358,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       } else {
         savedWorkspaceSignatureRef.current = serializeWorkspaceWorksheets(workspace.worksheets);
       }
-      confirmInsertedWorksheets(workspace.worksheets);
       applyWorkspaceVersion(workspace.version);
       setWorkspaceProblem(null);
       setWorkspaceConflict(false);
@@ -444,6 +444,18 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     void putQueryWorkspace(version, snapshot, persistAbortRef.current?.signal).then(
       (workspace) => {
         confirmInsertedWorksheets(workspace.worksheets);
+        // The backend re-reads the workspace after committing, so this response
+        // can carry another tab's newer snapshot. Never adopt its OCC version
+        // then: a later save against it would overwrite that writer.
+        const serverSignature = serializeWorkspaceWorksheets(workspace.worksheets);
+        if (serverSignature !== signature) {
+          queuedWorkspaceSaveRef.current = null;
+          workspaceSaveInFlightRef.current = false;
+          if (!persistAliveRef.current) return;
+          setWorkspaceConflict(true);
+          setWorkspaceProblem(null);
+          return;
+        }
         if (!persistAliveRef.current) {
           workspaceSaveInFlightRef.current = false;
           queuedWorkspaceSaveRef.current = null;
