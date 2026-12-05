@@ -353,6 +353,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const activeSessionIdRef = useRef<string | null>(null);
   const activeAssistantMsgIdRef = useRef<string | null>(null);
   const activeTurnIdRef = useRef<string | null>(null);
+  // The bridge accepts a turn before its body names it, and cancel is session-scoped.
+  const turnAcceptedRef = useRef(false);
   const lastSeqRef = useRef(0);
   const sseAbortRef = useRef<AbortController | null>(null);
   const queryInsertHandlerRef = useRef<{ handler: QueryInsertHandler; sqlSupported: boolean } | null>(null);
@@ -419,6 +421,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     activeSessionIdRef.current = null;
     activeAssistantMsgIdRef.current = null;
     activeTurnIdRef.current = null;
+    turnAcceptedRef.current = false;
     lastSeqRef.current = 0;
     resolvingApprovalIdsRef.current = new Set();
     turnErrorApprovalIdRef.current = null;
@@ -524,6 +527,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const messageId = activeAssistantMsgIdRef.current;
     activeAssistantMsgIdRef.current = null;
     activeTurnIdRef.current = null;
+    turnAcceptedRef.current = false;
     cancelPendingRef.current = false;
     clearCancelTimeout();
     setIsCanceling(cancelingSessionRef.current !== null);
@@ -566,7 +570,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const requestTurnCancellation = useCallback(async () => {
     const connection = connectionRef.current;
     const sessionId = activeSessionIdRef.current;
-    if (!cancelPendingRef.current || !connection || !sessionId || !activeTurnIdRef.current) return;
+    if (!cancelPendingRef.current || !connection || !sessionId ||
+      (!activeTurnIdRef.current && !turnAcceptedRef.current)) return;
     cancelPendingRef.current = false;
     const connectionGen = connectionGenRef.current;
     const sessionGen = sessionGenRef.current;
@@ -579,18 +584,15 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     // Cancellation is per session, so a terminal event alone cannot unlock Send.
     const request = cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId);
     cancelingSessionRef.current = request;
+    // The bridge can acknowledge Stop without sending a terminal event.
+    cancelTimeoutRef.current = setTimeout(() => {
+      if (!stillCanceling()) return;
+      finishTurn("canceled", "turn_canceled");
+      detachSession();
+      void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
+    }, CANCEL_TERMINAL_TIMEOUT_MS);
     try {
-      // An inactive turn can have a terminal event still in transit.
       await request;
-      if (stillCanceling()) {
-        // ACP can acknowledge Stop without sending a terminal event.
-        cancelTimeoutRef.current = setTimeout(() => {
-          if (!stillCanceling()) return;
-          finishTurn("canceled", "turn_canceled");
-          detachSession();
-          void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
-        }, CANCEL_TERMINAL_TIMEOUT_MS);
-      }
     } catch (error) {
       if (cancelingSessionRef.current !== request) return;
       // Retire the session before Send can start a turn that the late cancel could interrupt.
@@ -642,6 +644,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     // reconnect 401 then must not restore a prompt the agent already received.
     if (sendingTurnRef.current && TURN_LIFECYCLE_EVENT_TYPES.has(event.type)) {
       sendingTurnRef.current.accepted = true;
+      turnAcceptedRef.current = true;
     }
 
     const updateActiveAssistant = (
@@ -656,7 +659,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         updateActiveAssistant((message) => message.turnId ? message : { ...message, turnId });
       }
       if (turnStatusRef.current === "starting") setTurnStatus("streaming");
-      if (activeTurnIdRef.current) void requestTurnCancellation();
+      void requestTurnCancellation();
     };
 
     switch (event.type) {
@@ -1129,6 +1132,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       setTurnErrorCode(null);
       setTurnStatus("starting");
       activeTurnIdRef.current = null;
+      turnAcceptedRef.current = false;
 
       const userMsgId = nextMessageId("user");
       const assistantMsgId = nextMessageId("assistant");
@@ -1181,7 +1185,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           request,
           {
             signal: startup.controller.signal,
-            onAccepted: () => { startup.accepted = true; },
+            onAccepted: () => {
+              startup.accepted = true;
+              if (!stillCurrent() || activeAssistantMsgIdRef.current !== assistantMsgId) return;
+              turnAcceptedRef.current = true;
+              void requestTurnCancellation();
+            },
           },
         );
         if (!stillCurrent()) return;
@@ -1192,7 +1201,6 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         if (activeAssistantMsgIdRef.current === assistantMsgId) {
           activeTurnIdRef.current = started.turnId;
           if (turnStatusRef.current === "starting") setTurnStatus("streaming");
-          void requestTurnCancellation();
         }
       } catch (error) {
         if (!stillCurrent()) return;

@@ -8,7 +8,8 @@ const APPROVAL_RESOLVE_TIMEOUT_MS = 15_000;
 const PAIR_TIMEOUT_MS = 15_000;
 const PAIR_BODY_TIMEOUT_MS = 10_000;
 const CAPABILITIES_TIMEOUT_MS = 10_000;
-const TURN_START_TIMEOUT_MS = 15_000;
+const TURN_START_HEADER_TIMEOUT_MS = 35_000;
+const TURN_START_BODY_TIMEOUT_MS = 10_000;
 const TURN_CANCEL_TIMEOUT_MS = 8_000;
 export const DISCONNECT_TIMEOUT_MS = 8_000;
 
@@ -372,7 +373,7 @@ function validateCapabilities(value: unknown, status: number): BridgeCapabilitie
 function withDeadline(
   callerSignal: AbortSignal | undefined,
   timeoutMs: number,
-): { signal: AbortSignal; reset: (nextTimeoutMs: number) => void; clear: () => void } {
+): { signal: AbortSignal; reset: (nextTimeoutMs: number) => void; pause: () => void; clear: () => void } {
   callerSignal?.throwIfAborted();
   const controller = new AbortController();
   const abortRequest = () => controller.abort(callerSignal?.reason);
@@ -390,6 +391,7 @@ function withDeadline(
   return {
     signal: controller.signal,
     reset,
+    pause: () => clearTimeout(timer),
     clear: () => {
       clearTimeout(timer);
       callerSignal?.removeEventListener("abort", abortRequest);
@@ -593,7 +595,7 @@ export async function startBridgeTurn(
   options?: BridgeRequestOptions & { onAccepted?: () => void },
 ): Promise<BridgeTurnStartResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  const deadline = withDeadline(options?.signal, TURN_START_TIMEOUT_MS);
+  const deadline = withDeadline(options?.signal, TURN_START_HEADER_TIMEOUT_MS);
   try {
     const response = await performBridgeFetch(
       `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/turns`,
@@ -602,7 +604,16 @@ export async function startBridgeTurn(
         headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
         body: JSON.stringify(input),
       },
-      { ...options, signal: deadline.signal, expectedStatus: 202 },
+      {
+        ...options,
+        signal: deadline.signal,
+        expectedStatus: 202,
+        onAccepted: () => {
+          deadline.pause();
+          options?.onAccepted?.();
+          deadline.reset(TURN_START_BODY_TIMEOUT_MS);
+        },
+      },
     );
     const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
     if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);

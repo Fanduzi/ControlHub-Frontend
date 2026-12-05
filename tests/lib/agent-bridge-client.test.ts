@@ -319,6 +319,61 @@ describe("lib/agent-bridge-client", () => {
       }
     });
 
+    it.each([16_000, 29_000])("accepts turn start headers after %i ms", async (headerDelay) => {
+      vi.useFakeTimers();
+      try {
+        const headers = Promise.withResolvers<Response>();
+        const fetchImpl = vi.fn<typeof fetch>().mockImplementation((_url, init) => {
+          const signal = init!.signal!;
+          signal.addEventListener("abort", () => headers.reject(signal.reason), { once: true });
+          return headers.promise;
+        });
+        const onAccepted = vi.fn();
+        const result = startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", {
+          prompt: "Draft a query", context: buildQueryErrorContext({ targetId: 30 }),
+        }, { fetchImpl, onAccepted }).catch((error: unknown) => error);
+
+        await vi.advanceTimersByTimeAsync(headerDelay);
+        expect(onAccepted).not.toHaveBeenCalled();
+        headers.resolve(Response.json({ turnId: "turn_slow" }, { status: 202 }));
+        expect(await result).toEqual({ turnId: "turn_slow" });
+        expect(onAccepted).toHaveBeenCalledOnce();
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("aborts a stalled turn start body 10 seconds after acceptance", async () => {
+      vi.useFakeTimers();
+      try {
+        const onAccepted = vi.fn();
+        const fetchImpl = vi.fn<typeof fetch>().mockImplementation(async (_url, init) => {
+          const signal = init!.signal!;
+          return new Response(new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(new TextEncoder().encode("{"));
+              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+            },
+          }), { status: 202 });
+        });
+        const result = startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", {
+          prompt: "Draft a query", context: buildQueryErrorContext({ targetId: 30 }),
+        }, { fetchImpl, onAccepted }).catch((error: unknown) => error);
+        const signal = fetchImpl.mock.calls[0]![1]!.signal!;
+
+        await vi.advanceTimersByTimeAsync(9_999);
+        expect(onAccepted).toHaveBeenCalledOnce();
+        expect(signal.aborted).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(signal.aborted).toBe(true);
+        expect(await result).toMatchObject({ code: "network_error", status: 0 });
+        expect(vi.getTimerCount()).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it.each([
       {
         endpoint: "pairing", timeoutMs: 15_000, bodyTimeoutMs: 10_000, status: 200,
@@ -341,7 +396,7 @@ describe("lib/agent-bridge-client", () => {
         }, { fetchImpl }),
       })),
       {
-        endpoint: "turn start", timeoutMs: 15_000, status: 202,
+        endpoint: "turn start", timeoutMs: 35_000, bodyTimeoutMs: 10_000, status: 202,
         request: (fetchImpl: typeof fetch) => startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", {
           prompt: "Draft a query", context: buildQueryErrorContext({ targetId: 30 }),
         }, { fetchImpl }),

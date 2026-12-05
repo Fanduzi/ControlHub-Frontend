@@ -118,10 +118,13 @@ function scanPostgresQuoteContinuation(sql: string, start: number): number {
 function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
   const tokens: SqlToken[] = [];
   const mySqlFamily = dialect === "mysql" || dialect === "tidb";
+  const clickhouse = dialect === "clickhouse";
   // The parser used by the governed ClickHouse worksheet (internal/service/clickhouse_select.go)
   // closes block comments at the first `*/`. Match that policy even though ClickHouse supports nesting.
   const postgres = dialect === "postgresql";
-  const backslashEscapesStrings = mySqlFamily || dialect === "clickhouse";
+  const backslashEscapesStrings = mySqlFamily || clickhouse;
+  const wordStart = clickhouse ? /[A-Za-z_]/ : /[A-Za-z_\u0080-\uFFFF]/;
+  const wordPart = clickhouse ? /[A-Za-z0-9_$]/ : /[A-Za-z0-9_$\u0080-\uFFFF]/;
   let i = 0;
   let prevWasDot = false;
 
@@ -129,9 +132,8 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
     const ch = sql[i]!;
     const next = sql[i + 1];
 
-    // Whitespace
-    // PostgreSQL scan.l treats only ASCII whitespace as whitespace; U+00A0 is an identifier character.
-    if (ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v") {
+    // ClickHouse uses Unicode whitespace, while PostgreSQL treats NBSP as an identifier character.
+    if (clickhouse ? /\p{White_Space}/u.test(ch) : /[ \t\n\r\f\v]/.test(ch)) {
       i += 1;
       continue;
     }
@@ -258,7 +260,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
-    if (dialect === "clickhouse" && /[0-9]/.test(ch)) {
+    if (clickhouse && /[0-9]/.test(ch)) {
       let end = i + 1;
       while (end < sql.length && /[0-9]/.test(sql[end]!)) end += 1;
       if (sql[end] === "." && /[0-9]/.test(sql[end + 1] ?? "")) {
@@ -271,9 +273,9 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
-    if (/[A-Za-z_\u0080-\uFFFF]/.test(ch)) {
+    if (wordStart.test(ch)) {
       let end = i + 1;
-      while (end < sql.length && /[A-Za-z0-9_$\u0080-\uFFFF]/.test(sql[end]!)) {
+      while (end < sql.length && wordPart.test(sql[end]!)) {
         end += 1;
       }
       const name = sql.slice(i, end);
@@ -359,6 +361,13 @@ function hasForbiddenSqlTokens(
   return tokens.some((token, index) => {
     if (token.kind !== "word" && token.kind !== "identifier") return false;
     if (FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") return true;
+    if (sqlKeyword(token) === "FOR") {
+      const mode = sqlKeyword(tokens[index + 1]);
+      if (mode === "SHARE" || mode === "UPDATE" ||
+        (mode === "KEY" && sqlKeyword(tokens[index + 2]) === "SHARE") ||
+        (mode === "NO" && sqlKeyword(tokens[index + 2]) === "KEY" &&
+          sqlKeyword(tokens[index + 3]) === "UPDATE")) return true;
+    }
     if (token.kind !== "word" || token.dotPrefixed || !FORBIDDEN_MUTATION_KEYWORDS.has(token.value)) return false;
     // A declared CTE may be named like an UPDATE/DELETE keyword; only its declaration and its
     // table reference are read-only. A keyword inside a CTE body or at statement position is not.
@@ -579,7 +588,9 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
     if (sqlKeyword(tokens[index + 1]) !== "BY" || !order || !columns.has(order)) return false;
     index += 3;
     const direction = sqlKeyword(tokens[index]);
-    if (direction === "ASC" || direction === "DESC") index += 1;
+    if (direction === "ASC" || direction === "DESC" || direction === "ASCENDING" || direction === "DESCENDING") {
+      index += 1;
+    }
   }
   if (sqlKeyword(tokens[index]) === "LIMIT") {
     const limit = tokens[index + 1];
@@ -607,8 +618,8 @@ function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialec
   return first === "SELECT" && !hasForbiddenSqlTokens(tokens);
 }
 
-function trimAsciiWhitespace(value: string): string {
-  return value.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
+function trimSqlBoundaryWhitespace(value: string, dialect: ByoaSqlDialect): string {
+  return dialect === "clickhouse" ? value.trim() : value.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
 }
 
 /**
@@ -619,7 +630,7 @@ function trimAsciiWhitespace(value: string): string {
  */
 export function isReadOnlySqlProposal(sql: string, dialect: ByoaSqlDialect = "generic"): boolean {
   if (typeof sql !== "string") return false;
-  const trimmed = trimAsciiWhitespace(sql);
+  const trimmed = trimSqlBoundaryWhitespace(sql, dialect);
   if (!trimmed) return false;
   const maxBytes = dialect === "clickhouse" ? MAX_CLICKHOUSE_PROPOSAL_UTF8_BYTES : MAX_PROPOSAL_UTF8_BYTES;
   if (new TextEncoder().encode(trimmed).byteLength > maxBytes) {
@@ -636,9 +647,9 @@ export function isReadOnlySqlProposal(sql: string, dialect: ByoaSqlDialect = "ge
     isStatementReadOnly(tokens.slice(start, end), dialect);
 }
 
-function normalizeBlockSql(lines: readonly string[], fenceIndent: number): string {
+function normalizeBlockSql(lines: readonly string[], fenceIndent: number, dialect: ByoaSqlDialect): string {
   const dedented = lines.map((line) => line.replace(/^ {0,3}/, (indent) => indent.slice(fenceIndent)));
-  return trimAsciiWhitespace(dedented.join("\n"));
+  return trimSqlBoundaryWhitespace(dedented.join("\n"), dialect);
 }
 
 /**
@@ -689,7 +700,7 @@ export function extractSqlProposals(markdown: string, dialect: ByoaSqlDialect = 
     const closeRe = new RegExp(`^ {0,3}${fenceChar}{${fenceLen},}[ \\t]*$`);
     if (closeRe.test(line)) {
       if (fenceMatchesSql) {
-        const sql = normalizeBlockSql(blockLines, fenceIndent);
+        const sql = normalizeBlockSql(blockLines, fenceIndent, dialect);
         if (sql && !seen.has(sql) && isReadOnlySqlProposal(sql, dialect)) {
           seen.add(sql);
           proposals.push(sql);

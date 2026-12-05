@@ -235,6 +235,21 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal(selectOfBytes(9020), "mysql")).toBe(true);
   });
 
+  it("trims ClickHouse boundary NBSP before checking the byte limit and returning the draft", () => {
+    const prefix = "SELECT\u00a0id FROM\u00a0events /*";
+    const sql = `${prefix}${" ".repeat(8192 - Buffer.byteLength(prefix, "utf8") - 2)}*/`;
+    const wrapped = `\u00a0${sql}\u00a0`;
+
+    expect(Buffer.byteLength(sql, "utf8")).toBe(8192);
+    expect(isReadOnlySqlProposal(wrapped, "clickhouse")).toBe(true);
+    expect(extractSqlProposals(`\`\`\`clickhouse\n${wrapped}\n\`\`\``, "clickhouse")).toEqual([sql]);
+  });
+
+  it.each(["ASCENDING", "DESCENDING"])("accepts ClickHouse ORDER BY %s", (direction) => {
+    const sql = `SELECT id FROM events ORDER BY id ${direction} LIMIT 10`;
+    expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(true);
+  });
+
   it("accepts quoted ClickHouse identifiers but keeps count-alias checks case-exact", () => {
     expect(isReadOnlySqlProposal("SELECT `id` FROM `events` WHERE `id` = 1 LIMIT 10", "clickhouse")).toBe(true);
     expect(isReadOnlySqlProposal('SELECT "id" FROM "events" WHERE "id" = 1', "clickhouse")).toBe(true);
@@ -296,6 +311,32 @@ describe("lib/byoa-sql-extract", () => {
 
   it("allows nested VALUES inside a PostgreSQL CTE with an outer SELECT", () => {
     expect(isReadOnlySqlProposal("WITH c AS (SELECT * FROM (VALUES (1)) AS v(id)) SELECT id FROM c", "postgresql")).toBe(true);
+  });
+
+  it.each(["postgresql", "generic"] as const)("rejects SELECT locking clauses and accepts ordinary identifiers in %s", (dialect) => {
+    const lockingClauses = [
+      "FOR SHARE",
+      "FOR KEY SHARE",
+      "FOR SHARE NOWAIT",
+      "FOR KEY SHARE SKIP LOCKED",
+      "FOR NO KEY UPDATE",
+      "FOR UPDATE",
+    ];
+    for (const clause of lockingClauses) {
+      const sql = `SELECT id FROM orders ${clause}`;
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
+    }
+
+    const identifiers = [
+      "SELECT share FROM accounts",
+      "SELECT id FROM share",
+      'SELECT "for", "share" FROM t',
+      "SELECT key, share FROM t",
+      "SELECT share, key FROM accounts LIMIT 10",
+    ];
+    for (const sql of identifiers) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(true);
+    }
   });
 
   it("rejects DML, DDL, DCL, data-modifying CTEs, and multi-statement mutations", () => {

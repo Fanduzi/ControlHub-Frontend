@@ -576,8 +576,8 @@ describe("BYOA request lifecycle", () => {
     expect(requestsTo("/v1/sessions/sess_next/turns")).toHaveLength(1);
   });
 
-  it.each(["started before Stop", "started after Stop", "POST response"])(
-    "keeps SSE open on Stop during submission and cancels once the turn ID is known via %s",
+  it.each(["started before Stop", "started after Stop", "POST headers"])(
+    "keeps SSE open on Stop during submission and cancels once the bridge accepts via %s",
     async (source) => {
       const hook = await connect();
       const stream = eventStream();
@@ -600,8 +600,13 @@ describe("BYOA request lifecycle", () => {
         await act(async () => { stream.emit(1, "turn.started"); });
         expect(requestsTo("/cancel")).toHaveLength(1);
       }
+      const body = new TransformStream<Uint8Array>();
+      await act(async () => { post.resolve(new Response(body.readable, { status: 202 })); });
+      expect(requestsTo("/cancel")).toHaveLength(1);
       await act(async () => {
-        post.resolve(Response.json({ turnId: "turn_1" }, { status: 202 }));
+        const writer = body.writable.getWriter();
+        await writer.write(new TextEncoder().encode('{"turnId":"turn_1"}'));
+        await writer.close();
         await startup;
       });
       expect(requestsTo("/cancel")).toHaveLength(1);
@@ -634,7 +639,7 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current.isCanceling).toBe(true);
     expect(requestsTo("/cancel")).toHaveLength(0);
     await act(async () => {
-      if (failure === "timeout") await vi.advanceTimersByTimeAsync(15_000);
+      if (failure === "timeout") await vi.advanceTimersByTimeAsync(35_000);
       else post.reject(new TypeError("Network unavailable"));
       await startup;
     });

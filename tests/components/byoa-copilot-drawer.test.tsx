@@ -10,11 +10,11 @@ import { CommandPalette } from "@/components/app-shell/command-palette";
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import {
+  CANCEL_TERMINAL_TIMEOUT_MS,
   ByoaCopilotProvider,
   useByoaCopilot,
   type QueryInsertHandler,
-} from "@/components/byoa/byoa-copilot-provider";
-import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
+} from "@/components/byoa/byoa-copilot-provider";import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { EnvironmentProvider } from "@/components/providers/environment-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, type BridgeEvent } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildSavedInvestigationContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
@@ -1940,8 +1940,7 @@ describe("ByoaCopilotDrawer", () => {
       .toHaveTextContent(en.byoa.status.starting));
     if (stopBeforeStarted) {
       await user.click(screen.getByTestId("byoa-stop-button"));
-      // No turn id yet: the Stop click stays pending instead of hitting the bridge.
-      expect(cancels).toBe(0);
+      expect(cancels).toBe(1);
     }
 
     await act(async () => {
@@ -1979,6 +1978,65 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-transcript")).toHaveTextContent("Live answer");
     expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.completed);
     expect(deletes).toBe(0);
+  });
+
+  it("sends a session cancel from Stop when an accepted 202 body fails and SSE stays silent", async () => {
+    const user = userEvent.setup();
+    const sse = createControlledSseStream();
+    const cancel = Promise.withResolvers<Response>();
+    let failBody!: () => void;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        failBody = () => controller.error(new Error("body read failed"));
+      },
+    });
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockResolvedValueOnce(new Response(body, { status: 202 }))
+      .mockReturnValueOnce(cancel.promise)
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") return new Response(null, { status: 204 });
+        throw new Error(`Unexpected bridge route ${url}`);
+      });
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Explain the failing order query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+
+    await act(async () => { failBody(); });
+    expect(sse.stream.locked).toBe(true);
+    expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.starting);
+
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByTestId("byoa-stop-button"));
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "http://127.0.0.1:4318/v1/sessions/session/cancel",
+        expect.objectContaining({ method: "POST" }),
+      );
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.canceling);
+
+      const cancelReplyDelay = 5_000;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(cancelReplyDelay);
+        cancel.resolve(Response.json({ canceled: true }));
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(CANCEL_TERMINAL_TIMEOUT_MS - cancelReplyDelay); });
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.canceled);
+      expect(screen.queryByTestId("byoa-stop-button")).not.toBeInTheDocument();
+      expect(screen.getByTestId("byoa-prompt-input")).toBeEnabled();
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "http://127.0.0.1:4318/v1/sessions/session",
+        expect.objectContaining({ method: "DELETE" }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+    await user.type(screen.getByTestId("byoa-prompt-input"), "Next prompt");
+    expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
   });
 
   it("keeps the drawer open when Escape dismisses an IME composition", async () => {
