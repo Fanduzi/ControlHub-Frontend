@@ -7,11 +7,13 @@ import { useTheme } from "next-themes";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, ChevronRight, Download, FileUp, ListTree, Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { buildQueryErrorContext, buildQueryExplainContext } from "@/lib/agent-context";
 
 import type { QueryTarget } from "@/types/query-target";
 import type {
@@ -2539,7 +2541,16 @@ function ReadyWorksheet({
         {batch ? (
           <WorksheetBatchPanel key={batch.id} batch={batch} exportEnabled={exportEnabled} postgres={engine === "postgresql"} />
         ) : error ? (
-          <ExecuteErrorPanel error={error} onRetry={onRun} engine={mongo ? "mongo" : redis ? "redis" : undefined} />
+          <ExecuteErrorPanel
+            error={error}
+            onRetry={onRun}
+            engine={mongo ? "mongo" : redis ? "redis" : undefined}
+            targetId={targetId}
+            targetEngine={engine}
+            database={activeDatabase}
+            schema={activeSchema}
+            templateMode={templateMode}
+          />
         ) : result ? (
           <>
             <ExecuteResult
@@ -2621,6 +2632,10 @@ function ReadyWorksheet({
             onRetry={onExplain}
             triggerRef={explainTriggerRef}
             fallbackFocusRef={runButtonRef}
+            targetId={targetId}
+            targetEngine={engine}
+            database={activeDatabase}
+            schema={activeSchema}
           />
         )}
         </div>
@@ -2805,12 +2820,20 @@ function ExplainPanel({
   onRetry,
   triggerRef,
   fallbackFocusRef,
+  targetId,
+  targetEngine,
+  database,
+  schema,
 }: {
   state: ExplainState;
   onClose: () => void;
   onRetry: () => void;
   triggerRef?: React.RefObject<HTMLButtonElement | null>;
   fallbackFocusRef?: React.RefObject<HTMLButtonElement | null>;
+  targetId: number;
+  targetEngine?: string;
+  database: string | null;
+  schema: string | null;
 }) {
   const t = useTranslations("queryWorkbench");
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -2923,17 +2946,37 @@ function ExplainPanel({
             </SlidingSegmentedControl>
           ) : null}
         </div>
-        <Button
-          ref={closeRef}
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={handleClose}
-          aria-label={t("explain.close")}
-          data-testid="explain-close"
-        >
-          {t("explain.close")}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {state.status === "ready" && state.response ? (
+            <CopyAgentContextButton
+              compact
+              contextKey={`query_explain:${state.response.targetResourceId || targetId}:${state.response.engine}:${database ?? ""}:${schema ?? ""}:${state.response.nodes.length}:${state.response.truncated ? "1" : "0"}:${state.response.risks.map((r) => r.code).join(",")}`}
+              buildEnvelope={() =>
+                buildQueryExplainContext({
+                  targetId: state.response!.targetResourceId || targetId,
+                  engine: state.response!.engine || targetEngine,
+                  database,
+                  schema,
+                  risks: state.response!.risks,
+                  nodeCount: state.response!.nodes.length,
+                  truncated: state.response!.truncated,
+                })
+              }
+              data-testid="explain-copy-agent-context"
+            />
+          ) : null}
+          <Button
+            ref={closeRef}
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={handleClose}
+            aria-label={t("explain.close")}
+            data-testid="explain-close"
+          >
+            {t("explain.close")}
+          </Button>
+        </div>
       </div>
 
       {state.status === "loading" && (
@@ -4016,10 +4059,20 @@ function ExecuteErrorPanel({
   error,
   onRetry,
   engine,
+  targetId,
+  targetEngine,
+  database,
+  schema,
+  templateMode,
 }: {
   error: QueryExecuteError;
   onRetry: () => void;
   engine?: "redis" | "mongo";
+  targetId: number;
+  targetEngine?: string;
+  database: string | null;
+  schema: string | null;
+  templateMode?: boolean;
 }) {
   const t = useTranslations("queryWorkbench");
   const copyCode = executeErrorCopyCode(error.code);
@@ -4036,11 +4089,27 @@ function ExecuteErrorPanel({
         <TriangleAlert className="size-4 shrink-0" aria-hidden />
         {validationCopy !== null && copyCode === "validation_failed" ? t(validationCopy) : t(`error.${copyCode}`)}
       </p>
-      {showRetry ? (
-        <Button type="button" size="sm" variant="outline" onClick={onRetry}>
-          {t("error.retry")}
-        </Button>
-      ) : null}
+      <div className="flex flex-wrap items-start gap-2">
+        {showRetry ? (
+          <Button type="button" size="sm" variant="outline" onClick={onRetry}>
+            {t("error.retry")}
+          </Button>
+        ) : null}
+        <CopyAgentContextButton
+          contextKey={`query_error:${targetId}:${targetEngine ?? ""}:${database ?? ""}:${schema ?? ""}:${error.code}:${templateMode ? "1" : "0"}`}
+          buildEnvelope={() =>
+            buildQueryErrorContext({
+              targetId,
+              engine: targetEngine,
+              database,
+              schema,
+              errorCode: error.code,
+              templateMode,
+            })
+          }
+          data-testid="query-error-copy-agent-context"
+        />
+      </div>
     </div>
   );
 }

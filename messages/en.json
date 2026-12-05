@@ -7,6 +7,12 @@
     "fieldRequired": "This field is required",
     "unknown": "Unknown",
     "noResults": "No results found.",
+    "agentContext": {
+      "copy": "Copy agent context",
+      "copied": "Copied",
+      "copyFailed": "Copy failed",
+      "packLocale": "en"
+    },
     "actions": {
       "tryAgain": "Try again",
       "registerResource": "Register resource",

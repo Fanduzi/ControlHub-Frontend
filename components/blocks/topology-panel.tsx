@@ -15,10 +15,12 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { buildTopologyContext } from "@/lib/agent-context";
 import { mapTopologyToFlow, type TopologyNodeData, type LayerBand } from "@/lib/topology-mapper";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { cn } from "@/lib/utils";
@@ -42,6 +44,23 @@ type TopologyPanelProps = {
   initialTopology?: TopologyResponse | null;
 };
 
+type TopologyLoadedSnapshot = {
+  loadKey: string;
+  rootResourceId: number;
+  environmentId?: number;
+  depth: number;
+  direction?: TopologyParams["direction"];
+  relationType?: string;
+  routeScope: "resource" | "environment";
+};
+
+function parseTopologyDirectionParam(
+  raw: string | null,
+): NonNullable<TopologyParams["direction"]> {
+  if (raw === "upstream" || raw === "downstream") return raw;
+  return "both";
+}
+
 function TopologyPanelInner({
   resourceId,
   environmentId,
@@ -62,8 +81,7 @@ function TopologyPanelInner({
   const urlDepth = urlDepthCandidate && urlDepthCandidate <= (isEnvironmentTopology ? 4 : 2)
     ? urlDepthCandidate
     : defaultDepth;
-  const urlDirection =
-    (urlParams.get("topologyDirection") ?? "both") as TopologyParams["direction"];
+  const urlDirection = parseTopologyDirectionParam(urlParams.get("topologyDirection"));
   const urlRelationType = urlParams.get("topologyRelationType");
   const parsedUrlRelationType = TOPOLOGY_RELATION_TYPES.includes(
     urlRelationType as (typeof TOPOLOGY_RELATION_TYPES)[number],
@@ -86,6 +104,22 @@ function TopologyPanelInner({
     : `resource:${resourceId ?? ""}`;
 
   const [topology, setTopology] = useState<TopologyResponse | null>(initialTopology ?? null);
+  const [loadedSnapshot, setLoadedSnapshot] = useState<TopologyLoadedSnapshot | null>(() =>
+    initialTopology
+      ? {
+          loadKey: `${topologyScope}::${defaultDepth}:both:`,
+          rootResourceId: initialTopology.rootResourceId,
+          environmentId:
+            environmentId ??
+            initialTopology.nodes.find((node) => node.isRoot)?.environmentId ??
+            initialTopology.nodes[0]?.environmentId,
+          depth: defaultDepth,
+          direction: isEnvironmentTopology ? undefined : "both",
+          relationType: undefined,
+          routeScope: isEnvironmentTopology ? "environment" : "resource",
+        }
+      : null,
+  );
   const [loading, setLoading] = useState(!initialTopology);
   const [error, setError] = useState<string | null>(null);
   const [unavailable, setUnavailable] = useState(false);
@@ -97,6 +131,7 @@ function TopologyPanelInner({
   );
   const topologyRequestGeneration = useRef(0);
   const topologyRequestController = useRef<AbortController | null>(null);
+  const topologyRequestInFlightRef = useRef(false);
   const panelFocusFallbackRef = useRef<HTMLSpanElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const exitExpandedRef = useRef<HTMLButtonElement>(null);
@@ -104,10 +139,18 @@ function TopologyPanelInner({
   const [selectedNodePopup, setSelectedNodePopup] = useState<{
     data: TopologyNodeData;
     position: { x: number; y: number };
+    snapshotKey: string;
   } | null>(null);
+  const activeNodePopup =
+    selectedNodePopup &&
+    loadedSnapshot &&
+    selectedNodePopup.snapshotKey === loadedSnapshot.loadKey &&
+    topology?.nodes.some((node) => node.id === selectedNodePopup.data.id)
+      ? selectedNodePopup
+      : null;
   const [latchedNodePopup, clearLatchedNodePopup] = useLatchedValue(
-    selectedNodePopup,
-    Boolean(selectedNodePopup),
+    activeNodePopup,
+    Boolean(activeNodePopup),
   );
   const [problemsExpanded, setProblemsExpanded] = useState(true);
 
@@ -188,6 +231,7 @@ function TopologyPanelInner({
       topologyRequestController.current?.abort();
       const controller = new AbortController();
       topologyRequestController.current = controller;
+      topologyRequestInFlightRef.current = true;
       setLoading(true);
       setError(null);
       setUnavailable(false);
@@ -204,20 +248,47 @@ function TopologyPanelInner({
               ...(rel ? { relationType: rel } : {}),
             }, { signal: controller.signal });
         if (controller.signal.aborted || generation !== topologyRequestGeneration.current) return;
+        const resolvedLoadKey = `${topologyScope}:${rootResourceId ?? ""}:${d}:${dir ?? "both"}:${rel ?? ""}`;
         setTopology(result);
-        loadedParamsRef.current = `${topologyScope}:${rootResourceId ?? ""}:${d}:${dir ?? "both"}:${rel ?? ""}`;
+        setSelectedNodePopup(null);
+        setLoadedSnapshot(
+          result
+            ? {
+                loadKey: resolvedLoadKey,
+                rootResourceId: isEnvironmentTopology
+                  ? (rootResourceId ?? result.rootResourceId)
+                  : result.rootResourceId,
+                environmentId:
+                  environmentId ??
+                  result.nodes.find((node) => node.isRoot)?.environmentId ??
+                  result.nodes[0]?.environmentId,
+                depth: d,
+                direction: isEnvironmentTopology ? undefined : dir,
+                relationType: isEnvironmentTopology ? undefined : rel,
+                routeScope: isEnvironmentTopology ? "environment" : "resource",
+              }
+            : null,
+        );
+        loadedParamsRef.current = resolvedLoadKey;
       } catch (err) {
         if (controller.signal.aborted || generation !== topologyRequestGeneration.current) return;
+        setSelectedNodePopup(null);
+        loadedParamsRef.current = null;
         if (err instanceof TopologyNotAvailableError) {
           setUnavailable(true);
           setTopology(null);
+          setLoadedSnapshot(null);
         } else {
           setError(t(isEnvironmentTopology ? "topology.environmentErrorTitle" : "topology.errorTitle"));
           setTopology(null);
+          setLoadedSnapshot(null);
         }
       } finally {
-        if (!controller.signal.aborted && generation === topologyRequestGeneration.current) {
-          setLoading(false);
+        if (generation === topologyRequestGeneration.current) {
+          topologyRequestInFlightRef.current = false;
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
         }
       }
     },
@@ -227,6 +298,12 @@ function TopologyPanelInner({
   useEffect(() => {
     const loadKey = `${topologyScope}:${rootResourceId ?? ""}:${depth}:${direction ?? "both"}:${relationType ?? ""}`;
     if (loadedParamsRef.current === loadKey) {
+      if (topologyRequestInFlightRef.current) {
+        topologyRequestGeneration.current += 1;
+        topologyRequestController.current?.abort();
+        topologyRequestInFlightRef.current = false;
+        setLoading(false);
+      }
       return;
     }
     fetchTopology(depth, direction, relationType);
@@ -283,9 +360,10 @@ function TopologyPanelInner({
       setSelectedNodePopup({
         data: node.data as TopologyNodeData,
         position: { x: rect.right + 12, y: rect.top },
+        snapshotKey: loadedSnapshot?.loadKey ?? "",
       });
     },
-    [isEnvironmentTopology, setRootResourceId],
+    [isEnvironmentTopology, loadedSnapshot, setRootResourceId],
   );
 
   const handleRetry = useCallback(() => {
@@ -298,6 +376,45 @@ function TopologyPanelInner({
   const isInitialLoading = loading && topology === null;
   const isRefetching = loading && topology !== null;
   const isDatabase = topology?.isDatabaseTopology ?? false;
+  const currentLoadKey = `${topologyScope}:${rootResourceId ?? ""}:${depth}:${direction ?? "both"}:${relationType ?? ""}`;
+  const effectiveRootResourceId = isEnvironmentTopology
+    ? (rootResourceId ?? (isCandidateWorkspace ? undefined : loadedSnapshot?.rootResourceId))
+    : (loadedSnapshot?.rootResourceId ?? resourceId);
+
+  const isTopologySnapshotReady = Boolean(
+    !loading &&
+    !error &&
+    !unavailable &&
+    !isCandidateWorkspace &&
+    topology &&
+    loadedSnapshot &&
+    loadedSnapshot.rootResourceId > 0 &&
+    loadedSnapshot.loadKey === currentLoadKey,
+  );
+
+  const buildTopologyEnvelope = useCallback(
+    (focusedNodeId?: number) => {
+      const snapshot = loadedSnapshot;
+      const rootId = snapshot?.rootResourceId ?? 0;
+      const problemCount = topology?.problems ? topology.problems.length : undefined;
+      return buildTopologyContext({
+        routeScope: snapshot?.routeScope ?? (isEnvironmentTopology ? "environment" : "resource"),
+        rootResourceId: rootId,
+        environmentId: snapshot?.environmentId,
+        depth: snapshot?.depth ?? depth,
+        direction: snapshot?.direction,
+        relationType: snapshot?.relationType,
+        focusedNodeId,
+        truncated: topology?.truncated,
+        problemCount,
+      });
+    },
+    [depth, isEnvironmentTopology, loadedSnapshot, topology],
+  );
+
+  const canShowTopologyAgentContext = Boolean(
+    effectiveRootResourceId && !isCandidateWorkspace && !unavailable,
+  );
 
   const getTypeLabel = useCallback(
     (resourceType: string): string => {
@@ -453,6 +570,15 @@ function TopologyPanelInner({
           {[1, 2, 3, 4].map((value) => <option key={value} value={value}>{value}</option>)}
         </select>
       </label>
+      {canShowTopologyAgentContext && (
+        <CopyAgentContextButton
+          buildEnvelope={() => buildTopologyEnvelope()}
+          contextKey={loadedSnapshot?.loadKey}
+          compact
+          disabled={!isTopologySnapshotReady}
+          data-testid="topology-copy-agent-context"
+        />
+      )}
       {!inExpanded && hasEdges && (
         <Button ref={expandButtonRef} variant="outline" size="sm" onClick={() => setExpandedValue(true)} data-testid="topology-expand-button">
           {t("topology.expandButton")}
@@ -626,6 +752,9 @@ function TopologyPanelInner({
               onRelationTypeChange={setRelationTypeValue}
               onExpandedChange={setExpandedValue}
               expandButtonRef={expandButtonRef}
+              buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
+              agentContextKey={loadedSnapshot?.loadKey}
+              agentContextDisabled={!isTopologySnapshotReady}
             />}
           {renderStatusAndGraph(false)}
         </>
@@ -673,6 +802,9 @@ function TopologyPanelInner({
                     onDirectionChange={setDirectionValue}
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
+                    buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
+                    agentContextKey={loadedSnapshot?.loadKey}
+                    agentContextDisabled={!isTopologySnapshotReady}
                   />}
               </div>
             </div>
@@ -686,7 +818,7 @@ function TopologyPanelInner({
       {/* Node detail popup (portaled modal with focus trap & return focus) */}
       {latchedNodePopup && (
         <TopologyNodePopup
-          open={Boolean(selectedNodePopup)}
+          open={Boolean(activeNodePopup)}
           data={latchedNodePopup.data}
           position={latchedNodePopup.position}
           returnFocusRef={nodePopupReturnFocusRef}
@@ -695,6 +827,13 @@ function TopologyPanelInner({
           onNavigate={(path) => router.push(path)}
           getRoleLabel={getRoleLabel}
           getTypeLabel={getTypeLabel}
+          buildAgentContext={
+            canShowTopologyAgentContext
+              ? () => buildTopologyEnvelope(latchedNodePopup.data.id)
+              : undefined
+          }
+          agentContextKey={`${latchedNodePopup.snapshotKey}:node:${latchedNodePopup.data.id}`}
+          agentContextDisabled={!isTopologySnapshotReady || !activeNodePopup}
         />
       )}
     </div>

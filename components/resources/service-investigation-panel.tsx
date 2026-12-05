@@ -2,10 +2,12 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { ErrorRateEvidence } from "@/components/resources/error-rate-evidence";
 import { LatencyEvidence } from "@/components/resources/latency-evidence";
 import { SaveInvestigationForm } from "@/components/investigations/save-investigation-form";
 import type { AppLocale } from "@/i18n/locales";
+import { buildServiceInvestigationContext } from "@/lib/agent-context";
 import { formatDateTime } from "@/lib/format";
 import type { ServiceInvestigation } from "@/types/resource";
 
@@ -19,14 +21,34 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
   const t = await getTranslations("pages.resourceDetail.serviceInvestigation");
   const format = (value: string) => formatDateTime(value, locale);
   const { service, selected } = investigation;
+  const agentContextEnvelope = buildServiceInvestigationContext({
+    serviceId: service.serviceId,
+    environmentId: investigation.environmentId,
+    windowStart: investigation.windowStart,
+    windowEnd: investigation.windowEnd,
+    deploymentEventId: selected?.eventId,
+    dependencyIds: investigation.dependencies.map((dependency) => dependency.resourceId),
+    topologyTruncated: investigation.topologyTruncated,
+    deploymentTruncated: investigation.deploymentTruncated,
+    latencyState: investigation.latency?.state,
+    errorRateState: investigation.errorRate?.state,
+  });
 
   return (
     <div id="service-investigation" role="region" aria-label={t("title")}>
       <DetailPanel title={t("title")} description={t("causality")}>
         <div className="space-y-3 text-sm">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <p className="text-muted-foreground">{t("scope", { environment, service: service.name })}</p>
-            <Link href="/investigations" className="text-primary underline underline-offset-4">{t("history")}</Link>
+            <div className="flex flex-wrap items-center gap-3">
+              <CopyAgentContextButton
+                envelope={agentContextEnvelope}
+                locale={locale}
+                compact
+                data-testid="service-investigation-copy-agent-context"
+              />
+              <Link href="/investigations" className="text-primary underline underline-offset-4">{t("history")}</Link>
+            </div>
           </div>
           <p className="text-muted-foreground">
             {t("window")} <time dateTime={investigation.windowStart}>{format(investigation.windowStart)}</time>

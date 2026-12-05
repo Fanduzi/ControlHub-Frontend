@@ -172,7 +172,7 @@ describe("MachinePrincipalSettings secret lifecycle", () => {
     const status = await screen.findByText("因账号变更而失效");
     const row = screen.getByRole("row", { name: /凭证 #8/ });
     expect(row).toContainElement(status);
-    expect(within(row).getByRole("button", { name: "轮换" })).toBeDisabled();
+    expect(within(row).queryByRole("button", { name: "轮换" })).toBeNull();
     expect(within(row).getByRole("button", { name: "撤销" })).toBeEnabled();
     expect(screen.getByRole("row", { name: /凭证 #9/ })).toHaveTextContent("已撤销");
   });
@@ -236,13 +236,17 @@ describe("MachinePrincipalSettings secret lifecycle", () => {
     })));
   });
 
-  it("allows rotating service principals with deployments:write while restricting personal principals to governed-select", async () => {
+  it("allows rotating service principals with deployments:write while hiding admin Rotate on personal principals and showing scopes", async () => {
     const personalPrincipal = {
       ...principal,
       id: 12,
       name: "personal-agent",
       ownerUserId: 41,
-      credentials: [{ ...principal.credentials[0], id: 80 }],
+      credentials: [{
+        ...principal.credentials[0],
+        id: 80,
+        scopes: ["governed-select", "investigations:read"] as MachineScope[],
+      }],
     };
     mockList.mockResolvedValue({ items: [principal, personalPrincipal] });
     mockRotate.mockResolvedValue({
@@ -256,10 +260,11 @@ describe("MachinePrincipalSettings secret lifecycle", () => {
     const serviceRow = await screen.findByRole("row", { name: /credential #8\b/i });
     const personalRow = await screen.findByRole("row", { name: /credential #80\b/i });
 
-    await user.click(within(personalRow).getByRole("button", { name: /rotate/i }));
-    const personalReplacementScopes = screen.getByRole("group", { name: /replacement scopes/i });
-    expect(within(personalReplacementScopes).queryByLabelText("deployments:write")).toBeNull();
-    expect(within(personalReplacementScopes).getByLabelText("governed-select")).toBeInTheDocument();
+    // Personal principals do not allow admin rotation (only admin revoke kill-switch) and display scopes cleanly
+    expect(within(personalRow).queryByRole("button", { name: /rotate/i })).toBeNull();
+    expect(within(personalRow).getByRole("button", { name: /revoke/i })).toBeEnabled();
+    expect(personalRow).toHaveTextContent("governed-select");
+    expect(personalRow).toHaveTextContent("investigations:read");
 
     await user.click(within(serviceRow).getByRole("button", { name: /rotate/i }));
     const serviceReplacementScopes = screen.getByRole("group", { name: /replacement scopes/i });

@@ -5,9 +5,11 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useTranslations } from "next-intl";
 import { ExternalLink, X } from "lucide-react";
 
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/blocks/status-badge";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
+import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import { cn } from "@/lib/utils";
 import type { TopologyNodeData } from "@/lib/topology-mapper";
 
@@ -21,6 +23,9 @@ type TopologyNodePopupProps = {
   onNavigate: (path: string) => void;
   getRoleLabel: (role: string) => string | null;
   getTypeLabel: (resourceType: string) => string;
+  buildAgentContext?: () => AgentContextEnvelopeV1;
+  agentContextKey?: string;
+  agentContextDisabled?: boolean;
 };
 
 export function TopologyNodePopup({
@@ -33,6 +38,9 @@ export function TopologyNodePopup({
   onNavigate,
   getRoleLabel,
   getTypeLabel,
+  buildAgentContext,
+  agentContextKey,
+  agentContextDisabled = false,
 }: TopologyNodePopupProps) {
   const t = useTranslations();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -168,11 +176,11 @@ export function TopologyNodePopup({
             )}
           </div>
 
-          <div className="mt-3 pt-3 border-t border-border">
+          <div className="mt-3 flex flex-wrap items-start gap-2 border-t border-border pt-3">
             <Button
               variant="outline"
               size="sm"
-              className="w-full gap-2"
+              className="flex-1 gap-2"
               disabled={!open}
               onClick={() => {
                 if (!open) return;
@@ -183,6 +191,15 @@ export function TopologyNodePopup({
               <ExternalLink className="size-3" />
               {t("topology.viewDetails")}
             </Button>
+            {buildAgentContext ? (
+              <CopyAgentContextButton
+                buildEnvelope={buildAgentContext}
+                contextKey={agentContextKey}
+                compact
+                disabled={!open || agentContextDisabled}
+                data-testid="topology-node-copy-agent-context"
+              />
+            ) : null}
           </div>
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>

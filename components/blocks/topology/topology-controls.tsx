@@ -3,7 +3,9 @@
 import type { RefObject } from "react";
 import { useTranslations } from "next-intl";
 
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
+import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import {
   Select,
   SelectContent,
@@ -23,6 +25,9 @@ type TopologyControlsProps = {
   onRelationTypeChange: (v: string) => void;
   onExpandedChange: (v: boolean) => void;
   expandButtonRef?: RefObject<HTMLButtonElement | null>;
+  buildAgentContext?: () => AgentContextEnvelopeV1;
+  agentContextKey?: string;
+  agentContextDisabled?: boolean;
 };
 
 export const TOPOLOGY_RELATION_TYPES = [
@@ -46,6 +51,9 @@ export function TopologyControls({
   onRelationTypeChange,
   onExpandedChange,
   expandButtonRef,
+  buildAgentContext,
+  agentContextKey,
+  agentContextDisabled = false,
 }: TopologyControlsProps) {
   const t = useTranslations();
 
@@ -130,6 +138,15 @@ export function TopologyControls({
           </SelectContent>
         </Select>
       </div>
+      {buildAgentContext ? (
+        <CopyAgentContextButton
+          buildEnvelope={buildAgentContext}
+          contextKey={agentContextKey}
+          compact
+          disabled={agentContextDisabled}
+          data-testid="topology-copy-agent-context"
+        />
+      ) : null}
       {!expanded && hasEdges && (
         <Button
           ref={expandButtonRef}
