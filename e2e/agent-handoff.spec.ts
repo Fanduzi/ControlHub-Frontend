@@ -111,6 +111,29 @@ async function revokeActiveCredentialsByPrincipalName(
   if (failures.length > 0) {
     throw new Error(failures.join("; "));
   }
+  // Confirm zero active credentials remain for this principal after revocation.
+  const verifyRes = await fetch(`${PROXY_BASE}/admin/machine-principals`, {
+    headers: { Authorization: `Bearer ${token}` },
+    redirect: "error",
+    signal: AbortSignal.timeout(TEARDOWN_REQUEST_TIMEOUT_MS),
+  });
+  if (!verifyRes.ok) {
+    throw new Error(`verify machine principals returned HTTP ${verifyRes.status}`);
+  }
+  const verifyBody = (await verifyRes.json()) as {
+    items?: Array<{
+      name?: string;
+      credentials?: Array<{ id?: number; revokedAt?: string | null }>;
+    }>;
+  };
+  const remaining = (verifyBody.items ?? [])
+    .filter((principal) => principal.name === principalName)
+    .flatMap((principal) => principal.credentials ?? [])
+    .filter((credential) => Boolean(credential.id) && !credential.revokedAt)
+    .map((credential) => `#${credential.id}`);
+  if (remaining.length > 0) {
+    throw new Error(`active credentials still remain: ${remaining.join(", ")}`);
+  }
 }
 
 test.describe("M13 scoped personal tokens & agent context handoff", () => {
@@ -151,12 +174,20 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
     const resolvedBaseURL = baseURL ?? "http://localhost:3100";
     const tokenName = `copilot-e2e-${randomUUID().slice(0, 8)}`;
     let adminToken: string | null = null;
+    const rotateController = new AbortController();
+    let inFlightRotate: Promise<unknown> | null = null;
 
     // Register principal-name revocation first (runs last in LIFO teardown after closing contexts)
     // so even a lost issuance response or unexpected rotation leaves zero active credentials.
     cleanups.push({
       label: `revoke any active credentials for principal ${tokenName}`,
-      run: () => revokeActiveCredentialsByPrincipalName(tokenName, adminToken),
+      run: async () => {
+        rotateController.abort();
+        if (inFlightRotate) {
+          await inFlightRotate.catch(() => undefined);
+        }
+        await revokeActiveCredentialsByPrincipalName(tokenName, adminToken);
+      },
     });
 
     const editorContext = await browser.newContext({
@@ -228,28 +259,33 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
     const issuedCredentialId = issuedBody.credential.id;
     expect(issuedCredentialId).toBeGreaterThan(0);
 
-    // Read alert <code> elements via evaluateAll so strict-mode selector failures
-    // can never print plaintext token text into test logs.
-    const secretAlertMatches = await personal
-      .getByRole("alert")
-      .locator("code")
-      .evaluateAll((nodes, expectedSecret) => {
-        const texts = nodes.map((node) => node.textContent ?? "");
-        return {
-          count: texts.length,
-          exactMatch:
-            texts.length === 1 &&
-            texts[0]!.length > 0 &&
-            texts[0] === expectedSecret,
-        };
-      }, issuedBody.secret);
-    expect(
-      secretAlertMatches,
-      "One-time alert must render exactly the issued plaintext secret",
-    ).toEqual({
-      count: 1,
-      exactMatch: true,
-    });
+    // Poll alert <code> elements via evaluateAll so React render cannot race waitForResponse
+    // and strict-mode selector failures can never print plaintext token text into test logs.
+    await expect
+      .poll(
+        () =>
+          personal
+            .getByRole("alert")
+            .locator("code")
+            .evaluateAll((nodes, expectedSecret) => {
+              const texts = nodes.map((node) => node.textContent ?? "");
+              return {
+                count: texts.length,
+                exactMatch:
+                  texts.length === 1 &&
+                  texts[0]!.length > 0 &&
+                  texts[0] === expectedSecret,
+              };
+            }, issuedBody.secret),
+        {
+          timeout: 10_000,
+          message: "One-time alert must render exactly the issued plaintext secret",
+        },
+      )
+      .toEqual({
+        count: 1,
+        exactMatch: true,
+      });
     expect(sortedStrings(issuedBody.credential.scopes)).toEqual(
       sortedStrings(EXPECTED_ALL_PERSONAL_SCOPES),
     );
@@ -332,7 +368,7 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
 
     // Backend contract: admin Rotate on a personal credential must be forbidden (403).
     adminToken = await getAuthToken("admin");
-    const rotateRes = await fetch(
+    const rotatePromise = fetch(
       `${PROXY_BASE}/admin/machine-credentials/${issuedCredentialId}/rotate`,
       {
         method: "POST",
@@ -345,8 +381,19 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
           expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
         }),
         redirect: "error",
+        signal: AbortSignal.any([
+          rotateController.signal,
+          AbortSignal.timeout(10_000),
+        ]),
       },
     );
+    inFlightRotate = rotatePromise;
+    let rotateRes: Response;
+    try {
+      rotateRes = await rotatePromise;
+    } finally {
+      inFlightRotate = null;
+    }
     expect(rotateRes.status).toBe(403);
     expect((await rotateRes.json()) as { error?: string }).toMatchObject({
       error: "forbidden",
@@ -438,7 +485,7 @@ test.describe("M13 scoped personal tokens & agent context handoff", () => {
     cleanups.push({
       label: `delete relation #${relationId}`,
       run: async () => {
-        await apiFetch(`/relations/${encodeURIComponent(relationId)}`, {
+        await apiFetch(`/resource-relations/${encodeURIComponent(relationId)}`, {
           method: "DELETE",
           token: adminToken,
           signal: AbortSignal.timeout(TEARDOWN_REQUEST_TIMEOUT_MS),
