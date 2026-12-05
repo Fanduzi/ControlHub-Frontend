@@ -2771,6 +2771,8 @@
       "invalid_loopback_url": "桥接地址必须为本机回环源（127.0.0.1、localhost 或 [::1]）。",
       "unknown_error": "本地桥接服务发生未识别的错误。",
       "stream_disconnected": "事件流在轮次结束前断开。",
+      "process_exited": "本地智能体进程在轮次结束前退出。请重启桥接服务或适配器后重新发送提示。",
+      "replay_gap": "桥接服务已不再保留本轮较早的事件。请发送新的提示以继续。",
       "turn_failed": "本地智能体本轮执行失败。",
       "turn_canceled": "本地智能体本轮已取消。",
       "turn_interrupted": "桥接服务未能确认取消。控制台已关闭该会话，你可以发送新提示。",

@@ -65,7 +65,7 @@ export interface ByoaTranscriptMessage {
   toolCalls?: ByoaToolCallItem[];
   status?: "streaming" | "completed" | "failed" | "canceled";
   errorCode?: string;
-  sourceContext?: QuerySourceContext;
+  queryBinding?: QueryLocalBinding | null;
 }
 
 export interface ByoaPendingApproval {
@@ -80,14 +80,14 @@ export interface ByoaPendingApproval {
   submitting?: boolean;
 }
 
-export type QuerySourceContext = Readonly<{
+export type QueryLocalBinding = Readonly<{
   targetId: number;
-  database?: string;
-  schema?: string;
-  engine?: string;
+  engine?: string | null;
+  database?: string | null;
+  schema?: string | null;
 }>;
 
-export type QuerySqlDraft = QuerySourceContext & { sql: string };
+export type QuerySqlDraft = QueryLocalBinding & { sql: string };
 
 export type QueryInsertResult =
   | { ok: true }
@@ -98,6 +98,7 @@ export type QueryInsertHandler = (draft: QuerySqlDraft) => QueryInsertResult;
 export interface OpenWithContextInput {
   action: BridgeAction;
   envelope: AgentContextEnvelopeV1;
+  localQueryBinding?: QueryLocalBinding;
   initialPrompt?: string;
 }
 
@@ -136,6 +137,7 @@ export interface ByoaCopilotContextValue {
   draftPrompt: string;
   setDraftPrompt: (prompt: string) => void;
   turnStatus: ByoaTurnStatus;
+  isCanceling: boolean;
   streamReconnecting: boolean;
   turnErrorCode: string | null;
   messages: ByoaTranscriptMessage[];
@@ -146,6 +148,8 @@ export interface ByoaCopilotContextValue {
   registerQueryInsertHandler: (handler: QueryInsertHandler) => () => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
+  beginSignOut: () => void;
+  endSignOut: () => void;
   pair: (bridgeUrlInput: string, pairingCode: string) => Promise<PairResult>;
   disconnect: () => Promise<void>;
   sendTurn: (promptText?: string) => Promise<void>;
@@ -181,6 +185,7 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   draftPrompt: "",
   setDraftPrompt: () => {},
   turnStatus: "idle",
+  isCanceling: false,
   streamReconnecting: false,
   turnErrorCode: null,
   messages: [],
@@ -189,6 +194,8 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   insertSqlIntoWorksheet: () => ({ ok: false, reason: "unavailable" }),
   registerQueryInsertHandler: () => () => {},
   openWithContext: () => {},
+  beginSignOut: () => {},
+  endSignOut: () => {},
   pair: async () => ({ ok: false, errorCode: "unavailable" }),
   disconnect: NOOP_ASYNC,
   sendTurn: NOOP_ASYNC,
@@ -217,17 +224,6 @@ function mapErrorCode(error: unknown): string {
   return error instanceof BridgeClientError ? error.code : "unknown_error";
 }
 
-function querySourceContext(envelope: AgentContextEnvelopeV1): QuerySourceContext | undefined {
-  const { targetId, database, schema, engine } = envelope.subject;
-  if (typeof targetId !== "number") return undefined;
-  return {
-    targetId,
-    database: typeof database === "string" ? database : undefined,
-    schema: typeof schema === "string" ? schema : undefined,
-    engine: typeof engine === "string" ? engine : undefined,
-  };
-}
-
 let messageCounter = 0;
 function nextMessageId(prefix: string): string {
   messageCounter += 1;
@@ -252,6 +248,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const [draftPrompt, setPrompt] = useState("");
   const [turnStatus, setTurnStatusState] = useState<ByoaTurnStatus>("idle");
+  const [isCanceling, setIsCanceling] = useState(false);
   const [streamReconnecting, setStreamReconnecting] = useState(false);
   const [turnErrorCode, setTurnErrorCode] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
@@ -270,6 +267,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const turnStatusRef = useRef<ByoaTurnStatus>("idle");
   const actionRef = useRef<BridgeAction | null>(null);
   const contextEnvelopeRef = useRef<AgentContextEnvelopeV1 | null>(null);
+  const localQueryBindingRef = useRef<QueryLocalBinding | null>(null);
   const selectedAdapterRef = useRef<string>("");
   const selectedWorkspaceIdRef = useRef<string>("");
   const draftPromptRef = useRef<string>("");
@@ -280,6 +278,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const sendingTurnRef = useRef<AbortController | null>(null);
   const resolvingApprovalIdsRef = useRef(new Set<string>());
   const cancelRequestedForTurnGenRef = useRef<number | null>(null);
+  const cancelingSessionRef = useRef<ReturnType<typeof cancelBridgeTurn> | null>(null);
+  const signingOutRef = useRef(false);
 
   const setTurnStatus = useCallback((next: ByoaTurnStatus) => {
     turnStatusRef.current = next;
@@ -307,6 +307,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     lastSeqRef.current = 0;
     resolvingApprovalIdsRef.current = new Set();
     cancelRequestedForTurnGenRef.current = null;
+    cancelingSessionRef.current = null;
+    setIsCanceling(false);
     return sessionId;
   }, []);
 
@@ -537,7 +539,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       case "turn.completed": {
         const { stopReason } = event.payload as TurnCompletedPayload;
         finishTurn(
-          turnStatusRef.current === "canceling" || stopReason === "cancelled" || stopReason === "canceled"
+          stopReason === "cancelled" || stopReason === "interrupted"
             ? "canceled" : "completed",
         );
         break;
@@ -604,6 +606,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           } catch (error) {
             if (!isCurrent()) return;
             if (!opened || isBridgeAuthError(error)) throw error;
+            if (error instanceof BridgeClientError &&
+              (error.status === 410 || error.code === "replay_gap")) throw error;
           }
           if (!isCurrent() || activeAssistantMsgIdRef.current === null) return;
           const delay = retryDelays[attempt];
@@ -639,19 +643,25 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           : { ...input.envelope, origin: browserOrigin };
 
       const prevAction = actionRef.current;
-      const previous = contextEnvelopeRef.current?.subject;
-      const next = resolvedEnvelope.subject;
+      const previous = localQueryBindingRef.current;
+      const binding = input.localQueryBinding;
+      const next = input.action === "query_assist" && binding &&
+        binding.targetId === resolvedEnvelope.subject.targetId ? { ...binding } : null;
+      const previousSubject = previous ?? contextEnvelopeRef.current?.subject;
+      const nextSubject = next ?? resolvedEnvelope.subject;
       if (prevAction && (
         prevAction !== input.action ||
         (input.action === "query_assist" && (
-          previous?.targetId !== next.targetId || previous?.engine !== next.engine ||
-          previous?.database !== next.database || previous?.schema !== next.schema
+          (previous === null) !== (next === null) ||
+          previousSubject?.targetId !== nextSubject.targetId || previousSubject?.engine !== nextSubject.engine ||
+          previousSubject?.database !== nextSubject.database || previousSubject?.schema !== nextSubject.schema
         ))
       )) {
         void resetSession();
       }
       actionRef.current = input.action;
       contextEnvelopeRef.current = resolvedEnvelope;
+      localQueryBindingRef.current = next;
       setAction(input.action);
       setContextEnvelope(resolvedEnvelope);
       if (typeof input.initialPrompt === "string") setDraftPrompt(input.initialPrompt);
@@ -689,8 +699,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     void resetSession();
   }, [resetSession]);
 
+  const beginSignOut = useCallback(() => {
+    signingOutRef.current = true;
+  }, []);
+
+  const endSignOut = useCallback(() => {
+    signingOutRef.current = false;
+  }, []);
+
   const pair = useCallback(
     async (bridgeUrlInput: string, pairingCode: string): Promise<PairResult> => {
+      if (signingOutRef.current) return { ok: false };
       const normalized = normalizeLoopbackBridgeUrl(bridgeUrlInput);
       if (!normalized) {
         setConnectionErrorCode("invalid_loopback_url");
@@ -778,13 +797,10 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (
-        sendingTurnRef.current ||
-        turnStatusRef.current === "starting" ||
-        turnStatusRef.current === "streaming" ||
+        cancelingSessionRef.current !== null || sendingTurnRef.current ||
+        turnStatusRef.current === "starting" || turnStatusRef.current === "streaming" ||
         turnStatusRef.current === "canceling"
-      ) {
-        return;
-      }
+      ) return;
 
       const adapterInfo = capabilitiesRef.current?.adapters.find(
         (item) => item.id === currentAdapter,
@@ -805,7 +821,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         connectionGen === connectionGenRef.current &&
         sessionGen === sessionGenRef.current &&
         turnGen === turnGenRef.current && cancelRequestedForTurnGenRef.current !== turnGen;
-      const sourceContext = currentAction === "query_assist" ? querySourceContext(currentContext) : undefined;
+      const queryBinding = currentAction === "query_assist" ? localQueryBindingRef.current : undefined;
 
       setDraftPrompt("");
       setTurnErrorCode(null);
@@ -817,7 +833,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       activeAssistantMsgIdRef.current = assistantMsgId;
       setMessages((previous) => [
         ...previous,
-        { id: userMsgId, role: "user", content: prompt, sourceContext },
+        { id: userMsgId, role: "user", content: prompt },
         {
           id: assistantMsgId,
           role: "assistant",
@@ -825,7 +841,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           reasoning: "",
           toolCalls: [],
           status: "streaming",
-          sourceContext,
+          queryBinding,
         },
       ]);
 
@@ -892,7 +908,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     cancelRequestedForTurnGenRef.current = interruptedTurn;
     const cancelGen = ++turnGenRef.current;
 
-    if (status === "starting") {
+    if (status === "starting" && !activeTurnIdRef.current) {
       finishTurn("canceled");
       const sessionId = detachSession();
       cancelRequestedForTurnGenRef.current = interruptedTurn;
@@ -917,15 +933,24 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const sessionGen = sessionGenRef.current;
     const stillCurrent = () => connectionGen === connectionGenRef.current &&
       sessionGen === sessionGenRef.current && cancelGen === turnGenRef.current;
+    // The bridge cancels by session ID, so a terminal event alone cannot unlock Send.
+    const request = cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId);
+    cancelingSessionRef.current = request;
+    setIsCanceling(true);
     setTurnStatus("canceling");
     try {
-      const { canceled } = await cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId);
+      const { canceled } = await request;
       if (!stillCurrent() || !activeAssistantMsgIdRef.current) return;
       if (!canceled) interruptSession(connection, "turn_interrupted");
     } catch (error) {
       if (!stillCurrent() || !activeAssistantMsgIdRef.current) return;
       if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
       else interruptSession(connection, mapErrorCode(error));
+    } finally {
+      if (cancelingSessionRef.current === request) {
+        cancelingSessionRef.current = null;
+        setIsCanceling(false);
+      }
     }
   }, [detachSession, finishTurn, handleAuthExpired, interruptSession, setTurnStatus]);
 
@@ -979,6 +1004,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           setPendingApprovals((previous) =>
             previous.filter((item) => item.approvalId !== approvalId),
           );
+          if (decision === "cancel") void cancelTurn();
           return;
         }
         setPendingApprovals((previous) =>
@@ -1016,6 +1042,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       draftPrompt,
       setDraftPrompt,
       turnStatus,
+      isCanceling,
       streamReconnecting,
       turnErrorCode,
       messages,
@@ -1024,6 +1051,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       insertSqlIntoWorksheet,
       registerQueryInsertHandler,
       openWithContext,
+      beginSignOut,
+      endSignOut,
       pair,
       disconnect,
       sendTurn,
@@ -1046,6 +1075,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       messages,
       open,
       openWithContext,
+      beginSignOut,
+      endSignOut,
       pairedBridgeUrl,
       pair,
       pendingApprovals,
@@ -1063,6 +1094,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       toggleOpen,
       turnErrorCode,
       turnStatus,
+      isCanceling,
     ],
   );
 

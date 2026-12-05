@@ -56,6 +56,7 @@ export function QueryObjectQuickNavigator({
     function onKeyDown(event: KeyboardEvent) {
       if (pathname !== "/query" || !(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "p") return;
       event.preventDefault();
+      if (document.querySelector('[data-byoa-modal-open="true"]')) return;
       setOpen(true);
     }
     window.addEventListener("keydown", onKeyDown);

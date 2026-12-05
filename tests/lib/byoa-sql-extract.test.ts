@@ -116,6 +116,27 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal("SELECT 'INTO /*! literal; */', $$a;b$$; /* ; */")).toBe(true);
   });
 
+  it.each([
+    ["postgresql", "SELECT a # b; SELECT 2"],
+    ["postgresql", "SELECT a #> b; SELECT 2"],
+    ["generic", "SELECT a # b; SELECT 2"],
+    ["mysql", "SELECT 1--x; SELECT 2"],
+    ["tidb", "SELECT 1--x; SELECT 2"],
+    ["mysql", "SELECT 1 # comment\r; SELECT 2"],
+  ] as const)("rejects multiple statements in %s for %s", (dialect, sql) => {
+    expect(isReadOnlySqlProposal(sql, dialect)).toBe(false);
+    expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``, dialect)).toEqual([]);
+  });
+
+  it("accepts comments with the bound dialect's syntax", () => {
+    expect(isReadOnlySqlProposal("SELECT 1 # comment; ignored", "mysql")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT 1--x; ignored", "clickhouse")).toBe(true);
+    for (const sql of ["SELECT 1-- ; ignored", "SELECT 1--\t; ignored", "SELECT 1--\x01; ignored",
+      "SELECT 1--\n;", "SELECT 1--\r;", "SELECT 1--"]) {
+      expect(isReadOnlySqlProposal(sql, "tidb")).toBe(true);
+    }
+  });
+
   it("only removes the opening fence's indentation from multiline literals", () => {
     const markdown = [
       "  ```postgresql",

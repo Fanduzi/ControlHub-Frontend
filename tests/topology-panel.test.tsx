@@ -1039,6 +1039,35 @@ describe("TopologyPanel", () => {
     expect(envelope.subject).toMatchObject({ rootResourceId: 1, depth: 1, truncated: false });
   });
 
+  it("hands focus to BYOA before the expanded topology URL changes", async () => {
+    const user = userEvent.setup();
+    searchParams = new URLSearchParams("topologyExpanded=1");
+    const surface = () => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>
+          <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(surface());
+    const trigger = await screen.findByTestId("topology-expanded-byoa-trigger");
+    expect(screen.queryByTestId("topology-byoa-trigger")).not.toBeInTheDocument();
+    await user.click(trigger);
+    expect(push).toHaveBeenCalledWith("/resources/1");
+    expect(searchParams.get("topologyExpanded")).toBe("1");
+    expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+    expect(screen.getByTestId("topology-byoa-trigger")).toBeInTheDocument();
+    expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    searchParams = new URLSearchParams();
+    rerender(surface());
+    searchParams = new URLSearchParams("topologyExpanded=1");
+    rerender(surface());
+    expect(await screen.findByTestId("topology-expanded-byoa-trigger")).toBeInTheDocument();
+  });
+
   it("wires BYOA topology_qa trigger across control bar and node popup while disabling during refetch", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     pathname = "/resources/1";
@@ -1070,7 +1099,7 @@ describe("TopologyPanel", () => {
     // Both the expanded toolbar and a node detail opened within it hand off focus to BYOA.
     await user.click(screen.getByTestId("topology-expand-button"));
     const expanded = await screen.findByTestId("topology-expanded-overlay");
-    await user.click(within(expanded).getByTestId("topology-byoa-trigger"));
+    await user.click(within(expanded).getByTestId("topology-expanded-byoa-trigger"));
     await waitFor(() => {
       expect(screen.queryByRole("dialog", { name: en.topology.title })).not.toBeInTheDocument();
       expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();

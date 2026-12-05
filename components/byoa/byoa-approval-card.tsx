@@ -95,7 +95,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
                 variant={decision === "approve" ? "default" : "outline"}
                 disabled={submitting || decision === null}
                 title={decision === null ? t("approval.unsupportedOption") : undefined}
-                data-testid={`byoa-approval-option-${option.optionId}`}
+                data-testid={`byoa-approval-option-${approval.approvalId}-${option.optionId}`}
                 onClick={() => {
                   if (decision) onResolve(approval.approvalId, decision, option.optionId);
                 }}

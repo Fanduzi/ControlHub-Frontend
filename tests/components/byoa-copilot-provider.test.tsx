@@ -201,6 +201,77 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current.streamReconnecting).toBe(false);
   });
 
+  it.each([
+    { type: "turn.completed", payload: { stopReason: "end_turn" }, status: "completed" },
+    { type: "turn.completed", payload: { stopReason: "interrupted" }, status: "canceled" },
+    { type: "turn.failed", payload: { code: "process_exited" }, status: "failed" },
+  ] as const)("keeps Send locked until cancel settles after a $status event", async ({ type, payload, status }) => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("First prompt"); });
+
+    const cancelResponse = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(cancelResponse.promise);
+    let cancel!: Promise<void>;
+    act(() => { cancel = hook.result.current.cancelTurn(); });
+    await act(async () => { stream.emit(1, type, payload); });
+    expect(hook.result.current.messages.at(-1)).toMatchObject({ status });
+    expect(hook.result.current.isCanceling).toBe(true);
+    await act(async () => { await hook.result.current.sendTurn("Too early"); });
+    expect(requestsTo("/turns")).toHaveLength(1);
+
+    await act(async () => {
+      cancelResponse.resolve(Response.json({ canceled: false }));
+      await cancel;
+    });
+    expect(hook.result.current.isCanceling).toBe(false);
+    expect(hook.result.current.messages.at(-1)).toMatchObject({ status });
+    fetchMock.mockResolvedValueOnce(eventStream().response).mockResolvedValueOnce(Response.json({ turnId: "turn_2" }));
+    await act(async () => { await hook.result.current.sendTurn("Next prompt"); });
+    expect(requestsTo("/v1/sessions")).toHaveLength(1);
+    expect(requestsTo("/turns")).toHaveLength(2);
+  });
+
+  it("aborts three stalled replay connections and fails the turn", async () => {
+    const hook = await connect();
+    const first = eventStream();
+    queueTurn(first);
+    await act(async () => { await hook.result.current.sendTurn("Draft a query"); });
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      fetchMock.mockImplementationOnce((_url: string, { signal }: { signal: AbortSignal }) =>
+        new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })),
+      );
+    }
+    vi.useFakeTimers();
+    await act(async () => { first.close(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(17_499); });
+    expect(hook.result.current.streamReconnecting).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    const replays = requestsTo("/events?afterSeq=0").slice(1);
+    expect(replays).toHaveLength(3);
+    expect(replays.every(([, init]) => init.signal.aborted)).toBe(true);
+    expect(hook.result.current.turnStatus).toBe("error");
+    expect(hook.result.current.turnErrorCode).toBe("stream_disconnected");
+    expect(hook.result.current.streamReconnecting).toBe(false);
+  });
+
+  it("stops replay when the bridge no longer retains the requested events", async () => {
+    const hook = await connect();
+    const first = eventStream();
+    queueTurn(first);
+    await act(async () => { await hook.result.current.sendTurn("Draft a query"); });
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 410 }));
+    vi.useFakeTimers();
+    await act(async () => { first.close(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+    expect(hook.result.current.turnStatus).toBe("error");
+    expect(hook.result.current.turnErrorCode).toBe("replay_gap");
+    expect(hook.result.current.streamReconnecting).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(requestsTo("/events?afterSeq=0")).toHaveLength(2);
+  });
+
   it.each(["create", "start"] as const)("stops immediately during %s and reclaims the session", async (phase) => {
     const hook = await connect();
     const pending = Promise.withResolvers<Response>();

@@ -4099,8 +4099,10 @@ describe("worksheet tab structure (UX-03)", () => {
     });
   });
 
-  it("sends fresh worksheet context and inserts the returned draft only into its bound target", async () => {
+  it("keeps an exact PostgreSQL draft destination while sanitizing bridge requests", async () => {
     const user = userEvent.setup();
+    const database = "sales warehouse";
+    const schema = 'sales "reporting"';
     const target = {
       ...buildReadyTarget({
         resourceId: 30,
@@ -4109,6 +4111,13 @@ describe("worksheet tab structure (UX-03)", () => {
         availableActions: { run: true, explain: true },
       }),
       connections: [
+        {
+          database,
+          defaultSchema: "public",
+          enabled: true,
+          environmentPolicy: "all_environments" as const,
+          runtime: "secret_resolved" as const,
+        },
         {
           database: "orders",
           defaultSchema: "public",
@@ -4122,8 +4131,8 @@ describe("worksheet tab structure (UX-03)", () => {
     const store = new SchemaCatalog();
     mockGetSchemaSchemas.mockResolvedValue({
       targetResourceId: 30,
-      database: "orders",
-      items: [{ name: "public" }, { name: "reporting" }],
+      database,
+      items: [{ name: "public" }, { name: schema }],
       pageInfo: pageInfoFor([]),
     });
 
@@ -4230,8 +4239,8 @@ describe("worksheet tab structure (UX-03)", () => {
 
     try {
       const { rerender } = render(renderSurface());
-      await user.selectOptions(await screen.findByTestId("pg-connection-select"), "orders");
-      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "public");
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), database);
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), schema);
       await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
       expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("Worksheet");
       await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
@@ -4239,12 +4248,18 @@ describe("worksheet tab structure (UX-03)", () => {
       await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
       await user.click(screen.getByTestId("byoa-send-button"));
 
-      const create = bridgeFetch.mock.calls.find(([url]) => String(url).endsWith("/v1/sessions"));
-      expect(JSON.parse(String(create?.[1]?.body)).context).toMatchObject({
-        schema: "controlhub.agent-context/v1", kind: "query_error", path: "/query",
-        subject: { targetId: 30, engine: "postgresql", database: "orders", schema: "public" },
-      });
-      expect(JSON.parse(String(create?.[1]?.body)).context.subject).not.toHaveProperty("errorCode");
+      for (const endpoint of ["/v1/sessions", "/turns"]) {
+        const request = bridgeFetch.mock.calls.find(([url]) => String(url).endsWith(endpoint));
+        const body = JSON.parse(String(request?.[1]?.body));
+        expect(body.context).toMatchObject({
+          schema: "controlhub.agent-context/v1", kind: "query_error", path: "/query",
+          subject: { targetId: 30, engine: "postgresql" },
+        });
+        for (const key of ["database", "schema", "errorCode"]) {
+          expect(body.context.subject).not.toHaveProperty(key);
+        }
+        expect(body).not.toHaveProperty("localQueryBinding");
+      }
 
       const insert = await screen.findByTestId("byoa-insert-sql-button");
       rerender(renderSurface(otherTarget, 1));
@@ -4260,14 +4275,22 @@ describe("worksheet tab structure (UX-03)", () => {
       expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
 
       rerender(renderSurface(target, 2));
-      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "reporting");
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), "orders");
+      await user.click(insert);
+      expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), database);
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "public");
+      await user.click(insert);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+      await user.selectOptions(screen.getByTestId("pg-schema-select"), schema);
       await user.click(insert);
       expect(await screen.findByRole("tab", { name: /Worksheet 3/ })).toHaveAttribute("aria-selected", "true");
       expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(
         "SELECT id, status FROM public.orders WHERE status = 'open' LIMIT 10;",
       );
-      expect(screen.getByTestId("pg-connection-select")).toHaveValue("orders");
-      expect(screen.getByTestId("pg-schema-select")).toHaveValue("public");
+      expect(screen.getByTestId("pg-connection-select")).toHaveValue(database);
+      expect(screen.getByTestId("pg-schema-select")).toHaveValue(schema);
       expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();

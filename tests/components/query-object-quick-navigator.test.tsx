@@ -25,6 +25,17 @@ describe("QueryObjectQuickNavigator", () => {
     expect(screen.getByRole("dialog", { name: "Quick navigator" })).toBeInTheDocument();
   });
 
+  it("blocks the navigator shortcut while the BYOA modal owns focus", () => {
+    render(<>
+      <button autoFocus data-byoa-modal-open="true">Close BYOA</button>
+      <QueryObjectQuickNavigator catalog={new SchemaCatalog()} targetId={1} activeDatabase={null} onDatabaseSelect={vi.fn()} onInsertObject={vi.fn()} />
+    </>);
+    const close = screen.getByRole("button", { name: "Close BYOA" });
+    expect(fireEvent.keyDown(close, { key: "p", ctrlKey: true })).toBe(false);
+    expect(close).toHaveFocus();
+    expect(screen.queryByRole("dialog", { name: "Quick navigator" })).not.toBeInTheDocument();
+  });
+
   it("uses arrow keys and Enter to reveal the active object without inserting SQL", async () => {
     const onInsertObject = vi.fn();
     const onRevealObject = vi.fn();

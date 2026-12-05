@@ -211,7 +211,7 @@ export function TopologyNodePopup({
                   buildEnvelope={buildAgentContext}
                   compact
                   disabled={!open || agentContextDisabled}
-                  onTriggered={() => {
+                  onBeforeOpen={() => {
                     byoaHandoffRef.current = true;
                     onClose();
                     onByoaTriggered?.();

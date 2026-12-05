@@ -67,9 +67,11 @@ function createControlledSseStream() {
 function Harness({
   insertHandler,
   openInitially = false,
+  withBinding = true,
 }: {
   insertHandler?: QueryInsertHandler;
   openInitially?: boolean;
+  withBinding?: boolean;
 }) {
   const { setOpen, registerQueryInsertHandler } = useByoaCopilot();
 
@@ -99,6 +101,7 @@ function Harness({
       </button>
       <ByoaTriggerButton
         action="query_assist"
+          localQueryBinding={withBinding ? { targetId: 30, engine: "postgresql", database: "orders", schema: "public" } : undefined}
         envelope={queryEnvelope}
         data-testid="harness-query-trigger"
       />
@@ -111,6 +114,7 @@ function renderHarness(options?: {
   insertHandler?: QueryInsertHandler;
   openInitially?: boolean;
   locale?: "en" | "zh-CN";
+  withBinding?: boolean;
 }) {
   const locale = options?.locale ?? "en";
   return render(
@@ -119,6 +123,7 @@ function renderHarness(options?: {
         <Harness
           insertHandler={options?.insertHandler}
           openInitially={options?.openInitially}
+          withBinding={options?.withBinding}
         />
       </ByoaCopilotProvider>
     </NextIntlClientProvider>,
@@ -158,6 +163,76 @@ describe("ByoaCopilotDrawer", () => {
     vi.unstubAllGlobals();
     window.localStorage.clear();
     window.sessionStorage.clear();
+  });
+
+  async function startTurn(options?: Parameters<typeof renderHarness>[0]) {
+    const user = userEvent.setup();
+    const sse = createControlledSseStream();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockResolvedValueOnce(Response.json({ turnId: "turn" }))
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") return new Response(null, { status: 204 });
+        throw new Error(`Unexpected bridge route ${url}`);
+      });
+    renderHarness(options);
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    await waitFor(() => expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(
+      (options?.locale === "zh-CN" ? zhCN : en).byoa.status.streaming,
+    ));
+    return {
+      user,
+      close: sse.close,
+      emit: (seq: number, type: BridgeEvent["type"], payload: BridgeEvent["payload"]) =>
+        sse.emit({ seq, sessionId: "session", turnId: "turn", type, payload, timestamp: "" }),
+    };
+  }
+
+  it("reports a destination mismatch instead of inserting from the sanitized envelope", async () => {
+    const insertHandler = vi.fn<QueryInsertHandler>().mockReturnValue({ ok: true });
+    const { user, emit } = await startTurn({ withBinding: false, insertHandler });
+    await act(async () => {
+      emit(1, "message.delta", { delta: "```sql\nSELECT 1;\n```" });
+      emit(2, "turn.completed", { stopReason: "end_turn" });
+    });
+    await user.click(screen.getByTestId("byoa-insert-sql-button"));
+    expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(en.byoa.sqlProposal.targetMismatch);
+    expect(insertHandler).not.toHaveBeenCalled();
+  });
+
+  it.each(["en", "zh-CN"] as const)("announces replay and recovery separately from approvals in %s", async (locale) => {
+    const copy = (locale === "en" ? en : zhCN).byoa;
+    const { user, emit, close } = await startTurn({ locale });
+    const options = [{ optionId: "opt-1", name: "Allow", kind: "allow_once" }];
+    await act(async () => {
+      emit(1, "approval.requested", { approvalId: "approval-1", options });
+      emit(2, "approval.requested", { approvalId: "approval-2", options });
+    });
+    expect(screen.getByTestId("byoa-approval-option-approval-1-opt-1")).toBeEnabled();
+    expect(screen.getByTestId("byoa-approval-option-approval-2-opt-1")).toBeEnabled();
+    expect(screen.getByTestId("byoa-approval-live")).toHaveTextContent(copy.status.approvalRequired);
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 410 }));
+    await act(async () => { close(); });
+    expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(copy.status.reconnecting);
+    expect(screen.getByTestId("byoa-approval-live")).toHaveTextContent(copy.status.approvalRequired);
+    await waitFor(() => expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(copy.errors.replay_gap));
+    expect(screen.getByTestId("byoa-approval-live")).toBeEmptyDOMElement();
+    expect(screen.getByTestId("byoa-turn-error")).toHaveTextContent(copy.errors.replay_gap);
+    await user.type(screen.getByTestId("byoa-prompt-input"), "Try again");
+    expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
+  });
+
+  it.each(["en", "zh-CN"] as const)("gives localized recovery guidance when the agent exits in %s", async (locale) => {
+    const { emit } = await startTurn({ locale });
+    await act(async () => { emit(1, "turn.failed", { code: "process_exited" }); });
+    const error = (locale === "en" ? en : zhCN).byoa.errors.process_exited;
+    expect(screen.getByTestId("byoa-turn-error")).toHaveTextContent(error);
+    expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(error);
   });
 
   it("rejects non-loopback URLs fail-closed and surfaces 401/429 errors without persisting tokens to web storage", async () => {
@@ -410,6 +485,7 @@ describe("ByoaCopilotDrawer", () => {
   it("handles human-in-the-loop approvals (Approve/Decline/Cancel) without auto-approving and supports Stop cancel", async () => {
     const user = userEvent.setup();
     const sse = createControlledSseStream();
+    const cancel = Promise.withResolvers<Response>();
 
     fetchMock.mockImplementation(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
@@ -451,9 +527,7 @@ describe("ByoaCopilotDrawer", () => {
           { status: 200 },
         );
       }
-      if (url.endsWith("/v1/sessions/sess_a1/cancel")) {
-        return new Response(JSON.stringify({ canceled: true }), { status: 202 });
-      }
+      if (url.endsWith("/v1/sessions/sess_a1/cancel")) return cancel.promise;
       throw new Error(`Unexpected fetch: ${url}`);
     });
 
@@ -542,10 +616,10 @@ describe("ByoaCopilotDrawer", () => {
       });
     });
     await screen.findByTestId("byoa-approval-card-appr_acp_2");
-    expect(screen.getByTestId("byoa-approval-option-unrecognized")).toBeDisabled();
-    expect(screen.getByTestId("byoa-approval-option-missing")).toBeDisabled();
-    expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.approvalRequired);
-    await user.click(screen.getByTestId("byoa-approval-option-reject_once"));
+    expect(screen.getByTestId("byoa-approval-option-appr_acp_2-unrecognized")).toBeDisabled();
+    expect(screen.getByTestId("byoa-approval-option-appr_acp_2-missing")).toBeDisabled();
+    expect(screen.getByTestId("byoa-approval-live")).toHaveTextContent(en.byoa.status.approvalRequired);
+    await user.click(screen.getByTestId("byoa-approval-option-appr_acp_2-reject_once"));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
         "http://127.0.0.1:4318/v1/sessions/sess_a1/approvals/appr_acp_2",
@@ -572,17 +646,21 @@ describe("ByoaCopilotDrawer", () => {
         sessionId: "sess_a1",
         turnId: "turn_a1",
         type: "turn.completed",
-        payload: { turnId: "turn_a1", stopReason: "cancelled" },
+        payload: { turnId: "turn_a1", stopReason: "end_turn" },
       });
       sse.close();
     });
 
-    await waitFor(() => {
-      expect(screen.getByTestId("byoa-send-button")).toBeInTheDocument();
-    });
+    const send = await screen.findByTestId("byoa-send-button");
+    expect(send).toBeDisabled();
+    expect(screen.getByTestId("byoa-prompt-input")).toBeDisabled();
+    expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.completed);
+    await act(async () => { cancel.resolve(Response.json({ canceled: false })); });
+    await user.type(screen.getByTestId("byoa-prompt-input"), "Next prompt");
+    expect(send).toBeEnabled();
   });
 
-  it("closes cleanly on Escape and forwards Cancel turn from an approval card", async () => {
+  it.each([200, 404])("closes on Escape and forwards Cancel turn after an approval response of %i", async (approvalStatus) => {
     const user = userEvent.setup();
     const sse = createControlledSseStream();
 
@@ -625,7 +703,7 @@ describe("ByoaCopilotDrawer", () => {
       if (url.includes("/approvals/appr_cancel_1")) {
         return new Response(
           JSON.stringify({ approvalId: "appr_cancel_1", decision: "cancel" }),
-          { status: 200 },
+          { status: approvalStatus },
         );
       }
       throw new Error(`Unexpected fetch: ${url}`);
@@ -673,6 +751,7 @@ describe("ByoaCopilotDrawer", () => {
       );
     });
 
+    expect(screen.queryByTestId("byoa-approval-card-appr_cancel_1")).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       "http://127.0.0.1:4318/v1/sessions/sess_esc/cancel", expect.objectContaining({ method: "POST" }),
     );
@@ -709,7 +788,9 @@ describe("ByoaCopilotDrawer", () => {
     try {
       const { rerender } = render(<Surface showTrigger />, { wrapper });
       await user.click(screen.getByRole("button", { name: "Open agent" }));
-      expect(screen.getByRole("dialog", { name: en.byoa.drawerAriaLabel })).toHaveAttribute("aria-modal", "true");
+      const drawer = screen.getByRole("dialog", { name: en.byoa.drawerAriaLabel });
+      expect(drawer).toHaveAttribute("aria-modal", "true");
+      expect(drawer).toHaveAttribute("data-byoa-modal-open", "true");
       const close = screen.getByTestId("byoa-drawer-close");
       expect(close).toHaveFocus();
       await user.tab({ shift: true });

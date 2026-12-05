@@ -35,7 +35,7 @@ import {
   type ByoaTranscriptMessage,
   type QueryInsertHandler,
   type QueryInsertResult,
-  type QuerySqlDraft,
+  type QueryLocalBinding,
 } from "@/components/byoa/byoa-copilot-provider";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +48,7 @@ import {
   resolveConfiguredControlHubMcpUrl,
   type AgentContextEnvelopeV1,
 } from "@/lib/agent-context";
-import { extractSqlProposals } from "@/lib/byoa-sql-extract";
+import { extractSqlProposals, type ByoaSqlDialect } from "@/lib/byoa-sql-extract";
 import { copyToClipboard } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
 
@@ -97,6 +97,13 @@ function summarizeContextChips(envelope: AgentContextEnvelopeV1): string[] {
   return chips;
 }
 
+function toSqlDialect(engine?: string | null): ByoaSqlDialect {
+  if (engine === "mysql" || engine === "tidb" || engine === "postgresql" || engine === "clickhouse") {
+    return engine;
+  }
+  return "generic";
+}
+
 function translateBridgeError(
   t: ReturnType<typeof useTranslations<"byoa">>,
   code: string | null,
@@ -110,15 +117,16 @@ function translateBridgeError(
 }
 
 function SqlProposalCard({
-  draft,
+  sql,
+  queryBinding,
   canInsertSql,
   onInsert,
 }: {
-  draft: QuerySqlDraft;
+  sql: string;
+  queryBinding: QueryLocalBinding | null;
   canInsertSql: boolean;
   onInsert: QueryInsertHandler;
 }) {
-  const { sql } = draft;
   const t = useTranslations("byoa");
   const [insertFeedback, setInsertFeedback] = useState<
     "idle" | "inserted" | Exclude<QueryInsertResult, { ok: true }>["reason"]
@@ -126,7 +134,11 @@ function SqlProposalCard({
   const [copied, setCopied] = useState(false);
 
   function handleInsert() {
-    const result = onInsert(draft);
+    if (!queryBinding) {
+      setInsertFeedback("target_mismatch");
+      return;
+    }
+    const result = onInsert({ ...queryBinding, sql });
     setInsertFeedback(result.ok ? "inserted" : result.reason);
   }
 
@@ -216,11 +228,11 @@ function TranscriptMessageCard({
 }) {
   const t = useTranslations("byoa");
   const [reasoningOpen, setReasoningOpen] = useState(false);
-  const { sourceContext } = message;
+  const { queryBinding } = message;
   const sqlProposals = useMemo(() => {
-    if (message.role !== "assistant" || !sourceContext) return [];
-    return extractSqlProposals(message.content);
-  }, [message.content, message.role, sourceContext]);
+    if (message.role !== "assistant" || queryBinding === undefined) return [];
+    return extractSqlProposals(message.content, toSqlDialect(queryBinding?.engine));
+  }, [message.content, message.role, queryBinding]);
 
   if (message.role === "user") {
     return (
@@ -335,10 +347,11 @@ function TranscriptMessageCard({
         </p>
       ) : null}
 
-      {sourceContext && sqlProposals.map((sql) => (
+      {sqlProposals.map((sql) => (
         <SqlProposalCard
           key={sql}
-          draft={{ ...sourceContext, sql }}
+          sql={sql}
+          queryBinding={queryBinding ?? null}
           canInsertSql={canInsertSql}
           onInsert={onInsertSql}
         />
@@ -367,6 +380,7 @@ export function ByoaCopilotDrawer() {
     draftPrompt,
     setDraftPrompt,
     turnStatus,
+    isCanceling: cancelRequestPending,
     streamReconnecting,
     turnErrorCode,
     messages,
@@ -490,7 +504,8 @@ export function ByoaCopilotDrawer() {
   const isConnected = connectionStatus === "connected";
   const isPairing = connectionStatus === "pairing";
   const isStreaming = turnStatus === "starting" || turnStatus === "streaming";
-  const isCanceling = turnStatus === "canceling";
+  const isStopping = turnStatus === "canceling";
+  const isCanceling = isStopping || cancelRequestPending;
   const hasPendingApprovals = pendingApprovals.length > 0;
   const hasAvailableAdapter = Boolean(
     capabilities?.adapters.some((adapter) => adapter.available),
@@ -501,13 +516,14 @@ export function ByoaCopilotDrawer() {
   const connectionErrorText = translateBridgeError(t, connectionErrorCode);
   const turnErrorText = translateBridgeError(t, turnErrorCode);
 
-  const statusKey = hasPendingApprovals ? "approvalRequired"
-    : streamReconnecting ? "reconnecting"
-      : turnStatus === "starting" || turnStatus === "streaming" || turnStatus === "canceling" || turnStatus === "error"
-        ? turnStatus : connectionStatus;
+  const streamStatus = streamReconnecting ? "reconnecting"
+    : turnStatus === "idle" ? connectionStatus : turnStatus;
+  const statusKey = hasPendingApprovals ? "approvalRequired" : streamStatus;
   const lastMessageStatus = messages.at(-1)?.status;
-  const announcement = statusKey === "connected" && (lastMessageStatus === "completed" || lastMessageStatus === "canceled")
-    ? t(`status.${lastMessageStatus}`) : t(`status.${statusKey}`);
+  const liveStatus = streamStatus === "connected" && (lastMessageStatus === "completed" || lastMessageStatus === "canceled")
+    ? lastMessageStatus : streamStatus;
+  const announcement = liveStatus === "error" && turnErrorText
+    ? turnErrorText : t(`status.${liveStatus}`);
 
   const statusDotClass = hasPendingApprovals
     ? "bg-[var(--status-warning)] animate-pulse motion-reduce:animate-none"
@@ -572,6 +588,7 @@ export function ByoaCopilotDrawer() {
         aria-modal={isMobileViewport || undefined}
         data-testid="byoa-copilot-drawer"
         data-connection-status={connectionStatus}
+        data-byoa-modal-open={isMobileViewport || undefined}
         className="ch-byoa-drawer fixed inset-y-0 right-0 z-[55] flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl transition-[transform,opacity] duration-[var(--motion-spatial)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none dark:shadow-black/60"
       >
         {/* Header */}
@@ -590,6 +607,9 @@ export function ByoaCopilotDrawer() {
             </span>
             <span className="sr-only" role="status" aria-live="polite" data-testid="byoa-status-live">
               {announcement}
+            </span>
+            <span className="sr-only" aria-live="polite" aria-relevant="additions" data-testid="byoa-approval-live">
+              {pendingApprovals.map(({ approvalId }) => <span key={approvalId}>{t("status.approvalRequired")}</span>)}
             </span>
           </div>
 
@@ -1037,7 +1057,7 @@ export function ByoaCopilotDrawer() {
                     className="min-h-[60px] resize-none text-xs"
                   />
                   <div className="flex items-center justify-end gap-2">
-                    {isStreaming || isCanceling ? (
+                    {isStreaming || isStopping ? (
                       <Button
                         type="button"
                         size="sm"
@@ -1059,7 +1079,7 @@ export function ByoaCopilotDrawer() {
                         type="submit"
                         size="sm"
                         data-testid="byoa-send-button"
-                        disabled={!draftPrompt.trim() || !hasAvailableAdapter}
+                        disabled={isCanceling || !draftPrompt.trim() || !hasAvailableAdapter}
                         className="gap-1.5"
                       >
                         <Send className="size-3.5" aria-hidden="true" />

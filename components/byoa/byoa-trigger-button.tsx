@@ -3,7 +3,7 @@
 import { Bot } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { useByoaCopilot, type QueryLocalBinding } from "@/components/byoa/byoa-copilot-provider";
 import { Button } from "@/components/ui/button";
 import type { BridgeAction } from "@/lib/agent-bridge-client";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
@@ -14,6 +14,8 @@ type BaseByoaTriggerButtonProps = {
   compact?: boolean;
   disabled?: boolean;
   initialPrompt?: string;
+  localQueryBinding?: QueryLocalBinding;
+  onBeforeOpen?: () => void;
   onTriggered?: () => void;
   className?: string;
   "data-testid"?: string;
@@ -32,6 +34,8 @@ export function ByoaTriggerButton({
   compact = false,
   disabled = false,
   initialPrompt,
+  localQueryBinding,
+  onBeforeOpen,
   onTriggered,
   className,
   "data-testid": dataTestId = "byoa-trigger-button",
@@ -43,9 +47,12 @@ export function ByoaTriggerButton({
     if (disabled) return;
     const resolved = typeof buildEnvelope === "function" ? buildEnvelope() : envelope;
     if (!resolved) return;
+    // Close the owning modal synchronously so BYOA never opens under its focus trap.
+    onBeforeOpen?.();
     openWithContext({
       action,
       envelope: resolved,
+      localQueryBinding,
       initialPrompt,
     });
     onTriggered?.();

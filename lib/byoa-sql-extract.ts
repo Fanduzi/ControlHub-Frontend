@@ -72,6 +72,8 @@ const FORBIDDEN_FUNCTIONS = new Set([
   "DBLINK_EXEC",
 ]);
 
+export type ByoaSqlDialect = "mysql" | "postgresql" | "clickhouse" | "tidb" | "generic";
+
 type SqlToken =
   | { kind: "word"; value: string; dotPrefixed: boolean }
   | { kind: "identifier"; value: string }
@@ -91,8 +93,9 @@ function matchDollarTag(source: string, index: number): string | null {
   return null;
 }
 
-function tokenizeSqlForSafety(sql: string): SqlToken[] | null {
+function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
   const tokens: SqlToken[] = [];
+  const mySqlFamily = dialect === "mysql" || dialect === "tidb";
   let i = 0;
   let prevWasDot = false;
 
@@ -106,17 +109,13 @@ function tokenizeSqlForSafety(sql: string): SqlToken[] | null {
       continue;
     }
 
-    // Line comment (-- ...)
-    if (ch === "-" && next === "-") {
-      i += 2;
-      while (i < sql.length && sql[i] !== "\n") i += 1;
-      continue;
-    }
-
-    // MySQL line comment (# ...)
-    if (ch === "#") {
-      i += 1;
-      while (i < sql.length && sql[i] !== "\n") i += 1;
+    const thirdCode = sql.charCodeAt(i + 2);
+    const dashComment = ch === "-" && next === "-" && (
+      !mySqlFamily || i + 2 === sql.length || thirdCode <= 32 || thirdCode === 127
+    );
+    if (dashComment || (mySqlFamily && ch === "#")) {
+      i += dashComment ? 2 : 1;
+      while (i < sql.length && sql[i] !== "\n" && sql[i] !== "\r") i += 1;
       continue;
     }
 
@@ -262,7 +261,7 @@ function isStatementReadOnly(tokens: readonly SqlToken[]): boolean {
  * and empty or oversized blocks. The backend still enforces
  * authoritative read-only governance whenever an operator manually clicks Run.
  */
-export function isReadOnlySqlProposal(sql: string): boolean {
+export function isReadOnlySqlProposal(sql: string, dialect: ByoaSqlDialect = "generic"): boolean {
   if (typeof sql !== "string") return false;
   const trimmed = sql.trim();
   if (!trimmed) return false;
@@ -270,7 +269,7 @@ export function isReadOnlySqlProposal(sql: string): boolean {
     return false;
   }
 
-  const tokens = tokenizeSqlForSafety(trimmed);
+  const tokens = tokenizeSqlForSafety(trimmed, dialect);
   if (!tokens) return false;
   const start = tokens.findIndex((token) => token.kind !== "semicolon");
   if (start === -1) return false;
@@ -290,7 +289,7 @@ function normalizeBlockSql(lines: readonly string[], fenceIndent: number): strin
  * Markdown code blocks (`sql`, `mysql`, `postgresql`, `postgres`, `psql`,
  * `clickhouse`, `tidb`).
  */
-export function extractSqlProposals(markdown: string): string[] {
+export function extractSqlProposals(markdown: string, dialect: ByoaSqlDialect = "generic"): string[] {
   if (typeof markdown !== "string" || markdown.trim().length === 0) {
     return [];
   }
@@ -334,7 +333,7 @@ export function extractSqlProposals(markdown: string): string[] {
     if (closeRe.test(line)) {
       if (fenceMatchesSql) {
         const sql = normalizeBlockSql(blockLines, fenceIndent);
-        if (sql && !seen.has(sql) && isReadOnlySqlProposal(sql)) {
+        if (sql && !seen.has(sql) && isReadOnlySqlProposal(sql, dialect)) {
           seen.add(sql);
           proposals.push(sql);
         }

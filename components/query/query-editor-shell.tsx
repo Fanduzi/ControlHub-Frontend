@@ -693,13 +693,21 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
-      if (targetId !== source.targetResourceId || (engine && engine !== target?.connectionContext.engine)) {
+      const expectedSchema = target?.connectionContext.engine === "postgresql"
+        ? source.activeSchema ?? target.connections?.find((row) => row.database === source.activeDatabase)?.defaultSchema ?? null
+        : null;
+      if (
+        targetId !== source.targetResourceId ||
+        (engine != null && engine !== target?.connectionContext.engine) ||
+        (database ?? null) !== source.activeDatabase ||
+        (schema ?? null) !== expectedSchema
+      ) {
         return { ok: false, reason: "target_mismatch" };
       }
       if (!target || target.capability.editorMode === "redis" || target.capability.editorMode === "mongo") {
         return { ok: false, reason: "unavailable" };
       }
-      if (target.connectionContext.engine === "postgresql" && database &&
+      if (target.connectionContext.engine === "postgresql" &&
         !target.connections?.some((row) =>
           row.database === database && row.enabled && row.runtime === "secret_resolved",
         )
@@ -1501,6 +1509,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           <ByoaTriggerButton
             action="query_assist"
             compact
+            localQueryBinding={{
+              targetId: activeWorksheet.targetResourceId,
+              engine: worksheetEngine,
+              database: activeWorksheet.activeDatabase,
+              schema: resolvedSchema,
+            }}
             buildEnvelope={() =>
               buildQueryErrorContext({
                 targetId: activeWorksheet.targetResourceId,
@@ -1839,7 +1853,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               error={activeWorksheet.error}
               schemaStore={schemaStore}
               targetId={activeWorksheet.targetResourceId}
-              activeDatabase={effectiveCompletionDatabase}
+              activeDatabase={activeWorksheet.activeDatabase}
+              completionDatabase={effectiveCompletionDatabase}
               activeSchema={resolvedSchema}
               metadataError={metadataError}
               onRetryMetadata={retryMetadata}
@@ -2191,6 +2206,7 @@ function ReadyWorksheet({
   schemaStore,
   targetId,
   activeDatabase,
+  completionDatabase,
   activeSchema,
   metadataError,
   onRetryMetadata,
@@ -2245,6 +2261,7 @@ function ReadyWorksheet({
   schemaStore: SchemaCatalog;
   targetId: number;
   activeDatabase: string | null;
+  completionDatabase: string | null;
   activeSchema: string | null;
   metadataError: boolean;
   onRetryMetadata: () => void;
@@ -2264,7 +2281,7 @@ function ReadyWorksheet({
   const { namespace, columnFetcher } = useWorksheetSchemaAdapter(
     schemaStore,
     targetId,
-    activeDatabase ?? undefined,
+    completionDatabase ?? undefined,
     activeSchema ?? undefined,
     engine === "postgresql",
   );
@@ -3025,6 +3042,12 @@ function ExplainPanel({
               <ByoaTriggerButton
                 action="query_assist"
                 compact
+                localQueryBinding={{
+                  targetId: state.response!.targetResourceId || targetId,
+                  engine: state.response!.engine || targetEngine,
+                  database,
+                  schema,
+                }}
                 buildEnvelope={() =>
                   buildQueryExplainContext({
                     targetId: state.response!.targetResourceId || targetId,
@@ -4186,6 +4209,7 @@ function ExecuteErrorPanel({
         />
         <ByoaTriggerButton
           action="query_assist"
+          localQueryBinding={{ targetId, engine: targetEngine, database, schema }}
           buildEnvelope={() =>
             buildQueryErrorContext({
               targetId,

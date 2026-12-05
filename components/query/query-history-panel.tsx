@@ -275,6 +275,12 @@ function HistoryDetailSheet({
             />
             <ByoaTriggerButton
               action="query_assist"
+              localQueryBinding={{
+                targetId: execution.targetResourceId,
+                engine: execution.engine,
+                database: execution.database,
+                schema: execution.schema,
+              }}
               buildEnvelope={() =>
                 buildQueryExecutionContext({
                   targetId: execution.targetResourceId,

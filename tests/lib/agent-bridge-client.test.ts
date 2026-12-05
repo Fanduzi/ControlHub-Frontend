@@ -438,6 +438,32 @@ describe("lib/agent-bridge-client", () => {
       expect(streamController).toBeDefined();
     });
 
+    it("clears the connect timeout when headers arrive and keeps reading the SSE body", async () => {
+      vi.useFakeTimers();
+      try {
+        const controller = new AbortController();
+        const onOpen = vi.fn();
+        const onEvent = vi.fn();
+        let body!: ReadableStreamDefaultController<Uint8Array>;
+        const response = new Response(new ReadableStream<Uint8Array>({ start: (stream) => { body = stream; } }), {
+          headers: { "content-type": "text/event-stream" },
+        });
+        const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response);
+        const stream = streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+          connectTimeoutMs: 10, fetchImpl, signal: controller.signal, onOpen, onEvent,
+        });
+        await vi.advanceTimersByTimeAsync(100);
+        expect(onOpen).toHaveBeenCalledOnce();
+        expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(false);
+        body.enqueue(new TextEncoder().encode('data: {"seq":1,"sessionId":"session","type":"turn.failed","payload":{"code":"process_exited"}}\n\n'));
+        body.close();
+        await stream;
+        expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ payload: { code: "process_exited" } }));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("requires an SSE media type before opening the stream", async () => {
       const onOpen = vi.fn();
       const onEvent = vi.fn();
@@ -483,10 +509,12 @@ describe("lib/agent-bridge-client", () => {
       const pending = Promise.withResolvers<Response>();
       const abort = new AbortController();
       const onOpen = vi.fn();
+      const fetchImpl = vi.fn<typeof fetch>().mockReturnValue(pending.promise);
       const stream = streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
-        fetchImpl: vi.fn().mockReturnValue(pending.promise), signal: abort.signal, onOpen, onEvent: vi.fn(),
+        fetchImpl, signal: abort.signal, onOpen, onEvent: vi.fn(),
       });
       abort.abort();
+      expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
       pending.resolve(new Response(createChunkedStream([]), { headers: { "content-type": "text/event-stream" } }));
       await stream;
       expect(onOpen).not.toHaveBeenCalled();

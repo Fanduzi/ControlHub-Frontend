@@ -397,6 +397,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               void (async () => {
                 setSigningOut(true);
                 setSignOutFailed(false);
+                byoa.beginSignOut();
                 let bridgeTimeout: ReturnType<typeof setTimeout> | undefined;
                 try {
                   await Promise.race([
@@ -423,6 +424,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
                   // is still valid. Never present a logged-out console while
                   // the session survives — surface the controlled failure
                   // and let the operator retry.
+                  byoa.endSignOut();
                   setSigningOut(false);
                   setSignOutFailed(true);
                   return;

@@ -189,20 +189,21 @@ export interface BridgeRequestOptions {
 
 export interface StreamBridgeEventsOptions extends BridgeRequestOptions {
   afterSeq?: number;
+  connectTimeoutMs?: number;
   onEvent: (event: BridgeEvent) => void;
   onOpen?: () => void;
 }
 
 const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
-const BRIDGE_ERROR_CODES = new Set([
+const KNOWN_BRIDGE_ERROR_CODES = new Set([
   "unauthorized", "forbidden", "rate_limited", "bad_request", "not_found",
   "turn_in_progress", "session_limit_reached", "adapter_unavailable", "payload_too_large",
   "internal_error", "protocol_mismatch", "invalid_loopback_url", "network_error",
-  "stream_disconnected", "turn_failed", "turn_canceled", "approval_failed",
+  "stream_disconnected", "turn_failed", "turn_canceled", "approval_failed", "process_exited", "replay_gap",
 ]);
 
 export function normalizeBridgeErrorCode(raw: unknown): string {
-  return typeof raw === "string" && BRIDGE_ERROR_CODES.has(raw) ? raw : "unknown_error";
+  return typeof raw === "string" && KNOWN_BRIDGE_ERROR_CODES.has(raw) ? raw : "unknown_error";
 }
 
 export class BridgeClientError extends Error {
@@ -616,30 +617,44 @@ export async function streamBridgeEvents(
     return;
   }
 
+  const connectController = new AbortController();
+  const abortFetch = () => connectController.abort(options.signal?.reason);
+  options.signal?.addEventListener("abort", abortFetch, { once: true });
   let response: Response;
   try {
-    response = await fetchFn(url, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${sessionToken}`,
-        Accept: "text/event-stream",
-      },
-      cache: "no-store",
-      mode: "cors",
-      credentials: "omit",
-      redirect: "error",
-      signal: options.signal,
-    });
-  } catch {
-    options.signal?.throwIfAborted();
-    throw new BridgeClientError("network_error", 0);
-  }
+    const connectTimer = setTimeout(() => connectController.abort(), options.connectTimeoutMs ?? 5000);
+    try {
+      response = await fetchFn(url, {
+        method: "GET",
+        headers: {
+          Authorization: `Bearer ${sessionToken}`,
+          Accept: "text/event-stream",
+        },
+        cache: "no-store",
+        mode: "cors",
+        credentials: "omit",
+        redirect: "error",
+        signal: connectController.signal,
+      });
+    } catch {
+      options.signal?.throwIfAborted();
+      throw new BridgeClientError("network_error", 0);
+    } finally {
+      clearTimeout(connectTimer);
+    }
 
-  if (options.signal?.aborted) {
-    await response.body?.cancel().catch(() => {});
-    return;
+    if (options.signal?.aborted) {
+      await response.body?.cancel().catch(() => {});
+      return;
+    }
+    if (response.status === 410) {
+      void response.body?.cancel().catch(() => {});
+      throw new BridgeClientError("replay_gap", response.status);
+    }
+    if (!response.ok) throw await parseBridgeHttpError(response);
+  } finally {
+    options.signal?.removeEventListener("abort", abortFetch);
   }
-  if (!response.ok) throw await parseBridgeHttpError(response);
 
   const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (!response.body || contentType !== "text/event-stream") {

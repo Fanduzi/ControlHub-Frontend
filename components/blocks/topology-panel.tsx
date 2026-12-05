@@ -94,11 +94,13 @@ function TopologyPanelInner({
   const [localDirection, setLocalDirection] = useState<TopologyParams["direction"]>("both");
   const [localRelationType, setLocalRelationType] = useState<string>();
   const [localExpanded, setLocalExpanded] = useState(false);
+  const [byoaClosingExpanded, setByoaClosingExpanded] = useState(false);
 
   const depth = urlSync ? urlDepth : localDepth;
   const direction = urlSync ? urlDirection : localDirection;
   const relationType = urlSync ? parsedUrlRelationType : localRelationType;
-  const expanded = urlSync ? urlExpanded : localExpanded;
+  if (byoaClosingExpanded && urlSync && !urlExpanded) setByoaClosingExpanded(false);
+  const expanded = (urlSync ? urlExpanded : localExpanded) && !byoaClosingExpanded;
   const rootResourceId = urlRootResourceId;
   const topologyScope = environmentId !== undefined
     ? `environment:${environmentId}`
@@ -210,7 +212,10 @@ function TopologyPanelInner({
 
   const setExpandedValue = useCallback(
     (v: boolean) => {
-      if (v) byoaHandoffRef.current = false;
+      if (v) {
+        byoaHandoffRef.current = false;
+        setByoaClosingExpanded(false);
+      }
       if (urlSync) {
         updateUrlParams({ topologyExpanded: v ? "1" : null });
       } else {
@@ -223,6 +228,9 @@ function TopologyPanelInner({
   function closeExpandedForByoa() {
     if (!expanded) return;
     byoaHandoffRef.current = true;
+    // Close synchronously before BYOA opens; URL-synced collapse would otherwise
+    // leave this focus trap active across the Next.js navigation.
+    setByoaClosingExpanded(true);
     setExpandedValue(false);
   }
 
@@ -593,8 +601,8 @@ function TopologyPanelInner({
             buildEnvelope={() => buildTopologyEnvelope()}
             compact
             disabled={!isTopologySnapshotReady}
-            onTriggered={closeExpandedForByoa}
-            data-testid="topology-byoa-trigger"
+            onBeforeOpen={inExpanded ? closeExpandedForByoa : undefined}
+            data-testid={inExpanded ? "topology-expanded-byoa-trigger" : "topology-byoa-trigger"}
           />
         </>
       )}
@@ -784,7 +792,7 @@ function TopologyPanelInner({
         open={expanded}
         onOpenChange={(nextOpen) => setExpandedValue(nextOpen)}
       >
-        <DialogPrimitive.Portal>
+        {!byoaClosingExpanded && <DialogPrimitive.Portal>
           <DialogPrimitive.Backdrop className="ch-overlay-backdrop fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
           <DialogPrimitive.Popup
             initialFocus={exitExpandedRef}
@@ -823,7 +831,7 @@ function TopologyPanelInner({
                     onDirectionChange={setDirectionValue}
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
-                    onByoaTriggered={closeExpandedForByoa}
+                    onByoaBeforeOpen={closeExpandedForByoa}
                     buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
                     agentContextKey={loadedSnapshot?.loadKey}
                     agentContextDisabled={!isTopologySnapshotReady}
@@ -834,7 +842,7 @@ function TopologyPanelInner({
               {renderStatusAndGraph(true)}
             </div>
           </DialogPrimitive.Popup>
-        </DialogPrimitive.Portal>
+        </DialogPrimitive.Portal>}
       </DialogPrimitive.Root>
 
       {/* Node detail popup (portaled modal with focus trap & return focus) */}

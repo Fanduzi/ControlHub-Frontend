@@ -2771,6 +2771,8 @@
       "invalid_loopback_url": "Bridge URL must be a local loopback origin (127.0.0.1, localhost, or [::1]).",
       "unknown_error": "The local bridge failed with an unrecognized error.",
       "stream_disconnected": "The event stream disconnected before the turn finished.",
+      "process_exited": "The local agent process exited before the turn finished. Restart the bridge or adapter, then send the prompt again.",
+      "replay_gap": "The bridge no longer retains this turn's earlier events. Send a new prompt to continue.",
       "turn_failed": "The local agent turn failed.",
       "turn_canceled": "The local agent turn was canceled.",
       "turn_interrupted": "The bridge could not confirm cancellation. The session was closed locally. You can send a new prompt.",
