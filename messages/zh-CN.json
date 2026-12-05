@@ -2683,6 +2683,7 @@
       "surfaceTopology": "资源与环境拓扑 — 爆炸半径与依赖影响分析",
       "redactedBadge": "执行记录已脱敏",
       "mcpToolsLabel": "推荐 MCP 工具",
+      "draftScopeNote": "调用 save_investigation_draft 需显式勾选 investigations:draft 令牌权限",
       "kinds": {
         "query_worksheet": "工作表",
         "query_error": "查询错误",

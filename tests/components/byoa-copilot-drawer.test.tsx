@@ -12,7 +12,7 @@ import {
 } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, type BridgeEvent } from "@/lib/agent-bridge-client";
-import { buildQueryErrorContext } from "@/lib/agent-context";
+import { buildQueryErrorContext, buildServiceInvestigationContext } from "@/lib/agent-context";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
 
@@ -204,6 +204,95 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(en.byoa.sqlProposal.targetMismatch);
     expect(insertHandler).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["en", "save_investigation_draft requires explicit investigations:draft token scope"],
+    ["zh-CN", "调用 save_investigation_draft 需显式勾选 investigations:draft 令牌权限"],
+  ] as const)("qualifies the investigation draft tool's scope in %s", async (locale, scopeNote) => {
+    const user = userEvent.setup();
+    const envelope = buildServiceInvestigationContext({
+      serviceId: 30,
+      environmentId: 1,
+      windowStart: "2026-12-05T10:00:00Z",
+      windowEnd: "2026-12-05T12:00:00Z",
+      dependencyIds: [],
+      topologyTruncated: false,
+      deploymentTruncated: false,
+    });
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    render(
+      <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zhCN}>
+        <ByoaCopilotProvider>
+          <ByoaTriggerButton action="investigation_draft" envelope={envelope} data-testid="draft-trigger" />
+          <ByoaTriggerButton action="query_assist" envelope={buildQueryErrorContext({ targetId: 30 })} data-testid="query-trigger" />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>,
+    );
+    await user.click(screen.getByTestId("draft-trigger"));
+    expect(screen.getByText(scopeNote)).toBeInTheDocument();
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await screen.findByTestId("byoa-prompt-input");
+    expect(screen.getByText(scopeNote)).toBeInTheDocument();
+    await user.click(screen.getByTestId("query-trigger"));
+    expect(screen.queryByText(scopeNote)).not.toBeInTheDocument();
+  });
+
+  it.each(["POST first", "completion first"] as const)(
+    "keeps the composer locked until a pending start POST settles (%s)",
+    async (order) => {
+      const user = userEvent.setup();
+      const sse = createControlledSseStream();
+      const post = Promise.withResolvers<Response>();
+      fetchMock.mockResolvedValueOnce(pairingResponse("token-submit"))
+        .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+        .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
+        .mockReturnValueOnce(post.promise)
+        .mockImplementation(async (url: string, init?: RequestInit) => {
+          if (init?.method === "DELETE") return new Response(null, { status: 204 });
+          throw new Error(`Unexpected bridge route ${url}`);
+        });
+      renderHarness();
+      await user.click(screen.getByTestId("harness-query-trigger"));
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
+      await user.click(screen.getByTestId("byoa-send-button"));
+
+      const input = screen.getByTestId("byoa-prompt-input");
+      const complete = async () => {
+        await act(async () => {
+          for (const [seq, type, payload] of [
+            [1, "turn.started", {}],
+            [2, "turn.completed", { stopReason: "end_turn" }],
+          ] as const) {
+            sse.emit({ seq, sessionId: "session", turnId: "turn", type, payload, timestamp: "" });
+          }
+        });
+      };
+
+      if (order === "completion first") {
+        await complete();
+        expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.completed);
+        expect(screen.getByTestId("byoa-send-button")).toBeDisabled();
+        expect(screen.getByTestId("byoa-quick-prompt-explain")).toBeDisabled();
+      } else {
+        expect(screen.getByTestId("byoa-stop-button")).toBeEnabled();
+      }
+      expect(input).toBeDisabled();
+
+      await act(async () => { post.resolve(Response.json({ turnId: "turn" }, { status: 202 })); });
+      if (order === "POST first") {
+        expect(input).toBeDisabled();
+        await complete();
+      }
+      await waitFor(() => expect(input).toBeEnabled());
+      await user.type(input, "Next prompt");
+      expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
+    },
+  );
 
   it.each(["en", "zh-CN"] as const)("announces replay and recovery separately from approvals in %s", async (locale) => {
     const copy = (locale === "en" ? en : zhCN).byoa;

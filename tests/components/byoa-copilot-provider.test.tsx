@@ -233,15 +233,23 @@ describe("BYOA request lifecycle", () => {
     expect(requestsTo("/turns")).toHaveLength(2);
   });
 
-  it("aborts three stalled replay connections and fails the turn", async () => {
+  it.each(["headers", "503 body"])("aborts three replay connections stalled at the %s and fails the turn", async (phase) => {
     const hook = await connect();
     const first = eventStream();
     queueTurn(first);
     await act(async () => { await hook.result.current.sendTurn("Draft a query"); });
     for (let attempt = 0; attempt < 3; attempt += 1) {
-      fetchMock.mockImplementationOnce((_url: string, { signal }: { signal: AbortSignal }) =>
-        new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })),
-      );
+      fetchMock.mockImplementationOnce((_url: string, { signal }: { signal: AbortSignal }) => {
+        if (phase === "503 body") {
+          // Fetch exposes the 503 headers immediately and errors its body on abort.
+          return Promise.resolve(new Response(new ReadableStream<Uint8Array>({
+            start(controller) {
+              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+            },
+          }), { status: 503 }));
+        }
+        return new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      });
     }
     vi.useFakeTimers();
     await act(async () => { first.close(); });
@@ -272,34 +280,95 @@ describe("BYOA request lifecycle", () => {
     expect(requestsTo("/events?afterSeq=0")).toHaveLength(2);
   });
 
-  it.each(["create", "start"] as const)("stops immediately during %s and reclaims the session", async (phase) => {
+  it.each(["create", "open"])("stops before submission during session %s and reclaims the session", async (phase) => {
     const hook = await connect();
     const pending = Promise.withResolvers<Response>();
-    if (phase === "start") {
-      fetchMock.mockResolvedValueOnce(Response.json({ sessionId })).mockResolvedValueOnce(eventStream().response);
-    }
+    if (phase === "open") fetchMock.mockResolvedValueOnce(Response.json({ sessionId }));
     fetchMock.mockReturnValueOnce(pending.promise);
     let startup!: Promise<void>;
     await act(async () => { startup = hook.result.current.sendTurn("Stop this prompt"); });
-    if (phase === "start") {
-      expect(requestsTo("/turns")).toHaveLength(1);
-      fetchMock.mockResolvedValueOnce(Response.json({ canceled: false }));
-    }
+    const signal = fetchMock.mock.calls.at(-1)?.[1]?.signal;
     await act(async () => { await hook.result.current.cancelTurn(); });
+    expect(signal?.aborted).toBe(true);
     expect(hook.result.current.turnStatus).toBe("idle");
     expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "canceled" });
     await act(async () => {
-      pending.resolve(Response.json(phase === "start" ? { turnId: "late_turn" } : { sessionId }));
+      pending.resolve(phase === "create" ? Response.json({ sessionId }) : eventStream().response);
       await startup;
     });
-    expect(hook.result.current.messages.at(-1)?.turnId).toBeUndefined();
-    expect(requestsTo("/turns")).toHaveLength(phase === "start" ? 1 : 0);
+    expect(requestsTo("/turns")).toHaveLength(0);
+    expect(requestsTo("/cancel")).toHaveLength(0);
     expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/sessions/${sessionId}`, expect.objectContaining({ method: "DELETE" }));
-    if (phase === "start") {
-      expect(requestsTo("/turns")[0]?.[1].signal.aborted).toBe(true);
+  });
+
+  it.each(["started before Stop", "started after Stop", "POST response"])(
+    "keeps SSE open on Stop during submission and cancels once the turn ID is known via %s",
+    async (source) => {
+      const hook = await connect();
+      const stream = eventStream();
+      const post = Promise.withResolvers<Response>();
+      const cancelResponse = Promise.withResolvers<Response>();
+      fetchMock.mockResolvedValueOnce(Response.json({ sessionId }))
+        .mockResolvedValueOnce(stream.response)
+        .mockReturnValueOnce(post.promise)
+        .mockReturnValueOnce(cancelResponse.promise);
+      let startup!: Promise<void>;
+      await act(async () => { startup = hook.result.current.sendTurn("Stop this prompt"); });
+      expect(requestsTo("/turns")).toHaveLength(1);
+      if (source === "started before Stop") await act(async () => { stream.emit(1, "turn.started"); });
+      act(() => { void hook.result.current.cancelTurn(); });
+      expect(hook.result.current.isCanceling).toBe(true);
+      expect(hook.result.current.messages.at(-1)?.status).toBe("streaming");
+      expect(requestsTo("/turns")[0]?.[1].signal.aborted).toBe(false);
+      expect(requestsTo("/cancel")).toHaveLength(source === "started before Stop" ? 1 : 0);
+      if (source === "started after Stop") {
+        await act(async () => { stream.emit(1, "turn.started"); });
+        expect(requestsTo("/cancel")).toHaveLength(1);
+      }
+      await act(async () => {
+        post.resolve(Response.json({ turnId: "turn_1" }, { status: 202 }));
+        await startup;
+      });
       expect(requestsTo("/cancel")).toHaveLength(1);
-      expect(hook.result.current.turnErrorCode).toBe("turn_interrupted");
-    }
+      expect(hook.result.current.isCanceling).toBe(true);
+      expect(hook.result.current.messages.at(-1)?.status).toBe("streaming");
+      await act(async () => { cancelResponse.resolve(Response.json({ canceled: false })); });
+      expect(hook.result.current.isCanceling).toBe(true);
+      expect(hook.result.current.messages.at(-1)?.status).toBe("streaming");
+      await act(async () => { stream.emit(2, "turn.completed", { stopReason: "end_turn" }); });
+      expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "completed" });
+      expect(hook.result.current.isCanceling).toBe(false);
+      expect(hook.result.current.turnStatus).toBe("idle");
+      expect(requestsTo(`/sessions/${sessionId}`)).toHaveLength(0);
+    },
+  );
+
+  it.each(["network error", "timeout"])("reports a %s from a pending POST after Stop and releases Send", async (failure) => {
+    const hook = await connect();
+    vi.useFakeTimers();
+    const post = Promise.withResolvers<Response>();
+    fetchMock.mockResolvedValueOnce(Response.json({ sessionId }))
+      .mockResolvedValueOnce(eventStream().response)
+      .mockImplementationOnce((_url: string, { signal }: { signal: AbortSignal }) => {
+        signal.addEventListener("abort", () => post.reject(signal.reason), { once: true });
+        return post.promise;
+      });
+    let startup!: Promise<void>;
+    await act(async () => { startup = hook.result.current.sendTurn("Stop this prompt"); });
+    await act(async () => { await hook.result.current.cancelTurn(); });
+    expect(hook.result.current.isCanceling).toBe(true);
+    expect(requestsTo("/cancel")).toHaveLength(0);
+    await act(async () => {
+      if (failure === "timeout") await vi.advanceTimersByTimeAsync(15_000);
+      else post.reject(new TypeError("Network unavailable"));
+      await startup;
+    });
+    expect(hook.result.current.messages.at(-1)).toMatchObject({ status: "failed", errorCode: "network_error" });
+    expect(hook.result.current.isCanceling).toBe(false);
+    expect(hook.result.current.turnStatus).toBe("error");
+    queueTurn(eventStream());
+    await act(async () => { await hook.result.current.sendTurn("Next prompt"); });
+    expect(requestsTo("/turns")).toHaveLength(2);
   });
 
   it("keeps approval submission single-flight before React renders the disabled controls", async () => {

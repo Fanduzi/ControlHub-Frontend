@@ -1039,7 +1039,7 @@ describe("TopologyPanel", () => {
     expect(envelope.subject).toMatchObject({ rootResourceId: 1, depth: 1, truncated: false });
   });
 
-  it("hands focus to BYOA before the expanded topology URL changes", async () => {
+  it("hands focus to BYOA and keeps it when Browser Back restores the expanded topology URL", async () => {
     const user = userEvent.setup();
     searchParams = new URLSearchParams("topologyExpanded=1");
     const surface = () => (
@@ -1060,11 +1060,14 @@ describe("TopologyPanel", () => {
     expect(screen.getByTestId("topology-byoa-trigger")).toBeInTheDocument();
     expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
 
-    await user.click(screen.getByTestId("byoa-drawer-close"));
     searchParams = new URLSearchParams();
     rerender(surface());
     searchParams = new URLSearchParams("topologyExpanded=1");
     rerender(surface());
+    expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+    expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+
+    await user.click(screen.getByTestId("byoa-drawer-close"));
     expect(await screen.findByTestId("topology-expanded-byoa-trigger")).toBeInTheDocument();
   });
 

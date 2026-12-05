@@ -2683,6 +2683,7 @@
       "surfaceTopology": "Resource & Environment Topology — blast-radius and dependency impact",
       "redactedBadge": "Execution redacted",
       "mcpToolsLabel": "Recommended MCP tools",
+      "draftScopeNote": "save_investigation_draft requires explicit investigations:draft token scope",
       "kinds": {
         "query_worksheet": "Worksheet",
         "query_error": "Query error",

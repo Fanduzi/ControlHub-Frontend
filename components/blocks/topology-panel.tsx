@@ -16,6 +16,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
+import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
@@ -74,6 +75,7 @@ function TopologyPanelInner({
   const router = useRouter();
   const pathname = usePathname();
   const urlParams = useSearchParams();
+  const { open: byoaOpen } = useByoaCopilot();
   const isEnvironmentTopology = environmentId !== undefined;
 
   // --- State: URL-synced or local ---
@@ -101,6 +103,9 @@ function TopologyPanelInner({
   const relationType = urlSync ? parsedUrlRelationType : localRelationType;
   if (byoaClosingExpanded && urlSync && !urlExpanded) setByoaClosingExpanded(false);
   const expanded = (urlSync ? urlExpanded : localExpanded) && !byoaClosingExpanded;
+  // Browser Back can restore `topologyExpanded=1` behind an open BYOA drawer; two focus
+  // traps must never stack, so the dialog stays closed until the drawer closes.
+  const dialogExpanded = expanded && !byoaOpen;
   const rootResourceId = urlRootResourceId;
   const topologyScope = environmentId !== undefined
     ? `environment:${environmentId}`
@@ -226,7 +231,7 @@ function TopologyPanelInner({
   );
 
   function closeExpandedForByoa() {
-    if (!expanded) return;
+    if (!dialogExpanded) return;
     byoaHandoffRef.current = true;
     // Close synchronously before BYOA opens; URL-synced collapse would otherwise
     // leave this focus trap active across the Next.js navigation.
@@ -514,7 +519,7 @@ function TopologyPanelInner({
       aria-busy={isRefetching || undefined}
       className={cn(
         "relative flex flex-col overflow-hidden rounded-lg border border-border bg-card",
-        expanded ? "h-full rounded-none border-0" : compact ? "h-64" : "h-[500px]",
+        dialogExpanded ? "h-full rounded-none border-0" : compact ? "h-64" : "h-[500px]",
         graphClassName,
       )}
     >
@@ -766,7 +771,7 @@ function TopologyPanelInner({
       <span ref={panelFocusFallbackRef} tabIndex={-1} className="sr-only">
         {t("topology.title")}
       </span>
-      {!expanded && (
+      {!dialogExpanded && (
         <>
           {isEnvironmentTopology ? renderEnvironmentControls() : <TopologyControls
               depth={depth as 1 | 2}
@@ -789,17 +794,17 @@ function TopologyPanelInner({
 
       {/* Expanded fullscreen dialog (portaled with focus trap & return focus; stays mounted across refetch/error/empty) */}
       <DialogPrimitive.Root
-        open={expanded}
+        open={dialogExpanded}
         onOpenChange={(nextOpen) => setExpandedValue(nextOpen)}
       >
-        {!byoaClosingExpanded && <DialogPrimitive.Portal>
+        {!byoaClosingExpanded && !byoaOpen && <DialogPrimitive.Portal>
           <DialogPrimitive.Backdrop className="ch-overlay-backdrop fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
           <DialogPrimitive.Popup
             initialFocus={exitExpandedRef}
             finalFocus={() => byoaHandoffRef.current
               ? document.getElementById("byoa-drawer-close") ?? false
               : expandButtonRef.current ?? panelFocusFallbackRef.current}
-            inert={!expanded || undefined}
+            inert={!dialogExpanded || undefined}
             aria-label={t("topology.title")}
             data-testid="topology-expanded-overlay"
             className="ch-overlay-backdrop fixed inset-0 z-50 flex flex-col bg-background/95 outline-none backdrop-blur-xs"

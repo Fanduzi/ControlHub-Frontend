@@ -381,6 +381,7 @@ export function ByoaCopilotDrawer() {
     setDraftPrompt,
     turnStatus,
     isCanceling: cancelRequestPending,
+    isSubmittingTurn,
     streamReconnecting,
     turnErrorCode,
     messages,
@@ -506,6 +507,7 @@ export function ByoaCopilotDrawer() {
   const isStreaming = turnStatus === "starting" || turnStatus === "streaming";
   const isStopping = turnStatus === "canceling";
   const isCanceling = isStopping || cancelRequestPending;
+  const composerBusy = isStreaming || isCanceling || isSubmittingTurn;
   const hasPendingApprovals = pendingApprovals.length > 0;
   const hasAvailableAdapter = Boolean(
     capabilities?.adapters.some((adapter) => adapter.available),
@@ -513,6 +515,11 @@ export function ByoaCopilotDrawer() {
   const contextChips = contextEnvelope ? summarizeContextChips(contextEnvelope) : [];
   const contextKind = contextEnvelope?.kind === "query_error" && !contextEnvelope.subject.errorCode
     ? "query_worksheet" : contextEnvelope?.kind;
+  const draftScopeNote = contextEnvelope?.recommendedMcpTools.includes("save_investigation_draft") ? (
+    <p className="text-[11px] leading-relaxed text-muted-foreground">
+      {t("context.draftScopeNote")}
+    </p>
+  ) : null;
   const connectionErrorText = translateBridgeError(t, connectionErrorCode);
   const turnErrorText = translateBridgeError(t, turnErrorCode);
 
@@ -545,7 +552,7 @@ export function ByoaCopilotDrawer() {
 
   async function handlePromptSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!draftPrompt.trim() || isStreaming || isCanceling) return;
+    if (!draftPrompt.trim() || composerBusy) return;
     await sendTurn(draftPrompt);
   }
 
@@ -559,7 +566,7 @@ export function ByoaCopilotDrawer() {
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (draftPrompt.trim() && !isStreaming && !isCanceling) {
+      if (draftPrompt.trim() && !composerBusy) {
         void sendTurn(draftPrompt);
       }
     }
@@ -681,6 +688,7 @@ export function ByoaCopilotDrawer() {
                 <p className="text-muted-foreground">
                   {t(`context.kinds.${contextKind}`)}
                 </p>
+                {draftScopeNote}
               </div>
             ) : null}
 
@@ -955,6 +963,7 @@ export function ByoaCopilotDrawer() {
                           </code>
                         ))}
                       </div>
+                      {draftScopeNote}
                     </div>
                   ) : null}
                 </section>
@@ -1017,7 +1026,7 @@ export function ByoaCopilotDrawer() {
                       <button
                         key={chipKey}
                         type="button"
-                        disabled={isStreaming || isCanceling}
+                        disabled={composerBusy}
                         data-testid={`byoa-quick-prompt-${chipKey}`}
                         onClick={() => {
                           setDraftPrompt(chipPrompt);
@@ -1050,7 +1059,7 @@ export function ByoaCopilotDrawer() {
                     aria-label={t("composer.promptLabel")}
                     data-testid="byoa-prompt-input"
                     value={draftPrompt}
-                    disabled={isStreaming || isCanceling || !hasAvailableAdapter}
+                    disabled={composerBusy || !hasAvailableAdapter}
                     onChange={(event) => setDraftPrompt(event.target.value)}
                     onKeyDown={handlePromptKeyDown}
                     placeholder={t("composer.promptPlaceholder")}
@@ -1079,7 +1088,7 @@ export function ByoaCopilotDrawer() {
                         type="submit"
                         size="sm"
                         data-testid="byoa-send-button"
-                        disabled={isCanceling || !draftPrompt.trim() || !hasAvailableAdapter}
+                        disabled={composerBusy || !draftPrompt.trim() || !hasAvailableAdapter}
                         className="gap-1.5"
                       >
                         <Send className="size-3.5" aria-hidden="true" />

@@ -2,6 +2,7 @@ import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
+const TURN_START_TIMEOUT_MS = 15_000;
 
 export type BridgeAction = "query_assist" | "investigation_draft" | "topology_qa";
 
@@ -492,18 +493,32 @@ export async function startBridgeTurn(
   options?: BridgeRequestOptions,
 ): Promise<BridgeTurnStartResponse> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  const response = await performBridgeFetch(
-    `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/turns`,
-    {
-      method: "POST",
-      headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
-      body: JSON.stringify(input),
-    },
-    options,
-  );
-  const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
-  if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);
-  return { turnId: body.turnId };
+  const controller = new AbortController();
+  const callerSignal = options?.signal;
+  const abortRequest = () => controller.abort(callerSignal?.reason);
+  callerSignal?.throwIfAborted();
+  callerSignal?.addEventListener("abort", abortRequest, { once: true });
+  const timer = setTimeout(() => controller.abort(new BridgeClientError("network_error", 0)), TURN_START_TIMEOUT_MS);
+  try {
+    const response = await performBridgeFetch(
+      `${origin}/v1/sessions/${encodeURIComponent(sessionId)}/turns`,
+      {
+        method: "POST",
+        headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
+        body: JSON.stringify(input),
+      },
+      { ...options, signal: controller.signal },
+    );
+    const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
+    if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);
+    return { turnId: body.turnId };
+  } catch (error) {
+    controller.signal.throwIfAborted();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    callerSignal?.removeEventListener("abort", abortRequest);
+  }
 }
 
 export async function cancelBridgeTurn(
@@ -620,9 +635,10 @@ export async function streamBridgeEvents(
   const connectController = new AbortController();
   const abortFetch = () => connectController.abort(options.signal?.reason);
   options.signal?.addEventListener("abort", abortFetch, { once: true });
-  let response: Response;
+  const connectTimer = setTimeout(() => connectController.abort(), options.connectTimeoutMs ?? 5000);
+  let body: ReadableStream<Uint8Array>;
   try {
-    const connectTimer = setTimeout(() => connectController.abort(), options.connectTimeoutMs ?? 5000);
+    let response: Response;
     try {
       response = await fetchFn(url, {
         method: "GET",
@@ -639,8 +655,6 @@ export async function streamBridgeEvents(
     } catch {
       options.signal?.throwIfAborted();
       throw new BridgeClientError("network_error", 0);
-    } finally {
-      clearTimeout(connectTimer);
     }
 
     if (options.signal?.aborted) {
@@ -652,17 +666,19 @@ export async function streamBridgeEvents(
       throw new BridgeClientError("replay_gap", response.status);
     }
     if (!response.ok) throw await parseBridgeHttpError(response);
+
+    const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
+    if (!response.body || contentType !== "text/event-stream") {
+      void response.body?.cancel().catch(() => {});
+      throw new BridgeClientError("protocol_mismatch", response.status);
+    }
+    body = response.body;
   } finally {
+    clearTimeout(connectTimer);
     options.signal?.removeEventListener("abort", abortFetch);
   }
 
-  const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
-  if (!response.body || contentType !== "text/event-stream") {
-    void response.body?.cancel().catch(() => {});
-    throw new BridgeClientError("protocol_mismatch", response.status);
-  }
-
-  const reader = response.body.getReader();
+  const reader = body.getReader();
   const decoder = new TextDecoder("utf-8");
 
   let buffer = "";

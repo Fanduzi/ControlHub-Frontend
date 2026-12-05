@@ -438,7 +438,7 @@ describe("lib/agent-bridge-client", () => {
       expect(streamController).toBeDefined();
     });
 
-    it("clears the connect timeout when headers arrive and keeps reading the SSE body", async () => {
+    it("clears the connect timeout after validating the SSE response and keeps reading its body", async () => {
       vi.useFakeTimers();
       try {
         const controller = new AbortController();
@@ -459,6 +459,27 @@ describe("lib/agent-bridge-client", () => {
         body.close();
         await stream;
         expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ payload: { code: "process_exited" } }));
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("aborts a stalled error body within the connect timeout so replay can resume", async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchImpl = vi.fn<typeof fetch>().mockImplementation((_url, init) => Promise.resolve(
+          new Response(new ReadableStream<Uint8Array>({
+            start(controller) {
+              init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason), { once: true });
+            },
+          }), { status: 503 }),
+        ));
+        const stream = streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+          connectTimeoutMs: 10, fetchImpl, onOpen: vi.fn(), onEvent: vi.fn(),
+        });
+        const rejected = expect(stream).rejects.toMatchObject({ status: 503 });
+        await vi.advanceTimersByTimeAsync(100);
+        await rejected;
       } finally {
         vi.useRealTimers();
       }

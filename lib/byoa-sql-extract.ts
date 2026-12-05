@@ -96,6 +96,9 @@ function matchDollarTag(source: string, index: number): string | null {
 function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
   const tokens: SqlToken[] = [];
   const mySqlFamily = dialect === "mysql" || dialect === "tidb";
+  // Only PostgreSQL nests block comments; elsewhere the first `*/` closes the comment.
+  const nestsBlockComments = dialect === "postgresql";
+  const backslashEscapesStrings = mySqlFamily || dialect === "clickhouse";
   let i = 0;
   let prevWasDot = false;
 
@@ -125,7 +128,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       i += 2;
       let depth = 1;
       while (i < sql.length && depth > 0) {
-        if (sql[i] === "/" && sql[i + 1] === "*") {
+        if (nestsBlockComments && sql[i] === "/" && sql[i + 1] === "*") {
           if (sql[i + 2] === "!") return null;
           depth += 1;
           i += 2;
@@ -139,11 +142,14 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
-    // Single-quoted string literal
+    // E'...' requires an adjacent prefix at an identifier boundary.
     if (ch === "'") {
+      const escapePrefix = (sql[i - 1] === "E" || sql[i - 1] === "e") &&
+        !/[A-Za-z0-9_$\u0080-\uFFFF]/.test(sql[i - 2] ?? "");
+      const backslashEscapes = backslashEscapesStrings || escapePrefix;
       i += 1;
       while (i < sql.length) {
-        if (sql[i] === "\\" && i + 1 < sql.length) {
+        if (backslashEscapes && sql[i] === "\\" && i + 1 < sql.length) {
           i += 2;
         } else if (sql[i] === "'" && sql[i + 1] === "'") {
           i += 2;

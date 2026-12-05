@@ -137,6 +137,32 @@ describe("lib/byoa-sql-extract", () => {
     }
   });
 
+  it.each([
+    ["postgresql", "SELECT 'foo\\'; SELECT 2"],
+    ["generic", "SELECT 'foo\\'; SELECT 2"],
+    ["postgresql", "SELECT E 'foo\\'; SELECT 2"],
+    ["postgresql", "SELECT nameE'foo\\'; SELECT 2"],
+    ["postgresql", "SELECT éE'foo\\'; SELECT 2"],
+    ["mysql", "SELECT /* /* */ 1; SELECT 2"],
+    ["tidb", "SELECT /* /* */ 1; SELECT 2"],
+    ["clickhouse", "SELECT /* /* */ 1; SELECT 2"],
+    ["generic", "SELECT /* /* */ 1; SELECT 2"],
+  ] as const)("splits and rejects dialect-exact escapes and comment nesting in %s: %s", (dialect, sql) => {
+    expect(isReadOnlySqlProposal(sql, dialect)).toBe(false);
+    expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``, dialect)).toEqual([]);
+  });
+
+  it("accepts PostgreSQL E-strings and nested block comments", () => {
+    expect(isReadOnlySqlProposal("SELECT E'foo\\'bar'", "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT e'foo\\'bar; SELECT 2'", "generic")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT /* /* nested */ */ 1", "postgresql")).toBe(true);
+    expect(extractSqlProposals("```postgresql\nSELECT /* /* nested */ */ 1\n```", "postgresql"))
+      .toEqual(["SELECT /* /* nested */ */ 1"]);
+    for (const dialect of ["mysql", "tidb", "clickhouse"] as const) {
+      expect(isReadOnlySqlProposal("SELECT 'foo\\'bar; SELECT 2'", dialect)).toBe(true);
+    }
+  });
+
   it("only removes the opening fence's indentation from multiline literals", () => {
     const markdown = [
       "  ```postgresql",
