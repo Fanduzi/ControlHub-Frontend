@@ -1,9 +1,14 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen } from "@testing-library/react";
+import { NextIntlClientProvider } from "next-intl";
+import type { ComponentType, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 
 import { CANCEL_TERMINAL_TIMEOUT_MS, ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL, type BridgeEvent } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildTopologyContext } from "@/lib/agent-context";
+import en from "@/messages/en.json";
 
 const replacementUrl = "http://localhost:4319";
 const sessionId = "sess_current";
@@ -57,8 +62,8 @@ describe("BYOA request lifecycle", () => {
     vi.unstubAllGlobals();
   });
 
-  async function connect() {
-    const hook = renderHook(useByoaCopilot, { wrapper: ByoaCopilotProvider });
+  async function connect(wrapper: ComponentType<{ children: ReactNode }> = ByoaCopilotProvider) {
+    const hook = renderHook(useByoaCopilot, { wrapper });
     fetchMock.mockResolvedValueOnce(pairingResponse("token-original"));
     await act(async () => { await hook.result.current.pair(DEFAULT_BRIDGE_URL, "code"); });
     act(() => hook.result.current.openWithContext(worksheetContext));
@@ -618,6 +623,46 @@ describe("BYOA request lifecycle", () => {
     await act(async () => { await hook.result.current.resolveApproval("approval_1", "decline"); });
     expect(requestsTo("/approvals/approval_1")).toHaveLength(2);
     expect(hook.result.current.pendingApprovals).toEqual([]);
+  });
+
+  it("cancels the turn when the approval response body stalls after approval.resolved", async () => {
+    function ApprovalControls() {
+      const { pendingApprovals, resolveApproval } = useByoaCopilot();
+      const approval = pendingApprovals[0];
+      return approval ? <ByoaApprovalCard approval={approval} onResolve={resolveApproval} /> : null;
+    }
+    const hook = await connect(({ children }) => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>
+          {children}
+          <ApprovalControls />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    ));
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Check the worksheet"); });
+    await act(async () => { stream.emit(1, "approval.requested", { approvalId: "approval_1" }); });
+    vi.useFakeTimers();
+    fetchMock.mockImplementationOnce(async (_url: string, { signal }: { signal: AbortSignal }) => {
+      stream.emit(2, "approval.resolved", { approvalId: "approval_1", decision: "cancel" });
+      return new Response(new ReadableStream({
+        start(controller) {
+          signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        },
+      }));
+    }).mockResolvedValueOnce(Response.json({ canceled: true }));
+
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: en.byoa.approval.cancelTurn })); });
+    const cancelPath = `/v1/sessions/${sessionId}/cancel`;
+    expect(requestsTo(cancelPath)).toEqual([[`${DEFAULT_BRIDGE_URL}${cancelPath}`, expect.objectContaining({ method: "POST" })]]);
+    expect(screen.queryByTestId("byoa-approval-card-approval_1")).not.toBeInTheDocument();
+    const approvalSignal = requestsTo(`/sessions/${sessionId}/approvals/approval_1`)[0]?.[1].signal;
+    expect(approvalSignal.aborted).toBe(false);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(approvalSignal.aborted).toBe(true);
+    expect(requestsTo(cancelPath)).toHaveLength(1);
   });
 
   it("keeps approval submission single-flight before React renders the disabled controls", async () => {

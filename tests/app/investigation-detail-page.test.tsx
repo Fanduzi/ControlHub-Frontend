@@ -40,6 +40,7 @@ vi.mock("next/navigation", () => ({
   notFound: vi.fn(() => {
     throw new Error("NEXT_NOT_FOUND");
   }),
+  usePathname: () => "/investigations/12",
   useRouter: () => ({ push: vi.fn() }),
 }));
 

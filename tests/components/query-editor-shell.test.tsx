@@ -1051,6 +1051,7 @@ vi.mock("next-themes", () => ({
 import { QueryWorkbench } from "@/components/query/query-workbench";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
+import * as byoaCopilot from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION } from "@/lib/agent-bridge-client";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
 import { SchemaCatalog } from "@/lib/schema-catalog";
@@ -4115,11 +4116,14 @@ describe("worksheet tab structure (UX-03)", () => {
     { engine: "redis", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
     { engine: "mongodb", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
     { engine: "mongo", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", historyEngine: "oracle", inserts: false, source: "history" },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", historyEngine: "unknown", inserts: false, source: "history" },
     { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true, source: "workbench", switchTo: "redis" },
     { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true, source: "workbench", switchTo: "mongo" },
-  ] as const)("scopes $engine BYOA drafts for $source ($historyDatabase, $historySchema), inserts=$inserts, switch=$switchTo", async (scenario) => {
+  ] as const)("scopes $engine BYOA drafts for $source ($historyEngine, $historyDatabase, $historySchema), inserts=$inserts, switch=$switchTo", async (scenario) => {
     const { engine, activeDatabase, historyDatabase, inserts } = scenario;
     const source = "source" in scenario ? scenario.source : "history";
+    const historyEngine = ("historyEngine" in scenario ? scenario.historyEngine : undefined) ?? engine;
     const user = userEvent.setup();
     const activeSchema = engine === "postgresql" ? " public " : null;
     const nativeMode = engine === "redis" ? "redis" : engine === "mongo" || engine === "mongodb" ? "mongo" : undefined;
@@ -4160,7 +4164,7 @@ describe("worksheet tab structure (UX-03)", () => {
       nextCursor: null,
       items: [{
         kind: "execution", id: 505, clientExecutionId: "cid-505", targetResourceId: 30, actor: { displayName: "Alice" },
-        engine, database: historyDatabase, schema: scenario.historySchema ?? "",
+        engine: historyEngine, database: historyDatabase, schema: scenario.historySchema ?? "",
         statementDigest: "sha256:abc", statementPreview: "SELECT 1",
         canRestore: true, status: "success", rowCount: 1, durationMs: 1, createdAt: "2026-12-05T12:00:00Z",
         errorCode: "", errorMessage: "",
@@ -4208,7 +4212,7 @@ describe("worksheet tab structure (UX-03)", () => {
       await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
       await user.click(screen.getByTestId("byoa-send-button"));
       const insert = await screen.findByTestId("byoa-insert-sql-button");
-      if (nativeMode) {
+      if (nativeMode || historyEngine !== engine) {
         expect(insert).toBeDisabled();
         expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
         return;
@@ -4238,6 +4242,50 @@ describe("worksheet tab structure (UX-03)", () => {
       expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("withholds SQL insertion for an unsupported text-only target", async () => {
+    const user = userEvent.setup();
+    const target = buildReadyTarget({
+      connectionContext: { engine: "oracle" },
+      capability: { queryKind: "unsupported", editorMode: "text", languageLabel: "Oracle SQL" },
+    });
+    mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(403, "query_not_allowed", "Unsupported target"));
+    const useCopilot = byoaCopilot.useByoaCopilot;
+    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useCopilot>["registerQueryInsertHandler"]>(() => () => {});
+    const openWithContext = vi.fn<ReturnType<typeof useCopilot>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilot").mockImplementation(() => ({
+      ...useCopilot(), registerQueryInsertHandler, openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await user.click(await screen.findByTestId("query-workbench-byoa-trigger"));
+      const [insert, options] = registerQueryInsertHandler.mock.lastCall!;
+      expect(options).toEqual({ sqlSupported: false });
+      expect(openWithContext.mock.lastCall?.[0]).toMatchObject({
+        envelope: { subject: { targetId: 30 } },
+        localQueryBinding: undefined,
+      });
+      expect(insert({ sql: "SELECT 1", targetId: 30, engine: "oracle" })).toEqual({ ok: false, reason: "unavailable" });
+
+      await user.type(screen.getByRole("textbox", { name: /statement/i }), "SELECT 1");
+      await user.click(screen.getByRole("button", { name: /^Run$/ }));
+      await user.click(await screen.findByTestId("query-error-byoa-trigger"));
+      expect(openWithContext.mock.lastCall?.[0]).toMatchObject({
+        envelope: { kind: "query_error", subject: { targetId: 30, errorCode: "query_not_allowed" } },
+        localQueryBinding: undefined,
+      });
+    } finally {
+      spy.mockRestore();
     }
   });
 

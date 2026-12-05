@@ -1073,7 +1073,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       );
 
       try {
-        await resolveBridgeApproval(
+        const resolution = resolveBridgeApproval(
           connection.bridgeUrl,
           connection.sessionToken,
           sessionId,
@@ -1083,22 +1083,22 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             ...(optionId ? { optionId } : {}),
           },
         );
+        if (decision === "cancel" && stillCurrent()) void cancelTurn();
+        await resolution;
         if (!stillCurrent()) return;
         setPendingApprovals((previous) =>
           previous.filter((item) => item.approvalId !== approvalId),
         );
-        if (decision === "cancel") void cancelTurn();
       } catch (error) {
-        if (!stillCurrent()) return;
         if (isBridgeAuthError(error)) {
           handleAuthExpired(connectionGen);
           return;
         }
+        if (!stillCurrent()) return;
         if (error instanceof BridgeClientError && error.status === 404) {
           setPendingApprovals((previous) =>
             previous.filter((item) => item.approvalId !== approvalId),
           );
-          if (decision === "cancel") void cancelTurn();
           return;
         }
         setPendingApprovals((previous) =>

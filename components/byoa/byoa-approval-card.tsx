@@ -31,7 +31,11 @@ function isApprovalOptionKind(kind: string | undefined): kind is ApprovalOptionK
 }
 
 function sanitizeOptionHint(name: string): string {
-  const cleaned = name.replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim().normalize("NFC");
+  const cleaned = name
+    .replace(/[\p{Cc}\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFFA0\uFE00-\uFE0F]/gu, "")
+    .normalize("NFC")
+    .replace(/\s+/gu, " ")
+    .trim();
   return [...cleaned].slice(0, 48).join("").trimEnd();
 }
 
@@ -117,14 +121,14 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
                 type="button"
                 size="sm"
                 variant={decision === "approve" ? "default" : "outline"}
-                className="h-auto min-h-8 max-w-full shrink whitespace-normal break-words py-1.5 text-left"
+                className="h-auto min-h-8 max-w-full shrink whitespace-normal [overflow-wrap:anywhere] py-1.5 text-left"
                 disabled={submitting || decision === null}
                 data-testid={`byoa-approval-option-${approval.approvalId}-${optionId}`}
                 onClick={() => {
                   if (decision) onResolve(approval.approvalId, decision, optionId);
                 }}
               >
-                {label}
+                <span className="min-w-0 [overflow-wrap:anywhere]">{label}</span>
               </Button>
             );
           })

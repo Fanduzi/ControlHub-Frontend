@@ -28,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { useTranslations } from "next-intl";
+import { usePathname } from "next/navigation";
 
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import {
@@ -414,11 +415,16 @@ export function ByoaCopilotDrawer() {
     resetSession,
   } = useByoaCopilot();
 
+  const pathname = usePathname();
+  const onQueryWorkbench = isOnQueryWorkbench || pathname === "/query" || Boolean(pathname?.startsWith("/query/"));
+
   const [pairingCode, setPairingCode] = useState("");
   const [showPairingCode, setShowPairingCode] = useState(false);
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupCopied, setSetupCopied] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const [rendered, setRendered] = useState(open);
+  if (open && !rendered) setRendered(true);
 
   const drawerRef = useRef<HTMLElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -453,6 +459,17 @@ export function ByoaCopilotDrawer() {
     query.addEventListener("change", update);
     return () => query.removeEventListener("change", update);
   }, []);
+
+  useEffect(() => {
+    if (open || !rendered) return;
+    const finishExit = () => setRendered(false);
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      finishExit();
+      return;
+    }
+    const timer = window.setTimeout(finishExit, 220);
+    return () => window.clearTimeout(timer);
+  }, [open, rendered]);
 
   // Manage focus & Escape dismissal cleanly when the drawer opens/closes.
   useEffect(() => {
@@ -544,7 +561,7 @@ export function ByoaCopilotDrawer() {
     }
   }, [open, messages.length, tailProgressKey, approvalKey]);
 
-  if (!open) {
+  if (!open && !rendered) {
     return null;
   }
 
@@ -634,18 +651,33 @@ export function ByoaCopilotDrawer() {
       <div
         aria-hidden="true"
         data-testid="byoa-mobile-backdrop"
-        onClick={() => setOpen(false)}
-        className="fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] transition-opacity duration-[var(--motion-micro)] lg:hidden"
+        data-state={open ? "open" : "closed"}
+        onClick={open ? () => setOpen(false) : undefined}
+        className={cn(
+          "ch-byoa-backdrop fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] lg:hidden",
+          !open && "pointer-events-none",
+        )}
       />
       <aside
         ref={drawerRef}
-        role={isMobileViewport ? "dialog" : "complementary"}
+        role={open ? (isMobileViewport ? "dialog" : "complementary") : undefined}
         aria-label={t("drawerAriaLabel")}
-        aria-modal={isMobileViewport || undefined}
+        aria-modal={open && isMobileViewport || undefined}
+        aria-hidden={!open || undefined}
+        inert={!open || undefined}
         data-testid="byoa-copilot-drawer"
         data-connection-status={connectionStatus}
-        data-byoa-modal-open={isMobileViewport || undefined}
-        className="ch-byoa-drawer fixed inset-y-0 right-0 z-[55] lg:z-40 flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl transition-[transform,opacity] duration-[var(--motion-spatial)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none dark:shadow-black/60"
+        data-state={open ? "open" : "closed"}
+        data-byoa-modal-open={open && isMobileViewport || undefined}
+        onAnimationEnd={(event) => {
+          if (!open && event.target === event.currentTarget && event.animationName === "ch-byoa-drawer-out") {
+            setRendered(false);
+          }
+        }}
+        className={cn(
+          "ch-byoa-drawer fixed inset-y-0 right-0 z-[55] lg:z-40 flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl dark:shadow-black/60",
+          !open && "pointer-events-none",
+        )}
       >
         {/* Header */}
         <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
@@ -1108,7 +1140,7 @@ export function ByoaCopilotDrawer() {
                     key={message.id}
                     message={message}
                     canInsertSql={canInsertSql}
-                    isOnQueryWorkbench={isOnQueryWorkbench}
+                    isOnQueryWorkbench={onQueryWorkbench}
                     onInsertSql={insertSqlIntoWorksheet}
                   />
                 ))}

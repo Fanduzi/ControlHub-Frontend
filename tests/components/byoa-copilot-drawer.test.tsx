@@ -21,6 +21,16 @@ vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
+const { usePathnameMock } = vi.hoisted(() => ({ usePathnameMock: vi.fn(() => "/overview") }));
+vi.mock("next/navigation", () => ({ usePathname: usePathnameMock }));
+
+vi.hoisted(() => {
+  // React selects the DOM event name at import time, and jsdom omits AnimationEvent.
+  if (!("AnimationEvent" in window)) {
+    Object.defineProperty(window, "AnimationEvent", { configurable: true, value: Event });
+  }
+});
+
 const MOCK_CAPABILITIES = {
   protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
   bridgeVersion: "0.1.0",
@@ -232,6 +242,23 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
+  it("treats the /query route as the workbench even without an editor insert handler", async () => {
+    usePathnameMock.mockReturnValue("/query");
+    try {
+      const { emit } = await startTurn();
+      await act(async () => {
+        emit(1, "message.delta", { delta: "```sql\nSELECT 1;\n```" });
+        emit(2, "turn.completed", { stopReason: "end_turn" });
+      });
+      const proposal = within(screen.getByTestId("byoa-sql-proposal-card"));
+      expect(proposal.getByTestId("byoa-insert-sql-button")).toBeDisabled();
+      expect(proposal.getByText(en.byoa.sqlProposal.sqlWorksheetRequired)).toBeVisible();
+      expect(proposal.queryByText(en.byoa.sqlProposal.openWorkbenchHint)).not.toBeInTheDocument();
+    } finally {
+      usePathnameMock.mockReturnValue("/overview");
+    }
+  });
+
   it.each([
     ["en", "save_investigation_draft requires explicit investigations:draft token scope"],
     ["zh-CN", "调用 save_investigation_draft 需显式勾选 investigations:draft 令牌权限"],
@@ -363,6 +390,8 @@ describe("ByoaCopilotDrawer", () => {
     { names: ["  Scope A  ", "Scope B"], labels: ["Allow once (1): Scope A", "Allow once (2): Scope B"] },
     { names: ["Scope", "Scope\u200B"], labels: ["Allow once (1): Scope", "Allow once (2): Scope"] },
     { names: ["Café", "Cafe\u0301"], labels: ["Allow once (1): Café", "Allow once (2): Café"] },
+    { names: ["e\u034F\u0301", "Plain"], labels: ["Allow once (1): é", "Allow once (2): Plain"] },
+    { names: ["x".repeat(60), "Plain"], labels: [`Allow once (1): ${"x".repeat(48)}`, "Allow once (2): Plain"] },
     { names: ["Same name", " Same name "], labels: ["Allow once (1): Same name", "Allow once (2): Same name"] },
     { names: ["   ", "\n"], labels: ["Allow once (1)", "Allow once (2)"] },
   ])("uses canonical approval labels and distinguishes duplicate kinds with names $names", ({ names, labels }) => {
@@ -388,8 +417,9 @@ describe("ByoaCopilotDrawer", () => {
     const secondOption = card.getByTestId("byoa-approval-option-hinted-opt-1");
     expect(firstOption).toHaveAccessibleName(labels[0]);
     expect(secondOption).toHaveAccessibleName(labels[1]);
-    expect(firstOption).toHaveClass("whitespace-normal", "break-words");
-    expect(secondOption).toHaveClass("whitespace-normal", "break-words");
+    expect(firstOption).toHaveClass("whitespace-normal", "[overflow-wrap:anywhere]");
+    expect(secondOption).toHaveClass("whitespace-normal", "[overflow-wrap:anywhere]");
+    expect(firstOption.querySelector("span")).toHaveClass("min-w-0", "[overflow-wrap:anywhere]");
     expect(card.getByTestId("byoa-approval-option-hinted-always")).toHaveAccessibleName("Allow always");
   });
 
@@ -1119,11 +1149,77 @@ describe("ByoaCopilotDrawer", () => {
     fireEvent.keyDown(prompt, { key: "Escape" });
     expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
     await user.keyboard("{Escape}");
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
+  });
+
+  it("plays the drawer exit before unmounting on animationend", async () => {
+    const user = userEvent.setup();
+    renderHarness({ openInitially: true });
+    const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveAttribute("data-state", "open");
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(drawer).toHaveAttribute("data-state", "closed");
+    expect(drawer).toHaveAttribute("aria-hidden", "true");
+    expect(drawer).toHaveClass("pointer-events-none");
+    expect(drawer).toHaveAttribute("inert");
+    const backdrop = screen.getByTestId("byoa-mobile-backdrop");
+    expect(backdrop).toHaveAttribute("data-state", "closed");
+    expect(backdrop).toHaveClass("pointer-events-none");
+
+    const exitEnd = new Event("animationend", { bubbles: true });
+    Object.defineProperty(exitEnd, "animationName", { value: "ch-byoa-drawer-out" });
+    fireEvent(drawer, exitEnd);
+    expect(drawer).not.toBeInTheDocument();
+    expect(backdrop).not.toBeInTheDocument();
+  });
+
+  it("unmounts the exit after the fallback timer when no animationend arrives", () => {
+    vi.useFakeTimers();
+    try {
+      renderHarness({ openInitially: true });
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+      fireEvent.click(screen.getByTestId("byoa-drawer-close"));
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
+      act(() => { vi.advanceTimersByTime(219); });
+      expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("cancels the pending exit unmount when the drawer re-opens", () => {
+    vi.useFakeTimers();
+    try {
+      renderHarness({ openInitially: true });
+      fireEvent.click(screen.getByTestId("byoa-drawer-close"));
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
+      fireEvent.click(screen.getByTestId("open-drawer-btn"));
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("unmounts immediately on dismissal when reduced motion is requested", () => {
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
+    renderHarness({ openInitially: true });
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "open");
+    fireEvent.click(screen.getByTestId("byoa-drawer-close"));
     expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
   });
 
   it("contains focus on mobile and restores it to the topbar when the opener disappears", async () => {
-    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      matches: query === "(width < 64rem)", addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    })));
     const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
       .mockReturnValue({ length: 1 } as DOMRectList);
     function Surface({ showTrigger }: { showTrigger: boolean }) {
@@ -1156,6 +1252,9 @@ describe("ByoaCopilotDrawer", () => {
       expect(close).toHaveFocus();
       rerender(<Surface showTrigger={false} />);
       await user.keyboard("{Escape}");
+      expect(drawer).toHaveAttribute("data-state", "closed");
+      expect(drawer).not.toHaveAttribute("data-byoa-modal-open");
+      expect(drawer).not.toHaveAttribute("role");
       expect(screen.getByRole("button", { name: "Topbar" })).toHaveFocus();
     } finally {
       clientRects.mockRestore();

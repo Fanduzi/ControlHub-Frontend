@@ -546,6 +546,6 @@ describe("Topbar", () => {
 
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
   });
 });

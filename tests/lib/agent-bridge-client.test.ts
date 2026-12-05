@@ -258,12 +258,12 @@ describe("lib/agent-bridge-client", () => {
         endpoint: "capabilities", timeoutMs: 10_000, status: 200,
         request: (fetchImpl: typeof fetch) => getBridgeCapabilities(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
       },
-      {
-        endpoint: "session create", timeoutMs: 10_000, status: 201,
+      ...[201, 503].map((status) => ({
+        endpoint: `session create ${status}`, timeoutMs: 10_000, status,
         request: (fetchImpl: typeof fetch) => createBridgeSession(DEFAULT_BRIDGE_URL, "token", {
           adapter: "codex", action: "query_assist", context: buildQueryErrorContext({ targetId: 30 }),
         }, { fetchImpl }),
-      },
+      })),
       {
         endpoint: "approval resolve", timeoutMs: 15_000, status: 200,
         request: (fetchImpl: typeof fetch) => resolveBridgeApproval(DEFAULT_BRIDGE_URL, "token", "sess_1", "appr_1", {

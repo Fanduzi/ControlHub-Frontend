@@ -522,6 +522,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   }
   const mongoPagingEnabled = canPageMongo && mongoPagedWorksheet?.id === activeWorksheet.id &&
     mongoPagedWorksheet.targetResourceId === activeWorksheet.targetResourceId;
+  const isSqlInsertTarget = worksheetTarget?.capability.queryKind === "sql";
   const isNativeCommandTarget = isRedisTarget || worksheetTarget?.capability.editorMode === "mongo";
   const worksheetTabs = isNativeCommandTarget ? WORKSHEET_TABS.filter((tab) => tab.id !== "savedStatements") : WORKSHEET_TABS;
   const displayedTab = isNativeCommandTarget && activeTab === "savedStatements" ? "worksheet" : activeTab;
@@ -689,20 +690,19 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   }, [targetsById]);
 
   const { registerQueryInsertHandler } = useByoaCopilot();
-  const sqlSupported = Boolean(worksheetTarget && !isNativeCommandTarget);
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
+      if (target?.capability.queryKind !== "sql") {
+        return { ok: false, reason: "unavailable" };
+      }
       const normalizeScope = (value: string | null | undefined) => (value == null || value === "" ? null : value);
       const bindingDb = normalizeScope(database);
       const bindingSchema = normalizeScope(schema);
-      const targetEngine = target?.connectionContext.engine;
+      const targetEngine = target.connectionContext.engine;
       if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
         return { ok: false, reason: "target_mismatch" };
-      }
-      if (!target || target.capability.editorMode === "redis" || target.capability.editorMode === "mongo") {
-        return { ok: false, reason: "unavailable" };
       }
       if (targetEngine === "postgresql") {
         const expectedSchema = source.activeSchema ?? target.connections?.find(
@@ -736,8 +736,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       localWorkspaceChangedRef.current = true;
       setActiveTab("worksheet");
       return { ok: true };
-    }, { sqlSupported });
-  }, [registerQueryInsertHandler, session, sqlSupported]);
+    }, { sqlSupported: isSqlInsertTarget });
+  }, [registerQueryInsertHandler, session, isSqlInsertTarget]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));
@@ -1512,12 +1512,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           <ByoaTriggerButton
             action="query_assist"
             compact
-            localQueryBinding={isNativeCommandTarget ? undefined : {
+            localQueryBinding={isSqlInsertTarget ? {
               targetId: activeWorksheet.targetResourceId,
               engine: worksheetEngine,
               database: activeWorksheet.activeDatabase,
               schema: resolvedSchema,
-            }}
+            } : undefined}
             buildEnvelope={() =>
               buildQueryErrorContext({
                 targetId: activeWorksheet.targetResourceId,
@@ -1854,6 +1854,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               onEditorResizeCommit={handleEditorResizeCommit}
               result={activeWorksheet.result}
               error={activeWorksheet.error}
+              isSqlInsertTarget={isSqlInsertTarget}
               schemaStore={schemaStore}
               targetId={activeWorksheet.targetResourceId}
               activeDatabase={activeWorksheet.activeDatabase}
@@ -2206,6 +2207,7 @@ function ReadyWorksheet({
   onEditorResizeCommit,
   result,
   error,
+  isSqlInsertTarget,
   schemaStore,
   targetId,
   activeDatabase,
@@ -2261,6 +2263,7 @@ function ReadyWorksheet({
   onEditorResizeCommit: (height: number) => void;
   result: QueryExecuteResponse | null;
   error: QueryExecuteError | null;
+  isSqlInsertTarget: boolean;
   schemaStore: SchemaCatalog;
   targetId: number;
   activeDatabase: string | null;
@@ -2624,6 +2627,7 @@ function ReadyWorksheet({
             engine={mongo ? "mongo" : redis ? "redis" : undefined}
             targetId={targetId}
             targetEngine={engine}
+            isSqlInsertTarget={isSqlInsertTarget}
             database={activeDatabase}
             schema={activeSchema}
             templateMode={templateMode}
@@ -2711,6 +2715,7 @@ function ReadyWorksheet({
             fallbackFocusRef={runButtonRef}
             targetId={targetId}
             targetEngine={engine}
+            isSqlInsertTarget={isSqlInsertTarget}
             database={activeDatabase}
             schema={activeSchema}
           />
@@ -2899,6 +2904,7 @@ function ExplainPanel({
   fallbackFocusRef,
   targetId,
   targetEngine,
+  isSqlInsertTarget,
   database,
   schema,
 }: {
@@ -2909,6 +2915,7 @@ function ExplainPanel({
   fallbackFocusRef?: React.RefObject<HTMLButtonElement | null>;
   targetId: number;
   targetEngine?: string;
+  isSqlInsertTarget: boolean;
   database: string | null;
   schema: string | null;
 }) {
@@ -3045,12 +3052,12 @@ function ExplainPanel({
               <ByoaTriggerButton
                 action="query_assist"
                 compact
-                localQueryBinding={{
+                localQueryBinding={isSqlInsertTarget ? {
                   targetId: state.response!.targetResourceId || targetId,
                   engine: state.response!.engine || targetEngine,
                   database,
                   schema,
-                }}
+                } : undefined}
                 buildEnvelope={() =>
                   buildQueryExplainContext({
                     targetId: state.response!.targetResourceId || targetId,
@@ -4162,6 +4169,7 @@ function ExecuteErrorPanel({
   engine,
   targetId,
   targetEngine,
+  isSqlInsertTarget,
   database,
   schema,
   templateMode,
@@ -4171,6 +4179,7 @@ function ExecuteErrorPanel({
   engine?: "redis" | "mongo";
   targetId: number;
   targetEngine?: string;
+  isSqlInsertTarget: boolean;
   database: string | null;
   schema: string | null;
   templateMode?: boolean;
@@ -4212,7 +4221,7 @@ function ExecuteErrorPanel({
         />
         <ByoaTriggerButton
           action="query_assist"
-          localQueryBinding={engine ? undefined : { targetId, engine: targetEngine, database, schema }}
+          localQueryBinding={isSqlInsertTarget ? { targetId, engine: targetEngine, database, schema } : undefined}
           buildEnvelope={() =>
             buildQueryErrorContext({
               targetId,

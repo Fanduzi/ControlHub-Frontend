@@ -24,7 +24,7 @@ vi.mock("next-intl", async (importOriginal) => ({
       .reduce<Record<string, unknown>>((node, key) => (node[key] ?? {}) as Record<string, unknown>, en as unknown as Record<string, unknown>) as never,
   }),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/resources", useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/services/investigations", () => ({ saveInvestigation: vi.fn() }));
 
 const investigation: ServiceInvestigation = {

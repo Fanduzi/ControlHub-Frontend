@@ -401,7 +401,7 @@ function withDeadline(
 async function performBridgeFetch(
   url: string,
   init: RequestInit,
-  options: BridgeRequestOptions = {},
+  options: BridgeRequestOptions & { onHeaders?: () => void } = {},
 ): Promise<Response> {
   const fetchFn = options.fetchImpl ?? fetch;
   let response: Response;
@@ -419,6 +419,7 @@ async function performBridgeFetch(
     throw new BridgeClientError("network_error", 0);
   }
 
+  options.onHeaders?.();
   if (!response.ok) {
     throw await parseBridgeHttpError(response);
   }
@@ -553,9 +554,12 @@ export async function createBridgeSession(
         headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
         body: JSON.stringify(input),
       },
-      { ...options, signal: deadline.signal },
+      {
+        ...options,
+        signal: deadline.signal,
+        onHeaders: () => deadline.reset(SESSION_CREATE_BODY_TIMEOUT_MS),
+      },
     );
-    deadline.reset(SESSION_CREATE_BODY_TIMEOUT_MS);
     const body = await readBridgeJson(response) as Partial<BridgeSessionResponse> | null;
     if (!isNonEmptyString(body?.sessionId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return body as BridgeSessionResponse;

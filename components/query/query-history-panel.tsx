@@ -275,14 +275,14 @@ function HistoryDetailSheet({
             />
             <ByoaTriggerButton
               action="query_assist"
-              localQueryBinding={["redis", "mongo", "mongodb"].includes(
+              localQueryBinding={["mysql", "postgresql", "clickhouse", "tidb"].includes(
                 execution.engine.trim().toLowerCase(),
-              ) ? undefined : {
+              ) ? {
                 targetId: execution.targetResourceId,
                 engine: execution.engine,
                 database: execution.database || null,
                 schema: execution.schema || null,
-              }}
+              } : undefined}
               buildEnvelope={() =>
                 buildQueryExecutionContext({
                   targetId: execution.targetResourceId,
