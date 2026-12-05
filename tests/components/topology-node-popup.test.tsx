@@ -1,8 +1,7 @@
 import { useRef, useState } from "react";
 import { NextIntlClientProvider } from "next-intl";
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { act, render, screen, waitFor } from "@testing-library/react";import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
 import { TopologyNodePopup } from "@/components/blocks/topology/topology-node-popup";
 import { buildTopologyContext } from "@/lib/agent-context";
@@ -36,6 +35,7 @@ function Surface() {
   return (
     <>
       <button type="button" ref={returnFocusRef}>Graph node</button>
+      <textarea id="byoa-prompt-input" aria-label="BYOA prompt" />
       <button type="button" id="byoa-drawer-close">Close BYOA</button>
       <TopologyNodePopup
         open={open}
@@ -79,4 +79,40 @@ describe("TopologyNodePopup", () => {
     expect(document.getElementById("byoa-drawer-close")).not.toHaveFocus();
     exit.resolve();
   });
+
+  it.each(["prompt input", "closing popup", "document body"])(
+    "restores focus appropriately when %s has focus during the handoff",
+    async (where) => {
+      const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
+        .mockReturnValue({ length: 1 } as DOMRectList);
+      const user = userEvent.setup();
+      try {
+        render(
+          <NextIntlClientProvider locale="en" messages={en}>
+            <Surface />
+          </NextIntlClientProvider>,
+        );
+        const popup = await screen.findByTestId("topology-node-popup");
+        const prompt = screen.getByLabelText("BYOA prompt");
+        const drawerClose = document.getElementById("byoa-drawer-close");
+        const exit = Promise.withResolvers<void>();
+        popup.getAnimations = () => [{ finished: exit.promise } as unknown as Animation];
+
+        await user.click(screen.getByTestId("topology-node-byoa-trigger"));
+        await waitFor(() => expect(popup).toHaveAttribute("inert"));
+        const target = where === "prompt input" ? prompt : where === "closing popup" ? popup : document.body;
+        act(() => {
+          if (target === document.body && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          else target.focus();
+        });
+        expect(target).toHaveFocus();
+
+        exit.resolve();
+        await waitFor(() => expect(popup).not.toBeInTheDocument());
+        expect(where === "prompt input" ? prompt : drawerClose).toHaveFocus();
+      } finally {
+        clientRects.mockRestore();
+      }
+    },
+  );
 });

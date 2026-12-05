@@ -29,6 +29,10 @@ export const BRIDGE_ACTION_ALLOWED_MCP_TOOLS: Record<BridgeAction, readonly stri
   ],
 };
 
+export function filterBridgeMcpTools(action: BridgeAction, tools: readonly string[]): string[] {
+  return tools.filter((tool) => BRIDGE_ACTION_ALLOWED_MCP_TOOLS[action].includes(tool));
+}
+
 export interface BridgeAdapterInfo {
   id: string;
   displayName: string;

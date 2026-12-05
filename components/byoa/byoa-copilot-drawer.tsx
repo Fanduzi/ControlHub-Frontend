@@ -48,6 +48,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import {
   BRIDGE_ACTION_ALLOWED_MCP_TOOLS,
+  filterBridgeMcpTools,
   normalizeBridgeErrorCode,
   normalizeLoopbackBridgeUrl,
   type BridgeAction,
@@ -702,8 +703,8 @@ export function ByoaCopilotDrawer() {
   const contextKind = contextEnvelope?.kind === "query_error" && !contextEnvelope.subject.errorCode
     ? "query_worksheet" : contextEnvelope?.kind;
   const allowedTools = action ? BRIDGE_ACTION_ALLOWED_MCP_TOOLS[action] : [];
-  const recommendedTools = contextEnvelope?.recommendedMcpTools.filter((tool) => allowedTools.includes(tool));
-  const recommendedMcpTools = recommendedTools?.length ? recommendedTools : allowedTools;
+  const recommendedTools = action ? filterBridgeMcpTools(action, contextEnvelope?.recommendedMcpTools ?? []) : [];
+  const recommendedMcpTools = recommendedTools.length ? recommendedTools : allowedTools;
   const draftScopeNote = allowedTools.includes("save_investigation_draft") ? (
     <p className="text-[11px] leading-relaxed text-muted-foreground">
       {t("context.draftScopeNote")}

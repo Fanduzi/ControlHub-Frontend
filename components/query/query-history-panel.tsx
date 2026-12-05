@@ -162,15 +162,19 @@ function HistoryDetailSheet({
   const previewCopy = useStatementPreviewCopy();
   const errorCopy = useHistoryErrorCopy();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const sheetId = useId();
   const byoaHandoffRef = useRef(false);
 
   const finalFocus = useCallback((): HTMLElement | false => {
     if (byoaHandoffRef.current) {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement &&
+        !document.getElementById(sheetId)?.contains(active)) return false;
       return document.getElementById("byoa-drawer-close") ?? false;
     }
     const el = triggerRef.current;
     return el?.isConnected ? el : false;
-  }, [triggerRef]);
+  }, [sheetId, triggerRef]);
 
   const initialFocus = useCallback((): HTMLElement | false | void => {
     return closeButtonRef.current ?? false;
@@ -198,6 +202,7 @@ function HistoryDetailSheet({
       }}
     >
       <SheetContent
+        id={sheetId}
         side="bottom"
         finalFocus={finalFocus}
         initialFocus={initialFocus}

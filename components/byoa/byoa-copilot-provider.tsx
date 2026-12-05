@@ -18,6 +18,7 @@ import {
   closeBridgeSession,
   createBridgeSession,
   disconnectBridge,
+  filterBridgeMcpTools,
   isBridgeAuthError,
   normalizeBridgeErrorCode,
   normalizeLoopbackBridgeUrl,
@@ -567,12 +568,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
   }, [detachSession, finishTurn]);
 
-  const requestTurnCancellation = useCallback(async () => {
+  const requestTurnCancellation = useCallback(async function requestTurnCancellation() {
     const connection = connectionRef.current;
     const sessionId = activeSessionIdRef.current;
-    if (!cancelPendingRef.current || !connection || !sessionId ||
-      (!activeTurnIdRef.current && !turnAcceptedRef.current)) return;
-    cancelPendingRef.current = false;
+    if (!cancelPendingRef.current || cancelingSessionRef.current || !connection || !sessionId) return;
+    const accepted = turnAcceptedRef.current || activeTurnIdRef.current !== null;
+    if (!accepted && (sendingTurnRef.current?.phase !== "turnSubmitted" || cancelTimeoutRef.current !== null)) return;
+    // A cancel sent before acceptance may reach the bridge before the turn itself.
+    if (accepted) cancelPendingRef.current = false;
     const connectionGen = connectionGenRef.current;
     const sessionGen = sessionGenRef.current;
     const turnGen = turnGenRef.current;
@@ -584,8 +587,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     // Cancellation is per session, so a terminal event alone cannot unlock Send.
     const request = cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId);
     cancelingSessionRef.current = request;
-    // The bridge can acknowledge Stop without sending a terminal event.
-    cancelTimeoutRef.current = setTimeout(() => {
+    // Bound the whole Stop operation, including any follow-up cancel.
+    cancelTimeoutRef.current ??= setTimeout(() => {
       if (!stillCanceling()) return;
       finishTurn("canceled", "turn_canceled");
       detachSession();
@@ -595,6 +598,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       await request;
     } catch (error) {
       if (cancelingSessionRef.current !== request) return;
+      if (!accepted && error instanceof BridgeClientError && [202, 204, 409].includes(error.status)) return;
       // Retire the session before Send can start a turn that the late cancel could interrupt.
       interruptSession(connection, mapErrorCode(error));
       if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
@@ -602,6 +606,10 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       if (cancelingSessionRef.current === request) {
         cancelingSessionRef.current = null;
         setIsCanceling(turnStatusRef.current === "canceling");
+        // Acceptance may have arrived while the first cancel was in flight.
+        if (cancelPendingRef.current && (turnAcceptedRef.current || activeTurnIdRef.current)) {
+          void requestTurnCancellation();
+        }
       }
     }
   }, [detachSession, finishTurn, handleAuthExpired, interruptSession]);
@@ -1106,7 +1114,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const request = { prompt, context: currentContext };
+      const context = { ...currentContext };
+      if (context.recommendedMcpTools) {
+        context.recommendedMcpTools = filterBridgeMcpTools(currentAction, context.recommendedMcpTools);
+      }
+      const request = { prompt, context };
       if (new TextEncoder().encode(JSON.stringify(request)).length > MAX_BRIDGE_JSON_BODY_BYTES) {
         setTurnErrorCode("payload_too_large");
         setTurnStatus("error");
@@ -1161,7 +1173,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
               adapter: currentAdapter,
               ...(currentWorkspaceId ? { workspaceId: currentWorkspaceId } : {}),
               action: currentAction,
-              context: currentContext,
+              context,
             },
           );
           // Stop may have invalidated this generation, but the created session still needs reclaiming.

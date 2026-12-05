@@ -600,6 +600,51 @@ describe("ByoaCopilotDrawer", () => {
     expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
+  it("sends Stop before turn response headers and recovers the composer at the cancel deadline", async () => {
+    const user = userEvent.setup();
+    const sse = createControlledSseStream();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-submit"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockImplementationOnce((_url: string, { signal }: { signal: AbortSignal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }))
+      .mockResolvedValueOnce(Response.json({ canceled: false }, { status: 202 }))
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    const input = await screen.findByTestId("byoa-prompt-input");
+    await user.type(input, "Suggest a query");
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByTestId("byoa-send-button")); });
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "http://127.0.0.1:4318/v1/sessions/session/turns", expect.objectContaining({ method: "POST" }),
+      );
+      await act(async () => { fireEvent.click(screen.getByTestId("byoa-stop-button")); });
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "http://127.0.0.1:4318/v1/sessions/session/cancel", expect.objectContaining({ method: "POST" }),
+      );
+      expect(screen.getByTestId("byoa-stop-button")).toHaveTextContent(en.byoa.composer.stopping);
+      expect(input).toBeDisabled();
+
+      await act(async () => { await vi.advanceTimersByTimeAsync(CANCEL_TERMINAL_TIMEOUT_MS); });
+      expect(fetchMock).toHaveBeenLastCalledWith(
+        "http://127.0.0.1:4318/v1/sessions/session", expect.objectContaining({ method: "DELETE" }),
+      );
+      expect(sse.stream.locked).toBe(false);
+      expect(screen.queryByTestId("byoa-stop-button")).not.toBeInTheDocument();
+      expect(input).toBeEnabled();
+      fireEvent.change(input, { target: { value: "Next prompt" } });
+      expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each(["POST first", "completion first"] as const)(
     "keeps the composer locked until a pending start POST settles (%s)",
     async (order) => {

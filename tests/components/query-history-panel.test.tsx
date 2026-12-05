@@ -2,8 +2,7 @@
 
 import { useState } from "react";
 import { NextIntlClientProvider } from "next-intl";
-import { render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, render, screen, waitFor } from "@testing-library/react";import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
@@ -35,6 +34,7 @@ function Harness() {
   const [detail, setDetail] = useState<QueryExecutionHistoryExecution | null>(null);
   return (
     <>
+      <textarea id="byoa-prompt-input" aria-label="BYOA prompt" />
       <button type="button" id="byoa-drawer-close">BYOA drawer close</button>
       <QueryHistoryPanel
         status="ready"
@@ -57,29 +57,42 @@ function Harness() {
 }
 
 describe("QueryHistoryPanel BYOA handoff", () => {
-  it("keeps the handoff flag through the deferred close so finalFocus reaches the BYOA drawer", async () => {
-    const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
-      .mockReturnValue({ length: 1 } as DOMRectList);
-    const user = userEvent.setup();
-    try {
-      render(
-        <NextIntlClientProvider locale="en" messages={en}>
-          <ByoaCopilotProvider>
-            <Harness />
-          </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
-      );
-      const row = await screen.findByRole("button", { name: /SELECT 1/ });
-      await user.click(row);
-      const byoaTrigger = await screen.findByTestId("history-detail-byoa-trigger");
-      await user.click(byoaTrigger);
+  it.each(["prompt input", "closing sheet", "document body"])(
+    "restores focus appropriately when %s has focus during the handoff",
+    async (where) => {
+      const clientRects = vi.spyOn(HTMLElement.prototype, "getClientRects")
+        .mockReturnValue({ length: 1 } as DOMRectList);
+      const user = userEvent.setup();
+      try {
+        render(
+          <NextIntlClientProvider locale="en" messages={en}>
+            <ByoaCopilotProvider>
+              <Harness />
+            </ByoaCopilotProvider>
+          </NextIntlClientProvider>,
+        );
+        await user.click(await screen.findByRole("button", { name: /SELECT 1/ }));
+        const sheet = await screen.findByRole("dialog");
+        const prompt = screen.getByLabelText("BYOA prompt");
+        const drawerClose = document.getElementById("byoa-drawer-close");
+        const exit = Promise.withResolvers<void>();
+        sheet.getAnimations = () => [{ finished: exit.promise } as unknown as Animation];
 
-      await waitFor(() => {
-        expect(document.getElementById("byoa-drawer-close")).toHaveFocus();
-      });
-      expect(row).not.toHaveFocus();
-    } finally {
-      clientRects.mockRestore();
-    }
-  });
+        await user.click(screen.getByTestId("history-detail-byoa-trigger"));
+        await waitFor(() => expect(sheet).toHaveAttribute("inert"));
+        const target = where === "prompt input" ? prompt : where === "closing sheet" ? sheet : document.body;
+        act(() => {
+          if (target === document.body && document.activeElement instanceof HTMLElement) document.activeElement.blur();
+          else target.focus();
+        });
+        expect(target).toHaveFocus();
+
+        exit.resolve();
+        await waitFor(() => expect(sheet).not.toBeInTheDocument());
+        expect(where === "prompt input" ? prompt : drawerClose).toHaveFocus();
+      } finally {
+        clientRects.mockRestore();
+      }
+    },
+  );
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type RefObject } from "react";
+import { useEffect, useId, useRef, type RefObject } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useTranslations } from "next-intl";
 import { ExternalLink, X } from "lucide-react";
@@ -47,6 +47,7 @@ export function TopologyNodePopup({
 }: TopologyNodePopupProps) {
   const t = useTranslations();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const popupId = useId();
   const byoaHandoffRef = useRef(false);
   useEffect(() => {
     if (open) byoaHandoffRef.current = false;
@@ -90,10 +91,17 @@ export function TopologyNodePopup({
           data-testid="topology-node-popup-overlay"
         />
         <DialogPrimitive.Popup
+          id={popupId}
           initialFocus={closeButtonRef}
-          finalFocus={() => byoaHandoffRef.current
-            ? document.getElementById("byoa-drawer-close") ?? false
-            : returnFocusRef?.current ?? false}
+          finalFocus={() => {
+            if (byoaHandoffRef.current) {
+              const active = document.activeElement;
+              if (active instanceof HTMLElement && active !== document.body && active !== document.documentElement &&
+                !document.getElementById(popupId)?.contains(active)) return false;
+              return document.getElementById("byoa-drawer-close") ?? false;
+            }
+            return returnFocusRef?.current ?? false;
+          }}
           inert={!open || undefined}
           className="ch-popover-surface fixed z-[60] min-w-[280px] max-w-[min(340px,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 shadow-xl ring-1 ring-foreground/10 outline-none dark:shadow-black/50 dark:ring-white/12"
           style={{ left: px, top: py }}
