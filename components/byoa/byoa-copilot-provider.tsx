@@ -48,6 +48,12 @@ export type ByoaTurnStatus = "idle" | "starting" | "streaming" | "canceling" | "
 export const CANCEL_TERMINAL_TIMEOUT_MS = 10_000;
 // Matches MaxSessionBodyBytes in the bridge's internal/agentbridge/types.go.
 const MAX_BRIDGE_JSON_BODY_BYTES = 64 * 1024;
+// Any of these proves the bridge accepted a turn even if the POST's
+// acknowledgment is still in flight.
+const TURN_LIFECYCLE_EVENT_TYPES: ReadonlySet<BridgeEvent["type"]> = new Set([
+  "turn.started", "message.delta", "reasoning.delta", "tool.started", "tool.progress",
+  "tool.completed", "approval.requested", "turn.completed", "turn.failed",
+]);
 
 export interface ByoaToolCallItem {
   toolCallId: string;
@@ -170,7 +176,7 @@ export interface ByoaCopilotContextValue {
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
   syncInsertedWorksheets: (
     activeWorksheetIds: ReadonlySet<string> | null,
-    options: { authoritative: boolean; persistedIds?: ReadonlySet<string> },
+    options: { authoritative: boolean; persistedIds?: ReadonlySet<string>; removedIds?: ReadonlySet<string> },
   ) => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
@@ -425,17 +431,22 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const syncInsertedWorksheets = useCallback<ByoaCopilotContextValue["syncInsertedWorksheets"]>((
     activeWorksheetIds,
-    { authoritative, persistedIds },
+    { authoritative, persistedIds, removedIds },
   ) => {
     setInsertedProposals((previous) => {
       let next: Map<string, InsertedWorksheet> | undefined;
       for (const [proposalKey, { worksheetId, status }] of previous) {
         if (worksheetId === null) continue;
+        if (removedIds?.has(worksheetId)) {
+          (next ??= new Map(previous)).delete(proposalKey);
+          continue;
+        }
         let nextStatus = persistedIds?.has(worksheetId) ? "persisted" : status;
         if (activeWorksheetIds && !activeWorksheetIds.has(worksheetId)) {
-          // A detached draft may still be committed by a late in-flight PUT,
-          // so keep it until persistedIds confirms it.
-          if (authoritative && status !== "detached_local") {
+          // Only a persisted entry is safe to forget; an unconfirmed draft may
+          // still be committed by a late in-flight PUT, so keep its mapping and
+          // just hide Inserted until the confirmation lands.
+          if (authoritative && status === "persisted") {
             (next ??= new Map(previous)).delete(proposalKey);
             continue;
           }
@@ -610,6 +621,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
     const targetId = activeAssistantMsgIdRef.current;
     if (!targetId || (activeTurnIdRef.current && event.turnId && event.turnId !== activeTurnIdRef.current)) return;
+    // The bridge may stream the turn before the POST's 202 headers arrive; a
+    // reconnect 401 then must not restore a prompt the agent already received.
+    if (sendingTurnRef.current && TURN_LIFECYCLE_EVENT_TYPES.has(event.type)) {
+      sendingTurnRef.current.accepted = true;
+    }
 
     const updateActiveAssistant = (
       updater: (message: ByoaTranscriptMessage) => ByoaTranscriptMessage,

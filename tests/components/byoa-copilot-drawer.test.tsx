@@ -1671,6 +1671,92 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
+  it("keeps the prompt cleared when an SSE turn.started confirms a turn before the POST headers", async () => {
+    const user = userEvent.setup();
+    const sse = createControlledSseStream();
+    const post = Promise.withResolvers<Response>();
+    let eventRequests = 0;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return pairingResponse("token-first");
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        eventRequests += 1;
+        return eventRequests === 1
+          ? new Response(sse.stream, { headers: { "content-type": "text/event-stream" } })
+          : Response.json({ code: "unauthorized" }, { status: 401 });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return post.promise;
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected bridge route ${url}`);
+    });
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Explain the failing order query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    await waitFor(() => expect(screen.getByTestId("byoa-prompt-input")).toHaveValue(""));
+
+    await act(async () => {
+      sse.emit({ seq: 1, sessionId: "session", turnId: "turn", type: "turn.started", payload: {}, timestamp: "" });
+    });
+    await act(async () => sse.close());
+    expect(await screen.findByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-AGAIN");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue("");
+  });
+
+  it("restores the prompt after a reconnect 401 when a turn POST answers HTTP 200", async () => {
+    const user = userEvent.setup();
+    const sse = createControlledSseStream();
+    const post = Promise.withResolvers<Response>();
+    const postStarted = Promise.withResolvers<AbortSignal>();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-first"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockImplementationOnce((_url: string, init: RequestInit) => {
+        const signal = init.signal!;
+        signal.addEventListener("abort", () => post.reject(signal.reason), { once: true });
+        postStarted.resolve(signal);
+        return post.promise;
+      })
+      .mockResolvedValueOnce(Response.json({ code: "unauthorized" }, { status: 401 }))
+      .mockResolvedValueOnce(pairingResponse("token-again"));
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    const prompt = "Explain the failing order query";
+    await user.type(await screen.findByTestId("byoa-prompt-input"), prompt);
+    await user.click(screen.getByTestId("byoa-send-button"));
+    const signal = await postStarted.promise;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+      },
+    });
+    await act(async () => post.resolve(new Response(body, { status: 200 })));
+    expect(screen.getByTestId("byoa-prompt-input")).toHaveValue("");
+
+    await act(async () => sse.close());
+    expect(await screen.findByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-AGAIN");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue(prompt);
+  });
+
+  it("keeps the drawer open when Escape dismisses an IME composition", async () => {
+    renderHarness({ openInitially: true });
+    const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveAttribute("data-state", "open");
+    fireEvent.keyDown(window, { key: "Escape", isComposing: true, keyCode: 229 });
+    expect(drawer).toHaveAttribute("data-state", "open");
+  });
+
   it("maintains complete EN and zh-CN i18n parity for byoa messages", () => {
     const enKeys = collectLeafKeys(en.byoa as unknown as Record<string, unknown>);
     const zhKeys = collectLeafKeys(zhCN.byoa as unknown as Record<string, unknown>);

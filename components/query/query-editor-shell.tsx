@@ -308,6 +308,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   // version, so a late GET response or a stale debounce closure must never move
   // it backwards — a regressed version is how self-inflicted 409s happen.
   const workspaceVersionRef = useRef<number | null>(null);
+  // Only the newest load may publish its snapshot: an older GET settling late
+  // would clear a conflict raised by a newer Retry and let autosave overwrite it.
+  const loadWorkspaceSeqRef = useRef(0);
   const latestWorkspaceSignatureRef = useRef(workspaceSignature);
   latestWorkspaceSignatureRef.current = workspaceSignature;
   const applyWorkspaceVersion = useCallback((version: number | null) => {
@@ -331,8 +334,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   }, [syncInsertedWorksheets]);
 
   const loadWorkspace = useCallback(async (replaceEmpty = false) => {
+    const loadSeq = ++loadWorkspaceSeqRef.current;
     try {
       const workspace = await getQueryWorkspace();
+      if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
       confirmInsertedWorksheets(workspace.worksheets);
       if (!replaceEmpty && workspace.worksheets.length > 0 && localWorkspaceChangedRef.current) {
         applyWorkspaceVersion(workspace.version);
@@ -363,6 +368,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       setWorkspaceConflict(false);
       localWorkspaceChangedRef.current = false;
     } catch {
+      if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
       setWorkspaceProblem("load");
     }
   }, [session, applyWorkspaceVersion, confirmInsertedWorksheets]);
@@ -392,7 +398,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   // Unmount/logout: release every request the session still owns — in-flight
   // executions, navigation attempts, and pending cancellation probes.
-  useEffect(() => () => session.dispose(), [session]);
+  useEffect(() => () => {
+    loadWorkspaceSeqRef.current += 1;
+    session.dispose();
+  }, [session]);
 
   // A failed persist may still have committed server-side (a dropped response
   // does not roll back the write), and a stale-version 409 tells us the server
@@ -703,6 +712,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   function executeCloseWorksheet(id: string) {
     localWorkspaceChangedRef.current = true;
     session.close(id);
+    // An explicit close drops the proposal even while conflict mode preserves
+    // the rest of the persisted snapshot.
+    syncInsertedWorksheets(null, { authoritative: false, removedIds: new Set([id]) });
     setCloseConfirmDialog(null);
     setRenamingWorksheetId((current) => (current === id ? null : current));
     focusActiveTabAfterCloseRef.current = true;

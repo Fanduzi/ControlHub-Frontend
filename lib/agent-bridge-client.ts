@@ -421,7 +421,9 @@ async function performBridgeFetch(
   if (!response.ok) {
     throw await parseBridgeHttpError(response);
   }
-  options.onAccepted?.();
+  // Only the documented 202 acknowledges a turn; any other 2xx leaves the
+  // submission unaccepted so a reconnect 401 can restore the prompt.
+  if (response.status === 202) options.onAccepted?.();
   return response;
 }
 

@@ -544,6 +544,8 @@ export function ByoaCopilotDrawer() {
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      // Escape during IME composition dismisses the candidate window, not the drawer.
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         event.preventDefault();
         setOpen(false);
