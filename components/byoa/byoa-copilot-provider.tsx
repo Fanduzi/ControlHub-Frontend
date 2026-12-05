@@ -1243,6 +1243,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       decision: BridgeApprovalDecision,
       optionId?: string,
     ) => {
+      if (cancelPendingRef.current || cancelingSessionRef.current !== null || turnStatusRef.current === "canceling") return;
       const connection = connectionRef.current;
       const sessionId = activeSessionIdRef.current;
       if (!connection || !sessionId) return;

@@ -13,6 +13,7 @@ import {
   CANCEL_TERMINAL_TIMEOUT_MS,
   ByoaCopilotProvider,
   useByoaCopilot,
+  type ByoaCopilotContextValue,
   type QueryInsertHandler,
 } from "@/components/byoa/byoa-copilot-provider";import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { EnvironmentProvider } from "@/components/providers/environment-provider";
@@ -45,11 +46,11 @@ const MOCK_CAPABILITIES = {
   workspaces: [{ id: "ws-1", label: "order-service" }],
 };
 
-function pairingResponse(sessionToken: string) {
+function pairingResponse(sessionToken: string, capabilities = MOCK_CAPABILITIES) {
   return Response.json({
     sessionToken,
     expiresAt: "2026-12-05T20:00:00Z",
-    capabilities: MOCK_CAPABILITIES,
+    capabilities,
   });
 }
 
@@ -78,13 +79,19 @@ function Harness({
   openInitially = false,
   withBinding = true,
   recommendedMcpTools,
+  onResolveApproval,
 }: {
   insertHandler?: QueryInsertHandler;
   openInitially?: boolean;
   withBinding?: boolean;
   recommendedMcpTools?: AgentContextEnvelopeV1["recommendedMcpTools"];
+  onResolveApproval?: (resolve: ByoaCopilotContextValue["resolveApproval"]) => void;
 }) {
-  const { setOpen, registerQueryInsertHandler } = useByoaCopilot();
+  const { setOpen, registerQueryInsertHandler, resolveApproval } = useByoaCopilot();
+
+  useEffect(() => {
+    onResolveApproval?.(resolveApproval);
+  }, [onResolveApproval, resolveApproval]);
 
   useEffect(() => {
     if (openInitially) {
@@ -127,6 +134,7 @@ function renderHarness(options?: {
   locale?: "en" | "zh-CN";
   withBinding?: boolean;
   recommendedMcpTools?: AgentContextEnvelopeV1["recommendedMcpTools"];
+  onResolveApproval?: (resolve: ByoaCopilotContextValue["resolveApproval"]) => void;
 }) {
   const locale = options?.locale ?? "en";
   return render(
@@ -137,6 +145,7 @@ function renderHarness(options?: {
           openInitially={options?.openInitially}
           withBinding={options?.withBinding}
           recommendedMcpTools={options?.recommendedMcpTools}
+          onResolveApproval={options?.onResolveApproval}
         />
       </ByoaCopilotProvider>
     </NextIntlClientProvider>,
@@ -492,6 +501,33 @@ describe("ByoaCopilotDrawer", () => {
     expect(transcript).toHaveTextContent("After approval");
     expect(scrollIntoView.mock.contexts.at(-1)).toBe(scrollContainer.lastElementChild);
     expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "end" });
+  });
+
+  it("blocks approval decisions while a Stop request is pending", async () => {
+    let resolveApproval!: ByoaCopilotContextValue["resolveApproval"];
+    const { user, emit } = await startTurn({ onResolveApproval: (resolve) => { resolveApproval = resolve; } });
+    const cancel = Promise.withResolvers<Response>();
+    await act(async () => { emit(1, "approval.requested", { approvalId: "approval-stop", kind: "command" }); });
+    expect(screen.getByTestId("byoa-approval-card-approval-stop")).toBeVisible();
+    const approve = screen.getByTestId("byoa-approval-approve-approval-stop");
+    const decline = screen.getByTestId("byoa-approval-decline-approval-stop");
+    expect(approve).toBeEnabled();
+    expect(decline).toBeEnabled();
+
+    fetchMock.mockReturnValueOnce(cancel.promise);
+    await user.click(screen.getByTestId("byoa-stop-button"));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/cancel$/), expect.objectContaining({ method: "POST" }));
+    expect(screen.getByTestId("byoa-stop-button")).toBeDisabled();
+    expect.soft(approve).toBeDisabled();
+    expect.soft(decline).toBeDisabled();
+    await act(async () => { await resolveApproval("approval-stop", "approve"); });
+    await act(async () => { cancel.resolve(Response.json({ canceled: true })); });
+    expect(screen.getByTestId("byoa-stop-button")).toBeDisabled();
+    await act(async () => { await resolveApproval("approval-stop", "decline"); });
+    await act(async () => { emit(2, "turn.completed", { stopReason: "cancelled" }); });
+    expect(fetchMock.mock.calls.filter(([url, init]) =>
+      init?.method === "POST" && String(url).includes("/approvals/"),
+    )).toHaveLength(0);
   });
 
   it("cancels a stalled pairing attempt without aborting its in-flight request", async () => {
@@ -1480,6 +1516,30 @@ describe("ByoaCopilotDrawer", () => {
     expect(drawer).toHaveAttribute("data-visible", "true");
     fireEvent.click(screen.getByTestId("byoa-drawer-close"));
     expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { available: true, expected: "byoa-prompt-input" },
+    { available: false, expected: "byoa-drawer-close" },
+  ])("moves focus out of the unmounted pairing form after pairing (adapter available: $available)", async ({ available, expected }) => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(pending.promise);
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    const codeInput = screen.getByTestId("byoa-pairing-code-input");
+    await user.type(codeInput, "PAIR-FOCUS");
+    expect(codeInput).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "pairing");
+    const capabilities = {
+      ...MOCK_CAPABILITIES,
+      adapters: available ? MOCK_CAPABILITIES.adapters : MOCK_CAPABILITIES.adapters.filter((adapter) => !adapter.available),
+    };
+    await act(async () => { pending.resolve(pairingResponse("token-focus", capabilities)); });
+
+    expect(screen.getByTestId(expected)).toHaveFocus();
+    if (!available) expect(screen.getByTestId("byoa-prompt-input")).toBeDisabled();
   });
 
   it("contains focus on mobile and restores it to the topbar when the opener disappears", async () => {

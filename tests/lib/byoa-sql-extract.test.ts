@@ -245,6 +245,16 @@ describe("lib/byoa-sql-extract", () => {
     expect(extractSqlProposals(`\`\`\`clickhouse\n${wrapped}\n\`\`\``, "clickhouse")).toEqual([sql]);
   });
 
+  it("trims ClickHouse boundary NEXT LINE before checking the byte limit and returning the draft", () => {
+    const prefix = "SELECT\u0085id FROM\u0085events /*";
+    const sql = `${prefix}${" ".repeat(8192 - Buffer.byteLength(prefix, "utf8") - 2)}*/`;
+    const wrapped = `\u0085${sql}\u0085`;
+
+    expect(Buffer.byteLength(sql, "utf8")).toBe(8192);
+    expect(isReadOnlySqlProposal(wrapped, "clickhouse")).toBe(true);
+    expect(extractSqlProposals(`\`\`\`clickhouse\n${wrapped}\n\`\`\``, "clickhouse")).toEqual([sql]);
+  });
+
   it.each(["ASCENDING", "DESCENDING"])("accepts ClickHouse ORDER BY %s", (direction) => {
     const sql = `SELECT id FROM events ORDER BY id ${direction} LIMIT 10`;
     expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(true);
@@ -337,6 +347,21 @@ describe("lib/byoa-sql-extract", () => {
     for (const sql of identifiers) {
       expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(true);
     }
+  });
+
+  it.each([
+    ["SELECT substring(name FROM 1 FOR share) FROM accounts", true],
+    ["SELECT overlay(name PLACING 'x' FROM 1 FOR share) FROM accounts", true],
+    ["SELECT id FROM orders FOR SHARE", false],
+    ["SELECT * FROM (SELECT id FROM orders FOR SHARE) s", false],
+    ["SELECT coalesce((SELECT id FROM orders FOR SHARE), 0)", false],
+    ["WITH c AS MATERIALIZED (SELECT id FROM orders FOR SHARE) SELECT id FROM c", false],
+    ["SELECT ARRAY(SELECT id FROM orders FOR SHARE)", false],
+    ["SELECT id FROM orders FOR KEY SHARE", false],
+    ["SELECT id FROM orders FOR UPDATE", false],
+    ["SELECT id FROM orders FOR NO KEY UPDATE", false],
+  ] as const)("distinguishes function-call FOR from row-locking clauses in %s", (sql, accepted) => {
+    expect(isReadOnlySqlProposal(sql, "postgresql"), sql).toBe(accepted);
   });
 
   it("rejects DML, DDL, DCL, data-modifying CTEs, and multi-statement mutations", () => {

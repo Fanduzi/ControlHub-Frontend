@@ -10,6 +10,7 @@ import type { BridgeApprovalDecision } from "@/lib/agent-bridge-client";
 
 interface ByoaApprovalCardProps {
   approval: ByoaPendingApproval;
+  disabled?: boolean;
   onResolve: (
     approvalId: string,
     decision: BridgeApprovalDecision,
@@ -40,7 +41,7 @@ function sanitizeOptionHint(name: string): string {
   return [...cleaned].slice(0, 48).join("").trimEnd();
 }
 
-export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps) {
+export function ByoaApprovalCard({ approval, disabled = false, onResolve }: ByoaApprovalCardProps) {
   const t = useTranslations("byoa");
   const kindKey =
     approval.kind === "command" ||
@@ -50,6 +51,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
       : "permission";
   const options = approval.options;
   const submitting = Boolean(approval.submitting);
+  const actionsDisabled = submitting || disabled;
   const kindTotals: Partial<Record<ApprovalOptionKind, number>> = {};
   const kindOccurrences: Partial<Record<ApprovalOptionKind, number>> = {};
   for (const { kind } of options ?? []) {
@@ -123,7 +125,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
                 size="sm"
                 variant={decision === "approve" ? "default" : "outline"}
                 className="h-auto min-h-8 max-w-full shrink whitespace-normal [overflow-wrap:anywhere] py-1.5 text-left"
-                disabled={submitting || decision === null}
+                disabled={actionsDisabled || decision === null}
                 data-testid={`byoa-approval-option-${approval.approvalId}-${optionId}`}
                 onClick={() => {
                   if (decision) onResolve(approval.approvalId, decision, optionId);
@@ -139,7 +141,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
               type="button"
               size="sm"
               variant="default"
-              disabled={submitting}
+              disabled={actionsDisabled}
               data-testid={`byoa-approval-approve-${approval.approvalId}`}
               onClick={() => onResolve(approval.approvalId, "approve")}
             >
@@ -150,7 +152,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
               type="button"
               size="sm"
               variant="outline"
-              disabled={submitting}
+              disabled={actionsDisabled}
               data-testid={`byoa-approval-decline-${approval.approvalId}`}
               onClick={() => onResolve(approval.approvalId, "decline")}
             >
@@ -162,7 +164,7 @@ export function ByoaApprovalCard({ approval, onResolve }: ByoaApprovalCardProps)
           type="button"
           size="sm"
           variant="ghost"
-          disabled={submitting}
+          disabled={actionsDisabled}
           data-testid={`byoa-approval-cancel-${approval.approvalId}`}
           onClick={() => onResolve(approval.approvalId, "cancel")}
         >

@@ -353,15 +353,30 @@ function isCommaSeparatedFromItem(
   return inFrom && depth === 0;
 }
 
+const SQL_GROUP_PAREN_KEYWORDS = new Set([
+  "SELECT", "FROM", "WHERE", "AND", "OR", "NOT", "IN", "EXISTS", "UNION", "INTERSECT", "EXCEPT",
+  "AS", "ON", "CASE", "WHEN", "THEN", "ELSE", "BY", "HAVING", "VALUES", "ALL", "ANY", "SOME",
+  "ARRAY", "DISTINCT", "JOIN", "LATERAL", "MATERIALIZED",
+]);
+
 function hasForbiddenSqlTokens(
   tokens: readonly SqlToken[],
   ctes?: { names: ReadonlySet<string>; nameIndexes: ReadonlySet<number> },
   outerStartIndex = tokens.length,
 ): boolean {
+  const parenStack: ("call" | "group")[] = [];
   return tokens.some((token, index) => {
+    if (token.kind === "lparen") {
+      const previous = tokens[index - 1];
+      const isCall = previous?.kind === "identifier" || (previous?.kind === "word" &&
+        (previous.dotPrefixed || !SQL_GROUP_PAREN_KEYWORDS.has(previous.value)));
+      parenStack.push(isCall ? "call" : "group");
+    } else if (token.kind === "rparen") {
+      parenStack.pop();
+    }
     if (token.kind !== "word" && token.kind !== "identifier") return false;
     if (FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") return true;
-    if (sqlKeyword(token) === "FOR") {
+    if (sqlKeyword(token) === "FOR" && parenStack.at(-1) !== "call") {
       const mode = sqlKeyword(tokens[index + 1]);
       if (mode === "SHARE" || mode === "UPDATE" ||
         (mode === "KEY" && sqlKeyword(tokens[index + 2]) === "SHARE") ||
@@ -619,7 +634,9 @@ function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialec
 }
 
 function trimSqlBoundaryWhitespace(value: string, dialect: ByoaSqlDialect): string {
-  return dialect === "clickhouse" ? value.trim() : value.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
+  return dialect === "clickhouse"
+    ? value.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, "")
+    : value.replace(/^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g, "");
 }
 
 /**

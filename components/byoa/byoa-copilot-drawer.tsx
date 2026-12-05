@@ -484,6 +484,7 @@ export function ByoaCopilotDrawer() {
   const previousTailProgressKeyRef = useRef("");
   const previousApprovalKeyRef = useRef("");
   const previousOpenRef = useRef(false);
+  const previousConnectionStatusRef = useRef(connectionStatus);
   const previousFocusRef = useRef<HTMLElement | null>(null);
   const mobileViewportRef = useRef(false);
 
@@ -625,6 +626,17 @@ export function ByoaCopilotDrawer() {
       document.getElementById("topbar-byoa-toggle")?.focus();
     };
   }, [open, setOpen]);
+
+  useEffect(() => {
+    const justConnected = connectionStatus === "connected" && previousConnectionStatusRef.current !== "connected";
+    previousConnectionStatusRef.current = connectionStatus;
+    if (!open || !justConnected) return;
+    const drawer = drawerRef.current;
+    if (!drawer || drawer.contains(document.activeElement) || hasCompetingOpenDialog(drawer)) return;
+    const prompt = promptInputRef.current;
+    if (prompt && !prompt.disabled) prompt.focus();
+    else closeButtonRef.current?.focus();
+  }, [open, connectionStatus]);
 
   useEffect(() => {
     if (!mobileModalActive) return;
@@ -1278,6 +1290,7 @@ export function ByoaCopilotDrawer() {
                     <ByoaApprovalCard
                       key={approval.approvalId}
                       approval={approval}
+                      disabled={isCanceling}
                       onResolve={(approvalId, decision, optionId) =>
                         void resolveApproval(approvalId, decision, optionId)
                       }

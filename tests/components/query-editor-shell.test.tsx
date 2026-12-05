@@ -747,15 +747,17 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
           expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
         }
         if (latePut || missingDraft) {
-          expect(insert).toBeEnabled();
-          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          await waitFor(() => {
+            expect(insert).toBeEnabled();
+            expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          });
           if (missingDraft) return;
           if (retryBeforeCommit) {
             mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
             await user.click(screen.getByRole("button", { name: "Retry" }));
             await screen.findByRole("tab", { name: "Orders draft" });
             expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-            expect(insert).toBeEnabled();
+            await waitFor(() => expect(insert).toBeEnabled());
           }
           if (!retryConfirmsDraft) await act(async () => saveResponse.resolve());
         }
