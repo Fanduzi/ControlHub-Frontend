@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, type RefObject } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useTranslations } from "next-intl";
 import { ExternalLink, X } from "lucide-react";
@@ -48,6 +48,10 @@ export function TopologyNodePopup({
   const t = useTranslations();
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const byoaHandoffRef = useRef(false);
+  useEffect(() => {
+    if (open) byoaHandoffRef.current = false;
+  }, [open, data]);
+
   const isDb = data.resourceType === "database_instance" ||
     data.resourceType === "database_cluster" ||
     data.resourceType === "database_proxy";

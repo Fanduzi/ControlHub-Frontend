@@ -488,16 +488,24 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     }));
     expect(result.current.canInsertSql).toBe(true);
     act(() => {
-      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true, worksheetId: expect.any(String) });
+      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true, worksheetId: expect.any(String), localOnly: false });
     });
     expect(screen.getByRole("tab", { name: "Orders draft" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(draft.sql);
   });
 
-  it("re-enables a Copilot SQL proposal when its unsaved draft is lost across a remount", async () => {
+  it.each(["unsaved", "saved"])("reconciles the Inserted marker for a %s Copilot draft across a failed remount", async (kind) => {
     const user = userEvent.setup();
-    // The load failure makes the inserted draft local-only: autosave never persists it.
+    const workspace = {
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    };
+    if (kind === "saved") mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
     mockGetQueryWorkspace.mockRejectedValue(new Error("workspace unavailable"));
+    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => ({
+      ...workspace, version: version + 1, worksheets,
+    }));
     const target = buildReadyTarget();
     const proposedSql = "SELECT id FROM events LIMIT 2;";
     const events = [
@@ -535,7 +543,9 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     );
     try {
       const { rerender } = render(surface(true));
-      expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+      if (kind === "unsaved") {
+        expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+      }
       await user.click(await screen.findByTestId("query-workbench-byoa-trigger"));
       await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
       await user.click(screen.getByTestId("byoa-connect-button"));
@@ -546,6 +556,46 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       await user.click(insert);
       expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
       expect(insert).toBeDisabled();
+
+      if (kind === "saved") {
+        await waitFor(() => expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1));
+        const saved: Awaited<ReturnType<typeof putQueryWorkspace>> = await mockPutQueryWorkspace.mock.results[0]!.value;
+        const drafts = saved.worksheets.filter((worksheet) => worksheet.statement === proposedSql);
+        expect(drafts).toHaveLength(1);
+        const draftName = drafts[0]!.name;
+
+        rerender(surface(false));
+        rerender(surface(true));
+        expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+        expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+        expect(insert).toBeDisabled();
+
+        mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        const restoredTab = await screen.findByRole("tab", { name: draftName });
+        await user.click(restoredTab);
+        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+        expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+        expect(insert).toBeDisabled();
+        expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+
+        const closeDrawer = async () => {
+          await user.click(screen.getByTestId("byoa-drawer-close"));
+          await waitFor(() => expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument());
+        };
+        await closeDrawer();
+        await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+        expect(await screen.findByTestId("byoa-insert-sql-button")).toBeDisabled();
+
+        await closeDrawer();
+        await user.click(screen.getByRole("button", { name: `Close ${draftName}` }));
+        const confirm = await screen.findByRole("alertdialog", { name: "Close worksheet" });
+        await user.click(within(confirm).getByRole("button", { name: "Close worksheet" }));
+        expect(restoredTab).not.toBeInTheDocument();
+        await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+        expect(await screen.findByTestId("byoa-insert-sql-button")).toBeEnabled();
+        return;
+      }
 
       rerender(surface(false));
       rerender(surface(true));

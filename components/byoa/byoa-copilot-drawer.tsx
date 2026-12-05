@@ -35,6 +35,7 @@ import { usePathname } from "next/navigation";
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import {
   useByoaCopilot,
+  type ByoaCopilotContextValue,
   type ByoaTranscriptMessage,
   type QueryInsertHandler,
   type QueryInsertResult,
@@ -146,7 +147,7 @@ function SqlProposalCard({
   isOnQueryWorkbench: boolean;
   alreadyInserted: boolean;
   onInsert: QueryInsertHandler;
-  onInserted: (worksheetId?: string) => void;
+  onInserted: (worksheetId?: string, localOnly?: boolean) => void;
 }) {
   const t = useTranslations("byoa");
   const insertHelperKey = canInsertSql
@@ -168,7 +169,7 @@ function SqlProposalCard({
     const result = onInsert({ ...queryBinding, sql });
     if (result.ok) {
       setInsertFeedback("idle");
-      onInserted(result.worksheetId);
+      onInserted(result.worksheetId, result.localOnly);
       return;
     }
     setInsertFeedback(result.reason);
@@ -259,9 +260,7 @@ function TranscriptMessageCard({
   canInsertSql: boolean;
   isOnQueryWorkbench: boolean;
   onInsertSql: QueryInsertHandler;
-  insertedProposalKeys: ReadonlyMap<string, string | null>;
-  markProposalInserted: (proposalKey: string, worksheetId?: string) => void;
-}) {
+} & Pick<ByoaCopilotContextValue, "insertedProposalKeys" | "markProposalInserted">) {
   const t = useTranslations("byoa");
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const { queryBinding } = message;
@@ -394,7 +393,7 @@ function TranscriptMessageCard({
             isOnQueryWorkbench={isOnQueryWorkbench}
             alreadyInserted={insertedProposalKeys.has(proposalKey)}
             onInsert={onInsertSql}
-            onInserted={(worksheetId) => markProposalInserted(proposalKey, worksheetId)}
+            onInserted={(worksheetId, localOnly) => markProposalInserted(proposalKey, worksheetId, localOnly)}
           />
         );
       })}

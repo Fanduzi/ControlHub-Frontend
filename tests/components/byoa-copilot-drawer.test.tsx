@@ -639,6 +639,91 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
   });
 
+  it("stops a running tool spinner when a replay gap fails the turn", async () => {
+    const { emit, close } = await startTurn();
+    await act(async () => {
+      emit(1, "tool.started", { toolCallId: "tool-1", name: "describe_table" });
+    });
+    const pill = screen.getByTestId("byoa-tool-pill-tool-1");
+    expect(pill).toHaveAttribute("data-tool-status", "running");
+    expect(pill.querySelector(".animate-spin")).not.toBeNull();
+
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 410 }));
+    await act(async () => { close(); });
+    await waitFor(() => expect(screen.getByTestId("byoa-turn-error"))
+      .toHaveTextContent(en.byoa.errors.replay_gap));
+    expect(pill).toHaveAttribute("data-tool-status", "failed");
+    expect(pill.querySelector(".animate-spin")).toBeNull();
+  });
+
+  it("refuses an oversized prompt before sending and keeps it in the composer", async () => {
+    const { user, emit } = await startTurn();
+    await act(async () => { emit(1, "turn.completed", { stopReason: "end_turn" }); });
+    const input = screen.getByTestId("byoa-prompt-input");
+    await waitFor(() => expect(input).toBeEnabled());
+    const transcript = screen.getByTestId("byoa-transcript");
+    const messageCount = transcript.childElementCount;
+    const calls = fetchMock.mock.calls.length;
+    const oversized = "é".repeat(33_000);
+    fireEvent.change(input, { target: { value: oversized } });
+    await user.click(screen.getByTestId("byoa-send-button"));
+
+    expect(screen.getByTestId("byoa-turn-error")).toHaveTextContent(en.byoa.errors.payload_too_large);
+    expect(input).toHaveValue(oversized);
+    expect(transcript.childElementCount).toBe(messageCount);
+    expect(fetchMock).toHaveBeenCalledTimes(calls);
+    expect(fetchMock.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+  });
+
+  it("keeps the bridge session and restores the prompt when the server rejects a turn as too large", async () => {
+    const user = userEvent.setup();
+    let turnPosts = 0;
+    let sessionCreates = 0;
+    let deletes = 0;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return pairingResponse("token-test");
+      if (url.endsWith("/v1/sessions")) {
+        sessionCreates += 1;
+        return Response.json({ sessionId: "session" });
+      }
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(createControlledSseStream().stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) {
+        turnPosts += 1;
+        return turnPosts === 1
+          ? Response.json({ code: "payload_too_large" }, { status: 413 })
+          : Response.json({ turnId: `turn-${turnPosts}` });
+      }
+      if (init?.method === "DELETE") {
+        deletes += 1;
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected bridge route ${url}`);
+    });
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    const input = await screen.findByTestId("byoa-prompt-input");
+    const prompt = "Shorten this prompt";
+    await user.type(input, prompt);
+    await user.click(screen.getByTestId("byoa-send-button"));
+
+    await waitFor(() => expect(screen.getByTestId("byoa-turn-error"))
+      .toHaveTextContent(en.byoa.errors.payload_too_large));
+    expect(input).toHaveValue(prompt);
+    expect(screen.getByTestId("byoa-transcript")).toBeEmptyDOMElement();
+    expect(deletes).toBe(0);
+
+    fireEvent.change(input, { target: { value: "Shorter" } });
+    await user.click(screen.getByTestId("byoa-send-button"));
+    await waitFor(() => expect(turnPosts).toBe(2));
+    expect(sessionCreates).toBe(1);
+    expect(deletes).toBe(0);
+  });
+
   it.each(["en", "zh-CN"] as const)("gives localized recovery guidance when the agent exits in %s", async (locale) => {
     const { emit } = await startTurn({ locale });
     await act(async () => { emit(1, "turn.failed", { code: "process_exited" }); });

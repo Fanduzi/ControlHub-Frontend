@@ -296,6 +296,11 @@ const CLICKHOUSE_UNSUPPORTED_KEYWORDS = new Set([
   "FILL", "INTERPOLATE", "TOP",
 ]);
 const CLICKHOUSE_CLAUSE_KEYWORDS = new Set(["WHERE", "GROUP", "ORDER", "LIMIT"]);
+// Reserved words and modifiers that the projection and clause checks above do not cover.
+const CLICKHOUSE_DISALLOWED_BARE_ALIASES = new Set([
+  "AND", "APPLY", "BETWEEN", "CASE", "CROSS", "DESCRIBE", "ELSE", "EXPLAIN", "GLOBAL", "ILIKE", "IN",
+  "INNER", "INTERVAL", "IS", "LIKE", "NOT", "ON", "OPTIMIZE", "OR", "REGEXP", "SHOW", "THEN", "USING", "WHEN",
+]);
 
 function sqlKeyword(token: SqlToken | undefined): string | undefined {
   return token?.kind === "word" && !token.dotPrefixed ? token.value : undefined;
@@ -521,11 +526,18 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
       if (tokens[index]?.kind !== "rparen") return false;
       index += 1;
       name = "count";
-      if (sqlKeyword(tokens[index]) === "AS") {
+      const keyword = sqlKeyword(tokens[index]);
+      if (keyword === "AS") {
         const alias = clickHouseColumnName(tokens[index + 1]);
         if (!alias) return false;
         name = alias;
         index += 2;
+      } else if (!CLICKHOUSE_DISALLOWED_BARE_ALIASES.has(keyword ?? "")) {
+        const alias = clickHouseColumnName(tokens[index]);
+        if (alias) {
+          name = alias;
+          index += 1;
+        }
       }
       countAlias = name;
     }

@@ -46,6 +46,8 @@ import { containsSecretLikePattern, type AgentContextEnvelopeV1 } from "@/lib/ag
 export type ByoaConnectionStatus = "disconnected" | "pairing" | "connected";
 export type ByoaTurnStatus = "idle" | "starting" | "streaming" | "canceling" | "error";
 export const CANCEL_TERMINAL_TIMEOUT_MS = 10_000;
+// Matches MaxSessionBodyBytes in the bridge's internal/agentbridge/types.go.
+const MAX_BRIDGE_JSON_BODY_BYTES = 64 * 1024;
 
 export interface ByoaToolCallItem {
   toolCallId: string;
@@ -91,8 +93,10 @@ export type QueryLocalBinding = Readonly<{
 export type QuerySqlDraft = QueryLocalBinding & { sql: string };
 
 export type QueryInsertResult =
-  | { ok: true; worksheetId?: string }
+  | { ok: true; worksheetId?: string; localOnly?: boolean }
   | { ok: false; reason: "limit" | "capacity" | "unavailable" | "target_mismatch" };
+
+type InsertedWorksheet = { worksheetId: string | null; localOnly: boolean };
 
 export type QueryInsertHandler = (draft: QuerySqlDraft) => QueryInsertResult;
 
@@ -156,11 +160,10 @@ export interface ByoaCopilotContextValue {
   isOnQueryWorkbench: boolean;
   canInsertSql: boolean;
   insertSqlIntoWorksheet: QueryInsertHandler;
-  insertedProposalKeys: ReadonlyMap<string, string | null>;
-  markProposalInserted: (proposalKey: string, worksheetId?: string) => void;
+  insertedProposalKeys: ReadonlyMap<string, InsertedWorksheet>;
+  markProposalInserted: (proposalKey: string, worksheetId?: string, localOnly?: boolean) => void;
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
-  /** Drop insertions whose draft worksheet no longer exists in the live session. */
-  syncInsertedWorksheets: (activeWorksheetIds: ReadonlySet<string>) => void;
+  syncInsertedWorksheets: (activeWorksheetIds: ReadonlySet<string>, options: { authoritative: boolean }) => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
   beginSignOut: () => void;
@@ -304,7 +307,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [streamReconnecting, setStreamReconnecting] = useState(false);
   const [turnErrorCode, setTurnErrorCodeState] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
-  const [insertedProposalKeys, setInsertedProposalKeys] = useState<ReadonlyMap<string, string | null>>(() => new Map());
+  const [insertedProposalKeys, setInsertedProposalKeys] = useState<ReadonlyMap<string, InsertedWorksheet>>(() => new Map());
   const [pendingApprovals, setPendingApprovalsState] = useState<ByoaPendingApproval[]>([]);
   const [querySqlSupported, setQuerySqlSupported] = useState<boolean | null>(null);
   const isOnQueryWorkbench = querySqlSupported !== null;
@@ -394,20 +397,30 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     return sessionId;
   }, [clearCancelTimeout]);
 
-  const markProposalInserted = useCallback((proposalKey: string, worksheetId?: string) => {
+  const markProposalInserted = useCallback((proposalKey: string, worksheetId?: string, localOnly = false) => {
     setInsertedProposalKeys((previous) => {
-      const next = worksheetId ?? null;
-      return previous.get(proposalKey) === next ? previous : new Map(previous).set(proposalKey, next);
+      const next = { worksheetId: worksheetId ?? null, localOnly };
+      const current = previous.get(proposalKey);
+      if (current?.worksheetId === next.worksheetId && current.localOnly === localOnly) return previous;
+      return new Map(previous).set(proposalKey, next);
     });
   }, []);
 
-  const syncInsertedWorksheets = useCallback((activeWorksheetIds: ReadonlySet<string>) => {
+  const syncInsertedWorksheets = useCallback((
+    activeWorksheetIds: ReadonlySet<string>,
+    { authoritative }: { authoritative: boolean },
+  ) => {
     setInsertedProposalKeys((previous) => {
-      const next = new Map(previous);
-      for (const [proposalKey, worksheetId] of previous) {
-        if (worksheetId !== null && !activeWorksheetIds.has(worksheetId)) next.delete(proposalKey);
+      let next: Map<string, InsertedWorksheet> | undefined;
+      for (const [proposalKey, { worksheetId, localOnly }] of previous) {
+        if (worksheetId === null || (!authoritative && !localOnly)) continue;
+        if (!activeWorksheetIds.has(worksheetId)) {
+          (next ??= new Map(previous)).delete(proposalKey);
+        } else if (authoritative && localOnly) {
+          (next ??= new Map(previous)).set(proposalKey, { worksheetId, localOnly: false });
+        }
       }
-      return next.size === previous.size ? previous : next;
+      return next ?? previous;
     });
   }, []);
 
@@ -458,8 +471,16 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     clearCancelTimeout();
     setIsCanceling(cancelingSessionRef.current !== null);
     if (messageId) {
+      const toolStatus = status === "completed" ? "completed" : "failed";
       setMessages((previous) => previous.map((message) =>
-        message.id === messageId ? { ...message, status, errorCode } : message,
+        message.id === messageId ? {
+          ...message,
+          status,
+          errorCode,
+          toolCalls: message.toolCalls?.map((tool) =>
+            tool.status === "running" ? { ...tool, status: toolStatus } : tool,
+          ),
+        } : message,
       ));
     }
     setTurnStatus(status === "failed" ? "error" : "idle");
@@ -1009,6 +1030,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         return;
       }
 
+      const request = { prompt, context: currentContext };
+      if (new TextEncoder().encode(JSON.stringify(request)).length > MAX_BRIDGE_JSON_BODY_BYTES) {
+        setTurnErrorCode("payload_too_large");
+        setTurnStatus("error");
+        return;
+      }
+
       const startup: TurnSubmission = {
         controller: new AbortController(),
         phase: "preTurnSubmit",
@@ -1075,7 +1103,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           connection.bridgeUrl,
           connection.sessionToken,
           sessionId,
-          { prompt, context: currentContext },
+          request,
           { signal: startup.controller.signal },
         );
         if (!stillCurrent()) return;
@@ -1092,6 +1120,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         if (!stillCurrent()) return;
         if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
         else if (activeAssistantMsgIdRef.current === assistantMsgId) {
+          if (error instanceof BridgeClientError && error.code === "payload_too_large") {
+            setMessages((previous) => previous.filter(({ id }) => id !== userMsgId && id !== assistantMsgId));
+            finishTurn("failed", error.code);
+            if (!draftPromptRef.current.trim()) setDraftPrompt(draft);
+            return;
+          }
           interruptSession(connection, mapErrorCode(error));
         }
         if (startup.phase === "preTurnSubmit" && !draftPromptRef.current.trim()) {
@@ -1104,7 +1138,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [ensureEventStream, handleAuthExpired, interruptSession, requestTurnCancellation, setDraftPrompt, setTurnErrorCode, setTurnStatus],
+    [ensureEventStream, finishTurn, handleAuthExpired, interruptSession, requestTurnCancellation, setDraftPrompt, setTurnErrorCode, setTurnStatus],
   );
 
   const resolveApproval = useCallback(

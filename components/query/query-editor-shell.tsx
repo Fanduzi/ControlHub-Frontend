@@ -742,17 +742,16 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       }
       localWorkspaceChangedRef.current = true;
       setActiveTab("worksheet");
-      return { ok: true, worksheetId: session.active.id };
+      return { ok: true, worksheetId: session.active.id, localOnly: workspaceVersionRef.current === null };
     }, { sqlSupported: isSqlInsertTarget && workspaceHydrated });
   }, [registerQueryInsertHandler, session, isSqlInsertTarget, workspaceHydrated]);
 
-  // A local draft that a load failure never persisted disappears with its
-  // session; release the Copilot "Inserted" lock so the draft can be reinserted.
   const worksheetIdKey = worksheets.map((worksheet) => worksheet.id).join("\n");
+  const workspaceAuthoritative = workspaceVersion !== null;
   useEffect(() => {
     if (!workspaceHydrated) return;
-    syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)));
-  }, [session, workspaceHydrated, worksheetIdKey, syncInsertedWorksheets]);
+    syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)), { authoritative: workspaceAuthoritative });
+  }, [session, workspaceHydrated, workspaceAuthoritative, worksheetIdKey, syncInsertedWorksheets]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));
