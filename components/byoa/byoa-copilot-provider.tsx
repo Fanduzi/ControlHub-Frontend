@@ -163,7 +163,10 @@ export interface ByoaCopilotContextValue {
   insertedProposalKeys: ReadonlyMap<string, InsertedWorksheet>;
   markProposalInserted: (proposalKey: string, worksheetId?: string, localOnly?: boolean) => void;
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
-  syncInsertedWorksheets: (activeWorksheetIds: ReadonlySet<string>, options: { authoritative: boolean }) => void;
+  syncInsertedWorksheets: (
+    activeWorksheetIds: ReadonlySet<string> | null,
+    options: { authoritative: boolean; persistedIds?: ReadonlySet<string> },
+  ) => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
   beginSignOut: () => void;
@@ -406,17 +409,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const syncInsertedWorksheets = useCallback((
-    activeWorksheetIds: ReadonlySet<string>,
-    { authoritative }: { authoritative: boolean },
+  const syncInsertedWorksheets = useCallback<ByoaCopilotContextValue["syncInsertedWorksheets"]>((
+    activeWorksheetIds,
+    { authoritative, persistedIds },
   ) => {
     setInsertedProposalKeys((previous) => {
       let next: Map<string, InsertedWorksheet> | undefined;
       for (const [proposalKey, { worksheetId, localOnly }] of previous) {
-        if (worksheetId === null || (!authoritative && !localOnly)) continue;
-        if (!activeWorksheetIds.has(worksheetId)) {
+        if (worksheetId === null) continue;
+        if (activeWorksheetIds && (authoritative || localOnly) && !activeWorksheetIds.has(worksheetId)) {
           (next ??= new Map(previous)).delete(proposalKey);
-        } else if (authoritative && localOnly) {
+        } else if (localOnly && persistedIds?.has(worksheetId)) {
           (next ??= new Map(previous)).set(proposalKey, { worksheetId, localOnly: false });
         }
       }
@@ -1118,8 +1121,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         }
       } catch (error) {
         if (!stillCurrent()) return;
-        if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
-        else if (activeAssistantMsgIdRef.current === assistantMsgId) {
+        if (isBridgeAuthError(error)) {
+          handleAuthExpired(connectionGen);
+          if (!draftPromptRef.current.trim()) setDraftPrompt(draft);
+          return;
+        }
+        if (activeAssistantMsgIdRef.current === assistantMsgId) {
           if (error instanceof BridgeClientError && error.code === "payload_too_large") {
             setMessages((previous) => previous.filter(({ id }) => id !== userMsgId && id !== assistantMsgId));
             finishTurn("failed", error.code);

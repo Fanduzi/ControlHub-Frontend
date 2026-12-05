@@ -162,6 +162,16 @@ describe("lib/byoa-sql-extract", () => {
     expect(proposals).toEqual(accepted);
   });
 
+  it("rejects bare ClickHouse count aliases that conflict with governed SQL syntax", () => {
+    const rejected = ["OVER", "FILTER", "WINDOW", "QUALIFY"];
+    expect(rejected.filter((alias) =>
+      isReadOnlySqlProposal(`SELECT count(*) ${alias} FROM events`, "clickhouse"),
+    )).toEqual([]);
+    for (const alias of ["cnt", "total", '"OVER"']) {
+      expect(isReadOnlySqlProposal(`SELECT count(*) ${alias} FROM events`, "clickhouse"), alias).toBe(true);
+    }
+  });
+
   it("matches ClickHouse predicate depth to the backend AST height", () => {
     const where = "SELECT id FROM events WHERE ";
     const wrapped = (expression: string, depth: number) =>

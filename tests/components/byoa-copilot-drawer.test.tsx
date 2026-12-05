@@ -724,6 +724,43 @@ describe("ByoaCopilotDrawer", () => {
     expect(deletes).toBe(0);
   });
 
+  it("keeps the unsent prompt when an already-submitted turn is rejected with 401", async () => {
+    const user = userEvent.setup();
+    let turnPosts = 0;
+    const sse = createControlledSseStream();
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return pairingResponse("token-test");
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(sse.stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) {
+        turnPosts += 1;
+        return new Response(JSON.stringify({ code: "unauthorized" }), { status: 401 });
+      }
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected bridge route ${url}`);
+    });
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    const prompt = "Explain the failing order query";
+    await user.type(await screen.findByTestId("byoa-prompt-input"), prompt);
+    await user.click(screen.getByTestId("byoa-send-button"));
+
+    await waitFor(() => expect(screen.getByTestId("byoa-copilot-drawer"))
+      .toHaveAttribute("data-connection-status", "disconnected"));
+    expect(turnPosts).toBe(1);
+    expect(screen.getByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-AGAIN");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue(prompt);
+    expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
+  });
+
   it.each(["en", "zh-CN"] as const)("gives localized recovery guidance when the agent exits in %s", async (locale) => {
     const { emit } = await startTurn({ locale });
     await act(async () => { emit(1, "turn.failed", { code: "process_exited" }); });

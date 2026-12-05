@@ -310,6 +310,15 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     setWorkspaceVersion(next);
   }, []);
 
+  const { registerQueryInsertHandler, syncInsertedWorksheets } = useByoaCopilotActions();
+  const confirmInsertedWorksheets = useCallback((snapshot: readonly QueryWorkspaceWorksheet[]) => {
+    // A server response confirms persistence independently of any mounted worksheet list.
+    syncInsertedWorksheets(null, {
+      authoritative: false,
+      persistedIds: new Set(snapshot.map((worksheet) => worksheet.id)),
+    });
+  }, [syncInsertedWorksheets]);
+
   const loadWorkspace = useCallback(async (replaceEmpty = false) => {
     try {
       const workspace = await getQueryWorkspace();
@@ -337,6 +346,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       } else {
         savedWorkspaceSignatureRef.current = "[]";
       }
+      confirmInsertedWorksheets(workspace.worksheets);
       applyWorkspaceVersion(workspace.version);
       setWorkspaceProblem(null);
       setWorkspaceConflict(false);
@@ -344,7 +354,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     } catch {
       setWorkspaceProblem("load");
     }
-  }, [session, applyWorkspaceVersion]);
+  }, [session, applyWorkspaceVersion, confirmInsertedWorksheets]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -388,15 +398,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         const serverSignature = JSON.stringify(workspace.worksheets);
         if (
           serverSignature === attemptedSignature ||
-          serverSignature === latestWorkspaceSignatureRef.current
+          serverSignature === latestWorkspaceSignatureRef.current ||
+          serverSignature === savedWorkspaceSignatureRef.current
         ) {
+          confirmInsertedWorksheets(workspace.worksheets);
           applyWorkspaceVersion(workspace.version);
           savedWorkspaceSignatureRef.current = serverSignature;
-          setWorkspaceProblem(null);
-          return;
-        }
-        if (serverSignature === savedWorkspaceSignatureRef.current) {
-          applyWorkspaceVersion(workspace.version);
           setWorkspaceProblem(null);
           return;
         }
@@ -407,7 +414,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         if (persistAliveRef.current) setWorkspaceProblem("save");
       }
     },
-    [applyWorkspaceVersion],
+    [applyWorkspaceVersion, confirmInsertedWorksheets],
   );
 
   const saveWorkspace = useCallback(function persistWorkspace(
@@ -425,6 +432,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     workspaceSaveInFlightRef.current = true;
     void putQueryWorkspace(version, snapshot, persistAbortRef.current?.signal).then(
       (workspace) => {
+        confirmInsertedWorksheets(snapshot);
         if (!persistAliveRef.current) {
           workspaceSaveInFlightRef.current = false;
           queuedWorkspaceSaveRef.current = null;
@@ -460,7 +468,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         void reconcileWorkspaceSaveFailure(signature);
       },
     );
-  }, [applyWorkspaceVersion, reconcileWorkspaceSaveFailure]);
+  }, [applyWorkspaceVersion, confirmInsertedWorksheets, reconcileWorkspaceSaveFailure]);
 
   useEffect(() => {
     if (
@@ -693,7 +701,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     targetsByIdRef.current = targetsById;
   }, [targetsById]);
 
-  const { registerQueryInsertHandler, syncInsertedWorksheets } = useByoaCopilotActions();
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
       if (!workspaceHydratedRef.current) {
@@ -742,16 +749,17 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       }
       localWorkspaceChangedRef.current = true;
       setActiveTab("worksheet");
-      return { ok: true, worksheetId: session.active.id, localOnly: workspaceVersionRef.current === null };
+      return { ok: true, worksheetId: session.active.id, localOnly: true };
     }, { sqlSupported: isSqlInsertTarget && workspaceHydrated });
   }, [registerQueryInsertHandler, session, isSqlInsertTarget, workspaceHydrated]);
 
   const worksheetIdKey = worksheets.map((worksheet) => worksheet.id).join("\n");
-  const workspaceAuthoritative = workspaceVersion !== null;
   useEffect(() => {
     if (!workspaceHydrated) return;
-    syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)), { authoritative: workspaceAuthoritative });
-  }, [session, workspaceHydrated, workspaceAuthoritative, worksheetIdKey, syncInsertedWorksheets]);
+    syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)), {
+      authoritative: workspaceVersion !== null && !workspaceConflict && workspaceProblem !== "load",
+    });
+  }, [session, workspaceHydrated, workspaceVersion, workspaceConflict, workspaceProblem, worksheetIdKey, syncInsertedWorksheets]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));

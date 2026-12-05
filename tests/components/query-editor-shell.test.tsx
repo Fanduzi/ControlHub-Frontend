@@ -488,28 +488,42 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     }));
     expect(result.current.canInsertSql).toBe(true);
     act(() => {
-      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true, worksheetId: expect.any(String), localOnly: false });
+      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true, worksheetId: expect.any(String), localOnly: true });
     });
     expect(screen.getByRole("tab", { name: "Orders draft" })).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(draft.sql);
   });
 
-  it.each(["unsaved", "saved"])("reconciles the Inserted marker for a %s Copilot draft across a failed remount", async (kind) => {
+  it.each([
+    "unsaved", "left before autosave", "saved", "retry then reload", "retry then remount",
+  ])("reconciles the Inserted marker across workspace loads (%s)", async (kind) => {
+    const conflict = kind === "retry then reload" || kind === "retry then remount";
+    const expectsSave = kind === "saved" || conflict;
     const user = userEvent.setup();
     const workspace = {
       version: 3,
       updatedAt: "2026-08-30T00:00:00Z",
       worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
     };
-    if (kind === "saved") mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+    if (kind !== "unsaved") mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
     mockGetQueryWorkspace.mockRejectedValue(new Error("workspace unavailable"));
-    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => ({
-      ...workspace, version: version + 1, worksheets,
-    }));
+    const saveResponse = Promise.withResolvers<void>();
+    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => {
+      const saved = { ...workspace, version: version + 1, worksheets };
+      if (kind === "retry then reload") await saveResponse.promise;
+      if (kind === "retry then remount") {
+        mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+        throw new Error("workspace save response lost");
+      }
+      return saved;
+    });
     const target = buildReadyTarget();
     const proposedSql = "SELECT id FROM events LIMIT 2;";
+    const fallbackSql = "SELECT id FROM events LIMIT 3;";
+    const proposals = (conflict ? [proposedSql, fallbackSql] : [proposedSql])
+      .map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n\n");
     const events = [
-      { seq: 1, type: "message.delta", payload: { delta: `\`\`\`sql\n${proposedSql}\n\`\`\`` } },
+      { seq: 1, type: "message.delta", payload: { delta: proposals } },
       { seq: 2, type: "turn.completed", payload: { stopReason: "end_turn" } },
     ].map((event) => `data: ${JSON.stringify({ ...event, sessionId: "session", turnId: "turn" })}\n\n`).join("");
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -545,32 +559,69 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       const { rerender } = render(surface(true));
       if (kind === "unsaved") {
         expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+      } else {
+        await screen.findByRole("tab", { name: "Orders draft" });
       }
       await user.click(await screen.findByTestId("query-workbench-byoa-trigger"));
       await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
       await user.click(screen.getByTestId("byoa-connect-button"));
       await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
       await user.click(screen.getByTestId("byoa-send-button"));
-      const insert = await screen.findByTestId("byoa-insert-sql-button");
+      const [insert, fallbackInsert] = await screen.findAllByTestId("byoa-insert-sql-button");
       expect(insert).toBeEnabled();
-      await user.click(insert);
+      fireEvent.click(insert!);
       expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
       expect(insert).toBeDisabled();
 
-      if (kind === "saved") {
+      if (expectsSave) {
         await waitFor(() => expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1));
-        const saved: Awaited<ReturnType<typeof putQueryWorkspace>> = await mockPutQueryWorkspace.mock.results[0]!.value;
+        const [version, worksheets] = mockPutQueryWorkspace.mock.calls[0]!;
+        const saved = { ...workspace, version: version + 1, worksheets };
         const drafts = saved.worksheets.filter((worksheet) => worksheet.statement === proposedSql);
         expect(drafts).toHaveLength(1);
         const draftName = drafts[0]!.name;
 
+        if (kind === "retry then remount") {
+          // A dropped PUT response requires a GET to confirm the snapshot.
+          await waitFor(() => expect(mockGetQueryWorkspace).toHaveBeenCalledTimes(2));
+        }
         rerender(surface(false));
+        // A successful PUT can acknowledge the draft after the shell unmounts.
+        await act(async () => saveResponse.resolve());
         rerender(surface(true));
         expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
         expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
         expect(insert).toBeDisabled();
 
         mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+        if (conflict) {
+          await user.click(fallbackInsert!);
+          expect(fallbackInsert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(fallbackSql);
+          await user.click(screen.getByRole("button", { name: "Retry" }));
+          const reload = await screen.findByRole("button", { name: "Reload workspace" });
+          expect(fallbackInsert).toBeDisabled();
+
+          if (kind === "retry then remount") {
+            rerender(surface(false));
+            rerender(surface(true));
+            expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+          } else {
+            expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+            expect(insert).toBeDisabled();
+            mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+            await user.click(reload);
+            expect(await screen.findByRole("tab", { name: draftName })).toBeInTheDocument();
+          }
+
+          expect(fallbackInsert).toBeEnabled();
+          expect(fallbackInsert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+          return;
+        }
+
         await user.click(screen.getByRole("button", { name: "Retry" }));
         const restoredTab = await screen.findByRole("tab", { name: draftName });
         await user.click(restoredTab);
@@ -597,8 +648,10 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
         return;
       }
 
+      expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
       rerender(surface(false));
       rerender(surface(true));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
 
       const rearmed = await screen.findByTestId("byoa-insert-sql-button");
       await waitFor(() => expect(rearmed).toBeEnabled());

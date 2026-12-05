@@ -291,15 +291,19 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
 }
 
 const CLICKHOUSE_UNSUPPORTED_KEYWORDS = new Set([
-  "SELECT", "DISTINCT", "UNION", "INTERSECT", "EXCEPT", "WITH", "WINDOW", "PREWHERE", "HAVING",
+  "SELECT", "DISTINCT", "UNION", "INTERSECT", "EXCEPT", "WITH", "OVER", "WINDOW", "PREWHERE", "HAVING",
   "SETTINGS", "FORMAT", "JOIN", "FINAL", "SAMPLE", "OFFSET", "CUBE", "ROLLUP", "TOTALS",
   "FILL", "INTERPOLATE", "TOP",
 ]);
 const CLICKHOUSE_CLAUSE_KEYWORDS = new Set(["WHERE", "GROUP", "ORDER", "LIMIT"]);
-// Reserved words and modifiers that the projection and clause checks above do not cover.
+// Reserved words, projection modifiers, and operators rejected as bare aliases by
+// clickhouse-sql-parser v0.5.7, plus FILTER and QUALIFY for governed proposals.
 const CLICKHOUSE_DISALLOWED_BARE_ALIASES = new Set([
-  "AND", "APPLY", "BETWEEN", "CASE", "CROSS", "DESCRIBE", "ELSE", "EXPLAIN", "GLOBAL", "ILIKE", "IN",
-  "INNER", "INTERVAL", "IS", "LIKE", "NOT", "ON", "OPTIMIZE", "OR", "REGEXP", "SHOW", "THEN", "USING", "WHEN",
+  "ALTER", "AND", "APPLY", "AS", "BETWEEN", "BY", "CASE", "CREATE", "CROSS", "DESCRIBE", "DISTINCT",
+  "DROP", "ELSE", "EXCEPT", "EXPLAIN", "FILTER", "FORMAT", "FROM", "GLOBAL", "GRANT", "GROUP", "HAVING",
+  "ILIKE", "IN", "INNER", "INSERT", "INTERVAL", "INTO", "IS", "KILL", "LIKE", "LIMIT", "NOT", "OFFSET",
+  "ON", "OPTIMIZE", "OR", "ORDER", "OVER", "PREWHERE", "QUALIFY", "REGEXP", "RENAME", "REPLACE", "SELECT",
+  "SETTINGS", "SHOW", "THEN", "TRUNCATE", "UNION", "USE", "USING", "WHEN", "WHERE", "WINDOW", "WITH",
 ]);
 
 function sqlKeyword(token: SqlToken | undefined): string | undefined {
