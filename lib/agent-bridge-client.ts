@@ -112,6 +112,7 @@ const BRIDGE_EVENT_TYPES = [
   "session.ready",
   "turn.started",
   "message.delta",
+  "assistant.delta",
   "reasoning.delta",
   "tool.started",
   "tool.progress",

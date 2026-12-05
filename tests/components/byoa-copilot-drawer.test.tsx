@@ -1566,6 +1566,33 @@ describe("ByoaCopilotDrawer", () => {
     await waitFor(() => expect(opener).toHaveFocus());
   });
 
+  it("moves focus from a worksheet control into the drawer when it becomes modal", async () => {
+    const viewport = Object.assign(new EventTarget(), { matches: false });
+    vi.stubGlobal("matchMedia", vi.fn((query: string) =>
+      query === "(width < 64rem)" ? viewport : { matches: false },
+    ));
+    const user = userEvent.setup();
+    renderHarness();
+    await user.click(screen.getByTestId("open-drawer-btn"));
+    const drawer = screen.getByTestId("byoa-copilot-drawer");
+    expect(drawer).not.toHaveAttribute("aria-modal");
+    await act(async () => { await new Promise(requestAnimationFrame); });
+    const worksheetControl = screen.getByTestId("harness-query-trigger");
+    act(() => worksheetControl.focus());
+    expect(worksheetControl).toHaveFocus();
+
+    act(() => {
+      viewport.matches = true;
+      viewport.dispatchEvent(new Event("change"));
+    });
+
+    expect(drawer).toHaveAttribute("aria-modal", "true");
+    expect(drawer).toContainElement(document.activeElement as HTMLElement);
+    expect(worksheetControl).not.toHaveFocus();
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(worksheetControl).toHaveFocus();
+  });
+
   it.each([false, true])("locks background scroll on html and body only for an open mobile modal (mobile=%s)", async (mobile) => {
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: mobile, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
     const user = userEvent.setup();
@@ -1747,9 +1774,16 @@ describe("ByoaCopilotDrawer", () => {
   });
 
   it.each([
-    { stopBeforeStarted: false },
-    { stopBeforeStarted: true },
-  ])("streams an accepted turn whose 202 body fails before turn.started (stopBeforeStarted: $stopBeforeStarted)", async ({ stopBeforeStarted }) => {
+    { stopBeforeStarted: false, type: "turn.started", payload: {} },
+    { stopBeforeStarted: true, type: "turn.started", payload: {} },
+    { stopBeforeStarted: true, type: "message.delta", payload: { delta: "Answer" } },
+    { stopBeforeStarted: true, type: "assistant.delta", payload: { delta: "Answer" } },
+    { stopBeforeStarted: true, type: "reasoning.delta", payload: { delta: "Thinking" } },
+    { stopBeforeStarted: true, type: "tool.started", payload: { toolCallId: "tool", name: "inspect" } },
+    { stopBeforeStarted: true, type: "tool.progress", payload: { toolCallId: "tool", message: "Inspecting" } },
+    { stopBeforeStarted: true, type: "tool.completed", payload: { toolCallId: "tool", status: "completed" } },
+    { stopBeforeStarted: true, type: "approval.requested", payload: { approvalId: "approval", title: "Inspect" } },
+  ] as const)("recovers a failed 202 body from first event $type (stopBeforeStarted: $stopBeforeStarted)", async ({ stopBeforeStarted, type, payload }) => {
     const user = userEvent.setup();
     const sse = createControlledSseStream();
     const turnId = `turn-${stopBeforeStarted ? "stopped" : "streamed"}`;
@@ -1797,12 +1831,26 @@ describe("ByoaCopilotDrawer", () => {
     }
 
     await act(async () => {
-      sse.emit({ seq: 1, sessionId: "session", turnId, type: "turn.started", payload: {}, timestamp: "" });
+      sse.emit({ seq: 1, sessionId: "session", turnId, type, payload, timestamp: "" });
     });
     const cancelRequests = () => fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/cancel")).length;
     if (stopBeforeStarted) {
-      await waitFor(() => expect(cancelRequests()).toBe(1));
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:4318/v1/sessions/session/cancel",
+        expect.objectContaining({ method: "POST" }),
+      );
       expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.canceling);
+      await act(async () => {
+        sse.emit({ seq: 2, sessionId: "session", turnId: "other-turn", type: "turn.completed", payload: {}, timestamp: "" });
+      });
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.canceling);
+      await act(async () => {
+        sse.emit({ seq: 3, sessionId: "session", turnId, type: "turn.completed", payload: { stopReason: "cancelled" }, timestamp: "" });
+      });
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.canceled);
+      expect(screen.queryByTestId("byoa-stop-button")).not.toBeInTheDocument();
+      expect(cancelRequests()).toBe(1);
+      expect(deletes).toBe(0);
       return;
     }
     await waitFor(() => expect(screen.getByTestId("byoa-status-live"))

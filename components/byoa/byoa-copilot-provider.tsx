@@ -51,7 +51,7 @@ const MAX_BRIDGE_JSON_BODY_BYTES = 64 * 1024;
 // Any of these proves the bridge accepted a turn even if the POST's
 // acknowledgment is still in flight.
 const TURN_LIFECYCLE_EVENT_TYPES: ReadonlySet<BridgeEvent["type"]> = new Set([
-  "turn.started", "message.delta", "reasoning.delta", "tool.started", "tool.progress",
+  "turn.started", "message.delta", "assistant.delta", "reasoning.delta", "tool.started", "tool.progress",
   "tool.completed", "approval.requested", "turn.completed", "turn.failed",
 ]);
 
@@ -102,11 +102,11 @@ export type QueryInsertResult =
   | { ok: true; worksheetId?: string; localOnly?: boolean }
   | { ok: false; reason: "limit" | "capacity" | "unavailable" | "target_mismatch" };
 
-type InsertedWorksheetStatus = "local" | "persisted" | "detached" | "closed";
+type InsertedWorksheet = { persisted: boolean; presence: "live" | "absent" | "closed" };
 type InsertedProposal = {
   // Every worksheet ever created from this proposal, so a reload that restores
   // one still re-marks the proposal even if a later insert reused its key.
-  worksheets: Map<string, InsertedWorksheetStatus>;
+  worksheets: Map<string, InsertedWorksheet>;
   untracked?: boolean;
 };
 
@@ -325,12 +325,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [turnErrorCode, setTurnErrorCodeState] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
   const [insertedProposals, setInsertedProposals] = useState<ReadonlyMap<string, InsertedProposal>>(() => new Map());
+  const [workspaceDegraded, setWorkspaceDegraded] = useState(false);
   const insertedProposalKeys = useMemo<ReadonlyMap<string, string | null>>(() => {
     const keys = new Map<string, string | null>();
     for (const [proposalKey, { worksheets, untracked }] of insertedProposals) {
       let activeWorksheetId: string | null = null;
-      for (const [worksheetId, status] of worksheets) {
-        if (status === "local" || status === "persisted") {
+      for (const [worksheetId, { presence, persisted }] of worksheets) {
+        if (presence === "live" || (workspaceDegraded && presence === "absent" && persisted)) {
           activeWorksheetId = worksheetId;
           break;
         }
@@ -338,7 +339,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       if (untracked || activeWorksheetId !== null) keys.set(proposalKey, activeWorksheetId);
     }
     return keys;
-  }, [insertedProposals]);
+  }, [insertedProposals, workspaceDegraded]);
   const [pendingApprovals, setPendingApprovalsState] = useState<ByoaPendingApproval[]>([]);
   const [querySqlSupported, setQuerySqlSupported] = useState<boolean | null>(null);
   const isOnQueryWorkbench = querySqlSupported !== null;
@@ -434,10 +435,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setInsertedProposals((previous) => {
       const current = previous.get(proposalKey);
       const worksheets = new Map(current?.worksheets);
-      if (worksheetId) worksheets.set(worksheetId, localOnly ? "local" : "persisted");
       const untracked = current?.untracked === true || !worksheetId;
-      if (current && current.untracked === untracked &&
-        (!worksheetId || current.worksheets.get(worksheetId) === worksheets.get(worksheetId))) {
+      if (worksheetId) {
+        const worksheet = worksheets.get(worksheetId);
+        const persisted = !localOnly || worksheet?.persisted === true;
+        if (worksheet?.presence === "live" && worksheet.persisted === persisted) return previous;
+        worksheets.set(worksheetId, { persisted, presence: "live" });
+      } else if (current?.untracked) {
         return previous;
       }
       return new Map(previous).set(proposalKey, { worksheets, untracked });
@@ -448,34 +452,26 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     activeWorksheetIds,
     { authoritative = false, persistedIds, removedIds } = {},
   ) => {
+    if (activeWorksheetIds) setWorkspaceDegraded(!authoritative);
     setInsertedProposals((previous) => {
       let next: Map<string, InsertedProposal> | undefined;
       for (const [proposalKey, proposal] of previous) {
-        const worksheets = new Map(proposal.worksheets);
-        let changed = false;
-        for (const [worksheetId, status] of worksheets) {
+        let worksheets: Map<string, InsertedWorksheet> | undefined;
+        for (const [worksheetId, worksheet] of proposal.worksheets) {
           const removed = removedIds?.has(worksheetId) === true;
-          let nextStatus = status;
-          if (removed) {
-            nextStatus = "closed";
-          } else {
-            // A server confirmation never un-closes an explicitly closed tab.
-            if (persistedIds?.has(worksheetId) && status !== "closed") nextStatus = "persisted";
-            if (activeWorksheetIds?.has(worksheetId)) {
-              // A workspace load actually restored the tab into the live editor.
-              if (nextStatus === "closed" || nextStatus === "detached") nextStatus = "persisted";
-            } else if (activeWorksheetIds) {
-              if (nextStatus === "local" || (nextStatus === "persisted" && authoritative)) {
-                nextStatus = "detached";
-              }
-            }
+          const persisted = worksheet.persisted || (!removed && persistedIds?.has(worksheetId) === true);
+          let presence = worksheet.presence;
+          if (removed) presence = "closed";
+          if (activeWorksheetIds?.has(worksheetId)) {
+            presence = "live";
+          } else if (activeWorksheetIds && presence === "live") {
+            presence = "absent";
           }
-          if (nextStatus !== status) {
-            worksheets.set(worksheetId, nextStatus);
-            changed = true;
+          if (presence !== worksheet.presence || persisted !== worksheet.persisted) {
+            (worksheets ??= new Map(proposal.worksheets)).set(worksheetId, { persisted, presence });
           }
         }
-        if (changed) (next ??= new Map(previous)).set(proposalKey, { ...proposal, worksheets });
+        if (worksheets) (next ??= new Map(previous)).set(proposalKey, { ...proposal, worksheets });
       }
       return next ?? previous;
     });
@@ -653,10 +649,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     ) => setMessages((previous) => previous.map((message) =>
       message.id === targetId ? updater(message) : message,
     ));
-    // SSE can outrun the turn POST's 202 body, so the first lifecycle event
-    // proves the turn is streaming even when sendTurn never saw its turnId.
-    const markStreaming = () => {
+    // SSE can name the turn even when the POST's 202 body was unreadable.
+    const observeActiveTurn = (turnId = event.turnId) => {
+      if (typeof turnId === "string" && turnId && !activeTurnIdRef.current) {
+        activeTurnIdRef.current = turnId;
+        updateActiveAssistant((message) => message.turnId ? message : { ...message, turnId });
+      }
       if (turnStatusRef.current === "starting") setTurnStatus("streaming");
+      if (activeTurnIdRef.current) void requestTurnCancellation();
     };
 
     switch (event.type) {
@@ -664,18 +664,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         break;
       case "turn.started": {
         const payload = event.payload as TurnStartedPayload;
-        const turnId = event.turnId ?? payload.turnId;
-        if (typeof turnId === "string" && turnId) {
-          activeTurnIdRef.current = turnId;
-          updateActiveAssistant((msg) => ({ ...msg, turnId }));
-          markStreaming();
-          void requestTurnCancellation();
-        }
+        observeActiveTurn(event.turnId ?? payload.turnId);
         break;
       }
+      case "assistant.delta":
       case "message.delta": {
         const payload = event.payload as MessageDeltaPayload;
-        markStreaming();
+        observeActiveTurn();
         if (typeof payload.delta === "string" && payload.delta.length > 0) {
           updateActiveAssistant((msg) => ({
             ...msg,
@@ -686,7 +681,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       }
       case "reasoning.delta": {
         const payload = event.payload as ReasoningDeltaPayload;
-        markStreaming();
+        observeActiveTurn();
         if (typeof payload.delta === "string" && payload.delta.length > 0) {
           updateActiveAssistant((msg) => ({
             ...msg,
@@ -697,7 +692,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       }
       case "tool.started": {
         const payload = event.payload as ToolStartedPayload;
-        markStreaming();
+        observeActiveTurn();
         const toolCallId =
           typeof payload.toolCallId === "string" && payload.toolCallId
             ? payload.toolCallId
@@ -722,6 +717,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         break;
       }
       case "tool.progress": {
+        observeActiveTurn();
         const payload = event.payload as ToolProgressPayload;
         if (typeof payload.toolCallId !== "string" || !payload.toolCallId) break;
         const progressMessage =
@@ -737,6 +733,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         break;
       }
       case "tool.completed": {
+        observeActiveTurn();
         const payload = event.payload as ToolCompletedPayload;
         if (typeof payload.toolCallId !== "string" || !payload.toolCallId) break;
         const status: ByoaToolCallItem["status"] =
@@ -773,6 +770,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         break;
       }
       case "approval.requested": {
+        observeActiveTurn();
         const payload = event.payload as ApprovalRequestedPayload;
         if (typeof payload.approvalId !== "string" || !payload.approvalId) break;
         const approval: ByoaPendingApproval = {

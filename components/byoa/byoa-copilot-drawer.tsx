@@ -594,6 +594,14 @@ export function ByoaCopilotDrawer() {
     };
   }, [open, setOpen]);
 
+  useEffect(() => {
+    if (!open || !isMobileViewport) return;
+    const active = document.activeElement;
+    if (drawerRef.current?.contains(active)) return;
+    if (active instanceof HTMLElement && active !== document.body) previousFocusRef.current = active;
+    closeButtonRef.current?.focus();
+  }, [open, isMobileViewport]);
+
   const lastMessage = messages.at(-1);
   const tailProgressKey = lastMessage
     ? JSON.stringify([

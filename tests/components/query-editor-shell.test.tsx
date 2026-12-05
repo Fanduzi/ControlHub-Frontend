@@ -758,21 +758,30 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
           }
           if (!retryConfirmsDraft) await act(async () => saveResponse.resolve());
         }
+        expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+        if (retryBeforeCommit || successfulRemount) {
+          expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          expect(insert).toBeEnabled();
+
+          // Use the workbench's Reload action after a save detects the newer server version.
+          mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
+          mockGetQueryWorkspace.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
+          fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: "SELECT 3" } });
+          await user.click(await screen.findByRole("button", { name: "Reload workspace" }));
+          expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2);
+          return;
+        }
         if (!retryConfirmsDraft) {
+          expect(screen.getByRole("alert")).toHaveTextContent("Could not load your workspace.");
           expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
           expect(insert).toBeDisabled();
         }
 
         mockGetQueryWorkspace.mockResolvedValueOnce(saved);
-        if (retryBeforeCommit || successfulRemount) {
-          rerender(surface(false));
-          rerender(surface(true));
-          expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
-          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
-          expect(insert).toBeDisabled();
-          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
-          return;
-        }
         if (conflict) {
           await user.click(fallbackInsert!);
           expect(fallbackInsert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
