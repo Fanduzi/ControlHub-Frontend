@@ -761,12 +761,79 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
   });
 
+  it.each([
+    { phase: "pending", accepted: false },
+    { phase: "accepted", accepted: true },
+  ])("recovers from a reconnect 401 with a $phase turn POST", async ({ accepted }) => {
+    const user = userEvent.setup();
+    const sse = createControlledSseStream();
+    const post = Promise.withResolvers<Response>();
+    const postStarted = Promise.withResolvers<AbortSignal>();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-first"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockImplementationOnce((_url: string, init: RequestInit) => {
+        const signal = init.signal!;
+        signal.addEventListener("abort", () => post.reject(signal.reason), { once: true });
+        postStarted.resolve(signal);
+        return post.promise;
+      })
+      .mockResolvedValueOnce(Response.json({ code: "unauthorized" }, { status: 401 }))
+      .mockResolvedValueOnce(pairingResponse("token-again"));
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    const prompt = "Explain the failing order query";
+    await user.type(await screen.findByTestId("byoa-prompt-input"), prompt);
+    await user.click(screen.getByTestId("byoa-send-button"));
+    const signal = await postStarted.promise;
+    if (accepted) {
+      await act(async () => post.resolve(Response.json({ turnId: "turn" }, { status: 202 })));
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.streaming);
+    }
+    expect(screen.getByTestId("byoa-prompt-input")).toHaveValue("");
+
+    await act(async () => sse.close());
+    expect(await screen.findByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+    expect(signal.aborted).toBe(!accepted);
+
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-AGAIN");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue(accepted ? "" : prompt);
+  });
+
   it.each(["en", "zh-CN"] as const)("gives localized recovery guidance when the agent exits in %s", async (locale) => {
     const { emit } = await startTurn({ locale });
     await act(async () => { emit(1, "turn.failed", { code: "process_exited" }); });
     const error = (locale === "en" ? en : zhCN).byoa.errors.process_exited;
     expect(screen.getByTestId("byoa-turn-error")).toHaveTextContent(error);
     expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(error);
+  });
+
+  it("labels an empty workspace according to the selected adapter", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValueOnce(Response.json({
+      sessionToken: "token-test",
+      expiresAt: "2026-12-05T20:00:00Z",
+      capabilities: {
+        ...MOCK_CAPABILITIES,
+        adapters: MOCK_CAPABILITIES.adapters.map(({ id, displayName }) => ({ id, displayName, available: true })),
+        workspaces: [],
+      },
+    }));
+    renderHarness({ openInitially: true });
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+
+    const adapter = await screen.findByTestId("byoa-adapter-select");
+    const workspace = within(screen.getByTestId("byoa-workspace-select"));
+    expect(adapter).toHaveValue("codex");
+    expect(workspace.getByRole("option")).toHaveTextContent(en.byoa.controls.workspaceSandboxOnly);
+    await user.selectOptions(adapter, "acp");
+    expect(workspace.getByRole("option")).toHaveTextContent("Empty scratch workspace (runtime-managed isolation)");
+    await user.selectOptions(adapter, "codex");
+    expect(workspace.getByRole("option")).toHaveTextContent(en.byoa.controls.workspaceSandboxOnly);
   });
 
   it("rejects non-loopback URLs fail-closed and surfaces 401/429 errors without persisting tokens to web storage", async () => {

@@ -160,6 +160,17 @@ function sqlFileScope(worksheet: Worksheet): string {
   return JSON.stringify([id, targetResourceId, activeDatabase, activeSchema]);
 }
 
+function serializeWorkspaceWorksheets(worksheets: readonly QueryWorkspaceWorksheet[]): string {
+  return JSON.stringify(worksheets.map((worksheet) => ({
+    id: worksheet.id,
+    name: worksheet.name,
+    targetResourceId: worksheet.targetResourceId,
+    statement: worksheet.statement,
+    activeDatabase: worksheet.activeDatabase ?? null,
+    activeSchema: worksheet.activeSchema ?? null,
+  })));
+}
+
 type QueryEditorShellProps = {
   aiExecutionId?: string;
   clickHouseCatalog?: ClickHouseWorksheetCatalog;
@@ -292,7 +303,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   // re-renders the server page), which must not re-arm deep-link hydration.
   const explicitActiveTargetRef = useRef(explicitActiveTarget);
   const workspaceWorksheets = session.persistedSnapshot();
-  const workspaceSignature = JSON.stringify(workspaceWorksheets);
+  const workspaceSignature = serializeWorkspaceWorksheets(workspaceWorksheets);
   // Authoritative workspace version: the server only ever increases the OCC
   // version, so a late GET response or a stale debounce closure must never move
   // it backwards — a regressed version is how self-inflicted 409s happen.
@@ -334,7 +345,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           activeTargetRef.current.resourceId,
           explicitActiveTargetRef.current,
         );
-        savedWorkspaceSignatureRef.current = JSON.stringify(session.persistedSnapshot());
+        savedWorkspaceSignatureRef.current = serializeWorkspaceWorksheets(session.persistedSnapshot());
         // No restored worksheet binds the deep-linked target: open a fresh one
         // so the explicit pin survives instead of snapping to items[0]'s target.
         if (
@@ -344,7 +355,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           session.add(activeTargetRef.current.resourceId);
         }
       } else {
-        savedWorkspaceSignatureRef.current = "[]";
+        savedWorkspaceSignatureRef.current = serializeWorkspaceWorksheets(workspace.worksheets);
       }
       confirmInsertedWorksheets(workspace.worksheets);
       applyWorkspaceVersion(workspace.version);
@@ -395,7 +406,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       try {
         const workspace = await getQueryWorkspace();
         if (!persistAliveRef.current) return;
-        const serverSignature = JSON.stringify(workspace.worksheets);
+        const serverSignature = serializeWorkspaceWorksheets(workspace.worksheets);
         if (
           serverSignature === attemptedSignature ||
           serverSignature === latestWorkspaceSignatureRef.current ||
@@ -432,7 +443,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     workspaceSaveInFlightRef.current = true;
     void putQueryWorkspace(version, snapshot, persistAbortRef.current?.signal).then(
       (workspace) => {
-        confirmInsertedWorksheets(snapshot);
+        confirmInsertedWorksheets(workspace.worksheets);
         if (!persistAliveRef.current) {
           workspaceSaveInFlightRef.current = false;
           queuedWorkspaceSaveRef.current = null;

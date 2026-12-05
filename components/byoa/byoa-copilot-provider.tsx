@@ -96,7 +96,10 @@ export type QueryInsertResult =
   | { ok: true; worksheetId?: string; localOnly?: boolean }
   | { ok: false; reason: "limit" | "capacity" | "unavailable" | "target_mismatch" };
 
-type InsertedWorksheet = { worksheetId: string | null; localOnly: boolean };
+type InsertedWorksheet = {
+  worksheetId: string | null;
+  status: "local" | "persisted" | "detached_local";
+};
 
 export type QueryInsertHandler = (draft: QuerySqlDraft) => QueryInsertResult;
 
@@ -121,6 +124,8 @@ type BridgeConnection = Readonly<{
 type TurnSubmission = {
   controller: AbortController;
   phase: "preTurnSubmit" | "turnSubmitted";
+  draft: string;
+  accepted: boolean;
 };
 
 export interface ByoaCopilotContextValue {
@@ -160,8 +165,8 @@ export interface ByoaCopilotContextValue {
   isOnQueryWorkbench: boolean;
   canInsertSql: boolean;
   insertSqlIntoWorksheet: QueryInsertHandler;
-  insertedProposalKeys: ReadonlyMap<string, InsertedWorksheet>;
-  markProposalInserted: (proposalKey: string, worksheetId?: string, localOnly?: boolean) => void;
+  insertedProposalKeys: ReadonlyMap<string, string | null>;
+  markProposalInserted: (proposalKey: string, worksheetId?: string, options?: { localOnly?: boolean }) => void;
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
   syncInsertedWorksheets: (
     activeWorksheetIds: ReadonlySet<string> | null,
@@ -310,7 +315,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [streamReconnecting, setStreamReconnecting] = useState(false);
   const [turnErrorCode, setTurnErrorCodeState] = useState<string | null>(null);
   const [messages, setMessages] = useState<ByoaTranscriptMessage[]>([]);
-  const [insertedProposalKeys, setInsertedProposalKeys] = useState<ReadonlyMap<string, InsertedWorksheet>>(() => new Map());
+  const [insertedProposals, setInsertedProposals] = useState<ReadonlyMap<string, InsertedWorksheet>>(() => new Map());
+  const insertedProposalKeys = useMemo<ReadonlyMap<string, string | null>>(() => {
+    const keys = new Map<string, string | null>();
+    for (const [proposalKey, { worksheetId, status }] of insertedProposals) {
+      if (status !== "detached_local") keys.set(proposalKey, worksheetId);
+    }
+    return keys;
+  }, [insertedProposals]);
   const [pendingApprovals, setPendingApprovalsState] = useState<ByoaPendingApproval[]>([]);
   const [querySqlSupported, setQuerySqlSupported] = useState<boolean | null>(null);
   const isOnQueryWorkbench = querySqlSupported !== null;
@@ -400,11 +412,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     return sessionId;
   }, [clearCancelTimeout]);
 
-  const markProposalInserted = useCallback((proposalKey: string, worksheetId?: string, localOnly = false) => {
-    setInsertedProposalKeys((previous) => {
-      const next = { worksheetId: worksheetId ?? null, localOnly };
+  const markProposalInserted = useCallback<ByoaCopilotContextValue["markProposalInserted"]>((
+    proposalKey, worksheetId, { localOnly = false } = {},
+  ) => {
+    setInsertedProposals((previous) => {
+      const next: InsertedWorksheet = { worksheetId: worksheetId ?? null, status: localOnly ? "local" : "persisted" };
       const current = previous.get(proposalKey);
-      if (current?.worksheetId === next.worksheetId && current.localOnly === localOnly) return previous;
+      if (current?.worksheetId === next.worksheetId && current.status === next.status) return previous;
       return new Map(previous).set(proposalKey, next);
     });
   }, []);
@@ -413,14 +427,21 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     activeWorksheetIds,
     { authoritative, persistedIds },
   ) => {
-    setInsertedProposalKeys((previous) => {
+    setInsertedProposals((previous) => {
       let next: Map<string, InsertedWorksheet> | undefined;
-      for (const [proposalKey, { worksheetId, localOnly }] of previous) {
+      for (const [proposalKey, { worksheetId, status }] of previous) {
         if (worksheetId === null) continue;
-        if (activeWorksheetIds && (authoritative || localOnly) && !activeWorksheetIds.has(worksheetId)) {
-          (next ??= new Map(previous)).delete(proposalKey);
-        } else if (localOnly && persistedIds?.has(worksheetId)) {
-          (next ??= new Map(previous)).set(proposalKey, { worksheetId, localOnly: false });
+        let nextStatus = persistedIds?.has(worksheetId) ? "persisted" : status;
+        if (activeWorksheetIds && !activeWorksheetIds.has(worksheetId)) {
+          if (authoritative) {
+            (next ??= new Map(previous)).delete(proposalKey);
+            continue;
+          }
+          // A failed load can hide a draft while an earlier PUT still owns its save.
+          if (nextStatus === "local") nextStatus = "detached_local";
+        }
+        if (nextStatus !== status) {
+          (next ??= new Map(previous)).set(proposalKey, { worksheetId, status: nextStatus });
         }
       }
       return next ?? previous;
@@ -431,7 +452,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const connection = connectionRef.current;
     const sessionId = detachSession();
     setMessages([]);
-    setInsertedProposalKeys(new Map());
+    setInsertedProposals(new Map());
     setPendingApprovals([]);
     setTurnStatus("idle");
     setTurnErrorCode(null);
@@ -450,7 +471,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setCapabilities(null);
     setPendingApprovals([]);
     setMessages([]);
-    setInsertedProposalKeys(new Map());
+    setInsertedProposals(new Map());
     setTurnStatus("idle");
     setTurnErrorCode(null);
     setConnectionStatus("disconnected");
@@ -460,8 +481,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   }, [detachSession, setPendingApprovals, setTurnErrorCode, setTurnStatus]);
 
   const handleAuthExpired = useCallback((connectionGen: number) => {
-    if (connectionGen === connectionGenRef.current) clearConnection("session_expired");
-  }, [clearConnection]);
+    if (connectionGen !== connectionGenRef.current) return;
+    const submission = sendingTurnRef.current;
+    const pendingDraft = submission && !submission.accepted ? submission.draft : null;
+    clearConnection("session_expired");
+    if (pendingDraft && !draftPromptRef.current.trim()) setDraftPrompt(pendingDraft);
+  }, [clearConnection, setDraftPrompt]);
 
   const finishTurn = useCallback((
     status: "completed" | "canceled" | "failed",
@@ -1043,6 +1068,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       const startup: TurnSubmission = {
         controller: new AbortController(),
         phase: "preTurnSubmit",
+        draft,
+        accepted: false,
       };
       sendingTurnRef.current = startup;
       const connectionGen = connectionGenRef.current;
@@ -1109,6 +1136,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           request,
           { signal: startup.controller.signal },
         );
+        startup.accepted = true;
         if (!stillCurrent()) return;
 
         setMessages((previous) => previous.map((message) =>
@@ -1123,7 +1151,6 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         if (!stillCurrent()) return;
         if (isBridgeAuthError(error)) {
           handleAuthExpired(connectionGen);
-          if (!draftPromptRef.current.trim()) setDraftPrompt(draft);
           return;
         }
         if (activeAssistantMsgIdRef.current === assistantMsgId) {

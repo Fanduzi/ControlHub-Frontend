@@ -393,7 +393,7 @@ function TranscriptMessageCard({
             isOnQueryWorkbench={isOnQueryWorkbench}
             alreadyInserted={insertedProposalKeys.has(proposalKey)}
             onInsert={onInsertSql}
-            onInserted={(worksheetId, localOnly) => markProposalInserted(proposalKey, worksheetId, localOnly)}
+            onInserted={(worksheetId, localOnly) => markProposalInserted(proposalKey, worksheetId, { localOnly })}
           />
         );
       })}
@@ -1051,7 +1051,9 @@ export function ByoaCopilotDrawer() {
                     className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60"
                   >
                     {(capabilities?.workspaces.length ?? 0) === 0 ? (
-                      <option value="">{t("controls.workspaceSandboxOnly")}</option>
+                      <option value="">
+                        {selectedAdapter === "codex" ? t("controls.workspaceSandboxOnly") : t("controls.workspaceScratchOnly")}
+                      </option>
                     ) : (
                       capabilities!.workspaces.map((workspace) => (
                         <option key={workspace.id} value={workspace.id}>

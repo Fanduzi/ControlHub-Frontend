@@ -2669,6 +2669,7 @@
       "adapterUnavailable": "{name} (unavailable)",
       "workspaceLabel": "Workspace",
       "workspaceSandboxOnly": "Read-only sandbox (no local workspace)",
+      "workspaceScratchOnly": "Empty scratch workspace (runtime-managed isolation)",
       "mcpReady": "MCP ready",
       "mcpNotConfigured": "MCP not configured"
     },

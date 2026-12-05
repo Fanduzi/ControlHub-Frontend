@@ -291,7 +291,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
 }
 
 const CLICKHOUSE_UNSUPPORTED_KEYWORDS = new Set([
-  "SELECT", "DISTINCT", "UNION", "INTERSECT", "EXCEPT", "WITH", "OVER", "WINDOW", "PREWHERE", "HAVING",
+  "SELECT", "DISTINCT", "UNION", "INTERSECT", "EXCEPT", "WITH", "WINDOW", "PREWHERE", "HAVING",
   "SETTINGS", "FORMAT", "JOIN", "FINAL", "SAMPLE", "OFFSET", "CUBE", "ROLLUP", "TOTALS",
   "FILL", "INTERPOLATE", "TOP",
 ]);

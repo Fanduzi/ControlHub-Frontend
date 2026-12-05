@@ -172,6 +172,16 @@ describe("lib/byoa-sql-extract", () => {
     }
   });
 
+  it.each([
+    ["SELECT over FROM events", true],
+    ["SELECT count(*) AS over FROM events", true],
+    ["SELECT count(*) OVER FROM events", false],
+    ["SELECT count(*) OVER () FROM events", false],
+    ["SELECT count(*) AS cnt OVER () FROM events", false],
+  ] as const)("validates ClickHouse OVER in %s (accepted: %s)", (sql, accepted) => {
+    expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(accepted);
+  });
+
   it("matches ClickHouse predicate depth to the backend AST height", () => {
     const where = "SELECT id FROM events WHERE ";
     const wrapped = (expression: string, depth: number) =>

@@ -496,9 +496,13 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
 
   it.each([
     "unsaved", "left before autosave", "saved", "retry then reload", "retry then remount",
+    "save response lost with omitted schema", "late PUT after failed remount", "PUT response missing the draft",
   ])("reconciles the Inserted marker across workspace loads (%s)", async (kind) => {
     const conflict = kind === "retry then reload" || kind === "retry then remount";
-    const expectsSave = kind === "saved" || conflict;
+    const omittedSchema = kind === "save response lost with omitted schema";
+    const latePut = kind === "late PUT after failed remount";
+    const missingDraft = kind === "PUT response missing the draft";
+    const expectsSave = kind === "saved" || conflict || omittedSchema || latePut || missingDraft;
     const user = userEvent.setup();
     const workspace = {
       version: 3,
@@ -510,7 +514,17 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     const saveResponse = Promise.withResolvers<void>();
     mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => {
       const saved = { ...workspace, version: version + 1, worksheets };
-      if (kind === "retry then reload") await saveResponse.promise;
+      if (kind === "retry then reload" || latePut) await saveResponse.promise;
+      if (missingDraft) return { ...saved, worksheets: workspace.worksheets };
+      if (omittedSchema) {
+        mockGetQueryWorkspace.mockResolvedValueOnce({
+          ...saved,
+          worksheets: worksheets.map(({ id, name, targetResourceId, statement, activeDatabase }) => ({
+            id, name, targetResourceId, statement, activeDatabase,
+          })),
+        });
+        throw new Error("workspace save response lost");
+      }
       if (kind === "retry then remount") {
         mockGetQueryWorkspace.mockResolvedValueOnce(saved);
         throw new Error("workspace save response lost");
@@ -581,15 +595,23 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
         expect(drafts).toHaveLength(1);
         const draftName = drafts[0]!.name;
 
-        if (kind === "retry then remount") {
+        if (kind === "retry then remount" || omittedSchema) {
           // A dropped PUT response requires a GET to confirm the snapshot.
           await waitFor(() => expect(mockGetQueryWorkspace).toHaveBeenCalledTimes(2));
+          expect(screen.queryByRole("button", { name: "Reload workspace" })).not.toBeInTheDocument();
         }
+        if (omittedSchema) expect(drafts[0]!.activeSchema).toBeNull();
         rerender(surface(false));
         // A successful PUT can acknowledge the draft after the shell unmounts.
-        await act(async () => saveResponse.resolve());
+        if (!latePut) await act(async () => saveResponse.resolve());
         rerender(surface(true));
         expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+        if (latePut || missingDraft) {
+          expect(insert).toBeEnabled();
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          if (missingDraft) return;
+          await act(async () => saveResponse.resolve());
+        }
         expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
         expect(insert).toBeDisabled();
 
@@ -629,6 +651,7 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
         expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
         expect(insert).toBeDisabled();
         expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+        if (omittedSchema || latePut) return;
 
         const closeDrawer = async () => {
           await user.click(screen.getByTestId("byoa-drawer-close"));

@@ -2669,6 +2669,7 @@
       "adapterUnavailable": "{name}（不可用）",
       "workspaceLabel": "本地工作区",
       "workspaceSandboxOnly": "只读沙箱（无本地工作区）",
+      "workspaceScratchOnly": "空临时工作区（由外部运行时控制隔离）",
       "mcpReady": "MCP 已就绪",
       "mcpNotConfigured": "MCP 未配置"
     },
