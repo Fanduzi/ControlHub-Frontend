@@ -341,7 +341,7 @@ describe("lib/agent-bridge-client", () => {
         }, { fetchImpl }),
       })),
       {
-        endpoint: "turn start", timeoutMs: 15_000, status: 200,
+        endpoint: "turn start", timeoutMs: 15_000, status: 202,
         request: (fetchImpl: typeof fetch) => startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", {
           prompt: "Draft a query", context: buildQueryErrorContext({ targetId: 30 }),
         }, { fetchImpl }),

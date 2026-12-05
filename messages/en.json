@@ -2792,6 +2792,7 @@
       "internal_error": "The local bridge hit an internal error. Check its logs.",
       "payload_too_large": "The request or response exceeded the local bridge payload limit.",
       "protocol_mismatch": "The local bridge speaks an incompatible protocol version. Upgrade controlhub-agent-bridge.",
+      "invalid_response": "The local bridge did not acknowledge the turn. Send the prompt again.",
       "bad_request": "The local bridge rejected the request shape.",
       "not_found": "The local bridge no longer knows this session or approval.",
       "invalid_loopback_url": "Bridge URL must be a local loopback origin (127.0.0.1, localhost, or [::1]).",

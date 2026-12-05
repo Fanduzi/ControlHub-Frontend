@@ -221,7 +221,7 @@ const ALLOWED_LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const KNOWN_BRIDGE_ERROR_CODES = new Set([
   "unauthorized", "forbidden", "rate_limited", "bad_request", "not_found",
   "turn_in_progress", "session_limit_reached", "adapter_unavailable", "payload_too_large",
-  "internal_error", "protocol_mismatch", "invalid_loopback_url", "network_error",
+  "internal_error", "protocol_mismatch", "invalid_response", "invalid_loopback_url", "network_error",
   "stream_disconnected", "turn_failed", "turn_canceled", "approval_failed", "process_exited", "replay_gap",
 ]);
 
@@ -399,7 +399,7 @@ function withDeadline(
 async function performBridgeFetch(
   url: string,
   init: RequestInit,
-  options: BridgeRequestOptions & { onHeaders?: () => void; onAccepted?: () => void } = {},
+  options: BridgeRequestOptions & { onHeaders?: () => void; onAccepted?: () => void; expectedStatus?: number } = {},
 ): Promise<Response> {
   const fetchFn = options.fetchImpl ?? fetch;
   let response: Response;
@@ -421,8 +421,9 @@ async function performBridgeFetch(
   if (!response.ok) {
     throw await parseBridgeHttpError(response);
   }
-  // Only the documented 202 acknowledges a turn; any other 2xx leaves the
-  // submission unaccepted so a reconnect 401 can restore the prompt.
+  if (options.expectedStatus !== undefined && response.status !== options.expectedStatus) {
+    throw new BridgeClientError("invalid_response", response.status);
+  }
   if (response.status === 202) options.onAccepted?.();
   return response;
 }
@@ -600,7 +601,7 @@ export async function startBridgeTurn(
         headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
         body: JSON.stringify(input),
       },
-      { ...options, signal: deadline.signal },
+      { ...options, signal: deadline.signal, expectedStatus: 202 },
     );
     const body = await readBridgeJson(response) as Partial<BridgeTurnStartResponse> | null;
     if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);

@@ -104,7 +104,7 @@ export type QueryInsertResult =
 
 type InsertedWorksheet = {
   worksheetId: string | null;
-  status: "local" | "persisted" | "detached_local";
+  status: "local" | "persisted" | "detached";
 };
 
 export type QueryInsertHandler = (draft: QuerySqlDraft) => QueryInsertResult;
@@ -176,7 +176,7 @@ export interface ByoaCopilotContextValue {
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
   syncInsertedWorksheets: (
     activeWorksheetIds: ReadonlySet<string> | null,
-    options: { authoritative: boolean; persistedIds?: ReadonlySet<string>; removedIds?: ReadonlySet<string> },
+    options?: { authoritative?: boolean; persistedIds?: ReadonlySet<string>; removedIds?: ReadonlySet<string> },
   ) => void;
 
   openWithContext: (input: OpenWithContextInput) => void;
@@ -325,7 +325,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const insertedProposalKeys = useMemo<ReadonlyMap<string, string | null>>(() => {
     const keys = new Map<string, string | null>();
     for (const [proposalKey, { worksheetId, status }] of insertedProposals) {
-      if (status !== "detached_local") keys.set(proposalKey, worksheetId);
+      if (status !== "detached") keys.set(proposalKey, worksheetId);
     }
     return keys;
   }, [insertedProposals]);
@@ -431,26 +431,23 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const syncInsertedWorksheets = useCallback<ByoaCopilotContextValue["syncInsertedWorksheets"]>((
     activeWorksheetIds,
-    { authoritative, persistedIds, removedIds },
+    { authoritative = false, persistedIds, removedIds } = {},
   ) => {
     setInsertedProposals((previous) => {
       let next: Map<string, InsertedWorksheet> | undefined;
       for (const [proposalKey, { worksheetId, status }] of previous) {
         if (worksheetId === null) continue;
+        let nextStatus = status;
+        // Keep the mapping so a late PUT or workspace reload can restore the marker.
         if (removedIds?.has(worksheetId)) {
-          (next ??= new Map(previous)).delete(proposalKey);
-          continue;
-        }
-        let nextStatus = persistedIds?.has(worksheetId) ? "persisted" : status;
-        if (activeWorksheetIds && !activeWorksheetIds.has(worksheetId)) {
-          // Only a persisted entry is safe to forget; an unconfirmed draft may
-          // still be committed by a late in-flight PUT, so keep its mapping and
-          // just hide Inserted until the confirmation lands.
-          if (authoritative && status === "persisted") {
-            (next ??= new Map(previous)).delete(proposalKey);
-            continue;
+          nextStatus = "detached";
+        } else {
+          if (persistedIds?.has(worksheetId)) nextStatus = "persisted";
+          if (activeWorksheetIds?.has(worksheetId)) {
+            if (nextStatus === "detached") nextStatus = authoritative ? "persisted" : "local";
+          } else if (activeWorksheetIds && (nextStatus === "local" || (authoritative && nextStatus === "persisted"))) {
+            nextStatus = "detached";
           }
-          if (nextStatus === "local") nextStatus = "detached_local";
         }
         if (nextStatus !== status) {
           (next ??= new Map(previous)).set(proposalKey, { worksheetId, status: nextStatus });
@@ -1172,16 +1169,23 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           handleAuthExpired(connectionGen);
           return;
         }
-        if (activeAssistantMsgIdRef.current === assistantMsgId) {
-          if (error instanceof BridgeClientError && error.code === "payload_too_large") {
-            setMessages((previous) => previous.filter(({ id }) => id !== userMsgId && id !== assistantMsgId));
-            finishTurn("failed", error.code);
-            if (!draftPromptRef.current.trim()) setDraftPrompt(draft);
-            return;
+        if (startup.accepted) {
+          // The event stream can finish an accepted turn even if its POST body fails.
+          if (turnStatusRef.current === "starting" && activeTurnIdRef.current) {
+            setTurnStatus("streaming");
           }
-          interruptSession(connection, mapErrorCode(error));
+          return;
         }
-        if (startup.phase === "preTurnSubmit" && !draftPromptRef.current.trim()) {
+        const errorCode = mapErrorCode(error);
+        const restoreUnsent = errorCode === "payload_too_large" || errorCode === "invalid_response";
+        if (activeAssistantMsgIdRef.current === assistantMsgId) {
+          if (restoreUnsent) {
+            setMessages((previous) => previous.filter(({ id }) => id !== userMsgId && id !== assistantMsgId));
+          }
+          if (errorCode === "payload_too_large") finishTurn("failed", errorCode);
+          else interruptSession(connection, errorCode);
+        }
+        if ((startup.phase === "preTurnSubmit" || restoreUnsent) && !draftPromptRef.current.trim()) {
           setDraftPrompt(draft);
         }
       } finally {

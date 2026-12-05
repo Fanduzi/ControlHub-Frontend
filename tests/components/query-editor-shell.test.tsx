@@ -414,7 +414,7 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       if (url.includes("/v1/sessions/session/events")) {
         return new Response(stream, { headers: { "content-type": "text/event-stream" } });
       }
-      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" });
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" }, { status: 202 });
       if (url.endsWith("/v1/auth/session")) return new Response(null, { status: 204 });
       throw new Error(`Unexpected fetch: ${url}`);
     }));
@@ -533,15 +533,16 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     "unsaved", "left before autosave", "saved", "retry then reload", "retry then remount",
     "save response lost with omitted schema", "late PUT after failed remount", "PUT response missing the draft",
     "Retry GET before late PUT", "Retry GET finds draft during conflict",
-    "successful remount before late PUT", "explicit close during conflict",
+    "successful remount before late PUT", "stale remount GET after PUT", "explicit close during conflict",
   ])("reconciles the Inserted marker across workspace loads (%s)", async (kind) => {
     const retryBeforeCommit = kind === "Retry GET before late PUT";
     const retryConfirmsDraft = kind === "Retry GET finds draft during conflict";
     const successfulRemount = kind === "successful remount before late PUT";
+    const staleRemount = kind === "stale remount GET after PUT";
     const closeDuringConflict = kind === "explicit close during conflict";
     const conflict = kind === "retry then reload" || kind === "retry then remount" || retryConfirmsDraft;
     const omittedSchema = kind === "save response lost with omitted schema";
-    const latePut = kind === "late PUT after failed remount" || retryBeforeCommit || retryConfirmsDraft || successfulRemount;
+    const latePut = kind === "late PUT after failed remount" || retryBeforeCommit || retryConfirmsDraft || successfulRemount || staleRemount;
     const missingDraft = kind === "PUT response missing the draft";
     const expectsSave = kind === "saved" || conflict || omittedSchema || latePut || missingDraft || closeDuringConflict;
     const user = userEvent.setup();
@@ -594,7 +595,7 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       if (url.includes("/v1/sessions/session/events")) {
         return new Response(events, { headers: { "content-type": "text/event-stream" } });
       }
-      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" });
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" }, { status: 202 });
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
       throw new Error(`Unexpected fetch: ${url}`);
     }));
@@ -644,8 +645,15 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
         if (omittedSchema) expect(drafts[0]!.activeSchema).toBeNull();
         if (closeDuringConflict) {
           await act(async () => { await mockPutQueryWorkspace.mock.results[0]!.value; });
+          const remote = {
+            ...saved,
+            version: saved.version + 1,
+            worksheets: saved.worksheets.map((sheet) =>
+              sheet.id === "saved-orders" ? { ...sheet, statement: "SELECT 2" } : sheet,
+            ),
+          };
           mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
-          mockGetQueryWorkspace.mockResolvedValueOnce({ ...workspace, version: saved.version + 1 });
+          mockGetQueryWorkspace.mockResolvedValueOnce(remote);
           fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: "SELECT 3" } });
           expect(await screen.findByRole("alert")).toHaveTextContent(/workspace changed elsewhere/i);
           expect(insert).toBeDisabled();
@@ -660,6 +668,41 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
           const rearmed = await screen.findByTestId("byoa-insert-sql-button");
           expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
           expect(rearmed).toBeEnabled();
+
+          await user.click(screen.getByTestId("byoa-drawer-close"));
+          mockGetQueryWorkspace.mockResolvedValueOnce(remote);
+          await user.click(screen.getByRole("button", { name: "Reload workspace" }));
+          expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
+          await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+          const restored = await screen.findByTestId("byoa-insert-sql-button");
+          expect(restored).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(restored).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2);
+          return;
+        }
+
+        if (staleRemount) {
+          const staleGet = Promise.withResolvers<typeof saved>();
+          rerender(surface(false));
+          mockGetQueryWorkspace.mockReturnValueOnce(staleGet.promise);
+          rerender(surface(true));
+          expect(mockGetQueryWorkspace).toHaveBeenCalledTimes(2);
+          await act(async () => saveResponse.resolve());
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+
+          await act(async () => staleGet.resolve({ ...workspace, worksheets: [] }));
+          expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+          expect(insert).toBeEnabled();
+
+          // A save against the stale version prompts the user to reload.
+          mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
+          mockGetQueryWorkspace.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
+          fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: "SELECT 3" } });
+          await user.click(await screen.findByRole("button", { name: "Reload workspace" }));
+          expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2);
           return;
         }
 
@@ -4599,7 +4642,7 @@ describe("worksheet tab structure (UX-03)", () => {
       if (url.includes("/v1/sessions/session/events")) {
         return new Response(events, { headers: { "content-type": "text/event-stream" } });
       }
-      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" });
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" }, { status: 202 });
       if (init?.method === "DELETE") return new Response(null, { status: 204 });
       throw new Error(`Unexpected fetch: ${url}`);
     }));

@@ -182,7 +182,7 @@ describe("ByoaCopilotDrawer", () => {
     fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
       .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
       .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
-      .mockResolvedValueOnce(Response.json({ turnId: "turn" }))
+      .mockResolvedValueOnce(Response.json({ turnId: "turn" }, { status: 202 }))
       .mockImplementation(async (url: string, init?: RequestInit) => {
         if (init?.method === "DELETE") return new Response(null, { status: 204 });
         throw new Error(`Unexpected bridge route ${url}`);
@@ -694,7 +694,7 @@ describe("ByoaCopilotDrawer", () => {
         turnPosts += 1;
         return turnPosts === 1
           ? Response.json({ code: "payload_too_large" }, { status: 413 })
-          : Response.json({ turnId: `turn-${turnPosts}` });
+          : Response.json({ turnId: `turn-${turnPosts}` }, { status: 202 });
       }
       if (init?.method === "DELETE") {
         deletes += 1;
@@ -1709,22 +1709,28 @@ describe("ByoaCopilotDrawer", () => {
     expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue("");
   });
 
-  it("restores the prompt after a reconnect 401 when a turn POST answers HTTP 200", async () => {
+  it("rejects a turn POST that answers HTTP 200 and restores the unsent prompt", async () => {
     const user = userEvent.setup();
     const sse = createControlledSseStream();
-    const post = Promise.withResolvers<Response>();
-    const postStarted = Promise.withResolvers<AbortSignal>();
-    fetchMock.mockResolvedValueOnce(pairingResponse("token-first"))
-      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
-      .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
-      .mockImplementationOnce((_url: string, init: RequestInit) => {
-        const signal = init.signal!;
-        signal.addEventListener("abort", () => post.reject(signal.reason), { once: true });
-        postStarted.resolve(signal);
-        return post.promise;
-      })
-      .mockResolvedValueOnce(Response.json({ code: "unauthorized" }, { status: 401 }))
-      .mockResolvedValueOnce(pairingResponse("token-again"));
+    let turnPosts = 0;
+    let deletes = 0;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return pairingResponse("token-test");
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(sse.stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) {
+        turnPosts += 1;
+        return Response.json({ turnId: "turn" });
+      }
+      if (init?.method === "DELETE") {
+        deletes += 1;
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected bridge route ${url}`);
+    });
     renderHarness();
     await user.click(screen.getByTestId("harness-query-trigger"));
     await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
@@ -1732,29 +1738,84 @@ describe("ByoaCopilotDrawer", () => {
     const prompt = "Explain the failing order query";
     await user.type(await screen.findByTestId("byoa-prompt-input"), prompt);
     await user.click(screen.getByTestId("byoa-send-button"));
-    const signal = await postStarted.promise;
+
+    expect(await screen.findByTestId("byoa-turn-error")).toHaveTextContent(en.byoa.errors.invalid_response);
+    expect(screen.getByTestId("byoa-prompt-input")).toHaveValue(prompt);
+    expect(screen.getByTestId("byoa-transcript")).toBeEmptyDOMElement();
+    expect(turnPosts).toBe(1);
+    expect(deletes).toBe(1);
+  });
+
+  it("keeps an already-accepted turn streaming when the 202 body read fails", async () => {
+    const user = userEvent.setup();
+    const sse = createControlledSseStream();
+    let failBody!: () => void;
     const body = new ReadableStream<Uint8Array>({
       start(controller) {
-        signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+        failBody = () => controller.error(new Error("body read failed"));
       },
     });
-    await act(async () => post.resolve(new Response(body, { status: 200 })));
-    expect(screen.getByTestId("byoa-prompt-input")).toHaveValue("");
-
-    await act(async () => sse.close());
-    expect(await screen.findByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
-
-    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-AGAIN");
+    let deletes = 0;
+    fetchMock.mockImplementation(async (input: string, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return pairingResponse("token-test");
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(sse.stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return new Response(body, { status: 202 });
+      if (init?.method === "DELETE") {
+        deletes += 1;
+        return new Response(null, { status: 204 });
+      }
+      throw new Error(`Unexpected bridge route ${url}`);
+    });
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
     await user.click(screen.getByTestId("byoa-connect-button"));
-    expect(await screen.findByTestId("byoa-prompt-input")).toHaveValue(prompt);
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Explain the failing order query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+
+    await act(async () => {
+      sse.emit({ seq: 1, sessionId: "session", turnId: "turn", type: "turn.started", payload: {}, timestamp: "" });
+    });
+    await act(async () => { failBody(); });
+    await waitFor(() => expect(screen.getByTestId("byoa-status-live"))
+      .toHaveTextContent(en.byoa.status.streaming));
+    expect(deletes).toBe(0);
+
+    await act(async () => {
+      sse.emit({ seq: 2, sessionId: "session", turnId: "turn", type: "message.delta", payload: { delta: "Live answer" }, timestamp: "" });
+      sse.emit({ seq: 3, sessionId: "session", turnId: "turn", type: "turn.completed", payload: { stopReason: "end_turn" }, timestamp: "" });
+    });
+    expect(screen.getByTestId("byoa-transcript")).toHaveTextContent("Live answer");
+    expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.completed);
+    expect(deletes).toBe(0);
   });
 
   it("keeps the drawer open when Escape dismisses an IME composition", async () => {
     renderHarness({ openInitially: true });
     const drawer = await screen.findByTestId("byoa-copilot-drawer");
     expect(drawer).toHaveAttribute("data-state", "open");
-    fireEvent.keyDown(window, { key: "Escape", isComposing: true, keyCode: 229 });
+    fireEvent.keyDown(window, { key: "Escape", isComposing: true, keyCode: 27 });
     expect(drawer).toHaveAttribute("data-state", "open");
+  });
+
+  it("keeps the drawer open when Escape carries the IME keyCode", async () => {
+    renderHarness({ openInitially: true });
+    const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveAttribute("data-state", "open");
+    fireEvent.keyDown(window, { key: "Escape", isComposing: false, keyCode: 229 });
+    expect(drawer).toHaveAttribute("data-state", "open");
+  });
+
+  it("closes the drawer on a plain Escape", async () => {
+    renderHarness({ openInitially: true });
+    const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveAttribute("data-state", "open");
+    fireEvent.keyDown(window, { key: "Escape", isComposing: false, keyCode: 27 });
+    expect(drawer).toHaveAttribute("data-state", "closed");
   });
 
   it("maintains complete EN and zh-CN i18n parity for byoa messages", () => {

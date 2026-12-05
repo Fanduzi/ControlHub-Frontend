@@ -2792,6 +2792,7 @@
       "internal_error": "本地桥接服务内部错误，请查看其日志。",
       "payload_too_large": "请求或响应超出本地桥接服务的大小限制。",
       "protocol_mismatch": "本地桥接服务协议版本不兼容，请升级 controlhub-agent-bridge。",
+      "invalid_response": "本地桥接服务未确认该轮次，请重新发送提示。",
       "bad_request": "本地桥接服务拒绝了该请求格式。",
       "not_found": "本地桥接服务已不存在该会话或确认请求。",
       "invalid_loopback_url": "桥接地址必须为本机回环源（127.0.0.1、localhost 或 [::1]）。",

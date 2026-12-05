@@ -73,7 +73,7 @@ describe("BYOA request lifecycle", () => {
   function queueTurn(stream: ReturnType<typeof eventStream>) {
     fetchMock.mockResolvedValueOnce(Response.json({ sessionId }))
       .mockResolvedValueOnce(stream.response)
-      .mockResolvedValueOnce(Response.json({ turnId: "turn_1" }));
+      .mockResolvedValueOnce(Response.json({ turnId: "turn_1" }, { status: 202 }));
   }
 
   it("freezes default and provider actions", () => {
@@ -388,7 +388,7 @@ describe("BYOA request lifecycle", () => {
     });
     expect(hook.result.current.isCanceling).toBe(false);
     expect(hook.result.current.messages.at(-1)).toMatchObject({ status });
-    fetchMock.mockResolvedValueOnce(eventStream().response).mockResolvedValueOnce(Response.json({ turnId: "turn_2" }));
+    fetchMock.mockResolvedValueOnce(eventStream().response).mockResolvedValueOnce(Response.json({ turnId: "turn_2" }, { status: 202 }));
     await act(async () => { await hook.result.current.sendTurn("Next prompt"); });
     expect(requestsTo("/v1/sessions")).toHaveLength(1);
     expect(requestsTo("/turns")).toHaveLength(2);
@@ -501,7 +501,7 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current.turnStatus).toBe("starting");
     expect(requestsTo("/turns")).toHaveLength(0);
 
-    fetchMock.mockResolvedValueOnce(eventStream().response).mockResolvedValueOnce(Response.json({ turnId: "turn_1" }));
+    fetchMock.mockResolvedValueOnce(eventStream().response).mockResolvedValueOnce(Response.json({ turnId: "turn_1" }, { status: 202 }));
     await act(async () => {
       nextResponse.resolve(Response.json({ sessionId }, { status: 201 }));
       await nextSend;
@@ -569,7 +569,7 @@ describe("BYOA request lifecycle", () => {
     expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/sessions/${sessionId}`, expect.objectContaining({ method: "DELETE" }));
     fetchMock.mockResolvedValueOnce(Response.json({ sessionId: "sess_next" }))
       .mockResolvedValueOnce(eventStream().response)
-      .mockResolvedValueOnce(Response.json({ turnId: "turn_2" }));
+      .mockResolvedValueOnce(Response.json({ turnId: "turn_2" }, { status: 202 }));
     await act(async () => { await hook.result.current.sendTurn("Next prompt"); });
     expect(requestsTo("/v1/sessions")).toHaveLength(2);
     expect(requestsTo(`/v1/sessions/${sessionId}/turns`)).toHaveLength(1);
