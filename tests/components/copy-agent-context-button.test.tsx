@@ -169,6 +169,20 @@ describe("CopyAgentContextButton", () => {
       "idle",
     );
     expect(screen.getByRole("status")).toHaveTextContent("");
+
+    // Switching back to ctx-A (revision 2) must also never reveal ctx-A's revision-0 copy result
+    rerender(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CopyAgentContextButton
+          contextKey="ctx-A"
+          buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Copy agent context" })).toHaveAttribute(
+      "data-copy-state",
+      "idle",
+    );
   });
 
   it("never resurrects stale Copied state across A -> B -> A context round-trip and locks all 3 label slots in one grid", async () => {

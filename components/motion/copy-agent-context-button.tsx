@@ -63,15 +63,20 @@ export function CopyAgentContextButton({
   const t = useTranslations("common.agentContext");
   const effectiveContextKey = contextKey ?? (envelope ? JSON.stringify(envelope) : undefined);
   const [trackedKey, setTrackedKey] = useState(effectiveContextKey);
-  const [feedbackState, setFeedbackState] = useState<CopyFeedbackState>("idle");
+  const [contextRevision, setContextRevision] = useState(0);
+  const [feedback, setFeedback] = useState<{
+    kind: "copied" | "error";
+    revision: number;
+  } | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyOpRef = useRef(0);
   const mountedRef = useRef(true);
 
   if (trackedKey !== effectiveContextKey) {
     setTrackedKey(effectiveContextKey);
-    if (feedbackState !== "idle") {
-      setFeedbackState("idle");
+    setContextRevision((revision) => revision + 1);
+    if (feedback !== null) {
+      setFeedback(null);
     }
   }
 
@@ -92,11 +97,14 @@ export function CopyAgentContextButton({
     };
   }, []);
 
-  // Invalidate pending clipboard promises and timers whenever the represented context changes.
+  // Invalidate pending clipboard promises and timers whenever the context revision advances.
   useEffect(() => {
     copyOpRef.current += 1;
     clearCopyTimer();
-  }, [effectiveContextKey]);
+  }, [contextRevision]);
+
+  const feedbackState: CopyFeedbackState =
+    feedback && feedback.revision === contextRevision ? feedback.kind : "idle";
 
   const resolvedLocale =
     locale ??
@@ -119,15 +127,16 @@ export function CopyAgentContextButton({
       raw.origin || !browserOrigin ? raw : { ...raw, origin: browserOrigin };
     const pack = formatAgentContextPack(resolvedEnvelope, resolvedLocale);
 
+    const clickRevision = contextRevision;
     const opId = ++copyOpRef.current;
     const ok = await copyToClipboard(pack);
     if (!mountedRef.current || copyOpRef.current !== opId) return;
     clearCopyTimer();
-    setFeedbackState(ok ? "copied" : "error");
+    setFeedback({ kind: ok ? "copied" : "error", revision: clickRevision });
     if (ok) {
       copyTimerRef.current = setTimeout(() => {
         if (!mountedRef.current || copyOpRef.current !== opId) return;
-        setFeedbackState("idle");
+        setFeedback((current) => (current?.revision === clickRevision ? null : current));
         copyTimerRef.current = null;
       }, 2000);
     }
