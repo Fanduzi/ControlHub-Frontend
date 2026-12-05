@@ -258,18 +258,18 @@ describe("lib/agent-bridge-client", () => {
         endpoint: "capabilities", timeoutMs: 10_000, status: 200,
         request: (fetchImpl: typeof fetch) => getBridgeCapabilities(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
       },
-      ...[201, 503].map((status) => ({
+      ...[201, 401, 503].map((status) => ({
         endpoint: `session create ${status}`, timeoutMs: 10_000, status,
         request: (fetchImpl: typeof fetch) => createBridgeSession(DEFAULT_BRIDGE_URL, "token", {
           adapter: "codex", action: "query_assist", context: buildQueryErrorContext({ targetId: 30 }),
         }, { fetchImpl }),
       })),
-      {
-        endpoint: "approval resolve", timeoutMs: 15_000, status: 200,
+      ...[200, 401].map((status) => ({
+        endpoint: `approval resolve ${status}`, timeoutMs: 15_000, status,
         request: (fetchImpl: typeof fetch) => resolveBridgeApproval(DEFAULT_BRIDGE_URL, "token", "sess_1", "appr_1", {
           decision: "approve",
         }, { fetchImpl }),
-      },
+      })),
       {
         endpoint: "turn start", timeoutMs: 15_000, status: 200,
         request: (fetchImpl: typeof fetch) => startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "sess_1", {
@@ -306,7 +306,9 @@ describe("lib/agent-bridge-client", () => {
         expect(signal?.aborted ?? false).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
         expect(signal?.aborted).toBe(true);
-        expect(await result).toMatchObject({ code: "network_error", status: 0 });
+        expect(await result).toMatchObject(status === 401
+          ? { code: "unauthorized", status: 401 }
+          : { code: "network_error", status: 0 });
       } finally {
         vi.useRealTimers();
       }
@@ -336,6 +338,17 @@ describe("lib/agent-bridge-client", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("does not classify a 500 approval response as auth expiry based on its body", async () => {
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({ error: { code: "unauthorized" } }, { status: 500 }),
+      );
+      const error = await resolveBridgeApproval(DEFAULT_BRIDGE_URL, "token", "sess_1", "appr_1", {
+        decision: "approve",
+      }, { fetchImpl }).catch((error: unknown) => error);
+      expect(error).toMatchObject({ code: "unauthorized", status: 500 });
+      expect(isBridgeAuthError(error)).toBe(false);
     });
 
     it("sends Bearer auth and canonical payloads for capabilities, sessions, turns, cancel, approvals, close, and disconnect", async () => {

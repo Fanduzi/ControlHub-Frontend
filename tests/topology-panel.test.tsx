@@ -1117,7 +1117,7 @@ describe("TopologyPanel", () => {
     expect(push).toHaveBeenLastCalledWith("/resources/1?topologyExpanded=1&topologyDepth=2");
   });
 
-  it("hands focus to BYOA and keeps it when Browser Back restores the expanded topology URL", async () => {
+  it("hands focus to BYOA and restores it to Expand after reopening fullscreen via Browser Back", async () => {
     const user = userEvent.setup();
     searchParams = new URLSearchParams("topologyExpanded=1");
     const surface = () => (
@@ -1147,6 +1147,13 @@ describe("TopologyPanel", () => {
 
     await user.click(screen.getByTestId("byoa-drawer-close"));
     expect(await screen.findByTestId("topology-expanded-byoa-trigger")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument());
+
+    await user.click(screen.getByTestId("topology-exit-expanded"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1");
+    searchParams = new URLSearchParams();
+    rerender(surface());
+    await waitFor(() => expect(screen.getByTestId("topology-expand-button")).toHaveFocus());
   });
 
   it.each(["toolbar", "node popup"])("closes the resource detail sheet when its compact topology %s opens BYOA", async (source) => {

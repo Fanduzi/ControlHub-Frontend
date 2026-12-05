@@ -468,7 +468,7 @@
     translate: 0 0;
   }
   .ch-byoa-backdrop {
-    transition: opacity var(--motion-micro) var(--ease-out-fluid);
+    transition: opacity var(--motion-spatial) var(--ease-in-out-spatial);
   }
   .ch-byoa-backdrop[data-visible="false"] {
     opacity: 0;

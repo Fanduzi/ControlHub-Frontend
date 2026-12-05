@@ -44,8 +44,9 @@ describe("lib/byoa-sql-extract", () => {
   });
 
   it("accepts SELECT proposals for every SQL dialect but rejects non-governed leading statements", () => {
+    const sql = "SELECT id FROM orders";
     for (const dialect of ["mysql", "postgresql", "clickhouse", "tidb", "generic"] as const) {
-      expect(extractSqlProposals(`\`\`\`sql\nSELECT 1\n\`\`\``, dialect), dialect).toEqual(["SELECT 1"]);
+      expect(extractSqlProposals(`\`\`\`sql\n${sql}\n\`\`\``, dialect), dialect).toEqual([sql]);
     }
     const markdown = ["```mysql", "SHOW INDEX FROM orders;", "```", "~~~postgres",
       "EXPLAIN (ANALYZE, BUFFERS) SELECT created_at FROM orders LIMIT 5;", "~~~"].join("\n");
@@ -67,6 +68,34 @@ describe("lib/byoa-sql-extract", () => {
     }
     expect(isReadOnlySqlProposal(cte, "clickhouse")).toBe(false);
     expect(extractSqlProposals(`\`\`\`sql\n${cte}\n\`\`\``, "clickhouse")).toEqual([]);
+  });
+
+  it("requires a top-level FROM and rejects clauses outside the governed ClickHouse subset", () => {
+    const accepted = "SELECT id, total FROM events WHERE total > 10 LIMIT 50";
+    const rejected = [
+      "SELECT 1",
+      "SELECT (SELECT id FROM events)",
+      "SELECT DISTINCT id FROM events",
+      ...[
+        "UNION ALL SELECT id FROM events", "INTERSECT SELECT id FROM events", "EXCEPT SELECT id FROM events",
+        "WINDOW w AS ()", "PREWHERE id > 0", "HAVING id > 0", "SETTINGS max_threads = 1",
+        "FORMAT JSON", "JOIN other ON events.id = other.id", "FINAL", "SAMPLE 0.1",
+      ].map((clause) => `SELECT id FROM events ${clause}`),
+    ];
+    const markdown = [...rejected, accepted].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
+    expect(extractSqlProposals(markdown, "clickhouse")).toEqual([accepted]);
+  });
+
+  it.each(["postgresql", "mysql", "tidb", "generic"] as const)("requires an outer SELECT after WITH in %s", (dialect) => {
+    const accepted = "WITH c AS (SELECT id FROM orders) SELECT id FROM c LIMIT 10";
+    const rejected = ["VALUES (1)", "TABLE users", "SHOW TABLES", "DESCRIBE users", "DESC users", "EXPLAIN SELECT 1"];
+    const markdown = [...rejected.map((outer) => `WITH c AS (SELECT 1) ${outer}`), accepted]
+      .map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
+    expect(extractSqlProposals(markdown, dialect)).toEqual([accepted]);
+  });
+
+  it("allows nested VALUES inside a PostgreSQL CTE with an outer SELECT", () => {
+    expect(isReadOnlySqlProposal("WITH c AS (SELECT * FROM (VALUES (1)) AS v(id)) SELECT id FROM c", "postgresql")).toBe(true);
   });
 
   it("rejects DML, DDL, DCL, data-modifying CTEs, and multi-statement mutations", () => {
@@ -143,7 +172,7 @@ describe("lib/byoa-sql-extract", () => {
 
   it("accepts comments with the bound dialect's syntax", () => {
     expect(isReadOnlySqlProposal("SELECT 1 # comment; ignored", "mysql")).toBe(true);
-    expect(isReadOnlySqlProposal("SELECT 1--x; ignored", "clickhouse")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT id FROM orders--x; ignored", "clickhouse")).toBe(true);
     for (const sql of ["SELECT 1-- ; ignored", "SELECT 1--\t; ignored", "SELECT 1--\x01; ignored",
       "SELECT 1--\n;", "SELECT 1--\r;", "SELECT 1--"]) {
       expect(isReadOnlySqlProposal(sql, "tidb")).toBe(true);
@@ -172,7 +201,7 @@ describe("lib/byoa-sql-extract", () => {
     expect(extractSqlProposals("```postgresql\nSELECT /* /* nested */ */ 1\n```", "postgresql"))
       .toEqual(["SELECT /* /* nested */ */ 1"]);
     for (const dialect of ["mysql", "tidb", "clickhouse"] as const) {
-      expect(isReadOnlySqlProposal("SELECT 'foo\\'bar; SELECT 2'", dialect)).toBe(true);
+      expect(isReadOnlySqlProposal("SELECT 'foo\\'bar; SELECT 2' FROM orders", dialect)).toBe(true);
     }
   });
 

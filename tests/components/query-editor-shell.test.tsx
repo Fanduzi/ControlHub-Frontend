@@ -4170,8 +4170,9 @@ describe("worksheet tab structure (UX-03)", () => {
         errorCode: "", errorMessage: "",
       }],
     });
+    const proposedSql = "SELECT id FROM events LIMIT 2;";
     const events = [
-      { seq: 1, type: "message.delta", payload: { delta: "```sql\nSELECT 2;\n```" } },
+      { seq: 1, type: "message.delta", payload: { delta: `\`\`\`sql\n${proposedSql}\n\`\`\`` } },
       { seq: 2, type: "turn.completed", payload: { stopReason: "end_turn" } },
     ].map((event) => `data: ${JSON.stringify({ ...event, sessionId: "session", turnId: "turn" })}\n\n`).join("");
     vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -4231,9 +4232,9 @@ describe("worksheet tab structure (UX-03)", () => {
       await user.click(insert);
 
       if (inserts) {
-        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue("SELECT 2;");
+        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
         await waitFor(() => expect(mockPutQueryWorkspace.mock.calls.at(-1)?.[1]).toEqual(
-          expect.arrayContaining([expect.objectContaining({ statement: "SELECT 2;", activeDatabase, activeSchema })]),
+          expect.arrayContaining([expect.objectContaining({ statement: proposedSql, activeDatabase, activeSchema })]),
         ));
       } else {
         expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);

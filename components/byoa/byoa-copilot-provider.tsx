@@ -660,6 +660,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       case "approval.resolved": {
         const payload = event.payload as ApprovalResolvedPayload;
         if (typeof payload.approvalId !== "string" || !payload.approvalId) break;
+        if (turnStatusRef.current !== "error") setTurnErrorCode(null);
         setPendingApprovals((previous) =>
           previous.filter((item) => item.approvalId !== payload.approvalId),
         );
@@ -942,7 +943,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       const currentContext = contextEnvelopeRef.current;
       const currentAdapter = selectedAdapterRef.current;
       const currentWorkspaceId = selectedWorkspaceIdRef.current;
-      const prompt = (promptText ?? draftPromptRef.current).trim();
+      const draft = promptText ?? draftPromptRef.current;
+      const prompt = draft.trim();
 
       if (!connection || !currentAction || !currentContext || !prompt) {
         return;
@@ -1047,6 +1049,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         else if (activeAssistantMsgIdRef.current === assistantMsgId) {
           interruptSession(connection, mapErrorCode(error));
         }
+        if (startup.phase === "preTurnSubmit" && !draftPromptRef.current.trim()) {
+          setDraftPrompt(draft);
+        }
       } finally {
         if (sendingTurnRef.current === startup) {
           sendingTurnRef.current = null;
@@ -1095,6 +1100,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         if (decision === "cancel" && stillCurrent()) void cancelTurn();
         await resolution;
         if (!stillCurrent()) return;
+        if (turnStatusRef.current !== "error") setTurnErrorCode(null);
         setPendingApprovals((previous) =>
           previous.filter((item) => item.approvalId !== approvalId),
         );

@@ -8,6 +8,7 @@ import {
   useState,
   type FormEvent,
   type KeyboardEvent,
+  type TransitionEvent,
 } from "react";
 import {
   AlertCircle,
@@ -434,6 +435,8 @@ export function ByoaCopilotDrawer() {
   }
 
   const drawerRef = useRef<HTMLElement>(null);
+  const exitingDrawerDoneRef = useRef(false);
+  const exitingBackdropDoneRef = useRef(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const promptInputRef = useRef<HTMLTextAreaElement>(null);
   const transcriptEndRef = useRef<HTMLDivElement>(null);
@@ -482,6 +485,8 @@ export function ByoaCopilotDrawer() {
       const frame = window.requestAnimationFrame(show);
       return () => window.cancelAnimationFrame(frame);
     }
+    exitingDrawerDoneRef.current = false;
+    exitingBackdropDoneRef.current = false;
     const finishExit = () => setRendered(false);
     if (reduceMotion) {
       finishExit();
@@ -666,6 +671,20 @@ export function ByoaCopilotDrawer() {
     }
   }
 
+  function handleExitTransitionEnd(event: TransitionEvent<HTMLElement>) {
+    if (open || event.target !== event.currentTarget) return;
+    if (event.currentTarget === drawerRef.current) {
+      if (event.propertyName !== "opacity" && event.propertyName !== "translate") return;
+      exitingDrawerDoneRef.current = true;
+    } else {
+      if (event.propertyName !== "opacity") return;
+      exitingBackdropDoneRef.current = true;
+    }
+    if (exitingDrawerDoneRef.current && (!isMobileViewport || exitingBackdropDoneRef.current)) {
+      setRendered(false);
+    }
+  }
+
   return (
     <>
       <div
@@ -674,6 +693,7 @@ export function ByoaCopilotDrawer() {
         data-state={open ? "open" : "closed"}
         data-visible={visible ? "true" : "false"}
         onClick={open ? () => setOpen(false) : undefined}
+        onTransitionEnd={handleExitTransitionEnd}
         className={cn(
           "ch-byoa-backdrop fixed inset-0 z-[54] bg-black/25 backdrop-blur-[1px] lg:hidden",
           !open && "pointer-events-none",
@@ -691,12 +711,7 @@ export function ByoaCopilotDrawer() {
         data-state={open ? "open" : "closed"}
         data-visible={visible ? "true" : "false"}
         data-byoa-modal-open={open && isMobileViewport || undefined}
-        onTransitionEnd={(event) => {
-          if (!open && event.target === event.currentTarget &&
-            (event.propertyName === "opacity" || event.propertyName === "translate")) {
-            setRendered(false);
-          }
-        }}
+        onTransitionEnd={handleExitTransitionEnd}
         className={cn(
           "ch-byoa-drawer fixed inset-y-0 right-0 z-[55] lg:z-40 flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl dark:shadow-black/60",
           !open && "pointer-events-none",

@@ -385,7 +385,7 @@ describe("ByoaCopilotDrawer", () => {
     { names: ["Café", "Cafe\u0301"], labels: ["Allow once (1): Café", "Allow once (2): Café"] },
     { names: ["e\u034F\u0301", "Plain"], labels: ["Allow once (1): é", "Allow once (2): Plain"] },
     { names: ["e\u{E0100}\u0301", "Plain"], labels: ["Allow once (1): é", "Allow once (2): Plain"] },
-    { names: ["read\tonly\nscope", "Plain"], labels: ["Allow once (1): read only scope", "Allow once (2): Plain"] },
+    { names: ["read\tonly\nscope", "read\u0085only"], labels: ["Allow once (1): read only scope", "Allow once (2): read only"] },
     { names: ["x".repeat(60), "Plain"], labels: [`Allow once (1): ${"x".repeat(48)}`, "Allow once (2): Plain"] },
     { names: ["Same name", " Same name "], labels: ["Allow once (1): Same name", "Allow once (2): Same name"] },
     { names: ["   ", "\n"], labels: ["Allow once (1)", "Allow once (2)"] },
@@ -1147,7 +1147,12 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
   });
 
-  it("plays the drawer transition before unmounting on transitionend", async () => {
+  it.each(["desktop", "mobile"])("waits for the visible exit transitions before unmounting on %s", async (viewport) => {
+    vi.stubGlobal("matchMedia", vi.fn((query: string) => ({
+      matches: viewport === "mobile" && query === "(width < 64rem)",
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    })));
     const user = userEvent.setup();
     renderHarness({ openInitially: true });
     const drawer = await screen.findByTestId("byoa-copilot-drawer");
@@ -1164,9 +1169,17 @@ describe("ByoaCopilotDrawer", () => {
     expect(backdrop).toHaveAttribute("data-visible", "false");
     expect(backdrop).toHaveClass("pointer-events-none");
 
-    const exitEnd = new Event("transitionend", { bubbles: true });
-    Object.defineProperty(exitEnd, "propertyName", { value: "opacity" });
-    fireEvent(drawer, exitEnd);
+    function endOpacityTransition(element: HTMLElement) {
+      const event = new Event("transitionend", { bubbles: true });
+      Object.defineProperty(event, "propertyName", { value: "opacity" });
+      fireEvent(element, event);
+    }
+    endOpacityTransition(drawer);
+    if (viewport === "mobile") {
+      expect(drawer).toBeInTheDocument();
+      expect(backdrop).toBeInTheDocument();
+      endOpacityTransition(backdrop);
+    }
     expect(drawer).not.toBeInTheDocument();
     expect(backdrop).not.toBeInTheDocument();
   });

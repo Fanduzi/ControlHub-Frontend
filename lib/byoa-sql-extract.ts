@@ -61,12 +61,21 @@ const FORBIDDEN_FUNCTIONS = new Set([
   "DBLINK_EXEC",
 ]);
 
+const NON_SELECT_STATEMENTS = new Set(["VALUES", "TABLE", "SHOW", "DESCRIBE", "DESC", "EXPLAIN"]);
+
+// The governed ClickHouse worksheet only exposes a single-table SELECT subset.
+const CLICKHOUSE_UNSUPPORTED_KEYWORDS = new Set([
+  "UNION", "INTERSECT", "EXCEPT", "DISTINCT", "WINDOW", "PREWHERE", "HAVING",
+  "SETTINGS", "FORMAT", "JOIN", "FINAL", "SAMPLE",
+]);
+
 export type ByoaSqlDialect = "mysql" | "postgresql" | "clickhouse" | "tidb" | "generic";
 
 type SqlToken =
   | { kind: "word"; value: string; dotPrefixed: boolean }
   | { kind: "identifier"; value: string }
   | { kind: "lparen" }
+  | { kind: "rparen" }
   | { kind: "semicolon" }
   | { kind: "other" };
 
@@ -225,8 +234,8 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
-    if (ch === "(") {
-      tokens.push({ kind: "lparen" });
+    if (ch === "(" || ch === ")") {
+      tokens.push({ kind: ch === "(" ? "lparen" : "rparen" });
       prevWasDot = false;
       i += 1;
       continue;
@@ -271,15 +280,33 @@ function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialec
   if (!first || first.kind !== "word" || first.dotPrefixed) {
     return false;
   }
-  if (first.value !== "SELECT" && (first.value !== "WITH" || dialect === "clickhouse")) {
-    return false;
-  }
+  const clickhouse = dialect === "clickhouse";
+  if (first.value !== "SELECT" && (first.value !== "WITH" || clickhouse)) return false;
+  if (clickhouse && startIndex !== 0) return false;
 
-  return !tokens.some((token, index) =>
-    ((token.kind === "word" || token.kind === "identifier") &&
-      FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") ||
-    (token.kind === "word" && !token.dotPrefixed && FORBIDDEN_MUTATION_KEYWORDS.has(token.value)),
-  );
+  let parenDepth = 0;
+  let hasOuterSelect = first.value === "SELECT";
+  let hasFrom = false;
+  for (let index = startIndex + 1; index < tokens.length; index += 1) {
+    const token = tokens[index]!;
+    if (token.kind === "lparen") parenDepth += 1;
+    if (token.kind === "rparen") parenDepth -= 1;
+    if ((token.kind === "word" || token.kind === "identifier") &&
+      FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") return false;
+    if (token.kind !== "word" || token.dotPrefixed) continue;
+    if (FORBIDDEN_MUTATION_KEYWORDS.has(token.value)) return false;
+    if (parenDepth !== 0) continue;
+
+    if (!hasOuterSelect) {
+      if (NON_SELECT_STATEMENTS.has(token.value)) return false;
+      if (token.value === "SELECT") hasOuterSelect = true;
+    }
+    if (clickhouse) {
+      if (CLICKHOUSE_UNSUPPORTED_KEYWORDS.has(token.value)) return false;
+      if (token.value === "FROM") hasFrom = true;
+    }
+  }
+  return hasOuterSelect && (!clickhouse || hasFrom);
 }
 
 function trimAsciiWhitespace(value: string): string {

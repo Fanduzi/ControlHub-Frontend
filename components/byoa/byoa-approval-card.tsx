@@ -32,7 +32,7 @@ function isApprovalOptionKind(kind: string | undefined): kind is ApprovalOptionK
 
 function sanitizeOptionHint(name: string): string {
   const cleaned = name
-    .replace(/[\t\n\r\f\v]+/g, " ")
+    .replace(/[\t\n\r\f\v\u0085]+/g, " ")
     .replace(/[\p{Cc}\p{Cf}\u034F\u115F\u1160\u17B4\u17B5\u180B-\u180F\u3164\uFFA0\uFE00-\uFE0F\u{E0100}-\u{E01EF}]/gu, "")
     .normalize("NFC")
     .replace(/\s+/gu, " ")

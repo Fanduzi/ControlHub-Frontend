@@ -176,6 +176,10 @@ function TopologyPanelInner({
   );
   const [problemsExpanded, setProblemsExpanded] = useState(true);
 
+  useEffect(() => {
+    if (dialogExpanded) byoaHandoffRef.current = false;
+  }, [dialogExpanded]);
+
   // URL update helper
   const updateUrlParams = useCallback(
     (updates: Record<string, string | null>) => {
@@ -236,7 +240,6 @@ function TopologyPanelInner({
   const setExpandedValue = useCallback(
     (v: boolean) => {
       if (v) {
-        byoaHandoffRef.current = false;
         setByoaClosingExpanded(false);
         // Expanding is an explicit request for the fullscreen view; never queue it behind BYOA.
         if (byoaOpen) setByoaOpen(false);

@@ -242,10 +242,7 @@ export class BridgeClientError extends Error {
 }
 
 export function isBridgeAuthError(error: unknown): boolean {
-  return (
-    error instanceof BridgeClientError &&
-    (error.status === 401 || error.code === "unauthorized")
-  );
+  return error instanceof BridgeClientError && error.status === 401;
 }
 
 /**
@@ -481,7 +478,8 @@ export async function pairBridge(
       capabilities: validateCapabilities(body.capabilities, response.status),
     };
   } catch (error) {
-    deadline.signal.throwIfAborted();
+    // A body timeout must preserve the 401 already parsed from the HTTP response.
+    if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
     throw error;
   } finally {
     deadline.clear();
@@ -506,7 +504,7 @@ export async function disconnectBridge(
       { ...options, signal: deadline.signal },
     );
   } catch (error) {
-    deadline.signal.throwIfAborted();
+    if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
     throw error;
   } finally {
     deadline.clear();
@@ -531,7 +529,7 @@ export async function getBridgeCapabilities(
     );
     return validateCapabilities(await readBridgeJson(response), response.status);
   } catch (error) {
-    deadline.signal.throwIfAborted();
+    if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
     throw error;
   } finally {
     deadline.clear();
@@ -564,7 +562,7 @@ export async function createBridgeSession(
     if (!isNonEmptyString(body?.sessionId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return body as BridgeSessionResponse;
   } catch (error) {
-    deadline.signal.throwIfAborted();
+    if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
     throw error;
   } finally {
     deadline.clear();
@@ -594,7 +592,7 @@ export async function startBridgeTurn(
     if (!isNonEmptyString(body?.turnId)) throw new BridgeClientError("protocol_mismatch", response.status);
     return { turnId: body.turnId };
   } catch (error) {
-    deadline.signal.throwIfAborted();
+    if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
     throw error;
   } finally {
     deadline.clear();
@@ -624,7 +622,7 @@ export async function cancelBridgeTurn(
     }
     return { canceled: body.canceled };
   } catch (error) {
-    deadline.signal.throwIfAborted();
+    if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
     throw error;
   } finally {
     deadline.clear();
@@ -653,7 +651,7 @@ export async function resolveBridgeApproval(
     );
     return (await readBridgeJson(response)) as BridgeApprovalResolveResponse;
   } catch (error) {
-    deadline.signal.throwIfAborted();
+    if (!isBridgeAuthError(error)) deadline.signal.throwIfAborted();
     throw error;
   } finally {
     deadline.clear();

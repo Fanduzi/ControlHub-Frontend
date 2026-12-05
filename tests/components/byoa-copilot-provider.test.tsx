@@ -92,6 +92,29 @@ describe("BYOA request lifecycle", () => {
     expect(requestsTo("/v1/auth/session")[0]?.[1]).toMatchObject({ method: "DELETE", keepalive: true });
   });
 
+  it.each([401, "network error"])("keeps the unsent draft after session startup fails with %s", async (failure) => {
+    const hook = await connect();
+    const draftPrompt = "  Draft a query\nfor orders  ";
+    act(() => hook.result.current.setDraftPrompt(draftPrompt));
+    if (failure === 401) {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    } else {
+      fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    }
+
+    await act(async () => { await hook.result.current.sendTurn(); });
+
+    expect(requestsTo("/v1/sessions")).toHaveLength(1);
+    expect(requestsTo("/turns")).toHaveLength(0);
+    expect(hook.result.current).toMatchObject({
+      draftPrompt,
+      connectionStatus: failure === 401 ? "disconnected" : "connected",
+      connectionErrorCode: failure === 401 ? "session_expired" : null,
+      turnStatus: failure === 401 ? "idle" : "error",
+      turnErrorCode: failure === 401 ? null : "network_error",
+    });
+  });
+
   it("keeps the connection during revocation and allows retry after failure", async () => {
     const hook = await connect();
     const response = Promise.withResolvers<Response>();
@@ -595,7 +618,7 @@ describe("BYOA request lifecycle", () => {
     expect(options?.[1]?.kind).toBe("allow_once");
   });
 
-  it("makes an approval interactive again after the response body times out", async () => {
+  it.each(["HTTP retry", "SSE resolution"])("clears a timed-out approval error on %s while streaming", async (resolution) => {
     const hook = await connect();
     const stream = eventStream();
     queueTurn(stream);
@@ -619,10 +642,51 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current.turnErrorCode).toBe("network_error");
     await approval;
 
-    fetchMock.mockResolvedValueOnce(Response.json({ approvalId: "approval_1", decision: "decline" }));
-    await act(async () => { await hook.result.current.resolveApproval("approval_1", "decline"); });
-    expect(requestsTo("/approvals/approval_1")).toHaveLength(2);
+    if (resolution === "HTTP retry") {
+      fetchMock.mockResolvedValueOnce(Response.json({ approvalId: "approval_1", decision: "decline" }));
+      await act(async () => { await hook.result.current.resolveApproval("approval_1", "decline"); });
+      expect(requestsTo("/approvals/approval_1")).toHaveLength(2);
+    } else {
+      await act(async () => { stream.emit(2, "approval.resolved", { approvalId: "approval_1", decision: "approve" }); });
+    }
+    expect(hook.result.current).toMatchObject({ pendingApprovals: [], turnStatus: "streaming", turnErrorCode: null });
+  });
+
+  it.each([401, 500])("checks HTTP %s for auth expiry even after SSE resolves the approval", async (status) => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Check the worksheet"); });
+    await act(async () => { stream.emit(1, "approval.requested", { approvalId: "approval_1" }); });
+    vi.useFakeTimers();
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(response.promise);
+
+    let approval!: Promise<void>;
+    act(() => { approval = hook.result.current.resolveApproval("approval_1", "approve"); });
+    await act(async () => { stream.emit(2, "approval.resolved", { approvalId: "approval_1", decision: "approve" }); });
     expect(hook.result.current.pendingApprovals).toEqual([]);
+    expect(hook.result.current.connectionStatus).toBe("connected");
+
+    const signal: AbortSignal = requestsTo("/approvals/approval_1")[0]?.[1].signal;
+    await act(async () => {
+      response.resolve(status === 401
+        ? new Response(new ReadableStream({
+            start(controller) {
+              signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
+            },
+          }), { status })
+        : Response.json({ error: { code: "unauthorized" } }, { status }));
+      await vi.advanceTimersByTimeAsync(15_000);
+      await approval;
+    });
+    expect(signal.aborted).toBe(status === 401);
+    expect(hook.result.current).toMatchObject({
+      connectionStatus: status === 401 ? "disconnected" : "connected",
+      connectionErrorCode: status === 401 ? "session_expired" : null,
+      turnStatus: status === 401 ? "idle" : "streaming",
+      turnErrorCode: null,
+    });
   });
 
   it("cancels the turn when the approval response body stalls after approval.resolved", async () => {
