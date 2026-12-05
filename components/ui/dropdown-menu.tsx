@@ -122,7 +122,7 @@ function DropdownMenuSubTrigger({
       {...props}
     >
       {children}
-      <ChevronRightIcon className="ml-auto transition-[translate] duration-[var(--motion-micro)] ease-[var(--ease-tactile)] group-data-[popup-open]/sub-trigger:translate-x-0.5" />
+      <ChevronRightIcon className="ml-auto transition-[translate] duration-[var(--motion-micro)] ease-[var(--ease-tactile)] group-data-[popup-open]/sub-trigger:translate-x-0.5 motion-reduce:transition-none" />
     </MenuPrimitive.SubmenuTrigger>
   )
 }

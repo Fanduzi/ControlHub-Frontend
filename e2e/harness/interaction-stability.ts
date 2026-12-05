@@ -43,8 +43,10 @@ export async function assertAccentIsPurple(page: Page): Promise<void> {
 export async function assertNoResidualOverlays(page: Page): Promise<void> {
   // Base UI keeps exit-transition nodes mounted briefly after a Sheet closes.
   // Wait for their removal so this assertion verifies residue, not animation timing.
+  // Exclude Next.js Dev Tools' shadow-DOM dialog so dev-server notices do not mask
+  // app overlay checks (real console/network errors are still enforced by assertClean).
   await expect(
-    page.locator('[role="dialog"]'),
+    page.locator('[role="dialog"]:not([data-nextjs-dialog])'),
     "No [role=dialog] residue",
   ).toHaveCount(0, { timeout: 5_000 });
   await expect(
