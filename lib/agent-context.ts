@@ -257,7 +257,14 @@ export function normalizeStrictHttpsOrigin(
 ): string | undefined {
   const trimmed = normalizeNonEmptyString(value);
   if (!trimmed || trimmed === "null") return undefined;
-  if (trimmed.includes("?") || trimmed.includes("#")) return undefined;
+  if (
+    trimmed.includes("?") ||
+    trimmed.includes("#") ||
+    trimmed.includes("@") ||
+    trimmed.includes("\\")
+  ) {
+    return undefined;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:") return undefined;

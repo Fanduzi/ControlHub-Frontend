@@ -171,7 +171,54 @@ describe("CopyAgentContextButton", () => {
     expect(screen.getByRole("status")).toHaveTextContent("");
   });
 
-  it("hydrates cleanly with React hydrateRoot without console errors or warnings", async () => {
+  it("never resurrects stale Copied state across A -> B -> A context round-trip and locks all 3 label slots in one grid", async () => {
+    const { container, rerender } = render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CopyAgentContextButton
+          label="Copy"
+          contextKey="ctx-A"
+          buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    const grid = container.querySelector('[data-slot="stable-copy-label"]');
+    expect(grid?.children).toHaveLength(3);
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("button", { name: "Copied" })).toHaveAttribute(
+      "data-copy-state",
+      "copied",
+    );
+
+    // Switch A -> B -> A
+    rerender(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CopyAgentContextButton
+          label="Copy"
+          contextKey="ctx-B"
+          buildEnvelope={() => buildQueryErrorContext({ targetId: 2, errorCode: "query_timeout" })}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute("data-copy-state", "idle");
+
+    rerender(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CopyAgentContextButton
+          label="Copy"
+          contextKey="ctx-A"
+          buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
+        />
+      </NextIntlClientProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute("data-copy-state", "idle");
+  });
+
+  it("hydrates cleanly with React hydrateRoot after true window-free SSR without console errors or warnings", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
     const buildEnvelope = vi.fn(() =>
@@ -184,7 +231,14 @@ describe("CopyAgentContextButton", () => {
       </NextIntlClientProvider>
     );
 
-    const ssrHtml = renderToString(element);
+    let ssrHtml = "";
+    vi.stubGlobal("window", undefined);
+    vi.stubGlobal("document", undefined);
+    try {
+      ssrHtml = renderToString(element);
+    } finally {
+      vi.unstubAllGlobals();
+    }
     expect(buildEnvelope).not.toHaveBeenCalled();
 
     const container = document.createElement("div");

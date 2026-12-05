@@ -273,6 +273,7 @@ function TopologyPanelInner({
       } catch (err) {
         if (controller.signal.aborted || generation !== topologyRequestGeneration.current) return;
         setSelectedNodePopup(null);
+        loadedParamsRef.current = null;
         if (err instanceof TopologyNotAvailableError) {
           setUnavailable(true);
           setTopology(null);

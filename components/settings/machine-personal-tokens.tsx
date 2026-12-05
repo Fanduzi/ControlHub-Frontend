@@ -439,7 +439,7 @@ export function MachinePersonalTokens() {
               className={cn(
                 "ch-interactive inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isQueryOnlyPreset
-                  ? "border-primary bg-primary text-primary-foreground"
+                  ? "border-foreground bg-foreground text-background"
                   : "border-border bg-background text-foreground hover:bg-muted",
               )}
             >
@@ -453,7 +453,7 @@ export function MachinePersonalTokens() {
               className={cn(
                 "ch-interactive inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isFullCopilotPreset
-                  ? "border-primary bg-primary text-primary-foreground"
+                  ? "border-foreground bg-foreground text-background"
                   : "border-border bg-background text-foreground hover:bg-muted",
               )}
             >

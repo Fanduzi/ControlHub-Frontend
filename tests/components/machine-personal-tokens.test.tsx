@@ -92,12 +92,12 @@ describe("MachinePersonalTokens", () => {
     expect(within(scopesGroup).getAllByRole("checkbox")).toHaveLength(5);
     expect(within(scopesGroup).getByRole("checkbox", { name: /governed-select/ })).toBeChecked();
 
-    // Active preset uses high-contrast primary tokens AND a non-color check icon cue
+    // Active preset uses high-contrast monochrome inversion AND a non-color check icon cue
     const queryOnlyPreset = screen.getByRole("button", { name: "Query only" });
     const fullCopilotPreset = screen.getByRole("button", { name: "Full read-only Copilot" });
     expect(queryOnlyPreset).toHaveAttribute("aria-pressed", "true");
-    expect(queryOnlyPreset.className).toContain("bg-primary");
-    expect(queryOnlyPreset.className).toContain("text-primary-foreground");
+    expect(queryOnlyPreset.className).toContain("bg-foreground");
+    expect(queryOnlyPreset.className).toContain("text-background");
     expect(queryOnlyPreset.querySelector("svg")).not.toBeNull();
     expect(fullCopilotPreset).toHaveAttribute("aria-pressed", "false");
     expect(fullCopilotPreset.querySelector("svg")).toBeNull();

@@ -478,6 +478,8 @@ describe("lib/agent-context", () => {
     );
     expect(normalizeStrictHttpsOrigin("http://localhost:3000")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://user:pass@api.controlhub.example.com")).toBeUndefined();
+    expect(normalizeStrictHttpsOrigin("https://@api.controlhub.example.com")).toBeUndefined();
+    expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com\\foo")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com/api/proxy")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com//")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com?x=1")).toBeUndefined();

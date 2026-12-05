@@ -5,7 +5,6 @@ import { AlertCircle, Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 
 import { IconMorph } from "@/components/motion/icon-morph";
-import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Button } from "@/components/ui/button";
 import {
   containsSecretLikePattern,
@@ -63,13 +62,18 @@ export function CopyAgentContextButton({
 }: CopyAgentContextButtonProps) {
   const t = useTranslations("common.agentContext");
   const effectiveContextKey = contextKey ?? (envelope ? JSON.stringify(envelope) : undefined);
-  const [feedback, setFeedback] = useState<{
-    key: string | undefined;
-    state: CopyFeedbackState;
-  }>({ key: effectiveContextKey, state: "idle" });
+  const [trackedKey, setTrackedKey] = useState(effectiveContextKey);
+  const [feedbackState, setFeedbackState] = useState<CopyFeedbackState>("idle");
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyOpRef = useRef(0);
   const mountedRef = useRef(true);
+
+  if (trackedKey !== effectiveContextKey) {
+    setTrackedKey(effectiveContextKey);
+    if (feedbackState !== "idle") {
+      setFeedbackState("idle");
+    }
+  }
 
   function clearCopyTimer() {
     if (copyTimerRef.current !== null) {
@@ -94,9 +98,6 @@ export function CopyAgentContextButton({
     clearCopyTimer();
   }, [effectiveContextKey]);
 
-  const activeState: CopyFeedbackState =
-    feedback.key === effectiveContextKey ? feedback.state : "idle";
-
   const resolvedLocale =
     locale ??
     (typeof t.has === "function" && t.has("packLocale") ? t("packLocale") : undefined) ??
@@ -118,23 +119,22 @@ export function CopyAgentContextButton({
       raw.origin || !browserOrigin ? raw : { ...raw, origin: browserOrigin };
     const pack = formatAgentContextPack(resolvedEnvelope, resolvedLocale);
 
-    const targetKey = effectiveContextKey;
     const opId = ++copyOpRef.current;
     const ok = await copyToClipboard(pack);
     if (!mountedRef.current || copyOpRef.current !== opId) return;
     clearCopyTimer();
-    setFeedback({ key: targetKey, state: ok ? "copied" : "error" });
+    setFeedbackState(ok ? "copied" : "error");
     if (ok) {
       copyTimerRef.current = setTimeout(() => {
         if (!mountedRef.current || copyOpRef.current !== opId) return;
-        setFeedback({ key: targetKey, state: "idle" });
+        setFeedbackState("idle");
         copyTimerRef.current = null;
       }, 2000);
     }
   }
 
-  const isActive = activeState !== "idle";
-  const isError = activeState === "error";
+  const isActive = feedbackState !== "idle";
+  const isError = feedbackState === "error";
 
   return (
     <span className={cn("inline-flex items-center", className)}>
@@ -145,7 +145,7 @@ export function CopyAgentContextButton({
         disabled={disabled}
         onClick={() => void handleCopy()}
         data-testid={dataTestId}
-        data-copy-state={activeState}
+        data-copy-state={feedbackState}
         className={cn(
           "gap-1.5",
           compact && "h-7 px-2 text-xs",
@@ -165,15 +165,42 @@ export function CopyAgentContextButton({
             )
           }
         />
-        <StablePendingLabel
-          pending={isActive}
-          idle={idleLabel}
-          pendingLabel={isError ? copyFailedLabel : copiedLabel}
-          showSpinner={false}
-        />
+        <span
+          data-slot="stable-copy-label"
+          data-state={feedbackState}
+          className="inline-grid place-items-center [&>*]:col-start-1 [&>*]:row-start-1"
+        >
+          <span
+            aria-hidden={feedbackState !== "idle" || undefined}
+            className={cn(
+              "inline-flex items-center justify-center transition-opacity duration-[var(--motion-micro)] ease-[var(--ease-tactile)]",
+              feedbackState === "idle" ? "visible opacity-100" : "invisible opacity-0",
+            )}
+          >
+            {idleLabel}
+          </span>
+          <span
+            aria-hidden={feedbackState !== "copied" || undefined}
+            className={cn(
+              "inline-flex items-center justify-center transition-opacity duration-[var(--motion-micro)] ease-[var(--ease-tactile)]",
+              feedbackState === "copied" ? "visible opacity-100" : "invisible opacity-0",
+            )}
+          >
+            {copiedLabel}
+          </span>
+          <span
+            aria-hidden={feedbackState !== "error" || undefined}
+            className={cn(
+              "inline-flex items-center justify-center transition-opacity duration-[var(--motion-micro)] ease-[var(--ease-tactile)]",
+              feedbackState === "error" ? "visible opacity-100" : "invisible opacity-0",
+            )}
+          >
+            {copyFailedLabel}
+          </span>
+        </span>
       </Button>
       <span role="status" aria-live="polite" className="sr-only">
-        {isError ? copyFailedLabel : activeState === "copied" ? copiedLabel : ""}
+        {isError ? copyFailedLabel : feedbackState === "copied" ? copiedLabel : ""}
       </span>
     </span>
   );
