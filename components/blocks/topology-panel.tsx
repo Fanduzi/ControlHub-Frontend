@@ -131,6 +131,7 @@ function TopologyPanelInner({
   );
   const topologyRequestGeneration = useRef(0);
   const topologyRequestController = useRef<AbortController | null>(null);
+  const topologyRequestInFlightRef = useRef(false);
   const panelFocusFallbackRef = useRef<HTMLSpanElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const exitExpandedRef = useRef<HTMLButtonElement>(null);
@@ -138,10 +139,18 @@ function TopologyPanelInner({
   const [selectedNodePopup, setSelectedNodePopup] = useState<{
     data: TopologyNodeData;
     position: { x: number; y: number };
+    snapshotKey: string;
   } | null>(null);
+  const activeNodePopup =
+    selectedNodePopup &&
+    loadedSnapshot &&
+    selectedNodePopup.snapshotKey === loadedSnapshot.loadKey &&
+    topology?.nodes.some((node) => node.id === selectedNodePopup.data.id)
+      ? selectedNodePopup
+      : null;
   const [latchedNodePopup, clearLatchedNodePopup] = useLatchedValue(
-    selectedNodePopup,
-    Boolean(selectedNodePopup),
+    activeNodePopup,
+    Boolean(activeNodePopup),
   );
   const [problemsExpanded, setProblemsExpanded] = useState(true);
 
@@ -222,6 +231,7 @@ function TopologyPanelInner({
       topologyRequestController.current?.abort();
       const controller = new AbortController();
       topologyRequestController.current = controller;
+      topologyRequestInFlightRef.current = true;
       setLoading(true);
       setError(null);
       setUnavailable(false);
@@ -240,6 +250,7 @@ function TopologyPanelInner({
         if (controller.signal.aborted || generation !== topologyRequestGeneration.current) return;
         const resolvedLoadKey = `${topologyScope}:${rootResourceId ?? ""}:${d}:${dir ?? "both"}:${rel ?? ""}`;
         setTopology(result);
+        setSelectedNodePopup(null);
         setLoadedSnapshot(
           result
             ? {
@@ -261,6 +272,7 @@ function TopologyPanelInner({
         loadedParamsRef.current = resolvedLoadKey;
       } catch (err) {
         if (controller.signal.aborted || generation !== topologyRequestGeneration.current) return;
+        setSelectedNodePopup(null);
         if (err instanceof TopologyNotAvailableError) {
           setUnavailable(true);
           setTopology(null);
@@ -271,8 +283,11 @@ function TopologyPanelInner({
           setLoadedSnapshot(null);
         }
       } finally {
-        if (!controller.signal.aborted && generation === topologyRequestGeneration.current) {
-          setLoading(false);
+        if (generation === topologyRequestGeneration.current) {
+          topologyRequestInFlightRef.current = false;
+          if (!controller.signal.aborted) {
+            setLoading(false);
+          }
         }
       }
     },
@@ -282,6 +297,12 @@ function TopologyPanelInner({
   useEffect(() => {
     const loadKey = `${topologyScope}:${rootResourceId ?? ""}:${depth}:${direction ?? "both"}:${relationType ?? ""}`;
     if (loadedParamsRef.current === loadKey) {
+      if (topologyRequestInFlightRef.current) {
+        topologyRequestGeneration.current += 1;
+        topologyRequestController.current?.abort();
+        topologyRequestInFlightRef.current = false;
+        setLoading(false);
+      }
       return;
     }
     fetchTopology(depth, direction, relationType);
@@ -338,9 +359,10 @@ function TopologyPanelInner({
       setSelectedNodePopup({
         data: node.data as TopologyNodeData,
         position: { x: rect.right + 12, y: rect.top },
+        snapshotKey: loadedSnapshot?.loadKey ?? "",
       });
     },
-    [isEnvironmentTopology, setRootResourceId],
+    [isEnvironmentTopology, loadedSnapshot, setRootResourceId],
   );
 
   const handleRetry = useCallback(() => {
@@ -550,6 +572,7 @@ function TopologyPanelInner({
       {canShowTopologyAgentContext && (
         <CopyAgentContextButton
           buildEnvelope={() => buildTopologyEnvelope()}
+          contextKey={loadedSnapshot?.loadKey}
           compact
           disabled={!isTopologySnapshotReady}
           data-testid="topology-copy-agent-context"
@@ -729,6 +752,7 @@ function TopologyPanelInner({
               onExpandedChange={setExpandedValue}
               expandButtonRef={expandButtonRef}
               buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
+              agentContextKey={loadedSnapshot?.loadKey}
               agentContextDisabled={!isTopologySnapshotReady}
             />}
           {renderStatusAndGraph(false)}
@@ -778,6 +802,7 @@ function TopologyPanelInner({
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
                     buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
+                    agentContextKey={loadedSnapshot?.loadKey}
                     agentContextDisabled={!isTopologySnapshotReady}
                   />}
               </div>
@@ -792,7 +817,7 @@ function TopologyPanelInner({
       {/* Node detail popup (portaled modal with focus trap & return focus) */}
       {latchedNodePopup && (
         <TopologyNodePopup
-          open={Boolean(selectedNodePopup)}
+          open={Boolean(activeNodePopup)}
           data={latchedNodePopup.data}
           position={latchedNodePopup.position}
           returnFocusRef={nodePopupReturnFocusRef}
@@ -806,7 +831,8 @@ function TopologyPanelInner({
               ? () => buildTopologyEnvelope(latchedNodePopup.data.id)
               : undefined
           }
-          agentContextDisabled={!isTopologySnapshotReady}
+          agentContextKey={`${latchedNodePopup.snapshotKey}:node:${latchedNodePopup.data.id}`}
+          agentContextDisabled={!isTopologySnapshotReady || !activeNodePopup}
         />
       )}
     </div>

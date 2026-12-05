@@ -1,4 +1,5 @@
-import { renderToStaticMarkup } from "react-dom/server";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
@@ -26,7 +27,7 @@ describe("CopyAgentContextButton", () => {
     vi.useRealTimers();
   });
 
-  it("keeps a mounted polite live region, copies formatted context with browser origin, and resets after 2000ms", async () => {
+  it("keeps a permanently sr-only live region, copies formatted context with browser origin, and resets after 2000ms", async () => {
     vi.useFakeTimers();
     const envelope = buildQueryErrorContext({
       targetId: 7,
@@ -59,14 +60,20 @@ describe("CopyAgentContextButton", () => {
     expect(copiedText).toContain("controlhub-mcp");
     expect(copiedText).toContain(`"origin": "${window.location.origin}"`);
     expect(copiedText).toContain(`"errorCode": "query_timeout"`);
-    expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copied" })).toHaveAttribute(
+      "data-copy-state",
+      "copied",
+    );
     expect(status).toHaveTextContent("Copied");
     expect(status).toHaveClass("sr-only");
 
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    expect(screen.getByRole("button", { name: "Copy agent context" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy agent context" })).toHaveAttribute(
+      "data-copy-state",
+      "idle",
+    );
     expect(status).toHaveTextContent("");
   });
 
@@ -101,7 +108,7 @@ describe("CopyAgentContextButton", () => {
     expect(buildEnvelope).toHaveBeenCalledTimes(2);
   });
 
-  it("surfaces inline below-button status error without throwing when clipboard copy fails", async () => {
+  it("surfaces zero-reflow copy failure inside the button while keeping role=status sr-only", async () => {
     mockCopy.mockResolvedValueOnce(false);
     const envelope = buildQueryErrorContext({ targetId: 3, errorCode: "internal_error" });
 
@@ -117,24 +124,103 @@ describe("CopyAgentContextButton", () => {
     });
 
     const status = screen.getByRole("status");
-    expect(status).toHaveTextContent("Could not copy context.");
-    expect(status).not.toHaveClass("sr-only");
-    expect(screen.getByRole("button", { name: "Copy agent context" })).toBeInTheDocument();
+    expect(status).toHaveTextContent("Copy failed");
+    expect(status).toHaveClass("sr-only");
+    const button = screen.getByRole("button", { name: "Copy failed" });
+    expect(button).toHaveAttribute("data-copy-state", "error");
   });
 
-  it("renders deterministically on the server without invoking buildEnvelope or reading window", () => {
-    const buildEnvelope = vi.fn(() =>
-      buildQueryErrorContext({ targetId: 3, errorCode: "internal_error" }),
+  it("resets feedback and drops stale in-flight clipboard promises when contextKey changes", async () => {
+    let resolveFirst!: (value: boolean) => void;
+    mockCopy.mockImplementationOnce(
+      () => new Promise<boolean>((resolve) => { resolveFirst = resolve; }),
     );
-    const html = renderToStaticMarkup(
+
+    const { rerender } = render(
       <NextIntlClientProvider locale="en" messages={en}>
-        <CopyAgentContextButton buildEnvelope={buildEnvelope} />
+        <CopyAgentContextButton
+          contextKey="ctx-A"
+          buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
+        />
       </NextIntlClientProvider>,
     );
 
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy agent context" }));
+    });
+
+    // Context changes before ctx-A's copy promise resolves
+    rerender(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CopyAgentContextButton
+          contextKey="ctx-B"
+          buildEnvelope={() => buildQueryErrorContext({ targetId: 2, errorCode: "query_timeout" })}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    await act(async () => {
+      resolveFirst(true);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("button", { name: "Copy agent context" })).toHaveAttribute(
+      "data-copy-state",
+      "idle",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("");
+  });
+
+  it("hydrates cleanly with React hydrateRoot without console errors or warnings", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const buildEnvelope = vi.fn(() =>
+      buildQueryErrorContext({ targetId: 11, engine: "postgresql", errorCode: "query_timeout" }),
+    );
+
+    const element = (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <CopyAgentContextButton contextKey="hydrate-11" buildEnvelope={buildEnvelope} />
+      </NextIntlClientProvider>
+    );
+
+    const ssrHtml = renderToString(element);
     expect(buildEnvelope).not.toHaveBeenCalled();
-    expect(html).toContain("Copy agent context");
-    expect(html).toContain('role="status"');
+
+    const container = document.createElement("div");
+    container.innerHTML = ssrHtml;
+    document.body.appendChild(container);
+
+    let root: ReturnType<typeof hydrateRoot> | null = null;
+    try {
+      await act(async () => {
+        root = hydrateRoot(container, element);
+      });
+
+      expect(errorSpy).not.toHaveBeenCalled();
+      expect(warnSpy).not.toHaveBeenCalled();
+      expect(buildEnvelope).not.toHaveBeenCalled();
+
+      const button = container.querySelector<HTMLButtonElement>(
+        '[data-testid="copy-agent-context-button"]',
+      );
+      expect(button).not.toBeNull();
+      await act(async () => {
+        fireEvent.click(button!);
+        await Promise.resolve();
+      });
+
+      expect(buildEnvelope).toHaveBeenCalledTimes(1);
+      expect(mockCopy).toHaveBeenCalledTimes(1);
+      expect(mockCopy.mock.calls[0]?.[0]).toContain(`"origin": "${window.location.origin}"`);
+    } finally {
+      await act(async () => {
+        root?.unmount();
+      });
+      container.remove();
+      errorSpy.mockRestore();
+      warnSpy.mockRestore();
+    }
   });
 
   it("cleans up pending reset timer cleanly on unmount", async () => {

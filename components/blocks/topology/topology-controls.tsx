@@ -26,6 +26,7 @@ type TopologyControlsProps = {
   onExpandedChange: (v: boolean) => void;
   expandButtonRef?: RefObject<HTMLButtonElement | null>;
   buildAgentContext?: () => AgentContextEnvelopeV1;
+  agentContextKey?: string;
   agentContextDisabled?: boolean;
 };
 
@@ -51,6 +52,7 @@ export function TopologyControls({
   onExpandedChange,
   expandButtonRef,
   buildAgentContext,
+  agentContextKey,
   agentContextDisabled = false,
 }: TopologyControlsProps) {
   const t = useTranslations();
@@ -139,6 +141,7 @@ export function TopologyControls({
       {buildAgentContext ? (
         <CopyAgentContextButton
           buildEnvelope={buildAgentContext}
+          contextKey={agentContextKey}
           compact
           disabled={agentContextDisabled}
           data-testid="topology-copy-agent-context"

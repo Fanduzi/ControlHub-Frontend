@@ -24,6 +24,7 @@ type TopologyNodePopupProps = {
   getRoleLabel: (role: string) => string | null;
   getTypeLabel: (resourceType: string) => string;
   buildAgentContext?: () => AgentContextEnvelopeV1;
+  agentContextKey?: string;
   agentContextDisabled?: boolean;
 };
 
@@ -38,6 +39,7 @@ export function TopologyNodePopup({
   getRoleLabel,
   getTypeLabel,
   buildAgentContext,
+  agentContextKey,
   agentContextDisabled = false,
 }: TopologyNodePopupProps) {
   const t = useTranslations();
@@ -192,6 +194,7 @@ export function TopologyNodePopup({
             {buildAgentContext ? (
               <CopyAgentContextButton
                 buildEnvelope={buildAgentContext}
+                contextKey={agentContextKey}
                 compact
                 disabled={!open || agentContextDisabled}
                 data-testid="topology-node-copy-agent-context"

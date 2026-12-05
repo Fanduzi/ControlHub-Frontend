@@ -2950,6 +2950,7 @@ function ExplainPanel({
           {state.status === "ready" && state.response ? (
             <CopyAgentContextButton
               compact
+              contextKey={`query_explain:${state.response.targetResourceId || targetId}:${state.response.engine}:${database ?? ""}:${schema ?? ""}:${state.response.nodes.length}:${state.response.truncated ? "1" : "0"}:${state.response.risks.map((r) => r.code).join(",")}`}
               buildEnvelope={() =>
                 buildQueryExplainContext({
                   targetId: state.response!.targetResourceId || targetId,
@@ -4095,6 +4096,7 @@ function ExecuteErrorPanel({
           </Button>
         ) : null}
         <CopyAgentContextButton
+          contextKey={`query_error:${targetId}:${targetEngine ?? ""}:${database ?? ""}:${schema ?? ""}:${error.code}:${templateMode ? "1" : "0"}`}
           buildEnvelope={() =>
             buildQueryErrorContext({
               targetId,

@@ -92,12 +92,15 @@ describe("MachinePersonalTokens", () => {
     expect(within(scopesGroup).getAllByRole("checkbox")).toHaveLength(5);
     expect(within(scopesGroup).getByRole("checkbox", { name: /governed-select/ })).toBeChecked();
 
-    // Active preset uses high-contrast paired semantic tokens (never bg-primary/10 text-primary)
+    // Active preset uses high-contrast primary tokens AND a non-color check icon cue
     const queryOnlyPreset = screen.getByRole("button", { name: "Query only" });
+    const fullCopilotPreset = screen.getByRole("button", { name: "Full read-only Copilot" });
     expect(queryOnlyPreset).toHaveAttribute("aria-pressed", "true");
-    expect(queryOnlyPreset.className).toContain("bg-accent");
-    expect(queryOnlyPreset.className).toContain("text-accent-foreground");
-    expect(queryOnlyPreset.className).not.toContain("bg-primary/10");
+    expect(queryOnlyPreset.className).toContain("bg-primary");
+    expect(queryOnlyPreset.className).toContain("text-primary-foreground");
+    expect(queryOnlyPreset.querySelector("svg")).not.toBeNull();
+    expect(fullCopilotPreset).toHaveAttribute("aria-pressed", "false");
+    expect(fullCopilotPreset.querySelector("svg")).toBeNull();
 
     await user.type(screen.getByLabelText("Token name"), "my laptop agent");
     fireEvent.change(screen.getByLabelText("Lifetime (days)"), { target: { value: "90" } });

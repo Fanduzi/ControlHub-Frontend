@@ -173,12 +173,17 @@ const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
   /\bBearer\s+\S+/i,
   /\bBasic\s+[A-Za-z0-9+/=]{4,}/i,
   /[a-z][a-z0-9+.-]*:\/\/[^/\s@]+@/i,
+  /[^\s/:]+:[^\s/@]*@(?:tcp|unix)\(/i,
+  /@(?:tcp|unix)\(/i,
+  /(?:^|[?&;])parseTime\s*=/i,
   /(?:^|[\s&;?,])(?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?token|auth|authorization|cookie|session[_-]?id)\s*[:=]\s*\S/i,
   /-----BEGIN [A-Z ]*PRIVATE KEY-----/i,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{4,}\b/,
 ];
 
 const SAFE_IDENTIFIER_MAX_LEN = 128;
+const SAFE_DB_IDENTIFIER_RE = /^[A-Za-z0-9_.$][A-Za-z0-9_.$-]{0,127}$/;
+const SAFE_EVENT_IDENTIFIER_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 
 export function containsSecretLikePattern(value: string): boolean {
   return SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(value));
@@ -190,18 +195,28 @@ function normalizeNonEmptyString(value: string | null | undefined): string | und
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-function normalizeSafeIdentifier(value: string | null | undefined): string | undefined {
+function normalizeSafeDbIdentifier(value: string | null | undefined): string | undefined {
   const trimmed = normalizeNonEmptyString(value);
   if (!trimmed) return undefined;
   if (trimmed.length > SAFE_IDENTIFIER_MAX_LEN) return undefined;
-  if (/\s/.test(trimmed)) return undefined;
+  if (!SAFE_DB_IDENTIFIER_RE.test(trimmed)) return undefined;
+  if (containsSecretLikePattern(trimmed)) return undefined;
+  return trimmed;
+}
+
+function normalizeSafeEventIdentifier(value: string | null | undefined): string | undefined {
+  const trimmed = normalizeNonEmptyString(value);
+  if (!trimmed) return undefined;
+  if (trimmed.length > SAFE_IDENTIFIER_MAX_LEN) return undefined;
+  if (!SAFE_EVENT_IDENTIFIER_RE.test(trimmed)) return undefined;
   if (containsSecretLikePattern(trimmed)) return undefined;
   return trimmed;
 }
 
 function normalizeIsoTimestamp(value: string | null | undefined): string | undefined {
-  const trimmed = normalizeSafeIdentifier(value);
-  if (!trimmed) return undefined;
+  const trimmed = normalizeNonEmptyString(value);
+  if (!trimmed || trimmed.length > SAFE_IDENTIFIER_MAX_LEN || /\s/.test(trimmed)) return undefined;
+  if (containsSecretLikePattern(trimmed)) return undefined;
   if (Number.isNaN(Date.parse(trimmed))) return undefined;
   return trimmed;
 }
@@ -242,6 +257,7 @@ export function normalizeStrictHttpsOrigin(
 ): string | undefined {
   const trimmed = normalizeNonEmptyString(value);
   if (!trimmed || trimmed === "null") return undefined;
+  if (trimmed.includes("?") || trimmed.includes("#")) return undefined;
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol !== "https:") return undefined;
@@ -249,7 +265,11 @@ export function normalizeStrictHttpsOrigin(
     if (parsed.search !== "" || parsed.hash !== "") return undefined;
     if (parsed.pathname !== "/" && parsed.pathname !== "") return undefined;
     if (parsed.origin === "null") return undefined;
-    if (trimmed !== parsed.origin && trimmed !== `${parsed.origin}/`) return undefined;
+    const schemeSep = trimmed.indexOf("://");
+    if (schemeSep === -1) return undefined;
+    const withoutScheme = trimmed.slice(schemeSep + 3);
+    const slashIndex = withoutScheme.indexOf("/");
+    if (slashIndex !== -1 && slashIndex !== withoutScheme.length - 1) return undefined;
     return parsed.origin;
   } catch {
     return undefined;
@@ -404,8 +424,8 @@ export function buildQueryErrorContext(input: QueryErrorContextInput): AgentCont
     subject: {
       targetId: normalizePositiveInt(input.targetId),
       engine: normalizeEngine(input.engine),
-      database: normalizeSafeIdentifier(input.database),
-      schema: normalizeSafeIdentifier(input.schema),
+      database: normalizeSafeDbIdentifier(input.database),
+      schema: normalizeSafeDbIdentifier(input.schema),
       errorCode: normalizeControlledErrorCode(input.errorCode),
       ...(input.templateMode ? { templateMode: true } : {}),
     },
@@ -422,8 +442,8 @@ export function buildQueryExplainContext(input: QueryExplainContextInput): Agent
     subject: {
       targetId: normalizePositiveInt(input.targetId),
       engine: normalizeEngine(input.engine),
-      database: normalizeSafeIdentifier(input.database),
-      schema: normalizeSafeIdentifier(input.schema),
+      database: normalizeSafeDbIdentifier(input.database),
+      schema: normalizeSafeDbIdentifier(input.schema),
       risks: normalizeExplainRisks(input.risks),
       nodeCount: normalizeNonNegativeInt(input.nodeCount) ?? 0,
       truncated: Boolean(input.truncated),
@@ -439,7 +459,7 @@ export function buildQueryExecutionContext(
   const isPostgres = normalizedEngine === "postgresql";
   const executionId =
     typeof input.executionId === "string"
-      ? normalizeSafeIdentifier(input.executionId)
+      ? normalizeSafeEventIdentifier(input.executionId)
       : normalizePositiveInt(input.executionId);
 
   return createEnvelope({
@@ -450,8 +470,8 @@ export function buildQueryExecutionContext(
     subject: {
       targetId: normalizePositiveInt(input.targetId),
       engine: normalizedEngine,
-      database: normalizeSafeIdentifier(input.database),
-      schema: normalizeSafeIdentifier(input.schema),
+      database: normalizeSafeDbIdentifier(input.database),
+      schema: normalizeSafeDbIdentifier(input.schema),
       executionId,
       status: normalizeExecutionStatus(input.status),
       errorCode: normalizeControlledErrorCode(input.errorCode),
@@ -483,7 +503,7 @@ export function buildServiceInvestigationContext(
       environmentId,
       windowStart: normalizeIsoTimestamp(input.windowStart),
       windowEnd: normalizeIsoTimestamp(input.windowEnd),
-      deploymentEventId: normalizeSafeIdentifier(input.deploymentEventId),
+      deploymentEventId: normalizeSafeEventIdentifier(input.deploymentEventId),
       dependencyIds,
       topologyTruncated: Boolean(input.topologyTruncated),
       deploymentTruncated: Boolean(input.deploymentTruncated),
@@ -512,7 +532,7 @@ export function buildSavedInvestigationContext(
     input.ownerOnlyRedacted === true || input.ownedByCaller === false;
   const executionId = isRedacted
     ? undefined
-    : normalizeSafeIdentifier(input.executionId);
+    : normalizeSafeEventIdentifier(input.executionId);
 
   return createEnvelope({
     kind: "saved_investigation",
@@ -526,7 +546,7 @@ export function buildSavedInvestigationContext(
       visibility,
       windowStart: normalizeIsoTimestamp(input.windowStart),
       windowEnd: normalizeIsoTimestamp(input.windowEnd),
-      deploymentEventId: normalizeSafeIdentifier(input.deploymentEventId),
+      deploymentEventId: normalizeSafeEventIdentifier(input.deploymentEventId),
       topologyTruncated: Boolean(input.topologyTruncated),
       deploymentTruncated: Boolean(input.deploymentTruncated),
       ...(executionId ? { executionId } : {}),

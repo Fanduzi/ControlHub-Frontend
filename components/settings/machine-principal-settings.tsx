@@ -17,7 +17,6 @@ import {
 } from "@/services/machine-principals";
 import {
   MACHINE_PRINCIPAL_SCOPES,
-  PERSONAL_MACHINE_SCOPES,
   type MachineCredential,
   type MachineCredentialLifecycle,
   type MachinePrincipal,
@@ -180,7 +179,14 @@ export function MachinePrincipalSettings() {
     credential: MachineCredentialLifecycle,
     replacementScopes: MachineScope[],
   ) {
-    if (machineCredentialStatus(item, credential) !== "active" || pendingActionById.has(credential.id) || replacementScopes.length === 0) return;
+    if (
+      item.ownerUserId != null ||
+      machineCredentialStatus(item, credential) !== "active" ||
+      pendingActionById.has(credential.id) ||
+      replacementScopes.length === 0
+    ) {
+      return;
+    }
     setError(null);
     setOneTimeSecret(null);
     clearCopyTimer();
@@ -367,7 +373,7 @@ export function MachinePrincipalSettings() {
           <fieldset className="mt-4">
             <legend className="text-sm font-medium text-foreground">{copy.replacementScopes}</legend>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              {(rotation.item.ownerUserId ? PERSONAL_MACHINE_SCOPES : MACHINE_PRINCIPAL_SCOPES).map((scope) => (
+              {MACHINE_PRINCIPAL_SCOPES.map((scope) => (
                 <label key={scope.value} className="flex items-center gap-2 text-sm text-foreground">
                   <input
                     type="checkbox"
@@ -439,7 +445,19 @@ export function MachinePrincipalSettings() {
                     >
                       <th scope="row" className="px-2 py-3 font-medium text-foreground">{item.name}</th>
                       <td className="ch-num px-2 py-3 text-muted-foreground">
-                        {copy.credential} #{credential.id}
+                        <div>{copy.credential} #{credential.id}</div>
+                        {credential.scopes && credential.scopes.length > 0 ? (
+                          <div className="mt-1 flex flex-wrap gap-1" aria-label={copy.scopesLabel}>
+                            {credential.scopes.map((scope) => (
+                              <span
+                                key={scope}
+                                className="rounded border border-border/80 bg-muted/60 px-1.5 py-0.5 font-mono text-[11px] text-foreground"
+                              >
+                                {scope}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
                       </td>
                       <td className="ch-num px-2 py-3 text-muted-foreground">
                         {new Date(credential.expiresAt).toLocaleDateString()}
@@ -449,21 +467,23 @@ export function MachinePrincipalSettings() {
                       <td className="ch-num px-2 py-3 text-muted-foreground">{credential.lastUsedAt ? new Date(credential.lastUsedAt).toLocaleString() : copy.personalNeverUsed}</td>
                       <td className="px-2 py-3">
                         <div className="flex gap-2">
-                          <button
-                            type="button"
-                            disabled={status !== "active" || pending}
-                            onClick={() => {
-                              setRotation({ item, credential });
-                              setRotationScopes([]);
-                            }}
-                            className="ch-interactive inline-flex items-center justify-center rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
-                          >
-                            <StablePendingLabel
-                              pending={pendingAction === "rotate"}
-                              idle={copy.rotate}
-                              pendingLabel={copy.rotating}
-                            />
-                          </button>
+                          {item.ownerUserId == null ? (
+                            <button
+                              type="button"
+                              disabled={status !== "active" || pending}
+                              onClick={() => {
+                                setRotation({ item, credential });
+                                setRotationScopes([]);
+                              }}
+                              className="ch-interactive inline-flex items-center justify-center rounded-md border border-border px-2 py-1 text-xs font-medium text-foreground hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              <StablePendingLabel
+                                pending={pendingAction === "rotate"}
+                                idle={copy.rotate}
+                                pendingLabel={copy.rotating}
+                              />
+                            </button>
+                          ) : null}
                           <button
                             type="button"
                             disabled={status === "revoked" || status === "expired" || pending}

@@ -77,12 +77,62 @@ describe("lib/agent-context", () => {
     expect(serialized).not.toContain("user:secret");
   });
 
-  it("drops synthetic credentials, DSNs, Bearer tokens, and unvalidated enums from metadata leaves", () => {
+  it("drops synthetic credentials, Go MySQL DSNs, Bearer tokens, and unvalidated enums from metadata leaves", () => {
+    const goMysqlTcpDsn = "controlhub:secret@tcp(127.0.0.1:3306)/controlhub_e2e?parseTime=true";
+    const goMysqlUnixDsn = "root:pw@unix(/tmp/mysql.sock)/prod";
+
     expect(containsSecretLikePattern("chmp_abc123.secret")).toBe(true);
     expect(containsSecretLikePattern("postgres://admin:pw@db.internal:5432/prod")).toBe(true);
+    expect(containsSecretLikePattern(goMysqlTcpDsn)).toBe(true);
+    expect(containsSecretLikePattern(goMysqlUnixDsn)).toBe(true);
     expect(containsSecretLikePattern("Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig")).toBe(true);
     expect(containsSecretLikePattern("password=supersecret")).toBe(true);
     expect(containsSecretLikePattern("orders_prod")).toBe(false);
+
+    const dsnInQueryErr = buildQueryErrorContext({
+      targetId: 6,
+      engine: "mysql",
+      database: goMysqlTcpDsn,
+      schema: goMysqlUnixDsn,
+      errorCode: "query_timeout",
+    });
+    expect(dsnInQueryErr.subject).toEqual({
+      targetId: 6,
+      engine: "mysql",
+      errorCode: "query_timeout",
+    });
+    expect(JSON.stringify(dsnInQueryErr)).not.toContain("controlhub:secret");
+    expect(JSON.stringify(dsnInQueryErr)).not.toContain("@tcp(");
+    expect(JSON.stringify(dsnInQueryErr)).not.toContain("@unix(");
+
+    const dsnInInvestigation = buildServiceInvestigationContext({
+      serviceId: 101,
+      environmentId: 2,
+      windowStart: "2026-12-02T22:00:00Z",
+      windowEnd: "2026-12-03T22:00:00Z",
+      deploymentEventId: goMysqlTcpDsn,
+      dependencyIds: [55],
+      topologyTruncated: false,
+      deploymentTruncated: false,
+    });
+    expect("deploymentEventId" in dsnInInvestigation.subject).toBe(false);
+    expect(JSON.stringify(dsnInInvestigation)).not.toContain("controlhub:secret");
+
+    const dsnInSaved = buildSavedInvestigationContext({
+      runId: 12,
+      serviceId: 101,
+      environmentId: 2,
+      windowStart: "2026-12-02T22:00:00Z",
+      windowEnd: "2026-12-03T22:00:00Z",
+      deploymentEventId: goMysqlUnixDsn,
+      executionId: goMysqlTcpDsn,
+      ownedByCaller: true,
+      ownerOnlyRedacted: false,
+      topologyTruncated: false,
+      deploymentTruncated: false,
+    });
+    expect("deploymentEventId" in dsnInSaved.subject).toBe(false);
+    expect("executionId" in dsnInSaved.subject).toBe(false);
 
     const dirtyQueryErr = buildQueryErrorContext({
       targetId: 5,
@@ -413,9 +463,15 @@ describe("lib/agent-context", () => {
     }
   });
 
-  it("enforces strict bare HTTPS origins for CONTROLHUB_MCP_URL and builds Codex TOML + shell env + JSON snippets", () => {
+  it("enforces strict bare HTTPS origins (including :443 and uppercase hosts) and builds Codex TOML + shell env + JSON snippets", () => {
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com")).toBe(
       "https://api.controlhub.example.com",
+    );
+    expect(normalizeStrictHttpsOrigin("https://API.Example.COM:443")).toBe(
+      "https://api.example.com",
+    );
+    expect(normalizeStrictHttpsOrigin("HTTPS://API.Example.COM:443/")).toBe(
+      "https://api.example.com",
     );
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com:8443/")).toBe(
       "https://api.controlhub.example.com:8443",
@@ -423,8 +479,11 @@ describe("lib/agent-context", () => {
     expect(normalizeStrictHttpsOrigin("http://localhost:3000")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://user:pass@api.controlhub.example.com")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com/api/proxy")).toBeUndefined();
+    expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com//")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com?x=1")).toBeUndefined();
+    expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com/?")).toBeUndefined();
     expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com#frag")).toBeUndefined();
+    expect(normalizeStrictHttpsOrigin("https://api.controlhub.example.com/#")).toBeUndefined();
 
     delete process.env.NEXT_PUBLIC_CONTROLHUB_MCP_URL;
     expect(resolveConfiguredControlHubMcpUrl()).toBe(DEFAULT_MCP_URL_PLACEHOLDER);

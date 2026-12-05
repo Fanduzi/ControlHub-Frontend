@@ -250,6 +250,7 @@ function HistoryDetailSheet({
             ) : null}
             <CopyAgentContextButton
               locale={locale}
+              contextKey={`query_execution:${execution.targetResourceId}:${execution.id}:${execution.status}`}
               buildEnvelope={() =>
                 buildQueryExecutionContext({
                   targetId: execution.targetResourceId,

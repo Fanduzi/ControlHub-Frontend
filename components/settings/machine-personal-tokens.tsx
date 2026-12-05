@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import { useLocale } from "next-intl";
 
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
@@ -437,12 +437,13 @@ export function MachinePersonalTokens() {
               aria-pressed={isQueryOnlyPreset}
               onClick={() => setSelectedScopes([...PERSONAL_QUERY_ONLY_SCOPES])}
               className={cn(
-                "ch-interactive rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "ch-interactive inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isQueryOnlyPreset
-                  ? "border-border bg-accent text-accent-foreground"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background text-foreground hover:bg-muted",
               )}
             >
+              {isQueryOnlyPreset ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
               {copy.personalPresetQueryOnly}
             </button>
             <button
@@ -450,12 +451,13 @@ export function MachinePersonalTokens() {
               aria-pressed={isFullCopilotPreset}
               onClick={() => setSelectedScopes([...PERSONAL_FULL_COPILOT_SCOPES])}
               className={cn(
-                "ch-interactive rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "ch-interactive inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isFullCopilotPreset
-                  ? "border-border bg-accent text-accent-foreground"
-                  : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground",
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background text-foreground hover:bg-muted",
               )}
             >
+              {isFullCopilotPreset ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
               {copy.personalPresetFullCopilot}
             </button>
           </div>

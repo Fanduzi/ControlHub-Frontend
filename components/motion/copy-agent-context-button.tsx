@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { AlertCircle, Check, Copy } from "lucide-react";
 import { useTranslations } from "next-intl";
 
-import { CopyMorphIcon } from "@/components/motion/icon-morph";
+import { IconMorph } from "@/components/motion/icon-morph";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Button } from "@/components/ui/button";
 import {
@@ -19,6 +20,8 @@ type BaseCopyAgentContextButtonProps = {
   disabled?: boolean;
   locale?: string;
   label?: string;
+  /** Deterministic key identifying the current context; changing it resets feedback and drops in-flight copy promises. */
+  contextKey?: string;
   className?: string;
   buttonClassName?: string;
   "data-testid"?: string;
@@ -29,6 +32,8 @@ export type CopyAgentContextButtonProps = BaseCopyAgentContextButtonProps &
     | { envelope: AgentContextEnvelopeV1; buildEnvelope?: never }
     | { buildEnvelope: () => AgentContextEnvelopeV1; envelope?: never }
   );
+
+type CopyFeedbackState = "idle" | "copied" | "error";
 
 function resolveBrowserOrigin(): string | undefined {
   if (typeof window === "undefined") return undefined;
@@ -51,13 +56,17 @@ export function CopyAgentContextButton({
   disabled = false,
   locale,
   label,
+  contextKey,
   className,
   buttonClassName,
   "data-testid": dataTestId = "copy-agent-context-button",
 }: CopyAgentContextButtonProps) {
   const t = useTranslations("common.agentContext");
-  const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState(false);
+  const effectiveContextKey = contextKey ?? (envelope ? JSON.stringify(envelope) : undefined);
+  const [feedback, setFeedback] = useState<{
+    key: string | undefined;
+    state: CopyFeedbackState;
+  }>({ key: effectiveContextKey, state: "idle" });
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyOpRef = useRef(0);
   const mountedRef = useRef(true);
@@ -78,6 +87,15 @@ export function CopyAgentContextButton({
       clearCopyTimer();
     };
   }, []);
+
+  // Invalidate pending clipboard promises and timers whenever the represented context changes.
+  useEffect(() => {
+    copyOpRef.current += 1;
+    clearCopyTimer();
+  }, [effectiveContextKey]);
+
+  const activeState: CopyFeedbackState =
+    feedback.key === effectiveContextKey ? feedback.state : "idle";
 
   const resolvedLocale =
     locale ??
@@ -100,23 +118,26 @@ export function CopyAgentContextButton({
       raw.origin || !browserOrigin ? raw : { ...raw, origin: browserOrigin };
     const pack = formatAgentContextPack(resolvedEnvelope, resolvedLocale);
 
+    const targetKey = effectiveContextKey;
     const opId = ++copyOpRef.current;
     const ok = await copyToClipboard(pack);
     if (!mountedRef.current || copyOpRef.current !== opId) return;
     clearCopyTimer();
-    setCopied(ok);
-    setCopyError(!ok);
+    setFeedback({ key: targetKey, state: ok ? "copied" : "error" });
     if (ok) {
       copyTimerRef.current = setTimeout(() => {
         if (!mountedRef.current || copyOpRef.current !== opId) return;
-        setCopied(false);
+        setFeedback({ key: targetKey, state: "idle" });
         copyTimerRef.current = null;
       }, 2000);
     }
   }
 
+  const isActive = activeState !== "idle";
+  const isError = activeState === "error";
+
   return (
-    <span className={cn("inline-flex flex-col items-start", className)}>
+    <span className={cn("inline-flex items-center", className)}>
       <Button
         type="button"
         variant="outline"
@@ -124,30 +145,35 @@ export function CopyAgentContextButton({
         disabled={disabled}
         onClick={() => void handleCopy()}
         data-testid={dataTestId}
+        data-copy-state={activeState}
         className={cn(
           "gap-1.5",
           compact && "h-7 px-2 text-xs",
+          isError && "border-destructive/50 text-destructive hover:text-destructive",
           buttonClassName,
         )}
       >
-        <CopyMorphIcon copied={copied} />
+        <IconMorph
+          active={isActive}
+          className="size-3.5"
+          idleIcon={<Copy className="size-3.5" />}
+          activeIcon={
+            isError ? (
+              <AlertCircle className="size-3.5 text-destructive" />
+            ) : (
+              <Check className="size-3.5 text-[var(--status-success)]" />
+            )
+          }
+        />
         <StablePendingLabel
-          pending={copied}
+          pending={isActive}
           idle={idleLabel}
-          pendingLabel={copiedLabel}
+          pendingLabel={isError ? copyFailedLabel : copiedLabel}
           showSpinner={false}
         />
       </Button>
-      <span
-        role="status"
-        aria-live="polite"
-        className={
-          copyError
-            ? "ch-arrival mt-1 text-xs leading-tight text-destructive"
-            : "sr-only"
-        }
-      >
-        {copyError ? copyFailedLabel : copied ? copiedLabel : ""}
+      <span role="status" aria-live="polite" className="sr-only">
+        {isError ? copyFailedLabel : activeState === "copied" ? copiedLabel : ""}
       </span>
     </span>
   );
