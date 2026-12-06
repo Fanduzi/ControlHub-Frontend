@@ -93,6 +93,7 @@ describe("AuditTable", () => {
     expect(screen.getByRole("menuitemcheckbox", { name: "Inventory profile updated" })).toBeVisible();
     expect(screen.getByRole("menuitemcheckbox", { name: "Inventory relationship deleted" })).toBeVisible();
     expect(screen.getByRole("menuitemcheckbox", { name: "Query executed" })).toBeVisible();
+    expect(screen.getByRole("menuitemcheckbox", { name: "Query execution killed" })).toBeVisible();
     expect(screen.getByRole("menuitemcheckbox", { name: "Related record navigation" })).toBeVisible();
     expect(screen.getByRole("menuitemcheckbox", { name: "Login" })).toBeVisible();
     expect(screen.getByRole("menuitemcheckbox", { name: "Machine principal created" })).toBeVisible();
