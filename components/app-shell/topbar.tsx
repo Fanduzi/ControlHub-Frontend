@@ -5,7 +5,7 @@ import { Bell, Bot, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { byoaStatusDotClass, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -73,14 +73,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         : byoa.connectionStatus === "connected"
           ? "connected"
           : "idle";
-  const byoaDotClass =
-    byoaStatus === "approval"
-      ? "bg-[var(--status-warning)] animate-pulse motion-reduce:animate-none"
-      : byoaStatus === "streaming"
-        ? "bg-primary animate-pulse motion-reduce:animate-none"
-        : byoaStatus === "connected"
-          ? "bg-[var(--status-success)]"
-          : "bg-muted-foreground/45";
+  const byoaDotClass = byoaStatusDotClass(byoaStatus);
 
   useEffect(() => {
     let active = true;
@@ -397,7 +390,6 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               void (async () => {
                 setSigningOut(true);
                 setSignOutFailed(false);
-                byoa.beginSignOut();
                 let bridgeTimeout: ReturnType<typeof setTimeout> | undefined;
                 try {
                   await Promise.race([
@@ -424,7 +416,6 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
                   // is still valid. Never present a logged-out console while
                   // the session survives — surface the controlled failure
                   // and let the operator retry.
-                  byoa.endSignOut();
                   setSigningOut(false);
                   setSignOutFailed(true);
                   return;
