@@ -1617,6 +1617,7 @@ describe("ByoaCopilotDrawer", () => {
       );
     });
 
+    const cwd = `/workspace/${"nested-directory/".repeat(8)}prod`;
     act(() => {
       sse.emit({
         seq: 1,
@@ -1637,7 +1638,7 @@ describe("ByoaCopilotDrawer", () => {
           kind: "command",
           title: "Run git status",
           command: "git status -s",
-          cwd: "/workspace/order-service",
+          cwd,
         },
       });
     });
@@ -1645,6 +1646,10 @@ describe("ByoaCopilotDrawer", () => {
     // Approval card renders and NEVER auto-approves
     const card = await screen.findByTestId("byoa-approval-card-appr_cmd_1");
     expect(card).toHaveTextContent("git status -s");
+    const workingDirectory = within(card).getByTestId("byoa-approval-cwd");
+    expect(workingDirectory).toHaveTextContent(cwd);
+    expect(workingDirectory).toHaveClass("break-all", "leading-relaxed");
+    expect(workingDirectory).not.toHaveClass("truncate");
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/approvals/")),
     ).toBe(false);

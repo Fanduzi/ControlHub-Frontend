@@ -143,6 +143,9 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
       expect(screen.getByText(messages.selectHint)).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: messages.source })).not.toBeInTheDocument();
       expect(screen.getByRole("link", { name: /orders-1/ })).toHaveAttribute("href", "?deployment=orders-1#service-investigation");
+      const panel = screen.getByRole("region", { name: messages.title });
+      expect(panel).toHaveAttribute("id", "service-investigation");
+      expect(panel).toHaveClass("scroll-mt-20");
     });
 
     it("reports incomplete coverage and stale evidence", async () => {

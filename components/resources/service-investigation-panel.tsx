@@ -36,7 +36,7 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
   });
 
   return (
-    <div id="service-investigation" role="region" aria-label={t("title")}>
+    <div id="service-investigation" className="scroll-mt-20" role="region" aria-label={t("title")}>
       <DetailPanel title={t("title")} description={t("causality")}>
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">

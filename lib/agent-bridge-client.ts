@@ -439,6 +439,11 @@ async function performBridgeFetch(
   }
 
   options.onHeaders?.();
+  // Auth expiry is read from the status alone so a stalled or misleading error body cannot delay or relabel it.
+  if (response.status === 401) {
+    void response.body?.cancel().catch(() => {});
+    throw new BridgeClientError("unauthorized", 401);
+  }
   if (!response.ok) {
     throw await parseBridgeHttpError(response, options.signal);
   }

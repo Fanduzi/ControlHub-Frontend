@@ -91,7 +91,7 @@ export function ByoaApprovalCard({ approval, disabled = false, onResolve }: Byoa
       ) : null}
 
       {approval.cwd ? (
-        <p className="truncate font-mono text-[11px] text-muted-foreground">
+        <p data-testid="byoa-approval-cwd" className="break-all font-mono text-[11px] leading-relaxed text-muted-foreground">
           <span className="font-sans font-medium text-foreground">
             {t("approval.cwdLabel")}:{" "}
           </span>

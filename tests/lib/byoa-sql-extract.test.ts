@@ -528,6 +528,76 @@ describe("lib/byoa-sql-extract", () => {
     expect(extractSqlProposals(markdown, "postgresql")).toEqual([allowed]);
   });
 
+  it.each(["postgresql", "generic"] as const)("filters Unicode-escaped PostgreSQL identifiers in %s", (dialect) => {
+    const rejected = [
+      String.raw`SELECT U&"pg_\0073leep"(1)`,
+      String.raw`SELECT U&"next\0076al"('seq')`,
+      String.raw`SELECT U&"pg_\+000073leep"(1)`,
+      `SELECT U&"pg_!0073leep" UESCAPE '!'(1)`,
+      String.raw`SELECT pg_catalog.U&"next\0076al"('s')`,
+    ];
+    for (const sql of rejected) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
+    }
+    const allowed = [
+      String.raw`SELECT U&"d\0061ta" FROM orders`,
+      String.raw`SELECT u&"d""\0061ta\\\D83D\DE00\+01F601" FROM orders`,
+      `SELECT U&"d!0061ta" /* outer /* inner */ */ uescape -- escape\n'!' FROM orders`,
+    ];
+    for (const sql of allowed) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(true);
+    }
+  });
+
+  it.each(["postgresql", "generic"] as const)("fails closed on malformed Unicode identifiers in %s", (dialect) => {
+    const rejected = [
+      'SELECT U&"data',
+      String.raw`SELECT U&"d\00G1ta"`,
+      String.raw`SELECT U&"d\0000ta"`,
+      String.raw`SELECT U&"d\+000000ta"`,
+      String.raw`SELECT U&"d\+110000ta"`,
+      String.raw`SELECT U&"d\D83Dta"`,
+      String.raw`SELECT U&"d\DE00ta"`,
+      String.raw`SELECT U&"d\D83D\0061ta"`,
+      String.raw`SELECT U&"d\+00D83Dta"`,
+      ...["", "''", "'!!'", "'A'", "'+'", `'''`, `'"'`, "' '", "'\t'"].map((escape) => `SELECT U&"data" UESCAPE ${escape}`),
+    ];
+    for (const sql of rejected) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
+    }
+  });
+
+  it.each(["mysql", "tidb", "generic"] as const)("rejects governed functions and assignments in %s", (dialect) => {
+    const rejected = [
+      "SELECT SLEEP(0)",
+      "SELECT BENCHMARK(10, 1+1)",
+      "SELECT LOAD_FILE('/etc/passwd')",
+      "SELECT GET_LOCK('k', 1)",
+      "SELECT RELEASE_LOCK('k')",
+      "SELECT RELEASE_ALL_LOCKS()",
+      "SELECT IS_FREE_LOCK('k')",
+      "SELECT IS_USED_LOCK('k')",
+      "SELECT @a := 1",
+      "WITH c AS (SELECT @x := id FROM users) SELECT * FROM c",
+    ];
+    for (const sql of rejected) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
+    }
+    expect(isReadOnlySqlProposal("SELECT ':='", dialect)).toBe(true);
+  });
+
+  it("allows PostgreSQL named function arguments in SELECTs and CTEs", () => {
+    expect(isReadOnlySqlProposal("SELECT make_interval(days := 1)", "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal("WITH c AS (SELECT make_interval(days := 1)) SELECT * FROM c", "postgresql")).toBe(true);
+  });
+
+  it("allows CTE declarations named after denied functions while rejecting actual calls", () => {
+    expect(isReadOnlySqlProposal("WITH nextval(id) AS (SELECT 1) SELECT * FROM nextval", "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal("WITH sleep(v) AS (SELECT 1) SELECT * FROM sleep", "mysql")).toBe(true);
+    expect(isReadOnlySqlProposal("WITH nextval(id) AS (SELECT nextval('s')) SELECT * FROM nextval", "postgresql")).toBe(false);
+    expect(isReadOnlySqlProposal("WITH sleep(v) AS (SELECT 1) SELECT sleep(0) FROM sleep", "mysql")).toBe(false);
+  });
+
   it("allows string literals and qualified columns that resemble keywords without false positives", () => {
     expect(
       isReadOnlySqlProposal(

@@ -100,6 +100,15 @@ const FORBIDDEN_FUNCTIONS = new Set([
   "SCHEMA_TO_XML",
   "TABLE_TO_XML",
   "TXID_CURRENT",
+  // Mirrors the MySQL/TiDB guard's forbiddenFunctions in internal/service/query_guard.go.
+  "SLEEP",
+  "BENCHMARK",
+  "LOAD_FILE",
+  "GET_LOCK",
+  "RELEASE_LOCK",
+  "RELEASE_ALL_LOCKS",
+  "IS_FREE_LOCK",
+  "IS_USED_LOCK",
 ]);
 
 export type ByoaSqlDialect = "mysql" | "postgresql" | "clickhouse" | "tidb" | "generic";
@@ -116,6 +125,7 @@ type SqlToken =
   | { kind: "digits"; value: string }
   | { kind: "string"; value: string }
   | { kind: "compare"; value: string }
+  | { kind: "assign" }
   | { kind: "other" };
 
 function matchDollarTag(source: string, index: number): string | null {
@@ -155,6 +165,131 @@ function scanPostgresQuoteContinuation(sql: string, start: number): number {
   return sawNewline && sql[idx] === "'" ? idx + 1 : -1;
 }
 
+const POSTGRES_IDENTIFIER_PART = /[A-Za-z0-9_$\u0080-\uFFFF]/;
+const POSTGRES_HEX4 = /^[0-9A-Fa-f]{4}$/;
+const POSTGRES_HEX6 = /^[0-9A-Fa-f]{6}$/;
+
+function skipPostgresSqlTrivia(sql: string, start: number): number {
+  let idx = start;
+  while (idx < sql.length) {
+    const c = sql[idx]!;
+    if (c === " " || c === "\t" || c === "\n" || c === "\r" || c === "\f" || c === "\v") {
+      idx += 1;
+    } else if (c === "-" && sql[idx + 1] === "-") {
+      idx += 2;
+      while (idx < sql.length && sql[idx] !== "\n" && sql[idx] !== "\r") idx += 1;
+    } else if (c === "/" && sql[idx + 1] === "*") {
+      let depth = 1;
+      idx += 2;
+      while (idx < sql.length && depth > 0) {
+        if (sql[idx] === "/" && sql[idx + 1] === "*") {
+          depth += 1;
+          idx += 2;
+        } else if (sql[idx] === "*" && sql[idx + 1] === "/") {
+          depth -= 1;
+          idx += 2;
+        } else {
+          idx += 1;
+        }
+      }
+      if (depth > 0) return sql.length;
+    } else {
+      break;
+    }
+  }
+  return idx;
+}
+
+function readPostgresUescapeChar(sql: string, start: number): { escapeChar: string; end: number } | null {
+  const literalStart = skipPostgresSqlTrivia(sql, start);
+  if (sql[literalStart] !== "'") return null;
+  let end = literalStart + 1;
+  while (end < sql.length) {
+    if (sql[end] === "'" && sql[end + 1] === "'") end += 2;
+    else if (sql[end] === "'") break;
+    else end += 1;
+  }
+  if (end === sql.length) return null;
+  const literal = sql.slice(literalStart + 1, end);
+  // PostgreSQL rejects a hex digit, `+`, a quote, or whitespace as the escape character.
+  if (literal.length !== 1 || /[0-9A-Fa-f+'"\s]/.test(literal)) return null;
+  return { escapeChar: literal, end: end + 1 };
+}
+
+function decodePostgresUnicodeEscapes(body: string, escapeChar: string): string | null {
+  let decoded = "";
+  let idx = 0;
+  while (idx < body.length) {
+    const escapedAt = body.indexOf(escapeChar, idx);
+    if (escapedAt === -1) {
+      decoded += body.slice(idx);
+      break;
+    }
+    decoded += body.slice(idx, escapedAt);
+    const after = escapedAt + 1;
+    if (body[after] === escapeChar) {
+      decoded += escapeChar;
+      idx = after + 1;
+      continue;
+    }
+    const unit = body.slice(after, after + 4);
+    if (POSTGRES_HEX4.test(unit)) {
+      const code = Number.parseInt(unit, 16);
+      if (code === 0) return null;
+      if (code >= 0xd800 && code <= 0xdbff) {
+        const pair = body.slice(after + 5, after + 9);
+        const low = body[after + 4] === escapeChar && POSTGRES_HEX4.test(pair) ? Number.parseInt(pair, 16) : 0;
+        if (low < 0xdc00 || low > 0xdfff) return null;
+        decoded += String.fromCharCode(code, low);
+        idx = after + 9;
+      } else {
+        if (code >= 0xdc00 && code <= 0xdfff) return null;
+        decoded += String.fromCharCode(code);
+        idx = after + 4;
+      }
+      continue;
+    }
+    const codePoint = body.slice(after + 1, after + 7);
+    if (body[after] === "+" && POSTGRES_HEX6.test(codePoint)) {
+      const point = Number.parseInt(codePoint, 16);
+      if (point === 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return null;
+      decoded += String.fromCodePoint(point);
+      idx = after + 7;
+      continue;
+    }
+    return null;
+  }
+  return decoded;
+}
+
+// Decodes PostgreSQL `U&"..."` identifiers so an escaped forbidden name cannot slip past the prefilter.
+function scanPostgresUnicodeIdentifier(sql: string, start: number): { name: string; end: number } | null {
+  let closing = start + 3;
+  while (closing < sql.length) {
+    if (sql[closing] === '"' && sql[closing + 1] === '"') closing += 2;
+    else if (sql[closing] === '"') break;
+    else closing += 1;
+  }
+  if (closing === sql.length) return null;
+  const body = sql.slice(start + 3, closing).split('""').join('"');
+
+  let escapeChar = "\\";
+  let end = closing + 1;
+  const keywordStart = skipPostgresSqlTrivia(sql, end);
+  if (
+    sql.slice(keywordStart, keywordStart + 7).toUpperCase() === "UESCAPE" &&
+    !POSTGRES_IDENTIFIER_PART.test(sql[keywordStart + 7] ?? "")
+  ) {
+    const escape = readPostgresUescapeChar(sql, keywordStart + 7);
+    if (!escape) return null;
+    escapeChar = escape.escapeChar;
+    end = escape.end;
+  }
+
+  const name = decodePostgresUnicodeEscapes(body, escapeChar);
+  return name === null ? null : { name, end };
+}
+
 function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
   const tokens: SqlToken[] = [];
   const mySqlFamily = dialect === "mysql" || dialect === "tidb";
@@ -162,6 +297,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
   // The parser used by the governed ClickHouse worksheet (internal/service/clickhouse_select.go)
   // closes block comments at the first `*/`. Match that policy even though ClickHouse supports nesting.
   const postgres = dialect === "postgresql";
+  const unicodeIdentifiers = postgres || dialect === "generic";
   const backslashEscapesStrings = mySqlFamily || clickhouse;
   const wordStart = clickhouse ? /[A-Za-z_]/ : /[A-Za-z_\u0080-\uFFFF]/;
   const wordPart = clickhouse ? /[A-Za-z0-9_$]/ : /[A-Za-z0-9_$\u0080-\uFFFF]/;
@@ -258,6 +394,17 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
+    // PostgreSQL U&"..." identifier with an optional UESCAPE clause.
+    if (unicodeIdentifiers && (ch === "U" || ch === "u") && next === "&" && sql[i + 2] === '"') {
+      const unicode = scanPostgresUnicodeIdentifier(sql, i);
+      if (!unicode) return null;
+      // pg_query_go decodes these before the Backend checks function and keyword names.
+      tokens.push({ kind: "identifier", value: unicode.name.toUpperCase(), name: unicode.name });
+      i = unicode.end;
+      prevWasDot = false;
+      continue;
+    }
+
     // PostgreSQL dollar-quoted string ($tag$...$tag$).
     if (ch === "$" && postgres) {
       const tag = matchDollarTag(sql, i);
@@ -283,6 +430,14 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       tokens.push({ kind: "compare", value: comparison });
       prevWasDot = false;
       i += comparison.length;
+      continue;
+    }
+
+    // Only PostgreSQL reuses `:=` for named arguments; every other dialect's guard rejects user-variable assignment.
+    if (ch === ":" && next === "=") {
+      tokens.push({ kind: "assign" });
+      prevWasDot = false;
+      i += 2;
       continue;
     }
 
@@ -397,6 +552,7 @@ function isCommaSeparatedFromItem(
 
 function hasForbiddenSqlTokens(
   tokens: readonly SqlToken[],
+  dialect: ByoaSqlDialect,
   ctes?: { names: ReadonlySet<string>; nameIndexes: ReadonlySet<number> },
   outerStartIndex = tokens.length,
 ): boolean {
@@ -413,7 +569,10 @@ function hasForbiddenSqlTokens(
     } else if (token.kind === "rparen") {
       parenStack.pop();
     }
+    if (token.kind === "assign") return dialect !== "postgresql";
     if (token.kind !== "word" && token.kind !== "identifier") return false;
+    // A declared CTE may be named like a denied function; its body and the outer call are not.
+    if (ctes?.nameIndexes.has(index)) return false;
     if (FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") return true;
     if (sqlKeyword(token) === "FOR" && parenStack.at(-1) !== "call") {
       const mode = sqlKeyword(tokens[index + 1]);
@@ -425,7 +584,6 @@ function hasForbiddenSqlTokens(
     if (token.kind !== "word" || token.dotPrefixed || !FORBIDDEN_MUTATION_KEYWORDS.has(token.value)) return false;
     // A declared CTE may be named like an UPDATE/DELETE keyword; only its declaration and its
     // table reference are read-only. A keyword inside a CTE body or at statement position is not.
-    if (ctes?.nameIndexes.has(index)) return false;
     const previous = sqlKeyword(tokens[index - 1]);
     const next = tokens[index + 1];
     if (token.value === "REPLACE" && index > 0 && next?.kind === "lparen") return false;
@@ -435,7 +593,7 @@ function hasForbiddenSqlTokens(
   });
 }
 
-function hasValidWithOuterSelect(tokens: readonly SqlToken[]): {
+function hasValidWithOuterSelect(tokens: readonly SqlToken[], dialect: ByoaSqlDialect): {
   names: Set<string>;
   nameIndexes: Set<number>;
   outerStartIndex: number;
@@ -462,7 +620,7 @@ function hasValidWithOuterSelect(tokens: readonly SqlToken[]): {
     }
     if (sqlKeyword(tokens[index]) === "MATERIALIZED") index += 1;
     index = skipSqlParentheses(tokens, index);
-    if (index === -1 || hasForbiddenSqlTokens(tokens.slice(headerStart, index))) return null;
+    if (index === -1 || hasForbiddenSqlTokens(tokens.slice(headerStart, index), dialect)) return null;
     if (tokens[index]?.kind !== "comma") break;
     index += 1;
   }
@@ -687,10 +845,10 @@ function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialec
   const first = sqlKeyword(tokens[startIndex]);
   if (first === "WITH") {
     const statement = tokens.slice(startIndex);
-    const outer = hasValidWithOuterSelect(statement);
-    return outer !== null && !hasForbiddenSqlTokens(statement, outer, outer.outerStartIndex);
+    const outer = hasValidWithOuterSelect(statement, dialect);
+    return outer !== null && !hasForbiddenSqlTokens(statement, dialect, outer, outer.outerStartIndex);
   }
-  return first === "SELECT" && !hasForbiddenSqlTokens(tokens);
+  return first === "SELECT" && !hasForbiddenSqlTokens(tokens, dialect);
 }
 
 function trimSqlBoundaryWhitespace(value: string, dialect: ByoaSqlDialect): string {

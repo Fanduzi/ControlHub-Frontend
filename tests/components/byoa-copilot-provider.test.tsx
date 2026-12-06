@@ -840,18 +840,22 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current.connectionStatus).toBe("connected");
 
     const signal: AbortSignal = requestsTo("/approvals/approval_1")[0]?.[1].signal;
+    const cancelled = vi.fn();
     await act(async () => {
       response.resolve(status === 401
         ? new Response(new ReadableStream({
             start(controller) {
               signal.addEventListener("abort", () => controller.error(signal.reason), { once: true });
             },
+            cancel: cancelled,
           }), { status })
         : Response.json({ error: { code: "unauthorized" } }, { status }));
       await vi.advanceTimersByTimeAsync(15_000);
       await approval;
     });
-    expect(signal.aborted).toBe(status === 401);
+    // A 401 is classified from the status alone, so its body is cancelled instead of holding the deadline.
+    expect(signal.aborted).toBe(false);
+    expect(cancelled).toHaveBeenCalledTimes(status === 401 ? 1 : 0);
     expect(hook.result.current).toMatchObject({
       connectionStatus: status === 401 ? "disconnected" : "connected",
       connectionErrorCode: status === 401 ? "session_expired" : null,
