@@ -818,6 +818,31 @@ describe("WorksheetSession PostgreSQL context", () => {
     expect(session.active.errorScope).toBeNull();
   });
 
+  it.each(["rejection", "context echo mismatch"])("snapshots the PostgreSQL default schema on %s", async (failure) => {
+    let defaultSchema = "public";
+    const response = Promise.withResolvers<QueryExecuteResponse>();
+    const execute = vi.fn().mockReturnValue(response.promise);
+    const session = new WorksheetSession({
+      initialTargetId: 7,
+      engineFor: () => "postgresql",
+      defaultSchemaFor: (targetId, database) => targetId === 7 && database === "appdb" ? defaultSchema : null,
+      ports: { execute },
+    });
+    session.selectConnection(session.activeId, "appdb");
+    session.editStatement("select 1");
+    const running = session.run();
+    expect(execute.mock.calls[0]?.[1]).toHaveProperty("database", "appdb");
+    expect(execute.mock.calls[0]?.[1]).not.toHaveProperty("schema");
+
+    defaultSchema = "new_default";
+    if (failure === "rejection") response.reject(new QueryExecuteError(408, "query_timeout", "Query timed out"));
+    else response.resolve(pgResult({ context: { database: "other", schema: "public" } }));
+    await running;
+
+    expect(session.active.error).toBeInstanceOf(QueryExecuteError);
+    expect(session.active.errorScope).toEqual({ database: "appdb", schema: "public" });
+  });
+
   it("selectConnection clears result/schema and rebinds history scope to the new database", async () => {
     const execute = vi.fn().mockResolvedValue(pgResult());
     const listExecutions = vi.fn().mockResolvedValue({ items: [], nextCursor: null });

@@ -820,7 +820,7 @@ export function ByoaCopilotDrawer() {
         )}
       >
         {/* Header */}
-        <header className="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-4 py-3">
           <div className="flex min-w-0 items-center gap-2">
             <Bot className="size-4 shrink-0 text-primary" aria-hidden="true" />
             <h2 className="truncate font-heading text-sm font-semibold text-foreground">
@@ -1071,9 +1071,9 @@ export function ByoaCopilotDrawer() {
             </div>
           </div>
         ) : (
-          <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
             {/* Runtime capabilities bar */}
-            <div className="space-y-2 border-b border-border bg-muted/25 px-4 py-2.5">
+            <div className="shrink-0 space-y-2 border-b border-border bg-muted/25 px-4 py-2.5">
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1">
                   <span className="block text-[11px] font-medium text-muted-foreground">
@@ -1152,7 +1152,7 @@ export function ByoaCopilotDrawer() {
               <div
                 role="alert"
                 data-testid="byoa-disconnect-error"
-                className="space-y-2 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-xs text-foreground"
+                className="shrink-0 space-y-2 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-xs text-foreground"
               >
                 <div className="flex items-start gap-2">
                   <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -1189,7 +1189,7 @@ export function ByoaCopilotDrawer() {
               <div
                 role="alert"
                 data-testid="byoa-teardown-error"
-                className="space-y-2 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-xs text-foreground"
+                className="shrink-0 space-y-2 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-xs text-foreground"
               >
                 <div className="flex items-start gap-2">
                   <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
@@ -1222,12 +1222,12 @@ export function ByoaCopilotDrawer() {
                 if (el.scrollTop === programmaticTop) return;
                 followTailRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48;
               }}
-              className="min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain p-4"
+              className="flex min-h-[140px] flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4"
             >
               {action && contextEnvelope ? (
                 <section
                   data-testid="byoa-attached-context-card"
-                  className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs"
+                  className="shrink-0 space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5">
@@ -1286,7 +1286,7 @@ export function ByoaCopilotDrawer() {
               ) : (
                 <section
                   data-testid="byoa-unattached-guidance"
-                  className="space-y-2.5 rounded-lg border border-dashed border-border bg-muted/25 p-4 text-xs"
+                  className="shrink-0 space-y-2.5 rounded-lg border border-dashed border-border bg-muted/25 p-4 text-xs"
                 >
                   <h3 className="text-sm font-semibold text-foreground">
                     {t("context.emptyTitle")}
@@ -1303,7 +1303,7 @@ export function ByoaCopilotDrawer() {
               )}
 
               {/* Transcript */}
-              <div className="space-y-2.5" data-testid="byoa-transcript">
+              <div className="shrink-0 space-y-2.5" data-testid="byoa-transcript">
                 {messages.map((message) => (
                   <TranscriptMessageCard
                     key={message.id}
@@ -1318,7 +1318,7 @@ export function ByoaCopilotDrawer() {
               </div>
 
               {hasPendingApprovals ? (
-                <div className="space-y-2" data-testid="byoa-approval-section">
+                <div className="shrink-0 space-y-2" data-testid="byoa-approval-section">
                   {pendingApprovals.map((approval) => (
                     <ByoaApprovalCard
                       key={approval.approvalId}
@@ -1338,7 +1338,7 @@ export function ByoaCopilotDrawer() {
             {action && contextEnvelope ? (
               <form
                 onSubmit={(e) => void handlePromptSubmit(e)}
-                className="space-y-2 border-t border-border bg-background/80 p-3"
+                className="shrink-0 space-y-2 border-t border-border bg-background/80 p-3"
               >
                 <div className="flex flex-wrap gap-1.5">
                   {QUICK_PROMPT_KEYS[action].map((chipKey) => {

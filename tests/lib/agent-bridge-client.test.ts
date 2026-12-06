@@ -455,6 +455,10 @@ describe("lib/agent-bridge-client", () => {
         endpoint: "disconnect", timeoutMs: DISCONNECT_TIMEOUT_MS,
         request: (fetchImpl: typeof fetch) => disconnectBridge(DEFAULT_BRIDGE_URL, "token", { fetchImpl }),
       },
+      {
+        endpoint: "session close", timeoutMs: 10_000,
+        request: (fetchImpl: typeof fetch) => closeBridgeSession(DEFAULT_BRIDGE_URL, "token", "sess_1", { fetchImpl }),
+      },
     ])("bounds a stalled $endpoint request before headers arrive", async ({ request, timeoutMs }) => {
       vi.useFakeTimers();
       try {
@@ -466,11 +470,41 @@ describe("lib/agent-bridge-client", () => {
         );
         const rejected = expect(request(fetchImpl)).rejects.toMatchObject({ code: "network_error" });
         await vi.advanceTimersByTimeAsync(timeoutMs);
+        expect(fetchImpl.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
         await rejected;
       } finally {
         vi.useRealTimers();
       }
     });
+
+    it.each([[503, "internal_error"], [401, "unauthorized"], [404, "not_found"]] as const)(
+      "preserves HTTP %s when the session close error body stalls past the deadline",
+      async (status, code) => {
+        vi.useFakeTimers();
+        try {
+          const cancel = vi.fn();
+          const response = new Response(new ReadableStream({ cancel }), { status });
+          const text = vi.spyOn(response, "text").mockReturnValue(new Promise(() => {}));
+          const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(response);
+          const settled = vi.fn();
+          const result = closeBridgeSession(DEFAULT_BRIDGE_URL, "token", "sess_1", { fetchImpl })
+            .catch((error: unknown) => error);
+          void result.then(settled);
+
+          await vi.advanceTimersByTimeAsync(9_999);
+          expect(text).toHaveBeenCalledOnce();
+          expect(settled).not.toHaveBeenCalled();
+          await vi.advanceTimersByTimeAsync(1);
+
+          expect(settled).toHaveBeenCalledWith(expect.objectContaining({ code, status }));
+          expect(isBridgeAuthError(await result)).toBe(status === 401);
+          expect(cancel).toHaveBeenCalledOnce();
+          expect(vi.getTimerCount()).toBe(0);
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
 
     it("does not classify a 500 approval response as auth expiry based on its body", async () => {
       const fetchImpl = vi.fn<typeof fetch>().mockResolvedValue(

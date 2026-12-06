@@ -129,6 +129,7 @@ type BridgeConnection = Readonly<{
   bridgeUrl: string;
   sessionToken: string;
   expiresAt: string;
+  teardownController: AbortController;
 }>;
 
 type TurnSubmission = {
@@ -493,6 +494,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const clearConnection = useCallback((errorCode: string | null) => {
     connectionGenRef.current += 1;
+    connectionRef.current?.teardownController.abort();
     pendingTeardownSessionIds.current = [];
     retryingTeardownRef.current = false;
     setPendingTeardownCount(0);
@@ -524,7 +526,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const closeDetachedSession = useCallback(async (connection: BridgeConnection, connectionGen: number, sessionId: string) => {
     try {
-      await closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId);
+      // Late creations still need a best-effort close after their connection is gone.
+      const signal = connectionGen === connectionGenRef.current ? connection.teardownController.signal : undefined;
+      await closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId, { signal });
     } catch (error) {
       if (connectionGen !== connectionGenRef.current) return;
       if (isBridgeAuthError(error)) {
@@ -613,17 +617,16 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const connection = connectionRef.current;
     connectionRef.current = null;
     if (connection) {
+      connection.teardownController.abort();
       void disconnectBridge(connection.bridgeUrl, connection.sessionToken).catch(() => {});
     }
   }, [detachSession]);
 
-  const interruptSession = useCallback((connection: BridgeConnection, errorCode: string) => {
+  const interruptSession = useCallback((connection: BridgeConnection, connectionGen: number, errorCode: string) => {
     finishTurn("failed", errorCode);
     const sessionId = detachSession();
-    if (sessionId) {
-      void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
-    }
-  }, [detachSession, finishTurn]);
+    if (sessionId) void closeDetachedSession(connection, connectionGen, sessionId);
+  }, [closeDetachedSession, detachSession, finishTurn]);
 
   const requestTurnCancellation = useCallback(async function requestTurnCancellation() {
     const connection = connectionRef.current;
@@ -649,7 +652,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       if (!stillCanceling()) return;
       finishTurn("canceled", "turn_canceled");
       detachSession();
-      void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
+      void closeDetachedSession(connection, connectionGen, sessionId);
     }, CANCEL_TERMINAL_TIMEOUT_MS);
     try {
       await request;
@@ -660,10 +663,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       // block then owns the retry, and only a failed retry retires the session.
       const retryQueued = !accepted && cancelPendingRef.current &&
         (turnAcceptedRef.current || activeTurnIdRef.current !== null);
-      if (retryQueued && !isBridgeAuthError(error)) return;
+      if (isBridgeAuthError(error)) {
+        handleAuthExpired(connectionGen);
+        void closeDetachedSession(connection, connectionGen, sessionId);
+        return;
+      }
+      if (retryQueued) return;
       // Retire the session before Send can start a turn that the late cancel could interrupt.
-      interruptSession(connection, mapErrorCode(error));
-      if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
+      interruptSession(connection, connectionGen, mapErrorCode(error));
     } finally {
       if (cancelingSessionRef.current === request) {
         cancelingSessionRef.current = null;
@@ -674,10 +681,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         }
       }
     }
-  }, [detachSession, finishTurn, handleAuthExpired, interruptSession]);
+  }, [closeDetachedSession, detachSession, finishTurn, handleAuthExpired, interruptSession]);
 
   const cancelTurn = useCallback(async () => {
     const connection = connectionRef.current;
+    const connectionGen = connectionGenRef.current;
     const status = turnStatusRef.current;
     if (!connection || (status !== "starting" && status !== "streaming")) return;
 
@@ -685,9 +693,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     if (startup?.phase === "preTurnSubmit") {
       finishTurn("canceled");
       const sessionId = detachSession();
-      if (sessionId) {
-        await closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
-      }
+      if (sessionId) await closeDetachedSession(connection, connectionGen, sessionId);
       return;
     }
 
@@ -695,7 +701,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setIsCanceling(true);
     setTurnStatus("canceling");
     await requestTurnCancellation();
-  }, [detachSession, finishTurn, requestTurnCancellation, setTurnStatus]);
+  }, [closeDetachedSession, detachSession, finishTurn, requestTurnCancellation, setTurnStatus]);
 
   const handleBridgeEvent = useCallback((event: BridgeEvent, sessionGen: number) => {
     if (sessionGen !== sessionGenRef.current) return;
@@ -960,7 +966,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         if (!opened) reject(error);
         else if (isCurrent()) {
           if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
-          else interruptSession(connection, mapErrorCode(error));
+          else interruptSession(connection, connectionGen, mapErrorCode(error));
         }
       }).finally(() => {
         signal.removeEventListener("abort", abortOpen);
@@ -1075,6 +1081,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           bridgeUrl: normalized,
           sessionToken: result.sessionToken,
           expiresAt: result.expiresAt,
+          teardownController: new AbortController(),
         };
         connectionRef.current = connection;
         setPairedBridgeUrl(connection.bridgeUrl);
@@ -1240,7 +1247,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           );
           // Stop may have invalidated this generation, but the created session still needs reclaiming.
           if (!stillCurrent()) {
-            void closeBridgeSession(connection.bridgeUrl, connection.sessionToken, created.sessionId).catch(() => {});
+            void closeDetachedSession(connection, connectionGen, created.sessionId);
             return;
           }
           sessionId = created.sessionId;
@@ -1296,7 +1303,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             setMessages((previous) => previous.filter(({ id }) => id !== userMsgId && id !== assistantMsgId));
           }
           if (errorCode === "payload_too_large") finishTurn("failed", errorCode);
-          else interruptSession(connection, errorCode);
+          else interruptSession(connection, connectionGen, errorCode);
         }
         if ((startup.phase === "preTurnSubmit" || restoreUnsent) && !draftPromptRef.current.trim()) {
           setDraftPrompt(draft);
@@ -1308,7 +1315,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [ensureEventStream, finishTurn, handleAuthExpired, interruptSession, requestTurnCancellation, setDraftPrompt, setTurnErrorCode, setTurnStatus],
+    [closeDetachedSession, ensureEventStream, finishTurn, handleAuthExpired, interruptSession, requestTurnCancellation, setDraftPrompt, setTurnErrorCode, setTurnStatus],
   );
 
   const resolveApproval = useCallback(

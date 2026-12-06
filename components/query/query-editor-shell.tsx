@@ -242,6 +242,14 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     worksheetId: string;
   } | null>(null);
 
+  const targetsById = useMemo(
+    () => new Map(targets.map((t) => [t.resourceId, t])),
+    [targets],
+  );
+  const targetsByIdRef = useRef(targetsById);
+  useEffect(() => {
+    targetsByIdRef.current = targetsById;
+  }, [targetsById]);
   const pagingTargetsRef = useRef(new Set<number>());
   const generationByTargetRef = useRef(new Map<number, string | undefined>());
   const engineByTargetRef = useRef(new Map([[activeTarget.resourceId, activeTarget.connectionContext.engine]]));
@@ -254,6 +262,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         clickHousePagingFor: (targetId) => pagingTargetsRef.current.has(targetId),
         generationFor: (targetId) => generationByTargetRef.current.get(targetId),
         engineFor: (targetId) => engineByTargetRef.current.get(targetId),
+        defaultSchemaFor: (targetId, database) => targetsByIdRef.current.get(targetId)?.connections?.find(
+          (row) => row.database === database,
+        )?.defaultSchema ?? null,
         worksheetName: (index) => tRef.current("editor.worksheetName", { index }),
         previewName: (table) => tRef.current("editor.previewName", { table }),
       }),
@@ -534,11 +545,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     };
   }, [activeWorksheetId]);
 
-  const targetsById = useMemo(
-    () => new Map(targets.map((t) => [t.resourceId, t])),
-    [targets],
-  );
-
   useEffect(() => {
     pagingTargetsRef.current = new Set(targets.filter(t => t.availableActions.clickHousePaging).map(t => t.resourceId));
     generationByTargetRef.current = new Map(targets.map(t => [t.resourceId, t.clickHouseGeneration]));
@@ -732,11 +738,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     setRenamingWorksheetId(id);
     setRenameValue(currentName);
   }
-
-  const targetsByIdRef = useRef(targetsById);
-  useEffect(() => {
-    targetsByIdRef.current = targetsById;
-  }, [targetsById]);
 
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
@@ -1460,8 +1461,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           {t(`sqlFile.${sqlFileNotice.kind}`)}
         </p>
       )}
-      <div className="flex items-center gap-1 border-b border-border bg-muted/30 px-2 py-1">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label={t("editor.worksheetTab")}>
+      <div className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border bg-muted/30 px-2 py-1">
+        <div className="flex min-w-0 flex-1 basis-32 items-center gap-1 overflow-x-auto" role="tablist" aria-label={t("editor.worksheetTab")}>
           {worksheets.map((ws) => (
             <button
               key={ws.id}
@@ -1637,8 +1638,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         aria-labelledby={`ws-tab-${activeWorksheetId}`}
         className="flex min-w-0 flex-col"
       >
-      <div className="flex items-center justify-between border-b border-border bg-muted/30">
-        <div role="tablist" aria-label={t("editor.sectionsTab")} className="flex flex-wrap">
+      <div className="flex min-w-0 flex-wrap items-center justify-between border-b border-border bg-muted/30">
+        <div role="tablist" aria-label={t("editor.sectionsTab")} className="flex min-w-0 flex-wrap">
           {worksheetTabs.map((tab, index) => {
             const active = tab.id === displayedTab;
             return (
@@ -1685,7 +1686,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         </div>
         <PersonalQueryHistory key={aiExecutionId ?? "recent"} initialExecutionId={aiExecutionId}
           activeTargetId={activeWorksheet.targetResourceId} canImport={canImportReview} onImport={chooseSqlFile} />
-        <div className="hidden items-center gap-2 pr-3 text-xs text-muted-foreground sm:flex">
+        <div className="hidden min-w-0 flex-wrap items-center gap-2 pr-3 text-xs text-muted-foreground sm:flex">
           <Badge variant="outline" className="border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
             {t("editor.readonlyBadge")}
           </Badge>
@@ -2396,8 +2397,8 @@ function ReadyWorksheet({
   );
 
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+    <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border p-3">
         <Button
           ref={runButtonRef}
           type="button"
@@ -2464,7 +2465,7 @@ function ReadyWorksheet({
             {t("editor.format")}
           </Button>
         )}
-        {!redis && <label className="ml-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+        {!redis && <label className="ml-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span>{t("editor.maxRowsLabel")}</span>
           <Input
             type="number"
@@ -2492,7 +2493,7 @@ function ReadyWorksheet({
             </p>
           )}
         </label>}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
           <div className="inline-flex min-h-7 items-center justify-end">
             <Button
               type="button"

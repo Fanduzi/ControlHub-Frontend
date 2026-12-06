@@ -408,6 +408,7 @@ export class WorksheetSession {
   private readonly clickHousePagingFor: (targetId: number) => boolean;
   private readonly generationFor: (targetId: number) => string | undefined;
   private readonly engineFor: (targetId: number) => string | undefined;
+  private readonly defaultSchemaFor: (targetId: number, database: string | null) => string | null;
   private readonly inflight = new Map<string, InflightAttempt>();
   private batch: { worksheetId: string; controller: AbortController; state: WorksheetBatchResult } | null = null;
   private readonly navInflight = new Map<string, NavAttempt>();
@@ -427,6 +428,7 @@ export class WorksheetSession {
     readonly clickHousePagingFor?: (targetId: number) => boolean;
     readonly generationFor?: (targetId: number) => string | undefined;
     readonly engineFor?: (targetId: number) => string | undefined;
+    readonly defaultSchemaFor?: (targetId: number, database: string | null) => string | null;
     readonly initialMaxRows?: number;
     readonly initialPageSize?: number;
     readonly worksheetName?: (index: number) => string;
@@ -437,6 +439,7 @@ export class WorksheetSession {
     this.clickHousePagingFor = options.clickHousePagingFor ?? (() => false);
     this.generationFor = options.generationFor ?? (() => undefined);
     this.engineFor = options.engineFor ?? (() => undefined);
+    this.defaultSchemaFor = options.defaultSchemaFor ?? (() => null);
     this.worksheetName = options.worksheetName ?? ((index) => `Worksheet ${index}`);
     this.previewName = options.previewName ?? ((table) => `Preview: ${table}`);
     this.nextIndex = 1;
@@ -1923,6 +1926,8 @@ export class WorksheetSession {
     // live draft — edits or a cancelled later Run never change paged requests.
     const statement = statementOverride ?? worksheet.executedStatement ?? worksheet.statement;
     const pg = this.isPostgres(targetId);
+    const effectiveAttemptSchema = attemptSchema ?? (pg ? this.defaultSchemaFor(targetId, attemptDatabase) : null);
+    const errorScope = { database: attemptDatabase, schema: effectiveAttemptSchema };
     const clientExecutionId = pg ? this.createId() : undefined;
     const controller = new AbortController();
     this.inflight.set(worksheetId, {
@@ -1970,7 +1975,7 @@ export class WorksheetSession {
             "internal_error",
             "Execution context echo did not match the requested database/schema",
           ),
-          errorScope: { database: attemptDatabase, schema: attemptSchema },
+          errorScope,
         });
         return;
       }
@@ -2019,7 +2024,7 @@ export class WorksheetSession {
         result: null,
         resultPagination: null,
         error: templateError,
-        errorScope: templateError ? { database: attemptDatabase, schema: attemptSchema } : null,
+        errorScope: templateError ? errorScope : null,
         ...(templateStatementId !== null ? { templateFieldErrors: templateError?.details ?? {} } : {}),
       });
     } finally {

@@ -4610,6 +4610,7 @@ describe("worksheet tab structure (UX-03)", () => {
     { engine: "tidb", activeDatabase: null, historyDatabase: "", inserts: true },
     { engine: "tidb", activeDatabase: "app_db", historyDatabase: "other_db", inserts: false },
     { engine: "clickhouse", activeDatabase: null, historyDatabase: "analytics", inserts: true },
+    { engine: "postgresql", activeDatabase: "appdb", historyDatabase: "", inserts: true, source: "error" },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: " public ", inserts: true },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: "app_db", historySchema: " public ", inserts: false },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: "public", inserts: false },
@@ -4627,7 +4628,8 @@ describe("worksheet tab structure (UX-03)", () => {
     const source = "source" in scenario ? scenario.source : "history";
     const historyEngine = ("historyEngine" in scenario ? scenario.historyEngine : undefined) ?? engine;
     const user = userEvent.setup();
-    const activeSchema = engine === "postgresql" ? " public " : null;
+    const defaultSchema = source === "error" ? "public" : " public ";
+    const activeSchema = engine === "postgresql" && source !== "error" ? defaultSchema : null;
     const nativeMode = engine === "redis" ? "redis" : engine === "mongo" || engine === "mongodb" ? "mongo" : undefined;
     const target = buildReadyTarget({
       connectionContext: { engine },
@@ -4636,7 +4638,7 @@ describe("worksheet tab structure (UX-03)", () => {
     if (engine === "postgresql") {
       target.connections = [{
         database: activeDatabase,
-        defaultSchema: activeSchema!,
+        defaultSchema,
         enabled: true,
         environmentPolicy: "all_environments",
         runtime: "secret_resolved",
@@ -4644,7 +4646,7 @@ describe("worksheet tab structure (UX-03)", () => {
       mockGetSchemaSchemas.mockResolvedValue({
         targetResourceId: 30,
         database: activeDatabase,
-        items: [{ name: activeSchema! }],
+        items: [{ name: defaultSchema }],
         pageInfo: pageInfoFor([]),
       });
     }
@@ -4705,14 +4707,31 @@ describe("worksheet tab structure (UX-03)", () => {
         </NextIntlClientProvider>,
       );
       await screen.findByRole("tab", { name: "Source worksheet" });
+      let trigger = "query-workbench-byoa-trigger";
       if (source === "history") {
         await user.click(screen.getByRole("tab", { name: /query history/i }));
         await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
+        trigger = "history-detail-byoa-trigger";
+      } else if (source === "error") {
+        mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(408, "query_timeout", "Query timed out"));
+        await user.click(screen.getByRole("button", { name: "Run" }));
+        expect(mockExecuteQueryTarget.mock.lastCall?.[1]).toHaveProperty("database", "appdb");
+        expect(mockExecuteQueryTarget.mock.lastCall?.[1]).not.toHaveProperty("schema");
+        await user.click(await screen.findByTestId("query-error-copy-agent-context"));
+        const pack = mockCopyToClipboard.mock.lastCall![0];
+        const envelope = JSON.parse(pack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+        expect(envelope).toMatchObject({ kind: "query_error", subject: { database: "appdb", schema: "public" } });
+        trigger = "query-error-byoa-trigger";
       }
-      await user.click(await screen.findByTestId(source === "history" ? "history-detail-byoa-trigger" : "query-workbench-byoa-trigger"));
+      await user.click(await screen.findByTestId(trigger));
       await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
       await user.click(screen.getByTestId("byoa-connect-button"));
       await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
+      if (source === "error") {
+        const card = screen.getByTestId("byoa-attached-context-card");
+        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.db}: appdb`);
+        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.schema}: public`);
+      }
       await user.click(screen.getByTestId("byoa-send-button"));
       const insert = await screen.findByTestId("byoa-insert-sql-button");
       if (nativeMode || historyEngine !== engine) {
@@ -4736,13 +4755,15 @@ describe("worksheet tab structure (UX-03)", () => {
       if (inserts) {
         expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
         await waitFor(() => expect(mockPutQueryWorkspace.mock.calls.at(-1)?.[1]).toEqual(
-          expect.arrayContaining([expect.objectContaining({ statement: proposedSql, activeDatabase, activeSchema })]),
+          expect.arrayContaining([expect.objectContaining({
+            statement: proposedSql, activeDatabase, activeSchema: source === "error" ? defaultSchema : activeSchema,
+          })]),
         ));
       } else {
         expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
         expect(screen.getByRole("tab", { name: "Source worksheet" })).toHaveAttribute("aria-selected", "true");
       }
-      expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
+      expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(source === "error" ? 1 : 0);
     } finally {
       vi.unstubAllGlobals();
     }

@@ -4,6 +4,7 @@ export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as con
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
 const SESSION_CREATE_TIMEOUT_MS = 45_000;
 const SESSION_CREATE_BODY_TIMEOUT_MS = 10_000;
+const CLOSE_SESSION_TIMEOUT_MS = 10_000;
 const APPROVAL_RESOLVE_TIMEOUT_MS = 15_000;
 const PAIR_TIMEOUT_MS = 15_000;
 const PAIR_BODY_TIMEOUT_MS = 10_000;
@@ -325,14 +326,24 @@ function requireLoopbackOrigin(bridgeUrl: string): string {
   return origin;
 }
 
-async function parseBridgeHttpError(response: Response): Promise<BridgeClientError> {
+async function parseBridgeHttpError(response: Response, signal?: AbortSignal): Promise<BridgeClientError> {
   const fallbackCodes: Record<number, string> = {
     400: "bad_request", 401: "unauthorized", 403: "forbidden", 404: "not_found",
     409: "turn_in_progress", 413: "payload_too_large", 429: "rate_limited",
   };
   const fallback = fallbackCodes[response.status] ?? (response.status >= 500 ? "internal_error" : "unknown_error");
+  let abortRead: (() => void) | undefined;
   try {
-    const raw = await response.text();
+    signal?.throwIfAborted();
+    const text = response.text();
+    const raw = signal ? await Promise.race([
+      text,
+      new Promise<never>((_resolve, reject) => {
+        abortRead = () => reject(signal.reason);
+        if (signal.aborted) abortRead();
+        else signal.addEventListener("abort", abortRead, { once: true });
+      }),
+    ]) : await text;
     const body = JSON.parse(raw.slice(0, 2048)) as {
       code?: unknown;
       error?: string | { code?: unknown };
@@ -341,6 +352,9 @@ async function parseBridgeHttpError(response: Response): Promise<BridgeClientErr
     return new BridgeClientError(code ?? fallback, response.status);
   } catch {
     return new BridgeClientError(fallback, response.status);
+  } finally {
+    if (abortRead) signal?.removeEventListener("abort", abortRead);
+    if (signal?.aborted) void response.body?.cancel().catch(() => {});
   }
 }
 
@@ -426,7 +440,7 @@ async function performBridgeFetch(
 
   options.onHeaders?.();
   if (!response.ok) {
-    throw await parseBridgeHttpError(response);
+    throw await parseBridgeHttpError(response, options.signal);
   }
   if (options.expectedStatus !== undefined && response.status !== options.expectedStatus) {
     throw new BridgeClientError("invalid_response", response.status);
@@ -696,14 +710,19 @@ export async function closeBridgeSession(
   options?: BridgeRequestOptions,
 ): Promise<void> {
   const origin = requireLoopbackOrigin(bridgeUrl);
-  await performBridgeFetch(
-    `${origin}/v1/sessions/${encodeURIComponent(sessionId)}`,
-    {
-      method: "DELETE",
-      headers: authHeaders(sessionToken),
-    },
-    options,
-  );
+  const deadline = withDeadline(options?.signal, CLOSE_SESSION_TIMEOUT_MS);
+  try {
+    await performBridgeFetch(
+      `${origin}/v1/sessions/${encodeURIComponent(sessionId)}`,
+      {
+        method: "DELETE",
+        headers: authHeaders(sessionToken),
+      },
+      { ...options, signal: deadline.signal },
+    );
+  } finally {
+    deadline.clear();
+  }
 }
 
 function parseSseEventFrame(dataLines: readonly string[]): BridgeEvent | null {
@@ -790,7 +809,7 @@ export async function streamBridgeEvents(
       void response.body?.cancel().catch(() => {});
       throw new BridgeClientError("replay_gap", response.status);
     }
-    if (!response.ok) throw await parseBridgeHttpError(response);
+    if (!response.ok) throw await parseBridgeHttpError(response, connectController.signal);
 
     const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
     if (!response.body || contentType !== "text/event-stream") {

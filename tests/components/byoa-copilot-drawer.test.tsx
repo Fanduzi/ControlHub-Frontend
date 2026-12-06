@@ -340,6 +340,7 @@ describe("ByoaCopilotDrawer", () => {
     await act(async () => { response.reject(new TypeError("Network unavailable")); });
 
     const banner = screen.getByTestId("byoa-disconnect-error");
+    expect(banner).toHaveClass("shrink-0");
     expect(banner).toHaveAttribute("role", "alert");
     expect(banner).toHaveTextContent(en.byoa.errors.disconnectFailed);
     expect(banner).toHaveTextContent(en.byoa.errors.disconnectFailedDetail);
@@ -381,6 +382,123 @@ describe("ByoaCopilotDrawer", () => {
     expect(region).toHaveAttribute("data-byoa-docked", "false");
     expect(region).not.toHaveClass("lg:pr-[380px]");
     expect(region).not.toHaveClass("xl:pr-[440px]");
+  });
+
+  it.each([
+    ["reset", 503], ["context", 503], ["adapter", 503], ["workspace", 503], ["stop", 503], ["reset", 401],
+  ] as const)("handles a late session close after %s returning HTTP %s", async (action, status) => {
+    const user = userEvent.setup();
+    const creation = Promise.withResolvers<Response>();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test", {
+      ...MOCK_CAPABILITIES,
+      adapters: MOCK_CAPABILITIES.adapters.map((adapter) => ({ ...adapter, available: true })),
+      workspaces: [...MOCK_CAPABILITIES.workspaces, { id: "ws-2", label: "Other workspace" }],
+    })).mockReturnValueOnce(creation.promise)
+      .mockResolvedValueOnce(new Response(null, { status }))
+      .mockResolvedValue(new Response(null, { status: 204 }));
+
+    function SwitchContext() {
+      const { setSelectedAdapter, setSelectedWorkspaceId } = useByoaCopilot();
+      return (
+        <>
+          <ByoaTriggerButton action="query_assist" envelope={buildQueryErrorContext({ targetId: 31 })} data-testid="other-context" />
+          <button type="button" onClick={() => setSelectedAdapter("acp")}>Switch adapter</button>
+          <button type="button" onClick={() => setSelectedWorkspaceId("ws-2")}>Switch workspace</button>
+        </>
+      );
+    }
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>
+          <Harness />
+          <SwitchContext />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>,
+    );
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions$/), expect.objectContaining({ method: "POST" }));
+
+    if (action === "reset") await user.click(screen.getByTestId("byoa-reset-session"));
+    if (action === "context") await user.click(screen.getByTestId("other-context"));
+    if (action === "adapter") await user.click(screen.getByRole("button", { name: "Switch adapter" }));
+    if (action === "workspace") await user.click(screen.getByRole("button", { name: "Switch workspace" }));
+    if (action === "stop") await user.click(screen.getByTestId("byoa-stop-button"));
+    await act(async () => creation.resolve(Response.json({ sessionId: "late-session" })));
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/late-session$/), expect.objectContaining({ method: "DELETE" }));
+
+    if (status === 401) {
+      expect(screen.getByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+      expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
+    } else {
+      expect(within(screen.getByTestId("byoa-teardown-error")).getByRole("button", { name: "Retry close" })).toBeEnabled();
+    }
+  });
+
+  it("surfaces a close stalled before response headers in the connected body", async () => {
+    await startTurn();
+    vi.useFakeTimers();
+    try {
+      fetchMock.mockImplementationOnce((_url: string, { signal }: RequestInit) => new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }));
+      fireEvent.click(screen.getByTestId("byoa-reset-session"));
+      expect(screen.queryByTestId("byoa-teardown-error")).toBeNull();
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+
+      const banner = screen.getByTestId("byoa-teardown-error");
+      const body = banner.parentElement!;
+      const transcript = screen.getByTestId("byoa-transcript").parentElement!;
+      expect(within(banner).getByRole("button", { name: "Retry close" })).toBeEnabled();
+      expect(body).toHaveClass("min-h-0", "flex-1", "overflow-y-auto", "overscroll-contain");
+      expect(transcript).toHaveClass("min-h-[140px]", "flex-1", "overflow-y-auto", "overscroll-contain");
+      expect(body).toContainElement(transcript);
+      expect(screen.getByTestId("byoa-attached-context-card")).toHaveClass("shrink-0");
+      expect(banner).toHaveClass("shrink-0");
+      const composer = screen.getByTestId("byoa-send-button").closest("form");
+      expect(body).toContainElement(composer);
+      expect(composer).toHaveClass("shrink-0");
+      expect(screen.getByTestId("byoa-drawer-close").closest("header")).toHaveClass("shrink-0");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("continues retrying queued closes after a stalled error body and clears a stalled 404", async () => {
+    const { user } = await startTurn();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await user.click(screen.getByTestId("byoa-reset-session"));
+    const creation = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(creation.promise).mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await user.type(screen.getByTestId("byoa-prompt-input"), "Suggest another query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    await user.click(screen.getByTestId("byoa-reset-session"));
+    await act(async () => creation.resolve(Response.json({ sessionId: "second-session" })));
+    expect(screen.getByTestId("byoa-teardown-error")).toHaveTextContent(/2 previous local agent sessions/i);
+
+    vi.useFakeTimers();
+    try {
+      const stalledResponse = (status: number) => new Response(new ReadableStream({}), { status });
+      fetchMock.mockResolvedValueOnce(stalledResponse(503)).mockResolvedValueOnce(new Response(null, { status: 204 }));
+      const retry = screen.getByTestId("byoa-retry-teardown");
+      fireEvent.click(retry);
+      expect(retry).toBeDisabled();
+      expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/session$/), expect.objectContaining({ method: "DELETE" }));
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/second-session$/), expect.objectContaining({ method: "DELETE" }));
+      expect(screen.getByTestId("byoa-teardown-error")).toHaveTextContent(/1 previous local agent session/i);
+      expect(retry).toBeEnabled();
+
+      fetchMock.mockResolvedValueOnce(stalledResponse(404));
+      fireEvent.click(retry);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(screen.queryByTestId("byoa-teardown-error")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([204, 404])("retries a failed session teardown and clears the warning on HTTP %s", async (status) => {
@@ -429,7 +547,10 @@ describe("ByoaCopilotDrawer", () => {
     const staleRetry = Promise.withResolvers<Response>();
     fetchMock.mockReturnValueOnce(staleRetry.promise);
     await user.click(screen.getByTestId("byoa-retry-teardown"));
+    const retrySignal = fetchMock.mock.lastCall?.[1].signal as AbortSignal;
+    expect(retrySignal.aborted).toBe(false);
     await user.click(screen.getByTestId("byoa-disconnect-button"));
+    expect(retrySignal.aborted).toBe(true);
     expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
     expect(screen.queryByTestId("byoa-teardown-error")).toBeNull();
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/v1\/auth\/session$/), expect.objectContaining({ method: "DELETE" }));
