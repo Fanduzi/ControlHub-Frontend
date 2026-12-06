@@ -8,6 +8,7 @@
  */
 
 import { EditorState } from "@codemirror/state";
+import type { EditorView } from "@codemirror/view";
 import { ensureSyntaxTree } from "@codemirror/language";
 import {
   sql,
@@ -185,4 +186,64 @@ export function resolveWorksheetRunScope(
     scope: "statement",
     statementRange: range,
   };
+}
+
+export type SqlStatementPosition = {
+  readonly index: number;
+  readonly total: number;
+};
+
+/**
+ * 1-based cursor statement position for multi-statement SQL drafts.
+ * Returns null for native command engines or drafts with fewer than 2 statements.
+ */
+export function sqlStatementPositionSummary(
+  state: EditorState,
+  engine: string | undefined,
+): SqlStatementPosition | null {
+  if (isNativeCommandEngine(engine)) return null;
+  const ranges = sqlStatementRanges(state);
+  if (ranges.length < 2) return null;
+  const current = sqlStatementAtPosition(ranges, state.selection.main.head);
+  if (!current) return null;
+  const idx = ranges.indexOf(current);
+  if (idx === -1) return null;
+  return { index: idx + 1, total: ranges.length };
+}
+
+/**
+ * Resolve the previous or next executable SQL statement relative to the cursor.
+ * Returns null at bounds, for native engines, or when fewer than 2 statements exist.
+ */
+export function adjacentSqlStatementRange(
+  state: EditorState,
+  engine: string | undefined,
+  direction: "previous" | "next",
+): SqlStatementRange | null {
+  if (isNativeCommandEngine(engine)) return null;
+  const ranges = sqlStatementRanges(state);
+  if (ranges.length < 2) return null;
+  const current = sqlStatementAtPosition(ranges, state.selection.main.head);
+  if (!current) return null;
+  const currentIdx = ranges.indexOf(current);
+  if (currentIdx === -1) return null;
+  const targetIdx = direction === "previous" ? currentIdx - 1 : currentIdx + 1;
+  if (targetIdx < 0 || targetIdx >= ranges.length) return null;
+  return ranges[targetIdx]!;
+}
+
+/** Move the CodeMirror cursor to the start of the adjacent SQL statement. */
+export function jumpToAdjacentSqlStatement(
+  view: EditorView,
+  engine: string | undefined,
+  direction: "previous" | "next",
+): boolean {
+  const target = adjacentSqlStatementRange(view.state, engine, direction);
+  if (!target) return false;
+  view.dispatch({
+    selection: { anchor: target.from },
+    scrollIntoView: true,
+  });
+  view.focus();
+  return true;
 }

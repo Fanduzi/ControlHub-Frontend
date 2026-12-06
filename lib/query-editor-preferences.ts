@@ -162,3 +162,44 @@ export function parseMaxRowsDraft(raw: string): MaxRowsDraftResult {
   if (n < 1 || n > MAX_QUERY_MAX_ROWS) return { valid: false };
   return { valid: true, value: n };
 }
+
+export const QUERY_RESULT_DENSITY_STORAGE_KEY = "controlhub.query.result.density";
+export type QueryResultDensity = "compact" | "default" | "comfortable";
+export const DEFAULT_RESULT_DENSITY: QueryResultDensity = "default";
+
+export function normalizeResultDensity(value: unknown): QueryResultDensity {
+  switch (value) {
+    case "compact":
+    case "default":
+    case "comfortable":
+      return value;
+    default:
+      return DEFAULT_RESULT_DENSITY;
+  }
+}
+
+export function getResultDensity(): QueryResultDensity {
+  try {
+    if (typeof window === "undefined") {
+      return DEFAULT_RESULT_DENSITY;
+    }
+
+    const stored = localStorage.getItem(QUERY_RESULT_DENSITY_STORAGE_KEY);
+    return normalizeResultDensity(stored);
+  } catch {
+    // no-excuse-ok: catch — localStorage failures use the safe default.
+    return DEFAULT_RESULT_DENSITY;
+  }
+}
+
+export function setResultDensity(value: QueryResultDensity): void {
+  if (value !== "compact" && value !== "default" && value !== "comfortable") {
+    return;
+  }
+  try {
+    if (typeof window === "undefined") return;
+    localStorage.setItem(QUERY_RESULT_DENSITY_STORAGE_KEY, value);
+  } catch {
+    // no-excuse-ok: catch — localStorage failures must not block interaction.
+  }
+}

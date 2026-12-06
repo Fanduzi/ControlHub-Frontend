@@ -17,17 +17,36 @@ import {
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { QueryResultCellViewer } from "@/components/query/query-result-cell-viewer";
+import {
+  QueryResultTransposedView,
+  RESULT_DENSITY_CELL_CLASSES,
+} from "@/components/query/query-result-transposed-view";
 import { copyToClipboard } from "@/lib/clipboard";
+import {
+  getResultDensity,
+  normalizeResultDensity,
+  setResultDensity,
+  type QueryResultDensity,
+} from "@/lib/query-editor-preferences";
 import { serializeQueryResultCsv } from "@/lib/query-result-csv";
 import { normalizeExecuteResponse } from "@/lib/query-result-envelope";
 import { isQueryResultExportable, serializeQueryResultJson } from "@/lib/query-result-export";
-import { viewQueryResultPage, type ResultPageFilter, type ResultPageSort } from "@/lib/query-result-page-view";
 import {
+  estimateAutoFitColumnWidth,
+  findAllNullHideableColumns,
+  viewQueryResultPage,
+  type ResultPageFilter,
+  type ResultPageSort,
+} from "@/lib/query-result-page-view";
+import {
+  computeResultRangeStats,
   isColumnCopyable,
   resultRangeBetween,
   resultRangeCopyRefusal,
   serializeResultRangeCsv,
+  serializeResultRangeJson,
   serializeResultRangeMarkdown,
+  serializeResultRangeSqlIn,
   serializeResultRangeTsv,
   type ResultCellPoint,
 } from "@/lib/query-result-range";
@@ -258,6 +277,14 @@ const RESULT_COLUMN_MAX_WIDTH = 640;
 const RESULT_COLUMN_DEFAULT_WIDTH = 160;
 const RESULT_COLUMN_KEY_STEP = 16;
 
+function formatStatNumber(value: number): string {
+  if (Number.isInteger(value)) return String(value);
+  if (Math.abs(value) < 1e-6 && value !== 0) {
+    return String(Number(value.toPrecision(6)));
+  }
+  return String(Number(value.toFixed(6)));
+}
+
 /**
  * Roving-focus grid for a single delivered result page. Arrow keys move focus
  * and Enter/Space select a cell or header; Shift extends a data-cell range.
@@ -291,6 +318,10 @@ export function ResultTable({
   const [filter, setFilter] = useState<ResultPageFilter | null>(null);
   const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<number>>(() => new Set());
   const [freezeFirst, setFreezeFirst] = useState(false);
+  const [transposed, setTransposed] = useState(false);
+  const [density, setDensity] = useState<QueryResultDensity>(() =>
+    pageViewEnabled ? getResultDensity() : "default",
+  );
   const [columnSearch, setColumnSearch] = useState("");
   const [columnPickerOpen, setColumnPickerOpen] = useState(false);
   const columnSearchRef = useRef<HTMLInputElement>(null);
@@ -300,6 +331,15 @@ export function ResultTable({
     ? visibleColumns.filter((index) => isColumnCopyable(columns[index]))
     : [];
   const frozenColumn = freezeFirst ? visibleColumns[0] : undefined;
+  const densityClass = RESULT_DENSITY_CELL_CLASSES[density];
+
+  const allNullColumns = useMemo(
+    () => (pageViewEnabled ? findAllNullHideableColumns(columns, deliveredRows, deliveredTruncation) : []),
+    [pageViewEnabled, columns, deliveredRows, deliveredTruncation],
+  );
+  const visibleAllNull = allNullColumns.filter((index) => !hiddenColumns.has(index));
+  const hideableAllNullColumns =
+    visibleAllNull.length >= visibleColumns.length ? visibleAllNull.slice(1) : visibleAllNull;
 
   const columnNames = columns.map((column) => column.name);
   const hasDuplicateNames = new Set(columnNames).size !== columns.length;
@@ -329,13 +369,13 @@ export function ResultTable({
 
   useEffect(() => {
     const scrollport = scrollportRef.current;
-    if (!scrollport || !pageViewEnabled || typeof ResizeObserver === "undefined") return;
+    if (!scrollport || !pageViewEnabled || transposed || typeof ResizeObserver === "undefined") return;
     const measure = () => setScrollportWidth(scrollport.clientWidth);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(scrollport);
     return () => observer.disconnect();
-  }, [pageViewEnabled, deliveredRows.length]);
+  }, [pageViewEnabled, transposed, deliveredRows.length]);
 
   // Reserve room for scrolling columns where possible without shrinking below the minimum.
   const frozenMaxWidth = visibleColumns.length > 1 && scrollportWidth > 0
@@ -350,6 +390,32 @@ export function ResultTable({
     setColumnWidths((widths) => widths.map((width, index) => index === column
       ? Math.min(maxWidth, Math.max(RESULT_COLUMN_MIN_WIDTH, (startWidth ?? Math.min(width, maxWidth)) + delta))
       : width));
+  }
+
+  function computeAutoFitWidth(column: number): number {
+    const maxWidth = column === frozenColumn ? frozenMaxWidth : RESULT_COLUMN_MAX_WIDTH;
+    const values = rows.map((row) => row[column] ?? null);
+    const flags = cellTruncated.map((row) => row[column] === true);
+    return estimateAutoFitColumnWidth(
+      columns[column]?.name ?? "",
+      values,
+      t("result.nullMarker"),
+      flags,
+      RESULT_COLUMN_MIN_WIDTH,
+      maxWidth,
+    );
+  }
+
+  function autoFitColumn(column: number) {
+    const nextWidth = computeAutoFitWidth(column);
+    setColumnWidths((widths) => widths.map((width, index) => (index === column ? nextWidth : width)));
+  }
+
+  function autoFitVisibleColumns() {
+    setColumnWidths((widths) =>
+      widths.map((width, index) => (hiddenColumns.has(index) ? width : computeAutoFitWidth(index))),
+    );
+    setColumnPickerOpen(false);
   }
 
   function setCellRef(row: number, col: number, el: HTMLElement | null) {
@@ -404,11 +470,28 @@ export function ResultTable({
   // The current selection normalized to one rectangle. Multi-cell ranges are
   // copy-only: single-cell affordances (viewer, related records) stay bound to
   // a 1x1 selection so they never act on a rectangle.
-  const range = selection ? resultRangeBetween(selection.anchor, selection.end) : null;
+  const range = useMemo(
+    () => (selection ? resultRangeBetween(selection.anchor, selection.end) : null),
+    [selection],
+  );
   const isMultiCell = !!range && (range.top !== range.bottom || range.left !== range.right);
   const selectedCell = isMultiCell ? null : selection?.end ?? null;
-  const resultPage = { columns, rows, cellTruncated, hiddenColumns };
+  const resultPage = useMemo(
+    () => ({ columns, rows, cellTruncated, hiddenColumns }),
+    [columns, rows, cellTruncated, hiddenColumns],
+  );
   const copyRefusal = range ? resultRangeCopyRefusal(resultPage, range) : null;
+  const sqlInText = useMemo(
+    () =>
+      pageViewEnabled && range && range.left === range.right && copyRefusal === null
+        ? serializeResultRangeSqlIn(resultPage, range)
+        : null,
+    [pageViewEnabled, range, copyRefusal, resultPage],
+  );
+  const rangeStats = useMemo(
+    () => (pageViewEnabled && isMultiCell && range ? computeResultRangeStats(resultPage, range) : null),
+    [pageViewEnabled, isMultiCell, range, resultPage],
+  );
 
   // Compute eligible FKs for the current selected data row.
   const eligibleFKs = useMemo(() => {
@@ -523,6 +606,20 @@ export function ResultTable({
     resetViewSelection({ row: 0, col: columns.findIndex((_, column) => !next.has(column)) });
   }
 
+  function hideAllNullColumns() {
+    if (hideableAllNullColumns.length === 0) return;
+    const next = new Set(hiddenColumns);
+    for (const index of hideableAllNullColumns) {
+      next.add(index);
+    }
+    setSort((current) => (current && next.has(current.column) ? null : current));
+    setFilter((current) => (current && next.has(current.column) ? null : current));
+    setHiddenColumns(next);
+    const firstVisible = columns.findIndex((_, column) => !next.has(column));
+    resetViewSelection({ row: 0, col: firstVisible === -1 ? 0 : firstVisible });
+    setColumnPickerOpen(false);
+  }
+
   function cycleSort(column: number) {
     if (!pageViewEnabled || hiddenColumns.has(column) || !isColumnCopyable(columns[column])) return;
     setSort((current) => current?.column !== column ? { column, direction: "ascending" }
@@ -585,7 +682,7 @@ export function ResultTable({
     downloadTextFile(text, `query-results.${format}`, mime);
   }
 
-  async function handleCopy(format: "tsv" | "markdown" | "csv" = "tsv") {
+  async function handleCopy(format: "tsv" | "markdown" | "csv" | "json" | "sqlIn" = "tsv") {
     if (format !== "tsv" && (!pageViewEnabled || !range)) return;
     let text: string;
     if (range) {
@@ -595,7 +692,13 @@ export function ResultTable({
         return;
       }
       if (isMultiCell || format !== "tsv") {
-        const serialize = { csv: serializeResultRangeCsv, markdown: serializeResultRangeMarkdown, tsv: serializeResultRangeTsv }[format];
+        const serialize = {
+          csv: serializeResultRangeCsv,
+          markdown: serializeResultRangeMarkdown,
+          tsv: serializeResultRangeTsv,
+          json: serializeResultRangeJson,
+          sqlIn: serializeResultRangeSqlIn,
+        }[format];
         const serialized = serialize(resultPage, range);
         if (serialized === null) return;
         text = serialized;
@@ -646,7 +749,7 @@ export function ResultTable({
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2" data-density={density}>
       <div className="flex flex-wrap items-center gap-2">
         <Button
           type="button"
@@ -673,6 +776,31 @@ export function ResultTable({
             title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
             onClick={() => void handleCopy("csv")}>
             {t("result.copyRangeCsv")}
+          </Button>
+        )}
+        {pageViewEnabled && range && (
+          <Button type="button" size="sm" variant="outline" disabled={copyRefusal !== null}
+            title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+            onClick={() => void handleCopy("json")}>
+            {t("result.copyRangeJson")}
+          </Button>
+        )}
+        {pageViewEnabled && range && range.left === range.right && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={copyRefusal !== null || sqlInText === null}
+            title={
+              copyRefusal
+                ? t("result.copyRangeBlocked")
+                : sqlInText === null
+                  ? t("result.copyRangeSqlInUnavailable")
+                  : undefined
+            }
+            onClick={() => void handleCopy("sqlIn")}
+          >
+            {t("result.copyRangeSqlIn")}
           </Button>
         )}
         <QueryResultCellViewer
@@ -708,6 +836,7 @@ export function ResultTable({
         {pageViewEnabled && columns.length > 1 && (
           <>
             <Button type="button" size="sm" variant={freezeFirst ? "secondary" : "outline"}
+              disabled={transposed}
               aria-pressed={freezeFirst} onClick={() => setFreezeFirst((current) => !current)}>
               {t("result.freezeFirstColumn")}
             </Button>
@@ -743,15 +872,68 @@ export function ResultTable({
                     </label>
                   ))}
                 </div>
-                <Button type="button" size="sm" variant="ghost" disabled={hiddenColumns.size === 0} onClick={() => {
-                  setHiddenColumns(new Set());
-                  resetViewSelection({ row: 0, col: 0 });
-                  setColumnPickerOpen(false);
-                }}>
-                  {t("result.showAllColumns")}
-                </Button>
+                <div className="flex flex-wrap items-center gap-1 border-t border-border pt-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    data-testid="hide-all-null-columns"
+                    disabled={hideableAllNullColumns.length === 0}
+                    onClick={hideAllNullColumns}
+                  >
+                    {t("result.hideAllNullColumns")}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    data-testid="auto-fit-columns"
+                    onClick={autoFitVisibleColumns}
+                  >
+                    {t("result.autoFitColumns")}
+                  </Button>
+                  <Button type="button" size="sm" variant="ghost" disabled={hiddenColumns.size === 0} onClick={() => {
+                    setHiddenColumns(new Set());
+                    resetViewSelection({ row: 0, col: 0 });
+                    setColumnPickerOpen(false);
+                  }}>
+                    {t("result.showAllColumns")}
+                  </Button>
+                </div>
               </PopoverContent>
             </Popover>
+          </>
+        )}
+        {pageViewEnabled && (
+          <>
+            <Button
+              type="button"
+              size="sm"
+              variant={transposed ? "secondary" : "outline"}
+              aria-pressed={transposed}
+              data-testid="toggle-transpose-view"
+              onClick={() => {
+                setTransposed((current) => !current);
+                resetViewSelection();
+              }}
+            >
+              {t("result.transposeView")}
+            </Button>
+            <select
+              aria-label={t("result.densityLabel")}
+              data-testid="result-density-select"
+              value={density}
+              onChange={(event) => {
+                const next = normalizeResultDensity(event.target.value);
+                setDensity(next);
+                setResultDensity(next);
+              }}
+              className="h-7 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="compact">{t("result.densityCompact")}</option>
+              <option value="default">{t("result.densityDefault")}</option>
+              <option value="comfortable">{t("result.densityComfortable")}</option>
+            </select>
           </>
         )}
         {eligibleFKs.length > 0 && (
@@ -857,144 +1039,201 @@ export function ResultTable({
           <p className="text-xs text-muted-foreground">{t("result.pageViewHelp")}</p>
         </div>
       )}
-      <div ref={scrollportRef} className="overflow-x-auto rounded-lg border border-border"
-        style={frozenColumn === undefined ? undefined : { scrollPaddingInlineStart: displayedWidth(frozenColumn) }}>
-        <span id={gridDescriptionId} className="sr-only">
-          {t("result.gridSelectionHelp")}{pageViewEnabled ? ` ${t("result.sortKeyboardHelp")}` : ""}
-        </span>
-        <table
-          role="grid"
-          className="table-fixed border-collapse text-sm"
-          style={{ width: visibleColumns.reduce((sum, index) => sum + displayedWidth(index), 0) }}
-          aria-multiselectable="true"
-          aria-describedby={gridDescriptionId}
-          onKeyDown={handleGridKeyDown}
-        >
-          <colgroup>
-            {visibleColumns.map((index) => (
-              <col key={index} style={{ width: displayedWidth(index) }} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
-              {visibleColumns.map((colIndex) => {
-                const column = columns[colIndex]!;
-                const isActive =
-                  (rowCount === 0 && colIndex === Math.max(0, activeCell.col)) ||
-                  (activeCell?.row === -1 && activeCell.col === colIndex);
-                const isSelected = selectedHeader?.colIndex === colIndex;
-                const frozen = colIndex === frozenColumn;
-                const sortable = pageViewEnabled && isColumnCopyable(column);
-                const direction = sort?.column === colIndex ? sort.direction : undefined;
-                const SortIcon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
-                const sortLabel = direction === "ascending"
-                  ? t("result.sortDescending", { name: column.name })
-                  : direction === "descending"
-                    ? t("result.sortOriginal", { name: column.name })
-                    : t("result.sortAscending", { name: column.name });
-                return (
-                  <th
-                    key={colIndex}
-                    ref={(el) => setCellRef(-1, colIndex, el)}
-                    scope="col"
-                    tabIndex={isActive ? 0 : -1}
-                    onClick={() => handleHeaderClick(colIndex)}
-                    onFocus={() => setActiveCell({ row: -1, col: colIndex })}
-                    data-selected={isSelected ? "" : undefined}
-                    aria-selected={isSelected}
-                    aria-label={column.name}
-                    aria-sort={direction}
-                    aria-keyshortcuts={sortable ? "Shift+ArrowLeft Shift+ArrowRight Shift+Enter" : "Shift+ArrowLeft Shift+ArrowRight"}
-                    aria-description={t("result.columnWidth", { width: displayedWidth(colIndex) })}
-                    data-frozen-column={frozen ? "" : undefined}
-                    className={cn(
-                      "cursor-default select-none px-3 py-2 pr-5 font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
-                      frozen ? "sticky start-0 z-20 bg-background shadow-[1px_0_var(--border)]" : "relative",
-                      isSelected && "ring-2 ring-inset ring-ring",
-                    )}
-                  >
-                    <div className="flex min-w-0 items-center justify-between gap-1">
-                      <span className="truncate">{column.name}</span>
-                      {sortable && (
-                        <button
-                          type="button"
-                          tabIndex={-1}
-                          aria-label={sortLabel}
-                          title={sortLabel}
-                          className={cn("ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", direction && "bg-primary/10 text-primary")}
-                          onClick={(event) => { event.stopPropagation(); cycleSort(colIndex); }}
-                          onKeyDown={(event) => event.stopPropagation()}
-                        >
-                          <SortIcon className="size-3.5" aria-hidden />
-                        </button>
-                      )}
-                    </div>
-                    <span
-                      aria-hidden="true"
-                      title={t("result.resizeColumn", { name: column.name })}
-                      data-testid="result-column-resize"
-                      className="absolute inset-y-0 right-0 w-3 cursor-col-resize touch-none border-r border-border transition-colors duration-[var(--motion-micro)] hover:border-primary hover:bg-primary/15 active:border-primary active:bg-primary/25"
-                      onClick={(event) => event.stopPropagation()}
-                      onPointerDown={(event) => {
-                        if (event.button !== 0 || !event.isPrimary) return;
-                        event.preventDefault();
-                        event.currentTarget.setPointerCapture(event.pointerId);
-                        resizeDrag.current = { pointerId: event.pointerId, column: colIndex, startX: event.clientX, width: displayedWidth(colIndex) };
-                      }}
-                      onPointerMove={(event) => {
-                        const drag = resizeDrag.current;
-                        if (drag?.pointerId === event.pointerId && drag.column === colIndex) {
-                          adjustColumnWidth(colIndex, event.clientX - drag.startX, drag.width);
-                        }
-                      }}
-                      onLostPointerCapture={(event) => {
-                        if (resizeDrag.current?.pointerId === event.pointerId) resizeDrag.current = null;
-                      }}
-                    />
-                  </th>
-                );
-              })}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row, rowIndex) => (
-              <tr key={rowIndex} className="border-b border-border/60">
-                {visibleColumns.map((cellIndex) => {
-                  const cell = row[cellIndex]!;
-                  const frozen = cellIndex === frozenColumn;
-                  const isActive = activeCell?.row === rowIndex && activeCell.col === cellIndex;
-                  const isSelected = !!range &&
-                    rowIndex >= range.top && rowIndex <= range.bottom &&
-                    cellIndex >= range.left && cellIndex <= range.right;
+      {pageViewEnabled && transposed ? (
+        <QueryResultTransposedView
+          columns={columns}
+          visibleColumns={visibleColumns}
+          rows={rows}
+          cellTruncated={cellTruncated}
+          sort={sort}
+          density={density}
+          selectedRange={range}
+          onSelectCell={(rowIndex, colIndex) => handleCellClick(rowIndex, colIndex, false)}
+          renderCell={(value, truncated) => <ResultCell value={value} truncated={truncated} />}
+        />
+      ) : (
+        <div ref={scrollportRef} className="overflow-x-auto rounded-lg border border-border"
+          style={frozenColumn === undefined ? undefined : { scrollPaddingInlineStart: displayedWidth(frozenColumn) }}>
+          <span id={gridDescriptionId} className="sr-only">
+            {t("result.gridSelectionHelp")}{pageViewEnabled ? ` ${t("result.sortKeyboardHelp")}` : ""}
+          </span>
+          <table
+            role="grid"
+            className="table-fixed border-collapse text-sm"
+            style={{ width: visibleColumns.reduce((sum, index) => sum + displayedWidth(index), 0) }}
+            aria-multiselectable="true"
+            aria-describedby={gridDescriptionId}
+            onKeyDown={handleGridKeyDown}
+          >
+            <colgroup>
+              {visibleColumns.map((index) => (
+                <col key={index} style={{ width: displayedWidth(index) }} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                {visibleColumns.map((colIndex) => {
+                  const column = columns[colIndex]!;
+                  const isActive =
+                    (rowCount === 0 && colIndex === Math.max(0, activeCell.col)) ||
+                    (activeCell?.row === -1 && activeCell.col === colIndex);
+                  const isSelected = selectedHeader?.colIndex === colIndex;
+                  const frozen = colIndex === frozenColumn;
+                  const sortable = pageViewEnabled && isColumnCopyable(column);
+                  const direction = sort?.column === colIndex ? sort.direction : undefined;
+                  const SortIcon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
+                  const sortLabel = direction === "ascending"
+                    ? t("result.sortDescending", { name: column.name })
+                    : direction === "descending"
+                      ? t("result.sortOriginal", { name: column.name })
+                      : t("result.sortAscending", { name: column.name });
                   return (
-                    <td
-                      key={cellIndex}
-                      ref={(el) => setCellRef(rowIndex, cellIndex, el)}
+                    <th
+                      key={colIndex}
+                      ref={(el) => setCellRef(-1, colIndex, el)}
+                      scope="col"
                       tabIndex={isActive ? 0 : -1}
-                      onMouseDown={(event) => { if (event.shiftKey) event.preventDefault(); }}
-                      onClick={(event) => handleCellClick(rowIndex, cellIndex, event.shiftKey)}
-                      onFocus={() => setActiveCell({ row: rowIndex, col: cellIndex })}
+                      onClick={() => handleHeaderClick(colIndex)}
+                      onFocus={() => setActiveCell({ row: -1, col: colIndex })}
                       data-selected={isSelected ? "" : undefined}
                       aria-selected={isSelected}
+                      aria-label={column.name}
+                      aria-sort={direction}
+                      aria-keyshortcuts={sortable ? "Shift+ArrowLeft Shift+ArrowRight Shift+Enter" : "Shift+ArrowLeft Shift+ArrowRight"}
+                      aria-description={t("result.columnWidth", { width: displayedWidth(colIndex) })}
                       data-frozen-column={frozen ? "" : undefined}
                       className={cn(
-                        "cursor-default px-3 py-2 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
-                        frozen && "sticky start-0 z-10 bg-background shadow-[1px_0_var(--border)]",
-                        isSelected && isMultiCell && !frozen && "bg-primary/10",
-                        isSelected && (isMultiCell
-                          ? "ring-1 ring-inset ring-primary/40"
-                          : "ring-2 ring-inset ring-ring"),
+                        "cursor-default select-none font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
+                        densityClass,
+                        "pr-5",
+                        frozen ? "sticky start-0 z-20 bg-background shadow-[1px_0_var(--border)]" : "relative",
+                        isSelected && "ring-2 ring-inset ring-ring",
                       )}
                     >
-                      <ResultCell value={cell} truncated={isCellTruncated(rowIndex, cellIndex)} />
-                    </td>
+                      <div className="flex min-w-0 items-center justify-between gap-1">
+                        <span className="truncate">{column.name}</span>
+                        {sortable && (
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            aria-label={sortLabel}
+                            title={sortLabel}
+                            className={cn("ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring", direction && "bg-primary/10 text-primary")}
+                            onClick={(event) => { event.stopPropagation(); cycleSort(colIndex); }}
+                            onKeyDown={(event) => event.stopPropagation()}
+                          >
+                            <SortIcon className="size-3.5" aria-hidden />
+                          </button>
+                        )}
+                      </div>
+                      <span
+                        aria-hidden="true"
+                        title={t("result.resizeColumn", { name: column.name })}
+                        data-testid="result-column-resize"
+                        className="absolute inset-y-0 right-0 w-3 cursor-col-resize touch-none border-r border-border transition-colors duration-[var(--motion-micro)] hover:border-primary hover:bg-primary/15 active:border-primary active:bg-primary/25"
+                        onClick={(event) => event.stopPropagation()}
+                        onDoubleClick={(event) => {
+                          event.stopPropagation();
+                          autoFitColumn(colIndex);
+                        }}
+                        onPointerDown={(event) => {
+                          if (event.button !== 0 || !event.isPrimary) return;
+                          event.preventDefault();
+                          event.currentTarget.setPointerCapture(event.pointerId);
+                          resizeDrag.current = { pointerId: event.pointerId, column: colIndex, startX: event.clientX, width: displayedWidth(colIndex) };
+                        }}
+                        onPointerMove={(event) => {
+                          const drag = resizeDrag.current;
+                          if (drag?.pointerId === event.pointerId && drag.column === colIndex) {
+                            adjustColumnWidth(colIndex, event.clientX - drag.startX, drag.width);
+                          }
+                        }}
+                        onLostPointerCapture={(event) => {
+                          if (resizeDrag.current?.pointerId === event.pointerId) resizeDrag.current = null;
+                        }}
+                      />
+                    </th>
                   );
                 })}
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+            </thead>
+            <tbody>
+              {rows.map((row, rowIndex) => (
+                <tr key={rowIndex} className="border-b border-border/60">
+                  {visibleColumns.map((cellIndex) => {
+                    const cell = row[cellIndex]!;
+                    const frozen = cellIndex === frozenColumn;
+                    const isActive = activeCell?.row === rowIndex && activeCell.col === cellIndex;
+                    const isSelected = !!range &&
+                      rowIndex >= range.top && rowIndex <= range.bottom &&
+                      cellIndex >= range.left && cellIndex <= range.right;
+                    return (
+                      <td
+                        key={cellIndex}
+                        ref={(el) => setCellRef(rowIndex, cellIndex, el)}
+                        tabIndex={isActive ? 0 : -1}
+                        onMouseDown={(event) => { if (event.shiftKey) event.preventDefault(); }}
+                        onClick={(event) => handleCellClick(rowIndex, cellIndex, event.shiftKey)}
+                        onFocus={() => setActiveCell({ row: rowIndex, col: cellIndex })}
+                        data-selected={isSelected ? "" : undefined}
+                        aria-selected={isSelected}
+                        data-frozen-column={frozen ? "" : undefined}
+                        className={cn(
+                          "cursor-default focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
+                          densityClass,
+                          frozen && "sticky start-0 z-10 bg-background shadow-[1px_0_var(--border)]",
+                          isSelected && isMultiCell && !frozen && "bg-primary/10",
+                          isSelected && (isMultiCell
+                            ? "ring-1 ring-inset ring-primary/40"
+                            : "ring-2 ring-inset ring-ring"),
+                        )}
+                      >
+                        <ResultCell value={cell} truncated={isCellTruncated(rowIndex, cellIndex)} />
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {rangeStats && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="result-selection-stats"
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-muted/20 px-2.5 py-1.5 text-xs tabular-nums text-muted-foreground"
+        >
+          <span className="font-medium text-foreground">
+            {t("result.selectionStatsCells", {
+              cells: rangeStats.cellCount,
+              rows: rangeStats.rowCount,
+              cols: rangeStats.colCount,
+            })}
+          </span>
+          {rangeStats.statsEligible ? (
+            <>
+              <span>{t("result.selectionStatsNonNull", { count: rangeStats.nonNullCount })}</span>
+              <span>{t("result.selectionStatsDistinct", { count: rangeStats.distinctCount })}</span>
+              {rangeStats.numericCount > 0 &&
+              rangeStats.sum !== null &&
+              rangeStats.avg !== null &&
+              rangeStats.min !== null &&
+              rangeStats.max !== null ? (
+                <>
+                  <span>{t("result.selectionStatsSum", { value: formatStatNumber(rangeStats.sum) })}</span>
+                  <span>{t("result.selectionStatsAvg", { value: formatStatNumber(rangeStats.avg) })}</span>
+                  <span>{t("result.selectionStatsMin", { value: formatStatNumber(rangeStats.min) })}</span>
+                  <span>{t("result.selectionStatsMax", { value: formatStatNumber(rangeStats.max) })}</span>
+                </>
+              ) : null}
+            </>
+          ) : (
+            <span>{t("result.selectionStatsUnavailable")}</span>
+          )}
+        </div>
+      )}
       {rowCount === 0 ? (
         <p className="text-sm text-muted-foreground">{t("result.pageNoMatches")}</p>
       ) : null}
@@ -1013,11 +1252,11 @@ function ResultCell({ value, truncated }: { value: QueryResultCellValue; truncat
 
   const rendered =
     value === null ? (
-      <span className="min-w-0 truncate font-mono text-xs italic text-muted-foreground">{t("result.nullMarker")}</span>
+      <span className="min-w-0 truncate font-mono italic text-muted-foreground">{t("result.nullMarker")}</span>
     ) : typeof value === "boolean" ? (
-      <span className="min-w-0 truncate font-mono text-xs text-foreground">{value ? "true" : "false"}</span>
+      <span className="min-w-0 truncate font-mono text-foreground">{value ? "true" : "false"}</span>
     ) : (
-      <span className="min-w-0 truncate font-mono text-xs text-foreground">{String(value)}</span>
+      <span className="min-w-0 truncate font-mono text-foreground">{String(value)}</span>
     );
 
   return (

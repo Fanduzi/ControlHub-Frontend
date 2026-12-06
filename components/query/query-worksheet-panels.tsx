@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useTranslations } from "next-intl";
-import { Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
@@ -36,7 +36,11 @@ import {
 } from "@/lib/query-editor-preferences";
 import type { SchemaNamespace } from "@/lib/query-sql-completion";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
-import type { WorksheetRunScope } from "@/lib/sql-run-scope";
+import {
+  jumpToAdjacentSqlStatement,
+  type SqlStatementPosition,
+  type WorksheetRunScope,
+} from "@/lib/sql-run-scope";
 import { useWorksheetSchemaAdapter } from "@/lib/use-worksheet-schema-adapter";
 import { cn } from "@/lib/utils";
 import type {
@@ -275,6 +279,7 @@ export function ReadyWorksheet({
   const relatedRecordsTriggerRef = useRef<HTMLButtonElement>(null);
   const explainTriggerRef = useRef<HTMLButtonElement>(null);
   const runButtonRef = useRef<HTMLButtonElement>(null);
+  const localEditorViewRef = useRef<EditorView | null>(null);
   const explainLoading = explainState.status === "loading";
   const explainButtonDisabled = !explainEnabled || isExecuting || explainLoading;
 
@@ -284,7 +289,11 @@ export function ReadyWorksheet({
   // committed value or worksheet changes.
   const [maxRowsDraft, setMaxRowsDraft] = useState(() => String(maxRows));
   const [draftSource, setDraftSource] = useState({ worksheetId, maxRows });
+  const [statementPosition, setStatementPosition] = useState<SqlStatementPosition | null>(null);
   if (draftSource.worksheetId !== worksheetId || draftSource.maxRows !== maxRows) {
+    if (draftSource.worksheetId !== worksheetId) {
+      setStatementPosition(null);
+    }
     setDraftSource({ worksheetId, maxRows });
     setMaxRowsDraft(String(maxRows));
   }
@@ -378,6 +387,60 @@ export function ReadyWorksheet({
           >
             {t("editor.format")}
           </Button>
+        )}
+        {!templateMode && statementPosition !== null && statementPosition.total >= 2 && (
+          <div
+            className="inline-flex items-center gap-1"
+            role="group"
+            aria-label={t("editor.statementNavigation")}
+          >
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="outline"
+              aria-label={t("editor.previousStatement")}
+              title={t("editor.previousStatement")}
+              disabled={isExecuting || explainLoading || statementPosition.index <= 1}
+              onClick={() => {
+                const view = localEditorViewRef.current;
+                if (view?.dom.isConnected) {
+                  jumpToAdjacentSqlStatement(view, engine, "previous");
+                }
+              }}
+            >
+              <ChevronUp className="size-3.5" aria-hidden />
+            </Button>
+            <span
+              data-testid="sql-statement-counter"
+              aria-live="polite"
+              className="px-1 text-xs tabular-nums text-muted-foreground"
+            >
+              {t("editor.statementCounter", {
+                current: statementPosition.index,
+                total: statementPosition.total,
+              })}
+            </span>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="outline"
+              aria-label={t("editor.nextStatement")}
+              title={t("editor.nextStatement")}
+              disabled={
+                isExecuting ||
+                explainLoading ||
+                statementPosition.index >= statementPosition.total
+              }
+              onClick={() => {
+                const view = localEditorViewRef.current;
+                if (view?.dom.isConnected) {
+                  jumpToAdjacentSqlStatement(view, engine, "next");
+                }
+              }}
+            >
+              <ChevronDown className="size-3.5" aria-hidden />
+            </Button>
+          </div>
         )}
         {!redis && <label className="ml-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span>{t("editor.maxRowsLabel")}</span>
@@ -510,7 +573,10 @@ export function ReadyWorksheet({
           engine={engine}
           onRun={canRun ? onRun : undefined}
           onFormat={onFormat}
-          onEditorView={onEditorView}
+          onEditorView={(view) => {
+            localEditorViewRef.current = view;
+            onEditorView?.(view);
+          }}
           ariaLabel={statementLabel}
           disabled={isExecuting || explainLoading}
           themePreference={themePreference}
@@ -518,6 +584,7 @@ export function ReadyWorksheet({
           schemaNamespace={engine === "clickhouse" ? clickHouseNamespace : namespace}
           columnFetcher={engine === "clickhouse" ? undefined : columnFetcher}
           onRunScopeChange={setRunScope}
+          onStatementPositionChange={setStatementPosition}
         />
         <button
           ref={onEditorResizeHandleRef}

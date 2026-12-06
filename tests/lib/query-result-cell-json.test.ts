@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatResultJson } from "@/lib/query-result-cell-json";
+import { formatResultJson, splitCellViewerMatches } from "@/lib/query-result-cell-json";
 
 describe("formatResultJson", () => {
   it("indents while preserving number lexemes, duplicate keys, order and escapes", () => {
@@ -47,5 +47,41 @@ describe("formatResultJson", () => {
     const huge = "[" + "1,".repeat(8191) + "1]";
     expect(huge.length).toBeGreaterThan(16_384);
     expect(formatResultJson(huge)).toBeNull();
+  });
+});
+
+describe("splitCellViewerMatches", () => {
+  it("matches case-insensitively while preserving original text verbatim", () => {
+    const text = 'Status: Open, status: "OPEN", regex [a+b](c)?';
+    const result = splitCellViewerMatches(text, "open");
+    expect(result.matchCount).toBe(2);
+    expect(result.segments.filter((s) => s.match).map((s) => s.text)).toEqual(["Open", "OPEN"]);
+    expect(result.segments.map((s) => s.text).join("")).toBe(text);
+  });
+
+  it("treats regex metacharacters literally", () => {
+    const text = "price is $10.00 (USD) [ok]";
+    const result = splitCellViewerMatches(text, "$10.00 (usd)");
+    expect(result.matchCount).toBe(1);
+    expect(result.segments.map((s) => s.text).join("")).toBe(text);
+  });
+
+  it("counts all matches accurately while capping highlight segments on huge blobs", () => {
+    const text = "a".repeat(2000);
+    const result = splitCellViewerMatches(text, "a");
+    expect(result.matchCount).toBe(2000);
+    expect(result.segments.filter((s) => s.match)).toHaveLength(500);
+    expect(result.segments.map((s) => s.text).join("")).toBe(text);
+  });
+
+  it("handles empty queries and zero-match searches without altering text", () => {
+    expect(splitCellViewerMatches("hello", "")).toEqual({
+      segments: [{ text: "hello", match: false }],
+      matchCount: 0,
+    });
+    expect(splitCellViewerMatches("hello", "xyz")).toEqual({
+      segments: [{ text: "hello", match: false }],
+      matchCount: 0,
+    });
   });
 });
