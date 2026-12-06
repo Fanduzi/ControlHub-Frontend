@@ -1,13 +1,18 @@
-import { describe, expect, it, vi } from "vitest";
-import { act, render } from "@testing-library/react";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render } from "@testing-library/react";
 import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
-import { SqlCodeEditorClient } from "@/components/query/sql-code-editor-client";
+import {
+  jumpToAdjacentSqlStatement,
+  SqlCodeEditorClient,
+  type SqlStatementPosition,
+} from "@/components/query/sql-code-editor-client";
 import type { WorksheetRunScope } from "@/lib/sql-run-scope";
 
 function renderEditor(doc: string, engine = "mysql") {
   const onScopeChange = vi.fn();
+  const onStatementPositionChange = vi.fn();
   const viewHolder: { view: EditorView | null } = { view: null };
   const utils = render(
     <SqlCodeEditorClient
@@ -18,9 +23,10 @@ function renderEditor(doc: string, engine = "mysql") {
         viewHolder.view = view;
       }}
       onRunScopeChange={onScopeChange}
+      onStatementPositionChange={onStatementPositionChange}
     />,
   );
-  return { ...utils, onScopeChange, viewHolder };
+  return { ...utils, onScopeChange, onStatementPositionChange, viewHolder };
 }
 
 async function select(view: EditorView, anchor: number, head: number) {
@@ -41,6 +47,27 @@ const lastScope = (onScopeChange: ReturnType<typeof vi.fn>): WorksheetRunScope |
   onScopeChange.mock.calls.at(-1)?.[0];
 
 describe("SqlCodeEditorClient run scope", () => {
+  const originalGetClientRects = Range.prototype.getClientRects;
+  const originalGetBoundingClientRect = Range.prototype.getBoundingClientRect;
+
+  beforeAll(() => {
+    if (!Range.prototype.getClientRects) {
+      Range.prototype.getClientRects = () => ({
+        length: 0,
+        item: () => null,
+        [Symbol.iterator]: function* () {},
+      }) as DOMRectList;
+    }
+    if (!Range.prototype.getBoundingClientRect) {
+      Range.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+    }
+  });
+
+  afterAll(() => {
+    Range.prototype.getClientRects = originalGetClientRects;
+    Range.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+  });
+
   it("marks the cursor statement and reports 'statement' for a multi-statement doc", async () => {
     const doc = "SELECT 1 AS a;\nSELECT 2 AS b;";
     const { container, onScopeChange } = renderEditor(doc);
@@ -85,5 +112,70 @@ describe("SqlCodeEditorClient run scope", () => {
     await select(viewHolder.view!, 0, 5);
     expect(container.querySelector(".cm-runscope")).toBeNull();
     expect(lastScope(onScopeChange)).toBe("selection");
+  });
+
+  it("reports 1-based statement positions and jumps between statements via helper", async () => {
+    const doc = "SELECT 1 AS a;\nSELECT 2 AS b;\nSELECT 3 AS c;";
+    const { container, onStatementPositionChange, viewHolder } = renderEditor(doc);
+    await flushScopeReport();
+    const lastPosition = (): SqlStatementPosition | null | undefined =>
+      onStatementPositionChange.mock.calls.at(-1)?.[0];
+
+    expect(lastPosition()).toEqual({ index: 1, total: 3 });
+
+    const view = viewHolder.view!;
+    expect(jumpToAdjacentSqlStatement(view, "mysql", "previous")).toBe(false);
+
+    await act(async () => {
+      expect(jumpToAdjacentSqlStatement(view, "mysql", "next")).toBe(true);
+    });
+    await flushScopeReport();
+    expect(lastPosition()).toEqual({ index: 2, total: 3 });
+    expect(container.querySelector(".cm-runscope")?.textContent).toBe("SELECT 2 AS b;");
+
+    await act(async () => {
+      expect(jumpToAdjacentSqlStatement(view, "mysql", "next")).toBe(true);
+    });
+    await flushScopeReport();
+    expect(lastPosition()).toEqual({ index: 3, total: 3 });
+    expect(jumpToAdjacentSqlStatement(view, "mysql", "next")).toBe(false);
+
+    await act(async () => {
+      expect(jumpToAdjacentSqlStatement(view, "mysql", "previous")).toBe(true);
+    });
+    await flushScopeReport();
+    expect(lastPosition()).toEqual({ index: 2, total: 3 });
+  });
+
+  it("reports null statement position for single-statement and native command docs", async () => {
+    const single = renderEditor("SELECT 1;");
+    await flushScopeReport();
+    expect(single.onStatementPositionChange.mock.calls.at(-1)?.[0]).toBeNull();
+    single.unmount();
+
+    const redis = renderEditor("GET a; GET b;", "redis");
+    await flushScopeReport();
+    expect(redis.onStatementPositionChange.mock.calls.at(-1)?.[0]).toBeNull();
+  });
+
+  it("navigates statements via Mod-Alt-ArrowDown and Mod-Alt-ArrowUp keymap", async () => {
+    const doc = "SELECT 1 AS a;\nSELECT 2 AS b;";
+    const { container, onStatementPositionChange, viewHolder } = renderEditor(doc);
+    await flushScopeReport();
+    const content = viewHolder.view!.contentDOM;
+
+    await act(async () => {
+      fireEvent.keyDown(content, { key: "ArrowDown", ctrlKey: true, altKey: true });
+    });
+    await flushScopeReport();
+    expect(onStatementPositionChange.mock.calls.at(-1)?.[0]).toEqual({ index: 2, total: 2 });
+    expect(container.querySelector(".cm-runscope")?.textContent).toBe("SELECT 2 AS b;");
+
+    await act(async () => {
+      fireEvent.keyDown(content, { key: "ArrowUp", ctrlKey: true, altKey: true });
+    });
+    await flushScopeReport();
+    expect(onStatementPositionChange.mock.calls.at(-1)?.[0]).toEqual({ index: 1, total: 2 });
+    expect(container.querySelector(".cm-runscope")?.textContent).toBe("SELECT 1 AS a;");
   });
 });

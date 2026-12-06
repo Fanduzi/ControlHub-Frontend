@@ -9,6 +9,17 @@ type ResultPage = {
   hiddenColumns?: ReadonlySet<number>;
 };
 
+// Drivers may preserve integer or decimal values as strings. Only treat them
+// as numeric when the database type explicitly says so.
+export const EXACT_NUMERIC_SQL_TYPE =
+  /^(?:uint(?:32|64)|(?:unsigned )?(?:tinyint|smallint|mediumint|int|integer|bigint|int2|int4|int8|decimal|numeric)(?:\(\d+(?:,\s*\d+)?\))?(?: unsigned)?)$/i;
+
+const PLAIN_DECIMAL_LITERAL = /^-?\d+(?:\.\d+)?$/;
+
+export function isExactNumericColumn(column: QueryResultColumn | undefined): boolean {
+  return typeof column?.databaseType === "string" && EXACT_NUMERIC_SQL_TYPE.test(column.databaseType.trim());
+}
+
 export function resultRangeBetween(anchor: ResultCellPoint, end: ResultCellPoint): ResultRange {
   return { top: Math.min(anchor.row, end.row), bottom: Math.max(anchor.row, end.row), left: Math.min(anchor.col, end.col), right: Math.max(anchor.col, end.col) };
 }
@@ -74,4 +85,154 @@ export function serializeResultRangeMarkdown(page: ResultPage, range: ResultRang
     })),
   );
   return [renderRow(headers), renderRow(headers.map(() => "---")), ...rows].join("\n");
+}
+
+export function serializeResultRangeJson(page: ResultPage, range: ResultRange): string | null {
+  if (resultRangeCopyRefusal(page, range) !== null) return null;
+  const sliceCols = page.columns.slice(range.left, range.right + 1);
+  const nameCounts = new Map<string, number>();
+  for (const column of sliceCols) {
+    nameCounts.set(column.name, (nameCounts.get(column.name) ?? 0) + 1);
+  }
+  const keys = sliceCols.map((column, offset) =>
+    (nameCounts.get(column.name) ?? 0) > 1 ? `${column.name} (${offset + 1})` : column.name,
+  );
+  const objects = page.rows.slice(range.top, range.bottom + 1).map((row) => {
+    const record: Record<string, QueryResultCellValue> = {};
+    for (let offset = 0; offset < keys.length; offset++) {
+      record[keys[offset]!] = row[range.left + offset]!;
+    }
+    return record;
+  });
+  return JSON.stringify(objects, null, 2);
+}
+
+export function serializeResultRangeSqlIn(page: ResultPage, range: ResultRange): string | null {
+  if (resultRangeCopyRefusal(page, range) !== null) return null;
+  if (range.left !== range.right) return null;
+
+  const exactNumeric = isExactNumericColumn(page.columns[range.left]);
+  const seen = new Set<string>();
+  const formatted: string[] = [];
+
+  for (let row = range.top; row <= range.bottom; row++) {
+    const value = page.rows[row]?.[range.left];
+    if (value === null || value === undefined) continue;
+    let literal: string;
+    if (typeof value === "number" && Number.isFinite(value)) {
+      literal = String(value);
+    } else if (typeof value === "boolean") {
+      literal = value ? "TRUE" : "FALSE";
+    } else if (typeof value === "string" && exactNumeric && PLAIN_DECIMAL_LITERAL.test(value.trim())) {
+      literal = value.trim();
+    } else {
+      literal = `'${String(value).replaceAll("'", "''")}'`;
+    }
+    if (!seen.has(literal)) {
+      seen.add(literal);
+      formatted.push(literal);
+    }
+  }
+
+  if (formatted.length === 0) return null;
+  return `(${formatted.join(", ")})`;
+}
+
+export type ResultRangeStats =
+  | {
+      readonly cellCount: number;
+      readonly rowCount: number;
+      readonly colCount: number;
+      readonly statsEligible: false;
+    }
+  | {
+      readonly cellCount: number;
+      readonly rowCount: number;
+      readonly colCount: number;
+      readonly statsEligible: true;
+      readonly nonNullCount: number;
+      readonly distinctCount: number;
+      readonly numericCount: number;
+      readonly sum: number | null;
+      readonly avg: number | null;
+      readonly min: number | null;
+      readonly max: number | null;
+    };
+
+function countSignificantDigits(decimalText: string): number {
+  const unsigned = decimalText.startsWith("-") ? decimalText.slice(1) : decimalText;
+  const digits = unsigned.replace(".", "").replace(/^0+/, "").replace(/0+$/, "");
+  return digits.length;
+}
+
+function parseSafeNumericStatValue(
+  value: QueryResultCellValue,
+  column: QueryResultColumn | undefined,
+): number | null {
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? value : null;
+  }
+  if (typeof value !== "string" || !isExactNumericColumn(column)) return null;
+  const trimmed = value.trim();
+  if (!PLAIN_DECIMAL_LITERAL.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed)) return null;
+  if (!trimmed.includes(".")) {
+    const normalizedInt = trimmed.replace(/^(-?)0+(?=\d)/, "$1").replace(/^-0$/, "0");
+    return Number.isSafeInteger(parsed) && String(parsed) === normalizedInt ? parsed : null;
+  }
+  return countSignificantDigits(trimmed) <= 15 ? parsed : null;
+}
+
+export function computeResultRangeStats(page: ResultPage, range: ResultRange): ResultRangeStats {
+  const rowCount = Number.isInteger(range.top) && Number.isInteger(range.bottom) && range.bottom >= range.top
+    ? range.bottom - range.top + 1
+    : 0;
+  const colCount = Number.isInteger(range.left) && Number.isInteger(range.right) && range.right >= range.left
+    ? range.right - range.left + 1
+    : 0;
+  const cellCount = rowCount * colCount;
+
+  // Fail closed: never inspect or summarize masked, blocked, truncated, hidden, or malformed cells.
+  if (resultRangeCopyRefusal(page, range) !== null) {
+    return { cellCount, rowCount, colCount, statsEligible: false };
+  }
+
+  let nonNullCount = 0;
+  const distinct = new Set<string>();
+  let numericCount = 0;
+  let sum = 0;
+  let min = Number.POSITIVE_INFINITY;
+  let max = Number.NEGATIVE_INFINITY;
+
+  for (let row = range.top; row <= range.bottom; row++) {
+    for (let col = range.left; col <= range.right; col++) {
+      const value = page.rows[row]?.[col];
+      if (value === null || value === undefined) continue;
+      nonNullCount += 1;
+      distinct.add(`${typeof value}:${String(value)}`);
+      const numeric = parseSafeNumericStatValue(value, page.columns[col]);
+      if (numeric !== null) {
+        numericCount += 1;
+        sum += numeric;
+        if (numeric < min) min = numeric;
+        if (numeric > max) max = numeric;
+      }
+    }
+  }
+
+  const hasNumericSummary = numericCount > 0 && Number.isFinite(sum);
+  return {
+    cellCount,
+    rowCount,
+    colCount,
+    statsEligible: true,
+    nonNullCount,
+    distinctCount: distinct.size,
+    numericCount: hasNumericSummary ? numericCount : 0,
+    sum: hasNumericSummary ? sum : null,
+    avg: hasNumericSummary ? sum / numericCount : null,
+    min: hasNumericSummary ? min : null,
+    max: hasNumericSummary ? max : null,
+  };
 }

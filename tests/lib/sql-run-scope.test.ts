@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { EditorSelection } from "@codemirror/state";
 
 import {
+  adjacentSqlStatementRange,
   resolveWorksheetRunScope,
   selectedSqlBatchStatements,
   sqlStatementAtPosition,
+  sqlStatementPositionSummary,
   sqlStatementRanges,
   sqlWorksheetState,
 } from "@/lib/sql-run-scope";
@@ -294,5 +296,52 @@ describe("resolveWorksheetRunScope", () => {
     const r = scoped("", "mysql");
     expect(r.scope).toBe("document");
     expect(r.text).toBe("");
+  });
+});
+
+describe("sqlStatementPositionSummary and adjacentSqlStatementRange", () => {
+  function stateAt(doc: string, engine = "mysql", pos = 0) {
+    return sqlWorksheetState(doc, engine).update({ selection: { anchor: pos, head: pos } }).state;
+  }
+
+  it("returns null for single-statement drafts, empty drafts, and native engines", () => {
+    expect(sqlStatementPositionSummary(stateAt("SELECT 1;"), "mysql")).toBeNull();
+    expect(adjacentSqlStatementRange(stateAt("SELECT 1;"), "mysql", "next")).toBeNull();
+    expect(sqlStatementPositionSummary(stateAt(""), "mysql")).toBeNull();
+    expect(sqlStatementPositionSummary(stateAt("GET a; GET b;", "redis"), "redis")).toBeNull();
+    expect(adjacentSqlStatementRange(stateAt("db.c.find(); db.c.find();", "mongodb"), "mongodb", "next")).toBeNull();
+  });
+
+  it("reports 1-based cursor position and resolves previous/next ranges without wraparound", () => {
+    const doc = "SELECT 1 AS a;\nSELECT 2 AS b;\nSELECT 3 AS c;";
+    const s1 = stateAt(doc, "mysql", 2);
+    expect(sqlStatementPositionSummary(s1, "mysql")).toEqual({ index: 1, total: 3 });
+    expect(adjacentSqlStatementRange(s1, "mysql", "previous")).toBeNull();
+    const second = adjacentSqlStatementRange(s1, "mysql", "next");
+    expect(second && doc.slice(second.from, second.to)).toBe("SELECT 2 AS b;");
+
+    const s2 = stateAt(doc, "mysql", doc.indexOf("2 AS"));
+    expect(sqlStatementPositionSummary(s2, "mysql")).toEqual({ index: 2, total: 3 });
+    const backToFirst = adjacentSqlStatementRange(s2, "mysql", "previous");
+    const toThird = adjacentSqlStatementRange(s2, "mysql", "next");
+    expect(backToFirst && doc.slice(backToFirst.from, backToFirst.to)).toBe("SELECT 1 AS a;");
+    expect(toThird && doc.slice(toThird.from, toThird.to)).toBe("SELECT 3 AS c;");
+
+    const s3 = stateAt(doc, "mysql", doc.indexOf("3 AS"));
+    expect(sqlStatementPositionSummary(s3, "mysql")).toEqual({ index: 3, total: 3 });
+    expect(adjacentSqlStatementRange(s3, "mysql", "next")).toBeNull();
+    const backToSecond = adjacentSqlStatementRange(s3, "mysql", "previous");
+    expect(backToSecond && doc.slice(backToSecond.from, backToSecond.to)).toBe("SELECT 2 AS b;");
+  });
+
+  it("respects dialect quoting (PostgreSQL dollar quotes) when counting statements", () => {
+    const single = "SELECT $$a;b$$::text;";
+    expect(sqlStatementPositionSummary(stateAt(single, "postgresql", 5), "postgresql")).toBeNull();
+
+    const multi = "SELECT $$a;b$$::text;\nSELECT 2;";
+    expect(sqlStatementPositionSummary(stateAt(multi, "postgresql", multi.length), "postgresql")).toEqual({
+      index: 2,
+      total: 2,
+    });
   });
 });

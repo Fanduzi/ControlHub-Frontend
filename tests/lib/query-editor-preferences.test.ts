@@ -3,17 +3,23 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
   clampEditorHeight,
   DEFAULT_QUERY_MAX_ROWS,
+  DEFAULT_RESULT_DENSITY,
   getMaxRows,
   getPageSize,
+  getResultDensity,
   normalizeEditorTheme,
   normalizeMaxRows,
+  normalizeResultDensity,
   parseMaxRowsDraft,
   parseStoredEditorHeight,
   QUERY_MAX_ROWS_STORAGE_KEY,
+  QUERY_RESULT_DENSITY_STORAGE_KEY,
   QUERY_RESULT_PAGE_SIZE_STORAGE_KEY,
   QUERY_RESULT_PAGE_SIZES,
   setMaxRows,
   setPageSize,
+  setResultDensity,
+  type QueryResultDensity,
 } from "@/lib/query-editor-preferences";
 
 describe("query editor preferences", () => {
@@ -221,5 +227,50 @@ describe("Phase 38U: localStorage harness isolation", () => {
 
   it("starts with no sentinel from the previous test", () => {
     expect(localStorage.getItem(QUERY_MAX_ROWS_STORAGE_KEY)).toBeNull();
+  });
+});
+
+describe("result density preference persistence", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it("normalizes known density values and falls back to default", () => {
+    expect(normalizeResultDensity("compact")).toBe("compact");
+    expect(normalizeResultDensity("default")).toBe("default");
+    expect(normalizeResultDensity("comfortable")).toBe("comfortable");
+    expect(normalizeResultDensity("dense")).toBe(DEFAULT_RESULT_DENSITY);
+    expect(normalizeResultDensity(null)).toBe(DEFAULT_RESULT_DENSITY);
+    expect(normalizeResultDensity(42)).toBe(DEFAULT_RESULT_DENSITY);
+  });
+
+  it("defaults to 'default' and persists valid values to localStorage", () => {
+    expect(getResultDensity()).toBe("default");
+    setResultDensity("compact");
+    expect(localStorage.getItem(QUERY_RESULT_DENSITY_STORAGE_KEY)).toBe("compact");
+    expect(getResultDensity()).toBe("compact");
+    setResultDensity("comfortable");
+    expect(getResultDensity()).toBe("comfortable");
+  });
+
+  it("ignores invalid values passed to setResultDensity or stored in localStorage", () => {
+    setResultDensity("huge" as QueryResultDensity);
+    expect(localStorage.getItem(QUERY_RESULT_DENSITY_STORAGE_KEY)).toBeNull();
+
+    localStorage.setItem(QUERY_RESULT_DENSITY_STORAGE_KEY, "invalid");
+    expect(getResultDensity()).toBe("default");
+  });
+
+  it("falls back safely when localStorage throws", () => {
+    const getItem = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("storage unavailable");
+    });
+    expect(getResultDensity()).toBe("default");
+    expect(() => setResultDensity("compact")).not.toThrow();
+    getItem.mockRestore();
+    setItem.mockRestore();
   });
 });

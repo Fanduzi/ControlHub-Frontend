@@ -17,8 +17,11 @@ import {
 import { sqlCompletionSite } from "@/lib/sql-completion-scope";
 import {
   isNativeCommandEngine,
+  jumpToAdjacentSqlStatement,
   resolveWorksheetRunScope,
   sqlDialectForEngine,
+  sqlStatementPositionSummary,
+  type SqlStatementPosition,
   type WorksheetRunScope,
 } from "@/lib/sql-run-scope";
 import { cn } from "@/lib/utils";
@@ -52,7 +55,12 @@ export type SqlCodeEditorProps = {
   columnFetcher?: TableColumnFetcher;
   /** Reports what Run would execute (selection/current statement/document). */
   onRunScopeChange?: (scope: WorksheetRunScope) => void;
+  /** Reports 1-based cursor statement position when ≥2 SQL statements exist. */
+  onStatementPositionChange?: (position: SqlStatementPosition | null) => void;
 };
+
+export { jumpToAdjacentSqlStatement };
+export type { SqlStatementPosition };
 
 export function createSqlCompletionSource(
   ns: SchemaNamespace | undefined,
@@ -217,11 +225,13 @@ const runScopeMark = Decoration.mark({ class: "cm-runscope" });
 function runScopeExtension(
   engine: string | undefined,
   onScopeChange?: (scope: WorksheetRunScope) => void,
+  onStatementPositionChange?: (position: SqlStatementPosition | null) => void,
 ): Extension {
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet = Decoration.none;
       private lastScope: WorksheetRunScope | null = null;
+      private lastPosition: SqlStatementPosition | null | undefined = undefined;
 
       constructor(view: EditorView) {
         this.recompute(view);
@@ -248,6 +258,17 @@ function runScopeExtension(
           this.lastScope = resolved.scope;
           const scope = resolved.scope;
           queueMicrotask(() => onScopeChange(scope));
+        }
+        if (onStatementPositionChange) {
+          const position = sqlStatementPositionSummary(view.state, engine);
+          const unchanged =
+            this.lastPosition !== undefined &&
+            this.lastPosition?.index === position?.index &&
+            this.lastPosition?.total === position?.total;
+          if (!unchanged) {
+            this.lastPosition = position;
+            queueMicrotask(() => onStatementPositionChange(position));
+          }
         }
       }
     },
@@ -405,6 +426,7 @@ export function SqlCodeEditorClient({
   schemaNamespace,
   columnFetcher,
   onRunScopeChange,
+  onStatementPositionChange,
 }: SqlCodeEditorProps) {
   const viewRef = useRef<EditorView | null>(null);
   const resolvedTheme = resolveEditorTheme(themePreference);
@@ -450,6 +472,20 @@ export function SqlCodeEditorClient({
               },
               preventDefault: true,
             },
+            ...(!nativeCommand
+              ? [
+                  {
+                    key: "Mod-Alt-ArrowUp",
+                    run: (view: EditorView) => jumpToAdjacentSqlStatement(view, engine, "previous"),
+                    preventDefault: true,
+                  },
+                  {
+                    key: "Mod-Alt-ArrowDown",
+                    run: (view: EditorView) => jumpToAdjacentSqlStatement(view, engine, "next"),
+                    preventDefault: true,
+                  },
+                ]
+              : []),
           ]),
         ),
       );
@@ -464,7 +500,7 @@ export function SqlCodeEditorClient({
       );
     }
     if (!readOnly) {
-      extensions.push(runScopeExtension(engine, onRunScopeChange));
+      extensions.push(runScopeExtension(engine, onRunScopeChange, onStatementPositionChange));
     }
 
     extensions.push(
@@ -479,7 +515,7 @@ export function SqlCodeEditorClient({
     }
 
     return extensions;
-  }, [engine, onRun, onFormat, resolvedTheme, sqlCompletionSource, ariaLabel, readOnly, disabled, onRunScopeChange]);
+  }, [engine, onRun, onFormat, resolvedTheme, sqlCompletionSource, ariaLabel, readOnly, disabled, onRunScopeChange, onStatementPositionChange]);
 
   return (
     <CodeMirror

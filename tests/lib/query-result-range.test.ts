@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 
 import type { QueryResultCellValue, QueryResultColumn } from "@/types/query-execution";
 import {
+  computeResultRangeStats,
   isColumnCopyable,
   resultRangeBetween,
   resultRangeCopyRefusal,
-  serializeResultRangeTsv,
   serializeResultRangeCsv,
+  serializeResultRangeJson,
   serializeResultRangeMarkdown,
+  serializeResultRangeSqlIn,
+  serializeResultRangeTsv,
 } from "@/lib/query-result-range";
 
 function col(
@@ -187,5 +190,210 @@ describe("serializeResultRangeCsv", () => {
       page({ cellTruncated: [[false]] }),
     ];
     for (const p of pages) expect(serializeResultRangeCsv(p, range)).toBeNull();
+  });
+});
+
+function typedCol(
+  name: string,
+  databaseType: string,
+  displayMode: QueryResultColumn["displayMode"] = "raw_copy_allowed",
+  copyAllowed = true,
+): QueryResultColumn {
+  return { name, databaseType, nullable: true, displayMode, copyAllowed };
+}
+
+describe("serializeResultRangeJson", () => {
+  it("serializes selected rows as JSON objects preserving scalar types", () => {
+    const p = page({
+      columns: [typedCol("id", "BIGINT"), typedCol("active", "BOOLEAN"), typedCol("note", "VARCHAR")],
+      rows: [
+        [1, true, null],
+        [2, false, "open"],
+      ],
+    });
+    expect(serializeResultRangeJson(p, { top: 0, bottom: 1, left: 0, right: 2 })).toBe(
+      JSON.stringify(
+        [
+          { id: 1, active: true, note: null },
+          { id: 2, active: false, note: "open" },
+        ],
+        null,
+        2,
+      ),
+    );
+  });
+
+  it("disambiguates duplicate column names within the selected slice", () => {
+    const p = page({
+      columns: [col("id"), col("name"), col("name")],
+      rows: [[1, "alice", "primary"]],
+    });
+    expect(serializeResultRangeJson(p, { top: 0, bottom: 0, left: 1, right: 2 })).toBe(
+      JSON.stringify([{ "name (1)": "alice", "name (2)": "primary" }], null, 2),
+    );
+  });
+
+  it("returns null whenever the range is refused", () => {
+    const range = { top: 0, bottom: 0, left: 0, right: 2 };
+    const pages = [
+      { ...page(), hiddenColumns: new Set([1]) },
+      page({ columns: [col("a"), col("b", "masked_no_copy", false), col("c")] }),
+      page({ columns: [col("a"), col("b", "raw_copy_allowed", false), col("c")] }),
+      page({ cellTruncated: [[false, true, false]] }),
+      page({ cellTruncated: [[false]] }),
+    ];
+    for (const p of pages) expect(serializeResultRangeJson(p, range)).toBeNull();
+  });
+});
+
+describe("serializeResultRangeSqlIn", () => {
+  it("formats distinct exact numeric strings unquoted, including 64-bit integers and decimals", () => {
+    const p = page({
+      columns: [typedCol("id", "BIGINT UNSIGNED"), typedCol("amount", "DECIMAL(10,2)")],
+      rows: [
+        ["9007199254740993", "10.50"],
+        [null, "10.50"],
+        ["9007199254740993", "-2.25"],
+        ["42", null],
+      ],
+      cellTruncated: [[false, false], [false, false], [false, false], [false, false]],
+    });
+    expect(serializeResultRangeSqlIn(p, { top: 0, bottom: 3, left: 0, right: 0 })).toBe(
+      "(9007199254740993, 42)",
+    );
+    expect(serializeResultRangeSqlIn(p, { top: 0, bottom: 3, left: 1, right: 1 })).toBe(
+      "(10.50, -2.25)",
+    );
+  });
+
+  it("quotes strings in non-numeric columns and escapes embedded single quotes", () => {
+    const p = page({
+      columns: [typedCol("code", "VARCHAR")],
+      rows: [["101"], ["O'Reilly"], ["101"], [null]],
+      cellTruncated: [[false], [false], [false], [false]],
+    });
+    expect(serializeResultRangeSqlIn(p, { top: 0, bottom: 3, left: 0, right: 0 })).toBe(
+      "('101', 'O''Reilly')",
+    );
+  });
+
+  it("formats JS numbers and booleans directly and deduplicates in display order", () => {
+    const nums = page({
+      columns: [typedCol("n", "INT")],
+      rows: [[10], [2], [10]],
+      cellTruncated: [[false], [false], [false]],
+    });
+    expect(serializeResultRangeSqlIn(nums, { top: 0, bottom: 2, left: 0, right: 0 })).toBe("(10, 2)");
+
+    const bools = page({
+      columns: [typedCol("flag", "BOOLEAN")],
+      rows: [[true], [false], [true]],
+      cellTruncated: [[false], [false], [false]],
+    });
+    expect(serializeResultRangeSqlIn(bools, { top: 0, bottom: 2, left: 0, right: 0 })).toBe("(TRUE, FALSE)");
+  });
+
+  it("returns null for multi-column ranges, all-NULL ranges, or refused ranges", () => {
+    const multi = page();
+    expect(serializeResultRangeSqlIn(multi, { top: 0, bottom: 1, left: 0, right: 1 })).toBeNull();
+
+    const allNull = page({
+      columns: [col("a")],
+      rows: [[null], [null]],
+      cellTruncated: [[false], [false]],
+    });
+    expect(serializeResultRangeSqlIn(allNull, { top: 0, bottom: 1, left: 0, right: 0 })).toBeNull();
+
+    const masked = page({ columns: [col("s", "masked_no_copy", false)], rows: [["[MASKED]"]], cellTruncated: [[false]] });
+    expect(serializeResultRangeSqlIn(masked, { top: 0, bottom: 0, left: 0, right: 0 })).toBeNull();
+
+    const truncated = page({ columns: [col("a")], rows: [["abc"]], cellTruncated: [[true]] });
+    expect(serializeResultRangeSqlIn(truncated, { top: 0, bottom: 0, left: 0, right: 0 })).toBeNull();
+  });
+});
+
+describe("computeResultRangeStats", () => {
+  it("computes counts and safe numeric summaries for clean selections", () => {
+    const p = page({
+      columns: [typedCol("id", "BIGINT"), typedCol("amount", "DECIMAL(10,2)")],
+      rows: [
+        [10, "1.50"],
+        [20, "2.50"],
+        [10, null],
+      ],
+      cellTruncated: [[false, false], [false, false], [false, false]],
+    });
+    expect(computeResultRangeStats(p, { top: 0, bottom: 2, left: 0, right: 1 })).toEqual({
+      cellCount: 6,
+      rowCount: 3,
+      colCount: 2,
+      statsEligible: true,
+      nonNullCount: 5,
+      distinctCount: 4,
+      numericCount: 5,
+      sum: 44,
+      avg: 8.8,
+      min: 1.5,
+      max: 20,
+    });
+  });
+
+  it("never summarizes unsafe 64-bit integer strings, over-15-digit decimals, or VARCHAR digits", () => {
+    const p = page({
+      columns: [
+        typedCol("big_id", "BIGINT UNSIGNED"),
+        typedCol("prec", "DECIMAL(38,18)"),
+        typedCol("code", "VARCHAR"),
+      ],
+      rows: [["9007199254740993", "1.000000000000000001", "12345"]],
+      cellTruncated: [[false, false, false]],
+    });
+    expect(computeResultRangeStats(p, { top: 0, bottom: 0, left: 0, right: 2 })).toEqual({
+      cellCount: 3,
+      rowCount: 1,
+      colCount: 3,
+      statsEligible: true,
+      nonNullCount: 3,
+      distinctCount: 3,
+      numericCount: 0,
+      sum: null,
+      avg: null,
+      min: null,
+      max: null,
+    });
+  });
+
+  it("fails closed with statsEligible=false over masked, truncated, or hidden selections", () => {
+    const masked = page({
+      columns: [typedCol("id", "INT"), typedCol("secret", "VARCHAR", "masked_no_copy", false)],
+      rows: [[1, "[MASKED]"], [2, "[MASKED]"]],
+      cellTruncated: [[false, false], [false, false]],
+    });
+    expect(computeResultRangeStats(masked, { top: 0, bottom: 1, left: 0, right: 1 })).toEqual({
+      cellCount: 4,
+      rowCount: 2,
+      colCount: 2,
+      statsEligible: false,
+    });
+
+    const truncated = page({
+      columns: [typedCol("id", "INT"), typedCol("pad", "TEXT")],
+      rows: [[1, "aaa"], [2, "bbb"]],
+      cellTruncated: [[false, false], [false, true]],
+    });
+    expect(computeResultRangeStats(truncated, { top: 0, bottom: 1, left: 0, right: 1 })).toEqual({
+      cellCount: 4,
+      rowCount: 2,
+      colCount: 2,
+      statsEligible: false,
+    });
+
+    const hidden = { ...page(), hiddenColumns: new Set([1]) };
+    expect(computeResultRangeStats(hidden, { top: 0, bottom: 1, left: 0, right: 2 })).toEqual({
+      cellCount: 6,
+      rowCount: 2,
+      colCount: 3,
+      statsEligible: false,
+    });
   });
 });

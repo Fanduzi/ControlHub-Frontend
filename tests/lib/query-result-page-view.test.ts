@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { viewQueryResultPage } from "@/lib/query-result-page-view";
+import {
+  estimateAutoFitColumnWidth,
+  findAllNullHideableColumns,
+  viewQueryResultPage,
+} from "@/lib/query-result-page-view";
 import type { QueryResultCellValue, QueryResultColumn } from "@/types/query-execution";
 
 function col(
@@ -164,5 +168,68 @@ describe("viewQueryResultPage disclosure boundaries", () => {
     expect(firstCol(view.rows)).toEqual(["a", "b"]);
     expect(rows).toEqual([["b"], ["a"]]);
     expect(flags).toEqual([[false], [false]]);
+  });
+});
+
+describe("estimateAutoFitColumnWidth", () => {
+  it("clamps narrow values to minWidth and huge values to maxWidth", () => {
+    expect(estimateAutoFitColumnWidth("id", [1, 2, 3], "NULL")).toBe(104);
+    expect(estimateAutoFitColumnWidth("pad", ["a".repeat(8192)], "NULL")).toBe(640);
+  });
+
+  it("expands for longer values, CJK/emoji wide characters, and truncated badges", () => {
+    const asciiWidth = estimateAutoFitColumnWidth("v", ["1234567890123456"], "NULL");
+    const cjkWidth = estimateAutoFitColumnWidth("v", ["你好世界测试长度一二三四五六七八"], "NULL");
+    expect(cjkWidth).toBeGreaterThan(asciiWidth);
+
+    const plain = estimateAutoFitColumnWidth("note", ["short-value-example"], "NULL", [false]);
+    const withBadge = estimateAutoFitColumnWidth("note", ["short-value-example"], "NULL", [true]);
+    expect(withBadge).toBeGreaterThan(plain);
+  });
+
+  it("uses nullLabel for NULL cells and respects custom bounds", () => {
+    expect(estimateAutoFitColumnWidth("a", [null], "CUSTOM_LONG_NULL_MARKER")).toBeGreaterThan(104);
+    expect(estimateAutoFitColumnWidth("x".repeat(40), [], "NULL", undefined, 120, 200)).toBe(200);
+  });
+});
+
+describe("findAllNullHideableColumns", () => {
+  it("returns only copyable columns whose delivered cells are all NULL and untruncated", () => {
+    const data = page(
+      [
+        col("id", "BIGINT"),
+        col("empty_note", "VARCHAR"),
+        col("masked_col", "VARCHAR", "masked_no_copy", false),
+        col("denied_col", "VARCHAR", "raw_copy_allowed", false),
+        col("blocked_col", "VARCHAR", "blocked", false),
+        col("truncated_null", "TEXT"),
+        col("mixed", "VARCHAR"),
+      ],
+      [
+        [1, null, null, null, null, null, null],
+        [2, null, null, null, null, null, "present"],
+      ],
+      [
+        [false, false, false, false, false, true, false],
+        [false, false, false, false, false, false, false],
+      ],
+    );
+    expect(findAllNullHideableColumns(data.columns, data.rows, data.cellTruncated)).toEqual([1]);
+  });
+
+  it("fails closed when a truncation flag is missing", () => {
+    const data = page([col("id"), col("empty")], [[1, null]], [[false]]);
+    expect(findAllNullHideableColumns(data.columns, data.rows, data.cellTruncated)).toEqual([]);
+  });
+
+  it("keeps index 0 when every column is all-NULL and returns empty for 0 rows or 1 column", () => {
+    const allNull = page([col("a"), col("b"), col("c")], [[null, null, null]]);
+    expect(findAllNullHideableColumns(allNull.columns, allNull.rows, allNull.cellTruncated)).toEqual([1, 2]);
+
+    const oneCol = page([col("a")], [[null]]);
+    expect(findAllNullHideableColumns(oneCol.columns, oneCol.rows, oneCol.cellTruncated)).toEqual([]);
+
+    const noRows = page([col("a"), col("b")], []);
+    expect(findAllNullHideableColumns(noRows.columns, noRows.rows, noRows.cellTruncated)).toEqual([]);
   });
 });
