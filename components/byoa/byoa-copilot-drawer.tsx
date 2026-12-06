@@ -52,7 +52,7 @@ export function ByoaCopilotDrawer() {
 
   useEffect(() => {
     if (open || !mounted || isMobileViewport) return;
-    const timer = window.setTimeout(() => setMounted(false), 180);
+    const timer = window.setTimeout(() => setMounted(false), 260);
     return () => window.clearTimeout(timer);
   }, [open, mounted, isMobileViewport]);
 
