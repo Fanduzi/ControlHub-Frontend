@@ -477,6 +477,26 @@ describe("lib/agent-bridge-client", () => {
       }
     });
 
+    it("preserves an unauthorized turn response received after the request is aborted", async () => {
+      const pending = Promise.withResolvers<Response>();
+      const abort = new AbortController();
+      const fetchImpl = vi.fn<typeof fetch>().mockReturnValue(pending.promise);
+      const onAccepted = vi.fn();
+      const result = startBridgeTurn(DEFAULT_BRIDGE_URL, "token", "session", {
+        prompt: "Draft a query", context: buildQueryErrorContext({ targetId: 30 }),
+      }, { fetchImpl, signal: abort.signal, onAccepted }).catch((error: unknown) => error);
+
+      abort.abort();
+      expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      pending.resolve(new Response(null, { status: 401 }));
+
+      const error = await result;
+      expect(error).toBeInstanceOf(BridgeClientError);
+      expect(error).toMatchObject({ code: "unauthorized", status: 401 });
+      expect(isBridgeAuthError(error)).toBe(true);
+      expect(onAccepted).not.toHaveBeenCalled();
+    });
+
     it.each([[503, "internal_error"], [401, "unauthorized"], [404, "not_found"]] as const)(
       "preserves HTTP %s when the session close error body stalls past the deadline",
       async (status, code) => {
@@ -841,6 +861,28 @@ describe("lib/agent-bridge-client", () => {
       expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
       pending.resolve(new Response(createChunkedStream([]), { headers: { "content-type": "text/event-stream" } }));
       await stream;
+      expect(onOpen).not.toHaveBeenCalled();
+    });
+
+    it("reports an unauthorized SSE response received after the stream is aborted", async () => {
+      const pending = Promise.withResolvers<Response>();
+      const abort = new AbortController();
+      const cancel = vi.fn();
+      const onOpen = vi.fn();
+      const fetchImpl = vi.fn<typeof fetch>().mockReturnValue(pending.promise);
+      const result = streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+        fetchImpl, signal: abort.signal, onOpen, onEvent: vi.fn(),
+      }).catch((error: unknown) => error);
+
+      abort.abort();
+      expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+      pending.resolve(new Response(new ReadableStream({ cancel }), { status: 401 }));
+
+      const error = await result;
+      expect(error).toBeInstanceOf(BridgeClientError);
+      expect(error).toMatchObject({ code: "unauthorized", status: 401 });
+      expect(isBridgeAuthError(error)).toBe(true);
+      expect(cancel).toHaveBeenCalledOnce();
       expect(onOpen).not.toHaveBeenCalled();
     });
 

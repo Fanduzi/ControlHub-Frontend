@@ -513,6 +513,21 @@ describe("lib/byoa-sql-extract", () => {
     expect(extractSqlProposals(markdown)).toEqual([]);
   });
 
+  it("only offers SQL drafts that avoid PostgreSQL's forbidden functions", () => {
+    const allowed = "SELECT id, replace(name, 'a', 'b') FROM orders";
+    const rejected = [
+      "SELECT nextval('orders_id_seq')",
+      "SELECT setval('orders_id_seq', 42)",
+      "SELECT currval('orders_id_seq')",
+      "SELECT pg_sleep(1)",
+      "SELECT pg_notify('ch', 'hi')",
+      "SELECT txid_current()",
+      "SELECT pg_catalog.nextval('orders_id_seq')",
+    ];
+    const markdown = [...rejected, allowed].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
+    expect(extractSqlProposals(markdown, "postgresql")).toEqual([allowed]);
+  });
+
   it("allows string literals and qualified columns that resemble keywords without false positives", () => {
     expect(
       isReadOnlySqlProposal(

@@ -801,6 +801,11 @@ export async function streamBridgeEvents(
       throw new BridgeClientError("network_error", 0);
     }
 
+    // Auth expiry outranks the abort guard: Reset may already have superseded this stream.
+    if (response.status === 401) {
+      void response.body?.cancel().catch(() => {});
+      throw new BridgeClientError("unauthorized", 401);
+    }
     if (options.signal?.aborted) {
       await response.body?.cancel().catch(() => {});
       return;

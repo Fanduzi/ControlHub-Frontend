@@ -183,8 +183,8 @@ const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
 
 const SAFE_IDENTIFIER_MAX_LEN = 128;
 // Unicode letters/digits match Backend ValidateConnectionName, which only bounds
-// rune count; hyphen sits last so it stays a literal, not a reversed range.
-const SAFE_DB_IDENTIFIER_RE = /^[\p{L}\p{N}_.$](?:[\p{L}\p{N}_.$ -]{0,126}[\p{L}\p{N}_.$-])?$/u;
+// rune count; combining marks keep decomposed and Indic names; hyphen sits last so it stays a literal.
+const SAFE_DB_IDENTIFIER_RE = /^[\p{L}\p{N}_.$](?:[\p{L}\p{N}\p{M}_.$ -]{0,126}[\p{L}\p{N}\p{M}_.$-])?$/u;
 const SAFE_EVENT_IDENTIFIER_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 
 export function containsSecretLikePattern(value: string): boolean {

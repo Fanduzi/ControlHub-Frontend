@@ -710,8 +710,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     lastSeqRef.current = event.seq;
 
     if (event.type === "session.closed") {
+      const submission = sendingTurnRef.current;
+      const unsentDraft = submission && !submission.accepted ? submission.draft : null;
       if (activeAssistantMsgIdRef.current) finishTurn("failed", "stream_disconnected");
       detachSession();
+      if (unsentDraft && !draftPromptRef.current.trim()) {
+        setDraftPrompt(unsentDraft);
+      }
       return;
     }
     const targetId = activeAssistantMsgIdRef.current;
@@ -905,7 +910,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         break;
       }
     }
-  }, [detachSession, finishTurn, requestTurnCancellation, setPendingApprovals, setTurnErrorCode, setTurnStatus]);
+  }, [detachSession, finishTurn, requestTurnCancellation, setDraftPrompt, setPendingApprovals, setTurnErrorCode, setTurnStatus]);
 
   const ensureEventStream = useCallback((
     connection: BridgeConnection,

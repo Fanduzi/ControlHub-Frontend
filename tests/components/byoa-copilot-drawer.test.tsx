@@ -525,13 +525,12 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
-  it("expires the connection when an in-flight SSE 401 is surfaced after Reset", async () => {
+  it("expires the connection when the SSE fetch returns 401 after Reset aborts it", async () => {
     const user = userEvent.setup();
-    const body = createControlledSseStream();
-    const unauthorized = new Response(body.stream, { status: 401 });
+    const pending = Promise.withResolvers<Response>();
     fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
       .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
-      .mockResolvedValueOnce(unauthorized)
+      .mockReturnValueOnce(pending.promise)
       .mockResolvedValueOnce(new Response(null, { status: 204 }));
     renderHarness();
     await user.click(screen.getByTestId("harness-query-trigger"));
@@ -540,12 +539,14 @@ describe("ByoaCopilotDrawer", () => {
     await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
     await user.click(screen.getByTestId("byoa-send-button"));
     expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/session\/events\?/), expect.objectContaining({ method: "GET" }));
-    expect(unauthorized.bodyUsed).toBe(true);
+    const signal = fetchMock.mock.lastCall?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
     const drawer = screen.getByTestId("byoa-copilot-drawer");
-    expect(drawer).toHaveAttribute("data-connection-status", "connected");
 
     await user.click(screen.getByTestId("byoa-reset-session"));
-    body.close();
+    expect(signal?.aborted).toBe(true);
+    expect(drawer).toHaveAttribute("data-connection-status", "connected");
+    await act(async () => pending.resolve(new Response(null, { status: 401 })));
     expect(drawer).toHaveAttribute("data-connection-status", "disconnected");
     expect(screen.getByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
   });
@@ -1082,6 +1083,39 @@ describe("ByoaCopilotDrawer", () => {
       .toHaveTextContent(en.byoa.errors.replay_gap));
     expect(pill).toHaveAttribute("data-tool-status", "failed");
     expect(pill.querySelector(".animate-spin")).toBeNull();
+  });
+
+  it.each([
+    { timing: "before", accepted: false, expectedDraft: "Unsent follow-up" },
+    { timing: "after", accepted: true, expectedDraft: "" },
+  ])("handles session closure $timing follow-up acceptance", async ({ accepted, expectedDraft }) => {
+    const { user, emit } = await startTurn();
+    await act(async () => { emit(1, "turn.completed", { stopReason: "end_turn" }); });
+
+    const replay = createControlledSseStream();
+    const start = Promise.withResolvers<Response>();
+    fetchMock.mockResolvedValueOnce(new Response(replay.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockReturnValueOnce(start.promise);
+    const input = screen.getByTestId("byoa-prompt-input");
+    await user.type(input, "Unsent follow-up");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/v1\/sessions\/session\/events\?afterSeq=1$/), expect.objectContaining({ method: "GET" }));
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/session\/turns$/), expect.objectContaining({ method: "POST" }));
+    expect(input).toHaveValue("");
+
+    if (accepted) {
+      await act(async () => {
+        replay.emit({ seq: 2, sessionId: "session", turnId: "follow-up", type: "message.delta", payload: { delta: "Working on it" }, timestamp: "" });
+      });
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.streaming);
+    }
+    await act(async () => {
+      replay.emit({ seq: 3, sessionId: "session", type: "session.closed", payload: {}, timestamp: "" });
+    });
+    expect(screen.getByTestId("byoa-turn-error")).toHaveTextContent(en.byoa.errors.stream_disconnected);
+    expect(input).toHaveValue(expectedDraft);
+    if (!accepted) expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
+    await act(async () => start.resolve(new Response(null, { status: 404 })));
   });
 
   it("refuses an oversized prompt before sending and keeps it in the composer", async () => {

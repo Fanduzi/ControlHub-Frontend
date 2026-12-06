@@ -93,8 +93,12 @@ describe("lib/agent-context", () => {
     }
   });
 
-  it("preserves Unicode PostgreSQL database and schema names in every query envelope", () => {
-    const context = { targetId: 42, engine: "postgresql", database: "销售 档案", schema: "ventes été" };
+  it.each([
+    ["销售 档案", "ventes été"],
+    ["ventes e\u0301te\u0301", "लेखा"],
+    ["लेखा", "ventes e\u0301te\u0301"],
+  ])("preserves Unicode PostgreSQL database %s and schema %s in every query envelope", (database, schema) => {
+    const context = { targetId: 42, engine: "postgresql", database, schema };
     expect(buildQueryErrorContext(context).subject).toMatchObject(context);
     expect(buildQueryExplainContext({ ...context, risks: [], nodeCount: 0, truncated: false }).subject)
       .toMatchObject(context);
@@ -105,14 +109,13 @@ describe("lib/agent-context", () => {
 
   it("rejects padded, control-character, and over-long Unicode identifiers", () => {
     const context = { targetId: 42, engine: "postgresql", database: "销售 档案" };
-    for (const schema of [" 销售 档案 ", "销售\n档案", "销售\t档案", "销售\u00a0档案"]) {
+    for (const schema of ["\u0301abc", " लेखा", "लेखा ", " 销售 档案 ", "销售\n档案", "销售\t档案", "销售\u00a0档案"]) {
       expect(buildQueryErrorContext({ ...context, schema }).subject.schema).toBeUndefined();
     }
     // Measured in code points, matching the backend's rune count, not UTF-16 units.
-    expect(buildQueryErrorContext({ ...context, schema: "档".repeat(128) }).subject.schema)
-      .toBe("档".repeat(128));
-    expect(buildQueryErrorContext({ ...context, schema: "档".repeat(129) }).subject.schema)
-      .toBeUndefined();
+    const maxLength = "𠮷".repeat(128);
+    expect(buildQueryErrorContext({ ...context, schema: maxLength }).subject.schema).toBe(maxLength);
+    expect(buildQueryErrorContext({ ...context, schema: `${maxLength}\u0301` }).subject.schema).toBeUndefined();
   });
 
   it("rejects space-padded PostgreSQL database and schema names without rewriting them", () => {
