@@ -4,6 +4,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useLatchedValue } from "@/hooks/use-latched-value";
@@ -56,6 +57,7 @@ type QueryHistoryPanelProps = {
   onClearFilter: () => void;
   onLoadMore: () => void;
   detailExecution: QueryExecutionHistoryExecution | null;
+  canInsertSqlDraft?: boolean;
   onOpenDetail: (execution: QueryExecutionRecord) => void;
   onCloseDetail: () => void;
   onRestoreStatement?: (execution: QueryExecutionRecord) => void;
@@ -134,6 +136,7 @@ function formatAbsoluteTime(iso: string, locale: string): string {
 function HistoryDetailSheet({
   open,
   execution,
+  canInsertSqlDraft,
   onClose,
   onClosed,
   triggerRef,
@@ -145,6 +148,7 @@ function HistoryDetailSheet({
   open: boolean;
   /** Detail sheets exist only for persisted terminal rows (kind=execution). */
   execution: QueryExecutionHistoryExecution | null;
+  canInsertSqlDraft?: boolean;
   onClose: () => void;
   onClosed: () => void;
   triggerRef: React.RefObject<HTMLElement | null>;
@@ -158,20 +162,34 @@ function HistoryDetailSheet({
   const previewCopy = useStatementPreviewCopy();
   const errorCopy = useHistoryErrorCopy();
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const sheetId = useId();
+  const byoaHandoffRef = useRef(false);
 
-  const finalFocus = useCallback((): HTMLElement | false | void => {
+  const finalFocus = useCallback((): HTMLElement | false => {
+    if (byoaHandoffRef.current) {
+      const active = document.activeElement;
+      if (active instanceof Element && active !== document.body && active !== document.documentElement &&
+        !document.getElementById(sheetId)?.contains(active)) return false;
+      return document.getElementById("byoa-drawer-close") ?? false;
+    }
     const el = triggerRef.current;
-    if (el && el.isConnected) return el;
-    return false;
-  }, [triggerRef]);
+    return el?.isConnected ? el : false;
+  }, [sheetId, triggerRef]);
 
   const initialFocus = useCallback((): HTMLElement | false | void => {
     return closeButtonRef.current ?? false;
   }, []);
 
+  // Reset only on open: the close handoff must survive deferred exit + finalFocus.
+  useEffect(() => {
+    if (open) byoaHandoffRef.current = false;
+  }, [open]);
+
   if (!execution) return null;
 
   const canRestore = execution.canRestore;
+  const canBindSqlDraft = canInsertSqlDraft === true && execution.targetResourceId > 0 &&
+    ["mysql", "postgresql", "clickhouse", "tidb"].includes(execution.engine.trim().toLowerCase());
 
   return (
     <Sheet
@@ -184,6 +202,7 @@ function HistoryDetailSheet({
       }}
     >
       <SheetContent
+        id={sheetId}
         side="bottom"
         finalFocus={finalFocus}
         initialFocus={initialFocus}
@@ -266,6 +285,33 @@ function HistoryDetailSheet({
               }
               data-testid="history-detail-copy-agent-context"
             />
+            <ByoaTriggerButton
+              action="query_assist"
+              localQueryBinding={canBindSqlDraft ? {
+                targetId: execution.targetResourceId,
+                engine: execution.engine,
+                database: execution.database || null,
+                schema: execution.schema || null,
+              } : undefined}
+              buildEnvelope={() =>
+                buildQueryExecutionContext({
+                  targetId: execution.targetResourceId,
+                  engine: execution.engine,
+                  database: execution.database,
+                  schema: execution.schema,
+                  executionId: execution.id,
+                  status: execution.status,
+                  errorCode: execution.errorCode,
+                  rowCount: execution.rowCount,
+                  durationMs: execution.durationMs,
+                })
+              }
+              onTriggered={() => {
+                byoaHandoffRef.current = true;
+                onClose();
+              }}
+              data-testid="history-detail-byoa-trigger"
+            />
             <Button type="button" variant="outline" ref={closeButtonRef} onClick={onClose}>{t("history.detail.close")}</Button>
           </div>
         </div>
@@ -276,7 +322,7 @@ function HistoryDetailSheet({
 
 export function QueryHistoryPanel({
   status, items, error, onRetry, nextCursor, filter, isLoadingMore, appendError,
-  onApplyFilter, onClearFilter, onLoadMore, detailExecution, onOpenDetail, onCloseDetail,
+  onApplyFilter, onClearFilter, onLoadMore, detailExecution, canInsertSqlDraft, onOpenDetail, onCloseDetail,
   onRestoreStatement, restoreError, isRestoringStatement, restoreBlocked,
 }: QueryHistoryPanelProps) {
   const t = useTranslations("queryWorkbench");
@@ -529,6 +575,7 @@ export function QueryHistoryPanel({
       <HistoryDetailSheet
         open={Boolean(detailExecution)}
         execution={latchedDetail}
+        canInsertSqlDraft={canInsertSqlDraft}
         onClose={onCloseDetail}
         onClosed={clearLatchedDetail}
         triggerRef={detailTriggerRef}

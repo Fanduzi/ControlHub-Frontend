@@ -3,6 +3,7 @@
 import type { RefObject } from "react";
 import { useTranslations } from "next-intl";
 
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
@@ -27,6 +28,7 @@ type TopologyControlsProps = {
   expandButtonRef?: RefObject<HTMLButtonElement | null>;
   buildAgentContext?: () => AgentContextEnvelopeV1;
   agentContextKey?: string;
+  onByoaBeforeOpen?: () => void;
   agentContextDisabled?: boolean;
 };
 
@@ -53,6 +55,7 @@ export function TopologyControls({
   expandButtonRef,
   buildAgentContext,
   agentContextKey,
+  onByoaBeforeOpen,
   agentContextDisabled = false,
 }: TopologyControlsProps) {
   const t = useTranslations();
@@ -139,13 +142,23 @@ export function TopologyControls({
         </Select>
       </div>
       {buildAgentContext ? (
-        <CopyAgentContextButton
-          buildEnvelope={buildAgentContext}
-          contextKey={agentContextKey}
-          compact
-          disabled={agentContextDisabled}
-          data-testid="topology-copy-agent-context"
-        />
+        <>
+          <CopyAgentContextButton
+            buildEnvelope={buildAgentContext}
+            contextKey={agentContextKey}
+            compact
+            disabled={agentContextDisabled}
+            data-testid="topology-copy-agent-context"
+          />
+          <ByoaTriggerButton
+            action="topology_qa"
+            buildEnvelope={buildAgentContext}
+            compact
+            disabled={agentContextDisabled}
+            onBeforeOpen={onByoaBeforeOpen}
+            data-testid={expanded ? "topology-expanded-byoa-trigger" : "topology-byoa-trigger"}
+          />
+        </>
       ) : null}
       {!expanded && hasEdges && (
         <Button

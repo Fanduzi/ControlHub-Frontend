@@ -30,3 +30,7 @@ cannot accidentally reuse an older persisted environment; the topbar also
 renders that sentinel as All instead of Unknown.
 For `/topology`, it preserves topology controls but clears the selected root
 and pagination when the environment changes, keeping the route's scope valid.
+
+`AppShell` mounts `ByoaCopilotProvider` and `ByoaCopilotDrawer` above route
+content so the in-memory BYOA loopback bridge connection and active copilot
+drawer survive route transitions, and `Topbar` exposes a compact status toggle.

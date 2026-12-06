@@ -2,6 +2,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { ErrorRateEvidence } from "@/components/resources/error-rate-evidence";
 import { LatencyEvidence } from "@/components/resources/latency-evidence";
@@ -35,7 +36,7 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
   });
 
   return (
-    <div id="service-investigation" role="region" aria-label={t("title")}>
+    <div id="service-investigation" className="scroll-mt-20" role="region" aria-label={t("title")}>
       <DetailPanel title={t("title")} description={t("causality")}>
         <div className="space-y-3 text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -46,6 +47,12 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
                 locale={locale}
                 compact
                 data-testid="service-investigation-copy-agent-context"
+              />
+              <ByoaTriggerButton
+                action="investigation_draft"
+                envelope={agentContextEnvelope}
+                compact
+                data-testid="service-investigation-byoa-trigger"
               />
               <Link href="/investigations" className="text-primary underline underline-offset-4">{t("history")}</Link>
             </div>

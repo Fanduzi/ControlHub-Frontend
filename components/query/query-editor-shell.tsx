@@ -7,6 +7,8 @@ import { useTheme } from "next-themes";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, ChevronRight, Download, FileUp, ListTree, Loader2, Lock, Play, SearchCode, TriangleAlert } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
+import { useByoaCopilotActions } from "@/components/byoa/byoa-copilot-provider";
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { CopyMorphIcon, IconMorph } from "@/components/motion/icon-morph";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
@@ -88,7 +90,7 @@ import {
 } from "@/lib/query-editor-preferences";
 import type { QueryEditorThemePreference } from "@/lib/query-editor-preferences";
 import { formatQueryStatement } from "@/lib/query-sql-format";
-import { canDownloadWorksheetSql, readWorksheetSqlFile, type SqlFileError } from "@/lib/worksheet-sql-file";
+import { canDownloadWorksheetSql, normalizeWorkspaceWorksheetsForPersistence, readWorksheetSqlFile, type SqlFileError } from "@/lib/worksheet-sql-file";
 import { RedisKeySearch } from "@/components/query/redis-key-search";
 import { QueryObjectQuickNavigator } from "@/components/query/query-object-quick-navigator";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
@@ -156,6 +158,11 @@ function downloadTextFile(text: string, filename: string, mime: string): void {
 function sqlFileScope(worksheet: Worksheet): string {
   const { id, targetResourceId, activeDatabase, activeSchema } = worksheet;
   return JSON.stringify([id, targetResourceId, activeDatabase, activeSchema]);
+}
+
+function serializeWorkspaceWorksheets(worksheets: readonly QueryWorkspaceWorksheet[]): string {
+  // Match the server's U+FFFD round-trip byte-for-byte, or every save looks foreign.
+  return JSON.stringify(normalizeWorkspaceWorksheetsForPersistence(worksheets));
 }
 
 type QueryEditorShellProps = {
@@ -229,6 +236,14 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     worksheetId: string;
   } | null>(null);
 
+  const targetsById = useMemo(
+    () => new Map(targets.map((t) => [t.resourceId, t])),
+    [targets],
+  );
+  const targetsByIdRef = useRef(targetsById);
+  useEffect(() => {
+    targetsByIdRef.current = targetsById;
+  }, [targetsById]);
   const pagingTargetsRef = useRef(new Set<number>());
   const generationByTargetRef = useRef(new Map<number, string | undefined>());
   const engineByTargetRef = useRef(new Map([[activeTarget.resourceId, activeTarget.connectionContext.engine]]));
@@ -241,6 +256,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         clickHousePagingFor: (targetId) => pagingTargetsRef.current.has(targetId),
         generationFor: (targetId) => generationByTargetRef.current.get(targetId),
         engineFor: (targetId) => engineByTargetRef.current.get(targetId),
+        defaultSchemaFor: (targetId, database) => targetsByIdRef.current.get(targetId)?.connections?.find(
+          (row) => row.database === database,
+        )?.defaultSchema ?? null,
         worksheetName: (index) => tRef.current("editor.worksheetName", { index }),
         previewName: (table) => tRef.current("editor.previewName", { table }),
       }),
@@ -259,6 +277,11 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   const [workspaceVersion, setWorkspaceVersion] = useState<number | null>(null);
   const [workspaceProblem, setWorkspaceProblem] = useState<"load" | "save" | null>(null);
   const [workspaceConflict, setWorkspaceConflict] = useState(false);
+  const [workspaceLoadedFromServer, setWorkspaceLoadedFromServer] = useState(false);
+  // Copilot drafts must never land in pre-hydration state a later GET would discard.
+  const workspaceHydrated = workspaceVersion !== null || workspaceProblem === "load";
+  const workspaceHydratedRef = useRef(workspaceHydrated);
+  workspaceHydratedRef.current = workspaceHydrated;
   const [worksheetLimitReached, setWorksheetLimitReached] = useState(false);
   const [sqlFileNotice, setSqlFileNotice] = useState<{ kind: SqlFileNotice; scope: string } | null>(null);
   const [isReadingSqlFile, setIsReadingSqlFile] = useState(false);
@@ -286,11 +309,15 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   // re-renders the server page), which must not re-arm deep-link hydration.
   const explicitActiveTargetRef = useRef(explicitActiveTarget);
   const workspaceWorksheets = session.persistedSnapshot();
-  const workspaceSignature = JSON.stringify(workspaceWorksheets);
+  const workspaceSignature = serializeWorkspaceWorksheets(workspaceWorksheets);
   // Authoritative workspace version: the server only ever increases the OCC
   // version, so a late GET response or a stale debounce closure must never move
   // it backwards — a regressed version is how self-inflicted 409s happen.
   const workspaceVersionRef = useRef<number | null>(null);
+  // Only the newest load may publish its snapshot: an older GET settling late
+  // would clear a conflict raised by a newer Retry and let autosave overwrite it.
+  const loadWorkspaceSeqRef = useRef(0);
+  const workspaceReloadingRef = useRef(false);
   const latestWorkspaceSignatureRef = useRef(workspaceSignature);
   latestWorkspaceSignatureRef.current = workspaceSignature;
   const applyWorkspaceVersion = useCallback((version: number | null) => {
@@ -304,9 +331,22 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     setWorkspaceVersion(next);
   }, []);
 
+  const { registerQueryInsertHandler, syncInsertedWorksheets } = useByoaCopilotActions();
+  const confirmInsertedWorksheets = useCallback((snapshot: readonly QueryWorkspaceWorksheet[]) => {
+    // A server response confirms persistence independently of any mounted worksheet list.
+    syncInsertedWorksheets(null, {
+      authoritative: false,
+      persistedIds: new Set(snapshot.map((worksheet) => worksheet.id)),
+    });
+  }, [syncInsertedWorksheets]);
+
   const loadWorkspace = useCallback(async (replaceEmpty = false) => {
+    const loadSeq = ++loadWorkspaceSeqRef.current;
+    if (replaceEmpty) workspaceReloadingRef.current = true;
     try {
       const workspace = await getQueryWorkspace();
+      if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
+      confirmInsertedWorksheets(workspace.worksheets);
       if (!replaceEmpty && workspace.worksheets.length > 0 && localWorkspaceChangedRef.current) {
         applyWorkspaceVersion(workspace.version);
         setWorkspaceProblem(null);
@@ -319,7 +359,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           activeTargetRef.current.resourceId,
           explicitActiveTargetRef.current,
         );
-        savedWorkspaceSignatureRef.current = JSON.stringify(session.persistedSnapshot());
+        savedWorkspaceSignatureRef.current = serializeWorkspaceWorksheets(session.persistedSnapshot());
         // No restored worksheet binds the deep-linked target: open a fresh one
         // so the explicit pin survives instead of snapping to items[0]'s target.
         if (
@@ -329,16 +369,21 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           session.add(activeTargetRef.current.resourceId);
         }
       } else {
-        savedWorkspaceSignatureRef.current = "[]";
+        savedWorkspaceSignatureRef.current = serializeWorkspaceWorksheets(workspace.worksheets);
       }
       applyWorkspaceVersion(workspace.version);
       setWorkspaceProblem(null);
       setWorkspaceConflict(false);
+      setWorkspaceLoadedFromServer(true);
       localWorkspaceChangedRef.current = false;
     } catch {
+      if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
       setWorkspaceProblem("load");
+    } finally {
+      // An older canceled reload must not clear a newer one still in flight.
+      if (loadSeq === loadWorkspaceSeqRef.current) workspaceReloadingRef.current = false;
     }
-  }, [session, applyWorkspaceVersion]);
+  }, [session, applyWorkspaceVersion, confirmInsertedWorksheets]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -365,7 +410,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   // Unmount/logout: release every request the session still owns — in-flight
   // executions, navigation attempts, and pending cancellation probes.
-  useEffect(() => () => session.dispose(), [session]);
+  useEffect(() => () => {
+    loadWorkspaceSeqRef.current += 1;
+    session.dispose();
+  }, [session]);
 
   // A failed persist may still have committed server-side (a dropped response
   // does not roll back the write), and a stale-version 409 tells us the server
@@ -379,18 +427,15 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       try {
         const workspace = await getQueryWorkspace();
         if (!persistAliveRef.current) return;
-        const serverSignature = JSON.stringify(workspace.worksheets);
+        const serverSignature = serializeWorkspaceWorksheets(workspace.worksheets);
         if (
           serverSignature === attemptedSignature ||
-          serverSignature === latestWorkspaceSignatureRef.current
+          serverSignature === latestWorkspaceSignatureRef.current ||
+          serverSignature === savedWorkspaceSignatureRef.current
         ) {
+          confirmInsertedWorksheets(workspace.worksheets);
           applyWorkspaceVersion(workspace.version);
           savedWorkspaceSignatureRef.current = serverSignature;
-          setWorkspaceProblem(null);
-          return;
-        }
-        if (serverSignature === savedWorkspaceSignatureRef.current) {
-          applyWorkspaceVersion(workspace.version);
           setWorkspaceProblem(null);
           return;
         }
@@ -401,7 +446,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         if (persistAliveRef.current) setWorkspaceProblem("save");
       }
     },
-    [applyWorkspaceVersion],
+    [applyWorkspaceVersion, confirmInsertedWorksheets],
   );
 
   const saveWorkspace = useCallback(function persistWorkspace(
@@ -419,6 +464,19 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     workspaceSaveInFlightRef.current = true;
     void putQueryWorkspace(version, snapshot, persistAbortRef.current?.signal).then(
       (workspace) => {
+        confirmInsertedWorksheets(workspace.worksheets);
+        // The backend re-reads the workspace after committing, so this response
+        // can carry another tab's newer snapshot. Never adopt its OCC version
+        // then: a later save against it would overwrite that writer.
+        const serverSignature = serializeWorkspaceWorksheets(workspace.worksheets);
+        if (serverSignature !== signature) {
+          queuedWorkspaceSaveRef.current = null;
+          workspaceSaveInFlightRef.current = false;
+          if (!persistAliveRef.current) return;
+          setWorkspaceConflict(true);
+          setWorkspaceProblem(null);
+          return;
+        }
         if (!persistAliveRef.current) {
           workspaceSaveInFlightRef.current = false;
           queuedWorkspaceSaveRef.current = null;
@@ -454,7 +512,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         void reconcileWorkspaceSaveFailure(signature);
       },
     );
-  }, [applyWorkspaceVersion, reconcileWorkspaceSaveFailure]);
+  }, [applyWorkspaceVersion, confirmInsertedWorksheets, reconcileWorkspaceSaveFailure]);
 
   useEffect(() => {
     if (
@@ -486,11 +544,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     };
   }, [activeWorksheetId]);
 
-  const targetsById = useMemo(
-    () => new Map(targets.map((t) => [t.resourceId, t])),
-    [targets],
-  );
-
   useEffect(() => {
     pagingTargetsRef.current = new Set(targets.filter(t => t.availableActions.clickHousePaging).map(t => t.resourceId));
     generationByTargetRef.current = new Map(targets.map(t => [t.resourceId, t.clickHouseGeneration]));
@@ -520,6 +573,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   }
   const mongoPagingEnabled = canPageMongo && mongoPagedWorksheet?.id === activeWorksheet.id &&
     mongoPagedWorksheet.targetResourceId === activeWorksheet.targetResourceId;
+  const isSqlInsertTarget = worksheetTarget?.capability.queryKind === "sql";
   const isNativeCommandTarget = isRedisTarget || worksheetTarget?.capability.editorMode === "mongo";
   const worksheetTabs = isNativeCommandTarget ? WORKSHEET_TABS.filter((tab) => tab.id !== "savedStatements") : WORKSHEET_TABS;
   const displayedTab = isNativeCommandTarget && activeTab === "savedStatements" ? "worksheet" : activeTab;
@@ -665,6 +719,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   function executeCloseWorksheet(id: string) {
     localWorkspaceChangedRef.current = true;
     session.close(id);
+    // An explicit close drops the proposal even while conflict mode preserves
+    // the rest of the persisted snapshot.
+    syncInsertedWorksheets(null, { authoritative: false, removedIds: new Set([id]) });
     setCloseConfirmDialog(null);
     setRenamingWorksheetId((current) => (current === id ? null : current));
     focusActiveTabAfterCloseRef.current = true;
@@ -681,10 +738,68 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     setRenameValue(currentName);
   }
 
-  const targetsByIdRef = useRef(targetsById);
   useEffect(() => {
-    targetsByIdRef.current = targetsById;
-  }, [targetsById]);
+    return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
+      if (!workspaceHydratedRef.current) {
+        return { ok: false, reason: "unavailable" };
+      }
+      const source = session.active;
+      const target = targetsByIdRef.current.get(source.targetResourceId);
+      if (target?.capability.queryKind !== "sql") {
+        return { ok: false, reason: "unavailable" };
+      }
+      if (workspaceReloadingRef.current) {
+        return { ok: false, reason: "reloading" };
+      }
+      const normalizeScope = (value: string | null | undefined) => (value == null || value === "" ? null : value);
+      const bindingDb = normalizeScope(database);
+      const bindingSchema = normalizeScope(schema);
+      const targetEngine = target.connectionContext.engine;
+      if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
+        return { ok: false, reason: "target_mismatch" };
+      }
+      if (targetEngine === "postgresql") {
+        const expectedSchema = source.activeSchema ?? target.connections?.find(
+          (row) => row.database === source.activeDatabase,
+        )?.defaultSchema ?? null;
+        if (
+          bindingDb !== source.activeDatabase || bindingSchema !== expectedSchema ||
+          !target.connections?.some((row) =>
+            row.database === bindingDb && row.enabled && row.runtime === "secret_resolved",
+          )
+        ) return { ok: false, reason: "target_mismatch" };
+      } else if (bindingDb !== null && source.activeDatabase !== null && bindingDb !== source.activeDatabase) {
+        return { ok: false, reason: "target_mismatch" };
+      }
+      if (session.list.length >= MAX_WORKSHEETS) {
+        setWorksheetLimitReached(true);
+        return { ok: false, reason: "limit" };
+      }
+      const restored = session.restoreDraft(
+        {
+          targetId,
+          statement: sql,
+          activeDatabase: targetEngine === "clickhouse" ? source.activeDatabase : bindingDb ?? source.activeDatabase,
+          activeSchema: targetEngine === "postgresql" ? bindingSchema : null,
+        },
+        { enforceWorkspaceBudget: true },
+      );
+      if (!restored) {
+        return { ok: false, reason: "capacity" };
+      }
+      localWorkspaceChangedRef.current = true;
+      setActiveTab("worksheet");
+      return { ok: true, worksheetId: session.active.id, localOnly: true };
+    }, { sqlSupported: isSqlInsertTarget && workspaceHydrated });
+  }, [registerQueryInsertHandler, session, isSqlInsertTarget, workspaceHydrated]);
+
+  const worksheetIdKey = worksheets.map((worksheet) => worksheet.id).join("\n");
+  useEffect(() => {
+    if (!workspaceHydrated) return;
+    syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)), {
+      authoritative: workspaceLoadedFromServer,
+    });
+  }, [session, workspaceHydrated, workspaceLoadedFromServer, worksheetIdKey, syncInsertedWorksheets]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));
@@ -1348,8 +1463,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           {t(`sqlFile.${sqlFileNotice.kind}`)}
         </p>
       )}
-      <div className="flex items-center gap-1 border-b border-border bg-muted/30 px-2 py-1">
-        <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto" role="tablist" aria-label={t("editor.worksheetTab")}>
+      <div className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border bg-muted/30 px-2 py-1">
+        <div className="flex min-w-0 flex-1 basis-32 items-center gap-1 overflow-x-auto" role="tablist" aria-label={t("editor.worksheetTab")}>
           {worksheets.map((ws) => (
             <button
               key={ws.id}
@@ -1455,6 +1570,27 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
             <span className="hidden sm:inline">{t("sqlFile.download")}</span>
           </Button>
         )}
+        {worksheetTarget ? (
+          <ByoaTriggerButton
+            action="query_assist"
+            compact
+            localQueryBinding={isSqlInsertTarget ? {
+              targetId: activeWorksheet.targetResourceId,
+              engine: worksheetEngine,
+              database: activeWorksheet.activeDatabase,
+              schema: resolvedSchema,
+            } : undefined}
+            buildEnvelope={() =>
+              buildQueryErrorContext({
+                targetId: activeWorksheet.targetResourceId,
+                engine: worksheetEngine,
+                database: activeWorksheet.activeDatabase,
+                schema: resolvedSchema,
+              })
+            }
+            data-testid="query-workbench-byoa-trigger"
+          />
+        ) : null}
         {renamingWorksheetId === null ? (
           <>
             <button
@@ -1504,8 +1640,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         aria-labelledby={`ws-tab-${activeWorksheetId}`}
         className="flex min-w-0 flex-col"
       >
-      <div className="flex items-center justify-between border-b border-border bg-muted/30">
-        <div role="tablist" aria-label={t("editor.sectionsTab")} className="flex flex-wrap">
+      <div className="flex min-w-0 flex-wrap items-center justify-between border-b border-border bg-muted/30">
+        <div role="tablist" aria-label={t("editor.sectionsTab")} className="flex min-w-0 flex-wrap">
           {worksheetTabs.map((tab, index) => {
             const active = tab.id === displayedTab;
             return (
@@ -1552,7 +1688,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         </div>
         <PersonalQueryHistory key={aiExecutionId ?? "recent"} initialExecutionId={aiExecutionId}
           activeTargetId={activeWorksheet.targetResourceId} canImport={canImportReview} onImport={chooseSqlFile} />
-        <div className="hidden items-center gap-2 pr-3 text-xs text-muted-foreground sm:flex">
+        <div className="hidden min-w-0 flex-wrap items-center gap-2 pr-3 text-xs text-muted-foreground sm:flex">
           <Badge variant="outline" className="border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
             {t("editor.readonlyBadge")}
           </Badge>
@@ -1621,9 +1757,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
             }}
           />}
           {isPostgresTarget ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2" data-testid="pg-context-bar">
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span>{t("schema.connectionLabel")}</span>
+            <div className="min-w-0 max-w-full flex flex-wrap items-center gap-2 border-b border-border px-3 py-2" data-testid="pg-context-bar">
+              <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="shrink-0">{t("schema.connectionLabel")}</span>
                 <select
                   value={activeWorksheet.activeDatabase ?? ""}
                   onChange={(event) => {
@@ -1632,7 +1768,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                   }}
                   aria-label={t("schema.connectionLabel")}
                   data-testid="pg-connection-select"
-                  className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                  className="h-8 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm"
                 >
                   <option value="" disabled>
                     {t("schema.connectionPlaceholder")}
@@ -1646,8 +1782,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                 </select>
               </label>
               {activeWorksheet.activeDatabase ? (
-                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>{t("schema.schemaLabel")}</span>
+                <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="shrink-0">{t("schema.schemaLabel")}</span>
                   <select
                     value={activeWorksheet.activeSchema ?? ""}
                     onChange={(event) => {
@@ -1660,7 +1796,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                     aria-label={t("schema.schemaLabel")}
                     data-testid="pg-schema-select"
                     disabled={activeSchemaListing.status === "loading"}
-                    className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                    className="h-8 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm"
                   >
                     <option value="">
                       {t("schema.schemaDefault", {
@@ -1684,8 +1820,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               ) : null}
             </div>
           ) : effectiveCompletionDatabase ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" data-testid="mysql-context-bar">
-              <span>{t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}</span>
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" data-testid="mysql-context-bar">
+              <span className="min-w-0 max-w-full truncate" title={t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}>{t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}</span>
               <span>{t("schema.mysqlDatabaseHint")}</span>
             </div>
           ) : null}
@@ -1780,9 +1916,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               onEditorResizeCommit={handleEditorResizeCommit}
               result={activeWorksheet.result}
               error={activeWorksheet.error}
+              errorScope={activeWorksheet.errorScope}
+              isSqlInsertTarget={isSqlInsertTarget}
               schemaStore={schemaStore}
               targetId={activeWorksheet.targetResourceId}
-              activeDatabase={effectiveCompletionDatabase}
+              activeDatabase={activeWorksheet.activeDatabase}
+              completionDatabase={effectiveCompletionDatabase}
               activeSchema={resolvedSchema}
               metadataError={metadataError}
               onRetryMetadata={retryMetadata}
@@ -1852,6 +1991,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               (item): item is QueryExecutionHistoryExecution =>
                 item.kind === "execution" && item.id === activeWorksheet.history.selectedRecordId,
             ) ?? null}
+            canInsertSqlDraft={isSqlInsertTarget}
             onOpenDetail={openHistoryDetail}
             onCloseDetail={closeHistoryDetail}
             onRestoreStatement={restoreHistoryStatement}
@@ -2131,9 +2271,12 @@ function ReadyWorksheet({
   onEditorResizeCommit,
   result,
   error,
+  errorScope,
+  isSqlInsertTarget,
   schemaStore,
   targetId,
   activeDatabase,
+  completionDatabase,
   activeSchema,
   metadataError,
   onRetryMetadata,
@@ -2185,9 +2328,12 @@ function ReadyWorksheet({
   onEditorResizeCommit: (height: number) => void;
   result: QueryExecuteResponse | null;
   error: QueryExecuteError | null;
+  errorScope: Worksheet["errorScope"];
+  isSqlInsertTarget: boolean;
   schemaStore: SchemaCatalog;
   targetId: number;
   activeDatabase: string | null;
+  completionDatabase: string | null;
   activeSchema: string | null;
   metadataError: boolean;
   onRetryMetadata: () => void;
@@ -2207,7 +2353,7 @@ function ReadyWorksheet({
   const { namespace, columnFetcher } = useWorksheetSchemaAdapter(
     schemaStore,
     targetId,
-    activeDatabase ?? undefined,
+    completionDatabase ?? undefined,
     activeSchema ?? undefined,
     engine === "postgresql",
   );
@@ -2253,8 +2399,8 @@ function ReadyWorksheet({
   );
 
   return (
-    <div className="flex flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b border-border p-3">
+    <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border p-3">
         <Button
           ref={runButtonRef}
           type="button"
@@ -2321,7 +2467,7 @@ function ReadyWorksheet({
             {t("editor.format")}
           </Button>
         )}
-        {!redis && <label className="ml-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+        {!redis && <label className="ml-1 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
           <span>{t("editor.maxRowsLabel")}</span>
           <Input
             type="number"
@@ -2349,7 +2495,7 @@ function ReadyWorksheet({
             </p>
           )}
         </label>}
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
           <div className="inline-flex min-h-7 items-center justify-end">
             <Button
               type="button"
@@ -2547,8 +2693,9 @@ function ReadyWorksheet({
             engine={mongo ? "mongo" : redis ? "redis" : undefined}
             targetId={targetId}
             targetEngine={engine}
-            database={activeDatabase}
-            schema={activeSchema}
+            isSqlInsertTarget={isSqlInsertTarget}
+            database={errorScope ? errorScope.database : activeDatabase}
+            schema={errorScope ? errorScope.schema : activeSchema}
             templateMode={templateMode}
           />
         ) : result ? (
@@ -2634,6 +2781,7 @@ function ReadyWorksheet({
             fallbackFocusRef={runButtonRef}
             targetId={targetId}
             targetEngine={engine}
+            isSqlInsertTarget={isSqlInsertTarget}
             database={activeDatabase}
             schema={activeSchema}
           />
@@ -2822,6 +2970,7 @@ function ExplainPanel({
   fallbackFocusRef,
   targetId,
   targetEngine,
+  isSqlInsertTarget,
   database,
   schema,
 }: {
@@ -2832,6 +2981,7 @@ function ExplainPanel({
   fallbackFocusRef?: React.RefObject<HTMLButtonElement | null>;
   targetId: number;
   targetEngine?: string;
+  isSqlInsertTarget: boolean;
   database: string | null;
   schema: string | null;
 }) {
@@ -2948,22 +3098,46 @@ function ExplainPanel({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {state.status === "ready" && state.response ? (
-            <CopyAgentContextButton
-              compact
-              contextKey={`query_explain:${state.response.targetResourceId || targetId}:${state.response.engine}:${database ?? ""}:${schema ?? ""}:${state.response.nodes.length}:${state.response.truncated ? "1" : "0"}:${state.response.risks.map((r) => r.code).join(",")}`}
-              buildEnvelope={() =>
-                buildQueryExplainContext({
+            <>
+              <CopyAgentContextButton
+                compact
+                contextKey={`query_explain:${state.response.targetResourceId || targetId}:${state.response.engine}:${database ?? ""}:${schema ?? ""}:${state.response.nodes.length}:${state.response.truncated ? "1" : "0"}:${state.response.risks.map((r) => r.code).join(",")}`}
+                buildEnvelope={() =>
+                  buildQueryExplainContext({
+                    targetId: state.response!.targetResourceId || targetId,
+                    engine: state.response!.engine || targetEngine,
+                    database,
+                    schema,
+                    risks: state.response!.risks,
+                    nodeCount: state.response!.nodes.length,
+                    truncated: state.response!.truncated,
+                  })
+                }
+                data-testid="explain-copy-agent-context"
+              />
+              <ByoaTriggerButton
+                action="query_assist"
+                compact
+                localQueryBinding={isSqlInsertTarget ? {
                   targetId: state.response!.targetResourceId || targetId,
                   engine: state.response!.engine || targetEngine,
                   database,
                   schema,
-                  risks: state.response!.risks,
-                  nodeCount: state.response!.nodes.length,
-                  truncated: state.response!.truncated,
-                })
-              }
-              data-testid="explain-copy-agent-context"
-            />
+                } : undefined}
+                buildEnvelope={() =>
+                  buildQueryExplainContext({
+                    targetId: state.response!.targetResourceId || targetId,
+                    engine: state.response!.engine || targetEngine,
+                    database,
+                    schema,
+                    risks: state.response!.risks,
+                    nodeCount: state.response!.nodes.length,
+                    truncated: state.response!.truncated,
+                  })
+                }
+                data-testid="explain-byoa-trigger"
+              />
+            </>
           ) : null}
           <Button
             ref={closeRef}
@@ -4061,6 +4235,7 @@ function ExecuteErrorPanel({
   engine,
   targetId,
   targetEngine,
+  isSqlInsertTarget,
   database,
   schema,
   templateMode,
@@ -4070,6 +4245,7 @@ function ExecuteErrorPanel({
   engine?: "redis" | "mongo";
   targetId: number;
   targetEngine?: string;
+  isSqlInsertTarget: boolean;
   database: string | null;
   schema: string | null;
   templateMode?: boolean;
@@ -4108,6 +4284,21 @@ function ExecuteErrorPanel({
             })
           }
           data-testid="query-error-copy-agent-context"
+        />
+        <ByoaTriggerButton
+          action="query_assist"
+          localQueryBinding={isSqlInsertTarget ? { targetId, engine: targetEngine, database, schema } : undefined}
+          buildEnvelope={() =>
+            buildQueryErrorContext({
+              targetId,
+              engine: targetEngine,
+              database,
+              schema,
+              errorCode: error.code,
+              templateMode,
+            })
+          }
+          data-testid="query-error-byoa-trigger"
         />
       </div>
     </div>

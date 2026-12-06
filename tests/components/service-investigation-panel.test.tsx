@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { createTranslator } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
 import { copyToClipboard } from "@/lib/clipboard";
 import en from "@/messages/en.json";
@@ -22,7 +24,7 @@ vi.mock("next-intl", async (importOriginal) => ({
       .reduce<Record<string, unknown>>((node, key) => (node[key] ?? {}) as Record<string, unknown>, en as unknown as Record<string, unknown>) as never,
   }),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/resources", useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/services/investigations", () => ({ saveInvestigation: vi.fn() }));
 
 const investigation: ServiceInvestigation = {
@@ -141,6 +143,9 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
       expect(screen.getByText(messages.selectHint)).toBeInTheDocument();
       expect(screen.queryByRole("link", { name: messages.source })).not.toBeInTheDocument();
       expect(screen.getByRole("link", { name: /orders-1/ })).toHaveAttribute("href", "?deployment=orders-1#service-investigation");
+      const panel = screen.getByRole("region", { name: messages.title });
+      expect(panel).toHaveAttribute("id", "service-investigation");
+      expect(panel).toHaveClass("scroll-mt-20");
     });
 
     it("reports incomplete coverage and stale evidence", async () => {
@@ -192,6 +197,28 @@ for (const [locale, catalog] of [["en", en], ["zh-CN", zhCN]] as const) {
         latencyState: "available",
       });
       expect("serviceName" in envelope.subject).toBe(false);
+    });
+
+    it("opens BYOA Copilot drawer with redacted service_investigation context without leaking captureToken", async () => {
+      const user = userEvent.setup();
+      getTranslationsMock.mockResolvedValue(createTranslator({ locale, messages }));
+      const element = await ServiceInvestigationPanel({
+        investigation,
+        environment: "Staging",
+        locale,
+      });
+      render(
+        <ByoaCopilotProvider>
+          {element}
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>,
+      );
+
+      await user.click(screen.getByTestId("service-investigation-byoa-trigger"));
+      const drawer = screen.getByTestId("byoa-copilot-drawer");
+      expect(drawer).toBeInTheDocument();
+      expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/101");
+      expect(drawer.textContent).not.toContain("signed-review");
     });
   });
 }

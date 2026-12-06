@@ -1,6 +1,6 @@
 import type { ResultDisclosureMode } from "@/types/query-disclosure";
 import { NextIntlClientProvider } from "next-intl";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { QueryResultColumn } from "@/types/query-execution";
@@ -36,11 +36,11 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       version: 0,
       updatedAt: "2026-08-30T00:00:00Z",
     });
-    mockPutQueryWorkspace.mockResolvedValue({
-      worksheets: [],
-      version: 1,
+    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => ({
+      worksheets,
+      version: version + 1,
       updatedAt: "2026-08-30T00:00:00Z",
-    });
+    }));
     mockGetQueryTargets.mockResolvedValue({
       items: [],
       pageInfo: pageInfoFor([]),
@@ -66,6 +66,37 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue("select * from orders");
     expect(screen.getByText(/0 rows.*not executed/i)).toBeInTheDocument();
     expect(screen.queryByTestId("explain-panel")).toBeNull();
+  });
+
+  it("continues autosaving when the server round-trips a lone surrogate as U+FFFD", async () => {
+    const workspace = {
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    };
+    mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => ({
+      ...workspace,
+      version: version + 1,
+      worksheets: worksheets.map((worksheet) => ({
+        ...worksheet,
+        statement: worksheet.statement.replaceAll("\ud800", "\uFFFD"),
+      })),
+    }));
+    renderReady();
+    await screen.findByRole("tab", { name: "Orders draft" });
+    const statement = screen.getByRole("textbox", { name: /statement/i });
+    const draft = "SELECT '\ud800'";
+    fireEvent.change(statement, { target: { value: draft } });
+
+    await waitFor(() => expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1));
+    await act(async () => { await mockPutQueryWorkspace.mock.results[0]!.value; });
+    expect(mockPutQueryWorkspace.mock.calls[0]?.[1][0]?.statement).toBe(draft);
+    expect(screen.queryByRole("button", { name: "Reload workspace" })).not.toBeInTheDocument();
+
+    fireEvent.change(statement, { target: { value: `${draft}, 2` } });
+    await waitFor(() => expect(mockPutQueryWorkspace.mock.lastCall?.[0]).toBe(4));
+    expect(mockPutQueryWorkspace.mock.lastCall?.[1][0]?.statement).toBe(`${draft}, 2`);
   });
 
   it("preserves a draft typed before initial workspace hydration and requires explicit reload", async () => {
@@ -390,7 +421,521 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     expect(screen.queryByRole("button", { name: /^run$/i })).toBeNull();
   });
 
-  it("serializes autosaves and sends the latest queued draft with the returned version", async () => {
+  it("persists worksheet edits at 250ms without re-rendering the editor on Copilot SSE deltas", async () => {
+    const workspace = {
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    };
+    mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+    const saved = Promise.withResolvers<Awaited<ReturnType<typeof putQueryWorkspace>>>();
+    mockPutQueryWorkspace.mockReturnValueOnce(saved.promise);
+    let sse!: ReadableStreamDefaultController<Uint8Array>;
+    const stream = new ReadableStream<Uint8Array>({ start: (controller) => { sse = controller; } });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return Response.json({
+        sessionToken: "token-test", expiresAt: "2026-12-05T20:00:00Z",
+        capabilities: {
+          protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0", mcpConfigured: false,
+          adapters: [{ id: "codex", displayName: "Codex", available: true }], workspaces: [],
+        },
+      });
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(stream, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" }, { status: 202 });
+      if (url.endsWith("/v1/auth/session")) return new Response(null, { status: 204 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    const snapshot = vi.spyOn(WorksheetSession.prototype, "persistedSnapshot");
+    const { result, unmount } = renderCopilotWithWorksheet();
+    try {
+      await screen.findByRole("tab", { name: "Orders draft" });
+      await act(async () => {
+        await result.current.pair("http://127.0.0.1:4318", "PAIR-QB");
+        result.current.openWithContext({
+          action: "query_assist", envelope: buildQueryErrorContext({ targetId: 30 }),
+        });
+        await result.current.sendTurn("Suggest a query");
+      });
+      vi.useFakeTimers();
+      const statement = "SELECT id FROM orders";
+      fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: statement } });
+      const renders = snapshot.mock.calls.length;
+      const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+      const emit = async (seq: number) => {
+        const event = { seq, sessionId: "session", turnId: "turn", type: "message.delta", payload: { delta: `chunk ${seq} ` } };
+        await act(async () => {
+          sse.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(event)}\n\n`));
+        });
+        await advance(0);
+        expect(result.current.messages.at(-1)?.content).toContain(`chunk ${seq} `);
+      };
+
+      await advance(175);
+      await emit(1);
+      await advance(74);
+      expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+      await advance(1);
+      expect(mockPutQueryWorkspace).toHaveBeenCalledExactlyOnceWith(3, [
+        expect.objectContaining({ statement }),
+      ], expect.any(AbortSignal));
+      expect(snapshot).toHaveBeenCalledTimes(renders);
+
+      await advance(100);
+      await emit(2);
+      for (let seq = 3; seq <= 5; seq += 1) {
+        await advance(175);
+        await emit(seq);
+      }
+      expect(snapshot).toHaveBeenCalledTimes(renders);
+      expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+      await act(async () => saved.resolve({ ...workspace, version: 4 }));
+    } finally {
+      unmount();
+      snapshot.mockRestore();
+      vi.useRealTimers();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("withholds Copilot SQL insertion until the saved worksheet workspace hydrates", async () => {
+    const saved = Promise.withResolvers<Awaited<ReturnType<typeof getQueryWorkspace>>>();
+    mockGetQueryWorkspace.mockReturnValueOnce(saved.promise);
+    const { result } = renderCopilotWithWorksheet();
+    const draft = { sql: "SELECT id FROM orders", targetId: 30, engine: "mysql" };
+
+    expect(result.current.isOnQueryWorkbench).toBe(true);
+    expect(result.current.canInsertSql).toBe(false);
+    expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: false, reason: "unavailable" });
+    expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+
+    await act(async () => saved.resolve({
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    }));
+    expect(result.current.canInsertSql).toBe(true);
+    act(() => {
+      expect(result.current.insertSqlIntoWorksheet(draft)).toEqual({ ok: true, worksheetId: expect.any(String), localOnly: true });
+    });
+    expect(screen.getByRole("tab", { name: "Orders draft" })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(draft.sql);
+  });
+
+  it("keeps a newer Retry conflict when an older empty workspace response arrives last", async () => {
+    const older = Promise.withResolvers<Awaited<ReturnType<typeof getQueryWorkspace>>>();
+    const newer = Promise.withResolvers<Awaited<ReturnType<typeof getQueryWorkspace>>>();
+    mockGetQueryWorkspace.mockRejectedValueOnce(new Error("workspace unavailable"))
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise);
+    const { result } = renderCopilotWithWorksheet();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    const sql = "SELECT id FROM orders";
+    act(() => {
+      expect(result.current.insertSqlIntoWorksheet({ sql, targetId: 30, engine: "mysql" })).toMatchObject({ ok: true });
+    });
+
+    fireEvent.click(retry);
+    fireEvent.click(retry);
+    expect(mockGetQueryWorkspace).toHaveBeenCalledTimes(3);
+    vi.useFakeTimers();
+    try {
+      await act(async () => newer.resolve({
+        version: 4,
+        updatedAt: "2026-08-30T00:01:00Z",
+        worksheets: [{ id: "remote-orders", name: "Remote draft", targetResourceId: 30, statement: "SELECT 2", activeDatabase: null }],
+      }));
+      expect(screen.getByRole("alert")).toHaveTextContent(/workspace changed elsewhere/i);
+      await act(async () => older.resolve({ version: 3, updatedAt: "2026-08-30T00:00:00Z", worksheets: [] }));
+      await act(async () => vi.advanceTimersByTimeAsync(250));
+
+      expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+      expect(screen.getByRole("alert")).toHaveTextContent(/workspace changed elsewhere/i);
+      expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(sql);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    "unsaved", "left before autosave", "saved", "retry then reload", "retry then remount",
+    "save response lost with omitted schema", "late PUT after failed remount", "PUT response missing the draft",
+    "Retry GET before late PUT", "Retry GET finds draft during conflict",
+    "successful remount before late PUT", "stale remount GET after PUT", "explicit close during conflict",
+    "reinsert during conflict before reload", "explicit close after remount before late PUT", "insert during reload",
+  ])("reconciles the Inserted marker across workspace loads (%s)", async (kind) => {
+    const retryBeforeCommit = kind === "Retry GET before late PUT";
+    const retryConfirmsDraft = kind === "Retry GET finds draft during conflict";
+    const successfulRemount = kind === "successful remount before late PUT";
+    const staleRemount = kind === "stale remount GET after PUT";
+    const reinsertBeforeReload = kind === "reinsert during conflict before reload";
+    const closeBeforeLatePut = kind === "explicit close after remount before late PUT";
+    const closeDuringConflict = kind === "explicit close during conflict" || reinsertBeforeReload || closeBeforeLatePut;
+    const conflict = kind === "retry then reload" || kind === "retry then remount" || retryConfirmsDraft;
+    const omittedSchema = kind === "save response lost with omitted schema";
+    const latePut = kind === "late PUT after failed remount" || retryBeforeCommit || retryConfirmsDraft || successfulRemount || staleRemount || closeBeforeLatePut;
+    const missingDraft = kind === "PUT response missing the draft";
+    const expectsSave = kind === "saved" || conflict || omittedSchema || latePut || missingDraft || closeDuringConflict;
+    const user = userEvent.setup();
+    const workspace = {
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    };
+    if (kind !== "unsaved") mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+    mockGetQueryWorkspace.mockRejectedValue(new Error("workspace unavailable"));
+    const saveResponse = Promise.withResolvers<void>();
+    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => {
+      const saved = { ...workspace, version: version + 1, worksheets };
+      if (kind === "retry then reload" || latePut) await saveResponse.promise;
+      if (missingDraft) return { ...saved, worksheets: workspace.worksheets };
+      if (omittedSchema) {
+        mockGetQueryWorkspace.mockResolvedValueOnce({
+          ...saved,
+          worksheets: worksheets.map(({ id, name, targetResourceId, statement, activeDatabase }) => ({
+            id, name, targetResourceId, statement, activeDatabase,
+          })),
+        });
+        throw new Error("workspace save response lost");
+      }
+      if (kind === "retry then remount") {
+        mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+        throw new Error("workspace save response lost");
+      }
+      return saved;
+    });
+    const target = buildReadyTarget();
+    const proposedSql = "SELECT id FROM events LIMIT 2;";
+    const fallbackSql = "SELECT id FROM events LIMIT 3;";
+    const proposals = (conflict ? [proposedSql, fallbackSql] : [proposedSql])
+      .map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n\n");
+    const events = [
+      { seq: 1, type: "message.delta", payload: { delta: proposals } },
+      { seq: 2, type: "turn.completed", payload: { stopReason: "end_turn" } },
+    ].map((event) => `data: ${JSON.stringify({ ...event, sessionId: "session", turnId: "turn" })}\n\n`).join("");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return Response.json({
+        sessionToken: "token-test", expiresAt: "2026-12-05T20:00:00Z",
+        capabilities: {
+          protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0", mcpConfigured: false,
+          adapters: [{ id: "codex", displayName: "Codex", available: true }], workspaces: [],
+        },
+      });
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(events, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" }, { status: 202 });
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    const shell = (key: string) => (
+      <QueryEditorShell key={key} targets={[target]} activeTarget={target} targetSelectionVersion={0}
+        onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+    );
+    const surface = (mounted: boolean) => (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ByoaCopilotProvider>
+          {mounted ? shell("live") : null}
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+    try {
+      const { rerender } = render(surface(true));
+      if (kind === "unsaved") {
+        expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+      } else {
+        await screen.findByRole("tab", { name: "Orders draft" });
+      }
+      await user.click(await screen.findByTestId("query-workbench-byoa-trigger"));
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
+      await user.click(screen.getByTestId("byoa-send-button"));
+      const [insert, fallbackInsert] = await screen.findAllByTestId("byoa-insert-sql-button");
+      expect(insert).toBeEnabled();
+      if (kind === "insert during reload") {
+        const remote = {
+          ...workspace,
+          version: workspace.version + 1,
+          worksheets: [{ ...workspace.worksheets[0]!, statement: "SELECT 2" }],
+        };
+        mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
+        mockGetQueryWorkspace.mockResolvedValueOnce(remote);
+        const statement = screen.getByRole("textbox", { name: /statement/i });
+        fireEvent.change(statement, { target: { value: "SELECT 3" } });
+        const reload = await screen.findByRole("button", { name: "Reload workspace" });
+        const older = Promise.withResolvers<typeof remote>();
+        const latest = Promise.withResolvers<typeof remote>();
+        mockGetQueryWorkspace.mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise);
+        await user.click(reload);
+        await user.click(reload);
+        await act(async () => older.resolve(remote));
+
+        await user.click(insert!);
+        expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sql.reloading);
+        expect(screen.queryByText(enMessages.byoa.sqlProposal.unavailable)).not.toBeInTheDocument();
+        expect(insert).toBeEnabled();
+        expect(statement).toHaveValue("SELECT 3");
+
+        await act(async () => latest.resolve(remote));
+        expect(statement).toHaveValue("SELECT 2");
+        await user.click(insert!);
+        expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+        await waitFor(() => expect(mockPutQueryWorkspace.mock.lastCall?.[1]).toEqual(
+          expect.arrayContaining([expect.objectContaining({ statement: proposedSql })]),
+        ));
+        return;
+      }
+      fireEvent.click(insert!);
+      expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+      expect(insert).toBeDisabled();
+
+      if (expectsSave) {
+        await waitFor(() => expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1));
+        const [version, worksheets] = mockPutQueryWorkspace.mock.calls[0]!;
+        const saved = { ...workspace, version: version + 1, worksheets };
+        const drafts = saved.worksheets.filter((worksheet) => worksheet.statement === proposedSql);
+        expect(drafts).toHaveLength(1);
+        const draftName = drafts[0]!.name;
+
+        if (kind === "retry then remount" || omittedSchema) {
+          // A dropped PUT response requires a GET to confirm the snapshot.
+          await waitFor(() => expect(mockGetQueryWorkspace).toHaveBeenCalledTimes(2));
+          expect(screen.queryByRole("button", { name: "Reload workspace" })).not.toBeInTheDocument();
+        }
+        if (omittedSchema) expect(drafts[0]!.activeSchema).toBeNull();
+        if (closeDuringConflict) {
+          if (closeBeforeLatePut) {
+            rerender(surface(false));
+            mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+            rerender(surface(true));
+            await user.click(await screen.findByRole("tab", { name: draftName }));
+          } else {
+            await act(async () => { await mockPutQueryWorkspace.mock.results[0]!.value; });
+          }
+          const remote = {
+            ...saved,
+            version: saved.version + 1,
+            worksheets: saved.worksheets.map((sheet) =>
+              sheet.id === "saved-orders" ? { ...sheet, statement: "SELECT 2" } : sheet,
+            ),
+          };
+          mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
+          mockGetQueryWorkspace.mockResolvedValueOnce(remote);
+          fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: "SELECT 3" } });
+          expect(await screen.findByRole("alert")).toHaveTextContent(/workspace changed elsewhere/i);
+          expect(insert).toBeDisabled();
+
+          await user.click(screen.getByTestId("byoa-drawer-close"));
+          await user.click(screen.getByRole("button", { name: `Close ${draftName}` }));
+          const confirm = await screen.findByRole("alertdialog", { name: "Close worksheet" });
+          await user.click(within(confirm).getByRole("button", { name: "Close worksheet" }));
+          expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+          expect(screen.getByRole("button", { name: "Reload workspace" })).toBeInTheDocument();
+          await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+          const rearmed = await screen.findByTestId("byoa-insert-sql-button");
+          expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          expect(rearmed).toBeEnabled();
+
+          if (closeBeforeLatePut) {
+            await act(async () => saveResponse.resolve());
+            expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+            expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+            expect(rearmed).toBeEnabled();
+          }
+
+          let reinsertedTab: HTMLElement | undefined;
+          if (reinsertBeforeReload) {
+            await user.click(rearmed);
+            expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+            expect(rearmed).toBeDisabled();
+            const tabs = within(screen.getByRole("tablist", { name: enMessages.queryWorkbench.editor.worksheetTab }));
+            reinsertedTab = tabs.getByRole("tab", { selected: true });
+            expect(reinsertedTab.id).not.toBe(`ws-tab-${drafts[0]!.id}`);
+            expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+          }
+
+          await user.click(screen.getByTestId("byoa-drawer-close"));
+          mockGetQueryWorkspace.mockResolvedValueOnce(remote);
+          await user.click(screen.getByRole("button", { name: "Reload workspace" }));
+          expect(await screen.findByRole("tab", { name: draftName })).toHaveAttribute("id", `ws-tab-${drafts[0]!.id}`);
+          if (reinsertedTab) expect(reinsertedTab).not.toBeInTheDocument();
+          await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+          const restored = await screen.findByTestId("byoa-insert-sql-button");
+          expect(restored).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(restored).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2);
+          return;
+        }
+
+        if (staleRemount) {
+          const staleGet = Promise.withResolvers<typeof saved>();
+          rerender(surface(false));
+          mockGetQueryWorkspace.mockReturnValueOnce(staleGet.promise);
+          rerender(surface(true));
+          expect(mockGetQueryWorkspace).toHaveBeenCalledTimes(2);
+          await act(async () => saveResponse.resolve());
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+
+          await act(async () => staleGet.resolve({ ...workspace, worksheets: [] }));
+          expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+          expect(insert).toBeEnabled();
+
+          // A save against the stale version prompts the user to reload.
+          mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
+          mockGetQueryWorkspace.mockResolvedValueOnce(saved).mockResolvedValueOnce(saved);
+          fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: "SELECT 3" } });
+          await user.click(await screen.findByRole("button", { name: "Reload workspace" }));
+          expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2);
+          return;
+        }
+
+        rerender(surface(false));
+        // A successful PUT can acknowledge the draft after the shell unmounts.
+        if (!latePut) await act(async () => saveResponse.resolve());
+        if (successfulRemount) mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+        rerender(surface(true));
+        if (successfulRemount) {
+          await screen.findByRole("tab", { name: "Orders draft" });
+          expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+        } else {
+          expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+        }
+        if (latePut || missingDraft) {
+          await waitFor(() => {
+            expect(insert).toBeEnabled();
+            expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          });
+          if (missingDraft) return;
+          if (retryBeforeCommit) {
+            mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+            await user.click(screen.getByRole("button", { name: "Retry" }));
+            await screen.findByRole("tab", { name: "Orders draft" });
+            expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+            await waitFor(() => expect(insert).toBeEnabled());
+          }
+          if (!retryConfirmsDraft) await act(async () => saveResponse.resolve());
+        }
+        expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+        if (retryBeforeCommit || successfulRemount) {
+          expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          expect(insert).toBeEnabled();
+
+          // The conflict banner and the Inserted marker must agree before the user reloads.
+          const reconcile = Promise.withResolvers<typeof saved>();
+          mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
+          mockGetQueryWorkspace.mockReturnValueOnce(reconcile.promise).mockResolvedValueOnce(saved);
+          fireEvent.change(screen.getByRole("textbox", { name: /statement/i }), { target: { value: "SELECT 3" } });
+          await waitFor(() => expect(mockGetQueryWorkspace.mock.results.some(({ value }) => value === reconcile.promise)).toBe(true));
+          await act(async () => reconcile.resolve(saved));
+          const reload = screen.getByRole("button", { name: "Reload workspace" });
+          expect(screen.queryByRole("tab", { name: draftName })).not.toBeInTheDocument();
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          expect(insert).toBeEnabled();
+          await user.click(reload);
+          expect(await screen.findAllByRole("tab", { name: draftName })).toHaveLength(1);
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2);
+          return;
+        }
+        if (!retryConfirmsDraft) {
+          expect(screen.getByRole("alert")).toHaveTextContent("Could not load your workspace.");
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+        }
+
+        mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+        if (conflict) {
+          await user.click(fallbackInsert!);
+          expect(fallbackInsert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(fallbackSql);
+          await user.click(screen.getByRole("button", { name: "Retry" }));
+          const reload = await screen.findByRole("button", { name: "Reload workspace" });
+          expect(fallbackInsert).toBeDisabled();
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          if (retryConfirmsDraft) await act(async () => saveResponse.resolve());
+
+          if (kind === "retry then remount") {
+            rerender(surface(false));
+            rerender(surface(true));
+            expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+          } else {
+            expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+            expect(insert).toBeDisabled();
+            mockGetQueryWorkspace.mockResolvedValueOnce(saved);
+            await user.click(reload);
+            expect(await screen.findByRole("tab", { name: draftName })).toBeInTheDocument();
+          }
+
+          expect(fallbackInsert).toBeEnabled();
+          expect(fallbackInsert).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+          expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+          expect(insert).toBeDisabled();
+          expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+          return;
+        }
+
+        await user.click(screen.getByRole("button", { name: "Retry" }));
+        const restoredTab = await screen.findByRole("tab", { name: draftName });
+        await user.click(restoredTab);
+        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+        expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+        expect(insert).toBeDisabled();
+        expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+        if (omittedSchema || latePut) return;
+
+        const closeDrawer = async () => {
+          await user.click(screen.getByTestId("byoa-drawer-close"));
+          await waitFor(() => expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument());
+        };
+        await closeDrawer();
+        await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+        expect(await screen.findByTestId("byoa-insert-sql-button")).toBeDisabled();
+
+        await closeDrawer();
+        await user.click(screen.getByRole("button", { name: `Close ${draftName}` }));
+        const confirm = await screen.findByRole("alertdialog", { name: "Close worksheet" });
+        await user.click(within(confirm).getByRole("button", { name: "Close worksheet" }));
+        expect(restoredTab).not.toBeInTheDocument();
+        await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+        expect(await screen.findByTestId("byoa-insert-sql-button")).toBeEnabled();
+        return;
+      }
+
+      expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+      rerender(surface(false));
+      rerender(surface(true));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not load your workspace.");
+
+      const rearmed = await screen.findByTestId("byoa-insert-sql-button");
+      await waitFor(() => expect(rearmed).toBeEnabled());
+      expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.insertButton);
+      await user.click(rearmed);
+      expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+      expect(rearmed).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+      expect(mockPutQueryWorkspace).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    { response: "matching", foreign: false },
+    { response: "foreign", foreign: true },
+  ])("reconciles a queued autosave after a $response PUT response", async ({ foreign }) => {
     mockGetQueryWorkspace.mockResolvedValueOnce({
       version: 3,
       updatedAt: "2026-08-30T00:00:00Z",
@@ -403,13 +948,7 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       }],
     });
     const firstSave = Promise.withResolvers<Awaited<ReturnType<typeof putQueryWorkspace>>>();
-    mockPutQueryWorkspace
-      .mockReturnValueOnce(firstSave.promise)
-      .mockResolvedValueOnce({
-        version: 5,
-        updatedAt: "2026-08-30T00:02:00Z",
-        worksheets: [],
-      });
+    mockPutQueryWorkspace.mockReturnValueOnce(firstSave.promise);
     const user = userEvent.setup();
     renderReady();
 
@@ -424,13 +963,23 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     await new Promise((resolve) => window.setTimeout(resolve, 300));
     expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
 
+    const submitted = mockPutQueryWorkspace.mock.calls[0]![1];
     await act(async () => {
       firstSave.resolve({
-        version: 4,
+        version: foreign ? 5 : 4,
         updatedAt: "2026-08-30T00:01:00Z",
-        worksheets: [],
+        worksheets: foreign
+          ? submitted.map((worksheet) => ({ ...worksheet, statement: "select other_tab" }))
+          : submitted,
       });
     });
+
+    if (foreign) {
+      expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("alert")).toHaveTextContent(/workspace changed elsewhere/i);
+      expect(statement).toHaveValue("select latest_draft");
+      return;
+    }
 
     await waitFor(() => expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(2));
     expect(mockPutQueryWorkspace.mock.calls[0]?.[0]).toBe(3);
@@ -1049,6 +1598,12 @@ vi.mock("next-themes", () => ({
 }));
 
 import { QueryWorkbench } from "@/components/query/query-workbench";
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
+import * as byoaCopilot from "@/components/byoa/byoa-copilot-provider";
+import { AGENT_BRIDGE_PROTOCOL_VERSION } from "@/lib/agent-bridge-client";
+import { buildQueryErrorContext } from "@/lib/agent-context";
+import { WorksheetSession } from "@/lib/worksheet-session";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
 import { SchemaCatalog } from "@/lib/schema-catalog";
 import { EMPTY_FILTERS } from "@/lib/query-target-display";
@@ -1145,6 +1700,22 @@ function buildReadyTarget(overrides: DeepPartial<QueryTarget> = {}): QueryTarget
     },
     missingFields: [],
     ...overrides,
+  });
+}
+
+function renderCopilotWithWorksheet() {
+  const target = buildReadyTarget();
+  const store = new SchemaCatalog();
+  return renderHook(byoaCopilot.useByoaCopilot, {
+    wrapper: ({ children }) => (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ByoaCopilotProvider>
+          <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+            onActiveTargetChange={() => {}} schemaStore={store} />
+          {children}
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    ),
   });
 }
 
@@ -3604,6 +4175,18 @@ describe("Phase 38W-3: template execution through the governed route", () => {
       expect(mockGetSchemaObjects.mock.calls.length).toBe(objectCalls);
     });
 
+    it("truncates a long MySQL database label onto one line with the full name in the tooltip", async () => {
+      const database = "order_archive_2026_" + "x".repeat(40);
+      mockGetSchemaDatabases.mockResolvedValue(dbList(database, [database]));
+      mockGetSchemaObjects.mockResolvedValue(objects(database));
+      renderReady();
+      const label = await within(await screen.findByTestId("mysql-context-bar")).findByTitle(
+        enMessages.queryWorkbench.schema.mysqlDatabase.replace("{database}", database),
+      );
+      expect(label).toHaveClass("min-w-0", "max-w-full", "truncate");
+      expect(label).not.toHaveClass("break-all");
+    });
+
     it("database switch reuses the database list and reloads objects for the new database", async () => {
       const user = userEvent.setup();
       mockGetSchemaDatabases.mockResolvedValue(dbList(null, ["appdb", "otherdb"]));
@@ -3730,6 +4313,9 @@ describe("QueryEditorShell PostgreSQL composite context", () => {
     renderReady(buildPgTarget());
 
     const connectionSelect = await screen.findByTestId("pg-connection-select");
+    expect(screen.getByTestId("pg-context-bar")).toHaveClass("min-w-0", "max-w-full");
+    expect(connectionSelect).toHaveClass("min-w-0", "max-w-full", "truncate");
+    expect(connectionSelect.closest("label")).toHaveClass("min-w-0", "max-w-full");
     const runButton = screen.getByRole("button", { name: /^run$/i });
     expect(runButton).toBeDisabled();
 
@@ -3737,6 +4323,8 @@ describe("QueryEditorShell PostgreSQL composite context", () => {
     await waitFor(() => expect(mockGetSchemaSchemas).toHaveBeenCalledWith(40, expect.objectContaining({ database: "orders" })));
 
     const schemaSelect = await screen.findByTestId("pg-schema-select");
+    expect(schemaSelect).toHaveClass("min-w-0", "max-w-full", "truncate");
+    expect(schemaSelect.closest("label")).toHaveClass("min-w-0", "max-w-full");
     await user.selectOptions(schemaSelect, "sales");
     await waitFor(() => expect(runButton).toBeEnabled());
 
@@ -4000,13 +4588,16 @@ describe("worksheet tab structure (UX-03)", () => {
 
     render(
       <NextIntlClientProvider locale="en" messages={enMessages}>
-        <QueryEditorShell
-          targets={[target]}
-          activeTarget={target}
-          targetSelectionVersion={0}
-          onActiveTargetChange={() => {}}
-          schemaStore={store}
-        />
+        <ByoaCopilotProvider>
+          <QueryEditorShell
+            targets={[target]}
+            activeTarget={target}
+            targetSelectionVersion={0}
+            onActiveTargetChange={() => {}}
+            schemaStore={store}
+          />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
       </NextIntlClientProvider>,
     );
 
@@ -4083,5 +4674,593 @@ describe("worksheet tab structure (UX-03)", () => {
       rowCount: 0,
       durationMs: 12000,
     });
+
+    await user.click(screen.getByTestId("history-detail-byoa-trigger"));
+    const drawer = await screen.findByTestId("byoa-copilot-drawer");
+    expect(within(drawer).getByTestId("byoa-attached-context-card")).toHaveTextContent("Execution record");
+    await waitFor(() => {
+      expect(screen.queryByTestId("history-detail-byoa-trigger")).not.toBeInTheDocument();
+      expect(within(drawer).getByTestId("byoa-drawer-close")).toHaveFocus();
+    });
+  });
+
+  it.each([
+    { engine: "mysql", activeDatabase: "app_db", historyDatabase: "", inserts: true },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true },
+    { engine: "mysql", activeDatabase: "app_db", historyDatabase: "other_db", inserts: false },
+    { engine: "tidb", activeDatabase: "app_db", historyDatabase: "", inserts: true },
+    { engine: "tidb", activeDatabase: null, historyDatabase: "", inserts: true },
+    { engine: "tidb", activeDatabase: "app_db", historyDatabase: "other_db", inserts: false },
+    { engine: "clickhouse", activeDatabase: null, historyDatabase: "analytics", inserts: true },
+    { engine: "postgresql", activeDatabase: "sales archive", historyDatabase: "", inserts: true, source: "error" },
+    { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: " public ", inserts: true },
+    { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: "app_db", historySchema: " public ", inserts: false },
+    { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: "public", inserts: false },
+    { engine: "redis", activeDatabase: null, historyDatabase: "", inserts: false, source: "workbench" },
+    { engine: "mongodb", activeDatabase: null, historyDatabase: "", inserts: false, source: "workbench" },
+    { engine: "redis", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
+    { engine: "mongodb", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
+    { engine: "mongo", activeDatabase: null, historyDatabase: "", inserts: false, source: "history" },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", historyEngine: "oracle", inserts: false, source: "history" },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", historyEngine: "unknown", inserts: false, source: "history" },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true, source: "workbench", switchTo: "redis" },
+    { engine: "mysql", activeDatabase: null, historyDatabase: "", inserts: true, source: "workbench", switchTo: "mongo" },
+  ] as const)("scopes $engine BYOA drafts for $source ($historyEngine, $historyDatabase, $historySchema), inserts=$inserts, switch=$switchTo", async (scenario) => {
+    const { engine, activeDatabase, historyDatabase, inserts } = scenario;
+    const source = "source" in scenario ? scenario.source : "history";
+    const historyEngine = ("historyEngine" in scenario ? scenario.historyEngine : undefined) ?? engine;
+    const user = userEvent.setup();
+    const defaultSchema = source === "error" ? "sales reports" : " public ";
+    const activeSchema = engine === "postgresql" && source !== "error" ? defaultSchema : null;
+    const nativeMode = engine === "redis" ? "redis" : engine === "mongo" || engine === "mongodb" ? "mongo" : undefined;
+    const target = buildReadyTarget({
+      connectionContext: { engine },
+      ...(nativeMode ? { capability: { queryKind: nativeMode, editorMode: nativeMode, languageLabel: engine } } : {}),
+    });
+    if (engine === "postgresql") {
+      target.connections = [{
+        database: activeDatabase,
+        defaultSchema,
+        enabled: true,
+        environmentPolicy: "all_environments",
+        runtime: "secret_resolved",
+      }];
+      mockGetSchemaSchemas.mockResolvedValue({
+        targetResourceId: 30,
+        database: activeDatabase,
+        items: [{ name: defaultSchema }],
+        pageInfo: pageInfoFor([]),
+      });
+    }
+    const switchTo = "switchTo" in scenario ? scenario.switchTo : undefined;
+    const nativeTarget = switchTo ? buildReadyTarget({
+      resourceId: 31,
+      connectionContext: { engine: switchTo === "mongo" ? "mongodb" : "redis" },
+      capability: { queryKind: switchTo, editorMode: switchTo, languageLabel: switchTo },
+    }) : null;
+    mockGetQueryWorkspace.mockResolvedValueOnce({
+      version: 1,
+      updatedAt: "2026-12-05T12:00:00Z",
+      worksheets: [
+        { id: "source", name: "Source worksheet", targetResourceId: 30, activeDatabase, activeSchema, statement: "SELECT 0" },
+        ...(nativeTarget ? [{ id: "native", name: "Native worksheet", targetResourceId: 31, activeDatabase: null, statement: "" }] : []),
+      ],
+    });
+    mockListQueryExecutions.mockResolvedValue({
+      nextCursor: null,
+      items: [{
+        kind: "execution", id: 505, clientExecutionId: "cid-505", targetResourceId: 30, actor: { displayName: "Alice" },
+        engine: historyEngine, database: historyDatabase, schema: scenario.historySchema ?? "",
+        statementDigest: "sha256:abc", statementPreview: "SELECT 1",
+        canRestore: true, status: "success", rowCount: 1, durationMs: 1, createdAt: "2026-12-05T12:00:00Z",
+        errorCode: "", errorMessage: "",
+      }],
+    });
+    const proposedSql = "SELECT id FROM events LIMIT 2;";
+    const events = [
+      { seq: 1, type: "message.delta", payload: { delta: `\`\`\`sql\n${proposedSql}\n\`\`\`` } },
+      { seq: 2, type: "turn.completed", payload: { stopReason: "end_turn" } },
+    ].map((event) => `data: ${JSON.stringify({ ...event, sessionId: "session", turnId: "turn" })}\n\n`).join("");
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) return Response.json({
+        sessionToken: "token-test", expiresAt: "2026-12-05T20:00:00Z",
+        capabilities: {
+          protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0", mcpConfigured: false,
+          adapters: [{ id: "codex", displayName: "Codex", available: true }], workspaces: [],
+        },
+      });
+      if (url.endsWith("/v1/sessions")) return Response.json({ sessionId: "session" });
+      if (url.includes("/v1/sessions/session/events")) {
+        return new Response(events, { headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/v1/sessions/session/turns")) return Response.json({ turnId: "turn" }, { status: 202 });
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    }));
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={nativeTarget ? [target, nativeTarget] : [target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+            <ByoaCopilotDrawer />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await screen.findByRole("tab", { name: "Source worksheet" });
+      let trigger = "query-workbench-byoa-trigger";
+      if (source === "history") {
+        await user.click(screen.getByRole("tab", { name: /query history/i }));
+        await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
+        trigger = "history-detail-byoa-trigger";
+      } else if (source === "error") {
+        mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(408, "query_timeout", "Query timed out"));
+        await user.click(screen.getByRole("button", { name: "Run" }));
+        expect(mockExecuteQueryTarget.mock.lastCall?.[1]).toHaveProperty("database", "sales archive");
+        expect(mockExecuteQueryTarget.mock.lastCall?.[1]).not.toHaveProperty("schema");
+        await user.click(await screen.findByTestId("query-error-copy-agent-context"));
+        const pack = mockCopyToClipboard.mock.lastCall![0];
+        const envelope = JSON.parse(pack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+        expect(envelope).toMatchObject({ kind: "query_error", subject: { database: "sales archive", schema: "sales reports" } });
+        trigger = "query-error-byoa-trigger";
+      }
+      await user.click(await screen.findByTestId(trigger));
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
+      if (source === "error") {
+        const card = screen.getByTestId("byoa-attached-context-card");
+        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.db}: sales archive`);
+        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.schema}: sales reports`);
+      }
+      await user.click(screen.getByTestId("byoa-send-button"));
+      const insert = await screen.findByTestId("byoa-insert-sql-button");
+      if (nativeMode || historyEngine !== engine) {
+        expect(insert).toBeDisabled();
+        expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
+        return;
+      }
+      if (nativeTarget) {
+        expect(insert).toBeEnabled();
+        const destination = screen.getByRole("tab", { name: "Native worksheet" });
+        await user.click(destination);
+        expect(destination).toHaveAttribute("aria-selected", "true");
+        expect(insert).toBeDisabled();
+        expect(screen.getByText("Switch to a matching SQL worksheet to insert directly.")).toBeVisible();
+        expect(screen.queryByText(enMessages.byoa.sqlProposal.openWorkbenchHint)).not.toBeInTheDocument();
+        await user.click(screen.getByRole("tab", { name: "Source worksheet" }));
+        expect(insert).toBeEnabled();
+      }
+      await user.click(insert);
+
+      if (inserts) {
+        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+        await waitFor(() => expect(mockPutQueryWorkspace.mock.calls.at(-1)?.[1]).toEqual(
+          expect.arrayContaining([expect.objectContaining({
+            statement: proposedSql, activeDatabase, activeSchema: source === "error" ? defaultSchema : activeSchema,
+          })]),
+        ));
+      } else {
+        expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+        expect(screen.getByRole("tab", { name: "Source worksheet" })).toHaveAttribute("aria-selected", "true");
+      }
+      expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(source === "error" ? 1 : 0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves Unicode PostgreSQL database and schema names in Copy and Ask", async () => {
+    const user = userEvent.setup();
+    const target = {
+      ...buildReadyTarget({
+        displayName: "Orders PG Dev",
+        connectionContext: { environment: "Development", engine: "postgresql" },
+        availableActions: { run: true, explain: true },
+      }),
+      connections: [{
+        database: "销售 档案",
+        defaultSchema: "ventes été",
+        enabled: true,
+        environmentPolicy: "all_environments" as const,
+        runtime: "secret_resolved" as const,
+      }],
+    };
+    mockGetSchemaSchemas.mockResolvedValueOnce({
+      targetResourceId: 30,
+      database: "销售 档案",
+      items: [{ name: "ventes été" }],
+      pageInfo: pageInfoFor([]),
+    });
+    mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(504, "query_timeout", "boom"));
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+            <ByoaCopilotDrawer />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), "销售 档案");
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "ventes été");
+      const runButton = screen.getByRole("button", { name: /^Run$/ });
+      await waitFor(() => expect(runButton).toBeEnabled());
+      await user.click(runButton);
+      await user.click(await screen.findByTestId("query-error-copy-agent-context"));
+      const pack = mockCopyToClipboard.mock.lastCall![0];
+      const envelope = JSON.parse(pack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+      expect(envelope).toMatchObject({
+        kind: "query_error",
+        subject: { database: "销售 档案", schema: "ventes été" },
+      });
+
+      await user.click(await screen.findByTestId("query-error-byoa-trigger"));
+      expect(openWithContext).toHaveBeenCalledWith(expect.objectContaining({
+        envelope: expect.objectContaining({
+          subject: expect.objectContaining({ database: "销售 档案", schema: "ventes été" }),
+        }),
+        localQueryBinding: { targetId: 30, engine: "postgresql", database: "销售 档案", schema: "ventes été" },
+      }));
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps the failed MySQL run's database in Copilot and copied context after a catalog switch", async () => {
+    const user = userEvent.setup();
+    const target = buildReadyTarget();
+    mockGetSchemaDatabases.mockResolvedValue({
+      targetResourceId: target.resourceId,
+      defaultDatabase: "alpha",
+      items: [{ name: "alpha", isDefault: true }, { name: "beta", isDefault: false }],
+      pageInfo: { ...pageInfoFor([]), totalItems: 2 },
+    });
+    mockGetSchemaObjects.mockImplementation(async (_, params) => ({
+      targetResourceId: target.resourceId,
+      database: params!.database,
+      items: [],
+      pageInfo: pageInfoFor([]),
+    }));
+    mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(408, "query_timeout", "Query timed out"));
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await waitFor(() => expect(mockGetSchemaObjects).toHaveBeenCalledWith(30, expect.objectContaining({ database: "alpha" })));
+      await user.type(screen.getByRole("textbox", { name: /statement/i }), "SELECT 1");
+      await user.click(screen.getByRole("button", { name: /^Run$/ }));
+      const trigger = await screen.findByTestId("query-error-byoa-trigger");
+
+      fireEvent.keyDown(window, { key: "p", metaKey: true });
+      const navigator = await screen.findByRole("dialog", { name: /quick navigator/i });
+      await user.click(await within(navigator).findByRole("button", { name: "beta" }));
+      await waitFor(() => expect(mockGetSchemaObjects).toHaveBeenCalledWith(30, expect.objectContaining({ database: "beta" })));
+
+      const subject = { targetId: 30, engine: "mysql", database: "alpha", errorCode: "query_timeout" };
+      await user.click(trigger);
+      expect(openWithContext).toHaveBeenCalledWith(expect.objectContaining({
+        envelope: expect.objectContaining({ kind: "query_error", subject: expect.objectContaining(subject) }),
+        localQueryBinding: { targetId: 30, engine: "mysql", database: "alpha", schema: null },
+      }));
+      await user.click(screen.getByTestId("query-error-copy-agent-context"));
+      const pack = mockCopyToClipboard.mock.lastCall![0];
+      const envelope = JSON.parse(pack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+      expect(envelope).toMatchObject({ kind: "query_error", subject });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("withholds SQL insertion for an unsupported text-only target", async () => {
+    const user = userEvent.setup();
+    const target = buildReadyTarget({
+      connectionContext: { engine: "oracle" },
+      capability: { queryKind: "unsupported", editorMode: "text", languageLabel: "Oracle SQL" },
+    });
+    mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(403, "query_not_allowed", "Unsupported target"));
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useActions>["registerQueryInsertHandler"]>(() => () => {});
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), registerQueryInsertHandler, openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await user.click(await screen.findByTestId("query-workbench-byoa-trigger"));
+      const [insert, options] = registerQueryInsertHandler.mock.lastCall!;
+      expect(options).toEqual({ sqlSupported: false });
+      expect(openWithContext.mock.lastCall?.[0]).toMatchObject({
+        envelope: { subject: { targetId: 30 } },
+        localQueryBinding: undefined,
+      });
+      expect(insert({ sql: "SELECT 1", targetId: 30, engine: "oracle" })).toEqual({ ok: false, reason: "unavailable" });
+
+      await user.type(screen.getByRole("textbox", { name: /statement/i }), "SELECT 1");
+      await user.click(screen.getByRole("button", { name: /^Run$/ }));
+      await user.click(await screen.findByTestId("query-error-byoa-trigger"));
+      expect(openWithContext.mock.lastCall?.[0]).toMatchObject({
+        envelope: { kind: "query_error", subject: { targetId: 30, errorCode: "query_not_allowed" } },
+        localQueryBinding: undefined,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("withholds SQL insertion for a history row whose live target no longer supports SQL", async () => {
+    const user = userEvent.setup();
+    const target = buildReadyTarget({
+      capability: { queryKind: "unsupported", editorMode: "text", languageLabel: "Oracle SQL" },
+    });
+    mockListQueryExecutions.mockResolvedValue({
+      nextCursor: null,
+      items: [{
+        kind: "execution", id: 506, clientExecutionId: "cid-506", targetResourceId: 30, actor: { displayName: "Alice" },
+        engine: "mysql", database: "", schema: "",
+        statementDigest: "sha256:def", statementPreview: "SELECT 1",
+        canRestore: true, status: "success", rowCount: 1, durationMs: 1, createdAt: "2026-12-05T12:00:00Z",
+        errorCode: "", errorMessage: "",
+      }],
+    });
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const registerQueryInsertHandler = vi.fn<ReturnType<typeof useActions>["registerQueryInsertHandler"]>(() => () => {});
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), registerQueryInsertHandler, openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await user.click(await screen.findByRole("tab", { name: /query history/i }));
+      await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
+      await user.click(await screen.findByTestId("history-detail-byoa-trigger"));
+      expect(openWithContext.mock.lastCall?.[0]).toMatchObject({
+        envelope: { subject: { targetId: 30, engine: "mysql" } },
+        localQueryBinding: undefined,
+      });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("keeps an exact PostgreSQL draft destination while sanitizing bridge requests", async () => {
+    const user = userEvent.setup();
+    const database = "sales warehouse";
+    const schema = 'sales "reporting"';
+    const target = {
+      ...buildReadyTarget({
+        resourceId: 30,
+        displayName: "Orders PG Dev",
+        connectionContext: { environment: "Development", engine: "postgresql" },
+        availableActions: { run: true, explain: true },
+      }),
+      connections: [
+        {
+          database,
+          defaultSchema: "public",
+          enabled: true,
+          environmentPolicy: "all_environments" as const,
+          runtime: "secret_resolved" as const,
+        },
+        {
+          database: "orders",
+          defaultSchema: "public",
+          enabled: true,
+          environmentPolicy: "all_environments" as const,
+          runtime: "secret_resolved" as const,
+        },
+      ],
+    };
+    const otherTarget = buildReadyTarget({ resourceId: 31, displayName: "Other target" });
+    const store = new SchemaCatalog();
+    mockGetSchemaSchemas.mockResolvedValue({
+      targetResourceId: 30,
+      database,
+      items: [{ name: "public" }, { name: schema }],
+      pageInfo: pageInfoFor([]),
+    });
+
+    const encoder = new TextEncoder();
+    let emitTurn!: () => void;
+    const sseBody = new ReadableStream<Uint8Array>({
+      start(controller) {
+        emitTurn = () => {
+          const events = [
+          {
+            seq: 1,
+            timestamp: "2026-12-05T12:00:00Z",
+            sessionId: "sess_qb",
+            turnId: "turn_qb",
+            type: "turn.started",
+            payload: { turnId: "turn_qb" },
+          },
+          {
+            seq: 2,
+            timestamp: "2026-12-05T12:00:01Z",
+            sessionId: "sess_qb",
+            turnId: "turn_qb",
+            type: "message.delta",
+            payload: {
+              delta:
+                "Suggested read-only query:\n```sql\nSELECT id, status FROM public.orders WHERE status = 'open' LIMIT 10;\n```",
+            },
+          },
+          {
+            seq: 3,
+            timestamp: "2026-12-05T12:00:02Z",
+            sessionId: "sess_qb",
+            turnId: "turn_qb",
+            type: "turn.completed",
+            payload: { turnId: "turn_qb", stopReason: "end_turn" },
+          },
+          ];
+          for (const ev of events) {
+            controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
+          }
+          controller.close();
+        };
+      },
+    });
+
+    const bridgeFetch = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return new Response(
+          JSON.stringify({
+            sessionToken: "tok_qb_mem_only",
+            expiresAt: "2026-12-05T20:00:00Z",
+            capabilities: {
+              protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+              bridgeVersion: "0.1.0",
+              mcpConfigured: true,
+              adapters: [{ id: "codex", displayName: "Codex app-server", available: true }],
+              workspaces: [{ id: "ws-1", label: "orders-repo" }],
+            },
+          }),
+          { status: 200 },
+        );
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        return new Response(
+          JSON.stringify({
+            sessionId: "sess_qb",
+            adapter: "codex",
+            action: "query_assist",
+            workspaceId: "ws-1",
+            createdAt: "2026-12-05T12:00:00Z",
+          }),
+          { status: 201 },
+        );
+      }
+      if (url.includes("/v1/sessions/sess_qb/events")) {
+        return new Response(sseBody, {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      if (url.endsWith("/v1/sessions/sess_qb/turns")) {
+        emitTurn();
+        return new Response(JSON.stringify({ turnId: "turn_qb" }), { status: 202 });
+      }
+      throw new Error(`Unexpected bridge fetch: ${url}`);
+    });
+    vi.stubGlobal("fetch", bridgeFetch);
+
+    const renderSurface = (selected: QueryTarget = target, version = 0, primary: QueryTarget = target) => (
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <ByoaCopilotProvider>
+          <QueryEditorShell
+            targets={[primary, otherTarget]}
+            activeTarget={selected}
+            targetSelectionVersion={version}
+            onActiveTargetChange={() => {}}
+            schemaStore={store}
+          />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+
+    try {
+      const { rerender } = render(renderSurface());
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), database);
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), schema);
+      await user.click(screen.getByTestId("query-workbench-byoa-trigger"));
+      expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("Worksheet");
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-QB");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
+      await user.click(screen.getByTestId("byoa-send-button"));
+
+      for (const endpoint of ["/v1/sessions", "/turns"]) {
+        const request = bridgeFetch.mock.calls.find(([url]) => String(url).endsWith(endpoint));
+        const body = JSON.parse(String(request?.[1]?.body));
+        expect(body.context).toMatchObject({
+          schema: "controlhub.agent-context/v1", kind: "query_error", path: "/query",
+          subject: { targetId: 30, engine: "postgresql", database },
+        });
+        for (const key of ["schema", "errorCode"]) {
+          expect(body.context.subject).not.toHaveProperty(key);
+        }
+        expect(body).not.toHaveProperty("localQueryBinding");
+      }
+
+      const insert = await screen.findByTestId("byoa-insert-sql-button");
+      rerender(renderSurface(otherTarget, 1));
+      await waitFor(() => expect(screen.getByRole("tab", { name: /Worksheet 2/ })).toHaveAttribute("aria-selected", "true"));
+      await user.click(insert);
+      expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+
+      const disabled = { ...target, connections: target.connections.map((connection) => ({ ...connection, enabled: false })) };
+      rerender(renderSurface(disabled, 2, disabled));
+      await waitFor(() => expect(screen.getByRole("tab", { name: /Worksheet 1/ })).toHaveAttribute("aria-selected", "true"));
+      await user.click(insert);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+
+      const unresolved = { ...target, connections: target.connections.map((connection) => ({
+        ...connection, runtime: "secret_missing" as const,
+      })) };
+      rerender(renderSurface(unresolved, 2, unresolved));
+      await user.click(insert);
+      expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+
+      rerender(renderSurface(target, 2));
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), "orders");
+      await user.click(insert);
+      expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), database);
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "public");
+      await user.click(insert);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).not.toBeInTheDocument();
+      await user.selectOptions(screen.getByTestId("pg-schema-select"), schema);
+      await user.click(insert);
+      expect(await screen.findByRole("tab", { name: /Worksheet 3/ })).toHaveAttribute("aria-selected", "true");
+      expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(
+        "SELECT id, status FROM public.orders WHERE status = 'open' LIMIT 10;",
+      );
+      expect(screen.getByTestId("pg-connection-select")).toHaveValue(database);
+      expect(screen.getByTestId("pg-schema-select")).toHaveValue(schema);
+      expect(mockExecuteQueryTarget).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

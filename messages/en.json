@@ -2615,5 +2615,206 @@
     "saving": "Saving…",
     "deleting": "Deleting…",
     "actions": "Actions"
+  },
+  "byoa": {
+    "topbarToggle": "BYOA",
+    "topbarAriaLabel": "BYOA Copilot",
+    "topbarStatus": {
+      "idle": "Not paired with a local bridge",
+      "connected": "Paired with local bridge",
+      "streaming": "Local agent is responding",
+      "approval": "Local agent is waiting for approval"
+    },
+    "drawerTitle": "BYOA Copilot",
+    "drawerAriaLabel": "BYOA Copilot drawer",
+    "closeDrawer": "Close BYOA Copilot",
+    "triggerLabel": "Ask local agent",
+    "status": {
+      "disconnected": "Disconnected",
+      "pairing": "Pairing…",
+      "connected": "Connected",
+      "starting": "Starting turn…",
+      "streaming": "Streaming",
+      "reconnecting": "Reconnecting…",
+      "canceling": "Stopping…",
+      "completed": "Turn completed",
+      "canceled": "Turn canceled",
+      "error": "Turn interrupted",
+      "approvalRequired": "Approval required"
+    },
+    "pairing": {
+      "heading": "Pair with local agent bridge",
+      "description": "Connect only to a local loopback bridge. Session credentials stay in memory and are never written to browser storage.",
+      "bridgeUrlLabel": "Bridge URL (loopback only)",
+      "bridgeUrlPlaceholder": "http://127.0.0.1:4318",
+      "bridgeUrlInvalid": "Only local loopback URLs (127.0.0.1, localhost, or [::1]) are permitted.",
+      "codeLabel": "One-time pairing code",
+      "codePlaceholder": "Paste code printed by bridge",
+      "showCode": "Show pairing code",
+      "hideCode": "Hide pairing code",
+      "connect": "Connect",
+      "connecting": "Connecting…",
+      "cancel": "Cancel",
+      "setupToggle": "Start local bridge",
+      "setupCopy": "Copy command",
+      "setupCopied": "Copied",
+      "setupSafariNote": "Safari blocks HTTP loopback from HTTPS origins. Start the bridge with --tls-cert and --tls-key when accessing ControlHub over HTTPS in Safari."
+    },
+    "controls": {
+      "disconnect": "Disconnect",
+      "retryDisconnect": "Retry disconnect",
+      "clearLocally": "Clear locally",
+      "resetSession": "New session",
+      "adapterLabel": "Adapter",
+      "adapterUnavailable": "{name} (unavailable)",
+      "workspaceLabel": "Workspace",
+      "workspaceSandboxOnly": "Read-only sandbox (no local workspace)",
+      "workspaceScratchOnly": "Empty scratch workspace (runtime-managed isolation)",
+      "mcpReady": "MCP ready",
+      "mcpNotConfigured": "MCP not configured"
+    },
+    "teardown": {
+      "pendingMessage": "{count, plural, one {# previous local agent session could not be closed.} other {# previous local agent sessions could not be closed.}}",
+      "retryClose": "Retry close",
+      "retrying": "Closing…"
+    },
+    "actions": {
+      "query_assist": "Query Assist",
+      "investigation_draft": "Investigation Draft",
+      "topology_qa": "Topology Q&A"
+    },
+    "context": {
+      "attachedHeading": "Attached surface",
+      "emptyTitle": "Attach a control-plane surface to begin",
+      "emptyDescription": "BYOA Copilot operates strictly on grounded ControlHub surfaces rather than open-ended chat. Click \"Ask local agent\" from one of these views:",
+      "surfaceQuery": "Query Workbench — worksheets, query errors, Explain plans, and execution history",
+      "surfaceInvestigation": "Service & Saved Investigations — correlate deployments and dependencies",
+      "surfaceTopology": "Resource & Environment Topology — blast-radius and dependency impact",
+      "redactedBadge": "Execution redacted",
+      "mcpToolsLabel": "Recommended MCP tools",
+      "draftScopeNote": "save_investigation_draft requires explicit investigations:draft token scope",
+      "chips": {
+        "target": "target",
+        "engine": "engine",
+        "db": "db",
+        "schema": "schema",
+        "error": "error",
+        "exec": "exec",
+        "service": "service",
+        "run": "run",
+        "root": "root",
+        "node": "node",
+        "env": "env",
+        "depth": "depth"
+      },
+      "kinds": {
+        "query_worksheet": "Worksheet",
+        "query_error": "Query error",
+        "query_explain": "Explain plan",
+        "query_execution": "Execution record",
+        "service_investigation": "Live service investigation",
+        "saved_investigation": "Saved investigation",
+        "topology": "Topology graph"
+      }
+    },
+    "quickPrompts": {
+      "query_assist": {
+        "explain": "Explain / optimize plan",
+        "diagnose": "Diagnose error",
+        "draftSql": "Draft read-only SELECT"
+      },
+      "investigation_draft": {
+        "correlate": "Correlate with local code & draft findings",
+        "dependencies": "Assess dependency & deployment impact"
+      },
+      "topology_qa": {
+        "blastRadius": "Analyze blast radius & dependencies",
+        "spof": "Identify single points of failure"
+      }
+    },
+    "composer": {
+      "promptLabel": "Ask about attached scope",
+      "promptPlaceholder": "Describe what to inspect using local code and read-only MCP tools…",
+      "send": "Send",
+      "stop": "Stop",
+      "stopping": "Stopping…",
+      "noAdapterAvailable": "No local agent adapter is available on this bridge."
+    },
+    "transcript": {
+      "you": "You",
+      "assistant": "Local agent",
+      "reasoningToggle": "Reasoning",
+      "statusCanceled": "Canceled",
+      "statusFailed": "Failed",
+      "toolRunning": "Running",
+      "toolCompleted": "Done",
+      "toolFailed": "Failed"
+    },
+    "sqlProposal": {
+      "badge": "SQL draft",
+      "insertButton": "Insert draft into worksheet",
+      "inserted": "Inserted into draft",
+      "insertHelper": "Loads into the draft only — Backend enforces read-only governance when you click Run",
+      "openWorkbenchHint": "Open Query Workbench to insert directly",
+      "sqlWorksheetRequired": "Switch to a matching SQL worksheet to insert directly.",
+      "copyButton": "Copy SQL",
+      "copied": "Copied",
+      "limitReached": "Worksheet limit reached — close a tab first",
+      "capacityReached": "Workspace storage budget full",
+      "unavailable": "Active target does not accept SQL drafts",
+      "targetMismatch": "This draft was generated for a different target, database, or schema. Switch this worksheet to that target before inserting."
+    },
+    "sql": {
+      "reloading": "Workspace is reloading. Try inserting again in a moment."
+    },
+    "approval": {
+      "badge": "Action approval required",
+      "kinds": {
+        "command": "Command execution",
+        "file_change": "File change",
+        "permission": "Permission request"
+      },
+      "commandLabel": "Command",
+      "cwdLabel": "Directory",
+      "approve": "Approve",
+      "decline": "Decline",
+      "cancelTurn": "Cancel turn",
+      "submitting": "Sending decision…",
+      "unsupportedOption": "This option is not supported and cannot be approved here.",
+      "optionKinds": {
+        "allow_once": "Allow once",
+        "allow_always": "Allow always",
+        "reject_once": "Reject once",
+        "reject_always": "Reject always"
+      },
+      "helper": "ControlHub never auto-approves local agent actions."
+    },
+    "errors": {
+      "unauthorized": "Pairing code or session was rejected or expired. Pair again.",
+      "rate_limited": "Pairing is temporarily locked due to too many failed attempts. Restart the local bridge to generate a new code.",
+      "network_error": "Unable to reach the local bridge. Check the loopback address and start the bridge with --allow-origin for this console.",
+      "turn_in_progress": "A turn is already in progress on this session.",
+      "forbidden": "The local bridge rejected the request. Check the loopback address and --allow-origin setting.",
+      "session_limit_reached": "The local bridge reached its session limit. Close a session or restart it.",
+      "adapter_unavailable": "The selected local agent adapter is unavailable.",
+      "internal_error": "The local bridge hit an internal error. Check its logs.",
+      "payload_too_large": "The request or response exceeded the local bridge payload limit.",
+      "protocol_mismatch": "The local bridge speaks an incompatible protocol version. Upgrade controlhub-agent-bridge.",
+      "invalid_response": "The local bridge did not acknowledge the turn. Send the prompt again.",
+      "bad_request": "The local bridge rejected the request shape.",
+      "not_found": "The local bridge no longer knows this session or approval.",
+      "invalid_loopback_url": "Bridge URL must be a local loopback origin (127.0.0.1, localhost, or [::1]).",
+      "unknown_error": "The local bridge failed with an unrecognized error.",
+      "stream_disconnected": "The event stream disconnected before the turn finished.",
+      "process_exited": "The local agent process exited before the turn finished. Restart the bridge or adapter, then send the prompt again.",
+      "replay_gap": "The bridge no longer retains this turn's earlier events. Send a new prompt to continue.",
+      "turn_failed": "The local agent turn failed.",
+      "turn_canceled": "The local agent turn was canceled.",
+      "turn_interrupted": "The bridge could not confirm cancellation. The session was closed locally. You can send a new prompt.",
+      "approval_failed": "The approval decision could not be applied.",
+      "session_expired": "Bridge session expired. Pair again to continue.",
+      "disconnectFailed": "Bridge revocation could not be confirmed.",
+      "disconnectFailedDetail": "The local bridge may still hold an authorized session and the agent process may still be running. Retry the disconnect, or clear the connection locally if the bridge is already stopped."
+    }
   }
 }

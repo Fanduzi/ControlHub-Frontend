@@ -7,6 +7,13 @@ const utf8 = new TextEncoder();
 
 export type SqlFileError = "type" | "size" | "text" | "read";
 
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+
+// Go's JSON decoder turns a lone surrogate into U+FFFD, so its 3-byte form is what the server counts.
+function replaceLoneSurrogates(value: string): string {
+  return value.toWellFormed?.() ?? value.replace(LONE_SURROGATE, "\uFFFD");
+}
+
 function isSqlFileText(text: string): boolean {
   // Reject invisible formatting and non-text code points, but keep editor whitespace.
   return !!text.trim() && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\p{Cf}\p{Cs}\u2028\u2029]/u.test(text);
@@ -39,9 +46,25 @@ export async function readWorksheetSqlFile(file: Pick<File, "name" | "size" | "a
   }
 }
 
+// Go's JSON decoder turns a lone surrogate into U+FFFD, so its 3-byte form is what the server counts.
+// The preflight, the HTTP body, and the client's saved signature must all use this exact projection.
+export function normalizeWorkspaceWorksheetsForPersistence(
+  worksheets: readonly QueryWorkspaceWorksheet[],
+): QueryWorkspaceWorksheet[] {
+  return worksheets.map(({ id, name, targetResourceId, statement, activeDatabase, activeSchema }) => ({
+    id: replaceLoneSurrogates(id),
+    name: replaceLoneSurrogates(name),
+    targetResourceId,
+    statement: replaceLoneSurrogates(statement),
+    activeDatabase: activeDatabase == null ? null : replaceLoneSurrogates(activeDatabase),
+    ...(activeSchema != null ? { activeSchema: replaceLoneSurrogates(activeSchema) } : {}),
+  }));
+}
+
 export function workspaceSnapshotFits(worksheets: readonly QueryWorkspaceWorksheet[]): boolean {
   if (worksheets.some(({ statement }) => statement.length > MAX_SQL_DRAFT_BYTES || utf8.encode(statement).length > MAX_SQL_DRAFT_BYTES)) return false;
+  const serializable = normalizeWorkspaceWorksheetsForPersistence(worksheets);
   // Go's JSON encoder escapes HTML-sensitive characters and Unicode line separators.
-  const json = JSON.stringify(worksheets).replace(/[<>&\u2028\u2029]/g, "\\u0000");
+  const json = JSON.stringify(serializable).replace(/[<>&\u2028\u2029]/g, "\\u0000");
   return utf8.encode(json).length <= MAX_WORKSPACE_BYTES;
 }

@@ -1,8 +1,8 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
-import { act } from "react";
+import { act, useState } from "react";
 
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
@@ -56,10 +56,21 @@ vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
+vi.mock("@/lib/auth-role", () => ({ useAdminRole: () => false }));
+
+vi.mock("@/services/resources", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/services/resources")>(),
+  getEffectiveValues: vi.fn().mockResolvedValue({ values: {} }),
+}));
+
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ResourceDetailSheet } from "@/components/resources/resource-detail-sheet";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { copyToClipboard } from "@/lib/clipboard";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { TopologyPanel } from "@/components/blocks/topology-panel";
 import type { TopologyResponse } from "@/types/resource";
+import type { ResourceListViewModel } from "@/types/view-models";
 
 const mockGetTopology = vi.mocked(getResourceTopology);
 const mockGetEnvironmentTopology = vi.mocked(getEnvironmentTopology);
@@ -1035,5 +1046,228 @@ describe("TopologyPanel", () => {
     const copied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
     const envelope = JSON.parse(copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
     expect(envelope.subject).toMatchObject({ rootResourceId: 1, depth: 1, truncated: false });
+  });
+
+  it.each([false, true])("closes BYOA and opens fullscreen on the same Expand click (urlSync=%s)", async (urlSync) => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ByoaCopilotProvider>
+        <TopologyPanel resourceId={1} urlSync={urlSync} initialTopology={mockTopologyResponse} />
+        <ByoaCopilotDrawer />
+      </ByoaCopilotProvider>,
+    );
+    await user.click(await screen.findByTestId("topology-byoa-trigger"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeVisible();
+    await user.click(screen.getByTestId("topology-expand-button"));
+    if (urlSync) {
+      expect(push).toHaveBeenCalledWith("/resources/1?topologyExpanded=1");
+      expect(searchParams.has("topologyExpanded")).toBe(false);
+    }
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
+    expect(screen.getByTestId("topology-expanded-overlay")).toBeVisible();
+
+    await user.click(screen.getByTestId("topology-exit-expanded"));
+    expect(screen.queryByTestId("topology-expanded-overlay")).toBeNull();
+    await user.click(screen.getByTestId("topology-byoa-trigger"));
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(screen.queryByTestId("topology-expanded-overlay")).toBeNull();
+  });
+
+  it("preserves pending URL expansion when changing depth before navigation commits", async () => {
+    const user = userEvent.setup();
+    renderWithProviders(
+      <ByoaCopilotProvider>
+        <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
+        <ByoaCopilotDrawer />
+      </ByoaCopilotProvider>,
+    );
+    await user.click(await screen.findByTestId("topology-byoa-trigger"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeVisible();
+    await user.click(screen.getByTestId("topology-expand-button"));
+    expect(push).toHaveBeenNthCalledWith(1, "/resources/1?topologyExpanded=1");
+    expect(searchParams.has("topologyExpanded")).toBe(false);
+
+    const overlay = screen.getByTestId("topology-expanded-overlay");
+    await user.click(within(overlay).getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+    expect(push).toHaveBeenNthCalledWith(2, "/resources/1?topologyExpanded=1&topologyDepth=2");
+  });
+
+  it("preserves the expanded history entry after collapsing an uncommitted expansion", async () => {
+    const user = userEvent.setup();
+    const panel = () => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(panel());
+
+    await user.click(screen.getByTestId("topology-expand-button"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1?topologyExpanded=1");
+    expect(searchParams.has("topologyExpanded")).toBe(false);
+    await user.click(screen.getByTestId("topology-exit-expanded"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1");
+    expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+
+    searchParams = new URLSearchParams("topologyExpanded=1");
+    rerender(panel());
+    const overlay = screen.getByTestId("topology-expanded-overlay");
+    await user.click(within(overlay).getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1?topologyExpanded=1&topologyDepth=2");
+  });
+
+  it("hands focus to BYOA and restores it to Expand after reopening fullscreen via Browser Back", async () => {
+    const user = userEvent.setup();
+    searchParams = new URLSearchParams("topologyExpanded=1");
+    const surface = () => (
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>
+          <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(surface());
+    const trigger = await screen.findByTestId("topology-expanded-byoa-trigger");
+    expect(screen.queryByTestId("topology-byoa-trigger")).not.toBeInTheDocument();
+    await user.click(trigger);
+    expect(push).toHaveBeenCalledWith("/resources/1");
+    expect(searchParams.get("topologyExpanded")).toBe("1");
+    expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+    expect(screen.getByTestId("topology-byoa-trigger")).toBeInTheDocument();
+    expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+
+    searchParams = new URLSearchParams();
+    rerender(surface());
+    searchParams = new URLSearchParams("topologyExpanded=1");
+    rerender(surface());
+    expect(screen.queryByTestId("topology-expanded-overlay")).not.toBeInTheDocument();
+    expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(await screen.findByTestId("topology-expanded-byoa-trigger")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByTestId("byoa-copilot-drawer")).not.toBeInTheDocument());
+
+    await user.click(screen.getByTestId("topology-exit-expanded"));
+    expect(push).toHaveBeenLastCalledWith("/resources/1");
+    searchParams = new URLSearchParams();
+    rerender(surface());
+    await waitFor(() => expect(screen.getByTestId("topology-expand-button")).toHaveFocus());
+  });
+
+  it.each(["toolbar", "node popup"])("closes the resource detail sheet when its compact topology %s opens BYOA", async (source) => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const resource: ResourceListViewModel = {
+      ...mockTopologyResponse.nodes[0]!,
+      resourceType: "database_cluster",
+      environmentName: "Production",
+      ownerName: "Database Team",
+      labels: {},
+      createdAt: "2026-04-11T12:00:00Z",
+      updatedAt: "2026-04-11T12:00:00Z",
+      archivedAt: null,
+      archivedBy: null,
+      archiveReason: null,
+      isArchived: false,
+    };
+    mockGetTopology.mockResolvedValueOnce(mockTopologyResponse);
+
+    function Surface() {
+      const [open, setOpen] = useState(true);
+      return (
+        <ByoaCopilotProvider>
+          <ResourceDetailSheet
+            open={open}
+            onOpenChange={(nextOpen) => {
+              onOpenChange(nextOpen);
+              setOpen(nextOpen);
+            }}
+            resource={resource}
+          />
+          <ByoaCopilotDrawer />
+        </ByoaCopilotProvider>
+      );
+    }
+
+    renderWithProviders(<Surface />);
+    const sheet = screen.getByRole("dialog", { name: resource.displayName });
+    const toolbarTrigger = within(sheet).getByTestId("topology-byoa-trigger");
+    await waitFor(() => expect(toolbarTrigger).toBeEnabled());
+    if (source === "node popup") {
+      await user.click(within(sheet).getByTestId("topology-node-2"));
+      await user.click(await screen.findByTestId("topology-node-byoa-trigger"));
+    } else {
+      await user.click(toolbarTrigger);
+    }
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+    expect(screen.queryByRole("dialog", { name: resource.displayName })).not.toBeInTheDocument();
+    const drawer = await screen.findByRole("complementary", { name: en.byoa.drawerAriaLabel });
+    expect(within(drawer).getByRole("button", { name: en.byoa.closeDrawer })).toHaveFocus();
+  });
+
+  it("wires BYOA topology_qa trigger across control bar and node popup while disabling during refetch", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    pathname = "/resources/1";
+    searchParams = new URLSearchParams();
+
+    let resolveRefetch!: (value: TopologyResponse) => void;
+    mockGetTopology
+      .mockResolvedValueOnce(mockTopologyResponse)
+      .mockImplementationOnce(
+        () => new Promise<TopologyResponse>((resolve) => { resolveRefetch = resolve; }),
+      );
+
+    renderWithProviders(
+      <ByoaCopilotProvider>
+        <TopologyPanel resourceId={1} />
+        <ByoaCopilotDrawer />
+      </ByoaCopilotProvider>,
+    );
+
+    const barByoaButton = await screen.findByTestId("topology-byoa-trigger");
+    await waitFor(() => expect(barByoaButton).toBeEnabled());
+
+    // Open BYOA from bar -> attaches topology_qa with canonical root path
+    await user.click(barByoaButton);
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+    expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/1");
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+
+    // Both the expanded toolbar and a node detail opened within it hand off focus to BYOA.
+    await user.click(screen.getByTestId("topology-expand-button"));
+    const expanded = await screen.findByTestId("topology-expanded-overlay");
+    await user.click(within(expanded).getByTestId("topology-expanded-byoa-trigger"));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: en.topology.title })).not.toBeInTheDocument();
+      expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+    });
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+
+    await user.click(screen.getByTestId("topology-expand-button"));
+    await user.click(within(await screen.findByTestId("topology-expanded-overlay")).getByTestId("topology-node-2"));
+    const nodeByoaButton = await screen.findByTestId("topology-node-byoa-trigger");
+    await user.click(nodeByoaButton);
+    expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
+    expect(screen.getByTestId("byoa-attached-context-card")).toHaveTextContent("/resources/1");
+    await waitFor(() => {
+      expect(screen.queryByTestId("topology-node-popup")).not.toBeInTheDocument();
+      expect(screen.queryByRole("dialog", { name: en.topology.title })).not.toBeInTheDocument();
+      expect(screen.getByTestId("byoa-drawer-close")).toHaveFocus();
+    });
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+
+    // Trigger refetch -> BYOA trigger disables until committed
+    const restoredTrigger = screen.getByTestId("topology-byoa-trigger");
+    await user.click(screen.getByTestId("topology-depth-select"));
+    await user.click(screen.getByTestId("topology-depth-2"));
+    await waitFor(() => expect(restoredTrigger).toBeDisabled());
+
+    await act(async () => {
+      resolveRefetch({ ...mockTopologyResponse, depth: 2 });
+    });
+    await waitFor(() => expect(restoredTrigger).toBeEnabled());
   });
 });

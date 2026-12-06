@@ -1,5 +1,6 @@
 import { apiClient } from "@/services/api-client";
 import { toQueryExecuteError } from "@/services/query-executions";
+import { normalizeWorkspaceWorksheetsForPersistence } from "@/lib/worksheet-sql-file";
 import type {
   QueryWorkspace,
   QueryWorkspacePutRequest,
@@ -19,7 +20,10 @@ export async function putQueryWorkspace(
   worksheets: readonly QueryWorkspaceWorksheet[],
   signal?: AbortSignal,
 ): Promise<QueryWorkspace> {
-  const body: QueryWorkspacePutRequest = { expectedVersion, worksheets };
+  const body: QueryWorkspacePutRequest = {
+    expectedVersion,
+    worksheets: normalizeWorkspaceWorksheetsForPersistence(worksheets),
+  };
   try {
     return await apiClient<QueryWorkspace>("/query-workspace", {
       method: "PUT",

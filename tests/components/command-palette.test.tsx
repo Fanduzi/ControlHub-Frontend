@@ -1,6 +1,6 @@
 import { NextIntlClientProvider } from "next-intl";
 import userEvent from "@testing-library/user-event";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CommandPalette } from "@/components/app-shell/command-palette";
@@ -61,6 +61,38 @@ describe("CommandPalette", () => {
       { id: 7, name: "Production", slug: "production", description: "", createdAt: "2026-01-01T00:00:00Z" },
     ]);
     routerPushMock.mockReset();
+  });
+
+  it("blocks the command shortcut while the BYOA modal owns focus", () => {
+    const onOpenChange = vi.fn();
+    const surface = (modalOpen: boolean) => (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        {modalOpen && <button autoFocus data-byoa-modal-open="true">Close BYOA</button>}
+        <CommandPalette open={false} onOpenChange={onOpenChange} />
+      </NextIntlClientProvider>
+    );
+    const { rerender } = render(surface(true));
+    const close = screen.getByRole("button", { name: "Close BYOA" });
+    expect(fireEvent.keyDown(close, { key: "k", metaKey: true })).toBe(false);
+    expect(close).toHaveFocus();
+    expect(onOpenChange).not.toHaveBeenCalled();
+    rerender(surface(false));
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true });
+    expect(onOpenChange).toHaveBeenCalledWith(true);
+  });
+
+  it("closes an open command palette with the shortcut while a BYOA modal owns focus", () => {
+    const onOpenChange = vi.fn();
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <button autoFocus data-byoa-modal-open="true">Close BYOA</button>
+        <CommandPalette open onOpenChange={onOpenChange} />
+      </NextIntlClientProvider>,
+    );
+
+    fireEvent.keyDown(screen.getByRole("combobox"), { key: "k", metaKey: true });
+
+    expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
   it("shows the create-resource command for administrators", () => {

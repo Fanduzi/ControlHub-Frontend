@@ -151,8 +151,27 @@ export function QueryWorkbench({
   const [isResizingObjects, setIsResizingObjects] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [mobileObjectsOpen, setMobileObjectsOpen] = useState(false);
+  const desktopObjectsTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileObjectsTriggerRef = useRef<HTMLButtonElement>(null);
   const objectsPaneWidthRef = useRef(objectsPaneWidth);
+  const workbenchRef = useRef<HTMLDivElement>(null);
+  const [workbenchWidth, setWorkbenchWidth] = useState<number | null>(null);
+  const compactObjectsLayout = workbenchWidth !== null && workbenchWidth < 720;
+  const maxInlineObjectsWidth = workbenchWidth === null
+    ? getMaxObjectsWidth()
+    : Math.max(MIN_OBJECTS_WIDTH, Math.floor(workbenchWidth * 0.4));
+  const inlineObjectsWidth = workbenchWidth === null ? objectsPaneWidth : Math.min(objectsPaneWidth, maxInlineObjectsWidth);
+  const maxObjectsResizeWidth = Math.min(getMaxObjectsWidth(), maxInlineObjectsWidth);
+
+  useEffect(() => {
+    const workbench = workbenchRef.current;
+    if (!workbench || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0) setWorkbenchWidth(entry.contentRect.width);
+    });
+    observer.observe(workbench);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const storedOpen = window.localStorage.getItem(OBJECTS_PANE_STORAGE_KEY) === "true";
@@ -206,13 +225,13 @@ export function QueryWorkbench({
     document.body.classList.add("select-none", "cursor-col-resize");
 
     const startX = event.clientX;
-    const startWidth = objectsPaneWidthRef.current;
+    const startWidth = inlineObjectsWidth;
     let finished = false;
 
     function handlePointerMove(moveEvent: PointerEvent) {
       if (moveEvent.pointerId !== pointerId) return;
       const nextWidth = Math.min(
-        getMaxObjectsWidth(),
+        maxObjectsResizeWidth,
         Math.max(MIN_OBJECTS_WIDTH, startWidth + moveEvent.clientX - startX),
       );
       objectsPaneWidthRef.current = nextWidth;
@@ -606,7 +625,7 @@ export function QueryWorkbench({
   const hasEditor = activeTarget && !(activeTarget.availableActions.clickHousePreview && !activeTarget.availableActions.run);
 
   return (
-    <div className="flex min-h-0 flex-col gap-0">
+    <div ref={workbenchRef} className="flex min-h-0 min-w-0 flex-col gap-0">
       {!hasEditor && <div className="flex justify-end border-b border-border px-3 py-2">
         <PersonalQueryHistory key={aiExecutionId ?? "recent"} initialExecutionId={aiExecutionId} />
       </div>}
@@ -630,8 +649,10 @@ export function QueryWorkbench({
             searchError={hasCurrentSearchError}
             onRetrySearch={retrySearch}
             objectsOpen={objectsOpen}
+            compactObjectsLayout={compactObjectsLayout}
             onObjectsToggle={() => setObjectsOpen((prev) => !prev)}
             onMobileObjectsOpenChange={setMobileObjectsOpen}
+            desktopObjectsTriggerRef={desktopObjectsTriggerRef}
             mobileObjectsTriggerRef={mobileObjectsTriggerRef}
             environmentScoped={typeof environmentId === "number"}
             onShowAllEnvironments={showAllEnvironments}
@@ -668,11 +689,11 @@ export function QueryWorkbench({
             <div data-testid="query-workbench-grid" className="flex min-h-0 min-w-0 flex-1">
             {/* Desktop objects pane — only mount explorer when open so locked
                 targets never issue unsolicited schema requests. */}
-            {objectsOpen && (
+            {objectsOpen && !compactObjectsLayout && (
               <>
                 <aside
                   className="hidden shrink-0 border-r border-border bg-card overflow-y-auto lg:block"
-                  style={{ width: objectsPaneWidth }}
+                  style={{ width: inlineObjectsWidth }}
                   aria-label={t("schema.objectsLabel")}
                 >
                   <div className="flex items-center justify-between border-b border-border px-3 py-2">
@@ -716,26 +737,19 @@ export function QueryWorkbench({
                   role="separator"
                   aria-orientation="vertical"
                   aria-valuemin={MIN_OBJECTS_WIDTH}
-                  aria-valuemax={getMaxObjectsWidth()}
-                  aria-valuenow={objectsPaneWidth}
+                  aria-valuemax={maxObjectsResizeWidth}
+                  aria-valuenow={inlineObjectsWidth}
                   aria-label={t("schema.resizeObjects")}
                   tabIndex={0}
                   onPointerDown={handleObjectsResizePointerDown}
                   onKeyDown={(e) => {
                     const step = e.shiftKey ? 20 : 10;
-                    if (e.key === "ArrowLeft") {
-                      setObjectsPaneWidth((prev) => {
-                        const next = Math.max(MIN_OBJECTS_WIDTH, prev - step);
-                        window.localStorage.setItem(OBJECTS_WIDTH_STORAGE_KEY, String(next));
-                        return next;
-                      });
-                    } else if (e.key === "ArrowRight") {
-                      setObjectsPaneWidth((prev) => {
-                        const next = Math.min(getMaxObjectsWidth(), prev + step);
-                        window.localStorage.setItem(OBJECTS_WIDTH_STORAGE_KEY, String(next));
-                        return next;
-                      });
-                    }
+                    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                    const delta = e.key === "ArrowLeft" ? -step : step;
+                    const next = Math.max(MIN_OBJECTS_WIDTH, Math.min(maxObjectsResizeWidth, inlineObjectsWidth + delta));
+                    if (next === inlineObjectsWidth) return;
+                    setObjectsPaneWidth(next);
+                    window.localStorage.setItem(OBJECTS_WIDTH_STORAGE_KEY, String(next));
                   }}
                   data-dragging={isResizingObjects ? "true" : undefined}
                   className="group hidden w-1.5 cursor-col-resize touch-none items-center justify-center bg-muted/30 transition-colors duration-[var(--motion-micro)] hover:bg-primary/20 data-[dragging=true]:bg-primary/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 lg:flex"
@@ -754,7 +768,10 @@ export function QueryWorkbench({
                 side="bottom"
                 className="max-h-[85dvh] overflow-y-auto"
                 showCloseButton={false}
-                finalFocus={mobileObjectsTriggerRef}
+                finalFocus={() => {
+                  const desktopTrigger = desktopObjectsTriggerRef.current;
+                  return desktopTrigger?.getClientRects().length ? desktopTrigger : mobileObjectsTriggerRef.current;
+                }}
               >
                 <SheetHeader className="flex flex-row items-start justify-between gap-2 pr-2">
                   <SheetTitle>{t("schema.title")}</SheetTitle>
@@ -880,8 +897,10 @@ type QueryContextBarProps = {
   searchError: boolean;
   onRetrySearch: () => void;
   objectsOpen: boolean;
+  compactObjectsLayout: boolean;
   onObjectsToggle: () => void;
   onMobileObjectsOpenChange: (open: boolean) => void;
+  desktopObjectsTriggerRef: RefObject<HTMLButtonElement | null>;
   mobileObjectsTriggerRef: RefObject<HTMLButtonElement | null>;
   environmentScoped: boolean;
   onShowAllEnvironments: () => void;
@@ -907,8 +926,10 @@ function QueryContextBar({
   searchError,
   onRetrySearch,
   objectsOpen,
+  compactObjectsLayout,
   onObjectsToggle,
   onMobileObjectsOpenChange,
+  desktopObjectsTriggerRef,
   mobileObjectsTriggerRef,
   environmentScoped,
   onShowAllEnvironments,
@@ -999,27 +1020,28 @@ function QueryContextBar({
         </Badge>
       </div>
 
-      <div className="ml-auto flex shrink-0 items-center gap-2">
-        {/* Desktop objects toggle — accessible name from localized visible text. */}
-        <Button
-          type="button"
-          variant={objectsOpen ? "secondary" : "ghost"}
-          size="sm"
-          className="hidden h-7 gap-1.5 text-xs lg:inline-flex"
-          onClick={onObjectsToggle}
-          aria-pressed={objectsOpen}
-        >
-          <ListTree className="size-3.5" aria-hidden />
-          {t("schema.objectsLabel")}
-        </Button>
+      <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+        {!compactObjectsLayout && (
+          <Button
+            ref={desktopObjectsTriggerRef}
+            type="button"
+            variant={objectsOpen ? "secondary" : "ghost"}
+            size="sm"
+            className="hidden h-7 gap-1.5 text-xs lg:inline-flex"
+            onClick={onObjectsToggle}
+            aria-pressed={objectsOpen}
+          >
+            <ListTree className="size-3.5" aria-hidden />
+            {t("schema.objectsLabel")}
+          </Button>
+        )}
 
-        {/* Mobile objects toggle — focus returns here when the sheet closes. */}
         <Button
           ref={mobileObjectsTriggerRef}
           type="button"
           variant="ghost"
           size="sm"
-          className="h-7 gap-1.5 text-xs lg:hidden"
+          className={cn("h-7 gap-1.5 text-xs", !compactObjectsLayout && "lg:hidden")}
           onClick={() => onMobileObjectsOpenChange(true)}
           aria-label={t("schema.openObjects")}
         >

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 
 import { PageHeader } from "@/components/blocks/page-header";
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { RerunInvestigationButton } from "@/components/investigations/rerun-investigation-button";
 import { SavedInvestigationView } from "@/components/investigations/saved-investigation-view";
@@ -54,6 +55,11 @@ export default async function InvestigationDetailPage({ params }: { params: Prom
           envelope={agentContextEnvelope}
           locale={locale}
           data-testid="saved-investigation-copy-agent-context"
+        />
+        <ByoaTriggerButton
+          action="investigation_draft"
+          envelope={agentContextEnvelope}
+          data-testid="saved-investigation-byoa-trigger"
         />
       </div>
       <SavedInvestigationView run={run} environment={t("environment", { id: run.environmentId })} locale={locale} />

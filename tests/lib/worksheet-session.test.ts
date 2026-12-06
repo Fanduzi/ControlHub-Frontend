@@ -811,6 +811,36 @@ describe("WorksheetSession PostgreSQL context", () => {
     await session.run();
     expect(session.active.result).toBeNull();
     expect(session.active.error?.code).toBe("internal_error");
+    expect(session.active.errorScope).toEqual({ database: "orders", schema: "sales" });
+
+    session.selectSchema(session.active.id, "ops");
+    expect(session.active.error).toBeNull();
+    expect(session.active.errorScope).toBeNull();
+  });
+
+  it.each(["rejection", "context echo mismatch"])("snapshots the PostgreSQL default schema on %s", async (failure) => {
+    let defaultSchema = "public";
+    const response = Promise.withResolvers<QueryExecuteResponse>();
+    const execute = vi.fn().mockReturnValue(response.promise);
+    const session = new WorksheetSession({
+      initialTargetId: 7,
+      engineFor: () => "postgresql",
+      defaultSchemaFor: (targetId, database) => targetId === 7 && database === "appdb" ? defaultSchema : null,
+      ports: { execute },
+    });
+    session.selectConnection(session.activeId, "appdb");
+    session.editStatement("select 1");
+    const running = session.run();
+    expect(execute.mock.calls[0]?.[1]).toHaveProperty("database", "appdb");
+    expect(execute.mock.calls[0]?.[1]).not.toHaveProperty("schema");
+
+    defaultSchema = "new_default";
+    if (failure === "rejection") response.reject(new QueryExecuteError(408, "query_timeout", "Query timed out"));
+    else response.resolve(pgResult({ context: { database: "other", schema: "public" } }));
+    await running;
+
+    expect(session.active.error).toBeInstanceOf(QueryExecuteError);
+    expect(session.active.errorScope).toEqual({ database: "appdb", schema: "public" });
   });
 
   it("selectConnection clears result/schema and rebinds history scope to the new database", async () => {
@@ -1924,5 +1954,74 @@ describe("WorksheetSession run scope", () => {
     await session.run("SELECT arbitrary");
     expect(executeTemplate).toHaveBeenCalledTimes(1);
     expect(execute).not.toHaveBeenCalled();
+  });
+});
+
+describe("WorksheetSession database scope", () => {
+  const plan = {
+    targetResourceId: 1,
+    engine: "mysql",
+    formatVersion: 1,
+    nodes: [{ id: "n1", operation: "table_access", access: "full_scan", relation: "orders" }],
+    risks: [],
+    truncated: false,
+  };
+
+  it.each(["before", "after"])("keeps the failed run's scope when the database changes %s the failure", async (timing) => {
+    const failure = new QueryExecuteError(408, "query_timeout", "Query timed out");
+    const attempt = Promise.withResolvers<QueryExecuteResponse>();
+    const execute = vi.fn().mockReturnValueOnce(attempt.promise).mockResolvedValueOnce(emptyResult());
+    const session = createSession({ execute });
+    session.editStatement("SELECT 1");
+    session.setActiveDatabase("alpha");
+
+    const running = session.run();
+    expect(execute).toHaveBeenCalledTimes(1);
+    if (timing === "before") session.setActiveDatabase("beta");
+    attempt.reject(failure);
+    await running;
+    if (timing === "after") session.setActiveDatabase("beta");
+
+    expect(session.active.activeDatabase).toBe("beta");
+    expect(session.active.error).toBe(failure);
+    expect(session.active.errorScope).toEqual({ database: "alpha", schema: null });
+
+    await session.run();
+    expect(session.active.result).toEqual(emptyResult());
+    expect(session.active.error).toBeNull();
+    expect(session.active.errorScope).toBeNull();
+  });
+
+  it("drops a ready Explain plan when the active database changes", async () => {
+    const explain = vi.fn().mockResolvedValue(plan);
+    const session = createSession({ explain });
+    session.editStatement("SELECT 1");
+    session.setActiveDatabase("db_a");
+    await session.explain();
+    expect(session.active.explain.status).toBe("ready");
+
+    session.setActiveDatabase("db_b");
+
+    expect(session.active.activeDatabase).toBe("db_b");
+    expect(session.active.explain).toMatchObject({
+      status: "idle",
+      response: null,
+      statementIdentity: null,
+      targetId: null,
+    });
+  });
+
+  it("keeps the plan when the same database is re-selected", async () => {
+    const explain = vi.fn().mockResolvedValue(plan);
+    const session = createSession({ explain });
+    session.editStatement("SELECT 1");
+    session.setActiveDatabase("db_a");
+    await session.explain();
+    const generation = session.active.explain.requestGeneration;
+
+    session.setActiveDatabase("db_a");
+
+    expect(session.active.explain.status).toBe("ready");
+    expect(session.active.explain.requestGeneration).toBe(generation);
   });
 });

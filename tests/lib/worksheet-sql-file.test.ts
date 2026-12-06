@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { canDownloadWorksheetSql, readWorksheetSqlFile, workspaceSnapshotFits } from "@/lib/worksheet-sql-file";
 import { WorksheetSession } from "@/lib/worksheet-session";
+import { putQueryWorkspace } from "@/services/query-workspace";
 
 function pick(bytes: Uint8Array, name = "draft.sql", size = bytes.byteLength) {
   return { name, size, arrayBuffer: vi.fn(async () => bytes.slice().buffer) };
@@ -53,6 +54,58 @@ describe("downloadable worksheet SQL", () => {
       expect(canDownloadWorksheetSql(invalid)).toBe(false);
     }
   });
+});
+
+it("counts omitted schemas and present schemas like the server at the workspace byte limit", () => {
+  const budget = 256 * 1024;
+  const worksheets = Array.from({ length: 16 }, (_, index) => ({
+    id: String(index), name: "Worksheet", targetResourceId: 1, statement: "", activeDatabase: null,
+  }));
+  const statementBytes = budget - utf8.encode(JSON.stringify(worksheets)).length;
+  for (const worksheet of worksheets) worksheet.statement = "x".repeat(Math.floor(statementBytes / worksheets.length));
+  worksheets[0]!.statement += "x".repeat(statementBytes % worksheets.length);
+  expect(utf8.encode(JSON.stringify(worksheets))).toHaveLength(budget);
+
+  const withNullSchemas = worksheets.map((worksheet) => ({ ...worksheet, activeSchema: null }));
+  expect(utf8.encode(JSON.stringify(withNullSchemas)).length).toBeGreaterThan(budget);
+  expect(workspaceSnapshotFits(withNullSchemas)).toBe(true);
+  expect(workspaceSnapshotFits(worksheets)).toBe(true);
+  expect(workspaceSnapshotFits([{ ...worksheets[0]!, activeSchema: "public" }, ...worksheets.slice(1)])).toBe(false);
+
+  withNullSchemas[0]!.statement += "x";
+  expect(workspaceSnapshotFits(withNullSchemas)).toBe(false);
+});
+
+it("uses the server's lone-surrogate normalization for PUT at the workspace byte limit", async () => {
+  const budget = 256 * 1024;
+  const worksheets = Array.from({ length: 16 }, (_, index) => ({
+    id: String(index), name: "Worksheet", targetResourceId: 1, statement: "", activeDatabase: null,
+  }));
+  const statementBytes = budget - utf8.encode(JSON.stringify(worksheets)).length;
+  for (const worksheet of worksheets) {
+    worksheet.statement = "x".repeat(Math.floor(statementBytes / worksheets.length));
+    worksheet.statement = "\ud800".repeat(40) + worksheet.statement.slice(120);
+  }
+  worksheets[0]!.statement += "x".repeat(statementBytes % worksheets.length);
+
+  expect(utf8.encode(JSON.stringify(worksheets)).length).toBeGreaterThan(263_168);
+  expect(workspaceSnapshotFits(worksheets)).toBe(true);
+  const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({
+    version: 2, worksheets: [], updatedAt: "2026-08-30T00:00:00Z",
+  }));
+  try {
+    await putQueryWorkspace(1, worksheets);
+    const body = String(fetchMock.mock.calls[0]?.[1]?.body);
+    expect(utf8.encode(body).length).toBeLessThanOrEqual(263_168);
+    expect(body).not.toContain("\\ud800");
+    const saved = JSON.parse(body).worksheets;
+    expect(utf8.encode(JSON.stringify(saved))).toHaveLength(budget);
+    expect(saved[0].statement).toBe(worksheets[0]!.statement.replaceAll("\ud800", "\uFFFD"));
+  } finally {
+    fetchMock.mockRestore();
+  }
+  worksheets[0]!.statement += "x";
+  expect(workspaceSnapshotFits(worksheets)).toBe(false);
 });
 
 it("reserves the actual server JSON byte budget, including Go's HTML-safe character escapes", () => {

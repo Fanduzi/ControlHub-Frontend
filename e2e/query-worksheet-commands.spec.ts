@@ -220,7 +220,9 @@ test("commands act on the current target and keep each draft", async ({ page }) 
   const [firstTarget] = /\/(\d+)\/execute/.exec(submissions[0])!.slice(1);
   submissions.length = 0;
 
+  // Wait for the Run execution to finish so the editor leaves its disabled state before typing.
   const editor = getEditor(page).last();
+  await expect(editor).toHaveAttribute("contenteditable", "true", { timeout: 20_000 });
   await editor.click();
   await page.keyboard.press("Control+a");
   await page.keyboard.type("select 101 as first_draft");

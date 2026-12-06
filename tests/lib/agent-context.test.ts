@@ -77,6 +77,58 @@ describe("lib/agent-context", () => {
     expect(serialized).not.toContain("user:secret");
   });
 
+  it("preserves internal spaces in PostgreSQL database and schema names in error and explain envelopes", () => {
+    const context = { targetId: 42, engine: "postgresql", database: "sales archive", schema: "sales reports" };
+    expect(buildQueryErrorContext(context).subject).toMatchObject(context);
+    expect(buildQueryExplainContext({ ...context, risks: [], nodeCount: 0, truncated: false }).subject)
+      .toMatchObject(context);
+  });
+
+  it("preserves the identifier length limit and rejects control characters and SQL punctuation", () => {
+    const database = `sales ${"a".repeat(122)}`;
+    const context = { targetId: 42, engine: "postgresql", database };
+    expect(buildQueryErrorContext(context).subject.database).toBe(database);
+    for (const schema of [`${database}a`, "sales\narchive", "sales archive\n", "sales\tarchive", "sales\0archive", '"sales archive"', "sales;archive"]) {
+      expect(buildQueryErrorContext({ ...context, schema }).subject.schema).toBeUndefined();
+    }
+  });
+
+  it.each([
+    ["销售 档案", "ventes été"],
+    ["ventes e\u0301te\u0301", "लेखा"],
+    ["लेखा", "ventes e\u0301te\u0301"],
+  ])("preserves Unicode PostgreSQL database %s and schema %s in every query envelope", (database, schema) => {
+    const context = { targetId: 42, engine: "postgresql", database, schema };
+    expect(buildQueryErrorContext(context).subject).toMatchObject(context);
+    expect(buildQueryExplainContext({ ...context, risks: [], nodeCount: 0, truncated: false }).subject)
+      .toMatchObject(context);
+    expect(buildQueryExecutionContext({
+      ...context, executionId: 505, status: "success", rowCount: 1, durationMs: 4,
+    }).subject).toMatchObject(context);
+  });
+
+  it("rejects padded, control-character, and over-long Unicode identifiers", () => {
+    const context = { targetId: 42, engine: "postgresql", database: "销售 档案" };
+    for (const schema of ["\u0301abc", " लेखा", "लेखा ", " 销售 档案 ", "销售\n档案", "销售\t档案", "销售\u00a0档案"]) {
+      expect(buildQueryErrorContext({ ...context, schema }).subject.schema).toBeUndefined();
+    }
+    // Measured in code points, matching the backend's rune count, not UTF-16 units.
+    const maxLength = "𠮷".repeat(128);
+    expect(buildQueryErrorContext({ ...context, schema: maxLength }).subject.schema).toBe(maxLength);
+    expect(buildQueryErrorContext({ ...context, schema: `${maxLength}\u0301` }).subject.schema).toBeUndefined();
+  });
+
+  it("rejects space-padded PostgreSQL database and schema names without rewriting them", () => {
+    const { subject } = buildQueryErrorContext({
+      targetId: 42,
+      engine: "postgresql",
+      database: " app_db ",
+      schema: " public ",
+    });
+    expect(subject.database).toBeUndefined();
+    expect(subject.schema).toBeUndefined();
+  });
+
   it("drops synthetic credentials, Go MySQL DSNs, Bearer tokens, and unvalidated enums from metadata leaves", () => {
     const goMysqlTcpDsn = "controlhub:secret@tcp(127.0.0.1:3306)/controlhub_e2e?parseTime=true";
     const goMysqlUnixDsn = "root:pw@unix(/tmp/mysql.sock)/prod";

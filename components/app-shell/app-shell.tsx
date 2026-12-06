@@ -7,18 +7,30 @@ import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/app-shell/sidebar";
 import { Topbar } from "@/components/app-shell/topbar";
 import { useSidebarState } from "@/components/app-shell/use-sidebar-state";
+import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import {
   Sheet,
   SheetContent,
   SheetTitle,
 } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 
 type AppShellProps = {
   children: ReactNode;
 };
 
 export function AppShell({ children }: AppShellProps) {
+  return (
+    <ByoaCopilotProvider>
+      <AppShellFrame>{children}</AppShellFrame>
+    </ByoaCopilotProvider>
+  );
+}
+
+function AppShellFrame({ children }: AppShellProps) {
   const pathname = usePathname();
+  const { open: byoaOpen } = useByoaCopilot();
   const { collapsed, toggle, hydrated } = useSidebarState();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -46,7 +58,13 @@ export function AppShell({ children }: AppShellProps) {
       </div>
       <div className="flex min-w-0 flex-col">
         <Topbar pathname={pathname} onMobileMenuOpen={() => setMobileMenuOpen(true)} />
-        <main className="min-w-0 flex-1 px-3 py-3 sm:px-5 sm:py-5">{children}</main>
+        <div
+          className={cn("flex min-w-0 flex-1 flex-col", byoaOpen && "lg:pr-[380px] xl:pr-[440px]")}
+          data-byoa-docked={byoaOpen ? "true" : "false"}
+          data-testid="app-shell-main-region"
+        >
+          <main className="min-w-0 flex-1 px-3 py-3 sm:px-5 sm:py-5">{children}</main>
+        </div>
       </div>
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
@@ -59,6 +77,8 @@ export function AppShell({ children }: AppShellProps) {
           />
         </SheetContent>
       </Sheet>
+
+      <ByoaCopilotDrawer />
     </div>
   );
 }

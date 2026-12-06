@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-react";
+import { Bell, Bot, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
+import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import { ThemeToggle } from "@/components/settings/theme-toggle";
@@ -60,6 +62,25 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   const [signOutFailed, setSignOutFailed] = useState(false);
   const [operator, setOperator] = useState<OperatorIdentity | null>(null);
   const isAdmin = useAdminRole();
+  const byoa = useByoaCopilot();
+  const byoaStreaming =
+    byoa.turnStatus === "starting" || byoa.turnStatus === "streaming";
+  const byoaStatus =
+    byoa.pendingApprovals.length > 0
+      ? "approval"
+      : byoaStreaming
+        ? "streaming"
+        : byoa.connectionStatus === "connected"
+          ? "connected"
+          : "idle";
+  const byoaDotClass =
+    byoaStatus === "approval"
+      ? "bg-[var(--status-warning)] animate-pulse motion-reduce:animate-none"
+      : byoaStatus === "streaming"
+        ? "bg-primary animate-pulse motion-reduce:animate-none"
+        : byoaStatus === "connected"
+          ? "bg-[var(--status-success)]"
+          : "bg-muted-foreground/45";
 
   useEffect(() => {
     let active = true;
@@ -201,7 +222,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   }
 
   return (
-    <header className="flex h-14 items-center gap-2 border-b border-border bg-background px-3 sm:h-16 sm:px-4 xl:px-5">
+    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-background px-3 sm:h-16 sm:px-4 xl:px-5">
       {/* Mobile hamburger */}
       {onMobileMenuOpen && (
         <Button
@@ -285,6 +306,28 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         </Popover>
       </div>
 
+      {/* BYOA Copilot toggle */}
+      <Button
+        type="button"
+        variant={byoa.open ? "secondary" : "outline"}
+        size="sm"
+        id="topbar-byoa-toggle"
+        aria-label={`${t("byoa.topbarAriaLabel")} — ${byoa.connectionStatus === "pairing"
+          ? t("byoa.status.pairing") : t(`byoa.topbarStatus.${byoaStatus}`)}`}
+        aria-expanded={byoa.open}
+        data-testid="topbar-byoa-toggle"
+        data-byoa-status={byoaStatus}
+        onClick={byoa.toggleOpen}
+        className="h-8 shrink-0 gap-1.5 px-2 text-xs"
+      >
+        <span
+          className={cn("size-1.5 rounded-full", byoaDotClass)}
+          aria-hidden="true"
+        />
+        <Bot className="size-3.5 text-primary" aria-hidden="true" />
+        <span className="hidden sm:inline">{t("byoa.topbarToggle")}</span>
+      </Button>
+
       {/* Account menu (always visible) */}
       <DropdownMenu>
         <DropdownMenuTrigger
@@ -354,6 +397,18 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               void (async () => {
                 setSigningOut(true);
                 setSignOutFailed(false);
+                byoa.beginSignOut();
+                let bridgeTimeout: ReturnType<typeof setTimeout> | undefined;
+                try {
+                  await Promise.race([
+                    byoa.disconnect(),
+                    new Promise((resolve) => { bridgeTimeout = setTimeout(resolve, 1500); }),
+                  ]);
+                } catch {
+                  // An unreachable local bridge must still allow console sign-out.
+                } finally {
+                  clearTimeout(bridgeTimeout);
+                }
                 let cleared = false;
                 try {
                   const response = await fetch("/api/operator-session", {
@@ -369,6 +424,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
                   // is still valid. Never present a logged-out console while
                   // the session survives — surface the controlled failure
                   // and let the operator retry.
+                  byoa.endSignOut();
                   setSigningOut(false);
                   setSignOutFailed(true);
                   return;

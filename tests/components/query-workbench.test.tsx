@@ -3040,6 +3040,55 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     expect(screen.queryByRole("button", { name: /^masking$/i })).toBeNull();
   });
 
+  it("moves Objects to the sheet when the docked workbench narrows and restores the pane and focus when it widens", async () => {
+    const observers = new Map<Element, (width: number) => void>();
+    vi.stubGlobal("ResizeObserver", class {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        observers.set(target, (width) => this.callback([{ target, contentRect: { width } } as ResizeObserverEntry], this));
+      }
+      unobserve(target: Element) { observers.delete(target); }
+      disconnect() {}
+    });
+    try {
+      window.localStorage.setItem("query-objects-pane-open", "true");
+      window.localStorage.setItem("query-objects-pane-width", "500");
+      renderWorkbench([buildReadyTarget()]);
+      const grid = screen.getByTestId("query-workbench-grid");
+      const desktopObjects = () => grid.querySelector("aside[aria-label='Objects']");
+      const measure = observers.get(grid.parentElement!)!;
+      expect(desktopObjects()).toBeInTheDocument();
+      act(() => measure(304));
+      expect(desktopObjects()).toBeNull();
+      expect(grid.querySelector("[role='separator'][aria-orientation='vertical']")).toBeNull();
+
+      const trigger = screen.getByRole("button", { name: "Open objects" });
+      expect(trigger).toBeVisible();
+      expect(trigger).not.toHaveClass("lg:hidden");
+      expect(screen.queryByRole("button", { name: "Objects" })).toBeNull();
+      const user = userEvent.setup();
+      await user.click(trigger);
+      expect(await screen.findByRole("dialog", { name: "Schema browser" })).toBeVisible();
+
+      act(() => measure(960));
+      const desktopTrigger = screen.getByText("Objects", { selector: "button[aria-pressed]" });
+      expect(desktopTrigger).toHaveClass("lg:inline-flex");
+      vi.spyOn(desktopTrigger, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
+      expect(desktopObjects()).toHaveStyle({ width: "384px" });
+      expect(grid.querySelector("[role='separator'][aria-orientation='vertical']")).toBeInTheDocument();
+      expect(trigger).toHaveClass("lg:hidden");
+
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Schema browser" })).toBeNull());
+      expect(screen.getByRole("button", { name: "Objects" })).toBe(desktopTrigger);
+      await waitFor(() => expect(desktopTrigger).toHaveFocus());
+    } finally {
+      vi.unstubAllGlobals();
+      window.localStorage.removeItem("query-objects-pane-open");
+      window.localStorage.removeItem("query-objects-pane-width");
+    }
+  });
+
   it("opens Objects as a mobile bottom sheet and restores focus on Escape", async () => {
     const user = userEvent.setup();
 

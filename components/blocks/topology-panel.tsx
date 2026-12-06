@@ -15,6 +15,8 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 
+import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
+import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { Button } from "@/components/ui/button";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
@@ -42,6 +44,7 @@ type TopologyPanelProps = {
   compact?: boolean;
   urlSync?: boolean;
   initialTopology?: TopologyResponse | null;
+  onBeforeOpenByoa?: () => void;
 };
 
 type TopologyLoadedSnapshot = {
@@ -68,11 +71,13 @@ function TopologyPanelInner({
   compact = false,
   urlSync = false,
   initialTopology,
+  onBeforeOpenByoa,
 }: TopologyPanelProps) {
   const t = useTranslations();
   const router = useRouter();
   const pathname = usePathname();
   const urlParams = useSearchParams();
+  const { open: byoaOpen, setOpen: setByoaOpen } = useByoaCopilot();
   const isEnvironmentTopology = environmentId !== undefined;
 
   // --- State: URL-synced or local ---
@@ -93,11 +98,27 @@ function TopologyPanelInner({
   const [localDirection, setLocalDirection] = useState<TopologyParams["direction"]>("both");
   const [localRelationType, setLocalRelationType] = useState<string>();
   const [localExpanded, setLocalExpanded] = useState(false);
+  const [byoaClosingExpanded, setByoaClosingExpanded] = useState(false);
+  const [optimisticExpanded, setOptimisticExpanded] = useState(false);
+  const pendingExpandedRef = useRef<boolean | null>(null);
+  const prevUrlExpandedRef = useRef(urlExpanded);
+
+  useEffect(() => {
+    if (prevUrlExpandedRef.current !== urlExpanded) {
+      prevUrlExpandedRef.current = urlExpanded;
+      pendingExpandedRef.current = null;
+    }
+  }, [urlExpanded]);
 
   const depth = urlSync ? urlDepth : localDepth;
   const direction = urlSync ? urlDirection : localDirection;
   const relationType = urlSync ? parsedUrlRelationType : localRelationType;
-  const expanded = urlSync ? urlExpanded : localExpanded;
+  if (byoaClosingExpanded && urlSync && !urlExpanded) setByoaClosingExpanded(false);
+  if (optimisticExpanded && urlSync && urlExpanded) setOptimisticExpanded(false);
+  const expanded = (urlSync ? urlExpanded || optimisticExpanded : localExpanded) && !byoaClosingExpanded;
+  // Browser Back can restore `topologyExpanded=1` behind an open BYOA drawer; two focus
+  // traps must never stack, so the dialog stays closed until the drawer closes.
+  const dialogExpanded = expanded && !byoaOpen;
   const rootResourceId = urlRootResourceId;
   const topologyScope = environmentId !== undefined
     ? `environment:${environmentId}`
@@ -135,6 +156,7 @@ function TopologyPanelInner({
   const panelFocusFallbackRef = useRef<HTMLSpanElement>(null);
   const expandButtonRef = useRef<HTMLButtonElement>(null);
   const exitExpandedRef = useRef<HTMLButtonElement>(null);
+  const byoaHandoffRef = useRef(false);
   const nodePopupReturnFocusRef = useRef<HTMLElement | null>(null);
   const [selectedNodePopup, setSelectedNodePopup] = useState<{
     data: TopologyNodeData;
@@ -154,11 +176,20 @@ function TopologyPanelInner({
   );
   const [problemsExpanded, setProblemsExpanded] = useState(true);
 
+  useEffect(() => {
+    if (dialogExpanded) byoaHandoffRef.current = false;
+  }, [dialogExpanded]);
+
   // URL update helper
   const updateUrlParams = useCallback(
     (updates: Record<string, string | null>) => {
       if (!urlSync) return;
       const params = new URLSearchParams(urlParams.toString());
+      // A pending expand/collapse push may not have committed to searchParams yet.
+      if (!("topologyExpanded" in updates)) {
+        if (pendingExpandedRef.current === true) params.set("topologyExpanded", "1");
+        else if (pendingExpandedRef.current === false) params.delete("topologyExpanded");
+      }
       for (const [key, value] of Object.entries(updates)) {
         if (value) {
           params.set(key, value);
@@ -208,14 +239,31 @@ function TopologyPanelInner({
 
   const setExpandedValue = useCallback(
     (v: boolean) => {
+      if (v) {
+        setByoaClosingExpanded(false);
+        // Expanding is an explicit request for the fullscreen view; never queue it behind BYOA.
+        if (byoaOpen) setByoaOpen(false);
+      }
+      setOptimisticExpanded(urlSync && v);
       if (urlSync) {
+        pendingExpandedRef.current = v === urlExpanded ? null : v;
         updateUrlParams({ topologyExpanded: v ? "1" : null });
       } else {
         setLocalExpanded(v);
       }
     },
-    [urlSync, updateUrlParams],
+    [byoaOpen, urlSync, urlExpanded, updateUrlParams, setByoaOpen],
   );
+
+  function closeForByoa() {
+    onBeforeOpenByoa?.();
+    if (!dialogExpanded) return;
+    byoaHandoffRef.current = true;
+    // Close synchronously before BYOA opens; URL-synced collapse would otherwise
+    // leave this focus trap active across the Next.js navigation.
+    setByoaClosingExpanded(true);
+    setExpandedValue(false);
+  }
 
   const setRootResourceId = useCallback(
     (value: number | undefined) => {
@@ -497,7 +545,7 @@ function TopologyPanelInner({
       aria-busy={isRefetching || undefined}
       className={cn(
         "relative flex flex-col overflow-hidden rounded-lg border border-border bg-card",
-        expanded ? "h-full rounded-none border-0" : compact ? "h-64" : "h-[500px]",
+        dialogExpanded ? "h-full rounded-none border-0" : compact ? "h-64" : "h-[500px]",
         graphClassName,
       )}
     >
@@ -571,13 +619,23 @@ function TopologyPanelInner({
         </select>
       </label>
       {canShowTopologyAgentContext && (
-        <CopyAgentContextButton
-          buildEnvelope={() => buildTopologyEnvelope()}
-          contextKey={loadedSnapshot?.loadKey}
-          compact
-          disabled={!isTopologySnapshotReady}
-          data-testid="topology-copy-agent-context"
-        />
+        <>
+          <CopyAgentContextButton
+            buildEnvelope={() => buildTopologyEnvelope()}
+            contextKey={loadedSnapshot?.loadKey}
+            compact
+            disabled={!isTopologySnapshotReady}
+            data-testid="topology-copy-agent-context"
+          />
+          <ByoaTriggerButton
+            action="topology_qa"
+            buildEnvelope={() => buildTopologyEnvelope()}
+            compact
+            disabled={!isTopologySnapshotReady}
+            onBeforeOpen={closeForByoa}
+            data-testid={inExpanded ? "topology-expanded-byoa-trigger" : "topology-byoa-trigger"}
+          />
+        </>
       )}
       {!inExpanded && hasEdges && (
         <Button ref={expandButtonRef} variant="outline" size="sm" onClick={() => setExpandedValue(true)} data-testid="topology-expand-button">
@@ -739,7 +797,7 @@ function TopologyPanelInner({
       <span ref={panelFocusFallbackRef} tabIndex={-1} className="sr-only">
         {t("topology.title")}
       </span>
-      {!expanded && (
+      {!dialogExpanded && (
         <>
           {isEnvironmentTopology ? renderEnvironmentControls() : <TopologyControls
               depth={depth as 1 | 2}
@@ -752,6 +810,7 @@ function TopologyPanelInner({
               onRelationTypeChange={setRelationTypeValue}
               onExpandedChange={setExpandedValue}
               expandButtonRef={expandButtonRef}
+              onByoaBeforeOpen={closeForByoa}
               buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
               agentContextKey={loadedSnapshot?.loadKey}
               agentContextDisabled={!isTopologySnapshotReady}
@@ -762,15 +821,17 @@ function TopologyPanelInner({
 
       {/* Expanded fullscreen dialog (portaled with focus trap & return focus; stays mounted across refetch/error/empty) */}
       <DialogPrimitive.Root
-        open={expanded}
+        open={dialogExpanded}
         onOpenChange={(nextOpen) => setExpandedValue(nextOpen)}
       >
-        <DialogPrimitive.Portal>
+        {!byoaClosingExpanded && !byoaOpen && <DialogPrimitive.Portal>
           <DialogPrimitive.Backdrop className="ch-overlay-backdrop fixed inset-0 z-50 bg-background/80 backdrop-blur-xs" />
           <DialogPrimitive.Popup
             initialFocus={exitExpandedRef}
-            finalFocus={() => expandButtonRef.current ?? panelFocusFallbackRef.current}
-            inert={!expanded || undefined}
+            finalFocus={() => byoaHandoffRef.current
+              ? document.getElementById("byoa-drawer-close") ?? false
+              : expandButtonRef.current ?? panelFocusFallbackRef.current}
+            inert={!dialogExpanded || undefined}
             aria-label={t("topology.title")}
             data-testid="topology-expanded-overlay"
             className="ch-overlay-backdrop fixed inset-0 z-50 flex flex-col bg-background/95 outline-none backdrop-blur-xs"
@@ -802,6 +863,7 @@ function TopologyPanelInner({
                     onDirectionChange={setDirectionValue}
                     onRelationTypeChange={setRelationTypeValue}
                     onExpandedChange={setExpandedValue}
+                    onByoaBeforeOpen={closeForByoa}
                     buildAgentContext={canShowTopologyAgentContext ? () => buildTopologyEnvelope() : undefined}
                     agentContextKey={loadedSnapshot?.loadKey}
                     agentContextDisabled={!isTopologySnapshotReady}
@@ -812,7 +874,7 @@ function TopologyPanelInner({
               {renderStatusAndGraph(true)}
             </div>
           </DialogPrimitive.Popup>
-        </DialogPrimitive.Portal>
+        </DialogPrimitive.Portal>}
       </DialogPrimitive.Root>
 
       {/* Node detail popup (portaled modal with focus trap & return focus) */}
@@ -823,6 +885,7 @@ function TopologyPanelInner({
           position={latchedNodePopup.position}
           returnFocusRef={nodePopupReturnFocusRef}
           onClose={() => setSelectedNodePopup(null)}
+          onByoaTriggered={closeForByoa}
           onCloseComplete={clearLatchedNodePopup}
           onNavigate={(path) => router.push(path)}
           getRoleLabel={getRoleLabel}

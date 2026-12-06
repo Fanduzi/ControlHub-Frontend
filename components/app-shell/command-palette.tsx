@@ -69,6 +69,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
+        if (!open && document.querySelector('[data-byoa-modal-open="true"]')) return;
         onOpenChange(!open);
       }
     }
