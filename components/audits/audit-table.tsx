@@ -54,6 +54,7 @@ const KNOWN_AUDIT_EVENT_TYPES = [
   "inventory.override.cleared",
   "inventory.ingestion.confirmed",
   "query.executed",
+  "query_execution.killed",
   "query.explain",
   "query.credential.tested",
   "query.credential.updated",

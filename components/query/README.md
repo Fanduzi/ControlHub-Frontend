@@ -6,6 +6,7 @@ React client components for the query workbench feature.
 
 | File | Purpose |
 |------|---------|
+| active-queries-sheet.tsx | Right-side sheet opened from the workbench toolbar to list in-flight queries (3s polling only while open, manual refresh, AbortController cleanup) and cancel permitted runs with an optional bounded reason; relies strictly on server-computed `canKill` and renders controlled error/404-finished feedback without raw backend messages. |
 | clickhouse-worksheet-objects.tsx | Renders the same target/generation-scoped catalog as the ClickHouse editor; includes only worksheet-approved tables and their disclosed column names. |
 | clickhouse-preview.tsx | Bounded, cancellable table preview for targets advertising `clickHousePreview`; table, columns, eligible UTC daily-count axes and catalog generation come from the BFF. |
 | query-workbench.tsx | Scoped or all-environment search, exact persisted-target recovery/cache, fallback/retry, engine discovery, navigation, unavailable-target locking, responsive wrapping context bar (context group vs shrink-0 actions on a separate mobile line so no trigger leaves the viewport), and editor shell |

@@ -27,6 +27,7 @@ import { ClickHousePreview } from "@/components/query/clickhouse-preview";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
 import { parseAIExecutionId, PersonalQueryHistory } from "@/components/query/personal-query-history";
 import { QueryWorkbenchNavigator } from "@/components/query/query-workbench-navigator";
+import { ActiveQueriesSheet } from "@/components/query/active-queries-sheet";
 import { QueryCatalogSearch } from "@/components/query/query-catalog-search";
 import { QueryObjectExplorer } from "@/components/query/query-object-explorer";
 import { QueryObjectInspector } from "@/components/query/query-object-inspector";
@@ -626,7 +627,8 @@ export function QueryWorkbench({
 
   return (
     <div ref={workbenchRef} className="flex min-h-0 min-w-0 flex-col gap-0">
-      {!hasEditor && <div className="flex justify-end border-b border-border px-3 py-2">
+      {!hasEditor && <div className="flex items-center justify-end gap-2 border-b border-border px-3 py-2">
+        {loadedTargets.length === 0 && <ActiveQueriesSheet />}
         <PersonalQueryHistory key={aiExecutionId ?? "recent"} initialExecutionId={aiExecutionId} />
       </div>}
       {loadedTargets.length > 0 ? (
@@ -657,6 +659,7 @@ export function QueryWorkbench({
             environmentScoped={typeof environmentId === "number"}
             onShowAllEnvironments={showAllEnvironments}
             navigatorOpenRequest={navigatorOpenRequest}
+            activeQueries={<ActiveQueriesSheet />}
             catalogSearch={environmentId !== null && <QueryCatalogSearch
               environmentId={environmentId}
               onSelect={(target, detail, trigger) => {
@@ -904,6 +907,7 @@ type QueryContextBarProps = {
   mobileObjectsTriggerRef: RefObject<HTMLButtonElement | null>;
   environmentScoped: boolean;
   onShowAllEnvironments: () => void;
+  activeQueries?: ReactNode;
   catalogSearch?: ReactNode;
   navigatorOpenRequest: number;
 };
@@ -934,6 +938,7 @@ function QueryContextBar({
   environmentScoped,
   onShowAllEnvironments,
   navigatorOpenRequest,
+  activeQueries,
   catalogSearch,
 }: QueryContextBarProps) {
   const t = useTranslations("queryWorkbench");
@@ -963,6 +968,7 @@ function QueryContextBar({
     return (
       <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-1">
         <span className="min-w-0 flex-1" />
+        {activeQueries}
         {catalogSearch}
         {navigator}
       </div>
@@ -1049,6 +1055,7 @@ function QueryContextBar({
           {t("schema.objectsLabel")}
         </Button>
 
+        {activeQueries}
         {catalogSearch}
         {navigator}
       </div>

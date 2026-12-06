@@ -20,6 +20,7 @@ Frontend API service modules.
 | `named-inventory-views.ts` | Personal/shared named-view CRUD requests |
 | `machine-principals.ts` | Admin machine-principal list, issue, rotate, and revoke calls |
 | `investigations.ts` | Service investigation save, scoped personal/shared list (`all`/`personal`/`shared`), detail with 404 → null, and rerun calls |
+| `active-queries.ts` | Live active-query listing (`GET /query-executions/active`) and cancellation (`POST /query-executions/active/{activeId}/kill`) with bounded reason trimming and abort signal forwarding |
 | `query-executions.ts` (`listQueryExecutions`, `listOwnAIExecutions`) | Reads execution history and exact-ID personal history with any owner-visible PostgreSQL lock observation |
 | `query-executions.ts` | Governed execution/history calls declaring `capabilities:["cellTruncated"]` on the three governed result POSTs, fail-closed server restore eligibility parsing, owner-only full-statement retrieval, PostgreSQL `database`/`schema` context on the three POSTs, `clientExecutionId` keys for keyed PG execution, abort signals, and `?database`/`?clientExecutionId` history filters |
 | `query-schema.ts` | Cross-target search and target-local catalog calls (databases, schemas, objects, details, table definition, relationship map) carrying the PostgreSQL `schema` parameter and caller-owned abort signals |
