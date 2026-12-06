@@ -7,6 +7,7 @@ React client components for the query workbench feature.
 | File | Purpose |
 |------|---------|
 | active-queries-sheet.tsx | Right-side sheet opened from the workbench toolbar to list in-flight queries (3s polling only while open, manual refresh, AbortController cleanup) and cancel permitted runs with an optional bounded reason; relies strictly on server-computed `canKill` and renders controlled error/404-finished feedback without raw backend messages. |
+| query-access-request-dialog.tsx | Reusable dialog for submitting time-bounded `target_access` or `export_exception` requests against either a fixed workbench target or a selectable target list, using controlled error copy. |
 | clickhouse-worksheet-objects.tsx | Renders the same target/generation-scoped catalog as the ClickHouse editor; includes only worksheet-approved tables and their disclosed column names. |
 | clickhouse-preview.tsx | Bounded, cancellable table preview for targets advertising `clickHousePreview`; table, columns, eligible UTC daily-count axes and catalog generation come from the BFF. |
 | query-workbench.tsx | Scoped or all-environment search, exact persisted-target recovery/cache, fallback/retry, engine discovery, navigation, unavailable-target locking, responsive wrapping context bar (context group vs shrink-0 actions on a separate mobile line so no trigger leaves the viewport), and editor shell |
@@ -20,7 +21,7 @@ React client components for the query workbench feature.
 | query-connection-navigator.tsx | Connection target selector dialog/sheet with localized loaded/total paging |
 | query-connection-navigator-body.tsx | Navigator body with search and target groups |
 | query-connection-navigator-list.tsx | Target list rendering |
-| query-governance-panel.tsx | Governance and access detail panel, including disclosure-policy export status; the compact row keeps blockers and the admin credential link while the managed-by-admin helper lives in the Details dialog |
+| query-governance-panel.tsx | Governance and access detail panel, including active access/export grant badges, a quick Request access trigger, an approvals link in the Details dialog, and disclosure-policy export status; the compact row keeps blockers and the admin credential link while the managed-by-admin helper lives in the Details dialog |
 | query-history-panel.tsx | Query execution history panel whose statement restore affordance follows only server-computed eligibility; rows/detail render localized copy from controlled error codes (raw `errorMessage` never shown, code kept as diagnostic), translate the `[statement withheld]` privacy sentinel, and the status filter supplies localized items so Base UI never shows raw values |
 | query-object-explorer.tsx | Schema object explorer with tree and inspector; reads schema catalog, including database search, system visibility, and metadata refresh; expanded objects list their columns (type, PK/FK badges), with inline inspect/preview actions in the expanded detail, and the row context menu offers the same actions, loading detail first when not yet fetched |
 | query-object-inspector.tsx | Object metadata inspector (columns, indexes, FKs, definition) with localized controlled definition errors and transient-only retry |

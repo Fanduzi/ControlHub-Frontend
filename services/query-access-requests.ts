@@ -1,0 +1,172 @@
+import { apiClient } from "@/services/api-client";
+import type {
+  ApproveQueryAccessRequestInput,
+  CreateQueryAccessRequestInput,
+  QueryAccessRequest,
+  QueryAccessRequestListParams,
+  QueryAccessRequestListResponse,
+  RejectQueryAccessRequestInput,
+  RevokeQueryAccessRequestInput,
+} from "@/types/query-access-request";
+
+export const MAX_QUERY_ACCESS_REASON_LENGTH = 500;
+export const MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH = 500;
+export const MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH = 128;
+
+type RequestOptions = {
+  readonly signal?: AbortSignal;
+};
+
+function normalizeBoundedText(
+  value: string | undefined,
+  maxLength: number,
+): string {
+  if (!value) return "";
+  return Array.from(value.trim()).slice(0, maxLength).join("");
+}
+
+function buildListPath(params: QueryAccessRequestListParams = {}): string {
+  const searchParams = new URLSearchParams();
+  if (params.scope) {
+    searchParams.set("scope", params.scope);
+  }
+  if (params.status) {
+    searchParams.set("status", params.status);
+  }
+  if (params.kind) {
+    searchParams.set("kind", params.kind);
+  }
+  if (
+    params.targetResourceId !== undefined &&
+    Number.isSafeInteger(params.targetResourceId) &&
+    params.targetResourceId > 0
+  ) {
+    searchParams.set("targetResourceId", String(params.targetResourceId));
+  }
+  const query = searchParams.toString();
+  return query ? `/query-access-requests?${query}` : "/query-access-requests";
+}
+
+export function listQueryAccessRequests(
+  params: QueryAccessRequestListParams = {},
+  options?: RequestOptions,
+): Promise<QueryAccessRequestListResponse> {
+  return apiClient<QueryAccessRequestListResponse>(
+    buildListPath(params),
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function createQueryAccessRequest(
+  input: CreateQueryAccessRequestInput,
+  options?: RequestOptions,
+): Promise<QueryAccessRequest> {
+  const databaseName = normalizeBoundedText(
+    input.databaseName,
+    MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH,
+  );
+  const reason = normalizeBoundedText(
+    input.reason,
+    MAX_QUERY_ACCESS_REASON_LENGTH,
+  );
+
+  const body: Record<string, unknown> = {
+    targetResourceId: input.targetResourceId,
+    kind: input.kind,
+    reason,
+    requestedDurationMinutes: input.requestedDurationMinutes,
+  };
+  if (databaseName) {
+    body.databaseName = databaseName;
+  }
+
+  return apiClient<QueryAccessRequest>("/query-access-requests", {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
+}
+
+export function cancelQueryAccessRequest(
+  id: number,
+  options?: RequestOptions,
+): Promise<QueryAccessRequest> {
+  return apiClient<QueryAccessRequest>(
+    `/query-access-requests/${encodeURIComponent(String(id))}/cancel`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
+  );
+}
+
+export function approveQueryAccessRequest(
+  id: number,
+  input: ApproveQueryAccessRequestInput = {},
+  options?: RequestOptions,
+): Promise<QueryAccessRequest> {
+  const decisionNote = normalizeBoundedText(
+    input.decisionNote,
+    MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH,
+  );
+  const body: Record<string, unknown> = {};
+  if (input.approvedDurationMinutes !== undefined) {
+    body.approvedDurationMinutes = input.approvedDurationMinutes;
+  }
+  if (decisionNote) {
+    body.decisionNote = decisionNote;
+  }
+
+  return apiClient<QueryAccessRequest>(
+    `/query-access-requests/${encodeURIComponent(String(id))}/approve`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
+  );
+}
+
+export function rejectQueryAccessRequest(
+  id: number,
+  input: RejectQueryAccessRequestInput,
+  options?: RequestOptions,
+): Promise<QueryAccessRequest> {
+  const body = {
+    decisionNote: normalizeBoundedText(
+      input.decisionNote,
+      MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH,
+    ),
+  };
+
+  return apiClient<QueryAccessRequest>(
+    `/query-access-requests/${encodeURIComponent(String(id))}/reject`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
+  );
+}
+
+export function revokeQueryAccessRequest(
+  id: number,
+  input: RevokeQueryAccessRequestInput = {},
+  options?: RequestOptions,
+): Promise<QueryAccessRequest> {
+  const decisionNote = normalizeBoundedText(
+    input.decisionNote,
+    MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH,
+  );
+  const body: Record<string, unknown> = decisionNote ? { decisionNote } : {};
+
+  return apiClient<QueryAccessRequest>(
+    `/query-access-requests/${encodeURIComponent(String(id))}/revoke`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
+  );
+}

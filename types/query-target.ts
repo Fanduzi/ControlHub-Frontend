@@ -4,6 +4,7 @@ import type {
   QueryCredentialEnvironmentPolicy,
   QueryCredentialRuntimeStatus,
 } from "@/types/query-credential";
+import type { QueryAccessGrantSummary } from "@/types/query-access-request";
 
 /**
  * Query target context read model consumed by the locked Query Workbench shell
@@ -62,6 +63,8 @@ export type QueryTargetGovernance = {
   safetyState: QueryTargetSafetyState;
   safetyNote: string;
   policyNotes: string[];
+  activeAccessGrant?: QueryAccessGrantSummary;
+  activeExportGrant?: QueryAccessGrantSummary;
 };
 
 /** Locked/unlocked action flags. All false in Phase 36. */

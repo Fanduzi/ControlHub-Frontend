@@ -167,6 +167,11 @@
       "inventory_ingestion_confirmed": "盘点导入确认",
       "query_executed": "查询执行",
       "query_execution_killed": "查询执行已终止",
+      "query_access_request_submitted": "提交查询访问申请",
+      "query_access_request_approved": "批准查询访问申请",
+      "query_access_request_rejected": "驳回查询访问申请",
+      "query_access_request_revoked": "吊销查询访问授权",
+      "query_access_request_canceled": "取消查询访问申请",
       "query_explain": "查询 Explain",
       "query_credential_tested": "查询连接已测试",
       "query_credential_updated": "查询凭证更新",
@@ -187,11 +192,15 @@
     "results": {
       "success": "成功",
       "succeeded": "已成功",
+      "submitted": "已提交",
+      "approved": "已批准",
       "warning": "告警",
       "error": "失败",
       "failure": "失败",
       "failed": "未成功",
       "rejected": "已驳回",
+      "revoked": "已吊销",
+      "canceled": "已取消",
       "denied": "已拒绝",
       "unsupported": "不支持"
     }
@@ -411,6 +420,7 @@
       "schema_target_not_found": "未找到该模式目标。",
       "schema_timeout": "读取元数据超时，请稍后重试。",
       "schema_validation_failed": "模式校验失败。",
+      "self_approval_forbidden": "不能审批或驳回自己提交的访问申请。",
       "service_unavailable": "服务暂时不可用。",
       "unauthorized": "认证失败。请重新登录。",
       "unsupported_limit_offset_form": "不支持该分页写法。",
@@ -765,6 +775,12 @@
         "deleteSuccess": "披露策略已删除",
         "adminAction": "打开披露策略",
         "nonAdminCopy": "由管理员管理。如需变更策略，请联系管理员。"
+      },
+      "queryApprovals": {
+        "title": "查询访问审批",
+        "description": "提交有时效的查询访问或导出例外申请，并查看当前生效授权。",
+        "adminAction": "打开审批队列",
+        "operatorAction": "查看我的申请"
       }
     }
   },
@@ -2005,7 +2021,17 @@
       "noMissingFields": "未报告配置缺口",
       "credentialStateLabel": "凭据状态",
       "blocker": "阻塞项",
-      "details": "详情"
+      "details": "详情",
+      "requestAccessTrigger": "申请访问",
+      "requestSubmitted": "申请已提交。",
+      "viewApprovals": "打开访问审批",
+      "approvalsTitle": "访问与导出审批",
+      "approvalsDescription": "申请有时效的目标访问或导出例外，或查看当前生效授权。",
+      "activeAccessGrant": "访问授权至 {expiresAt}",
+      "activeAccessGrantDb": "访问授权（{database}）至 {expiresAt}",
+      "activeExportGrant": "导出授权至 {expiresAt}",
+      "activeExportGrantDb": "导出授权（{database}）至 {expiresAt}",
+      "noActiveGrants": "当前目标暂无生效的临时授权。"
     },
     "policy": {
       "multiStatement": "多语句",
@@ -2826,6 +2852,124 @@
       "turn_canceled": "本地智能体本轮已取消。",
       "approval_failed": "确认决定无法应用。",
       "session_expired": "桥接会话已过期，请重新配对后继续。"
+    }
+  },
+  "queryApprovals": {
+    "eyebrow": "设置",
+    "title": "查询访问审批",
+    "description": "申请和审批有时效的查询访问与导出例外。",
+    "backToSettings": "返回设置",
+    "newRequest": "新建申请",
+    "refresh": "刷新",
+    "retry": "重试",
+    "loadError": "无法加载访问申请列表。",
+    "targetsLoadError": "无法加载查询目标列表。",
+    "tabs": {
+      "queue": "审批队列",
+      "mine": "我的申请"
+    },
+    "filters": {
+      "pending": "待审批",
+      "active": "生效授权",
+      "all": "全部记录"
+    },
+    "panel": {
+      "queueTitle": "审批队列",
+      "queueDescription": "审核运维人员提交的访问或导出例外申请，或吊销生效中的授权。",
+      "mineTitle": "我的申请",
+      "mineDescription": "查看你提交的有时效访问与导出例外申请。"
+    },
+    "empty": {
+      "queuePendingTitle": "暂无待审批申请",
+      "queuePendingDescription": "等待审核的访问和导出例外申请将显示在此处。",
+      "queueActiveTitle": "暂无生效授权",
+      "queueActiveDescription": "当前生效的临时授权在过期或被吊销前会显示在此处。",
+      "queueAllTitle": "暂无访问申请记录",
+      "queueAllDescription": "提交访问或导出例外申请后将在此处显示。",
+      "mineTitle": "尚未提交申请",
+      "mineDescription": "需要有时效的目标访问或导出例外时，可在此提交申请。"
+    },
+    "kind": {
+      "target_access": "目标查询访问",
+      "export_exception": "导出例外"
+    },
+    "status": {
+      "pending": "待审批",
+      "active": "生效中",
+      "expired": "已过期",
+      "rejected": "已驳回",
+      "revoked": "已吊销",
+      "canceled": "已取消"
+    },
+    "duration": {
+      "60": "1 小时",
+      "240": "4 小时",
+      "1440": "24 小时"
+    },
+    "fields": {
+      "requester": "申请人",
+      "reviewer": "审批人",
+      "database": "数据库",
+      "allDatabases": "整个目标",
+      "requestedDuration": "申请时长",
+      "approvedDuration": "批准时长",
+      "createdAt": "提交时间",
+      "expiresAt": "到期时间",
+      "revokedAt": "吊销时间",
+      "reason": "申请原因",
+      "decisionNote": "审批备注"
+    },
+    "actions": {
+      "approve": "批准",
+      "reject": "驳回",
+      "revoke": "吊销",
+      "cancel": "取消申请",
+      "canceling": "正在取消…"
+    },
+    "notices": {
+      "submitted": "访问申请已提交。",
+      "approved": "访问申请已批准。",
+      "rejected": "访问申请已驳回。",
+      "revoked": "生效授权已吊销。",
+      "canceled": "待审批申请已取消。"
+    },
+    "requestDialog": {
+      "title": "申请查询访问",
+      "description": "提交有时效的查询访问或导出例外申请，供管理员审核。",
+      "targetLabel": "目标",
+      "targetPlaceholder": "选择数据库目标",
+      "noTargets": "暂无可用查询目标。",
+      "kindLabel": "申请类型",
+      "databaseLabel": "数据库名称（可选）",
+      "databasePlaceholder": "留空表示覆盖整个目标",
+      "durationLabel": "申请时长",
+      "reasonLabel": "业务原因",
+      "reasonPlaceholder": "说明需要访问或导出例外的原因…",
+      "reasonRequired": "请先填写申请原因。",
+      "targetRequired": "请先选择一个目标。",
+      "cancel": "取消",
+      "submit": "提交申请",
+      "submitting": "正在提交…"
+    },
+    "decisionDialog": {
+      "approveTitle": "批准访问申请",
+      "approveDescription": "为 {requester} 授予 {target} 的临时访问权限。",
+      "rejectTitle": "驳回访问申请",
+      "rejectDescription": "驳回 {requester} 对 {target} 的申请并填写必填说明。",
+      "revokeTitle": "吊销生效授权",
+      "revokeDescription": "在到期前立即终止 {requester} 对 {target} 的生效授权。",
+      "durationLabel": "批准时长",
+      "noteLabelOptional": "审批备注（可选）",
+      "noteLabelRequired": "审批备注（必填）",
+      "notePlaceholderApprove": "可选填写审批备注…",
+      "notePlaceholderReject": "说明驳回该申请的原因…",
+      "notePlaceholderRevoke": "可选填写吊销原因…",
+      "noteRequiredError": "驳回前请填写审批备注。",
+      "cancel": "取消",
+      "confirmApprove": "确认批准",
+      "confirmReject": "确认驳回",
+      "confirmRevoke": "确认吊销",
+      "submitting": "正在提交…"
     }
   }
 }

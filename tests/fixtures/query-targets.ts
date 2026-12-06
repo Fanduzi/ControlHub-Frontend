@@ -67,9 +67,35 @@ export function buildQueryTarget(
     ...DEFAULT_CAPABILITY,
     ...overrides.capability,
   };
+  const { activeAccessGrant, activeExportGrant, ...governanceRest } =
+    overrides.governance ?? {};
   const governance: QueryTargetGovernance = {
     ...DEFAULT_GOVERNANCE,
-    ...overrides.governance,
+    ...governanceRest,
+    ...(activeAccessGrant
+      ? {
+          activeAccessGrant: {
+            requestId: 1,
+            kind: "target_access" as const,
+            databaseName: "",
+            approvedAt: "2026-12-06T12:00:00Z",
+            expiresAt: "2026-12-06T13:00:00Z",
+            ...activeAccessGrant,
+          },
+        }
+      : {}),
+    ...(activeExportGrant
+      ? {
+          activeExportGrant: {
+            requestId: 2,
+            kind: "export_exception" as const,
+            databaseName: "",
+            approvedAt: "2026-12-06T12:00:00Z",
+            expiresAt: "2026-12-06T13:00:00Z",
+            ...activeExportGrant,
+          },
+        }
+      : {}),
   };
   const availableActions: QueryTargetAvailableActions = {
     ...DEFAULT_AVAILABLE_ACTIONS,
