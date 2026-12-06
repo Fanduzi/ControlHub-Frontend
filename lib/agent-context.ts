@@ -182,7 +182,7 @@ const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
 ];
 
 const SAFE_IDENTIFIER_MAX_LEN = 128;
-const SAFE_DB_IDENTIFIER_RE = /^[A-Za-z0-9_.$][A-Za-z0-9_.$-]{0,127}$/;
+const SAFE_DB_IDENTIFIER_RE = /^[A-Za-z0-9_.$](?:[A-Za-z0-9_.$ -]{0,126}[A-Za-z0-9_.$-])?$/;
 const SAFE_EVENT_IDENTIFIER_RE = /^[A-Za-z0-9._:-]{1,128}$/;
 
 export function containsSecretLikePattern(value: string): boolean {

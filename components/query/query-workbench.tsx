@@ -151,6 +151,7 @@ export function QueryWorkbench({
   const [isResizingObjects, setIsResizingObjects] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
   const [mobileObjectsOpen, setMobileObjectsOpen] = useState(false);
+  const desktopObjectsTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileObjectsTriggerRef = useRef<HTMLButtonElement>(null);
   const objectsPaneWidthRef = useRef(objectsPaneWidth);
   const workbenchRef = useRef<HTMLDivElement>(null);
@@ -651,6 +652,7 @@ export function QueryWorkbench({
             compactObjectsLayout={compactObjectsLayout}
             onObjectsToggle={() => setObjectsOpen((prev) => !prev)}
             onMobileObjectsOpenChange={setMobileObjectsOpen}
+            desktopObjectsTriggerRef={desktopObjectsTriggerRef}
             mobileObjectsTriggerRef={mobileObjectsTriggerRef}
             environmentScoped={typeof environmentId === "number"}
             onShowAllEnvironments={showAllEnvironments}
@@ -766,7 +768,10 @@ export function QueryWorkbench({
                 side="bottom"
                 className="max-h-[85dvh] overflow-y-auto"
                 showCloseButton={false}
-                finalFocus={mobileObjectsTriggerRef}
+                finalFocus={() => {
+                  const desktopTrigger = desktopObjectsTriggerRef.current;
+                  return desktopTrigger?.getClientRects().length ? desktopTrigger : mobileObjectsTriggerRef.current;
+                }}
               >
                 <SheetHeader className="flex flex-row items-start justify-between gap-2 pr-2">
                   <SheetTitle>{t("schema.title")}</SheetTitle>
@@ -895,6 +900,7 @@ type QueryContextBarProps = {
   compactObjectsLayout: boolean;
   onObjectsToggle: () => void;
   onMobileObjectsOpenChange: (open: boolean) => void;
+  desktopObjectsTriggerRef: RefObject<HTMLButtonElement | null>;
   mobileObjectsTriggerRef: RefObject<HTMLButtonElement | null>;
   environmentScoped: boolean;
   onShowAllEnvironments: () => void;
@@ -923,6 +929,7 @@ function QueryContextBar({
   compactObjectsLayout,
   onObjectsToggle,
   onMobileObjectsOpenChange,
+  desktopObjectsTriggerRef,
   mobileObjectsTriggerRef,
   environmentScoped,
   onShowAllEnvironments,
@@ -1016,6 +1023,7 @@ function QueryContextBar({
       <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
         {!compactObjectsLayout && (
           <Button
+            ref={desktopObjectsTriggerRef}
             type="button"
             variant={objectsOpen ? "secondary" : "ghost"}
             size="sm"

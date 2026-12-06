@@ -480,7 +480,6 @@ export function ByoaCopilotDrawer() {
   const exitingBackdropDoneRef = useRef(false);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const promptInputRef = useRef<HTMLTextAreaElement>(null);
-  const transcriptEndRef = useRef<HTMLDivElement>(null);
   const transcriptScrollRef = useRef<HTMLDivElement>(null);
   const followTailRef = useRef(true);
   const programmaticScrollTopRef = useRef<number | null>(null);
@@ -682,7 +681,7 @@ export function ByoaCopilotDrawer() {
     const container = transcriptScrollRef.current;
     if (open && container && followTailRef.current && (opened || messageCountChanged || tailProgressed || approvalArrived)) {
       const previousTop = container.scrollTop;
-      transcriptEndRef.current?.scrollIntoView?.({ block: "end" });
+      container.scrollTop = container.scrollHeight;
       // Ignore the scroll event for this position without consuming a later manual scroll.
       if (container.scrollTop !== previousTop) programmaticScrollTopRef.current = container.scrollTop;
     }
@@ -1331,7 +1330,6 @@ export function ByoaCopilotDrawer() {
                   ))}
                 </div>
               ) : null}
-              <div ref={transcriptEndRef} />
             </div>
 
             {/* Scoped Prompt Composer (only rendered when grounded context is attached) */}

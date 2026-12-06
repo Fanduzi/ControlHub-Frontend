@@ -4236,6 +4236,9 @@ describe("QueryEditorShell PostgreSQL composite context", () => {
     renderReady(buildPgTarget());
 
     const connectionSelect = await screen.findByTestId("pg-connection-select");
+    expect(screen.getByTestId("pg-context-bar")).toHaveClass("min-w-0", "max-w-full");
+    expect(connectionSelect).toHaveClass("min-w-0", "max-w-full", "truncate");
+    expect(connectionSelect.closest("label")).toHaveClass("min-w-0", "max-w-full");
     const runButton = screen.getByRole("button", { name: /^run$/i });
     expect(runButton).toBeDisabled();
 
@@ -4243,6 +4246,8 @@ describe("QueryEditorShell PostgreSQL composite context", () => {
     await waitFor(() => expect(mockGetSchemaSchemas).toHaveBeenCalledWith(40, expect.objectContaining({ database: "orders" })));
 
     const schemaSelect = await screen.findByTestId("pg-schema-select");
+    expect(schemaSelect).toHaveClass("min-w-0", "max-w-full", "truncate");
+    expect(schemaSelect.closest("label")).toHaveClass("min-w-0", "max-w-full");
     await user.selectOptions(schemaSelect, "sales");
     await waitFor(() => expect(runButton).toBeEnabled());
 
@@ -4610,7 +4615,7 @@ describe("worksheet tab structure (UX-03)", () => {
     { engine: "tidb", activeDatabase: null, historyDatabase: "", inserts: true },
     { engine: "tidb", activeDatabase: "app_db", historyDatabase: "other_db", inserts: false },
     { engine: "clickhouse", activeDatabase: null, historyDatabase: "analytics", inserts: true },
-    { engine: "postgresql", activeDatabase: "appdb", historyDatabase: "", inserts: true, source: "error" },
+    { engine: "postgresql", activeDatabase: "sales archive", historyDatabase: "", inserts: true, source: "error" },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: " public ", inserts: true },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: "app_db", historySchema: " public ", inserts: false },
     { engine: "postgresql", activeDatabase: " app_db ", historyDatabase: " app_db ", historySchema: "public", inserts: false },
@@ -4628,7 +4633,7 @@ describe("worksheet tab structure (UX-03)", () => {
     const source = "source" in scenario ? scenario.source : "history";
     const historyEngine = ("historyEngine" in scenario ? scenario.historyEngine : undefined) ?? engine;
     const user = userEvent.setup();
-    const defaultSchema = source === "error" ? "public" : " public ";
+    const defaultSchema = source === "error" ? "sales reports" : " public ";
     const activeSchema = engine === "postgresql" && source !== "error" ? defaultSchema : null;
     const nativeMode = engine === "redis" ? "redis" : engine === "mongo" || engine === "mongodb" ? "mongo" : undefined;
     const target = buildReadyTarget({
@@ -4715,12 +4720,12 @@ describe("worksheet tab structure (UX-03)", () => {
       } else if (source === "error") {
         mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(408, "query_timeout", "Query timed out"));
         await user.click(screen.getByRole("button", { name: "Run" }));
-        expect(mockExecuteQueryTarget.mock.lastCall?.[1]).toHaveProperty("database", "appdb");
+        expect(mockExecuteQueryTarget.mock.lastCall?.[1]).toHaveProperty("database", "sales archive");
         expect(mockExecuteQueryTarget.mock.lastCall?.[1]).not.toHaveProperty("schema");
         await user.click(await screen.findByTestId("query-error-copy-agent-context"));
         const pack = mockCopyToClipboard.mock.lastCall![0];
         const envelope = JSON.parse(pack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
-        expect(envelope).toMatchObject({ kind: "query_error", subject: { database: "appdb", schema: "public" } });
+        expect(envelope).toMatchObject({ kind: "query_error", subject: { database: "sales archive", schema: "sales reports" } });
         trigger = "query-error-byoa-trigger";
       }
       await user.click(await screen.findByTestId(trigger));
@@ -4729,8 +4734,8 @@ describe("worksheet tab structure (UX-03)", () => {
       await user.click(await screen.findByTestId("byoa-quick-prompt-draftSql"));
       if (source === "error") {
         const card = screen.getByTestId("byoa-attached-context-card");
-        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.db}: appdb`);
-        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.schema}: public`);
+        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.db}: sales archive`);
+        expect(card).toHaveTextContent(`${enMessages.byoa.context.chips.schema}: sales reports`);
       }
       await user.click(screen.getByTestId("byoa-send-button"));
       const insert = await screen.findByTestId("byoa-insert-sql-button");
@@ -5066,9 +5071,9 @@ describe("worksheet tab structure (UX-03)", () => {
         const body = JSON.parse(String(request?.[1]?.body));
         expect(body.context).toMatchObject({
           schema: "controlhub.agent-context/v1", kind: "query_error", path: "/query",
-          subject: { targetId: 30, engine: "postgresql" },
+          subject: { targetId: 30, engine: "postgresql", database },
         });
-        for (const key of ["database", "schema", "errorCode"]) {
+        for (const key of ["schema", "errorCode"]) {
           expect(body.context.subject).not.toHaveProperty(key);
         }
         expect(body).not.toHaveProperty("localQueryBinding");

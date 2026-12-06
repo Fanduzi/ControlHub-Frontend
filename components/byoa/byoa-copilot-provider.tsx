@@ -1284,11 +1284,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           if (turnStatusRef.current === "starting") setTurnStatus("streaming");
         }
       } catch (error) {
-        if (!stillCurrent()) return;
         if (isBridgeAuthError(error)) {
           handleAuthExpired(connectionGen);
           return;
         }
+        if (!stillCurrent()) return;
         if (startup.accepted) {
           // The event stream can finish an accepted turn even if its POST body fails.
           if (turnStatusRef.current === "starting" && activeTurnIdRef.current) {

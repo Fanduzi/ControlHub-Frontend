@@ -3040,7 +3040,7 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     expect(screen.queryByRole("button", { name: /^masking$/i })).toBeNull();
   });
 
-  it("moves Objects to the sheet when the docked workbench narrows and restores the clamped pane when it widens", async () => {
+  it("moves Objects to the sheet when the docked workbench narrows and restores the pane and focus when it widens", async () => {
     const observers = new Map<Element, (width: number) => void>();
     vi.stubGlobal("ResizeObserver", class {
       constructor(private readonly callback: ResizeObserverCallback) {}
@@ -3069,13 +3069,19 @@ describe("QueryWorkbench keyboard shortcuts", () => {
       const user = userEvent.setup();
       await user.click(trigger);
       expect(await screen.findByRole("dialog", { name: "Schema browser" })).toBeVisible();
-      await user.keyboard("{Escape}");
-      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Schema browser" })).toBeNull());
 
-      act(() => measure(800));
-      expect(desktopObjects()).toHaveStyle({ width: "320px" });
+      act(() => measure(960));
+      const desktopTrigger = screen.getByText("Objects", { selector: "button[aria-pressed]" });
+      expect(desktopTrigger).toHaveClass("lg:inline-flex");
+      vi.spyOn(desktopTrigger, "getClientRects").mockReturnValue({ length: 1 } as DOMRectList);
+      expect(desktopObjects()).toHaveStyle({ width: "384px" });
       expect(grid.querySelector("[role='separator'][aria-orientation='vertical']")).toBeInTheDocument();
       expect(trigger).toHaveClass("lg:hidden");
+
+      await user.keyboard("{Escape}");
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "Schema browser" })).toBeNull());
+      expect(screen.getByRole("button", { name: "Objects" })).toBe(desktopTrigger);
+      await waitFor(() => expect(desktopTrigger).toHaveFocus());
     } finally {
       vi.unstubAllGlobals();
       window.localStorage.removeItem("query-objects-pane-open");

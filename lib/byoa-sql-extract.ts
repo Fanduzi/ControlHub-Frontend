@@ -388,6 +388,7 @@ function hasForbiddenSqlTokens(
     if (ctes?.nameIndexes.has(index)) return false;
     const previous = sqlKeyword(tokens[index - 1]);
     const next = tokens[index + 1];
+    if (token.value === "REPLACE" && index > 0 && next?.kind === "lparen") return false;
     return !(index >= outerStartIndex && ctes?.names.has(token.value) === true && next?.kind !== "lparen" &&
       (previous === "FROM" || previous === "JOIN" || next?.kind === "dot" ||
         isCommaSeparatedFromItem(tokens, index, outerStartIndex)));

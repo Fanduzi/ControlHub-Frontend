@@ -77,6 +77,22 @@ describe("lib/agent-context", () => {
     expect(serialized).not.toContain("user:secret");
   });
 
+  it("preserves internal spaces in PostgreSQL database and schema names in error and explain envelopes", () => {
+    const context = { targetId: 42, engine: "postgresql", database: "sales archive", schema: "sales reports" };
+    expect(buildQueryErrorContext(context).subject).toMatchObject(context);
+    expect(buildQueryExplainContext({ ...context, risks: [], nodeCount: 0, truncated: false }).subject)
+      .toMatchObject(context);
+  });
+
+  it("preserves the identifier length limit and rejects control characters and SQL punctuation", () => {
+    const database = `sales ${"a".repeat(122)}`;
+    const context = { targetId: 42, engine: "postgresql", database };
+    expect(buildQueryErrorContext(context).subject.database).toBe(database);
+    for (const schema of [`${database}a`, "sales\narchive", "sales archive\n", "sales\tarchive", "sales\0archive", '"sales archive"', "sales;archive"]) {
+      expect(buildQueryErrorContext({ ...context, schema }).subject.schema).toBeUndefined();
+    }
+  });
+
   it("rejects space-padded PostgreSQL database and schema names without rewriting them", () => {
     const { subject } = buildQueryErrorContext({
       targetId: 42,

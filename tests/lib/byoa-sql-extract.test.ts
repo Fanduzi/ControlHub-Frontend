@@ -53,6 +53,22 @@ describe("lib/byoa-sql-extract", () => {
     expect(extractSqlProposals(markdown)).toEqual([]);
   });
 
+  it.each(["generic", "mysql", "postgresql", "tidb"] as const)("accepts scalar REPLACE calls but rejects REPLACE statements in %s", (dialect) => {
+    const accepted = [
+      "SELECT replace('hello', 'h', 'y')",
+      "SELECT REPLACE(name, 'a', 'b') FROM users",
+      "WITH x AS (SELECT replace('hello', 'h', 'y')) SELECT * FROM x",
+    ];
+    const rejected = [
+      "REPLACE INTO users (id) VALUES (1)",
+      "REPLACE users SET id = 1",
+      "WITH x AS (REPLACE INTO t VALUES (1)) SELECT * FROM x",
+      "SELECT 1; REPLACE INTO t VALUES (1)",
+    ];
+    const markdown = [...accepted, ...rejected].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
+    expect(extractSqlProposals(markdown, dialect)).toEqual(accepted);
+  });
+
   it("rejects worksheet drafts that ControlHub's governed result-disclosure policy refuses", () => {
     for (const sql of ["DESCRIBE query_e2e_items", "DESC users", "SHOW TABLES", "EXPLAIN SELECT 1", "VALUES (1)", "TABLE users"]) {
       expect(isReadOnlySqlProposal(sql), `must reject: ${sql}`).toBe(false);

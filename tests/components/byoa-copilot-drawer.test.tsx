@@ -438,6 +438,61 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
+  it.each(["reset", "context"])("expires the connection when a pending session create returns 401 after %s", async (action) => {
+    const user = userEvent.setup();
+    const creation = Promise.withResolvers<Response>();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
+      .mockReturnValueOnce(creation.promise)
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <ByoaCopilotProvider>
+          <Harness />
+          <ByoaTriggerButton action="query_assist" envelope={buildQueryErrorContext({ targetId: 31 })} data-testid="other-context" />
+        </ByoaCopilotProvider>
+      </NextIntlClientProvider>,
+    );
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions$/), expect.objectContaining({ method: "POST" }));
+
+    if (action === "reset") await user.click(screen.getByTestId("byoa-reset-session"));
+    else await user.click(screen.getByTestId("other-context"));
+    await act(async () => creation.resolve(new Response(null, { status: 401 })));
+
+    expect(await screen.findByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
+  });
+
+  it("ignores a stale 401 from a previous connection generation after re-pairing", async () => {
+    const user = userEvent.setup();
+    const staleCreation = Promise.withResolvers<Response>();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-old"))
+      .mockReturnValueOnce(staleCreation.promise)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(pairingResponse("token-new"));
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-OLD");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions$/), expect.objectContaining({ method: "POST" }));
+    await user.click(screen.getByTestId("byoa-disconnect-button"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
+
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-NEW");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await screen.findByTestId("byoa-prompt-input");
+    await act(async () => staleCreation.resolve(new Response(null, { status: 401 })));
+
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "connected");
+    expect(screen.queryByTestId("byoa-pairing-error")).toBeNull();
+  });
+
   it("surfaces a close stalled before response headers in the connected body", async () => {
     await startTurn();
     vi.useFakeTimers();
@@ -568,26 +623,41 @@ describe("ByoaCopilotDrawer", () => {
     const { emit } = await startTurn();
     const transcript = screen.getByTestId("byoa-transcript");
     const scrollContainer = transcript.parentElement!;
-    scrollIntoView.mockClear();
-    await act(async () => { emit(1, "message.delta", { delta: "First chunk" }); });
-    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
-    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.parentElement?.lastElementChild);
-
-    scrollIntoView.mockClear();
     Object.defineProperties(scrollContainer, {
       scrollHeight: { value: 500 },
       clientHeight: { value: 200 },
-      scrollTop: { value: 200, writable: true },
+      scrollTop: { value: 0, writable: true },
     });
+    await act(async () => { emit(1, "message.delta", { delta: "First chunk" }); });
+    expect(scrollContainer.scrollTop).toBe(500);
+
+    scrollContainer.scrollTop = 200;
     fireEvent.scroll(scrollContainer);
     await act(async () => { emit(2, "message.delta", { delta: " and more" }); });
     expect(transcript).toHaveTextContent("First chunk and more");
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollContainer.scrollTop).toBe(200);
 
     scrollContainer.scrollTop = 260;
     fireEvent.scroll(scrollContainer);
     await act(async () => { emit(3, "message.delta", { delta: " again" }); });
-    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
+    expect(scrollContainer.scrollTop).toBe(500);
+  });
+
+  it("scrolls only the transcript while streaming, never the outer drawer body", async () => {
+    const { emit } = await startTurn();
+    const transcript = screen.getByTestId("byoa-transcript");
+    const scrollContainer = transcript.parentElement!;
+    const drawerBody = scrollContainer.parentElement!;
+    Object.defineProperty(scrollContainer, "scrollHeight", { value: 500 });
+    drawerBody.scrollTop = 240;
+    scrollIntoView.mockClear();
+
+    await act(async () => { emit(1, "message.delta", { delta: "Streamed chunk" }); });
+
+    expect(transcript).toHaveTextContent("Streamed chunk");
+    expect(scrollContainer.scrollTop).toBe(scrollContainer.scrollHeight);
+    expect(drawerBody.scrollTop).toBe(240);
+    expect(scrollIntoView).not.toHaveBeenCalled();
   });
 
   it("labels ACP buttons by their permission scope even when runtime names are misleading", async () => {
@@ -673,7 +743,8 @@ describe("ByoaCopilotDrawer", () => {
     const { emit } = await startTurn();
     await act(async () => { emit(1, "approval.requested", { approvalId: "approval-1" }); });
     expect(screen.getByTestId("byoa-approval-card-approval-1")).toBeVisible();
-    scrollIntoView.mockClear();
+    const scrollContainer = screen.getByTestId("byoa-transcript").parentElement!;
+    Object.defineProperty(scrollContainer, "scrollHeight", { value: 800 });
 
     await act(async () => {
       emit(2, "approval.resolved", { approvalId: "approval-1", decision: "approve" });
@@ -682,42 +753,46 @@ describe("ByoaCopilotDrawer", () => {
     const approvals = screen.getByTestId("byoa-approval-section");
     expect(within(approvals).getByTestId("byoa-approval-card-approval-2")).toBeVisible();
     expect(within(approvals).queryByTestId("byoa-approval-card-approval-1")).not.toBeInTheDocument();
-    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
-    expect(scrollIntoView.mock.contexts[0]).toBe(approvals.parentElement?.lastElementChild);
+    expect(scrollContainer.scrollTop).toBe(800);
   });
 
   it("keeps following the live tail after an approval scroll and resolution", async () => {
     const { emit } = await startTurn();
     const transcript = screen.getByTestId("byoa-transcript");
     const scrollContainer = transcript.parentElement!;
+    let scrollHeight = 2400;
+    let scrollTop = 0;
     Object.defineProperties(scrollContainer, {
-      scrollHeight: { value: 2400 },
+      scrollHeight: { get: () => scrollHeight },
       clientHeight: { value: 400 },
-      scrollTop: { value: 2000, writable: true },
+      scrollTop: {
+        get: () => scrollTop,
+        set: (value: number) => { scrollTop = Math.min(value, scrollHeight - 400); },
+      },
     });
     await act(async () => {
       emit(1, "message.delta", { delta: "Long transcript\n".repeat(100) });
       emit(2, "tool.started", { toolCallId: "tool-1", name: "describe_table" });
     });
-    scrollIntoView.mockImplementationOnce(() => { scrollContainer.scrollTop = 1600; });
+    scrollHeight = 2800;
     await act(async () => {
       emit(3, "approval.requested", { approvalId: "long-approval", kind: "command", detail: "Review\n".repeat(100) });
     });
     expect(transcript.nextElementSibling).toBe(screen.getByTestId("byoa-approval-section"));
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(scrollContainer.lastElementChild);
+    expect(scrollContainer.scrollTop).toBe(2400);
+    // Content can grow before the browser dispatches the programmatic scroll event.
+    scrollHeight = 3000;
     fireEvent.scroll(scrollContainer);
 
     await act(async () => { emit(4, "approval.resolved", { approvalId: "long-approval", decision: "approve" }); });
     expect(screen.queryByTestId("byoa-approval-section")).not.toBeInTheDocument();
-    scrollIntoView.mockClear();
     await act(async () => {
       emit(5, "tool.progress", { toolCallId: "tool-1", message: "Loading columns" });
       emit(6, "message.delta", { delta: "After approval" });
     });
     expect(transcript).toHaveTextContent("Loading columns");
     expect(transcript).toHaveTextContent("After approval");
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(scrollContainer.lastElementChild);
-    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "end" });
+    expect(scrollContainer.scrollTop).toBe(2600);
   });
 
   it("blocks approval decisions while a Stop request is pending", async () => {
@@ -778,34 +853,31 @@ describe("ByoaCopilotDrawer", () => {
       emit(2, "tool.progress", { toolCallId: "tool-1", message: "Scanning columns" });
     });
     const transcript = screen.getByTestId("byoa-transcript");
-    scrollIntoView.mockClear();
+    const scrollContainer = transcript.parentElement!;
+    Object.defineProperty(scrollContainer, "scrollHeight", { value: 400, configurable: true });
     await act(async () => {
       emit(3, "tool.progress", { toolCallId: "tool-1", message: "Loading columns" });
     });
     expect(transcript).toHaveTextContent("Loading columns");
-    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
-    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.parentElement?.lastElementChild);
+    expect(scrollContainer.scrollTop).toBe(400);
 
     await act(async () => {
       emit(4, "tool.completed", { toolCallId: "tool-1", summary: "Columns loaded" });
     });
-    scrollIntoView.mockClear();
+    Object.defineProperty(scrollContainer, "scrollHeight", { value: 500 });
     await act(async () => {
       emit(5, "tool.completed", { toolCallId: "tool-1", summary: "Columns loaded and verified" });
     });
     expect(transcript).toHaveTextContent("Columns loaded and verified");
-    expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ block: "end" });
-    expect(scrollIntoView.mock.contexts[0]).toBe(transcript.parentElement?.lastElementChild);
+    expect(scrollContainer.scrollTop).toBe(500);
   });
 
   it("keeps the viewport in place when an approval arrives during manual scrollback", async () => {
     const { emit } = await startTurn();
     const scrollContainer = screen.getByTestId("byoa-transcript").parentElement!;
-    scrollIntoView.mockClear();
     Object.defineProperties(scrollContainer, {
-      scrollHeight: { value: 1500, configurable: true },
-      clientHeight: { value: 200, configurable: true },
-      scrollTop: { value: 0, writable: true },
+      scrollHeight: { value: 1500 },
+      clientHeight: { value: 200 },
     });
     fireEvent.scroll(scrollContainer);
     await act(async () => {
@@ -814,7 +886,7 @@ describe("ByoaCopilotDrawer", () => {
     });
     expect(screen.getByTestId("byoa-approval-card-approval-scrolled")).toBeInTheDocument();
     expect(screen.getByTestId("byoa-transcript")).toHaveTextContent("New text while reading earlier messages");
-    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(scrollContainer.scrollTop).toBe(0);
   });
 
   it("sends Stop before turn response headers and recovers the composer at the cancel deadline", async () => {
@@ -1482,8 +1554,6 @@ describe("ByoaCopilotDrawer", () => {
     // Approval card renders and NEVER auto-approves
     const card = await screen.findByTestId("byoa-approval-card-appr_cmd_1");
     expect(card).toHaveTextContent("git status -s");
-    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByTestId("byoa-transcript").parentElement?.lastElementChild);
-    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: "end" });
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/approvals/")),
     ).toBe(false);

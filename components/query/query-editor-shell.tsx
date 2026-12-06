@@ -1755,9 +1755,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
             }}
           />}
           {isPostgresTarget ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2" data-testid="pg-context-bar">
-              <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <span>{t("schema.connectionLabel")}</span>
+            <div className="min-w-0 max-w-full flex flex-wrap items-center gap-2 border-b border-border px-3 py-2" data-testid="pg-context-bar">
+              <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="shrink-0">{t("schema.connectionLabel")}</span>
                 <select
                   value={activeWorksheet.activeDatabase ?? ""}
                   onChange={(event) => {
@@ -1766,7 +1766,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                   }}
                   aria-label={t("schema.connectionLabel")}
                   data-testid="pg-connection-select"
-                  className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                  className="h-8 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm"
                 >
                   <option value="" disabled>
                     {t("schema.connectionPlaceholder")}
@@ -1780,8 +1780,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                 </select>
               </label>
               {activeWorksheet.activeDatabase ? (
-                <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <span>{t("schema.schemaLabel")}</span>
+                <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className="shrink-0">{t("schema.schemaLabel")}</span>
                   <select
                     value={activeWorksheet.activeSchema ?? ""}
                     onChange={(event) => {
@@ -1794,7 +1794,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
                     aria-label={t("schema.schemaLabel")}
                     data-testid="pg-schema-select"
                     disabled={activeSchemaListing.status === "loading"}
-                    className="h-8 rounded-md border border-input bg-background px-2 text-sm"
+                    className="h-8 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm"
                   >
                     <option value="">
                       {t("schema.schemaDefault", {
@@ -1818,8 +1818,8 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               ) : null}
             </div>
           ) : effectiveCompletionDatabase ? (
-            <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" data-testid="mysql-context-bar">
-              <span>{t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}</span>
+            <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" data-testid="mysql-context-bar">
+              <span className="min-w-0 break-all">{t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}</span>
               <span>{t("schema.mysqlDatabaseHint")}</span>
             </div>
           ) : null}
