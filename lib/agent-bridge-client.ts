@@ -12,6 +12,8 @@ const CAPABILITIES_TIMEOUT_MS = 10_000;
 const TURN_START_HEADER_TIMEOUT_MS = 35_000;
 const TURN_START_BODY_TIMEOUT_MS = 10_000;
 const TURN_CANCEL_TIMEOUT_MS = 8_000;
+// Backend sends `: keepalive` every 15s; three missed intervals mean the stream is dead.
+const DEFAULT_SSE_READ_TIMEOUT_MS = 45_000;
 export const DISCONNECT_TIMEOUT_MS = 8_000;
 
 export type BridgeAction = "query_assist" | "investigation_draft" | "topology_qa";
@@ -220,6 +222,7 @@ export interface BridgeRequestOptions {
 export interface StreamBridgeEventsOptions extends BridgeRequestOptions {
   afterSeq?: number;
   connectTimeoutMs?: number;
+  readTimeoutMs?: number;
   onEvent: (event: BridgeEvent) => void;
   onOpen?: () => void;
 }
@@ -834,6 +837,7 @@ export async function streamBridgeEvents(
 
   const reader = body.getReader();
   const decoder = new TextDecoder("utf-8");
+  const readTimeoutMs = options.readTimeoutMs ?? DEFAULT_SSE_READ_TIMEOUT_MS;
 
   let buffer = "";
   let skipLeadingLf = false;
@@ -917,8 +921,28 @@ export async function streamBridgeEvents(
   try {
     options.onOpen?.();
     while (!options.signal?.aborted) {
-      const { value, done } = await reader.read();
+      let readTimer: ReturnType<typeof setTimeout> | undefined;
+      let readTimedOut = false;
+      let result: ReadableStreamReadResult<Uint8Array>;
+      try {
+        result = readTimeoutMs > 0
+          ? await Promise.race([
+              reader.read(),
+              new Promise<never>((_, reject) => {
+                readTimer = setTimeout(() => {
+                  readTimedOut = true;
+                  void reader.cancel().catch(() => {});
+                  reject(new BridgeClientError("stream_disconnected", 0));
+                }, readTimeoutMs);
+              }),
+            ])
+          : await reader.read();
+      } finally {
+        clearTimeout(readTimer);
+      }
+      const { value, done } = result;
       if (options.signal?.aborted) return;
+      if (readTimedOut) throw new BridgeClientError("stream_disconnected", 0);
       if (done) {
         buffer += decoder.decode();
         drainBuffer(true);

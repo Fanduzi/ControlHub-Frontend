@@ -542,6 +542,9 @@ describe("lib/byoa-sql-extract", () => {
     const allowed = [
       String.raw`SELECT U&"d\0061ta" FROM orders`,
       String.raw`SELECT u&"d""\0061ta\\\D83D\DE00\+01F601" FROM orders`,
+      String.raw`SELECT U&"col_\+00D83D\+00DE00" FROM orders`,
+      String.raw`SELECT U&"col_\D83D\+00DE00" FROM orders`,
+      String.raw`SELECT U&"col_\+00D83D\DE00" FROM orders`,
       `SELECT U&"d!0061ta" /* outer /* inner */ */ uescape -- escape\n'!' FROM orders`,
     ];
     for (const sql of allowed) {
@@ -552,6 +555,8 @@ describe("lib/byoa-sql-extract", () => {
   it.each(["postgresql", "generic"] as const)("fails closed on malformed Unicode identifiers in %s", (dialect) => {
     const rejected = [
       'SELECT U&"data',
+      'SELECT U&"" FROM orders',
+      String.raw`SELECT U&"col_\+00D83D" FROM orders`,
       String.raw`SELECT U&"d\00G1ta"`,
       String.raw`SELECT U&"d\0000ta"`,
       String.raw`SELECT U&"d\+000000ta"`,
@@ -565,6 +570,19 @@ describe("lib/byoa-sql-extract", () => {
     for (const sql of rejected) {
       expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
     }
+  });
+
+  it.each(["postgresql", "generic"] as const)("reads PostgreSQL continued single-quoted UESCAPE literals in %s", (dialect) => {
+    const rejected = [
+      `SELECT U&"pg_!0073leep" UESCAPE '!'\n''(1)`,
+      `SELECT U&"d!0061ta" UESCAPE '!'\n'!' FROM orders`,
+      `SELECT U&"d§0061ta" UESCAPE '§' FROM orders`,
+    ];
+    for (const sql of rejected) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
+    }
+    const accepted = `SELECT U&"d!0061ta" UESCAPE '!'\n'' FROM orders`;
+    expect(isReadOnlySqlProposal(accepted, dialect)).toBe(true);
   });
 
   it.each(["mysql", "tidb", "generic"] as const)("rejects governed functions and assignments in %s", (dialect) => {
@@ -596,6 +614,9 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal("WITH sleep(v) AS (SELECT 1) SELECT * FROM sleep", "mysql")).toBe(true);
     expect(isReadOnlySqlProposal("WITH nextval(id) AS (SELECT nextval('s')) SELECT * FROM nextval", "postgresql")).toBe(false);
     expect(isReadOnlySqlProposal("WITH sleep(v) AS (SELECT 1) SELECT sleep(0) FROM sleep", "mysql")).toBe(false);
+    expect(isReadOnlySqlProposal("WITH outer_cte AS (WITH nextval(id) AS (SELECT 1) SELECT * FROM nextval) SELECT * FROM outer_cte", "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT * FROM (WITH nextval(id) AS (SELECT 1) SELECT * FROM nextval) sub", "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal("WITH outer_cte AS (WITH nextval(id) AS (SELECT nextval('s')) SELECT * FROM nextval) SELECT * FROM outer_cte", "postgresql")).toBe(false);
   });
 
   it("allows string literals and qualified columns that resemble keywords without false positives", () => {

@@ -2640,7 +2640,7 @@
       "completed": "本轮已完成",
       "canceled": "本轮已取消",
       "error": "本轮已中断",
-      "approvalRequired": "待确认"
+      "approvalRequired": "等待审批"
     },
     "pairing": {
       "heading": "配对本地智能体桥接服务",

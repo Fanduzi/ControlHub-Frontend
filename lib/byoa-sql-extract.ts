@@ -203,17 +203,35 @@ function skipPostgresSqlTrivia(sql: string, start: number): number {
 function readPostgresUescapeChar(sql: string, start: number): { escapeChar: string; end: number } | null {
   const literalStart = skipPostgresSqlTrivia(sql, start);
   if (sql[literalStart] !== "'") return null;
+  let literal = "";
   let end = literalStart + 1;
   while (end < sql.length) {
-    if (sql[end] === "'" && sql[end + 1] === "'") end += 2;
-    else if (sql[end] === "'") break;
-    else end += 1;
+    if (sql[end] === "'" && sql[end + 1] === "'") {
+      literal += "'";
+      end += 2;
+    } else if (sql[end] === "'") {
+      const continuation = scanPostgresQuoteContinuation(sql, end + 1);
+      if (continuation === -1) break;
+      end = continuation;
+    } else {
+      literal += sql[end];
+      end += 1;
+    }
   }
   if (end === sql.length) return null;
-  const literal = sql.slice(literalStart + 1, end);
-  // PostgreSQL rejects a hex digit, `+`, a quote, or whitespace as the escape character.
-  if (literal.length !== 1 || /[0-9A-Fa-f+'"\s]/.test(literal)) return null;
+  // UESCAPE must be a single ASCII character outside these reserved characters.
+  if (literal.length !== 1 || literal.charCodeAt(0) >= 128 || /[0-9A-Fa-f+'" \t\n\r\f\v]/.test(literal)) return null;
   return { escapeChar: literal, end: end + 1 };
+}
+
+function readPostgresUnicodeCodePoint(body: string, start: number): { code: number; end: number } | null {
+  const longEscape = body[start] === "+";
+  const digitsStart = longEscape ? start + 1 : start;
+  const end = digitsStart + (longEscape ? 6 : 4);
+  const hex = body.slice(digitsStart, end);
+  if (!(longEscape ? POSTGRES_HEX6 : POSTGRES_HEX4).test(hex)) return null;
+  const code = Number.parseInt(hex, 16);
+  return code === 0 || code > 0x10ffff ? null : { code, end };
 }
 
 function decodePostgresUnicodeEscapes(body: string, escapeChar: string): string | null {
@@ -232,32 +250,20 @@ function decodePostgresUnicodeEscapes(body: string, escapeChar: string): string 
       idx = after + 1;
       continue;
     }
-    const unit = body.slice(after, after + 4);
-    if (POSTGRES_HEX4.test(unit)) {
-      const code = Number.parseInt(unit, 16);
-      if (code === 0) return null;
-      if (code >= 0xd800 && code <= 0xdbff) {
-        const pair = body.slice(after + 5, after + 9);
-        const low = body[after + 4] === escapeChar && POSTGRES_HEX4.test(pair) ? Number.parseInt(pair, 16) : 0;
-        if (low < 0xdc00 || low > 0xdfff) return null;
-        decoded += String.fromCharCode(code, low);
-        idx = after + 9;
-      } else {
-        if (code >= 0xdc00 && code <= 0xdfff) return null;
-        decoded += String.fromCharCode(code);
-        idx = after + 4;
-      }
-      continue;
+    const escape = readPostgresUnicodeCodePoint(body, after);
+    if (!escape) return null;
+    const { code, end } = escape;
+    if (code >= 0xd800 && code <= 0xdbff) {
+      if (body[end] !== escapeChar) return null;
+      const low = readPostgresUnicodeCodePoint(body, end + 1);
+      if (!low || low.code < 0xdc00 || low.code > 0xdfff) return null;
+      decoded += String.fromCodePoint(0x10000 + ((code - 0xd800) << 10) + (low.code - 0xdc00));
+      idx = low.end;
+    } else {
+      if (code >= 0xdc00 && code <= 0xdfff) return null;
+      decoded += String.fromCodePoint(code);
+      idx = end;
     }
-    const codePoint = body.slice(after + 1, after + 7);
-    if (body[after] === "+" && POSTGRES_HEX6.test(codePoint)) {
-      const point = Number.parseInt(codePoint, 16);
-      if (point === 0 || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) return null;
-      decoded += String.fromCodePoint(point);
-      idx = after + 7;
-      continue;
-    }
-    return null;
   }
   return decoded;
 }
@@ -287,7 +293,7 @@ function scanPostgresUnicodeIdentifier(sql: string, start: number): { name: stri
   }
 
   const name = decodePostgresUnicodeEscapes(body, escapeChar);
-  return name === null ? null : { name, end };
+  return name ? { name, end } : null;
 }
 
 function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
@@ -556,6 +562,7 @@ function hasForbiddenSqlTokens(
   ctes?: { names: ReadonlySet<string>; nameIndexes: ReadonlySet<number> },
   outerStartIndex = tokens.length,
 ): boolean {
+  const cteNameIndexes = collectAllCteDeclarationNameIndexes(tokens, ctes?.nameIndexes);
   const parenStack: ("call" | "group")[] = [];
   return tokens.some((token, index) => {
     if (token.kind === "lparen") {
@@ -573,7 +580,7 @@ function hasForbiddenSqlTokens(
     if (token.kind !== "word" && token.kind !== "identifier") return false;
     // A declared CTE may be named like a denied function; its body and the outer call are not.
     if (ctes?.nameIndexes.has(index)) return false;
-    if (FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") return true;
+    if (FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen" && !cteNameIndexes.has(index)) return true;
     if (sqlKeyword(token) === "FOR" && parenStack.at(-1) !== "call") {
       const mode = sqlKeyword(tokens[index + 1]);
       if (mode === "SHARE" || mode === "UPDATE" ||
@@ -593,21 +600,21 @@ function hasForbiddenSqlTokens(
   });
 }
 
-function hasValidWithOuterSelect(tokens: readonly SqlToken[], dialect: ByoaSqlDialect): {
+function hasValidWithOuterSelect(tokens: readonly SqlToken[], start = 0): {
   names: Set<string>;
   nameIndexes: Set<number>;
   outerStartIndex: number;
 } | null {
   const names = new Set<string>();
   const nameIndexes = new Set<number>();
-  let index = sqlKeyword(tokens[1]) === "RECURSIVE" ? 2 : 1;
+  let index = start + 1;
+  if (sqlKeyword(tokens[index]) === "RECURSIVE") index += 1;
   while (true) {
     const name = tokens[index];
     if (name?.kind !== "identifier" && (name?.kind !== "word" || name.dotPrefixed)) return null;
     names.add(name.value);
     nameIndexes.add(index);
     index += 1;
-    const headerStart = index;
     if (tokens[index]?.kind === "lparen") {
       index = skipSqlParentheses(tokens, index);
       if (index === -1) return null;
@@ -620,11 +627,24 @@ function hasValidWithOuterSelect(tokens: readonly SqlToken[], dialect: ByoaSqlDi
     }
     if (sqlKeyword(tokens[index]) === "MATERIALIZED") index += 1;
     index = skipSqlParentheses(tokens, index);
-    if (index === -1 || hasForbiddenSqlTokens(tokens.slice(headerStart, index), dialect)) return null;
+    if (index === -1) return null;
     if (tokens[index]?.kind !== "comma") break;
     index += 1;
   }
   return sqlKeyword(tokens[index]) === "SELECT" ? { names, nameIndexes, outerStartIndex: index } : null;
+}
+
+function collectAllCteDeclarationNameIndexes(
+  tokens: readonly SqlToken[],
+  outerNameIndexes?: ReadonlySet<number>,
+): Set<number> {
+  const nameIndexes = new Set(outerNameIndexes);
+  for (let index = 1; index < tokens.length; index += 1) {
+    if (tokens[index - 1]?.kind !== "lparen" || sqlKeyword(tokens[index]) !== "WITH") continue;
+    const nested = hasValidWithOuterSelect(tokens, index);
+    for (const nameIndex of nested?.nameIndexes ?? []) nameIndexes.add(nameIndex);
+  }
+  return nameIndexes;
 }
 
 function clickHouseAliasName(token: SqlToken | undefined): string | undefined {
@@ -845,7 +865,7 @@ function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialec
   const first = sqlKeyword(tokens[startIndex]);
   if (first === "WITH") {
     const statement = tokens.slice(startIndex);
-    const outer = hasValidWithOuterSelect(statement, dialect);
+    const outer = hasValidWithOuterSelect(statement);
     return outer !== null && !hasForbiddenSqlTokens(statement, dialect, outer, outer.outerStartIndex);
   }
   return first === "SELECT" && !hasForbiddenSqlTokens(tokens, dialect);

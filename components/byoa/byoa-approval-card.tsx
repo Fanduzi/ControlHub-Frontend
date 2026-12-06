@@ -77,7 +77,7 @@ export function ByoaApprovalCard({ approval, disabled = false, onResolve }: Byoa
         </Badge>
       </div>
 
-      <p className="text-sm font-medium leading-snug text-foreground">{approval.title}</p>
+      <p className="text-sm font-medium leading-snug text-foreground">{approval.title || t("status.approvalRequired")}</p>
 
       {approval.command ? (
         <div className="space-y-1">
@@ -91,7 +91,7 @@ export function ByoaApprovalCard({ approval, disabled = false, onResolve }: Byoa
       ) : null}
 
       {approval.cwd ? (
-        <p data-testid="byoa-approval-cwd" className="break-all font-mono text-[11px] leading-relaxed text-muted-foreground">
+        <p data-testid="byoa-approval-cwd" className="whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-muted-foreground">
           <span className="font-sans font-medium text-foreground">
             {t("approval.cwdLabel")}:{" "}
           </span>

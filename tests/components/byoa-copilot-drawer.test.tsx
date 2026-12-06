@@ -1648,7 +1648,7 @@ describe("ByoaCopilotDrawer", () => {
     expect(card).toHaveTextContent("git status -s");
     const workingDirectory = within(card).getByTestId("byoa-approval-cwd");
     expect(workingDirectory).toHaveTextContent(cwd);
-    expect(workingDirectory).toHaveClass("break-all", "leading-relaxed");
+    expect(workingDirectory).toHaveClass("whitespace-pre-wrap", "break-all", "leading-relaxed");
     expect(workingDirectory).not.toHaveClass("truncate");
     expect(
       fetchMock.mock.calls.some(([url]) => String(url).includes("/approvals/")),
@@ -1731,6 +1731,64 @@ describe("ByoaCopilotDrawer", () => {
     await act(async () => { cancel.resolve(Response.json({ canceled: false })); });
     await user.type(screen.getByTestId("byoa-prompt-input"), "Next prompt");
     expect(send).toBeEnabled();
+  });
+
+  it.each(["en", "zh-CN"] as const)("localizes the fallback approval title in %s", async (locale) => {
+    const copy = (locale === "en" ? en : zhCN).byoa;
+    const { emit } = await startTurn({ locale });
+    await act(async () => {
+      emit(1, "approval.requested", { approvalId: "approval-no-title" });
+      emit(2, "approval.requested", { approvalId: "approval-empty-title", title: "   " });
+    });
+    for (const approvalId of ["approval-no-title", "approval-empty-title"]) {
+      const card = within(screen.getByTestId(`byoa-approval-card-${approvalId}`));
+      expect(card.getByText(copy.status.approvalRequired)).toBeVisible();
+    }
+  });
+
+  it("reconnects with afterSeq and replays a turn stalled after turn.started", async () => {
+    const user = userEvent.setup();
+    const stalled = createControlledSseStream();
+    const replay = createControlledSseStream();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(new Response(stalled.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockResolvedValueOnce(Response.json({ turnId: "turn" }, { status: 202 }))
+      .mockResolvedValueOnce(new Response(replay.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockImplementation(async (url: string, init?: RequestInit) => {
+        if (init?.method === "DELETE") return new Response(null, { status: 204 });
+        throw new Error(`Unexpected bridge route ${url}`);
+      });
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
+
+    vi.useFakeTimers();
+    try {
+      await act(async () => { fireEvent.click(screen.getByTestId("byoa-send-button")); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+      await act(async () => {
+        stalled.emit({ seq: 1, sessionId: "session", turnId: "turn", type: "turn.started", payload: {}, timestamp: "" });
+      });
+      await act(async () => { await vi.advanceTimersByTimeAsync(45_000); });
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.reconnecting);
+      await act(async () => { await vi.advanceTimersByTimeAsync(250); });
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringMatching(/\/v1\/sessions\/session\/events\?afterSeq=1$/),
+        expect.objectContaining({ method: "GET" }),
+      );
+      await act(async () => {
+        replay.emit({ seq: 2, sessionId: "session", turnId: "turn", type: "message.delta", payload: { delta: "recovered output" }, timestamp: "" });
+        replay.emit({ seq: 3, sessionId: "session", turnId: "turn", type: "turn.completed", payload: { stopReason: "end_turn" }, timestamp: "" });
+        replay.close();
+      });
+      expect(screen.getByTestId("byoa-status-live")).toHaveTextContent(en.byoa.status.completed);
+      expect(screen.getByText(/recovered output/)).toBeVisible();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it.each([200, 404])("closes on Escape and forwards Cancel turn after an approval response of %i", async (approvalStatus) => {

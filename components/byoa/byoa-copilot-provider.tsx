@@ -861,7 +861,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           approvalId: payload.approvalId,
           sessionId: event.sessionId,
           kind: typeof payload.kind === "string" ? payload.kind : "permission",
-          title: typeof payload.title === "string" && payload.title ? payload.title : "Approval required",
+          title: typeof payload.title === "string" ? payload.title.trim() : "",
           detail: typeof payload.detail === "string" ? payload.detail : undefined,
           command: typeof payload.command === "string" ? payload.command : undefined,
           cwd: typeof payload.cwd === "string" ? payload.cwd : undefined,

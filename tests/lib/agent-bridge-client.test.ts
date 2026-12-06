@@ -821,6 +821,60 @@ describe("lib/agent-bridge-client", () => {
       }
     });
 
+    it("times out a stalled SSE body, cancels the reader, and reports stream_disconnected", async () => {
+      vi.useFakeTimers();
+      try {
+        const encoder = new TextEncoder();
+        const cancel = vi.fn();
+        let body!: ReadableStreamDefaultController<Uint8Array>;
+        const response = new Response(new ReadableStream<Uint8Array>({
+          start: (controller) => { body = controller; },
+          cancel,
+        }), { headers: { "content-type": "text/event-stream" } });
+        const onEvent = vi.fn();
+        const stream = streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+          readTimeoutMs: 30, fetchImpl: vi.fn().mockResolvedValue(response), onOpen: vi.fn(), onEvent,
+        });
+        const rejected = expect(stream).rejects.toMatchObject({ code: "stream_disconnected", status: 0 });
+        await vi.advanceTimersByTimeAsync(20);
+        body.enqueue(encoder.encode(": keepalive\n\n"));
+        await vi.advanceTimersByTimeAsync(20);
+        expect(cancel).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(20);
+        await rejected;
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(onEvent).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("keeps an idle SSE stream open while keepalive comments arrive", async () => {
+      vi.useFakeTimers();
+      try {
+        const encoder = new TextEncoder();
+        let body!: ReadableStreamDefaultController<Uint8Array>;
+        const response = new Response(new ReadableStream<Uint8Array>({
+          start: (controller) => { body = controller; },
+        }), { headers: { "content-type": "text/event-stream" } });
+        const events: BridgeEvent[] = [];
+        const stream = streamBridgeEvents(DEFAULT_BRIDGE_URL, "token", "session", {
+          readTimeoutMs: 30, fetchImpl: vi.fn().mockResolvedValue(response), onOpen: vi.fn(),
+          onEvent: (event) => events.push(event),
+        });
+        for (let keepalive = 0; keepalive < 3; keepalive += 1) {
+          await vi.advanceTimersByTimeAsync(20);
+          body.enqueue(encoder.encode(": keepalive\n\n"));
+        }
+        body.enqueue(encoder.encode('data: {"seq":1,"sessionId":"session","type":"turn.completed","payload":{"stopReason":"end_turn"}}\n\n'));
+        body.close();
+        await stream;
+        expect(events).toHaveLength(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("aborts a stalled error body within the connect timeout so replay can resume", async () => {
       vi.useFakeTimers();
       try {

@@ -2640,7 +2640,7 @@
       "completed": "Turn completed",
       "canceled": "Turn canceled",
       "error": "Turn interrupted",
-      "approvalRequired": "Approval needed"
+      "approvalRequired": "Approval required"
     },
     "pairing": {
       "heading": "Pair with local agent bridge",
