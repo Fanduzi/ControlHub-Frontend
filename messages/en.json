@@ -167,6 +167,11 @@
       "inventory_ingestion_confirmed": "Inventory ingestion confirmed",
       "query_executed": "Query executed",
       "query_execution_killed": "Query execution killed",
+      "query_access_request_submitted": "Query access request submitted",
+      "query_access_request_approved": "Query access request approved",
+      "query_access_request_rejected": "Query access request rejected",
+      "query_access_request_revoked": "Query access request revoked",
+      "query_access_request_canceled": "Query access request canceled",
       "query_explain": "Query explain",
       "query_credential_tested": "Query connection tested",
       "query_credential_updated": "Query credential updated",
@@ -187,11 +192,15 @@
     "results": {
       "success": "success",
       "succeeded": "succeeded",
+      "submitted": "submitted",
+      "approved": "approved",
       "warning": "warning",
       "error": "error",
       "failure": "failure",
       "failed": "failed",
       "rejected": "rejected",
+      "revoked": "revoked",
+      "canceled": "canceled",
       "denied": "denied",
       "unsupported": "unsupported"
     }
@@ -411,6 +420,7 @@
       "schema_target_not_found": "That schema target was not found.",
       "schema_timeout": "Reading metadata timed out. Try again shortly.",
       "schema_validation_failed": "Schema validation failed.",
+      "self_approval_forbidden": "You cannot approve or reject your own access request.",
       "service_unavailable": "The service is temporarily unavailable.",
       "unauthorized": "Authentication failed. Please sign in again.",
       "unsupported_limit_offset_form": "This pagination form is not supported.",
@@ -765,6 +775,12 @@
         "deleteSuccess": "Disclosure policy deleted",
         "adminAction": "Open disclosure policies",
         "nonAdminCopy": "Managed by administrators. Contact your admin for policy changes."
+      },
+      "queryApprovals": {
+        "title": "Query access approvals",
+        "description": "Submit time-bounded query access or export exception requests and review active grants.",
+        "adminAction": "Open approval queue",
+        "operatorAction": "Open my requests"
       }
     }
   },
@@ -2005,7 +2021,17 @@
       "noMissingFields": "No configuration gaps reported",
       "credentialStateLabel": "Credential state",
       "blocker": "Blocker",
-      "details": "Details"
+      "details": "Details",
+      "requestAccessTrigger": "Request access",
+      "requestSubmitted": "Request submitted.",
+      "viewApprovals": "Open access approvals",
+      "approvalsTitle": "Access & export approvals",
+      "approvalsDescription": "Request time-bounded target access or export exceptions, or review active grants.",
+      "activeAccessGrant": "Access grant until {expiresAt}",
+      "activeAccessGrantDb": "Access grant ({database}) until {expiresAt}",
+      "activeExportGrant": "Export grant until {expiresAt}",
+      "activeExportGrantDb": "Export grant ({database}) until {expiresAt}",
+      "noActiveGrants": "No active time-bounded grants on this target."
     },
     "policy": {
       "multiStatement": "Multi-statement",
@@ -2826,6 +2852,124 @@
       "turn_canceled": "The local agent turn was canceled.",
       "approval_failed": "The approval decision could not be applied.",
       "session_expired": "Bridge session expired. Pair again to continue."
+    }
+  },
+  "queryApprovals": {
+    "eyebrow": "Settings",
+    "title": "Query access approvals",
+    "description": "Request and review time-bounded query access and export exceptions.",
+    "backToSettings": "Back to settings",
+    "newRequest": "New request",
+    "refresh": "Refresh",
+    "retry": "Retry",
+    "loadError": "Could not load access requests.",
+    "targetsLoadError": "Could not load query targets.",
+    "tabs": {
+      "queue": "Approval queue",
+      "mine": "My requests"
+    },
+    "filters": {
+      "pending": "Pending",
+      "active": "Active grants",
+      "all": "All history"
+    },
+    "panel": {
+      "queueTitle": "Approval queue",
+      "queueDescription": "Review operator access and export exception requests, or revoke active grants.",
+      "mineTitle": "My requests",
+      "mineDescription": "Track your submitted time-bounded access and export exception requests."
+    },
+    "empty": {
+      "queuePendingTitle": "No pending requests",
+      "queuePendingDescription": "Submitted access and export exception requests waiting for review will appear here.",
+      "queueActiveTitle": "No active grants",
+      "queueActiveDescription": "Currently active time-bounded grants will appear here until they expire or are revoked.",
+      "queueAllTitle": "No access requests yet",
+      "queueAllDescription": "Access and export exception requests will appear here once submitted.",
+      "mineTitle": "No requests submitted yet",
+      "mineDescription": "Submit a request when you need time-bounded target access or an export exception."
+    },
+    "kind": {
+      "target_access": "Target access",
+      "export_exception": "Export exception"
+    },
+    "status": {
+      "pending": "Pending",
+      "active": "Active",
+      "expired": "Expired",
+      "rejected": "Rejected",
+      "revoked": "Revoked",
+      "canceled": "Canceled"
+    },
+    "duration": {
+      "60": "1 hour",
+      "240": "4 hours",
+      "1440": "24 hours"
+    },
+    "fields": {
+      "requester": "Requester",
+      "reviewer": "Reviewer",
+      "database": "Database",
+      "allDatabases": "All databases",
+      "requestedDuration": "Requested",
+      "approvedDuration": "Approved",
+      "createdAt": "Submitted",
+      "expiresAt": "Expires",
+      "revokedAt": "Revoked",
+      "reason": "Reason",
+      "decisionNote": "Decision note"
+    },
+    "actions": {
+      "approve": "Approve",
+      "reject": "Reject",
+      "revoke": "Revoke",
+      "cancel": "Cancel request",
+      "canceling": "Canceling…"
+    },
+    "notices": {
+      "submitted": "Access request submitted.",
+      "approved": "Access request approved.",
+      "rejected": "Access request rejected.",
+      "revoked": "Active grant revoked.",
+      "canceled": "Pending request canceled."
+    },
+    "requestDialog": {
+      "title": "Request query access",
+      "description": "Submit a time-bounded query access or export exception request for administrator review.",
+      "targetLabel": "Target",
+      "targetPlaceholder": "Select a database target",
+      "noTargets": "No query targets available.",
+      "kindLabel": "Request type",
+      "databaseLabel": "Database name (optional)",
+      "databasePlaceholder": "Leave blank to cover the target",
+      "durationLabel": "Requested duration",
+      "reasonLabel": "Business reason",
+      "reasonPlaceholder": "Explain why access or export exception is needed…",
+      "reasonRequired": "Enter a reason before submitting.",
+      "targetRequired": "Select a target before submitting.",
+      "cancel": "Cancel",
+      "submit": "Submit request",
+      "submitting": "Submitting…"
+    },
+    "decisionDialog": {
+      "approveTitle": "Approve access request",
+      "approveDescription": "Grant time-bounded access for {requester} on {target}.",
+      "rejectTitle": "Reject access request",
+      "rejectDescription": "Reject {requester}'s request on {target} with a required explanation.",
+      "revokeTitle": "Revoke active grant",
+      "revokeDescription": "Immediately end {requester}'s active grant on {target} before expiry.",
+      "durationLabel": "Approved duration",
+      "noteLabelOptional": "Decision note (optional)",
+      "noteLabelRequired": "Decision note (required)",
+      "notePlaceholderApprove": "Optional approval note…",
+      "notePlaceholderReject": "Explain why this request is rejected…",
+      "notePlaceholderRevoke": "Optional revocation note…",
+      "noteRequiredError": "Enter a decision note before rejecting.",
+      "cancel": "Cancel",
+      "confirmApprove": "Confirm approval",
+      "confirmReject": "Confirm rejection",
+      "confirmRevoke": "Confirm revocation",
+      "submitting": "Submitting…"
     }
   }
 }

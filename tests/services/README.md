@@ -21,6 +21,7 @@ by the confirmed resource-edit clear action.
 | File | Coverage |
 |------|----------|
 | `active-queries.test.ts` | Active-query list/kill paths, URL encoding, reason trimming/200-char capping, AbortSignal forwarding, and ApiError propagation |
+| `query-access-requests.test.ts` | Query access request list/create/cancel/approve/reject/revoke wire contracts, bounded text normalization, `approvedDurationMinutes` payload, AbortSignal forwarding, and `self_approval_forbidden` ApiError propagation |
 | `api-client.test.ts` | BFF proxy base URL, unsafe integers, no browser Authorization (incl. stale legacy bearer storage), BFF 401 session handling with history-replacing same-origin login navigation, JSON `error`/body preserved as `ApiError.code`/`body`, missing `error` not mapped from status |
 | `audits.test.ts` | Audit list/pagination/search/filter/environment forwarding, resource audit paths, operator-boundary 403 degradation to empty |
 | `e2e-api-helpers.test.ts` | E2E API helper contracts — fixture-based auth body, fail-loud without fixture env, default typed-profile identity |

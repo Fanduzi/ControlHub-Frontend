@@ -41,7 +41,11 @@ export const HEALTH_METRIC_TEXT: Record<string, string> = {
 export const AUDIT_RESULT_DOT: Record<string, string> = {
   success: "bg-emerald-500",
   succeeded: "bg-emerald-500",
+  approved: "bg-emerald-500",
+  submitted: "bg-sky-500",
   warning: "bg-amber-500",
+  revoked: "bg-amber-500",
+  canceled: "bg-muted-foreground",
   error: "bg-rose-500",
   failure: "bg-rose-500",
   failed: "bg-rose-500",
@@ -56,6 +60,7 @@ export const AUDIT_RESULT_BORDER: Record<string, string> = {
   failed: "border-l-2 border-l-rose-500",
   rejected: "border-l-2 border-l-rose-500",
   denied: "border-l-2 border-l-rose-500",
+  revoked: "border-l-2 border-l-amber-500",
   warning: "border-l-2 border-l-amber-500",
   unsupported: "border-l-2 border-l-amber-500",
 };

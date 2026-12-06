@@ -8,6 +8,7 @@ Authenticated Settings overview and direct administration routes.
 |------|----------------|
 | `page.tsx` | Server-rendered Settings overview with admin-gated management entries. |
 | `machine-principals/page.tsx` | Machine-principal lifecycle route. |
+| `query-approvals/page.tsx` | Controlled query access & export approval workflow route (`/settings/query-approvals`). |
 | `query-disclosure-policies/page.tsx` | Query disclosure policy route. |
 
 ## Interfaces

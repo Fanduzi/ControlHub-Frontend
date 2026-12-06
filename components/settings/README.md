@@ -11,6 +11,8 @@ Settings-page controls and administrator-gated entry points.
 | `machine-principal-entry.tsx` | Links administrators to machine credential lifecycle management. |
 | `machine-principal-settings.tsx` | Issues, rotates, revokes, and displays safe credential lifecycle records. |
 | `owners-section.tsx` | Displays owners in Settings. |
+| `query-approval-entry.tsx` | Links all authenticated operators to `/settings/query-approvals` (hydration-safe role-adapted CTA). |
+| `query-approvals-page.tsx` | Controlled query access & export approval workflow UI: admin Approval queue (`pending`/`active`/`all` filters + approve/reject/revoke decision dialog) and operator My requests (`scope=mine` + submit/cancel). |
 | `query-credential-entry.tsx` | Links administrators to query credential management. |
 | `query-credential-settings.tsx` | Manages saved connection metadata, first PostgreSQL database registration and explicit connectivity tests for non-production MySQL and PostgreSQL. Composite rows always use a database selector. |
 | `query-disclosure-entry.tsx` | Links administrators to disclosure policies. |

@@ -1,9 +1,19 @@
 "use client";
 
-import { useTranslations } from "next-intl";
-import { ExternalLink, Settings, TriangleAlert } from "lucide-react";
+import { useState } from "react";
+import Link from "next/link";
+import { useLocale, useTranslations } from "next-intl";
+import {
+  CheckCircle2,
+  ExternalLink,
+  KeyRound,
+  Settings,
+  ShieldCheck,
+  TriangleAlert,
+} from "lucide-react";
 
 import type { QueryTarget } from "@/types/query-target";
+import { QueryAccessRequestDialog } from "@/components/query/query-access-request-dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Tooltip,
@@ -19,6 +29,8 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { formatDateTime } from "@/lib/format";
 import {
   credentialStateLabel,
   missingFieldLabel,
@@ -46,8 +58,25 @@ function derivePrimaryBlocker(
 
 export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
   const t = useTranslations("queryWorkbench");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const { governance } = target;
   const blocker = derivePrimaryBlocker(t, target);
+  const [requestDialogOpen, setRequestDialogOpen] = useState(false);
+  const [submittedNotice, setSubmittedNotice] = useState<{
+    readonly targetId: number;
+    readonly requestId: number;
+  } | null>(null);
+
+  const activeAccessGrant = governance.activeAccessGrant;
+  const activeExportGrant = governance.activeExportGrant;
+  const accessExpiresLabel = activeAccessGrant
+    ? formatDateTime(activeAccessGrant.expiresAt, locale)
+    : null;
+  const exportExpiresLabel = activeExportGrant
+    ? formatDateTime(activeExportGrant.expiresAt, locale)
+    : null;
+  const showSubmittedNotice = submittedNotice?.targetId === target.resourceId;
 
   return (
     <TooltipProvider>
@@ -71,6 +100,72 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
           {credentialStateLabel(t, governance.credentialState)}
         </Badge>
         <CredentialStatusSection compact />
+
+        {activeAccessGrant && accessExpiresLabel && (
+          <Badge
+            variant="outline"
+            data-testid="governance-active-access-grant"
+            className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300"
+            suppressHydrationWarning
+          >
+            <ShieldCheck className="size-3 shrink-0" aria-hidden />
+            {activeAccessGrant.databaseName
+              ? t("governance.activeAccessGrantDb", {
+                  database: activeAccessGrant.databaseName,
+                  expiresAt: accessExpiresLabel,
+                })
+              : t("governance.activeAccessGrant", {
+                  expiresAt: accessExpiresLabel,
+                })}
+          </Badge>
+        )}
+
+        {activeExportGrant && exportExpiresLabel && (
+          <Badge
+            variant="outline"
+            data-testid="governance-active-export-grant"
+            className="gap-1.5 border-sky-500/30 bg-sky-500/10 text-xs text-sky-700 dark:text-sky-300"
+            suppressHydrationWarning
+          >
+            <ShieldCheck className="size-3 shrink-0" aria-hidden />
+            {activeExportGrant.databaseName
+              ? t("governance.activeExportGrantDb", {
+                  database: activeExportGrant.databaseName,
+                  expiresAt: exportExpiresLabel,
+                })
+              : t("governance.activeExportGrant", {
+                  expiresAt: exportExpiresLabel,
+                })}
+          </Badge>
+        )}
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="governance-request-access-trigger"
+          className="h-7 gap-1.5 px-2.5 text-xs"
+          onClick={() => setRequestDialogOpen(true)}
+        >
+          <KeyRound className="size-3" aria-hidden />
+          {t("governance.requestAccessTrigger")}
+        </Button>
+
+        {showSubmittedNotice && (
+          <span
+            role="status"
+            className="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300"
+          >
+            <CheckCircle2 className="size-3 shrink-0" aria-hidden />
+            {t("governance.requestSubmitted")}
+            <Link
+              href="/settings/query-approvals"
+              className="font-medium underline underline-offset-2"
+            >
+              {t("governance.viewApprovals")}
+            </Link>
+          </span>
+        )}
 
         <Dialog>
           <DialogTrigger
@@ -115,12 +210,83 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
             </section>
             <section>
               <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                {t("governance.approvalsTitle")}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {t("governance.approvalsDescription")}
+              </p>
+              {activeAccessGrant || activeExportGrant ? (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {activeAccessGrant && accessExpiresLabel && (
+                    <Badge
+                      variant="outline"
+                      className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300"
+                      suppressHydrationWarning
+                    >
+                      <ShieldCheck className="size-3 shrink-0" aria-hidden />
+                      {activeAccessGrant.databaseName
+                        ? t("governance.activeAccessGrantDb", {
+                            database: activeAccessGrant.databaseName,
+                            expiresAt: accessExpiresLabel,
+                          })
+                        : t("governance.activeAccessGrant", {
+                            expiresAt: accessExpiresLabel,
+                          })}
+                    </Badge>
+                  )}
+                  {activeExportGrant && exportExpiresLabel && (
+                    <Badge
+                      variant="outline"
+                      className="gap-1.5 border-sky-500/30 bg-sky-500/10 text-xs text-sky-700 dark:text-sky-300"
+                      suppressHydrationWarning
+                    >
+                      <ShieldCheck className="size-3 shrink-0" aria-hidden />
+                      {activeExportGrant.databaseName
+                        ? t("governance.activeExportGrantDb", {
+                            database: activeExportGrant.databaseName,
+                            expiresAt: exportExpiresLabel,
+                          })
+                        : t("governance.activeExportGrant", {
+                            expiresAt: exportExpiresLabel,
+                          })}
+                    </Badge>
+                  )}
+                </div>
+              ) : (
+                <p className="mt-1 text-xs text-muted-foreground">
+                  {t("governance.noActiveGrants")}
+                </p>
+              )}
+              <div className="mt-2">
+                <Link
+                  href="/settings/query-approvals"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+                >
+                  {t("governance.viewApprovals")}
+                  <ExternalLink className="size-3" aria-hidden />
+                </Link>
+              </div>
+            </section>
+            <section>
+              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                 {t("governance.policyChecklist")}
               </h3>
               <PolicyBadges />
             </section>
           </DialogContent>
         </Dialog>
+
+        <QueryAccessRequestDialog
+          open={requestDialogOpen}
+          onOpenChange={setRequestDialogOpen}
+          fixedTarget={target}
+          onSubmitted={(created) => {
+            setSubmittedNotice({
+              targetId: target.resourceId,
+              requestId: created.id,
+            });
+          }}
+        />
       </section>
     </TooltipProvider>
   );
