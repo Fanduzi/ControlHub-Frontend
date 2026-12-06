@@ -427,6 +427,21 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal(`WITH nextval(id) AS (SELECT 1) ${body}`, "postgresql")).toBe(false);
   });
 
+  it.each([
+    ["SELECT * FROM (WITH update(id) AS (VALUES (1)) TABLE update) s", true],
+    ["SELECT * FROM (WITH update(id) AS (SELECT 1) SELECT * FROM update) s", true],
+    ["SELECT * FROM (WITH delete(id) AS (SELECT 1) SELECT delete.id FROM delete) s", true],
+    ["WITH c AS (WITH update(id) AS (SELECT 1) SELECT update.id FROM c1, update) SELECT * FROM c", true],
+    ["SELECT * FROM (WITH update(id) AS (UPDATE t SET a = 1 RETURNING id) TABLE update) s", false],
+    ["SELECT * FROM (WITH x AS (SELECT 1) UPDATE t SET a = 1) s", false],
+    ["SELECT * FROM (WITH update AS (SELECT 1) TABLE update) s JOIN update ON true", false],
+    ["(WITH update AS (SELECT 1) SELECT * FROM update)", true],
+    ["(WITH update AS (SELECT 1) SELECT * FROM update) UNION SELECT * FROM update", false],
+    ["SELECT * FROM (WITH update AS (SELECT 1) SELECT * FROM update()) s", false],
+  ])("applies the nested CTE scope to %s", (sql, allowed) => {
+    expect(isReadOnlySqlProposal(sql, "postgresql")).toBe(allowed);
+  });
+
   it.each(["postgresql", "generic"] as const)("rejects SELECT locking clauses and accepts ordinary identifiers in %s", (dialect) => {
     const lockingClauses = [
       "FOR SHARE",
@@ -614,6 +629,16 @@ describe("lib/byoa-sql-extract", () => {
       expect(isReadOnlySqlProposal(sql(marker), dialect), marker).toBe(false);
     }
     expect(isReadOnlySqlProposal(`SELECT U&"pg_!0073leep" UESCAPE E'!'\n''(1)`, dialect)).toBe(false);
+  });
+
+  it.each(["postgresql", "generic"] as const)("reads raw PostgreSQL dollar-quoted UESCAPE markers in %s", (dialect) => {
+    for (const marker of ["$$!$$", "$esc$!$esc$"]) {
+      expect(isReadOnlySqlProposal(`SELECT U&"d!0061ta" UESCAPE ${marker} FROM orders`, dialect), marker).toBe(true);
+    }
+    for (const marker of ["$$$$", "$$!!$$", "$$!", "$esc$!$$", "$$!\n$$", String.raw`$$\!$$`, "$$A$$", "$$+$$"]) {
+      expect(isReadOnlySqlProposal(`SELECT U&"data" UESCAPE ${marker} FROM orders`, dialect), marker).toBe(false);
+    }
+    expect(isReadOnlySqlProposal(`SELECT U&"pg_!0073leep" UESCAPE $$!$$(1)`, dialect)).toBe(false);
   });
 
   it.each(["mysql", "tidb", "generic"] as const)("rejects governed functions and assignments in %s", (dialect) => {

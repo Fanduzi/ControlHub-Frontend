@@ -534,7 +534,7 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     "save response lost with omitted schema", "late PUT after failed remount", "PUT response missing the draft",
     "Retry GET before late PUT", "Retry GET finds draft during conflict",
     "successful remount before late PUT", "stale remount GET after PUT", "explicit close during conflict",
-    "reinsert during conflict before reload", "explicit close after remount before late PUT",
+    "reinsert during conflict before reload", "explicit close after remount before late PUT", "insert during reload",
   ])("reconciles the Inserted marker across workspace loads (%s)", async (kind) => {
     const retryBeforeCommit = kind === "Retry GET before late PUT";
     const retryConfirmsDraft = kind === "Retry GET finds draft during conflict";
@@ -628,6 +628,39 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       await user.click(screen.getByTestId("byoa-send-button"));
       const [insert, fallbackInsert] = await screen.findAllByTestId("byoa-insert-sql-button");
       expect(insert).toBeEnabled();
+      if (kind === "insert during reload") {
+        const remote = {
+          ...workspace,
+          version: workspace.version + 1,
+          worksheets: [{ ...workspace.worksheets[0]!, statement: "SELECT 2" }],
+        };
+        mockPutQueryWorkspace.mockRejectedValueOnce(new QueryExecuteError(409, "query_workspace_conflict", "workspace changed"));
+        mockGetQueryWorkspace.mockResolvedValueOnce(remote);
+        const statement = screen.getByRole("textbox", { name: /statement/i });
+        fireEvent.change(statement, { target: { value: "SELECT 3" } });
+        const reload = await screen.findByRole("button", { name: "Reload workspace" });
+        const older = Promise.withResolvers<typeof remote>();
+        const latest = Promise.withResolvers<typeof remote>();
+        mockGetQueryWorkspace.mockReturnValueOnce(older.promise).mockReturnValueOnce(latest.promise);
+        await user.click(reload);
+        await user.click(reload);
+        await act(async () => older.resolve(remote));
+
+        await user.click(insert!);
+        expect(screen.getByText(enMessages.byoa.sqlProposal.unavailable)).toBeInTheDocument();
+        expect(insert).toBeEnabled();
+        expect(statement).toHaveValue("SELECT 3");
+
+        await act(async () => latest.resolve(remote));
+        expect(statement).toHaveValue("SELECT 2");
+        await user.click(insert!);
+        expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
+        expect(screen.getByRole("textbox", { name: /statement/i })).toHaveValue(proposedSql);
+        await waitFor(() => expect(mockPutQueryWorkspace.mock.lastCall?.[1]).toEqual(
+          expect.arrayContaining([expect.objectContaining({ statement: proposedSql })]),
+        ));
+        return;
+      }
       fireEvent.click(insert!);
       expect(insert).toHaveTextContent(enMessages.byoa.sqlProposal.inserted);
       expect(insert).toBeDisabled();

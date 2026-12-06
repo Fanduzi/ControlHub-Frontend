@@ -323,6 +323,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   // Only the newest load may publish its snapshot: an older GET settling late
   // would clear a conflict raised by a newer Retry and let autosave overwrite it.
   const loadWorkspaceSeqRef = useRef(0);
+  const workspaceReloadingRef = useRef(false);
   const latestWorkspaceSignatureRef = useRef(workspaceSignature);
   latestWorkspaceSignatureRef.current = workspaceSignature;
   const applyWorkspaceVersion = useCallback((version: number | null) => {
@@ -347,6 +348,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   const loadWorkspace = useCallback(async (replaceEmpty = false) => {
     const loadSeq = ++loadWorkspaceSeqRef.current;
+    if (replaceEmpty) workspaceReloadingRef.current = true;
     try {
       const workspace = await getQueryWorkspace();
       if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
@@ -383,6 +385,9 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     } catch {
       if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
       setWorkspaceProblem("load");
+    } finally {
+      // An older canceled reload must not clear a newer one still in flight.
+      if (loadSeq === loadWorkspaceSeqRef.current) workspaceReloadingRef.current = false;
     }
   }, [session, applyWorkspaceVersion, confirmInsertedWorksheets]);
 
@@ -741,7 +746,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
-      if (!workspaceHydratedRef.current) {
+      if (!workspaceHydratedRef.current || workspaceReloadingRef.current) {
         return { ok: false, reason: "unavailable" };
       }
       const source = session.active;

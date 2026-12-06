@@ -75,6 +75,24 @@ it("counts omitted schemas and present schemas like the server at the workspace 
   expect(workspaceSnapshotFits(withNullSchemas)).toBe(false);
 });
 
+it("counts lone UTF-16 surrogates like the server at the workspace byte limit", () => {
+  const budget = 256 * 1024;
+  const worksheets = Array.from({ length: 16 }, (_, index) => ({
+    id: String(index), name: "Worksheet", targetResourceId: 1, statement: "", activeDatabase: null,
+  }));
+  const statementBytes = budget - utf8.encode(JSON.stringify(worksheets)).length;
+  for (const worksheet of worksheets) worksheet.statement = "x".repeat(Math.floor(statementBytes / worksheets.length));
+  worksheets[0]!.statement += "x".repeat(statementBytes % worksheets.length);
+  worksheets[0]!.statement = "\ud800" + worksheets[0]!.statement.slice(3);
+
+  const rawJSON = JSON.stringify(worksheets);
+  expect(utf8.encode(rawJSON)).toHaveLength(262_147);
+  expect(utf8.encode(rawJSON.replace("\\ud800", "\uFFFD"))).toHaveLength(budget);
+  expect(workspaceSnapshotFits(worksheets)).toBe(true);
+  worksheets[0]!.statement += "x";
+  expect(workspaceSnapshotFits(worksheets)).toBe(false);
+});
+
 it("reserves the actual server JSON byte budget, including Go's HTML-safe character escapes", () => {
   const worksheet = { id: "draft", name: "Worksheet", targetResourceId: 1, activeDatabase: null, activeSchema: null };
   const existing = Array.from({ length: 3 }, (_, i) => ({ ...worksheet, id: String(i), statement: "<>&".repeat(5461) }));

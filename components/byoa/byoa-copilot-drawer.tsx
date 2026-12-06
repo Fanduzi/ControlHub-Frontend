@@ -851,7 +851,19 @@ export function ByoaCopilotDrawer() {
                 title={t("controls.resetSession")}
                 aria-label={t("controls.resetSession")}
                 data-testid="byoa-reset-session"
-                onClick={() => void resetSession()}
+                onClick={(event) => {
+                  const resetButton = event.currentTarget;
+                  void resetSession();
+                  // Move focus after Reset removes its button and re-enables the composer.
+                  window.requestAnimationFrame(() => {
+                    if (!drawerRef.current || drawerRef.current.inert) return;
+                    const active = document.activeElement;
+                    if (active !== document.body && active !== resetButton) return;
+                    const prompt = promptInputRef.current;
+                    if (prompt && !prompt.disabled) prompt.focus();
+                    else closeButtonRef.current?.focus();
+                  });
+                }}
               >
                 <RotateCcw className="size-3.5" />
               </Button>

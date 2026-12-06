@@ -590,6 +590,18 @@ describe("ByoaCopilotDrawer", () => {
     }
   });
 
+  it("returns keyboard focus to the composer when Reset removes itself", async () => {
+    const { user } = await startTurn();
+    const reset = screen.getByTestId("byoa-reset-session");
+    reset.focus();
+    expect(reset).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(reset).not.toBeInTheDocument();
+    const drawer = screen.getByTestId("byoa-copilot-drawer");
+    await waitFor(() => expect(within(drawer).getByTestId("byoa-prompt-input")).toHaveFocus());
+  });
+
   it("continues retrying queued closes after a stalled error body and clears a stalled 404", async () => {
     const { user } = await startTurn();
     fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));

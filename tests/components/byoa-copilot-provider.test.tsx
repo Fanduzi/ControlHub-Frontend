@@ -159,6 +159,57 @@ describe("BYOA request lifecycle", () => {
     expect(hook.result.current.draftPrompt).toBe("");
   });
 
+  it.each([
+    ["session creation", false],
+    ["event stream open", false],
+    ["session creation", true],
+  ] as const)("cancels pending %s on sign-out (revocation settles first: %s)", async (phase, revocationSettlesFirst) => {
+    const hook = await connect();
+    const draftPrompt = "  Draft a query for orders  ";
+    const startupResponse = Promise.withResolvers<Response>();
+    const revokeResponse = Promise.withResolvers<Response>();
+    const stream = eventStream();
+    if (phase === "event stream open") fetchMock.mockResolvedValueOnce(Response.json({ sessionId }));
+    fetchMock.mockReturnValueOnce(startupResponse.promise).mockReturnValueOnce(revokeResponse.promise);
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/events?afterSeq=0")) return stream.response;
+      if (url.endsWith("/turns")) return Response.json({ turnId: "turn_1" }, { status: 202 });
+      if (init?.method === "DELETE") return new Response(null, { status: 204 });
+      throw new Error(`Unexpected bridge route ${url}`);
+    });
+    act(() => hook.result.current.setDraftPrompt(draftPrompt));
+    let startup!: Promise<void>;
+    await act(async () => { startup = hook.result.current.sendTurn(); });
+    expect(fetchMock.mock.lastCall?.[0]).toMatch(phase === "session creation" ? /\/sessions$/ : /\/events\?afterSeq=0$/);
+
+    let disconnect!: Promise<void>;
+    act(() => {
+      hook.result.current.beginSignOut();
+      disconnect = hook.result.current.disconnect();
+    });
+    const failSignOut = async () => {
+      revokeResponse.resolve(new Response(null, { status: 503 }));
+      await disconnect;
+      hook.result.current.endSignOut();
+    };
+    if (revocationSettlesFirst) await act(failSignOut);
+    await act(async () => {
+      startupResponse.resolve(phase === "session creation" ? Response.json({ sessionId }) : stream.response);
+      await startup;
+    });
+
+    expect(requestsTo("/turns")).toHaveLength(0);
+    expect(requestsTo("/events?afterSeq=0")).toHaveLength(phase === "session creation" ? 0 : 1);
+    if (phase === "session creation") {
+      expect(requestsTo(`/v1/sessions/${sessionId}`)[0]?.[1]).toMatchObject({ method: "DELETE" });
+    }
+    expect(hook.result.current).toMatchObject({ isDisconnecting: !revocationSettlesFirst, turnStatus: "idle" });
+    expect(hook.result.current.messages.at(-1)).toMatchObject({ role: "assistant", status: "canceled" });
+
+    if (!revocationSettlesFirst) await act(failSignOut);
+    expect(hook.result.current).toMatchObject({ connectionStatus: "connected", isSigningOut: false, draftPrompt });
+  });
+
   it("blocks approval decisions during sign-out while still allowing Stop", async () => {
     const hook = await connect();
     const stream = eventStream();

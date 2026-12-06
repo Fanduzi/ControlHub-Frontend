@@ -1058,7 +1058,15 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const beginSignOut = useCallback(() => {
     signingOutRef.current = true;
     setIsSigningOut(true);
-  }, []);
+    const startup = sendingTurnRef.current;
+    if (startup?.phase !== "preTurnSubmit") return;
+    // Keep a pending create alive so its response can identify the session to reclaim.
+    startup.controller.abort();
+    sendingTurnRef.current = null;
+    sseAbortRef.current?.abort();
+    finishTurn("canceled");
+    if (!draftPromptRef.current.trim()) setDraftPrompt(startup.draft);
+  }, [finishTurn, setDraftPrompt]);
 
   const endSignOut = useCallback(() => {
     signingOutRef.current = false;
@@ -1221,7 +1229,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       const turnGen = ++turnGenRef.current;
       const stillCurrent = () =>
         connectionGen === connectionGenRef.current &&
-        sessionGen === sessionGenRef.current && turnGen === turnGenRef.current;
+        sessionGen === sessionGenRef.current && turnGen === turnGenRef.current &&
+        !signingOutRef.current && !startup.controller.signal.aborted;
       const queryBinding = currentAction === "query_assist" ? localQueryBindingRef.current : undefined;
 
       setDraftPrompt("");
@@ -1260,7 +1269,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
               context,
             },
           );
-          // Stop may have invalidated this generation, but the created session still needs reclaiming.
+          // A superseded create still needs to be reclaimed.
           if (!stillCurrent()) {
             void closeDetachedSession(connection, connectionGen, created.sessionId);
             return;

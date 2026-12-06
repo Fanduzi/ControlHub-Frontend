@@ -206,44 +206,56 @@ function skipPostgresSqlTrivia(sql: string, start: number): number {
 
 function readPostgresUescapeChar(sql: string, start: number): { escapeChar: string; end: number } | null {
   const literalStart = skipPostgresSqlTrivia(sql, start);
-  const isEscapeString = (sql[literalStart] === "E" || sql[literalStart] === "e") && sql[literalStart + 1] === "'";
-  const quoteStart = literalStart + (isEscapeString ? 1 : 0);
-  if (sql[quoteStart] !== "'") return null;
+  const tag = matchDollarTag(sql, literalStart);
   let literal = "";
-  let end = quoteStart + 1;
-  while (end < sql.length) {
-    if (sql[end] === "'" && sql[end + 1] === "'") {
-      literal += "'";
-      end += 2;
-    } else if (sql[end] === "'") {
-      const continuation = scanPostgresQuoteContinuation(sql, end + 1);
-      if (continuation === -1) break;
-      end = continuation;
-    } else if (isEscapeString && sql[end] === "\\") {
-      const next = sql[end + 1];
-      if (next === undefined) return null;
-      const numeric = POSTGRES_NUMERIC_STRING_ESCAPE.exec(sql.slice(end + 1, end + 10))?.[0];
-      if (numeric) {
-        // PostgreSQL casts octal escapes to an unsigned byte.
-        const code = /^[0-7]/.test(numeric) ? Number.parseInt(numeric, 8) & 0xff : Number.parseInt(numeric.slice(1), 16);
-        if (code === 0 || code >= 128) return null;
-        literal += String.fromCharCode(code);
-        end += numeric.length + 1;
-      } else {
-        if (next === "u" || next === "U") return null;
-        literal += POSTGRES_SIMPLE_STRING_ESCAPES[next] ?? next;
+  let end: number;
+  if (tag) {
+    // Dollar-quoted markers use their literal contents as the escape character.
+    const bodyStart = literalStart + tag.length;
+    const bodyEnd = sql.indexOf(tag, bodyStart);
+    if (bodyEnd === -1) return null;
+    literal = sql.slice(bodyStart, bodyEnd);
+    end = bodyEnd + tag.length;
+  } else {
+    const isEscapeString = (sql[literalStart] === "E" || sql[literalStart] === "e") && sql[literalStart + 1] === "'";
+    const quoteStart = literalStart + (isEscapeString ? 1 : 0);
+    if (sql[quoteStart] !== "'") return null;
+    end = quoteStart + 1;
+    while (end < sql.length) {
+      if (sql[end] === "'" && sql[end + 1] === "'") {
+        literal += "'";
         end += 2;
+      } else if (sql[end] === "'") {
+        const continuation = scanPostgresQuoteContinuation(sql, end + 1);
+        if (continuation === -1) break;
+        end = continuation;
+      } else if (isEscapeString && sql[end] === "\\") {
+        const next = sql[end + 1];
+        if (next === undefined) return null;
+        const numeric = POSTGRES_NUMERIC_STRING_ESCAPE.exec(sql.slice(end + 1, end + 10))?.[0];
+        if (numeric) {
+          // PostgreSQL casts octal escapes to an unsigned byte.
+          const code = /^[0-7]/.test(numeric) ? Number.parseInt(numeric, 8) & 0xff : Number.parseInt(numeric.slice(1), 16);
+          if (code === 0 || code >= 128) return null;
+          literal += String.fromCharCode(code);
+          end += numeric.length + 1;
+        } else {
+          if (next === "u" || next === "U") return null;
+          literal += POSTGRES_SIMPLE_STRING_ESCAPES[next] ?? next;
+          end += 2;
+        }
+      } else {
+        literal += sql[end];
+        end += 1;
       }
-    } else {
-      literal += sql[end];
-      end += 1;
     }
+    if (end === sql.length) return null;
+    end += 1;
   }
-  if (end === sql.length) return null;
   // UESCAPE must be a single non-NUL ASCII character outside these reserved characters.
   const code = literal.charCodeAt(0);
   if (literal.length !== 1 || !(code > 0 && code < 128) || /[0-9A-Fa-f+'" \t\n\r\f\v]/.test(literal)) return null;
-  return { escapeChar: literal, end: end + 1 };
+  return { escapeChar: literal, end };
 }
 
 function readPostgresUnicodeCodePoint(body: string, start: number): { code: number; end: number } | null {
@@ -580,13 +592,20 @@ function isCommaSeparatedFromItem(
   return inFrom && depth === 0;
 }
 
+type CteScope = {
+  names: Set<string>;
+  nameIndexes: Set<number>;
+  queryStart: number;
+  scopeEnd: number;
+};
+
 function hasForbiddenSqlTokens(
   tokens: readonly SqlToken[],
   dialect: ByoaSqlDialect,
-  ctes?: { names: ReadonlySet<string>; nameIndexes: ReadonlySet<number> },
-  outerStartIndex = tokens.length,
+  outerCte?: CteScope,
 ): boolean {
-  const cteNameIndexes = collectAllCteDeclarationNameIndexes(tokens, ctes?.nameIndexes);
+  const scopes = collectCteScopes(tokens, outerCte);
+  const cteNameIndexes = new Set(scopes.flatMap((scope) => [...scope.nameIndexes]));
   const parenStack: ("call" | "group")[] = [];
   return tokens.some((token, index) => {
     if (token.kind === "lparen") {
@@ -602,9 +621,8 @@ function hasForbiddenSqlTokens(
     }
     if (token.kind === "assign") return dialect !== "postgresql";
     if (token.kind !== "word" && token.kind !== "identifier") return false;
-    // A declared CTE may be named like a denied function; its body and the outer call are not.
-    if (ctes?.nameIndexes.has(index)) return false;
-    if (FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen" && !cteNameIndexes.has(index)) return true;
+    if (cteNameIndexes.has(index)) return false;
+    if (FORBIDDEN_FUNCTIONS.has(token.value) && tokens[index + 1]?.kind === "lparen") return true;
     if (sqlKeyword(token) === "FOR" && parenStack.at(-1) !== "call") {
       const mode = sqlKeyword(tokens[index + 1]);
       if (mode === "SHARE" || mode === "UPDATE" ||
@@ -614,21 +632,19 @@ function hasForbiddenSqlTokens(
     }
     if (token.kind !== "word" || token.dotPrefixed || !FORBIDDEN_MUTATION_KEYWORDS.has(token.value)) return false;
     // A declared CTE may be named like an UPDATE/DELETE keyword; only its declaration and its
-    // table reference are read-only. A keyword inside a CTE body or at statement position is not.
+    // table reference inside its own WITH scope are read-only, never a mutation statement.
     const previous = sqlKeyword(tokens[index - 1]);
     const next = tokens[index + 1];
     if (token.value === "REPLACE" && index > 0 && next?.kind === "lparen") return false;
-    return !(index >= outerStartIndex && ctes?.names.has(token.value) === true && next?.kind !== "lparen" &&
-      (previous === "FROM" || previous === "JOIN" || next?.kind === "dot" ||
-        isCommaSeparatedFromItem(tokens, index, outerStartIndex)));
+    return !scopes.some((scope) =>
+      scope.names.has(token.value) && index >= scope.queryStart && index < scope.scopeEnd &&
+      next?.kind !== "lparen" &&
+      (previous === "FROM" || previous === "JOIN" || previous === "TABLE" || next?.kind === "dot" ||
+        isCommaSeparatedFromItem(tokens, index, scope.queryStart)));
   });
 }
 
-function readCteDeclarations(tokens: readonly SqlToken[], start: number): {
-  names: Set<string>;
-  nameIndexes: Set<number>;
-  outerStartIndex: number;
-} | null {
+function readCteDeclarations(tokens: readonly SqlToken[], start: number, scopeEnd: number): CteScope | null {
   const names = new Set<string>();
   const nameIndexes = new Set<number>();
   let index = start + 1;
@@ -655,24 +671,25 @@ function readCteDeclarations(tokens: readonly SqlToken[], start: number): {
     if (tokens[index]?.kind !== "comma") break;
     index += 1;
   }
-  return { names, nameIndexes, outerStartIndex: index };
+  return index < scopeEnd ? { names, nameIndexes, queryStart: index, scopeEnd } : null;
 }
 
-function collectAllCteDeclarationNameIndexes(
-  tokens: readonly SqlToken[],
-  outerNameIndexes?: ReadonlySet<number>,
-): Set<number> {
-  const nameIndexes = new Set(outerNameIndexes);
-  for (let index = 1; index < tokens.length; index += 1) {
-    if (tokens[index - 1]?.kind !== "lparen" || sqlKeyword(tokens[index]) !== "WITH") continue;
-    const nested = readCteDeclarations(tokens, index);
+function collectCteScopes(tokens: readonly SqlToken[], outerCte?: CteScope): CteScope[] {
+  const scopes = outerCte ? [outerCte] : [];
+  const opens: number[] = [];
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (tokens[index]?.kind === "lparen") opens.push(index);
+    if (tokens[index]?.kind !== "rparen") continue;
+    const open = opens.pop();
+    if (open === undefined || sqlKeyword(tokens[open + 1]) !== "WITH") continue;
+    const nested = readCteDeclarations(tokens, open + 1, index);
     if (!nested) continue;
-    const body = tokens[nested.outerStartIndex];
+    const body = tokens[nested.queryStart];
     const keyword = sqlKeyword(body);
     if (body?.kind !== "lparen" && keyword !== "SELECT" && keyword !== "TABLE" && keyword !== "VALUES") continue;
-    for (const nameIndex of nested.nameIndexes) nameIndexes.add(nameIndex);
+    scopes.push(nested);
   }
-  return nameIndexes;
+  return scopes;
 }
 
 function clickHouseAliasName(token: SqlToken | undefined): string | undefined {
@@ -893,9 +910,10 @@ function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialec
   const first = sqlKeyword(tokens[startIndex]);
   if (first === "WITH") {
     const statement = tokens.slice(startIndex);
-    const outer = readCteDeclarations(statement, 0);
-    return outer !== null && sqlKeyword(statement[outer.outerStartIndex]) === "SELECT" &&
-      !hasForbiddenSqlTokens(statement, dialect, outer, outer.outerStartIndex);
+    const scopeEnd = startIndex === 0 ? statement.length : skipSqlParentheses(tokens, startIndex - 1) - startIndex - 1;
+    const outer = readCteDeclarations(statement, 0, scopeEnd);
+    return outer !== null && sqlKeyword(statement[outer.queryStart]) === "SELECT" &&
+      !hasForbiddenSqlTokens(statement, dialect, outer);
   }
   return first === "SELECT" && !hasForbiddenSqlTokens(tokens, dialect);
 }
