@@ -493,6 +493,63 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.queryByTestId("byoa-pairing-error")).toBeNull();
   });
 
+  it.each(["reset", "re-pairing"])("handles a late Stop 401 after %s by connection generation", async (action) => {
+    const { user } = await startTurn();
+    const cancellation = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(cancellation.promise);
+    await user.click(screen.getByTestId("byoa-stop-button"));
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/session\/cancel$/), expect.objectContaining({ method: "POST" }));
+
+    if (action === "reset") {
+      await user.click(screen.getByTestId("byoa-reset-session"));
+      expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/session$/), expect.objectContaining({ method: "DELETE" }));
+    } else {
+      await user.click(screen.getByTestId("byoa-disconnect-button"));
+      fetchMock.mockResolvedValueOnce(pairingResponse("token-new"));
+      await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-NEW");
+      await user.click(screen.getByTestId("byoa-connect-button"));
+      await screen.findByTestId("byoa-prompt-input");
+    }
+    const drawer = screen.getByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveAttribute("data-connection-status", "connected");
+    const callsBeforeUnauthorized = fetchMock.mock.calls.length;
+    await act(async () => cancellation.resolve(new Response(null, { status: 401 })));
+
+    expect(fetchMock).toHaveBeenCalledTimes(callsBeforeUnauthorized);
+    if (action === "reset") {
+      expect(drawer).toHaveAttribute("data-connection-status", "disconnected");
+      expect(screen.getByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+    } else {
+      expect(drawer).toHaveAttribute("data-connection-status", "connected");
+      expect(screen.queryByTestId("byoa-pairing-error")).not.toBeInTheDocument();
+    }
+  });
+
+  it("expires the connection when an in-flight SSE 401 is surfaced after Reset", async () => {
+    const user = userEvent.setup();
+    const body = createControlledSseStream();
+    const unauthorized = new Response(body.stream, { status: 401 });
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(unauthorized)
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    renderHarness();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await user.type(await screen.findByTestId("byoa-prompt-input"), "Suggest a query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/v1\/sessions\/session\/events\?/), expect.objectContaining({ method: "GET" }));
+    expect(unauthorized.bodyUsed).toBe(true);
+    const drawer = screen.getByTestId("byoa-copilot-drawer");
+    expect(drawer).toHaveAttribute("data-connection-status", "connected");
+
+    await user.click(screen.getByTestId("byoa-reset-session"));
+    body.close();
+    expect(drawer).toHaveAttribute("data-connection-status", "disconnected");
+    expect(screen.getByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+  });
+
   it("surfaces a close stalled before response headers in the connected body", async () => {
     await startTurn();
     vi.useFakeTimers();

@@ -1819,7 +1819,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
             </div>
           ) : effectiveCompletionDatabase ? (
             <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground" data-testid="mysql-context-bar">
-              <span className="min-w-0 break-all">{t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}</span>
+              <span className="min-w-0 max-w-full truncate" title={t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}>{t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}</span>
               <span>{t("schema.mysqlDatabaseHint")}</span>
             </div>
           ) : null}

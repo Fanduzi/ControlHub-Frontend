@@ -4110,6 +4110,18 @@ describe("Phase 38W-3: template execution through the governed route", () => {
       expect(mockGetSchemaObjects.mock.calls.length).toBe(objectCalls);
     });
 
+    it("truncates a long MySQL database label onto one line with the full name in the tooltip", async () => {
+      const database = "order_archive_2026_" + "x".repeat(40);
+      mockGetSchemaDatabases.mockResolvedValue(dbList(database, [database]));
+      mockGetSchemaObjects.mockResolvedValue(objects(database));
+      renderReady();
+      const label = await within(await screen.findByTestId("mysql-context-bar")).findByTitle(
+        enMessages.queryWorkbench.schema.mysqlDatabase.replace("{database}", database),
+      );
+      expect(label).toHaveClass("min-w-0", "max-w-full", "truncate");
+      expect(label).not.toHaveClass("break-all");
+    });
+
     it("database switch reuses the database list and reloads objects for the new database", async () => {
       const user = userEvent.setup();
       mockGetSchemaDatabases.mockResolvedValue(dbList(null, ["appdb", "otherdb"]));
@@ -4771,6 +4783,70 @@ describe("worksheet tab structure (UX-03)", () => {
       expect(mockExecuteQueryTarget).toHaveBeenCalledTimes(source === "error" ? 1 : 0);
     } finally {
       vi.unstubAllGlobals();
+    }
+  });
+
+  it("preserves Unicode PostgreSQL database and schema names in Copy and Ask", async () => {
+    const user = userEvent.setup();
+    const target = {
+      ...buildReadyTarget({
+        displayName: "Orders PG Dev",
+        connectionContext: { environment: "Development", engine: "postgresql" },
+        availableActions: { run: true, explain: true },
+      }),
+      connections: [{
+        database: "销售 档案",
+        defaultSchema: "ventes été",
+        enabled: true,
+        environmentPolicy: "all_environments" as const,
+        runtime: "secret_resolved" as const,
+      }],
+    };
+    mockGetSchemaSchemas.mockResolvedValueOnce({
+      targetResourceId: 30,
+      database: "销售 档案",
+      items: [{ name: "ventes été" }],
+      pageInfo: pageInfoFor([]),
+    });
+    mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(504, "query_timeout", "boom"));
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+            <ByoaCopilotDrawer />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await user.selectOptions(await screen.findByTestId("pg-connection-select"), "销售 档案");
+      await user.selectOptions(await screen.findByTestId("pg-schema-select"), "ventes été");
+      const runButton = screen.getByRole("button", { name: /^Run$/ });
+      await waitFor(() => expect(runButton).toBeEnabled());
+      await user.click(runButton);
+      await user.click(await screen.findByTestId("query-error-copy-agent-context"));
+      const pack = mockCopyToClipboard.mock.lastCall![0];
+      const envelope = JSON.parse(pack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+      expect(envelope).toMatchObject({
+        kind: "query_error",
+        subject: { database: "销售 档案", schema: "ventes été" },
+      });
+
+      await user.click(await screen.findByTestId("query-error-byoa-trigger"));
+      expect(openWithContext).toHaveBeenCalledWith(expect.objectContaining({
+        envelope: expect.objectContaining({
+          subject: expect.objectContaining({ database: "销售 档案", schema: "ventes été" }),
+        }),
+        localQueryBinding: { targetId: 30, engine: "postgresql", database: "销售 档案", schema: "ventes été" },
+      }));
+    } finally {
+      spy.mockRestore();
     }
   });
 

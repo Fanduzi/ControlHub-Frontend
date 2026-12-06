@@ -657,17 +657,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     try {
       await request;
     } catch (error) {
+      // A Reset can clear the canceling request while its 401 still proves the token expired.
+      if (isBridgeAuthError(error)) {
+        handleAuthExpired(connectionGen);
+        return;
+      }
       if (cancelingSessionRef.current !== request) return;
       if (!accepted && error instanceof BridgeClientError && [202, 204, 409].includes(error.status)) return;
       // Acceptance may have arrived while this cancel was in flight: the finally
       // block then owns the retry, and only a failed retry retires the session.
       const retryQueued = !accepted && cancelPendingRef.current &&
         (turnAcceptedRef.current || activeTurnIdRef.current !== null);
-      if (isBridgeAuthError(error)) {
-        handleAuthExpired(connectionGen);
-        void closeDetachedSession(connection, connectionGen, sessionId);
-        return;
-      }
       if (retryQueued) return;
       // Retire the session before Send can start a turn that the late cancel could interrupt.
       interruptSession(connection, connectionGen, mapErrorCode(error));
@@ -949,8 +949,10 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             });
             if (!opened) throw new BridgeClientError("stream_disconnected", 0);
           } catch (error) {
+            // A late 401 still proves the token expired, even after Reset superseded this stream.
+            if (isBridgeAuthError(error)) throw error;
             if (!isCurrent()) return;
-            if (!opened || isBridgeAuthError(error)) throw error;
+            if (!opened) throw error;
             if (error instanceof BridgeClientError &&
               (error.status === 410 || error.code === "replay_gap")) throw error;
           }
@@ -963,11 +965,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       }
 
       void readStream().catch((error: unknown) => {
-        if (!opened) reject(error);
-        else if (isCurrent()) {
-          if (isBridgeAuthError(error)) handleAuthExpired(connectionGen);
-          else interruptSession(connection, connectionGen, mapErrorCode(error));
+        if (isBridgeAuthError(error)) {
+          handleAuthExpired(connectionGen);
+          if (!opened) reject(error);
+          return;
         }
+        if (!opened) reject(error);
+        else if (isCurrent()) interruptSession(connection, connectionGen, mapErrorCode(error));
       }).finally(() => {
         signal.removeEventListener("abort", abortOpen);
         if (sseAbortRef.current === controller) sseAbortRef.current = null;
