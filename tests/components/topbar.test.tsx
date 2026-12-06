@@ -1,11 +1,11 @@
 import { NextIntlClientProvider } from "next-intl";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Topbar } from "@/components/app-shell/topbar";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
-import { ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL } from "@/lib/agent-bridge-client";
 import messages from "@/messages/en.json";
 
@@ -401,48 +401,6 @@ describe("Topbar", () => {
         expect(fetchMock).toHaveBeenCalledWith("/api/operator-session", expect.objectContaining({ method: "DELETE" }));
         expect(locationMock.replace).toHaveBeenCalledWith("http://localhost:3100/login");
       }, { timeout: 2500 });
-    });
-
-    it("blocks replacement pairing during bridge revocation and console logout, then restores it on failure", async () => {
-      const revocation = Promise.withResolvers<Response>();
-      const logout = Promise.withResolvers<Response>();
-      const pairUrl = `${DEFAULT_BRIDGE_URL}/v1/pair`;
-      fetchMock.mockImplementation((url: string, init?: RequestInit) => {
-        if (url === pairUrl) return Promise.resolve(Response.json({
-          sessionToken: "paired-token",
-          expiresAt: "2026-12-05T20:00:00Z",
-          capabilities: {
-            protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION, bridgeVersion: "0.1.0",
-            mcpConfigured: false, adapters: [], workspaces: [],
-          },
-        }));
-        if (url.endsWith("/v1/auth/session")) return revocation.promise;
-        if (init?.method === "DELETE") return logout.promise;
-        return Promise.resolve(new Response(null, { status: 401 }));
-      });
-      const { result } = renderHook(useByoaCopilot, {
-        wrapper: ({ children }) => (
-          <NextIntlClientProvider locale="en" messages={messages}>
-            <ByoaCopilotProvider>
-              <Topbar pathname="/overview" />
-              {children}
-            </ByoaCopilotProvider>
-          </NextIntlClientProvider>
-        ),
-      });
-      await act(async () => { expect(await result.current.pair(DEFAULT_BRIDGE_URL, "FIRST")).toEqual({ ok: true }); });
-      await openMenuAndClickSignOut(userEvent.setup());
-      expect(fetchMock).toHaveBeenCalledWith(`${DEFAULT_BRIDGE_URL}/v1/auth/session`, expect.anything());
-      await act(async () => { expect(await result.current.pair(DEFAULT_BRIDGE_URL, "SECOND")).toEqual({ ok: false }); });
-      revocation.resolve(new Response(null, { status: 204 }));
-      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/operator-session", expect.objectContaining({ method: "DELETE" })));
-      await act(async () => { expect(await result.current.pair(DEFAULT_BRIDGE_URL, "SECOND")).toEqual({ ok: false }); });
-      expect(fetchMock.mock.calls.filter(([url]) => url === pairUrl)).toHaveLength(1);
-
-      logout.resolve(new Response(null, { status: 503 }));
-      expect(await screen.findByRole("alert")).toHaveTextContent(messages.shell.signOutFailed);
-      await act(async () => { expect(await result.current.pair(DEFAULT_BRIDGE_URL, "SECOND")).toEqual({ ok: true }); });
-      expect(fetchMock.mock.calls.filter(([url]) => url === pairUrl)).toHaveLength(2);
     });
 
     it("fails closed on network failure: stays in the console and never presents a logged-out state", async () => {

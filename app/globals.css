@@ -256,11 +256,6 @@
   }
 }
 
-html.ch-byoa-scroll-lock,
-html.ch-byoa-scroll-lock body {
-  overflow: hidden !important;
-}
-
 @layer components {
   .ch-num {
     font-variant-numeric: tabular-nums;
@@ -460,30 +455,6 @@ html.ch-byoa-scroll-lock body {
     animation: ch-fade-rise var(--motion-enter-fast) var(--ease-out-fluid) both;
   }
 
-  .ch-byoa-drawer {
-    transition: translate var(--motion-spatial) var(--ease-in-out-spatial),
-      opacity var(--motion-spatial) var(--ease-in-out-spatial);
-  }
-  .ch-byoa-drawer[data-visible="false"] {
-    opacity: 0;
-    translate: var(--motion-offset-sheet) 0;
-    transition-duration: var(--motion-exit);
-  }
-  .ch-byoa-drawer[data-visible="true"] {
-    opacity: 1;
-    translate: 0 0;
-  }
-  .ch-byoa-backdrop {
-    transition: opacity var(--motion-spatial) var(--ease-in-out-spatial);
-  }
-  .ch-byoa-backdrop[data-visible="false"] {
-    opacity: 0;
-    transition-duration: var(--motion-exit);
-  }
-  .ch-byoa-backdrop[data-visible="true"] {
-    opacity: 1;
-  }
-
   /* Opacity-only arrival safe for route wrappers and sticky-table containers */
   .ch-route-enter {
     animation: ch-fade-only var(--motion-enter-fast) var(--ease-out-fluid) both;
@@ -676,11 +647,6 @@ html.ch-byoa-scroll-lock body {
   }
 
   [data-slot="sliding-segmented-indicator"] {
-    transition: none !important;
-  }
-
-  .ch-byoa-drawer,
-  .ch-byoa-backdrop {
     transition: none !important;
   }
 

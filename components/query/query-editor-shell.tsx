@@ -277,7 +277,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   const [workspaceVersion, setWorkspaceVersion] = useState<number | null>(null);
   const [workspaceProblem, setWorkspaceProblem] = useState<"load" | "save" | null>(null);
   const [workspaceConflict, setWorkspaceConflict] = useState(false);
-  const [workspaceLoadedFromServer, setWorkspaceLoadedFromServer] = useState(false);
   // Copilot drafts must never land in pre-hydration state a later GET would discard.
   const workspaceHydrated = workspaceVersion !== null || workspaceProblem === "load";
   const workspaceHydratedRef = useRef(workspaceHydrated);
@@ -317,7 +316,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   // Only the newest load may publish its snapshot: an older GET settling late
   // would clear a conflict raised by a newer Retry and let autosave overwrite it.
   const loadWorkspaceSeqRef = useRef(0);
-  const workspaceReloadingRef = useRef(false);
   const latestWorkspaceSignatureRef = useRef(workspaceSignature);
   latestWorkspaceSignatureRef.current = workspaceSignature;
   const applyWorkspaceVersion = useCallback((version: number | null) => {
@@ -331,22 +329,13 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     setWorkspaceVersion(next);
   }, []);
 
-  const { registerQueryInsertHandler, syncInsertedWorksheets } = useByoaCopilotActions();
-  const confirmInsertedWorksheets = useCallback((snapshot: readonly QueryWorkspaceWorksheet[]) => {
-    // A server response confirms persistence independently of any mounted worksheet list.
-    syncInsertedWorksheets(null, {
-      authoritative: false,
-      persistedIds: new Set(snapshot.map((worksheet) => worksheet.id)),
-    });
-  }, [syncInsertedWorksheets]);
+  const { registerQueryInsertHandler } = useByoaCopilotActions();
 
   const loadWorkspace = useCallback(async (replaceEmpty = false) => {
     const loadSeq = ++loadWorkspaceSeqRef.current;
-    if (replaceEmpty) workspaceReloadingRef.current = true;
     try {
       const workspace = await getQueryWorkspace();
       if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
-      confirmInsertedWorksheets(workspace.worksheets);
       if (!replaceEmpty && workspace.worksheets.length > 0 && localWorkspaceChangedRef.current) {
         applyWorkspaceVersion(workspace.version);
         setWorkspaceProblem(null);
@@ -374,16 +363,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       applyWorkspaceVersion(workspace.version);
       setWorkspaceProblem(null);
       setWorkspaceConflict(false);
-      setWorkspaceLoadedFromServer(true);
       localWorkspaceChangedRef.current = false;
     } catch {
       if (!persistAliveRef.current || loadSeq !== loadWorkspaceSeqRef.current) return;
       setWorkspaceProblem("load");
-    } finally {
-      // An older canceled reload must not clear a newer one still in flight.
-      if (loadSeq === loadWorkspaceSeqRef.current) workspaceReloadingRef.current = false;
     }
-  }, [session, applyWorkspaceVersion, confirmInsertedWorksheets]);
+  }, [session, applyWorkspaceVersion]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -433,7 +418,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
           serverSignature === latestWorkspaceSignatureRef.current ||
           serverSignature === savedWorkspaceSignatureRef.current
         ) {
-          confirmInsertedWorksheets(workspace.worksheets);
           applyWorkspaceVersion(workspace.version);
           savedWorkspaceSignatureRef.current = serverSignature;
           setWorkspaceProblem(null);
@@ -446,7 +430,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         if (persistAliveRef.current) setWorkspaceProblem("save");
       }
     },
-    [applyWorkspaceVersion, confirmInsertedWorksheets],
+    [applyWorkspaceVersion],
   );
 
   const saveWorkspace = useCallback(function persistWorkspace(
@@ -464,7 +448,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     workspaceSaveInFlightRef.current = true;
     void putQueryWorkspace(version, snapshot, persistAbortRef.current?.signal).then(
       (workspace) => {
-        confirmInsertedWorksheets(workspace.worksheets);
         // The backend re-reads the workspace after committing, so this response
         // can carry another tab's newer snapshot. Never adopt its OCC version
         // then: a later save against it would overwrite that writer.
@@ -512,7 +495,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         void reconcileWorkspaceSaveFailure(signature);
       },
     );
-  }, [applyWorkspaceVersion, confirmInsertedWorksheets, reconcileWorkspaceSaveFailure]);
+  }, [applyWorkspaceVersion, reconcileWorkspaceSaveFailure]);
 
   useEffect(() => {
     if (
@@ -719,9 +702,6 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   function executeCloseWorksheet(id: string) {
     localWorkspaceChangedRef.current = true;
     session.close(id);
-    // An explicit close drops the proposal even while conflict mode preserves
-    // the rest of the persisted snapshot.
-    syncInsertedWorksheets(null, { authoritative: false, removedIds: new Set([id]) });
     setCloseConfirmDialog(null);
     setRenamingWorksheetId((current) => (current === id ? null : current));
     focusActiveTabAfterCloseRef.current = true;
@@ -740,36 +720,27 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
-      if (!workspaceHydratedRef.current) {
-        return { ok: false, reason: "unavailable" };
-      }
+      if (!workspaceHydratedRef.current) return { ok: false, reason: "unavailable" };
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
-      if (target?.capability.queryKind !== "sql") {
-        return { ok: false, reason: "unavailable" };
-      }
-      if (workspaceReloadingRef.current) {
-        return { ok: false, reason: "reloading" };
-      }
-      const normalizeScope = (value: string | null | undefined) => (value == null || value === "" ? null : value);
-      const bindingDb = normalizeScope(database);
-      const bindingSchema = normalizeScope(schema);
+      if (target?.capability.queryKind !== "sql") return { ok: false, reason: "unavailable" };
       const targetEngine = target.connectionContext.engine;
+      const bindingDb = database?.trim() || null;
+      const bindingSchema = schema?.trim() || null;
+      const sourceDb = source.activeDatabase?.trim() || null;
       if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
         return { ok: false, reason: "target_mismatch" };
       }
-      if (targetEngine === "postgresql") {
-        const expectedSchema = source.activeSchema ?? target.connections?.find(
-          (row) => row.database === source.activeDatabase,
-        )?.defaultSchema ?? null;
-        if (
-          bindingDb !== source.activeDatabase || bindingSchema !== expectedSchema ||
-          !target.connections?.some((row) =>
-            row.database === bindingDb && row.enabled && row.runtime === "secret_resolved",
-          )
-        ) return { ok: false, reason: "target_mismatch" };
-      } else if (bindingDb !== null && source.activeDatabase !== null && bindingDb !== source.activeDatabase) {
+      if (bindingDb !== null && sourceDb !== null && bindingDb !== sourceDb) {
         return { ok: false, reason: "target_mismatch" };
+      }
+      if (targetEngine === "postgresql") {
+        const expectedSchema = (source.activeSchema ?? target.connections?.find(
+          (row) => row.database === source.activeDatabase,
+        )?.defaultSchema)?.trim() || null;
+        if (bindingDb !== sourceDb || bindingSchema !== expectedSchema) {
+          return { ok: false, reason: "target_mismatch" };
+        }
       }
       if (session.list.length >= MAX_WORKSHEETS) {
         setWorksheetLimitReached(true);
@@ -779,27 +750,17 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         {
           targetId,
           statement: sql,
-          activeDatabase: targetEngine === "clickhouse" ? source.activeDatabase : bindingDb ?? source.activeDatabase,
-          activeSchema: targetEngine === "postgresql" ? bindingSchema : null,
+          activeDatabase: targetEngine === "clickhouse" ? source.activeDatabase : (database || source.activeDatabase),
+          activeSchema: targetEngine === "postgresql" ? (schema || source.activeSchema) : null,
         },
         { enforceWorkspaceBudget: true },
       );
-      if (!restored) {
-        return { ok: false, reason: "capacity" };
-      }
+      if (!restored) return { ok: false, reason: "capacity" };
       localWorkspaceChangedRef.current = true;
       setActiveTab("worksheet");
-      return { ok: true, worksheetId: session.active.id, localOnly: true };
+      return { ok: true };
     }, { sqlSupported: isSqlInsertTarget && workspaceHydrated });
   }, [registerQueryInsertHandler, session, isSqlInsertTarget, workspaceHydrated]);
-
-  const worksheetIdKey = worksheets.map((worksheet) => worksheet.id).join("\n");
-  useEffect(() => {
-    if (!workspaceHydrated) return;
-    syncInsertedWorksheets(new Set(session.list.map((worksheet) => worksheet.id)), {
-      authoritative: workspaceLoadedFromServer,
-    });
-  }, [session, workspaceHydrated, workspaceLoadedFromServer, worksheetIdKey, syncInsertedWorksheets]);
 
   const refreshHistory = useCallback(async (worksheetId?: string, requestedFilters?: QueryExecutionFilter) => {
     const worksheet = session.list.find((ws) => ws.id === (worksheetId ?? session.activeId));

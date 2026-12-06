@@ -2654,7 +2654,6 @@
       "hideCode": "Hide pairing code",
       "connect": "Connect",
       "connecting": "Connecting…",
-      "cancel": "Cancel",
       "setupToggle": "Start local bridge",
       "setupCopy": "Copy command",
       "setupCopied": "Copied",
@@ -2662,8 +2661,6 @@
     },
     "controls": {
       "disconnect": "Disconnect",
-      "retryDisconnect": "Retry disconnect",
-      "clearLocally": "Clear locally",
       "resetSession": "New session",
       "adapterLabel": "Adapter",
       "adapterUnavailable": "{name} (unavailable)",
@@ -2672,11 +2669,6 @@
       "workspaceScratchOnly": "Empty scratch workspace (runtime-managed isolation)",
       "mcpReady": "MCP ready",
       "mcpNotConfigured": "MCP not configured"
-    },
-    "teardown": {
-      "pendingMessage": "{count, plural, one {# previous local agent session could not be closed.} other {# previous local agent sessions could not be closed.}}",
-      "retryClose": "Retry close",
-      "retrying": "Closing…"
     },
     "actions": {
       "query_assist": "Query Assist",
@@ -2764,9 +2756,6 @@
       "unavailable": "Active target does not accept SQL drafts",
       "targetMismatch": "This draft was generated for a different target, database, or schema. Switch this worksheet to that target before inserting."
     },
-    "sql": {
-      "reloading": "Workspace is reloading. Try inserting again in a moment."
-    },
     "approval": {
       "badge": "Action approval required",
       "kinds": {
@@ -2810,11 +2799,8 @@
       "replay_gap": "The bridge no longer retains this turn's earlier events. Send a new prompt to continue.",
       "turn_failed": "The local agent turn failed.",
       "turn_canceled": "The local agent turn was canceled.",
-      "turn_interrupted": "The bridge could not confirm cancellation. The session was closed locally. You can send a new prompt.",
       "approval_failed": "The approval decision could not be applied.",
-      "session_expired": "Bridge session expired. Pair again to continue.",
-      "disconnectFailed": "Bridge revocation could not be confirmed.",
-      "disconnectFailedDetail": "The local bridge may still hold an authorized session and the agent process may still be running. Retry the disconnect, or clear the connection locally if the bridge is already stopped."
+      "session_expired": "Bridge session expired. Pair again to continue."
     }
   }
 }

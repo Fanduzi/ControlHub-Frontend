@@ -2654,7 +2654,6 @@
       "hideCode": "隐藏配对码",
       "connect": "连接",
       "connecting": "连接中…",
-      "cancel": "取消",
       "setupToggle": "如何启动本地桥接服务",
       "setupCopy": "复制命令",
       "setupCopied": "已复制",
@@ -2662,8 +2661,6 @@
     },
     "controls": {
       "disconnect": "断开",
-      "retryDisconnect": "重试断开",
-      "clearLocally": "仅在本地清除",
       "resetSession": "新会话",
       "adapterLabel": "适配器",
       "adapterUnavailable": "{name}（不可用）",
@@ -2672,11 +2669,6 @@
       "workspaceScratchOnly": "空临时工作区（由外部运行时控制隔离）",
       "mcpReady": "MCP 已就绪",
       "mcpNotConfigured": "MCP 未配置"
-    },
-    "teardown": {
-      "pendingMessage": "有 {count} 个先前的本地智能体会话未能关闭。",
-      "retryClose": "重试关闭",
-      "retrying": "正在关闭…"
     },
     "actions": {
       "query_assist": "查询辅助",
@@ -2764,9 +2756,6 @@
       "unavailable": "当前查询目标不支持插入 SQL 草稿",
       "targetMismatch": "该草稿生成时绑定的目标、数据库或 Schema 与当前工作表不一致，请先切换到对应目标再插入。"
     },
-    "sql": {
-      "reloading": "工作区正在重新加载，请稍后重试插入。"
-    },
     "approval": {
       "badge": "需要人工确认",
       "kinds": {
@@ -2810,11 +2799,8 @@
       "replay_gap": "桥接服务已不再保留本轮较早的事件。请发送新的提示以继续。",
       "turn_failed": "本地智能体本轮执行失败。",
       "turn_canceled": "本地智能体本轮已取消。",
-      "turn_interrupted": "桥接服务未能确认取消。控制台已关闭该会话，你可以发送新提示。",
       "approval_failed": "确认决定无法应用。",
-      "session_expired": "桥接会话已过期，请重新配对后继续。",
-      "disconnectFailed": "无法确认桥接会话已被撤销。",
-      "disconnectFailedDetail": "本地桥接服务可能仍持有已授权的会话，智能体进程也可能仍在运行。请重试断开；若桥接服务已停止，可选择仅在本地清除。"
+      "session_expired": "桥接会话已过期，请重新配对后继续。"
     }
   }
 }
