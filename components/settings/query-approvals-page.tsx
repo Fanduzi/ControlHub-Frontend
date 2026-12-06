@@ -574,6 +574,7 @@ export function QueryApprovalsPage({
                   aria-selected={activeTab === "queue"}
                   data-testid="query-approval-tab-queue"
                   onClick={() => {
+                    if (activeTab === "queue") return;
                     setSelectedTab("queue");
                     setRefreshing(true);
                     setNotice(null);
@@ -595,6 +596,7 @@ export function QueryApprovalsPage({
                   aria-selected={activeTab === "mine"}
                   data-testid="query-approval-tab-mine"
                   onClick={() => {
+                    if (activeTab === "mine") return;
                     setSelectedTab("mine");
                     setRefreshing(true);
                     setNotice(null);
@@ -643,6 +645,7 @@ export function QueryApprovalsPage({
                       aria-pressed={queueFilter === filterOption.value}
                       data-testid={filterOption.testId}
                       onClick={() => {
+                        if (queueFilter === filterOption.value) return;
                         setQueueFilter(filterOption.value);
                         setRefreshing(true);
                         setActionError(null);
