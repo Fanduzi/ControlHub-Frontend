@@ -323,11 +323,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       const retryDelays = [250, 750, 1500];
 
       async function pump() {
-        for (let attempt = 0; isCurrent(); attempt += 1) {
+        let attempt = 0;
+        while (isCurrent()) {
           try {
             await streamBridgeEvents(connection.bridgeUrl, connection.sessionToken, sessionId, {
               afterSeq: sessionRef.current.lastSeq, signal,
-              onOpen: () => { if (isCurrent()) { opened = true; update({ streamReconnecting: false }); resolve(); } },
+              onOpen: () => { if (isCurrent()) { attempt = 0; opened = true; update({ streamReconnecting: false }); resolve(); } },
               onEvent: (ev) => { if (isCurrent()) handleBridgeEvent(ev, reqId); },
             });
             if (!opened) throw new BridgeClientError("stream_disconnected", 0);
@@ -340,6 +341,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           if (!isCurrent() || !sessionRef.current.activeAssistantMsgId) return;
           const delay = retryDelays[attempt];
           if (delay === undefined) throw new BridgeClientError("stream_disconnected", 0);
+          attempt += 1;
           update({ streamReconnecting: true });
           await new Promise((resume) => setTimeout(resume, delay));
         }

@@ -206,6 +206,40 @@ describe("lib/agent-bridge-client", () => {
       });
       await expect(done).resolves.toBeUndefined();
     });
+
+    it("clears connectTimeoutMs after headers arrive so live SSE streams stay open", async () => {
+      const encoder = new TextEncoder();
+      let observedSignal: AbortSignal | null | undefined;
+      let enqueueEvent!: (chunk: string) => void;
+      let closeStream!: () => void;
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          enqueueEvent = (chunk) => controller.enqueue(encoder.encode(chunk));
+          closeStream = () => controller.close();
+        },
+      });
+      const fetchImpl = vi.fn<typeof fetch>().mockImplementationOnce((_url, init) => {
+        observedSignal = init?.signal;
+        return Promise.resolve(
+          new Response(stream, { status: 200, headers: { "content-type": "text/event-stream" } }),
+        );
+      });
+      const events: BridgeEvent[] = [];
+      const done = streamBridgeEvents("http://127.0.0.1:4318", "tok", "s1", {
+        connectTimeoutMs: 25,
+        fetchImpl,
+        onEvent: (ev) => events.push(ev),
+      });
+
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      expect(observedSignal?.aborted).toBe(false);
+      enqueueEvent("data: {\"seq\":1,\"sessionId\":\"s1\",\"type\":\"message.delta\",\"payload\":{\"delta\":\"late\"}}\n\n");
+      closeStream();
+      await expect(done).resolves.toBeUndefined();
+      expect(events).toEqual([
+        expect.objectContaining({ seq: 1, type: "message.delta", payload: { delta: "late" } }),
+      ]);
+    });
   });
 
   it("filters MCP tools strictly against BRIDGE_ACTION_ALLOWED_MCP_TOOLS without mutating input", () => {

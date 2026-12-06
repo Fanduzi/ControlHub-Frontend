@@ -168,7 +168,7 @@ async function bridgeFetch(
   try {
     response = await fetchFn(`${origin}${path}`, {
       ...init, cache: "no-store", mode: "cors", credentials: "omit", redirect: "error",
-      signal: combineSignals(options.signal, options.timeoutMs ?? RPC_TIMEOUT_MS),
+      signal: options.timeoutMs === 0 ? options.signal : combineSignals(options.signal, options.timeoutMs ?? RPC_TIMEOUT_MS),
     });
   } catch {
     options.signal?.throwIfAborted();
@@ -295,14 +295,32 @@ export async function streamBridgeEvents(
 ): Promise<void> {
   if (options.signal?.aborted) return;
   const afterSeq = typeof options.afterSeq === "number" && Number.isFinite(options.afterSeq) && options.afterSeq >= 0 ? Math.trunc(options.afterSeq) : 0;
-  const response = await bridgeFetch(
-    bridgeUrl, `/v1/sessions/${encodeURIComponent(sessionId)}/events?afterSeq=${afterSeq}`,
-    { method: "GET", headers: { Authorization: `Bearer ${sessionToken}`, Accept: "text/event-stream" } },
-    { ...options, timeoutMs: options.connectTimeoutMs ?? RPC_TIMEOUT_MS },
-  );
-  if (options.signal?.aborted) { void response.body?.cancel().catch(() => {}); return; }
+  const connectController = new AbortController();
+  const abortConnect = () => connectController.abort(options.signal?.reason);
+  options.signal?.addEventListener("abort", abortConnect, { once: true });
+  const connectTimer = setTimeout(() => connectController.abort(), options.connectTimeoutMs ?? RPC_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await bridgeFetch(
+      bridgeUrl, `/v1/sessions/${encodeURIComponent(sessionId)}/events?afterSeq=${afterSeq}`,
+      { method: "GET", headers: { Authorization: `Bearer ${sessionToken}`, Accept: "text/event-stream" } },
+      { ...options, signal: connectController.signal, timeoutMs: 0 },
+    );
+  } catch (error) {
+    options.signal?.removeEventListener("abort", abortConnect);
+    options.signal?.throwIfAborted();
+    throw error;
+  } finally {
+    clearTimeout(connectTimer);
+  }
+  if (options.signal?.aborted) {
+    options.signal?.removeEventListener("abort", abortConnect);
+    void response.body?.cancel().catch(() => {});
+    return;
+  }
   const contentType = response.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (!response.body || contentType !== "text/event-stream") {
+    options.signal?.removeEventListener("abort", abortConnect);
     void response.body?.cancel().catch(() => {});
     throw new BridgeClientError("protocol_mismatch", response.status);
   }
@@ -345,6 +363,7 @@ export async function streamBridgeEvents(
     if (options.signal?.aborted) return;
     throw new BridgeClientError("stream_disconnected", 0);
   } finally {
+    options.signal?.removeEventListener("abort", abortConnect);
     options.signal?.removeEventListener("abort", onAbort);
     await reader.cancel().catch(() => {});
     try { reader.releaseLock(); } catch { /* ignore */ }
