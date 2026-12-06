@@ -151,6 +151,9 @@ export interface ByoaCopilotContextValue {
   connectionErrorCode: string | null;
   isDisconnecting: boolean;
   disconnectErrorCode: string | null;
+  pendingTeardownCount: number;
+  isRetryingTeardown: boolean;
+  retryPendingTeardowns: () => Promise<void>;
   sessionExpiresAt: string | null;
   capabilities: BridgeCapabilities | null;
 
@@ -214,6 +217,9 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   connectionErrorCode: null,
   isDisconnecting: false,
   disconnectErrorCode: null,
+  pendingTeardownCount: 0,
+  isRetryingTeardown: false,
+  retryPendingTeardowns: NOOP_ASYNC,
   sessionExpiresAt: null,
   capabilities: null,
   action: null,
@@ -310,6 +316,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [connectionErrorCode, setConnectionErrorCode] = useState<string | null>(null);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [disconnectErrorCode, setDisconnectErrorCode] = useState<string | null>(null);
+  const [pendingTeardownCount, setPendingTeardownCount] = useState(0);
+  const [isRetryingTeardown, setIsRetryingTeardown] = useState(false);
   const [sessionExpiresAt, setSessionExpiresAt] = useState<string | null>(null);
   const [capabilities, setCapabilities] = useState<BridgeCapabilities | null>(null);
 
@@ -368,6 +376,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const draftPromptRef = useRef<string>("");
   const capabilitiesRef = useRef<BridgeCapabilities | null>(null);
   const connectionGenRef = useRef(0);
+  const pendingTeardownSessionIds = useRef<string[]>([]);
+  const retryingTeardownRef = useRef(false);
   const sessionGenRef = useRef(0);
   const turnGenRef = useRef(0);
   const sendingTurnRef = useRef<TurnSubmission | null>(null);
@@ -481,21 +491,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
-  const resetSession = useCallback(async () => {
-    const connection = connectionRef.current;
-    const sessionId = detachSession();
-    setMessages([]);
-    setInsertedProposals(new Map());
-    setPendingApprovals([]);
-    setTurnStatus("idle");
-    setTurnErrorCode(null);
-    if (connection && sessionId) {
-      await closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId).catch(() => {});
-    }
-  }, [detachSession, setPendingApprovals, setTurnErrorCode, setTurnStatus]);
-
   const clearConnection = useCallback((errorCode: string | null) => {
     connectionGenRef.current += 1;
+    pendingTeardownSessionIds.current = [];
+    retryingTeardownRef.current = false;
+    setPendingTeardownCount(0);
+    setIsRetryingTeardown(false);
     detachSession();
     const connection = connectionRef.current;
     connectionRef.current = null;
@@ -520,6 +521,62 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     clearConnection("session_expired");
     if (pendingDraft && !draftPromptRef.current.trim()) setDraftPrompt(pendingDraft);
   }, [clearConnection, setDraftPrompt]);
+
+  const closeDetachedSession = useCallback(async (connection: BridgeConnection, connectionGen: number, sessionId: string) => {
+    try {
+      await closeBridgeSession(connection.bridgeUrl, connection.sessionToken, sessionId);
+    } catch (error) {
+      if (connectionGen !== connectionGenRef.current) return;
+      if (isBridgeAuthError(error)) {
+        handleAuthExpired(connectionGen);
+        return;
+      }
+      if (!(error instanceof BridgeClientError && error.status === 404)) {
+        if (!pendingTeardownSessionIds.current.includes(sessionId)) {
+          pendingTeardownSessionIds.current = [...pendingTeardownSessionIds.current, sessionId].slice(-32);
+          setPendingTeardownCount(pendingTeardownSessionIds.current.length);
+        }
+        return;
+      }
+    }
+    if (connectionGen !== connectionGenRef.current) return;
+    if (pendingTeardownSessionIds.current.includes(sessionId)) {
+      pendingTeardownSessionIds.current = pendingTeardownSessionIds.current.filter((id) => id !== sessionId);
+      setPendingTeardownCount(pendingTeardownSessionIds.current.length);
+    }
+  }, [handleAuthExpired]);
+
+  const resetSession = useCallback(async () => {
+    const connection = connectionRef.current;
+    const connectionGen = connectionGenRef.current;
+    const sessionId = detachSession();
+    setMessages([]);
+    setInsertedProposals(new Map());
+    setPendingApprovals([]);
+    setTurnStatus("idle");
+    setTurnErrorCode(null);
+    if (connection && sessionId) await closeDetachedSession(connection, connectionGen, sessionId);
+  }, [closeDetachedSession, detachSession, setPendingApprovals, setTurnErrorCode, setTurnStatus]);
+
+  const retryPendingTeardowns = useCallback(async () => {
+    const connection = connectionRef.current;
+    const connectionGen = connectionGenRef.current;
+    const pending = pendingTeardownSessionIds.current;
+    if (!connection || retryingTeardownRef.current || pending.length === 0) return;
+    retryingTeardownRef.current = true;
+    setIsRetryingTeardown(true);
+    try {
+      for (const sessionId of pending) {
+        if (connectionGen !== connectionGenRef.current) break;
+        await closeDetachedSession(connection, connectionGen, sessionId);
+      }
+    } finally {
+      if (connectionGen === connectionGenRef.current) {
+        retryingTeardownRef.current = false;
+        setIsRetryingTeardown(false);
+      }
+    }
+  }, [closeDetachedSession]);
 
   const finishTurn = useCallback((
     status: "completed" | "canceled" | "failed",
@@ -1338,6 +1395,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       connectionErrorCode,
       isDisconnecting,
       disconnectErrorCode,
+      pendingTeardownCount,
+      isRetryingTeardown,
+      retryPendingTeardowns,
       sessionExpiresAt,
       capabilities,
       action,
@@ -1386,6 +1446,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       disconnect,
       disconnectErrorCode,
       isDisconnecting,
+      isRetryingTeardown,
+      pendingTeardownCount,
+      retryPendingTeardowns,
       forceLocalDisconnect,
       draftPrompt,
       insertSqlIntoWorksheet,

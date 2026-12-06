@@ -4748,6 +4748,62 @@ describe("worksheet tab structure (UX-03)", () => {
     }
   });
 
+  it("keeps the failed MySQL run's database in Copilot and copied context after a catalog switch", async () => {
+    const user = userEvent.setup();
+    const target = buildReadyTarget();
+    mockGetSchemaDatabases.mockResolvedValue({
+      targetResourceId: target.resourceId,
+      defaultDatabase: "alpha",
+      items: [{ name: "alpha", isDefault: true }, { name: "beta", isDefault: false }],
+      pageInfo: { ...pageInfoFor([]), totalItems: 2 },
+    });
+    mockGetSchemaObjects.mockImplementation(async (_, params) => ({
+      targetResourceId: target.resourceId,
+      database: params!.database,
+      items: [],
+      pageInfo: pageInfoFor([]),
+    }));
+    mockExecuteQueryTarget.mockRejectedValueOnce(new QueryExecuteError(408, "query_timeout", "Query timed out"));
+    const useActions = byoaCopilot.useByoaCopilotActions;
+    const openWithContext = vi.fn<ReturnType<typeof useActions>["openWithContext"]>();
+    const spy = vi.spyOn(byoaCopilot, "useByoaCopilotActions").mockImplementation(() => ({
+      ...useActions(), openWithContext,
+    }));
+
+    try {
+      render(
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <ByoaCopilotProvider>
+            <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
+              onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
+          </ByoaCopilotProvider>
+        </NextIntlClientProvider>,
+      );
+      await waitFor(() => expect(mockGetSchemaObjects).toHaveBeenCalledWith(30, expect.objectContaining({ database: "alpha" })));
+      await user.type(screen.getByRole("textbox", { name: /statement/i }), "SELECT 1");
+      await user.click(screen.getByRole("button", { name: /^Run$/ }));
+      const trigger = await screen.findByTestId("query-error-byoa-trigger");
+
+      fireEvent.keyDown(window, { key: "p", metaKey: true });
+      const navigator = await screen.findByRole("dialog", { name: /quick navigator/i });
+      await user.click(await within(navigator).findByRole("button", { name: "beta" }));
+      await waitFor(() => expect(mockGetSchemaObjects).toHaveBeenCalledWith(30, expect.objectContaining({ database: "beta" })));
+
+      const subject = { targetId: 30, engine: "mysql", database: "alpha", errorCode: "query_timeout" };
+      await user.click(trigger);
+      expect(openWithContext).toHaveBeenCalledWith(expect.objectContaining({
+        envelope: expect.objectContaining({ kind: "query_error", subject: expect.objectContaining(subject) }),
+        localQueryBinding: { targetId: 30, engine: "mysql", database: "alpha", schema: null },
+      }));
+      await user.click(screen.getByTestId("query-error-copy-agent-context"));
+      const pack = mockCopyToClipboard.mock.lastCall![0];
+      const envelope = JSON.parse(pack.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+      expect(envelope).toMatchObject({ kind: "query_error", subject });
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("withholds SQL insertion for an unsupported text-only target", async () => {
     const user = userEvent.setup();
     const target = buildReadyTarget({

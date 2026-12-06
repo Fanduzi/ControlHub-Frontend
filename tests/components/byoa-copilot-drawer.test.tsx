@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, useState } from "react";
 
+import { AppShell } from "@/components/app-shell/app-shell";
 import { CommandPalette } from "@/components/app-shell/command-palette";
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
@@ -16,6 +17,7 @@ import {
   type ByoaCopilotContextValue,
   type QueryInsertHandler,
 } from "@/components/byoa/byoa-copilot-provider";import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
+import { AccentProvider } from "@/components/providers/accent-provider";
 import { EnvironmentProvider } from "@/components/providers/environment-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, type BridgeEvent } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildSavedInvestigationContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
@@ -28,7 +30,10 @@ vi.mock("@/lib/clipboard", () => ({
 }));
 
 const { usePathnameMock } = vi.hoisted(() => ({ usePathnameMock: vi.fn(() => "/overview") }));
-vi.mock("next/navigation", () => ({ usePathname: usePathnameMock, useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => {
+  const searchParams = new URLSearchParams();
+  return { usePathname: usePathnameMock, useRouter: () => ({ push: vi.fn() }), useSearchParams: () => searchParams };
+});
 
 const MOCK_CAPABILITIES = {
   protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
@@ -345,6 +350,97 @@ describe("ByoaCopilotDrawer", () => {
     const revocations = fetchMock.mock.calls.filter(([url, init]) =>
       String(url).endsWith("/v1/auth/session") && init.method === "DELETE");
     expect(revocations).toHaveLength(action === "retry" ? 2 : 1);
+  });
+
+  it("reserves the desktop drawer width below the sticky Topbar only while Copilot is open", async () => {
+    const user = userEvent.setup();
+    fetchMock.mockResolvedValue(Response.json({}));
+    render(
+      <NextIntlClientProvider locale="en" messages={en}>
+        <AccentProvider>
+          <EnvironmentProvider>
+            <AppShell><button type="button">Page action</button></AppShell>
+          </EnvironmentProvider>
+        </AccentProvider>
+      </NextIntlClientProvider>,
+    );
+    const region = screen.getByTestId("app-shell-main-region");
+    const toggle = screen.getByTestId("topbar-byoa-toggle");
+    expect(region).toHaveAttribute("data-byoa-docked", "false");
+    expect(region).toContainElement(screen.getByRole("main"));
+    expect(toggle.closest("header")).toHaveClass("sticky", "top-0", "z-30");
+    expect(region).not.toHaveClass("lg:pr-[380px]");
+    expect(region).not.toHaveClass("xl:pr-[440px]");
+
+    await user.click(toggle);
+    expect(region).toHaveAttribute("data-byoa-docked", "true");
+    expect(region).toHaveClass("lg:pr-[380px]", "xl:pr-[440px]");
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveClass("lg:top-16", "lg:w-[380px]", "xl:w-[440px]");
+
+    await user.click(screen.getByTestId("byoa-drawer-close"));
+    expect(region).toHaveAttribute("data-byoa-docked", "false");
+    expect(region).not.toHaveClass("lg:pr-[380px]");
+    expect(region).not.toHaveClass("xl:pr-[440px]");
+  });
+
+  it.each([204, 404])("retries a failed session teardown and clears the warning on HTTP %s", async (status) => {
+    const { user } = await startTurn();
+    fetchMock.mockResolvedValueOnce(Response.json({ code: "unavailable" }, { status: 503 }));
+    await user.click(screen.getByTestId("byoa-reset-session"));
+
+    const banner = await screen.findByTestId("byoa-teardown-error");
+    expect(banner).toHaveAttribute("role", "alert");
+    expect(banner).toHaveTextContent(/1 previous local agent session/i);
+    const retry = within(banner).getByRole("button", { name: "Retry close" });
+    expect(retry).toHaveAttribute("data-testid", "byoa-retry-teardown");
+    const response = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(response.promise);
+    await user.click(retry);
+    expect(retry).toBeDisabled();
+    await act(async () => response.resolve(new Response(null, { status })));
+
+    expect(screen.queryByTestId("byoa-teardown-error")).toBeNull();
+    const closes = fetchMock.mock.calls.filter(([url, init]) =>
+      String(url).endsWith("/v1/sessions/session") && init.method === "DELETE");
+    expect(closes).toHaveLength(2);
+  });
+
+  it.each(["reset", "retry"])("disconnects when session teardown returns 401 on %s", async (action) => {
+    const { user } = await startTurn();
+    const unauthorized = new Response(null, { status: 401 });
+    if (action === "retry") {
+      fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValueOnce(unauthorized);
+    } else {
+      fetchMock.mockResolvedValueOnce(unauthorized);
+    }
+    await user.click(screen.getByTestId("byoa-reset-session"));
+    if (action === "retry") await user.click(await screen.findByTestId("byoa-retry-teardown"));
+
+    expect(await screen.findByTestId("byoa-pairing-error")).toHaveTextContent(en.byoa.errors.session_expired);
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
+    expect(screen.queryByTestId("byoa-teardown-error")).toBeNull();
+  });
+
+  it("clears the failed session teardown on full disconnect and re-pair", async () => {
+    const { user } = await startTurn();
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 503 }));
+    await user.click(screen.getByTestId("byoa-reset-session"));
+    await screen.findByTestId("byoa-teardown-error");
+    const staleRetry = Promise.withResolvers<Response>();
+    fetchMock.mockReturnValueOnce(staleRetry.promise);
+    await user.click(screen.getByTestId("byoa-retry-teardown"));
+    await user.click(screen.getByTestId("byoa-disconnect-button"));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "disconnected");
+    expect(screen.queryByTestId("byoa-teardown-error")).toBeNull();
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/v1\/auth\/session$/), expect.objectContaining({ method: "DELETE" }));
+
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-new"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-NEW");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    await screen.findByTestId("byoa-prompt-input");
+    await act(async () => staleRetry.resolve(new Response(null, { status: 401 })));
+    expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-connection-status", "connected");
+    expect(screen.queryByTestId("byoa-teardown-error")).toBeNull();
   });
 
   it("follows text appended to the last message until the operator scrolls away", async () => {

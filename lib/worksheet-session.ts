@@ -156,6 +156,7 @@ export type Worksheet = {
   isExecuting: boolean;
   result: QueryExecuteResponse | null;
   error: QueryExecuteError | null;
+  errorScope: { database: string | null; schema: string | null } | null;
   formatError: string | null;
   history: HistoryState;
   requestId: string;
@@ -270,6 +271,7 @@ function createWorksheetRecord(
     isExecuting: false,
     result: null,
     error: null,
+    errorScope: null,
     formatError: null,
     history: createHistoryState(targetResourceId),
     requestId,
@@ -674,6 +676,7 @@ export class WorksheetSession {
             templateFieldErrors: {},
             result: null,
             error: null,
+            errorScope: null,
           }
         : {}),
       ...(dropInFlight || exitingTemplate
@@ -712,6 +715,7 @@ export class WorksheetSession {
       formatError,
       result: null,
       error: null,
+      errorScope: null,
       isDirty: true,
       isExecuting: false,
       requestId: this.createId(),
@@ -763,6 +767,7 @@ export class WorksheetSession {
       requestId: this.createId(),
       isExecuting: false,
       error: null,
+      errorScope: null,
     });
   }
 
@@ -1005,6 +1010,7 @@ export class WorksheetSession {
     this.patch(worksheet.id, {
       isExecuting: true,
       error: null,
+      errorScope: null,
       cancellation: { phase: "idle" },
       templateFieldErrors: {},
       requestId,
@@ -1050,6 +1056,7 @@ export class WorksheetSession {
       currentPage: 1,
       executedStatement: null,
       error: null,
+      errorScope: null,
       cancellation: { phase: "idle" },
       explain: invalidateExplainState(worksheet.explain),
       relatedRecords: { status: "idle", generation: worksheet.relatedRecords.generation + 1 },
@@ -1116,6 +1123,7 @@ export class WorksheetSession {
     this.patch(worksheet.id, {
       isExecuting: true,
       error: null,
+      errorScope: null,
       cancellation: { phase: "idle" },
       templateFieldErrors: {},
       requestId,
@@ -1140,6 +1148,7 @@ export class WorksheetSession {
     this.patch(worksheet.id, {
       isExecuting: true,
       error: null,
+      errorScope: null,
       cancellation: { phase: "idle" },
       templateFieldErrors: {},
       requestId,
@@ -1164,6 +1173,7 @@ export class WorksheetSession {
     this.patch(worksheet.id, {
       isExecuting: true,
       error: null,
+      errorScope: null,
       cancellation: { phase: "idle" },
       templateFieldErrors: {},
       requestId,
@@ -1746,6 +1756,7 @@ export class WorksheetSession {
       executedStatement: null,
       result: null,
       error: null,
+      errorScope: null,
       isExecuting: false,
       requestId: this.createId(),
       previewProvenance: null,
@@ -1906,6 +1917,8 @@ export class WorksheetSession {
   ): Promise<void> {
     const worksheet = this.worksheets.find((ws) => ws.id === worksheetId);
     if (!worksheet || worksheet.requestId !== requestId) return;
+    const attemptDatabase = worksheet.activeDatabase;
+    const attemptSchema = worksheet.activeSchema;
     // Paging re-sends the statement bound to the delivered result, not the
     // live draft — edits or a cancelled later Run never change paged requests.
     const statement = statementOverride ?? worksheet.executedStatement ?? worksheet.statement;
@@ -1917,7 +1930,7 @@ export class WorksheetSession {
       requestId,
       key: clientExecutionId ?? null,
       targetId,
-      database: pg ? worksheet.activeDatabase : null,
+      database: pg ? attemptDatabase : null,
       controller,
     });
     try {
@@ -1947,9 +1960,8 @@ export class WorksheetSession {
       if (
         pg &&
         (!response.context ||
-          response.context.database !== (worksheet.activeDatabase ?? "") ||
-          (worksheet.activeSchema !== null &&
-            response.context.schema !== worksheet.activeSchema))
+          response.context.database !== (attemptDatabase ?? "") ||
+          (attemptSchema !== null && response.context.schema !== attemptSchema))
       ) {
         this.guardedPatch(worksheetId, requestId, {
           result: null,
@@ -1958,6 +1970,7 @@ export class WorksheetSession {
             "internal_error",
             "Execution context echo did not match the requested database/schema",
           ),
+          errorScope: { database: attemptDatabase, schema: attemptSchema },
         });
         return;
       }
@@ -1985,7 +1998,6 @@ export class WorksheetSession {
         // rejection into a keyed state read under the pinned identity —
         // never a re-POST, never a fresh key. A client_execution_id_conflict
         // instead falls through to the explicit error below.
-        const attemptDatabase = pg ? worksheet.activeDatabase : null;
         this.guardedPatch(worksheetId, requestId, {
           isExecuting: false,
           cancellation: {
@@ -2007,6 +2019,7 @@ export class WorksheetSession {
         result: null,
         resultPagination: null,
         error: templateError,
+        errorScope: templateError ? { database: attemptDatabase, schema: attemptSchema } : null,
         ...(templateStatementId !== null ? { templateFieldErrors: templateError?.details ?? {} } : {}),
       });
     } finally {

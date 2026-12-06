@@ -239,7 +239,8 @@
     @apply bg-background overflow-x-hidden;
   }
   body {
-    @apply bg-background font-sans text-foreground overflow-x-hidden;
+    /* Keep the sticky Topbar bound to viewport scrolling. */
+    @apply bg-background font-sans text-foreground overflow-x-clip;
   }
   ::selection {
     background: color-mix(in oklab, var(--primary) 28%, white);

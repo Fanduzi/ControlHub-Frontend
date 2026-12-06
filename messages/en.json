@@ -2673,6 +2673,11 @@
       "mcpReady": "MCP ready",
       "mcpNotConfigured": "MCP not configured"
     },
+    "teardown": {
+      "pendingMessage": "{count, plural, one {# previous local agent session could not be closed.} other {# previous local agent sessions could not be closed.}}",
+      "retryClose": "Retry close",
+      "retrying": "Closing…"
+    },
     "actions": {
       "query_assist": "Query Assist",
       "investigation_draft": "Investigation Draft",

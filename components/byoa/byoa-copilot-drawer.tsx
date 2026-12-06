@@ -422,6 +422,9 @@ export function ByoaCopilotDrawer() {
     connectionErrorCode,
     isDisconnecting,
     disconnectErrorCode,
+    pendingTeardownCount,
+    isRetryingTeardown,
+    retryPendingTeardowns,
     capabilities,
     action,
     contextEnvelope,
@@ -812,7 +815,7 @@ export function ByoaCopilotDrawer() {
         data-byoa-modal-open={mobileModalActive ? "true" : undefined}
         onTransitionEnd={handleExitTransitionEnd}
         className={cn(
-          "ch-byoa-drawer fixed inset-y-0 right-0 z-[45] lg:z-40 flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl dark:shadow-black/60",
+          "ch-byoa-drawer fixed inset-y-0 right-0 z-[45] flex w-full max-w-[440px] flex-col border-l border-border bg-card text-card-foreground shadow-2xl lg:top-16 lg:z-40 lg:w-[380px] xl:w-[440px] dark:shadow-black/60",
           !open && "pointer-events-none",
         )}
       >
@@ -1177,6 +1180,33 @@ export function ByoaCopilotDrawer() {
                     onClick={forceLocalDisconnect}
                   >
                     {t("controls.clearLocally")}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
+
+            {pendingTeardownCount > 0 ? (
+              <div
+                role="alert"
+                data-testid="byoa-teardown-error"
+                className="space-y-2 border-b border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-4 py-3 text-xs text-foreground"
+              >
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <p className="font-medium">{t("teardown.pendingMessage", { count: pendingTeardownCount })}</p>
+                </div>
+                <div className="flex flex-wrap gap-2 pl-5">
+                  <Button
+                    type="button"
+                    size="xs"
+                    data-testid="byoa-retry-teardown"
+                    disabled={isRetryingTeardown}
+                    onClick={() => void retryPendingTeardowns()}
+                  >
+                    {isRetryingTeardown ? (
+                      <Loader2 className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                    ) : null}
+                    {t(isRetryingTeardown ? "teardown.retrying" : "teardown.retryClose")}
                   </Button>
                 </div>
               </div>

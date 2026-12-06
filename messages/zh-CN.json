@@ -2673,6 +2673,11 @@
       "mcpReady": "MCP 已就绪",
       "mcpNotConfigured": "MCP 未配置"
     },
+    "teardown": {
+      "pendingMessage": "有 {count} 个先前的本地智能体会话未能关闭。",
+      "retryClose": "重试关闭",
+      "retrying": "正在关闭…"
+    },
     "actions": {
       "query_assist": "查询辅助",
       "investigation_draft": "排查草稿",

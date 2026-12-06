@@ -1913,6 +1913,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               onEditorResizeCommit={handleEditorResizeCommit}
               result={activeWorksheet.result}
               error={activeWorksheet.error}
+              errorScope={activeWorksheet.errorScope}
               isSqlInsertTarget={isSqlInsertTarget}
               schemaStore={schemaStore}
               targetId={activeWorksheet.targetResourceId}
@@ -2267,6 +2268,7 @@ function ReadyWorksheet({
   onEditorResizeCommit,
   result,
   error,
+  errorScope,
   isSqlInsertTarget,
   schemaStore,
   targetId,
@@ -2323,6 +2325,7 @@ function ReadyWorksheet({
   onEditorResizeCommit: (height: number) => void;
   result: QueryExecuteResponse | null;
   error: QueryExecuteError | null;
+  errorScope: Worksheet["errorScope"];
   isSqlInsertTarget: boolean;
   schemaStore: SchemaCatalog;
   targetId: number;
@@ -2688,8 +2691,8 @@ function ReadyWorksheet({
             targetId={targetId}
             targetEngine={engine}
             isSqlInsertTarget={isSqlInsertTarget}
-            database={activeDatabase}
-            schema={activeSchema}
+            database={errorScope ? errorScope.database : activeDatabase}
+            schema={errorScope ? errorScope.schema : activeSchema}
             templateMode={templateMode}
           />
         ) : result ? (

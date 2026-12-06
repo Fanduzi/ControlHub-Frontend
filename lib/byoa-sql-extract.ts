@@ -441,6 +441,13 @@ function clickHouseTableName(token: SqlToken | undefined): string | undefined {
   return clickHouseAliasName(token);
 }
 
+function clickHouseFromTableName(token: SqlToken | undefined): string | undefined {
+  if (token?.kind === "string") {
+    return CLICKHOUSE_IDENTIFIER.test(token.value) ? token.value : undefined;
+  }
+  return clickHouseTableName(token);
+}
+
 function clickHouseColumnName(token: SqlToken | undefined): string | undefined {
   // NOT starts a unary expression before the parser considers identifier lookahead.
   return sqlKeyword(token) === "NOT" ? undefined : clickHouseAliasName(token);
@@ -579,7 +586,7 @@ function isValidGovernedClickHouseSelect(tokens: readonly SqlToken[]): boolean {
     index += 1;
   }
 
-  if (sqlKeyword(tokens[index]) !== "FROM" || !clickHouseTableName(tokens[index + 1])) return false;
+  if (sqlKeyword(tokens[index]) !== "FROM" || !clickHouseFromTableName(tokens[index + 1])) return false;
   index += 2;
   if (sqlKeyword(tokens[index]) === "WHERE") {
     const start = ++index;

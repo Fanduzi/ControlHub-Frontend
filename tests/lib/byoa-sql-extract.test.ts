@@ -177,6 +177,22 @@ describe("lib/byoa-sql-extract", () => {
   });
 
   it.each([
+    ["SELECT id FROM 'events'", true],
+    ["SELECT id FROM 'settings'", true],
+    ["SELECT id FROM 'select' WHERE id = 1", true],
+    ["SELECT id FROM 'ev\\ents'", false],
+    ["SELECT id FROM 'ev''ents'", false],
+    ["SELECT id FROM ''", false],
+    ["SELECT id FROM '123'", false],
+    ["SELECT 'id' FROM events", false],
+    ["SELECT count() AS 'total' FROM events", false],
+    ["SELECT id FROM 'events' ORDER BY 'id'", false],
+    ["SELECT id FROM 'events' ORDER BY 'id' ASC", false],
+  ] as const)("matches ClickHouse single-quote rules for %s (accepted: %s)", (sql, accepted) => {
+    expect(isReadOnlySqlProposal(sql, "clickhouse")).toBe(accepted);
+  });
+
+  it.each([
     "alter", "and", "as", "between", "by", "case", "create", "cross", "describe", "distinct", "drop",
     "else", "except", "explain", "format", "from", "grant", "group", "having", "ilike", "in", "inner",
     "insert", "interval", "into", "is", "kill", "like", "limit", "not", "offset", "on", "optimize", "or",

@@ -811,6 +811,11 @@ describe("WorksheetSession PostgreSQL context", () => {
     await session.run();
     expect(session.active.result).toBeNull();
     expect(session.active.error?.code).toBe("internal_error");
+    expect(session.active.errorScope).toEqual({ database: "orders", schema: "sales" });
+
+    session.selectSchema(session.active.id, "ops");
+    expect(session.active.error).toBeNull();
+    expect(session.active.errorScope).toBeNull();
   });
 
   it("selectConnection clears result/schema and rebinds history scope to the new database", async () => {
@@ -1936,6 +1941,31 @@ describe("WorksheetSession database scope", () => {
     risks: [],
     truncated: false,
   };
+
+  it.each(["before", "after"])("keeps the failed run's scope when the database changes %s the failure", async (timing) => {
+    const failure = new QueryExecuteError(408, "query_timeout", "Query timed out");
+    const attempt = Promise.withResolvers<QueryExecuteResponse>();
+    const execute = vi.fn().mockReturnValueOnce(attempt.promise).mockResolvedValueOnce(emptyResult());
+    const session = createSession({ execute });
+    session.editStatement("SELECT 1");
+    session.setActiveDatabase("alpha");
+
+    const running = session.run();
+    expect(execute).toHaveBeenCalledTimes(1);
+    if (timing === "before") session.setActiveDatabase("beta");
+    attempt.reject(failure);
+    await running;
+    if (timing === "after") session.setActiveDatabase("beta");
+
+    expect(session.active.activeDatabase).toBe("beta");
+    expect(session.active.error).toBe(failure);
+    expect(session.active.errorScope).toEqual({ database: "alpha", schema: null });
+
+    await session.run();
+    expect(session.active.result).toEqual(emptyResult());
+    expect(session.active.error).toBeNull();
+    expect(session.active.errorScope).toBeNull();
+  });
 
   it("drops a ready Explain plan when the active database changes", async () => {
     const explain = vi.fn().mockResolvedValue(plan);
