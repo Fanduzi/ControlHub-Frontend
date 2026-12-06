@@ -46,9 +46,12 @@ export async function readWorksheetSqlFile(file: Pick<File, "name" | "size" | "a
   }
 }
 
-export function workspaceSnapshotFits(worksheets: readonly QueryWorkspaceWorksheet[]): boolean {
-  if (worksheets.some(({ statement }) => statement.length > MAX_SQL_DRAFT_BYTES || utf8.encode(statement).length > MAX_SQL_DRAFT_BYTES)) return false;
-  const serializable = worksheets.map(({ id, name, targetResourceId, statement, activeDatabase, activeSchema }) => ({
+// Go's JSON decoder turns a lone surrogate into U+FFFD, so its 3-byte form is what the server counts.
+// The preflight, the HTTP body, and the client's saved signature must all use this exact projection.
+export function normalizeWorkspaceWorksheetsForPersistence(
+  worksheets: readonly QueryWorkspaceWorksheet[],
+): QueryWorkspaceWorksheet[] {
+  return worksheets.map(({ id, name, targetResourceId, statement, activeDatabase, activeSchema }) => ({
     id: replaceLoneSurrogates(id),
     name: replaceLoneSurrogates(name),
     targetResourceId,
@@ -56,6 +59,11 @@ export function workspaceSnapshotFits(worksheets: readonly QueryWorkspaceWorkshe
     activeDatabase: activeDatabase == null ? null : replaceLoneSurrogates(activeDatabase),
     ...(activeSchema != null ? { activeSchema: replaceLoneSurrogates(activeSchema) } : {}),
   }));
+}
+
+export function workspaceSnapshotFits(worksheets: readonly QueryWorkspaceWorksheet[]): boolean {
+  if (worksheets.some(({ statement }) => statement.length > MAX_SQL_DRAFT_BYTES || utf8.encode(statement).length > MAX_SQL_DRAFT_BYTES)) return false;
+  const serializable = normalizeWorkspaceWorksheetsForPersistence(worksheets);
   // Go's JSON encoder escapes HTML-sensitive characters and Unicode line separators.
   const json = JSON.stringify(serializable).replace(/[<>&\u2028\u2029]/g, "\\u0000");
   return utf8.encode(json).length <= MAX_WORKSPACE_BYTES;

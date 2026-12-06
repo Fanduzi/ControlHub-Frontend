@@ -285,6 +285,24 @@ describe("ByoaCopilotDrawer", () => {
     expect(insertHandler).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ["en", "Workspace is reloading. Try inserting again in a moment."],
+    ["zh-CN", "工作区正在重新加载，请稍后重试插入。"],
+  ] as const)("explains a workspace reload instead of an invalid target (%s)", async (locale, copy) => {
+    const insertHandler = vi.fn<QueryInsertHandler>().mockReturnValue({ ok: false, reason: "reloading" });
+    const { emit, user } = await startTurn({ insertHandler, locale });
+    await act(async () => {
+      emit(1, "message.delta", { delta: "```sql\nSELECT 1;\n```" });
+      emit(2, "turn.completed", { stopReason: "end_turn" });
+    });
+
+    await user.click(screen.getByTestId("byoa-insert-sql-button"));
+
+    const alert = screen.getByTestId("byoa-sql-insert-error");
+    expect(alert).toHaveTextContent(copy);
+    expect(alert).not.toHaveTextContent((locale === "en" ? en : zhCN).byoa.sqlProposal.unavailable);
+  });
+
   it("treats the /query route as the workbench even without an editor insert handler", async () => {
     usePathnameMock.mockReturnValue("/query");
     try {
@@ -873,6 +891,77 @@ describe("ByoaCopilotDrawer", () => {
     expect(transcript).toHaveTextContent("Loading columns");
     expect(transcript).toHaveTextContent("After approval");
     expect(scrollContainer.scrollTop).toBe(2600);
+  });
+
+  it("keeps Send and approvals disabled while Disconnect revokes, and Stop available", async () => {
+    const revoke = Promise.withResolvers<Response>();
+    const secondRevoke = Promise.withResolvers<Response>();
+    let resolveApproval!: ByoaCopilotContextValue["resolveApproval"];
+    const { user, emit } = await startTurn({ onResolveApproval: (resolve) => { resolveApproval = resolve; } });
+    await act(async () => { emit(1, "approval.requested", { approvalId: "disconnect", kind: "command" }); });
+    const approvalButtons = within(screen.getByTestId("byoa-approval-card-disconnect")).getAllByRole("button");
+    const disconnect = screen.getByTestId("byoa-disconnect-button");
+    fetchMock.mockReturnValueOnce(revoke.promise);
+    await user.click(disconnect);
+
+    await act(async () => { await resolveApproval("disconnect", "approve"); });
+    for (const button of approvalButtons) {
+      expect(button).toBeDisabled();
+      await user.click(button);
+    }
+    expect(screen.getByTestId("byoa-stop-button")).toBeEnabled();
+    expect(fetchMock.mock.calls.filter(([url, init]) =>
+      init?.method === "POST" && String(url).includes("/approvals/"),
+    )).toHaveLength(0);
+
+    await act(async () => { revoke.resolve(new Response(null, { status: 503 })); });
+    await waitFor(() => expect(approvalButtons[0]).toBeEnabled());
+    await act(async () => { emit(2, "turn.completed", { stopReason: "end_turn" }); });
+
+    const prompt = screen.getByTestId("byoa-prompt-input");
+    const send = screen.getByTestId("byoa-send-button");
+    await user.type(prompt, "Try another query");
+    fetchMock.mockReturnValueOnce(secondRevoke.promise);
+    await user.click(disconnect);
+    expect(send).toBeDisabled();
+    fireEvent.submit(prompt.closest("form")!);
+    expect(fetchMock.mock.calls.filter(([url]) => String(url).endsWith("/turns"))).toHaveLength(1);
+
+    await act(async () => { secondRevoke.resolve(new Response(null, { status: 503 })); });
+    await waitFor(() => expect(send).toBeEnabled());
+  });
+
+  it("reenables the composer after a submitted turn and sign-out both fail", async () => {
+    const post = Promise.withResolvers<Response>();
+    const revoke = Promise.withResolvers<Response>();
+    const sse = createControlledSseStream();
+    fetchMock.mockResolvedValueOnce(pairingResponse("token-test"))
+      .mockResolvedValueOnce(Response.json({ sessionId: "session" }))
+      .mockResolvedValueOnce(new Response(sse.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockReturnValueOnce(post.promise)
+      .mockReturnValueOnce(revoke.promise)
+      .mockResolvedValue(new Response(null, { status: 204 }));
+    renderHarness({ showSignOutControls: true });
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("harness-query-trigger"));
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-TEST");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    const prompt = await screen.findByTestId("byoa-prompt-input");
+    await user.type(prompt, "Suggest a query");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    await waitFor(() => expect(fetchMock).toHaveBeenLastCalledWith(expect.stringMatching(/\/turns$/), expect.anything()));
+    expect(prompt).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Begin sign-out" }));
+    await user.click(screen.getByTestId("byoa-disconnect-button"));
+    await act(async () => { post.resolve(new Response(null, { status: 503 })); });
+    expect(await screen.findByTestId("byoa-turn-error")).toBeVisible();
+    await act(async () => { revoke.resolve(new Response(null, { status: 503 })); });
+    await user.click(screen.getByRole("button", { name: "End sign-out" }));
+
+    expect(prompt).toBeEnabled();
+    await user.type(prompt, "Try again");
+    expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
   });
 
   it("disables approval decisions and Send during sign-out while leaving Stop available", async () => {

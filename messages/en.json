@@ -2764,6 +2764,9 @@
       "unavailable": "Active target does not accept SQL drafts",
       "targetMismatch": "This draft was generated for a different target, database, or schema. Switch this worksheet to that target before inserting."
     },
+    "sql": {
+      "reloading": "Workspace is reloading. Try inserting again in a moment."
+    },
     "approval": {
       "badge": "Action approval required",
       "kinds": {

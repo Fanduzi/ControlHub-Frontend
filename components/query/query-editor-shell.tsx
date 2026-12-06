@@ -90,7 +90,7 @@ import {
 } from "@/lib/query-editor-preferences";
 import type { QueryEditorThemePreference } from "@/lib/query-editor-preferences";
 import { formatQueryStatement } from "@/lib/query-sql-format";
-import { canDownloadWorksheetSql, readWorksheetSqlFile, type SqlFileError } from "@/lib/worksheet-sql-file";
+import { canDownloadWorksheetSql, normalizeWorkspaceWorksheetsForPersistence, readWorksheetSqlFile, type SqlFileError } from "@/lib/worksheet-sql-file";
 import { RedisKeySearch } from "@/components/query/redis-key-search";
 import { QueryObjectQuickNavigator } from "@/components/query/query-object-quick-navigator";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
@@ -161,14 +161,8 @@ function sqlFileScope(worksheet: Worksheet): string {
 }
 
 function serializeWorkspaceWorksheets(worksheets: readonly QueryWorkspaceWorksheet[]): string {
-  return JSON.stringify(worksheets.map((worksheet) => ({
-    id: worksheet.id,
-    name: worksheet.name,
-    targetResourceId: worksheet.targetResourceId,
-    statement: worksheet.statement,
-    activeDatabase: worksheet.activeDatabase ?? null,
-    activeSchema: worksheet.activeSchema ?? null,
-  })));
+  // Match the server's U+FFFD round-trip byte-for-byte, or every save looks foreign.
+  return JSON.stringify(normalizeWorkspaceWorksheetsForPersistence(worksheets));
 }
 
 type QueryEditorShellProps = {
@@ -746,13 +740,16 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   useEffect(() => {
     return registerQueryInsertHandler(({ sql, targetId, engine, database, schema }) => {
-      if (!workspaceHydratedRef.current || workspaceReloadingRef.current) {
+      if (!workspaceHydratedRef.current) {
         return { ok: false, reason: "unavailable" };
       }
       const source = session.active;
       const target = targetsByIdRef.current.get(source.targetResourceId);
       if (target?.capability.queryKind !== "sql") {
         return { ok: false, reason: "unavailable" };
+      }
+      if (workspaceReloadingRef.current) {
+        return { ok: false, reason: "reloading" };
       }
       const normalizeScope = (value: string | null | undefined) => (value == null || value === "" ? null : value);
       const bindingDb = normalizeScope(database);

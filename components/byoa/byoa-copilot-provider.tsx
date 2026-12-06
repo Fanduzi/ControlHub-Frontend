@@ -101,7 +101,7 @@ export type QuerySqlDraft = QueryLocalBinding & { sql: string };
 
 export type QueryInsertResult =
   | { ok: true; worksheetId?: string; localOnly?: boolean }
-  | { ok: false; reason: "limit" | "capacity" | "unavailable" | "target_mismatch" };
+  | { ok: false; reason: "limit" | "capacity" | "unavailable" | "reloading" | "target_mismatch" };
 
 type InsertedWorksheet = { persisted: boolean; presence: "live" | "absent" | "closed" };
 type InsertedProposal = {
@@ -1055,18 +1055,25 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     void resetSession();
   }, [resetSession]);
 
-  const beginSignOut = useCallback(() => {
-    signingOutRef.current = true;
-    setIsSigningOut(true);
+  const isRevokingOrSigningOut = useCallback(() => signingOutRef.current || disconnectingRef.current, []);
+
+  const abortPendingTurnStartup = useCallback(() => {
     const startup = sendingTurnRef.current;
     if (startup?.phase !== "preTurnSubmit") return;
     // Keep a pending create alive so its response can identify the session to reclaim.
+    turnGenRef.current += 1;
     startup.controller.abort();
     sendingTurnRef.current = null;
     sseAbortRef.current?.abort();
     finishTurn("canceled");
     if (!draftPromptRef.current.trim()) setDraftPrompt(startup.draft);
   }, [finishTurn, setDraftPrompt]);
+
+  const beginSignOut = useCallback(() => {
+    signingOutRef.current = true;
+    setIsSigningOut(true);
+    abortPendingTurnStartup();
+  }, [abortPendingTurnStartup]);
 
   const endSignOut = useCallback(() => {
     signingOutRef.current = false;
@@ -1158,6 +1165,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
     if (disconnectingRef.current) return;
     disconnectingRef.current = true;
+    abortPendingTurnStartup();
     setIsDisconnecting(true);
     setDisconnectErrorCode(null);
     try {
@@ -1171,7 +1179,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       disconnectingRef.current = false;
       setIsDisconnecting(false);
     }
-  }, [clearConnection]);
+  }, [abortPendingTurnStartup, clearConnection]);
 
   const forceLocalDisconnect = useCallback(() => {
     clearConnection(null);
@@ -1179,7 +1187,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const sendTurn = useCallback(
     async (promptText?: string) => {
-      if (signingOutRef.current) return;
+      if (isRevokingOrSigningOut()) return;
       const connection = connectionRef.current;
       const currentAction = actionRef.current;
       const currentContext = contextEnvelopeRef.current;
@@ -1229,8 +1237,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       const turnGen = ++turnGenRef.current;
       const stillCurrent = () =>
         connectionGen === connectionGenRef.current &&
-        sessionGen === sessionGenRef.current && turnGen === turnGenRef.current &&
-        !signingOutRef.current && !startup.controller.signal.aborted;
+        sessionGen === sessionGenRef.current && turnGen === turnGenRef.current;
       const queryBinding = currentAction === "query_assist" ? localQueryBindingRef.current : undefined;
 
       setDraftPrompt("");
@@ -1270,7 +1277,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             },
           );
           // A superseded create still needs to be reclaimed.
-          if (!stillCurrent()) {
+          if (!stillCurrent() || isRevokingOrSigningOut()) {
             void closeDetachedSession(connection, connectionGen, created.sessionId);
             return;
           }
@@ -1279,7 +1286,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         }
 
         await ensureEventStream(connection, sessionId, connectionGen, sessionGen, turnGen);
-        if (!stillCurrent() || activeAssistantMsgIdRef.current !== assistantMsgId) return;
+        if (!stillCurrent() || isRevokingOrSigningOut() || activeAssistantMsgIdRef.current !== assistantMsgId) return;
 
         startup.phase = "turnSubmitted";
         setIsSubmittingTurn(true);
@@ -1339,7 +1346,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [closeDetachedSession, ensureEventStream, finishTurn, handleAuthExpired, interruptSession, requestTurnCancellation, setDraftPrompt, setTurnErrorCode, setTurnStatus],
+    [closeDetachedSession, ensureEventStream, finishTurn, handleAuthExpired, interruptSession, isRevokingOrSigningOut, requestTurnCancellation, setDraftPrompt, setTurnErrorCode, setTurnStatus],
   );
 
   const resolveApproval = useCallback(
@@ -1348,7 +1355,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       decision: BridgeApprovalDecision,
       optionId?: string,
     ) => {
-      if (signingOutRef.current) return;
+      if (isRevokingOrSigningOut()) return;
       if (cancelPendingRef.current || cancelingSessionRef.current !== null || turnStatusRef.current === "canceling") return;
       const connection = connectionRef.current;
       const sessionId = activeSessionIdRef.current;
@@ -1411,7 +1418,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         resolving.delete(approvalId);
       }
     },
-    [cancelTurn, handleAuthExpired, setPendingApprovals, setTurnErrorCode],
+    [cancelTurn, handleAuthExpired, isRevokingOrSigningOut, setPendingApprovals, setTurnErrorCode],
   );
 
   const value = useMemo<ByoaCopilotContextValue>(

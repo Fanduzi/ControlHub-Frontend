@@ -402,7 +402,6 @@ describe("lib/byoa-sql-extract", () => {
       "WITH update AS (DELETE FROM orders RETURNING id) SELECT update.id FROM update",
       "WITH update AS (SELECT 1 AS n) SELECT n, update FROM orders",
       "WITH update AS (UPDATE users SET a = 1 RETURNING 1) SELECT n FROM update",
-      "WITH update AS (SELECT 1), c AS (SELECT * FROM update) SELECT * FROM c",
       "WITH update AS (SELECT 1 AS n) SELECT update FROM users",
       "WITH update AS (SELECT 1 AS n) SELECT n FROM update()",
       "WITH c AS (SELECT 1) VALUES (1)",
@@ -413,6 +412,30 @@ describe("lib/byoa-sql-extract", () => {
     ];
     const markdown = [...rejected, ...accepted].map((sql) => `\`\`\`sql\n${sql}\n\`\`\``).join("\n");
     expect(extractSqlProposals(markdown, "postgresql")).toEqual(accepted);
+  });
+
+  it("sees sibling and recursive PostgreSQL CTEs, plus comma-FROM items in descendants", () => {
+    const accepted = [
+      "SELECT * FROM (WITH update(id) AS (VALUES (1)) SELECT * FROM (SELECT 1) a, update) s",
+      "WITH update(id) AS (VALUES (1)) SELECT * FROM (SELECT * FROM (SELECT 1) a, update) sub",
+      "WITH update(id) AS (VALUES (1)), second AS (SELECT * FROM update) SELECT * FROM second",
+      "SELECT * FROM (WITH update(id) AS (VALUES (1)), second AS (SELECT * FROM update) SELECT * FROM second) s",
+      "WITH RECURSIVE update(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM update WHERE n < 2) SELECT * FROM update",
+    ];
+    for (const sql of accepted) {
+      expect(isReadOnlySqlProposal(sql, "postgresql"), sql).toBe(true);
+    }
+    const rejected = [
+      "WITH update(id) AS (UPDATE t SET id = 1 RETURNING id) SELECT * FROM update",
+      "WITH update(id) AS (SELECT * FROM update) SELECT * FROM update",
+      "WITH second AS (SELECT * FROM update), update(id) AS (VALUES (1)) SELECT * FROM second",
+      "WITH update(id) AS (VALUES (1)) SELECT * FROM (SELECT 1, update) sub",
+      "WITH update(id) AS (VALUES (1)) SELECT * FROM t WHERE id IN (1, update)",
+      "WITH update(id) AS (SELECT 1) UPDATE t SET id = 1",
+    ];
+    for (const sql of rejected) {
+      expect(isReadOnlySqlProposal(sql, "postgresql"), sql).toBe(false);
+    }
   });
 
   it("allows nested VALUES inside a PostgreSQL CTE with an outer SELECT", () => {
@@ -597,6 +620,33 @@ describe("lib/byoa-sql-extract", () => {
     ];
     for (const sql of rejected) {
       expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
+    }
+  });
+
+  it.each(["postgresql", "generic"] as const)("validates UESCAPE markers on PostgreSQL Unicode strings in %s", (dialect) => {
+    const rejected = [
+      "SELECT U&'d!0061ta' UESCAPE $$!!$$",
+      "SELECT U&'d!0061ta' UESCAPE '§§'",
+      "SELECT U&'bad\\00' ",
+      String.raw`SELECT U&'d\0000ta'`,
+      String.raw`SELECT U&'d\00G1ta'`,
+      String.raw`SELECT U&'d\D83Dta'`,
+      "SELECT U&'unterminated UESCAPE $$",
+      "SELECT U&'d!00'\n'G1ta' UESCAPE '!'",
+    ];
+    for (const sql of rejected) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(false);
+    }
+    const accepted = [
+      "SELECT U&'d!0061ta' UESCAPE $$!$$",
+      String.raw`SELECT U&'d\0061ta'`,
+      String.raw`SELECT U&'d\+01F601ta' UESCAPE $$!$$`,
+      "SELECT u&'d!00' -- continued\n'61ta' UESCAPE E'\\041'",
+      String.raw`SELECT U&'\D83D\DE00'`,
+      "SELECT U&'it''s', U&''",
+    ];
+    for (const sql of accepted) {
+      expect(isReadOnlySqlProposal(sql, dialect), sql).toBe(true);
     }
   });
 

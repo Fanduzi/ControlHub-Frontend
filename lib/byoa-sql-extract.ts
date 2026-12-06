@@ -304,32 +304,43 @@ function decodePostgresUnicodeEscapes(body: string, escapeChar: string): string 
   return decoded;
 }
 
-// Decodes PostgreSQL `U&"..."` identifiers so an escaped forbidden name cannot slip past the prefilter.
-function scanPostgresUnicodeIdentifier(sql: string, start: number): { name: string; end: number } | null {
-  let closing = start + 3;
-  while (closing < sql.length) {
-    if (sql[closing] === '"' && sql[closing + 1] === '"') closing += 2;
-    else if (sql[closing] === '"') break;
-    else closing += 1;
-  }
-  if (closing === sql.length) return null;
-  const body = sql.slice(start + 3, closing).split('""').join('"');
-
-  let escapeChar = "\\";
-  let end = closing + 1;
+// Resolves the optional UESCAPE marker, or defaults to a backslash when none is present.
+function readPostgresUescapeMarker(sql: string, end: number): { escapeChar: string; end: number } | null {
   const keywordStart = skipPostgresSqlTrivia(sql, end);
   if (
-    sql.slice(keywordStart, keywordStart + 7).toUpperCase() === "UESCAPE" &&
-    !POSTGRES_IDENTIFIER_PART.test(sql[keywordStart + 7] ?? "")
-  ) {
-    const escape = readPostgresUescapeChar(sql, keywordStart + 7);
-    if (!escape) return null;
-    escapeChar = escape.escapeChar;
-    end = escape.end;
-  }
+    sql.slice(keywordStart, keywordStart + 7).toUpperCase() !== "UESCAPE" ||
+    POSTGRES_IDENTIFIER_PART.test(sql[keywordStart + 7] ?? "")
+  ) return { escapeChar: "\\", end };
+  return readPostgresUescapeChar(sql, keywordStart + 7);
+}
 
-  const name = decodePostgresUnicodeEscapes(body, escapeChar);
-  return name ? { name, end } : null;
+function scanPostgresUnicodeQuoted(
+  sql: string,
+  start: number,
+  quote: '"' | "'",
+): { value: string; end: number } | null {
+  let end = start + 3;
+  let body = "";
+  while (end < sql.length) {
+    const ch = sql[end++]!;
+    if (ch === quote) {
+      if (sql[end] === quote) {
+        end += 1;
+      } else {
+        const continuation = quote === "'" ? scanPostgresQuoteContinuation(sql, end) : -1;
+        if (continuation !== -1) {
+          end = continuation;
+          continue;
+        }
+        const marker = readPostgresUescapeMarker(sql, end);
+        if (!marker) return null;
+        const value = decodePostgresUnicodeEscapes(body, marker.escapeChar);
+        return value === null ? null : { value, end: marker.end };
+      }
+    }
+    body += ch;
+  }
+  return null;
 }
 
 function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] | null {
@@ -339,7 +350,7 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
   // The parser used by the governed ClickHouse worksheet (internal/service/clickhouse_select.go)
   // closes block comments at the first `*/`. Match that policy even though ClickHouse supports nesting.
   const postgres = dialect === "postgresql";
-  const unicodeIdentifiers = postgres || dialect === "generic";
+  const postgresUnicodeQuotes = postgres || dialect === "generic";
   const backslashEscapesStrings = mySqlFamily || clickhouse;
   const wordStart = clickhouse ? /[A-Za-z_]/ : /[A-Za-z_\u0080-\uFFFF]/;
   const wordPart = clickhouse ? /[A-Za-z0-9_$]/ : /[A-Za-z0-9_$\u0080-\uFFFF]/;
@@ -436,12 +447,21 @@ function tokenizeSqlForSafety(sql: string, dialect: ByoaSqlDialect): SqlToken[] 
       continue;
     }
 
-    // PostgreSQL U&"..." identifier with an optional UESCAPE clause.
-    if (unicodeIdentifiers && (ch === "U" || ch === "u") && next === "&" && sql[i + 2] === '"') {
-      const unicode = scanPostgresUnicodeIdentifier(sql, i);
+    // PostgreSQL Unicode strings and identifiers use the same optional UESCAPE clause.
+    const unicodeQuote = sql[i + 2];
+    if (
+      postgresUnicodeQuotes && (ch === "U" || ch === "u") && next === "&" &&
+      (unicodeQuote === '"' || unicodeQuote === "'") && !POSTGRES_IDENTIFIER_PART.test(sql[i - 1] ?? "")
+    ) {
+      const unicode = scanPostgresUnicodeQuoted(sql, i, unicodeQuote);
       if (!unicode) return null;
-      // pg_query_go decodes these before the Backend checks function and keyword names.
-      tokens.push({ kind: "identifier", value: unicode.name.toUpperCase(), name: unicode.name });
+      if (unicodeQuote === '"') {
+        if (!unicode.value) return null;
+        // pg_query_go decodes these before the Backend checks function and keyword names.
+        tokens.push({ kind: "identifier", value: unicode.value.toUpperCase(), name: unicode.value });
+      } else {
+        tokens.push({ kind: "string", value: unicode.value });
+      }
       i = unicode.end;
       prevWasDot = false;
       continue;
@@ -566,37 +586,33 @@ function skipSqlParentheses(tokens: readonly SqlToken[], start: number): number 
 }
 
 const FROM_ITEM_TERMINATORS = new Set([
-  "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "WINDOW", "UNION", "INTERSECT", "EXCEPT", "FETCH",
+  "SELECT", "VALUES", "WHERE", "GROUP", "HAVING", "ORDER", "LIMIT", "OFFSET", "WINDOW",
+  "UNION", "INTERSECT", "EXCEPT", "FETCH", "RETURNING", "FOR",
 ]);
 
-// A comma after a top-level FROM starts another table reference (PostgreSQL `FROM a, update`),
-// while a comma in the select list or inside a nested query does not.
-function isCommaSeparatedFromItem(
-  tokens: readonly SqlToken[],
-  index: number,
-  outerStartIndex: number,
-): boolean {
+// A comma before a CTE-named item starts another table reference only in the same query's FROM list.
+function isCommaSeparatedFromItem(tokens: readonly SqlToken[], index: number): boolean {
   if (tokens[index - 1]?.kind !== "comma") return false;
-  let inFrom = false;
   let depth = 0;
-  for (let position = outerStartIndex; position < index; position += 1) {
+  for (let position = index - 2; position >= 0; position -= 1) {
     const token = tokens[position]!;
-    if (token.kind === "lparen") depth += 1;
-    else if (token.kind === "rparen") depth -= 1;
-    else if (depth === 0) {
+    if (token.kind === "rparen") {
+      depth += 1;
+    } else if (token.kind === "lparen") {
+      if (depth === 0) return false;
+      depth -= 1;
+    } else if (depth === 0) {
       const keyword = sqlKeyword(token);
-      if (keyword === "FROM") inFrom = true;
-      else if (keyword !== undefined && FROM_ITEM_TERMINATORS.has(keyword)) inFrom = false;
+      if (keyword === "FROM") return true;
+      if (keyword !== undefined && FROM_ITEM_TERMINATORS.has(keyword)) return false;
     }
   }
-  return inFrom && depth === 0;
+  return false;
 }
 
 type CteScope = {
-  names: Set<string>;
-  nameIndexes: Set<number>;
+  declarations: { name: string; nameIndex: number; visibleStart: number; visibleEnd: number }[];
   queryStart: number;
-  scopeEnd: number;
 };
 
 function hasForbiddenSqlTokens(
@@ -604,8 +620,8 @@ function hasForbiddenSqlTokens(
   dialect: ByoaSqlDialect,
   outerCte?: CteScope,
 ): boolean {
-  const scopes = collectCteScopes(tokens, outerCte);
-  const cteNameIndexes = new Set(scopes.flatMap((scope) => [...scope.nameIndexes]));
+  const declarations = collectCteScopes(tokens, outerCte).flatMap((scope) => scope.declarations);
+  const cteNameIndexes = new Set(declarations.map(({ nameIndex }) => nameIndex));
   const parenStack: ("call" | "group")[] = [];
   return tokens.some((token, index) => {
     if (token.kind === "lparen") {
@@ -636,24 +652,22 @@ function hasForbiddenSqlTokens(
     const previous = sqlKeyword(tokens[index - 1]);
     const next = tokens[index + 1];
     if (token.value === "REPLACE" && index > 0 && next?.kind === "lparen") return false;
-    return !scopes.some((scope) =>
-      scope.names.has(token.value) && index >= scope.queryStart && index < scope.scopeEnd &&
-      next?.kind !== "lparen" &&
-      (previous === "FROM" || previous === "JOIN" || previous === "TABLE" || next?.kind === "dot" ||
-        isCommaSeparatedFromItem(tokens, index, scope.queryStart)));
+    if (next?.kind === "lparen" || !declarations.some(({ name, visibleStart, visibleEnd }) =>
+      name === token.value && index >= visibleStart && index < visibleEnd,
+    )) return true;
+    return !(previous === "FROM" || previous === "JOIN" || previous === "TABLE" ||
+      next?.kind === "dot" || isCommaSeparatedFromItem(tokens, index));
   });
 }
 
 function readCteDeclarations(tokens: readonly SqlToken[], start: number, scopeEnd: number): CteScope | null {
-  const names = new Set<string>();
-  const nameIndexes = new Set<number>();
-  let index = start + 1;
-  if (sqlKeyword(tokens[index]) === "RECURSIVE") index += 1;
+  const recursive = sqlKeyword(tokens[start + 1]) === "RECURSIVE";
+  const declarations: CteScope["declarations"] = [];
+  let index = start + (recursive ? 2 : 1);
   while (true) {
+    const nameIndex = index;
     const name = tokens[index];
     if (name?.kind !== "identifier" && (name?.kind !== "word" || name.dotPrefixed)) return null;
-    names.add(name.value);
-    nameIndexes.add(index);
     index += 1;
     if (tokens[index]?.kind === "lparen") {
       index = skipSqlParentheses(tokens, index);
@@ -666,12 +680,15 @@ function readCteDeclarations(tokens: readonly SqlToken[], start: number, scopeEn
       if (sqlKeyword(tokens[index]) !== "MATERIALIZED") return null;
     }
     if (sqlKeyword(tokens[index]) === "MATERIALIZED") index += 1;
+    const bodyStart = index + 1;
     index = skipSqlParentheses(tokens, index);
     if (index === -1) return null;
+    // Non-recursive CTEs cannot name themselves, so they start after their own body.
+    declarations.push({ name: name.value, nameIndex, visibleStart: recursive ? bodyStart : index, visibleEnd: scopeEnd });
     if (tokens[index]?.kind !== "comma") break;
     index += 1;
   }
-  return index < scopeEnd ? { names, nameIndexes, queryStart: index, scopeEnd } : null;
+  return index < scopeEnd ? { declarations, queryStart: index } : null;
 }
 
 function collectCteScopes(tokens: readonly SqlToken[], outerCte?: CteScope): CteScope[] {

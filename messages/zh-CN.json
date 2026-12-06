@@ -2764,6 +2764,9 @@
       "unavailable": "当前查询目标不支持插入 SQL 草稿",
       "targetMismatch": "该草稿生成时绑定的目标、数据库或 Schema 与当前工作表不一致，请先切换到对应目标再插入。"
     },
+    "sql": {
+      "reloading": "工作区正在重新加载，请稍后重试插入。"
+    },
     "approval": {
       "badge": "需要人工确认",
       "kinds": {

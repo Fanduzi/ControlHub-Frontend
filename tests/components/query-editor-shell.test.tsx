@@ -68,6 +68,37 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     expect(screen.queryByTestId("explain-panel")).toBeNull();
   });
 
+  it("continues autosaving when the server round-trips a lone surrogate as U+FFFD", async () => {
+    const workspace = {
+      version: 3,
+      updatedAt: "2026-08-30T00:00:00Z",
+      worksheets: [{ id: "saved-orders", name: "Orders draft", targetResourceId: 30, statement: "SELECT 1", activeDatabase: null }],
+    };
+    mockGetQueryWorkspace.mockResolvedValueOnce(workspace);
+    mockPutQueryWorkspace.mockImplementation(async (version, worksheets) => ({
+      ...workspace,
+      version: version + 1,
+      worksheets: worksheets.map((worksheet) => ({
+        ...worksheet,
+        statement: worksheet.statement.replaceAll("\ud800", "\uFFFD"),
+      })),
+    }));
+    renderReady();
+    await screen.findByRole("tab", { name: "Orders draft" });
+    const statement = screen.getByRole("textbox", { name: /statement/i });
+    const draft = "SELECT '\ud800'";
+    fireEvent.change(statement, { target: { value: draft } });
+
+    await waitFor(() => expect(mockPutQueryWorkspace).toHaveBeenCalledTimes(1));
+    await act(async () => { await mockPutQueryWorkspace.mock.results[0]!.value; });
+    expect(mockPutQueryWorkspace.mock.calls[0]?.[1][0]?.statement).toBe(draft);
+    expect(screen.queryByRole("button", { name: "Reload workspace" })).not.toBeInTheDocument();
+
+    fireEvent.change(statement, { target: { value: `${draft}, 2` } });
+    await waitFor(() => expect(mockPutQueryWorkspace.mock.lastCall?.[0]).toBe(4));
+    expect(mockPutQueryWorkspace.mock.lastCall?.[1][0]?.statement).toBe(`${draft}, 2`);
+  });
+
   it("preserves a draft typed before initial workspace hydration and requires explicit reload", async () => {
     const deferred = Promise.withResolvers<Awaited<ReturnType<typeof getQueryWorkspace>>>();
     mockGetQueryWorkspace.mockReturnValueOnce(deferred.promise);
@@ -647,7 +678,8 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
         await act(async () => older.resolve(remote));
 
         await user.click(insert!);
-        expect(screen.getByText(enMessages.byoa.sqlProposal.unavailable)).toBeInTheDocument();
+        expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sql.reloading);
+        expect(screen.queryByText(enMessages.byoa.sqlProposal.unavailable)).not.toBeInTheDocument();
         expect(insert).toBeEnabled();
         expect(statement).toHaveValue("SELECT 3");
 

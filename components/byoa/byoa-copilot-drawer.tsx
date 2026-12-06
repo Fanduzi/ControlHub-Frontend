@@ -227,22 +227,19 @@ function SqlProposalCard({
           {inserted ? t("sqlProposal.inserted") : t("sqlProposal.insertButton")}
         </Button>
       </div>
-      {insertFeedback === "limit" ||
-      insertFeedback === "capacity" ||
-      insertFeedback === "unavailable" ||
-      insertFeedback === "target_mismatch" ? (
+      {insertFeedback !== "idle" ? (
         <p
           role="alert"
           data-testid="byoa-sql-insert-error"
           className="border-t border-border bg-[var(--status-warning-subtle)] px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300"
         >
-          {insertFeedback === "limit"
-            ? t("sqlProposal.limitReached")
-            : insertFeedback === "capacity"
-              ? t("sqlProposal.capacityReached")
-              : insertFeedback === "target_mismatch"
-                ? t("sqlProposal.targetMismatch")
-                : t("sqlProposal.unavailable")}
+          {t({
+            limit: "sqlProposal.limitReached",
+            capacity: "sqlProposal.capacityReached",
+            unavailable: "sqlProposal.unavailable",
+            reloading: "sql.reloading",
+            target_mismatch: "sqlProposal.targetMismatch",
+          }[insertFeedback])}
         </p>
       ) : null}
     </div>
@@ -698,7 +695,7 @@ export function ByoaCopilotDrawer() {
   const isStopping = turnStatus === "canceling";
   const isCanceling = isStopping || cancelRequestPending;
   const composerBusy = isStreaming || isCanceling || isSubmittingTurn;
-  const canSubmitPrompt = !isSigningOut && !composerBusy && Boolean(draftPrompt.trim());
+  const canSubmitPrompt = !isSigningOut && !isDisconnecting && !composerBusy && Boolean(draftPrompt.trim());
   const hasPendingApprovals = pendingApprovals.length > 0;
   const hasAvailableAdapter = Boolean(
     capabilities?.adapters.some((adapter) => adapter.available),
@@ -1336,7 +1333,7 @@ export function ByoaCopilotDrawer() {
                     <ByoaApprovalCard
                       key={approval.approvalId}
                       approval={approval}
-                      disabled={isCanceling || isSigningOut}
+                      disabled={isCanceling || isSigningOut || isDisconnecting}
                       onResolve={(approvalId, decision, optionId) =>
                         void resolveApproval(approvalId, decision, optionId)
                       }
