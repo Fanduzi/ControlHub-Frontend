@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import type { KillActiveQueryResponse } from "../types/active-query";
+import type {
+  ActiveQueryListResponse,
+  KillActiveQueryResponse,
+} from "../types/active-query";
 import type { AuditEventListResponse } from "../types/audit";
 import { apiFetch, getAuthToken } from "./api.helpers";
 import { loginViaUI } from "./harness/auth";
@@ -235,7 +238,7 @@ test.describe("M15-1 Active Queries & Kill Query", () => {
     );
 
     const executePath = `/api/proxy/query-targets/${targetId}/execute`;
-    let executeResponsePromise!: ReturnType<Page["waitForResponse"]>;
+    let executeResponse!: Awaited<ReturnType<Page["waitForResponse"]>>;
 
     await withWideOrdersWriteLock(async () => {
       const executeRequestPromise = editorPage.waitForRequest(
@@ -243,7 +246,7 @@ test.describe("M15-1 Active Queries & Kill Query", () => {
           req.method() === "POST" &&
           new URL(req.url()).pathname === executePath,
       );
-      executeResponsePromise = editorPage.waitForResponse(
+      const executeResponsePromise = editorPage.waitForResponse(
         (res) =>
           res.request().method() === "POST" &&
           new URL(res.url()).pathname === executePath,
@@ -252,6 +255,31 @@ test.describe("M15-1 Active Queries & Kill Query", () => {
 
       await editorPage.getByRole("button", { name: "Run", exact: true }).click();
       await executeRequestPromise;
+
+      // Wait for the query to register in ActiveQueryRegistry before opening
+      // the sheet so the initial fetch sees it immediately without waiting for
+      // the 3s sheet poll interval against the 5s default query timeout.
+      await expect
+        .poll(
+          async () => {
+            const active = await apiFetch<ActiveQueryListResponse>(
+              "/query-executions/active",
+              { token },
+            );
+            return active.items.some(
+              (item) =>
+                item.targetResourceId === targetId &&
+                item.engine === "mysql" &&
+                item.actorEmail === editorEmail,
+            );
+          },
+          {
+            intervals: [100],
+            timeout: 4_000,
+            message: "Expected editor MySQL query to register as active",
+          },
+        )
+        .toBe(true);
 
       await adminPage.getByTestId("active-queries-trigger").click();
       const matchingRow = adminPage
@@ -288,20 +316,12 @@ test.describe("M15-1 Active Queries & Kill Query", () => {
       });
       expect(typeof killBody.killedAt).toBe("string");
       expect(killBody.killedAt.length).toBeGreaterThan(0);
-    });
 
-    const executeResponse = await executeResponsePromise;
-    if (executeResponse.status() >= 400) {
-      editorNetwork = takeExpectedNetworkError(editorNetwork, {
-        method: "POST",
-        url: executeResponse.url(),
-        status: executeResponse.status(),
-      });
-      editorConsole = takeExpectedConsoleStatusError(
-        editorConsole,
-        executeResponse.status(),
-      );
-    }
+      // Verify the blocked execution terminates with 502 while the write lock
+      // is still held, proving server-side cancellation ended the query.
+      executeResponse = await executeResponsePromise;
+      expect(executeResponse.status()).toBe(502);
+    });
 
     await expect(
       editorPage.getByRole("button", { name: "Run", exact: true }),
@@ -338,6 +358,16 @@ test.describe("M15-1 Active Queries & Kill Query", () => {
     const serializedAudit = JSON.stringify(killedEvent).toLowerCase();
     expect(serializedAudit).not.toContain("t13_wide_orders");
     expect(serializedAudit).not.toContain("select id");
+
+    editorNetwork = takeExpectedNetworkError(editorNetwork, {
+      method: "POST",
+      url: executeResponse.url(),
+      status: executeResponse.status(),
+    });
+    editorConsole = takeExpectedConsoleStatusError(
+      editorConsole,
+      executeResponse.status(),
+    );
 
     assertClean(editorConsole, editorNetwork);
     assertClean(adminConsole, adminNetwork);
