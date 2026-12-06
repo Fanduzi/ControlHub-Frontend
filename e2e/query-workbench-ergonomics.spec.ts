@@ -102,15 +102,23 @@ async function openReady(page: Page): Promise<void> {
 
 async function runSql(page: Page, sql: string): Promise<PlaywrightRequest> {
   await clearAndType(page, sql);
-  const request = page.waitForRequest(
-    (req) =>
-      req.method() === "POST" &&
-      /\/query-targets\/\d+\/execute$/.test(new URL(req.url()).pathname),
+  const responsePromise = page.waitForResponse(
+    (res) =>
+      res.request().method() === "POST" &&
+      /\/query-targets\/\d+\/execute$/.test(new URL(res.url()).pathname) &&
+      res.ok(),
+    { timeout: 15_000 },
   );
   await page.getByRole("button", { name: /^(run|执行)$/i }).click();
-  const req = await request;
+  const res = await responsePromise;
+  const payload = (await res.json()) as { executionId?: string };
+  if (typeof payload.executionId === "string" && payload.executionId.length > 0) {
+    await expect(page.getByText(payload.executionId, { exact: false })).toBeVisible({
+      timeout: 15_000,
+    });
+  }
   await expect(page.getByRole("grid")).toBeVisible({ timeout: 15_000 });
-  return req;
+  return res.request();
 }
 
 test.describe("M16 Query Workbench Daily-Driver Ergonomics", () => {
@@ -218,6 +226,7 @@ test.describe("M16 Query Workbench Daily-Driver Ergonomics", () => {
       (res) =>
         res.request().method() === "PUT" &&
         res.url().endsWith("/query-workspace") &&
+        (res.request().postData() ?? "").includes("t13_cells") &&
         res.ok(),
     );
     await runSql(page, sql);

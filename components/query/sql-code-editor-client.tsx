@@ -476,12 +476,14 @@ export function SqlCodeEditorClient({
               ? [
                   {
                     key: "Mod-Alt-ArrowUp",
-                    run: (view: EditorView) => jumpToAdjacentSqlStatement(view, engine, "previous"),
+                    run: (view: EditorView) =>
+                      disabled ? false : jumpToAdjacentSqlStatement(view, engine, "previous"),
                     preventDefault: true,
                   },
                   {
                     key: "Mod-Alt-ArrowDown",
-                    run: (view: EditorView) => jumpToAdjacentSqlStatement(view, engine, "next"),
+                    run: (view: EditorView) =>
+                      disabled ? false : jumpToAdjacentSqlStatement(view, engine, "next"),
                     preventDefault: true,
                   },
                 ]

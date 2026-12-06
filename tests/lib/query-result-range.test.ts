@@ -244,6 +244,25 @@ describe("serializeResultRangeJson", () => {
     ];
     for (const p of pages) expect(serializeResultRangeJson(p, range)).toBeNull();
   });
+  it("preserves __proto__ column names and avoids collisions with literal disambiguated names", () => {
+    const protoPage = page({
+      columns: [col("__proto__"), col("value")],
+      rows: [["raw", 1], [null, 2]],
+      cellTruncated: [[false, false], [false, false]],
+    });
+    expect(serializeResultRangeJson(protoPage, { top: 0, bottom: 1, left: 0, right: 1 })).toBe(
+      '[\n  {\n    "__proto__": "raw",\n    "value": 1\n  },\n  {\n    "__proto__": null,\n    "value": 2\n  }\n]',
+    );
+
+    const colliding = page({
+      columns: [col("name"), col("name (1)"), col("name")],
+      rows: [["first", "literal", "third"]],
+      cellTruncated: [[false, false, false]],
+    });
+    expect(serializeResultRangeJson(colliding, { top: 0, bottom: 0, left: 0, right: 2 })).toBe(
+      JSON.stringify([{ "name (2)": "first", "name (1)": "literal", "name (3)": "third" }], null, 2),
+    );
+  });
 });
 
 describe("serializeResultRangeSqlIn", () => {
@@ -394,6 +413,62 @@ describe("computeResultRangeStats", () => {
       rowCount: 2,
       colCount: 3,
       statsEligible: false,
+    });
+  });
+
+  it("invalidates numeric summary when exact-numeric selections mix unsafe values or overflow safe integers", () => {
+    const mixedUnsafe = page({
+      columns: [typedCol("big_id", "BIGINT UNSIGNED")],
+      rows: [["10"], ["9007199254740993"], ["20"]],
+      cellTruncated: [[false], [false], [false]],
+    });
+    expect(computeResultRangeStats(mixedUnsafe, { top: 0, bottom: 2, left: 0, right: 0 })).toEqual({
+      cellCount: 3,
+      rowCount: 3,
+      colCount: 1,
+      statsEligible: true,
+      nonNullCount: 3,
+      distinctCount: 3,
+      numericCount: 0,
+      sum: null,
+      avg: null,
+      min: null,
+      max: null,
+    });
+
+    const pgNan = page({
+      columns: [typedCol("amount", "NUMERIC")],
+      rows: [["10"], ["NaN"], ["20"]],
+      cellTruncated: [[false], [false], [false]],
+    });
+    expect(computeResultRangeStats(pgNan, { top: 0, bottom: 2, left: 0, right: 0 })).toMatchObject({
+      statsEligible: true,
+      numericCount: 0,
+      sum: null,
+    });
+
+    const intSumOverflow = page({
+      columns: [typedCol("big_id", "BIGINT")],
+      rows: [["5000000000000000"], ["5000000000000001"]],
+      cellTruncated: [[false], [false]],
+    });
+    expect(computeResultRangeStats(intSumOverflow, { top: 0, bottom: 1, left: 0, right: 0 })).toMatchObject({
+      statsEligible: true,
+      nonNullCount: 2,
+      numericCount: 0,
+      sum: null,
+    });
+
+    const decimalUnderflow = page({
+      columns: [typedCol("tiny", "DECIMAL(65,30)")],
+      rows: [["1.5"], [`0.${"0".repeat(350)}1`]],
+      cellTruncated: [[false], [false]],
+    });
+    expect(computeResultRangeStats(decimalUnderflow, { top: 0, bottom: 1, left: 0, right: 0 })).toMatchObject({
+      statsEligible: true,
+      nonNullCount: 2,
+      numericCount: 0,
+      sum: null,
     });
   });
 });

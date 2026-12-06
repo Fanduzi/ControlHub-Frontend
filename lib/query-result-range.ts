@@ -94,11 +94,26 @@ export function serializeResultRangeJson(page: ResultPage, range: ResultRange): 
   for (const column of sliceCols) {
     nameCounts.set(column.name, (nameCounts.get(column.name) ?? 0) + 1);
   }
-  const keys = sliceCols.map((column, offset) =>
-    (nameCounts.get(column.name) ?? 0) > 1 ? `${column.name} (${offset + 1})` : column.name,
-  );
+  const reserved = new Set(sliceCols.map((column) => column.name));
+  const used = new Set<string>();
+  const keys = sliceCols.map((column, offset) => {
+    const base = column.name;
+    if ((nameCounts.get(base) ?? 0) === 1 && !used.has(base)) {
+      used.add(base);
+      return base;
+    }
+    let suffix = offset + 1;
+    let candidate = `${base} (${suffix})`;
+    while (used.has(candidate) || (candidate !== base && reserved.has(candidate))) {
+      suffix += 1;
+      candidate = `${base} (${suffix})`;
+    }
+    used.add(candidate);
+    return candidate;
+  });
   const objects = page.rows.slice(range.top, range.bottom + 1).map((row) => {
-    const record: Record<string, QueryResultCellValue> = {};
+    // Null-prototype record ensures columns named "__proto__" serialize as own JSON keys.
+    const record: Record<string, QueryResultCellValue> = Object.create(null);
     for (let offset = 0; offset < keys.length; offset++) {
       record[keys[offset]!] = row[range.left + offset]!;
     }
@@ -165,23 +180,38 @@ function countSignificantDigits(decimalText: string): number {
   return digits.length;
 }
 
+type ParsedNumericStat =
+  | { readonly kind: "not_numeric" }
+  | { readonly kind: "unsafe" }
+  | { readonly kind: "ok"; readonly value: number; readonly isInteger: boolean };
+
 function parseSafeNumericStatValue(
   value: QueryResultCellValue,
   column: QueryResultColumn | undefined,
-): number | null {
+): ParsedNumericStat {
   if (typeof value === "number") {
-    return Number.isFinite(value) ? value : null;
+    if (!Number.isFinite(value)) return { kind: "unsafe" };
+    return { kind: "ok", value, isInteger: Number.isInteger(value) };
   }
-  if (typeof value !== "string" || !isExactNumericColumn(column)) return null;
+  if (typeof value !== "string" || !isExactNumericColumn(column)) {
+    return { kind: "not_numeric" };
+  }
   const trimmed = value.trim();
-  if (!PLAIN_DECIMAL_LITERAL.test(trimmed)) return null;
+  if (!PLAIN_DECIMAL_LITERAL.test(trimmed)) return { kind: "unsafe" };
   const parsed = Number(trimmed);
-  if (!Number.isFinite(parsed)) return null;
+  if (!Number.isFinite(parsed)) return { kind: "unsafe" };
   if (!trimmed.includes(".")) {
     const normalizedInt = trimmed.replace(/^(-?)0+(?=\d)/, "$1").replace(/^-0$/, "0");
-    return Number.isSafeInteger(parsed) && String(parsed) === normalizedInt ? parsed : null;
+    return Number.isSafeInteger(parsed) && String(parsed) === normalizedInt
+      ? { kind: "ok", value: parsed, isInteger: true }
+      : { kind: "unsafe" };
   }
-  return countSignificantDigits(trimmed) <= 15 ? parsed : null;
+  // Reject non-zero decimal underflow to 0, unsafe magnitude, or >15 significant digits.
+  if (parsed === 0 && /[1-9]/.test(trimmed)) return { kind: "unsafe" };
+  if (Math.abs(parsed) > Number.MAX_SAFE_INTEGER) return { kind: "unsafe" };
+  return countSignificantDigits(trimmed) <= 15
+    ? { kind: "ok", value: parsed, isInteger: false }
+    : { kind: "unsafe" };
 }
 
 export function computeResultRangeStats(page: ResultPage, range: ResultRange): ResultRangeStats {
@@ -201,6 +231,8 @@ export function computeResultRangeStats(page: ResultPage, range: ResultRange): R
   let nonNullCount = 0;
   const distinct = new Set<string>();
   let numericCount = 0;
+  let numericInvalid = false;
+  let allIntegers = true;
   let sum = 0;
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
@@ -211,17 +243,23 @@ export function computeResultRangeStats(page: ResultPage, range: ResultRange): R
       if (value === null || value === undefined) continue;
       nonNullCount += 1;
       distinct.add(`${typeof value}:${String(value)}`);
-      const numeric = parseSafeNumericStatValue(value, page.columns[col]);
-      if (numeric !== null) {
+      const parsed = parseSafeNumericStatValue(value, page.columns[col]);
+      if (parsed.kind === "unsafe") {
+        numericInvalid = true;
+      } else if (parsed.kind === "ok") {
         numericCount += 1;
-        sum += numeric;
-        if (numeric < min) min = numeric;
-        if (numeric > max) max = numeric;
+        if (!parsed.isInteger) allIntegers = false;
+        sum += parsed.value;
+        if (!Number.isFinite(sum) || (allIntegers && !Number.isSafeInteger(sum))) {
+          numericInvalid = true;
+        }
+        if (parsed.value < min) min = parsed.value;
+        if (parsed.value > max) max = parsed.value;
       }
     }
   }
 
-  const hasNumericSummary = numericCount > 0 && Number.isFinite(sum);
+  const hasNumericSummary = !numericInvalid && numericCount > 0 && Number.isFinite(sum);
   return {
     cellCount,
     rowCount,
