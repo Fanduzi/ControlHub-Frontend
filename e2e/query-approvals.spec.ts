@@ -42,7 +42,9 @@ async function selectMysqlTarget(page: Page, targetId: number): Promise<void> {
       timeout: 5_000,
     })
     .toBe(String(targetId));
-  await expect(page.getByTestId("governance-request-access-trigger")).toBeVisible({
+  await expect(
+    page.getByTestId("app-shell-main-region").getByTestId("governance-request-access-trigger"),
+  ).toBeVisible({
     timeout: 10_000,
   });
 }
@@ -203,7 +205,8 @@ test.describe("M15-2 Controlled Query Access & Export Approvals", () => {
     await selectMysqlTarget(editorPage, targetId);
 
     // Editor opens quick request dialog on Local MySQL Query Dev and submits a 60m target_access request.
-    await editorPage.getByTestId("governance-request-access-trigger").click();
+    const editorMain = editorPage.getByTestId("app-shell-main-region");
+    await editorMain.getByTestId("governance-request-access-trigger").click();
     const requestDialog = editorPage.getByTestId("query-access-request-dialog");
     await expect(requestDialog).toBeVisible({ timeout: 5_000 });
     await requestDialog.getByTestId("query-access-kind").selectOption("target_access");
@@ -274,7 +277,7 @@ test.describe("M15-2 Controlled Query Access & Export Approvals", () => {
     // Editor opens /query on Local MySQL Query Dev and sees the active access grant badge.
     await editorPage.goto(`/query?targetId=${targetId}`);
     await expect(
-      editorPage.getByTestId("governance-active-access-grant"),
+      editorMain.getByTestId("governance-active-access-grant"),
     ).toBeVisible({ timeout: 15_000 });
 
     // Admin revokes the active grant and verifies it leaves Active grants and shows revoked in All history.
@@ -308,10 +311,10 @@ test.describe("M15-2 Controlled Query Access & Export Approvals", () => {
     // Editor reloads /query on Local MySQL Query Dev and verifies the active access grant badge is gone.
     await editorPage.reload();
     await expect(
-      editorPage.getByTestId("governance-request-access-trigger"),
+      editorMain.getByTestId("governance-request-access-trigger"),
     ).toBeVisible({ timeout: 15_000 });
     await expect(
-      editorPage.getByTestId("governance-active-access-grant"),
+      editorMain.getByTestId("governance-active-access-grant"),
     ).toHaveCount(0);
 
     // Verify all three audit events persisted for this requestId.
