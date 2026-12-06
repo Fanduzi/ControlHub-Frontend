@@ -168,6 +168,10 @@ function scanPostgresQuoteContinuation(sql: string, start: number): number {
 const POSTGRES_IDENTIFIER_PART = /[A-Za-z0-9_$\u0080-\uFFFF]/;
 const POSTGRES_HEX4 = /^[0-9A-Fa-f]{4}$/;
 const POSTGRES_HEX6 = /^[0-9A-Fa-f]{6}$/;
+const POSTGRES_NUMERIC_STRING_ESCAPE = /^(?:u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|x[0-9A-Fa-f]{1,2}|[0-7]{1,3})/;
+const POSTGRES_SIMPLE_STRING_ESCAPES: Readonly<Record<string, string>> = {
+  b: "\b", f: "\f", n: "\n", r: "\r", t: "\t",
+};
 
 function skipPostgresSqlTrivia(sql: string, start: number): number {
   let idx = start;
@@ -202,9 +206,11 @@ function skipPostgresSqlTrivia(sql: string, start: number): number {
 
 function readPostgresUescapeChar(sql: string, start: number): { escapeChar: string; end: number } | null {
   const literalStart = skipPostgresSqlTrivia(sql, start);
-  if (sql[literalStart] !== "'") return null;
+  const isEscapeString = (sql[literalStart] === "E" || sql[literalStart] === "e") && sql[literalStart + 1] === "'";
+  const quoteStart = literalStart + (isEscapeString ? 1 : 0);
+  if (sql[quoteStart] !== "'") return null;
   let literal = "";
-  let end = literalStart + 1;
+  let end = quoteStart + 1;
   while (end < sql.length) {
     if (sql[end] === "'" && sql[end + 1] === "'") {
       literal += "'";
@@ -213,14 +219,30 @@ function readPostgresUescapeChar(sql: string, start: number): { escapeChar: stri
       const continuation = scanPostgresQuoteContinuation(sql, end + 1);
       if (continuation === -1) break;
       end = continuation;
+    } else if (isEscapeString && sql[end] === "\\") {
+      const next = sql[end + 1];
+      if (next === undefined) return null;
+      const numeric = POSTGRES_NUMERIC_STRING_ESCAPE.exec(sql.slice(end + 1, end + 10))?.[0];
+      if (numeric) {
+        // PostgreSQL casts octal escapes to an unsigned byte.
+        const code = /^[0-7]/.test(numeric) ? Number.parseInt(numeric, 8) & 0xff : Number.parseInt(numeric.slice(1), 16);
+        if (code === 0 || code >= 128) return null;
+        literal += String.fromCharCode(code);
+        end += numeric.length + 1;
+      } else {
+        if (next === "u" || next === "U") return null;
+        literal += POSTGRES_SIMPLE_STRING_ESCAPES[next] ?? next;
+        end += 2;
+      }
     } else {
       literal += sql[end];
       end += 1;
     }
   }
   if (end === sql.length) return null;
-  // UESCAPE must be a single ASCII character outside these reserved characters.
-  if (literal.length !== 1 || literal.charCodeAt(0) >= 128 || /[0-9A-Fa-f+'" \t\n\r\f\v]/.test(literal)) return null;
+  // UESCAPE must be a single non-NUL ASCII character outside these reserved characters.
+  const code = literal.charCodeAt(0);
+  if (literal.length !== 1 || !(code > 0 && code < 128) || /[0-9A-Fa-f+'" \t\n\r\f\v]/.test(literal)) return null;
   return { escapeChar: literal, end: end + 1 };
 }
 
@@ -235,6 +257,8 @@ function readPostgresUnicodeCodePoint(body: string, start: number): { code: numb
 }
 
 function decodePostgresUnicodeEscapes(body: string, escapeChar: string): string | null {
+  // Unicode-mode matching sees valid UTF-16 pairs as supplementary code points.
+  if (/[\0\p{Cs}]/u.test(body)) return null;
   let decoded = "";
   let idx = 0;
   while (idx < body.length) {
@@ -600,7 +624,7 @@ function hasForbiddenSqlTokens(
   });
 }
 
-function hasValidWithOuterSelect(tokens: readonly SqlToken[], start = 0): {
+function readCteDeclarations(tokens: readonly SqlToken[], start: number): {
   names: Set<string>;
   nameIndexes: Set<number>;
   outerStartIndex: number;
@@ -631,7 +655,7 @@ function hasValidWithOuterSelect(tokens: readonly SqlToken[], start = 0): {
     if (tokens[index]?.kind !== "comma") break;
     index += 1;
   }
-  return sqlKeyword(tokens[index]) === "SELECT" ? { names, nameIndexes, outerStartIndex: index } : null;
+  return { names, nameIndexes, outerStartIndex: index };
 }
 
 function collectAllCteDeclarationNameIndexes(
@@ -641,8 +665,12 @@ function collectAllCteDeclarationNameIndexes(
   const nameIndexes = new Set(outerNameIndexes);
   for (let index = 1; index < tokens.length; index += 1) {
     if (tokens[index - 1]?.kind !== "lparen" || sqlKeyword(tokens[index]) !== "WITH") continue;
-    const nested = hasValidWithOuterSelect(tokens, index);
-    for (const nameIndex of nested?.nameIndexes ?? []) nameIndexes.add(nameIndex);
+    const nested = readCteDeclarations(tokens, index);
+    if (!nested) continue;
+    const body = tokens[nested.outerStartIndex];
+    const keyword = sqlKeyword(body);
+    if (body?.kind !== "lparen" && keyword !== "SELECT" && keyword !== "TABLE" && keyword !== "VALUES") continue;
+    for (const nameIndex of nested.nameIndexes) nameIndexes.add(nameIndex);
   }
   return nameIndexes;
 }
@@ -865,8 +893,9 @@ function isStatementReadOnly(tokens: readonly SqlToken[], dialect: ByoaSqlDialec
   const first = sqlKeyword(tokens[startIndex]);
   if (first === "WITH") {
     const statement = tokens.slice(startIndex);
-    const outer = hasValidWithOuterSelect(statement);
-    return outer !== null && !hasForbiddenSqlTokens(statement, dialect, outer, outer.outerStartIndex);
+    const outer = readCteDeclarations(statement, 0);
+    return outer !== null && sqlKeyword(statement[outer.outerStartIndex]) === "SELECT" &&
+      !hasForbiddenSqlTokens(statement, dialect, outer, outer.outerStartIndex);
   }
   return first === "SELECT" && !hasForbiddenSqlTokens(tokens, dialect);
 }

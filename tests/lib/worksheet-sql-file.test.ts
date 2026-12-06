@@ -55,6 +55,26 @@ describe("downloadable worksheet SQL", () => {
   });
 });
 
+it("counts omitted schemas and present schemas like the server at the workspace byte limit", () => {
+  const budget = 256 * 1024;
+  const worksheets = Array.from({ length: 16 }, (_, index) => ({
+    id: String(index), name: "Worksheet", targetResourceId: 1, statement: "", activeDatabase: null,
+  }));
+  const statementBytes = budget - utf8.encode(JSON.stringify(worksheets)).length;
+  for (const worksheet of worksheets) worksheet.statement = "x".repeat(Math.floor(statementBytes / worksheets.length));
+  worksheets[0]!.statement += "x".repeat(statementBytes % worksheets.length);
+  expect(utf8.encode(JSON.stringify(worksheets))).toHaveLength(budget);
+
+  const withNullSchemas = worksheets.map((worksheet) => ({ ...worksheet, activeSchema: null }));
+  expect(utf8.encode(JSON.stringify(withNullSchemas)).length).toBeGreaterThan(budget);
+  expect(workspaceSnapshotFits(withNullSchemas)).toBe(true);
+  expect(workspaceSnapshotFits(worksheets)).toBe(true);
+  expect(workspaceSnapshotFits([{ ...worksheets[0]!, activeSchema: "public" }, ...worksheets.slice(1)])).toBe(false);
+
+  withNullSchemas[0]!.statement += "x";
+  expect(workspaceSnapshotFits(withNullSchemas)).toBe(false);
+});
+
 it("reserves the actual server JSON byte budget, including Go's HTML-safe character escapes", () => {
   const worksheet = { id: "draft", name: "Worksheet", targetResourceId: 1, activeDatabase: null, activeSchema: null };
   const existing = Array.from({ length: 3 }, (_, i) => ({ ...worksheet, id: String(i), statement: "<>&".repeat(5461) }));

@@ -419,6 +419,14 @@ describe("lib/byoa-sql-extract", () => {
     expect(isReadOnlySqlProposal("WITH c AS (SELECT * FROM (VALUES (1)) AS v(id)) SELECT id FROM c", "postgresql")).toBe(true);
   });
 
+  it.each(["(SELECT * FROM nextval)", "TABLE nextval", "VALUES (1)"])("recognizes CTE declarations before nested %s", (body) => {
+    const nested = (cte: string) => `SELECT * FROM (WITH nextval(id) AS (${cte}) ${body}) sub`;
+    expect(isReadOnlySqlProposal(nested("SELECT 1"), "postgresql")).toBe(true);
+    expect(isReadOnlySqlProposal(nested("SELECT nextval('s')"), "postgresql")).toBe(false);
+    expect(isReadOnlySqlProposal(nested("DELETE FROM orders RETURNING id"), "postgresql")).toBe(false);
+    expect(isReadOnlySqlProposal(`WITH nextval(id) AS (SELECT 1) ${body}`, "postgresql")).toBe(false);
+  });
+
   it.each(["postgresql", "generic"] as const)("rejects SELECT locking clauses and accepts ordinary identifiers in %s", (dialect) => {
     const lockingClauses = [
       "FOR SHARE",
@@ -545,6 +553,7 @@ describe("lib/byoa-sql-extract", () => {
       String.raw`SELECT U&"col_\+00D83D\+00DE00" FROM orders`,
       String.raw`SELECT U&"col_\D83D\+00DE00" FROM orders`,
       String.raw`SELECT U&"col_\+00D83D\DE00" FROM orders`,
+      `SELECT U&"col_😀" FROM orders`,
       `SELECT U&"d!0061ta" /* outer /* inner */ */ uescape -- escape\n'!' FROM orders`,
     ];
     for (const sql of allowed) {
@@ -556,6 +565,10 @@ describe("lib/byoa-sql-extract", () => {
     const rejected = [
       'SELECT U&"data',
       'SELECT U&"" FROM orders',
+      'SELECT U&"a\u0000b" FROM t',
+      'SELECT U&"a\uD800b" FROM t',
+      'SELECT U&"a\uDC00b" FROM t',
+      `SELECT U&"data" UESCAPE '\u0000' FROM t`,
       String.raw`SELECT U&"col_\+00D83D" FROM orders`,
       String.raw`SELECT U&"d\00G1ta"`,
       String.raw`SELECT U&"d\0000ta"`,
@@ -583,6 +596,24 @@ describe("lib/byoa-sql-extract", () => {
     }
     const accepted = `SELECT U&"d!0061ta" UESCAPE '!'\n'' FROM orders`;
     expect(isReadOnlySqlProposal(accepted, dialect)).toBe(true);
+  });
+
+  it.each(["postgresql", "generic"] as const)("decodes PostgreSQL E-string UESCAPE markers in %s", (dialect) => {
+    const sql = (marker: string) => `SELECT U&"d!0061ta" UESCAPE ${marker} FROM orders`;
+    for (const marker of ["E'!'", "E'!'\n''", "E''\n'\\041'", String.raw`e'\x21'`, String.raw`E'\u0021'`,
+      String.raw`E'\U00000021'`, String.raw`E'\441'`, String.raw`E'\!'`]) {
+      expect(isReadOnlySqlProposal(sql(marker), dialect), marker).toBe(true);
+    }
+    expect(isReadOnlySqlProposal(String.raw`SELECT U&"d\0061ta" UESCAPE E'\\' FROM orders`, dialect)).toBe(true);
+    expect(isReadOnlySqlProposal(String.raw`SELECT U&"dx0061ta" UESCAPE E'\x' FROM orders`, dialect)).toBe(true);
+    expect(isReadOnlySqlProposal("SELECT U&\"d\b0061ta\" UESCAPE E'\\b' FROM orders", dialect)).toBe(true);
+
+    for (const marker of ["E'!'\n'!'", String.raw`E'\0'`, String.raw`E'\x00'`, String.raw`E'\u0000'`,
+      String.raw`E'\u021'`, String.raw`E'\U00110000'`, String.raw`E'\f'`,
+      String.raw`E'\n'`, String.raw`E'\r'`, String.raw`E'\t'`, String.raw`E'\''`]) {
+      expect(isReadOnlySqlProposal(sql(marker), dialect), marker).toBe(false);
+    }
+    expect(isReadOnlySqlProposal(`SELECT U&"pg_!0073leep" UESCAPE E'!'\n''(1)`, dialect)).toBe(false);
   });
 
   it.each(["mysql", "tidb", "generic"] as const)("rejects governed functions and assignments in %s", (dialect) => {

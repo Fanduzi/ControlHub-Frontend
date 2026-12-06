@@ -421,6 +421,7 @@ export function ByoaCopilotDrawer() {
     connectionStatus,
     connectionErrorCode,
     isDisconnecting,
+    isSigningOut,
     disconnectErrorCode,
     pendingTeardownCount,
     isRetryingTeardown,
@@ -697,6 +698,7 @@ export function ByoaCopilotDrawer() {
   const isStopping = turnStatus === "canceling";
   const isCanceling = isStopping || cancelRequestPending;
   const composerBusy = isStreaming || isCanceling || isSubmittingTurn;
+  const canSubmitPrompt = !isSigningOut && !composerBusy && Boolean(draftPrompt.trim());
   const hasPendingApprovals = pendingApprovals.length > 0;
   const hasAvailableAdapter = Boolean(
     capabilities?.adapters.some((adapter) => adapter.available),
@@ -744,7 +746,7 @@ export function ByoaCopilotDrawer() {
 
   async function handlePromptSubmit(event: FormEvent) {
     event.preventDefault();
-    if (!draftPrompt.trim() || composerBusy) return;
+    if (!canSubmitPrompt) return;
     await sendTurn(draftPrompt);
   }
 
@@ -758,7 +760,7 @@ export function ByoaCopilotDrawer() {
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      if (draftPrompt.trim() && !composerBusy) {
+      if (canSubmitPrompt) {
         void sendTurn(draftPrompt);
       }
     }
@@ -1322,7 +1324,7 @@ export function ByoaCopilotDrawer() {
                     <ByoaApprovalCard
                       key={approval.approvalId}
                       approval={approval}
-                      disabled={isCanceling}
+                      disabled={isCanceling || isSigningOut}
                       onResolve={(approvalId, decision, optionId) =>
                         void resolveApproval(approvalId, decision, optionId)
                       }
@@ -1407,7 +1409,7 @@ export function ByoaCopilotDrawer() {
                         type="submit"
                         size="sm"
                         data-testid="byoa-send-button"
-                        disabled={composerBusy || !draftPrompt.trim() || !hasAvailableAdapter}
+                        disabled={!canSubmitPrompt || !hasAvailableAdapter}
                         className="gap-1.5"
                       >
                         <Send className="size-3.5" aria-hidden="true" />

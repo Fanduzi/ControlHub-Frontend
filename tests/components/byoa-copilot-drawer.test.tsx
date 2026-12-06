@@ -85,14 +85,16 @@ function Harness({
   withBinding = true,
   recommendedMcpTools,
   onResolveApproval,
+  showSignOutControls = false,
 }: {
   insertHandler?: QueryInsertHandler;
   openInitially?: boolean;
   withBinding?: boolean;
   recommendedMcpTools?: AgentContextEnvelopeV1["recommendedMcpTools"];
   onResolveApproval?: (resolve: ByoaCopilotContextValue["resolveApproval"]) => void;
+  showSignOutControls?: boolean;
 }) {
-  const { setOpen, registerQueryInsertHandler, resolveApproval } = useByoaCopilot();
+  const { setOpen, registerQueryInsertHandler, resolveApproval, beginSignOut, endSignOut } = useByoaCopilot();
 
   useEffect(() => {
     onResolveApproval?.(resolveApproval);
@@ -128,6 +130,12 @@ function Harness({
         envelope={recommendedMcpTools ? { ...queryEnvelope, recommendedMcpTools } : queryEnvelope}
         data-testid="harness-query-trigger"
       />
+      {showSignOutControls && (
+        <>
+          <button type="button" onClick={beginSignOut}>Begin sign-out</button>
+          <button type="button" onClick={endSignOut}>End sign-out</button>
+        </>
+      )}
       <ByoaCopilotDrawer />
     </div>
   );
@@ -140,6 +148,7 @@ function renderHarness(options?: {
   withBinding?: boolean;
   recommendedMcpTools?: AgentContextEnvelopeV1["recommendedMcpTools"];
   onResolveApproval?: (resolve: ByoaCopilotContextValue["resolveApproval"]) => void;
+  showSignOutControls?: boolean;
 }) {
   const locale = options?.locale ?? "en";
   return render(
@@ -151,6 +160,7 @@ function renderHarness(options?: {
           withBinding={options?.withBinding}
           recommendedMcpTools={options?.recommendedMcpTools}
           onResolveApproval={options?.onResolveApproval}
+          showSignOutControls={options?.showSignOutControls}
         />
       </ByoaCopilotProvider>
     </NextIntlClientProvider>,
@@ -851,6 +861,52 @@ describe("ByoaCopilotDrawer", () => {
     expect(transcript).toHaveTextContent("Loading columns");
     expect(transcript).toHaveTextContent("After approval");
     expect(scrollContainer.scrollTop).toBe(2600);
+  });
+
+  it("disables approval decisions and Send during sign-out while leaving Stop available", async () => {
+    const { user, emit } = await startTurn({ showSignOutControls: true });
+    await act(async () => { emit(1, "approval.requested", { approvalId: "sign-out", kind: "command" }); });
+    const approvalButtons = within(screen.getByTestId("byoa-approval-card-sign-out")).getAllByRole("button");
+    const begin = screen.getByRole("button", { name: "Begin sign-out" });
+    const end = screen.getByRole("button", { name: "End sign-out" });
+    const stop = screen.getByTestId("byoa-stop-button");
+
+    await user.click(begin);
+    for (const button of approvalButtons) {
+      expect(button).toBeDisabled();
+      await user.click(button);
+    }
+    expect(fetchMock.mock.calls.filter(([url, init]) =>
+      init?.method === "POST" && String(url).includes("/approvals/"),
+    )).toHaveLength(0);
+    await user.click(end);
+    for (const button of approvalButtons) expect(button).toBeEnabled();
+
+    await user.click(begin);
+    expect(stop).toBeEnabled();
+    fetchMock.mockResolvedValueOnce(Response.json({ canceled: true }));
+    await user.click(stop);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/cancel$/), expect.objectContaining({ method: "POST" }));
+    await act(async () => { emit(2, "turn.completed", { stopReason: "cancelled" }); });
+
+    const prompt = screen.getByTestId("byoa-prompt-input");
+    const send = screen.getByTestId("byoa-send-button");
+    await user.type(prompt, "Try another query");
+    expect(send).toBeDisabled();
+    fetchMock.mockClear();
+    await user.click(send);
+    fireEvent.keyDown(prompt, { key: "Enter" });
+    fireEvent.submit(prompt.closest("form")!);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(prompt).toHaveValue("Try another query");
+
+    await user.click(end);
+    expect(send).toBeEnabled();
+    const stream = createControlledSseStream();
+    fetchMock.mockResolvedValueOnce(new Response(stream.stream, { headers: { "content-type": "text/event-stream" } }))
+      .mockResolvedValueOnce(Response.json({ turnId: "next-turn" }, { status: 202 }));
+    await user.click(send);
+    expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/turns$/), expect.objectContaining({ method: "POST" }));
   });
 
   it("blocks approval decisions while a Stop request is pending", async () => {

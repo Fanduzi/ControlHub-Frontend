@@ -136,6 +136,60 @@ describe("BYOA request lifecycle", () => {
     });
   });
 
+  it("does not start a turn or consume its draft during sign-out", async () => {
+    const hook = await connect();
+    const draftPrompt = "Draft a query";
+    act(() => hook.result.current.setDraftPrompt(draftPrompt));
+    await act(async () => {
+      hook.result.current.beginSignOut();
+      await hook.result.current.sendTurn();
+    });
+
+    expect(requestsTo("/v1/sessions")).toHaveLength(0);
+    expect(requestsTo("/turns")).toHaveLength(0);
+    expect(hook.result.current).toMatchObject({ isSigningOut: true, draftPrompt, messages: [], turnStatus: "idle" });
+
+    act(() => hook.result.current.endSignOut());
+    expect(hook.result.current.isSigningOut).toBe(false);
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn(); });
+    expect(requestsTo("/v1/sessions")).toHaveLength(1);
+    expect(requestsTo("/turns")).toHaveLength(1);
+    expect(hook.result.current.draftPrompt).toBe("");
+  });
+
+  it("blocks approval decisions during sign-out while still allowing Stop", async () => {
+    const hook = await connect();
+    const stream = eventStream();
+    queueTurn(stream);
+    await act(async () => { await hook.result.current.sendTurn("Draft a query"); });
+    await act(async () => { stream.emit(1, "approval.requested", { approvalId: "approval-sign-out" }); });
+    const { pendingApprovals } = hook.result.current;
+    expect(pendingApprovals).toHaveLength(1);
+
+    await act(async () => {
+      hook.result.current.beginSignOut();
+      await hook.result.current.resolveApproval("approval-sign-out", "approve");
+      await hook.result.current.resolveApproval("approval-sign-out", "decline");
+    });
+    expect(requestsTo("/approvals/approval-sign-out")).toHaveLength(0);
+    expect(hook.result.current.pendingApprovals).toBe(pendingApprovals);
+
+    act(() => hook.result.current.endSignOut());
+    fetchMock.mockResolvedValueOnce(Response.json({ approvalId: "approval-sign-out", decision: "approve" }));
+    await act(async () => { await hook.result.current.resolveApproval("approval-sign-out", "approve"); });
+    expect(requestsTo("/approvals/approval-sign-out")[0]?.[1]).toMatchObject({ method: "POST" });
+    expect(hook.result.current.pendingApprovals).toHaveLength(0);
+
+    act(() => hook.result.current.beginSignOut());
+    fetchMock.mockResolvedValueOnce(Response.json({ canceled: true }));
+    await act(async () => { await hook.result.current.cancelTurn(); });
+    expect(requestsTo("/cancel")[0]?.[1]).toMatchObject({ method: "POST" });
+    await act(async () => { stream.emit(2, "turn.completed", { stopReason: "cancelled" }); });
+    expect(hook.result.current.turnStatus).toBe("idle");
+  });
+
   it("keeps the connection during revocation and allows retry after failure", async () => {
     const hook = await connect();
     const response = Promise.withResolvers<Response>();

@@ -151,6 +151,7 @@ export interface ByoaCopilotContextValue {
   connectionStatus: ByoaConnectionStatus;
   connectionErrorCode: string | null;
   isDisconnecting: boolean;
+  isSigningOut: boolean;
   disconnectErrorCode: string | null;
   pendingTeardownCount: number;
   isRetryingTeardown: boolean;
@@ -217,6 +218,7 @@ const DEFAULT_BYOA_CONTEXT: ByoaCopilotContextValue = {
   connectionStatus: "disconnected",
   connectionErrorCode: null,
   isDisconnecting: false,
+  isSigningOut: false,
   disconnectErrorCode: null,
   pendingTeardownCount: 0,
   isRetryingTeardown: false,
@@ -390,6 +392,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const cancelTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const disconnectingRef = useRef(false);
   const signingOutRef = useRef(false);
+  const [isSigningOut, setIsSigningOut] = useState(false);
 
   const setTurnStatus = useCallback((next: ByoaTurnStatus) => {
     turnStatusRef.current = next;
@@ -1054,10 +1057,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const beginSignOut = useCallback(() => {
     signingOutRef.current = true;
+    setIsSigningOut(true);
   }, []);
 
   const endSignOut = useCallback(() => {
     signingOutRef.current = false;
+    setIsSigningOut(false);
   }, []);
 
   const pair = useCallback(
@@ -1166,6 +1171,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const sendTurn = useCallback(
     async (promptText?: string) => {
+      if (signingOutRef.current) return;
       const connection = connectionRef.current;
       const currentAction = actionRef.current;
       const currentContext = contextEnvelopeRef.current;
@@ -1333,6 +1339,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       decision: BridgeApprovalDecision,
       optionId?: string,
     ) => {
+      if (signingOutRef.current) return;
       if (cancelPendingRef.current || cancelingSessionRef.current !== null || turnStatusRef.current === "canceling") return;
       const connection = connectionRef.current;
       const sessionId = activeSessionIdRef.current;
@@ -1410,6 +1417,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       connectionStatus,
       connectionErrorCode,
       isDisconnecting,
+      isSigningOut,
       disconnectErrorCode,
       pendingTeardownCount,
       isRetryingTeardown,
@@ -1462,6 +1470,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       disconnect,
       disconnectErrorCode,
       isDisconnecting,
+      isSigningOut,
       isRetryingTeardown,
       pendingTeardownCount,
       retryPendingTeardowns,
