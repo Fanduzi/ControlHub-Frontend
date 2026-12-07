@@ -724,3 +724,150 @@ describe("BFF proxy full-exchange error boundary", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("BFF proxy path, header, and response hardening", () => {
+  it.each([
+    { label: "empty path", path: [] },
+    { label: "dot segment", path: ["."] },
+    { label: "parent traversal segment", path: ["resources", "..", "auth", "login"] },
+    { label: "embedded slash segment", path: ["resources/../../auth"] },
+    { label: "embedded backslash segment", path: ["resources\\auth"] },
+    { label: "docs prefix", path: ["docs"] },
+    { label: "docs subpath", path: ["docs", "index.html"] },
+    { label: "openapi spec", path: ["openapi.yaml"] },
+  ])("refuses $label without calling upstream", async ({ path }) => {
+    stubBffEnv();
+    const fetchMock = stubUpstream(200, { ok: true });
+
+    const response = await GET(
+      new NextRequest("http://localhost:3100/api/proxy/resources", {
+        method: "GET",
+        headers: { cookie: `${SESSION_COOKIE_NAME}=${sealedCookieValue()}` },
+      }),
+      routeContext(path),
+    );
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({
+      error: "not_found",
+      message: "not-found",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("strips hop-by-hop response headers and always sets nosniff", async () => {
+    stubBffEnv();
+    const fetchMock = vi.fn(async () => {
+      const headers = new Headers({
+        "content-type": "application/json",
+        connection: "keep-alive, x-internal-hop",
+        "keep-alive": "timeout=5",
+        "transfer-encoding": "chunked",
+        upgrade: "h2c",
+        "x-internal-hop": "drop-me",
+        "x-request-id": "req-123",
+      });
+      return new Response(JSON.stringify({ ok: true }), { status: 200, headers });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await GET(
+      proxyRequest("GET", ["resources"], { cookie: sealedCookieValue(), origin: null }),
+      routeContext(["resources"]),
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(response.headers.get("x-request-id")).toBe("req-123");
+    expect(response.headers.get("connection")).toBeNull();
+    expect(response.headers.get("keep-alive")).toBeNull();
+    expect(response.headers.get("transfer-encoding")).toBeNull();
+    expect(response.headers.get("upgrade")).toBeNull();
+    expect(response.headers.get("x-internal-hop")).toBeNull();
+  });
+
+  it.each(["text/html; charset=utf-8", "application/xhtml+xml"])(
+    "refuses HTML-family upstream response content-type (%s) with 502",
+    async (contentType) => {
+      stubBffEnv();
+      const fetchMock = vi.fn(async () =>
+        new Response("<html><body>unsafe</body></html>", {
+          status: 200,
+          headers: { "content-type": contentType },
+        }),
+      );
+      vi.stubGlobal("fetch", fetchMock);
+
+      const response = await GET(
+        proxyRequest("GET", ["resources"], { cookie: sealedCookieValue(), origin: null }),
+        routeContext(["resources"]),
+      );
+      expect(response.status).toBe(502);
+      expect(await response.json()).toEqual({
+        error: "service_unavailable",
+        message: "service-unavailable",
+      });
+    },
+  );
+
+  it("refuses upstream responses exceeding 16 MiB via Content-Length", async () => {
+    stubBffEnv();
+    const fetchMock = vi.fn(async () =>
+      new Response("{}", {
+        status: 200,
+        headers: {
+          "content-type": "application/json",
+          "content-length": String(16 * 1024 * 1024 + 1),
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await GET(
+      proxyRequest("GET", ["resources"], { cookie: sealedCookieValue(), origin: null }),
+      routeContext(["resources"]),
+    );
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: "service_unavailable",
+      message: "service-unavailable",
+    });
+  });
+
+  it("refuses streamed upstream responses that exceed 16 MiB without Content-Length", async () => {
+    stubBffEnv();
+    const chunk = new Uint8Array(4 * 1024 * 1024);
+    let emitted = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (emitted < 10) {
+          emitted += 1;
+          controller.enqueue(chunk);
+        } else {
+          controller.close();
+        }
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const fetchMock = vi.fn(async () =>
+      new Response(body, {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const response = await GET(
+      proxyRequest("GET", ["resources"], { cookie: sealedCookieValue(), origin: null }),
+      routeContext(["resources"]),
+    );
+    expect(response.status).toBe(502);
+    expect(await response.json()).toEqual({
+      error: "service_unavailable",
+      message: "service-unavailable",
+    });
+    expect(cancelled).toBe(true);
+  });
+});

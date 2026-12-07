@@ -19,6 +19,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   release-local:
     name: release-local
@@ -74,6 +78,7 @@ jobs:
 
   release-e2e:
     name: release-e2e
+    if: github.event_name != 'workflow_dispatch' || inputs.run_e2e == 'true'
     runs-on: ubuntu-24.04
     # The full real-Chromium suite needs ~23-25 min on shared runners (prior
     # green runs took ~23 min at a 25-min cap). 45 min gives headroom for
@@ -112,7 +117,6 @@ jobs:
       APP_PORT: "8080"
       PLAYWRIGHT_PROXY_TARGET: http://localhost:8080
       PLAYWRIGHT_PROXY_PORT: "8081"
-      NEXT_PUBLIC_API_BASE_URL: /__api
       CONTROLHUB_API_BASE_URL: http://localhost:8081
       CONTROLHUB_API_PROXY_URL: http://localhost:8081
       CONTROLHUB_QUERY_CREDENTIAL_LOCAL_QUERY_RO: "query_e2e_ro:ci_password@tcp(127.0.0.1:3306)/query_e2e?parseTime=true&charset=utf8mb4"

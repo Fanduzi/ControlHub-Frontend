@@ -2,7 +2,7 @@ import type { QueryResultCellValue, QueryResultColumn } from "@/types/query-exec
 import { assertQueryResultExportable } from "@/lib/query-result-export";
 
 function escapeCsvField(value: Exclude<QueryResultCellValue, null>): string {
-  const safeValue = typeof value === "string" && /^[=+\-@]/.test(value)
+  const safeValue = typeof value === "string" && /^\s*[=+@-]/u.test(value)
     ? `'${value}`
     : String(value);
   return /[",\r\n]/.test(safeValue) ? `"${safeValue.replaceAll('"', '""')}"` : safeValue;

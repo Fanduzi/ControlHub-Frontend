@@ -124,4 +124,29 @@ describe("shared whole-page export gate", () => {
     );
     expect(() => serializeQueryResultCsv(good.columns, good.rows, good.matrix)).not.toThrow();
   });
+
+  it("neutralizes spreadsheet formulas even after leading whitespace in CSV export", () => {
+    const columns = [col("formula")];
+    const rows: QueryResultCellValue[][] = [
+      ["=1+1"],
+      [" =SUM(A1:A2)"],
+      ["\t+cmd"],
+      ["  -2+3"],
+      ["\u00a0@HYPERLINK()"],
+      ["plain"],
+    ];
+    const matrix = rows.map(() => [false]);
+    const csv = serializeQueryResultCsv(columns, rows, matrix);
+    expect(csv).toBe(
+      [
+        "formula",
+        "'=1+1",
+        "' =SUM(A1:A2)",
+        "'\t+cmd",
+        "'  -2+3",
+        "'\u00a0@HYPERLINK()",
+        "plain",
+      ].join("\r\n") + "\r\n",
+    );
+  });
 });

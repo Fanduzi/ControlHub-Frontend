@@ -169,4 +169,45 @@ describe("Operator Session facade", () => {
     expect(location.pathname).toBe("/login");
     expect(location.searchParams.get("from")).toBe("/audits?environment=staging");
   });
+
+  it("rejects login payloads exceeding 16 KiB via Content-Length before calling backend", async () => {
+    stubBffEnv();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const request = new NextRequest("http://localhost:3100/api/operator-session", {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        "content-type": "application/json",
+        "content-length": String(16 * 1024 + 1),
+      },
+      body: JSON.stringify({ email: "admin@example.com", password: "secret" }),
+    });
+    const response = await login(request);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({
+      error: "payload_too_large",
+      message: "payload-too-large",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("rejects streamed login bodies exceeding 16 KiB without calling backend", async () => {
+    stubBffEnv();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const oversizedPassword = "a".repeat(17 * 1024);
+    const request = new NextRequest("http://localhost:3100/api/operator-session", {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: JSON.stringify({ email: "admin@example.com", password: oversizedPassword }),
+    });
+    const response = await login(request);
+    expect(response.status).toBe(413);
+    expect(await response.json()).toEqual({
+      error: "payload_too_large",
+      message: "payload-too-large",
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });
