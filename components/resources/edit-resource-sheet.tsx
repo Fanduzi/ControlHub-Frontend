@@ -247,9 +247,6 @@ export function EditResourceSheet({
         "healthStatus",
       ] as const;
 
-      // eslint-disable-next-line @typescript-eslint/no-unused-vars -- used for type narrowing in loop body
-      type BaseFieldKey = (typeof baseFieldKeys)[number];
-
       const changedBaseFields: Partial<UpdateResourceInput> = {};
       for (const key of baseFieldKeys) {
         if (!dirtyFields[key]) {
@@ -676,7 +673,7 @@ export function EditResourceSheet({
                       </SelectTrigger>
                       <SelectContent>
                         {environments.map((env) => (
-                          <SelectItem key={env.id} value={env.id}>
+                          <SelectItem key={env.id} value={String(env.id)}>
                             {env.name}
                           </SelectItem>
                         ))}
@@ -714,7 +711,7 @@ export function EditResourceSheet({
                       </SelectTrigger>
                       <SelectContent>
                         {owners.map((own) => (
-                          <SelectItem key={own.id} value={own.id}>
+                          <SelectItem key={own.id} value={String(own.id)}>
                             {own.name}
                           </SelectItem>
                         ))}

@@ -6,6 +6,7 @@ import {
   ByoaCopilotProvider,
   useByoaCopilot,
   useByoaCopilotActions,
+  useByoaCopilotStatus,
 } from "@/components/byoa/byoa-copilot-provider";
 import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildTopologyContext } from "@/lib/agent-context";
@@ -68,7 +69,7 @@ describe("ByoaCopilotProvider", () => {
     expect(fetchMock.mock.calls.filter(([u, i]) => String(u).endsWith("/v1/auth/session") && i?.method === "DELETE")).toHaveLength(2);
   });
 
-  it("keeps ByoaCopilotActionsContext stable across high-frequency SSE deltas", async () => {
+  it("keeps ByoaCopilotActionsContext and ByoaCopilotStatusContext stable across high-frequency SSE deltas", async () => {
     let sse!: ReadableStreamDefaultController<Uint8Array>;
     const stream = new ReadableStream<Uint8Array>({ start(c) { sse = c; } });
     vi.stubGlobal("fetch", vi.fn<typeof fetch>(async (input) => {
@@ -81,11 +82,14 @@ describe("ByoaCopilotProvider", () => {
     }));
 
     const actionsSnapshots: unknown[] = [];
+    const statusSnapshots: unknown[] = [];
     const { result } = renderHook(() => {
       const full = useByoaCopilot();
       const actions = useByoaCopilotActions();
+      const status = useByoaCopilotStatus();
       actionsSnapshots.push(actions);
-      return { full, actions };
+      statusSnapshots.push(status);
+      return { full, actions, status };
     }, { wrapper });
 
     await act(async () => {
@@ -95,6 +99,10 @@ describe("ByoaCopilotProvider", () => {
     });
 
     const initialActions = actionsSnapshots[0];
+    const streamingStatus = result.current.status;
+    expect(streamingStatus.turnStatus).toBe("streaming");
+    const statusIndexBeforeDeltas = statusSnapshots.length;
+
     const enc = new TextEncoder();
     for (let seq = 1; seq <= 3; seq += 1) {
       await act(async () => {
@@ -103,6 +111,7 @@ describe("ByoaCopilotProvider", () => {
     }
     expect(result.current.full.messages.at(-1)?.content).toBe("d1d2d3");
     expect(actionsSnapshots.every((a) => a === initialActions)).toBe(true);
+    expect(statusSnapshots.slice(statusIndexBeforeDeltas).every((s) => s === streamingStatus)).toBe(true);
   });
 
   it("streams reasoning, tools, approvals (single-flight), and filters MCP tools without mutating context", async () => {

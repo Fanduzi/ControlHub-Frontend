@@ -413,14 +413,6 @@
     transition-timing-function: var(--ease-in-exit);
   }
 
-  /* CommandPalette (Radix Dialog): smooth enter, instant exit so command focus handoff never races Radix unmount */
-  .ch-cmd-overlay[data-state="open"] {
-    animation: ch-fade-only var(--motion-enter-fast) var(--ease-out-fluid) both;
-  }
-  .ch-cmd-surface[data-state="open"] {
-    animation: ch-cmd-in var(--motion-enter-fast) var(--ease-out-fluid) both;
-  }
-
   /* Refined GPU-composited Skeleton shimmer */
   .ch-skeleton {
     position: relative;
@@ -521,32 +513,6 @@
   }
 }
 
-@keyframes ch-cmd-in {
-  from {
-    opacity: 0;
-    scale: var(--motion-scale-popup);
-    transform: translateY(calc(var(--motion-offset-xs) * -1));
-  }
-  to {
-    opacity: 1;
-    scale: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes ch-cmd-out {
-  from {
-    opacity: 1;
-    scale: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    scale: var(--motion-scale-popup);
-    transform: translateY(calc(var(--motion-offset-xs) * -1));
-  }
-}
-
 @keyframes ch-fresh-pulse-fade {
   0% {
     opacity: 1;
@@ -636,10 +602,6 @@
   .ch-tooltip-surface,
   .ch-sheet-surface {
     transition-property: opacity !important;
-  }
-
-  .ch-cmd-surface[data-state="open"] {
-    animation: ch-fade-only var(--motion-enter-fast) linear both;
   }
 
   .ch-interactive {

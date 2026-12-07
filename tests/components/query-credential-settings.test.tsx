@@ -823,9 +823,9 @@ describe("QueryCredentialSettings — credential status fan-out", () => {
       expect(mockGetQueryCredential).toHaveBeenCalled();
     });
 
-    // Should have been called for both targets.
-    expect(mockGetQueryCredential).toHaveBeenCalledWith(42, undefined);
-    expect(mockGetQueryCredential).toHaveBeenCalledWith(43, undefined);
+    // Should have been called for both targets with an AbortSignal.
+    expect(mockGetQueryCredential).toHaveBeenCalledWith(42, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(mockGetQueryCredential).toHaveBeenCalledWith(43, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it("shows per-row fetch error badge when credential fetch fails", async () => {
@@ -2398,9 +2398,9 @@ describe("QueryCredentialSettings — Phase 38H scalable IA reset", () => {
     });
 
     for (let id = 1; id <= 25; id++) {
-      expect(mockGetQueryCredential).toHaveBeenCalledWith(id, undefined);
+      expect(mockGetQueryCredential).toHaveBeenCalledWith(id, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     }
-    expect(mockGetQueryCredential).not.toHaveBeenCalledWith(26, undefined);
+    expect(mockGetQueryCredential).not.toHaveBeenCalledWith(26, undefined, expect.anything());
   });
 
   it("continues loading every server-page credential after a readiness filter hides a pending row", async () => {
@@ -2457,7 +2457,7 @@ describe("QueryCredentialSettings — Phase 38H scalable IA reset", () => {
 
     await waitFor(() => {
       for (const target of targets) {
-        expect(mockGetQueryCredential).toHaveBeenCalledWith(target.resourceId, undefined);
+        expect(mockGetQueryCredential).toHaveBeenCalledWith(target.resourceId, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
       }
     });
   });
@@ -2783,9 +2783,9 @@ describe("QueryCredentialSettings — Phase 38H credential paging", () => {
       expect(screen.getByText("Target 1")).toBeInTheDocument();
     });
     await waitFor(() => {
-      expect(mockGetQueryCredential).toHaveBeenCalledWith(50, undefined);
+      expect(mockGetQueryCredential).toHaveBeenCalledWith(50, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
     });
-    expect(mockGetQueryCredential).not.toHaveBeenCalledWith(51, undefined);
+    expect(mockGetQueryCredential).not.toHaveBeenCalledWith(51, undefined, expect.anything());
     expect(
       screen.getAllByText(/status totals reflect this page and current filters/i).length,
     ).toBeGreaterThanOrEqual(1);

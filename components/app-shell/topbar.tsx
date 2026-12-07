@@ -5,7 +5,7 @@ import { Bell, Bot, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-
 import { useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { byoaStatusDotClass, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { byoaStatusDotClass, useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -36,21 +36,17 @@ import {
   SelectTrigger,
 } from "@/components/ui/select";
 import { useEnvironment } from "@/components/providers/environment-provider";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { CreateResourceSheet } from "@/components/resources/create-resource-sheet";
 import { consoleNavigation, getConsoleSectionId } from "@/lib/navigation";
 import { useAdminRole } from "@/lib/auth-role";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
-import type { SealedSessionPayload } from "@/lib/operator-session/seal";
+import type { OperatorSessionIdentity } from "@/lib/operator-session/server-identity";
 
 type TopbarProps = {
   pathname: string;
   onMobileMenuOpen?: () => void;
 };
-
-type OperatorIdentity = Pick<
-  SealedSessionPayload,
-  "email" | "displayName" | "role"
->;
 
 export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   const t = useTranslations();
@@ -60,13 +56,15 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
-  const [operator, setOperator] = useState<OperatorIdentity | null>(null);
+  const operatorSession = useOperatorSession();
+  const [fetchedOperator, setFetchedOperator] = useState<OperatorSessionIdentity | null>(null);
+  const operator = operatorSession.provided ? operatorSession.identity : fetchedOperator;
   const isAdmin = useAdminRole();
-  const byoa = useByoaCopilot();
+  const byoa = useByoaCopilotStatus();
   const byoaStreaming =
     byoa.turnStatus === "starting" || byoa.turnStatus === "streaming";
   const byoaStatus =
-    byoa.pendingApprovals.length > 0
+    byoa.hasPendingApprovals
       ? "approval"
       : byoaStreaming
         ? "streaming"
@@ -76,6 +74,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   const byoaDotClass = byoaStatusDotClass(byoaStatus);
 
   useEffect(() => {
+    if (operatorSession.provided) return;
     let active = true;
     void fetch("/api/operator-session", { cache: "no-store" })
       .then(async (response) => {
@@ -96,16 +95,16 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
           : null;
       })
       .then((identity) => {
-        if (active) setOperator(identity);
+        if (active) setFetchedOperator(identity);
       })
       .catch(() => {
-        if (active) setOperator(null);
+        if (active) setFetchedOperator(null);
       });
 
     return () => {
       active = false;
     };
-  }, [pathname]);
+  }, [operatorSession.provided, pathname]);
 
   useEffect(() => {
     function handleOpenCreate() {

@@ -12,6 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import type { BridgeAction } from "@/lib/agent-bridge-client";
 import { cn } from "@/lib/utils";
 
@@ -32,7 +33,7 @@ export function ByoaCopilotDrawer() {
 
   const pathname = usePathname();
   const onQueryWorkbench = isOnQueryWorkbench || pathname === "/query" || Boolean(pathname?.startsWith("/query/"));
-  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const isMobileViewport = useMediaQuery("(width < 64rem)", false);
   const [mounted, setMounted] = useState(open);
   if (open && !mounted) setMounted(true);
 
@@ -40,15 +41,6 @@ export function ByoaCopilotDrawer() {
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   const promptInputRef = useRef<HTMLTextAreaElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
-
-  useEffect(() => {
-    if (typeof window.matchMedia !== "function") return;
-    const query = window.matchMedia("(width < 64rem)");
-    const update = () => setIsMobileViewport(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
-  }, []);
 
   useEffect(() => {
     if (open || !mounted || isMobileViewport) return;

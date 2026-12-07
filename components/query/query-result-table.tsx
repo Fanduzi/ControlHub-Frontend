@@ -310,6 +310,8 @@ export function ResultTable({
   pageViewEnabled?: boolean;
 }) {
   const t = useTranslations("queryWorkbench");
+  const nullMarkerLabel = t("result.nullMarker");
+  const cellTruncatedLabel = t("result.cellTruncated");
   const gridDescriptionId = useId();
 
   // Display-only page view: sort/filter reorder and hide *aligned* view rows;
@@ -1049,7 +1051,14 @@ export function ResultTable({
           density={density}
           selectedRange={range}
           onSelectCell={(rowIndex, colIndex) => handleCellClick(rowIndex, colIndex, false)}
-          renderCell={(value, truncated) => <ResultCell value={value} truncated={truncated} />}
+          renderCell={(value, truncated) => (
+            <ResultCell
+              value={value}
+              truncated={truncated}
+              nullMarkerLabel={nullMarkerLabel}
+              cellTruncatedLabel={cellTruncatedLabel}
+            />
+          )}
         />
       ) : (
         <div ref={scrollportRef} className="overflow-x-auto rounded-lg border border-border"
@@ -1188,7 +1197,12 @@ export function ResultTable({
                             : "ring-2 ring-inset ring-ring"),
                         )}
                       >
-                        <ResultCell value={cell} truncated={isCellTruncated(rowIndex, cellIndex)} />
+                        <ResultCell
+                          value={cell}
+                          truncated={isCellTruncated(rowIndex, cellIndex)}
+                          nullMarkerLabel={nullMarkerLabel}
+                          cellTruncatedLabel={cellTruncatedLabel}
+                        />
                       </td>
                     );
                   })}
@@ -1247,12 +1261,20 @@ export function ResultTable({
  * keeps the backend's safe prefix value unchanged and gains a separate
  * accessible badge; the flag never becomes part of the rendered value.
  */
-function ResultCell({ value, truncated }: { value: QueryResultCellValue; truncated?: boolean }) {
-  const t = useTranslations("queryWorkbench");
-
+function ResultCell({
+  value,
+  truncated,
+  nullMarkerLabel,
+  cellTruncatedLabel,
+}: {
+  value: QueryResultCellValue;
+  truncated?: boolean;
+  nullMarkerLabel: string;
+  cellTruncatedLabel: string;
+}) {
   const rendered =
     value === null ? (
-      <span className="min-w-0 truncate font-mono italic text-muted-foreground">{t("result.nullMarker")}</span>
+      <span className="min-w-0 truncate font-mono italic text-muted-foreground">{nullMarkerLabel}</span>
     ) : typeof value === "boolean" ? (
       <span className="min-w-0 truncate font-mono text-foreground">{value ? "true" : "false"}</span>
     ) : (
@@ -1266,11 +1288,11 @@ function ResultCell({ value, truncated }: { value: QueryResultCellValue; truncat
         <Badge
           variant="outline"
           className="shrink-0 border-amber-500/50 px-1 py-0 text-[10px] font-medium text-amber-700 transition-none dark:text-amber-300"
-          title={t("result.cellTruncated")}
-          aria-label={t("result.cellTruncated")}
+          title={cellTruncatedLabel}
+          aria-label={cellTruncatedLabel}
           data-testid="cell-truncated-badge"
         >
-          {t("result.cellTruncated")}
+          {cellTruncatedLabel}
         </Badge>
       ) : null}
     </span>

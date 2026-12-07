@@ -45,7 +45,6 @@ import {
   setPageSize as persistPageSize,
 } from "@/lib/query-editor-preferences";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
-import { formatQueryStatement } from "@/lib/query-sql-format";
 import {
   COMPLETION_PAGE_SIZE,
   useSchemaCatalogVersion,
@@ -234,11 +233,15 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   const localWorkspaceChangedRef = useRef(false);
   const activeTargetRef = useRef(activeTarget);
   activeTargetRef.current = activeTarget;
+  const activeWorksheetRef = useRef(session.active);
+  activeWorksheetRef.current = session.active;
   // Whether THIS mount was a deep link is fixed at mount time: the URL's
   // targetId param later flips on user-driven target switches (router.replace
   // re-renders the server page), which must not re-arm deep-link hydration.
   const explicitActiveTargetRef = useRef(explicitActiveTarget);
   const workspaceWorksheets = session.persistedSnapshot();
+  const workspaceWorksheetsRef = useRef(workspaceWorksheets);
+  workspaceWorksheetsRef.current = workspaceWorksheets;
   const workspaceSignature = serializeWorkspaceWorksheets(workspaceWorksheets);
   // Authoritative workspace version: the server only ever increases the OCC
   // version, so a late GET response or a stale debounce closure must never move
@@ -437,10 +440,10 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     ) return;
 
     const timer = window.setTimeout(() => {
-      saveWorkspace(workspaceSignature, workspaceWorksheets);
+      saveWorkspace(workspaceSignature, workspaceWorksheetsRef.current);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [saveWorkspace, workspaceConflict, workspaceProblem, workspaceSignature, workspaceVersion, workspaceWorksheets]);
+  }, [saveWorkspace, workspaceConflict, workspaceProblem, workspaceSignature, workspaceVersion]);
   const activeMaxRowsDraftValidityRef = useRef({
     worksheetId: INITIAL_WORKSHEET_ID,
     valid: true,
@@ -742,6 +745,12 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
         record.targetResourceId,
         record.id,
       );
+      if (
+        !persistAliveRef.current ||
+        session.active.targetResourceId !== sourceWorksheet.targetResourceId
+      ) {
+        return;
+      }
       if (session.list.length >= MAX_WORKSHEETS) {
         setWorksheetLimitReached(true);
         return;
@@ -759,11 +768,14 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
       }
       setActiveTab("worksheet");
     } catch (error) {
+      if (!persistAliveRef.current) return;
       setHistoryRestoreError(
         error instanceof QueryExecuteError ? error.code : "internal_error",
       );
     } finally {
-      setIsRestoringHistoryStatement(false);
+      if (persistAliveRef.current) {
+        setIsRestoringHistoryStatement(false);
+      }
     }
   }
 
@@ -1124,11 +1136,15 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
 
   // Hydration: read persisted editor height after mount (cannot read localStorage during SSR).
   useEffect(() => {
-    const storedHeight = parseStoredEditorHeight(
-      window.localStorage.getItem(QUERY_EDITOR_HEIGHT_STORAGE_KEY),
-    );
-    if (storedHeight !== null) {
-      setEditorHeight(storedHeight);
+    try {
+      const storedHeight = parseStoredEditorHeight(
+        window.localStorage.getItem(QUERY_EDITOR_HEIGHT_STORAGE_KEY),
+      );
+      if (storedHeight !== null) {
+        setEditorHeight(storedHeight);
+      }
+    } catch {
+      // ignore storage failure
     }
   }, []);
 
@@ -1223,7 +1239,11 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
   function handleEditorResizeCommit(nextHeight: number) {
     const clamped = clampEditorHeight(nextHeight);
     setEditorHeight(clamped);
-    window.localStorage.setItem(QUERY_EDITOR_HEIGHT_STORAGE_KEY, String(clamped));
+    try {
+      window.localStorage.setItem(QUERY_EDITOR_HEIGHT_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore storage failure
+    }
   }
 
   function handleRelatedRecordsNavigate(foreignKey: string, localValues: readonly string[]) {
@@ -1298,10 +1318,18 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
     session.closeExplain();
   }
 
-  function handleFormat() {
+  async function handleFormat() {
     localWorkspaceChangedRef.current = true;
     const worksheet = session.active;
     const target = targetsById.get(worksheet.targetResourceId);
+    const { formatQueryStatement } = await import("@/lib/query-sql-format");
+    if (
+      !persistAliveRef.current ||
+      activeWorksheetRef.current.id !== worksheet.id ||
+      activeWorksheetRef.current.statement !== worksheet.statement
+    ) {
+      return;
+    }
     const result = formatQueryStatement(
       target?.connectionContext.engine ?? "sql",
       worksheet.statement,
@@ -1791,7 +1819,7 @@ export function QueryEditorShell({ aiExecutionId, clickHouseCatalog, targets, ac
               explainState={activeWorksheet.explain}
               onExplain={handleExplain}
               onCloseExplain={handleCloseExplain}
-              onFormat={isNativeCommandTarget ? undefined : handleFormat}
+              onFormat={isNativeCommandTarget ? undefined : () => void handleFormat()}
               onEditorView={(view) => { editorViewRef.current = view; }}
               formatError={activeWorksheet.formatError}
               clickHouseNamespace={

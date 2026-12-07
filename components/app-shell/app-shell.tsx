@@ -8,7 +8,7 @@ import { Sidebar } from "@/components/app-shell/sidebar";
 import { Topbar } from "@/components/app-shell/topbar";
 import { useSidebarState } from "@/components/app-shell/use-sidebar-state";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
-import { ByoaCopilotProvider, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
+import { ByoaCopilotProvider, useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
 import {
   Sheet,
   SheetContent,
@@ -30,7 +30,7 @@ export function AppShell({ children }: AppShellProps) {
 
 function AppShellFrame({ children }: AppShellProps) {
   const pathname = usePathname();
-  const { open: byoaOpen } = useByoaCopilot();
+  const { open: byoaOpen } = useByoaCopilotStatus();
   const { collapsed, toggle, hydrated } = useSidebarState();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 

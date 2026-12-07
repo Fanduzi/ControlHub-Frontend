@@ -9,6 +9,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -161,25 +162,7 @@ function toCredentialPageSizeFromValue(
 // ---------------------------------------------------------------------------
 
 function useIsMobile(breakpoint = MOBILE_BREAKPOINT): boolean {
-  const [isMobile, setIsMobile] = useState(() => {
-    if (typeof window !== "undefined" && window.matchMedia) {
-      return !window.matchMedia(`(min-width: ${breakpoint}px)`).matches;
-    }
-    return false;
-  });
-
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-
-    const mql = window.matchMedia?.(`(min-width: ${breakpoint}px)`);
-    if (!mql) return;
-
-    const handler = (e: MediaQueryListEvent) => setIsMobile(!e.matches);
-    mql.addEventListener("change", handler);
-    return () => mql.removeEventListener("change", handler);
-  }, [breakpoint]);
-
-  return isMobile;
+  return !useMediaQuery(`(min-width: ${breakpoint}px)`, true);
 }
 
 // ---------------------------------------------------------------------------
@@ -259,8 +242,26 @@ export function QueryCredentialSettings({
   const targetFetchInitializedRef = useRef(false);
   const targetFetchControllerRef = useRef<AbortController | null>(null);
   const statusFetchGenerationRef = useRef(0);
+  const statusFetchControllerRef = useRef<AbortController | null>(null);
   const targetListIdsKeyRef = useRef("");
   const visibleTargetIdsKeyRef = useRef("");
+  const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
+
+  useEffect(() => {
+    const trimmed = filters.search.trim();
+    if (trimmed === "") {
+      setDebouncedSearch("");
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(trimmed);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [filters.search]);
+
+  useEffect(() => () => {
+    statusFetchControllerRef.current?.abort();
+  }, []);
 
   // --- Fetch all credential statuses with bounded fan-out ---
   // Each fetch unit is one addressable connection row: (resourceId) for
@@ -272,6 +273,9 @@ export function QueryCredentialSettings({
     async (targetsForPage: QueryTarget[]) => {
       const generation = statusFetchGenerationRef.current + 1;
       statusFetchGenerationRef.current = generation;
+      statusFetchControllerRef.current?.abort();
+      const controller = new AbortController();
+      statusFetchControllerRef.current = controller;
       const targetPageGeneration = targetFetchGenerationRef.current;
       const targetIdsKey = targetsForPage
         .map((target) => target.resourceId)
@@ -307,14 +311,20 @@ export function QueryCredentialSettings({
 
       // Process in batches of FAN_OUT_CONCURRENCY
       for (let i = 0; i < fetchUnits.length; i += FAN_OUT_CONCURRENCY) {
+        if (controller.signal.aborted) {
+          return;
+        }
         const batch = fetchUnits.slice(i, i + FAN_OUT_CONCURRENCY);
         const results = await Promise.allSettled(
           batch.map((unit) =>
-            getQueryCredential(unit.resourceId, unit.database),
+            getQueryCredential(unit.resourceId, unit.database, {
+              signal: controller.signal,
+            }),
           ),
         );
 
         if (
+          controller.signal.aborted ||
           statusFetchGenerationRef.current !== generation ||
           targetFetchGenerationRef.current !== targetPageGeneration ||
           targetListIdsKeyRef.current !== targetIdsKey
@@ -339,6 +349,7 @@ export function QueryCredentialSettings({
       }
 
       if (
+        !controller.signal.aborted &&
         statusFetchGenerationRef.current === generation &&
         targetFetchGenerationRef.current === targetPageGeneration &&
         targetListIdsKeyRef.current === targetIdsKey
@@ -412,7 +423,7 @@ export function QueryCredentialSettings({
     targetFetchControllerRef.current?.abort();
     const controller = new AbortController();
     targetFetchControllerRef.current = controller;
-    const trimmedQuery = filters.search.trim();
+    const trimmedQuery = debouncedSearch.trim();
 
     const loadTargets = async () => {
       setTargetsLoading(true);
@@ -462,7 +473,7 @@ export function QueryCredentialSettings({
       });
 
     return () => controller.abort();
-  }, [filters.engine, filters.search, isAdmin, page, pageSize, t]);
+  }, [debouncedSearch, filters.engine, isAdmin, page, pageSize, t]);
 
   // --- Unique values for filter dropdowns ---
   const environments = useMemo(
@@ -737,39 +748,41 @@ export function QueryCredentialSettings({
                 : t("detail.title", { name: "" })}
             </DialogTitle>
           </DialogHeader>
-          {latchedDialogTarget !== null && (
-            <CredentialDetailPanel
-              key={credentialRowKey(latchedDialogTarget.resourceId, latchedDialogTarget.database)}
-              target={
-                targetList.find(
-                  (t) => t.resourceId === latchedDialogTarget.resourceId,
-                ) ?? targetList[0]
-              }
-              database={latchedDialogTarget.database}
-              onCredentialChanged={(database, saved) => {
-                if (!database) {
-                  void fetchAllCredentialStatuses(targetList);
-                  return;
-                }
-                const targetId = latchedDialogTarget.resourceId;
-                setTargetList((current) => current.map((item) => {
-                  if (item.resourceId !== targetId) return item;
-                  const connections = (item.connections ?? []).filter((entry) => entry.database !== database);
-                  if (saved?.configured && saved.defaultSchema) {
-                    connections.push({
-                      database,
-                      defaultSchema: saved.defaultSchema,
-                      enabled: saved.enabled,
-                      environmentPolicy: saved.environmentPolicy,
-                      runtime: saved.runtimeStatus,
-                    });
+          {latchedDialogTarget !== null && (() => {
+            const matchedTarget = targetList.find(
+              (item) => item.resourceId === latchedDialogTarget.resourceId,
+            );
+            if (!matchedTarget) return null;
+            return (
+              <CredentialDetailPanel
+                key={credentialRowKey(latchedDialogTarget.resourceId, latchedDialogTarget.database)}
+                target={matchedTarget}
+                database={latchedDialogTarget.database}
+                onCredentialChanged={(database, saved) => {
+                  if (!database) {
+                    void fetchAllCredentialStatuses(targetList);
+                    return;
                   }
-                  return { ...item, connections };
-                }));
-              }}
-              onClose={() => setDialogTarget(null)}
-            />
-          )}
+                  const targetId = latchedDialogTarget.resourceId;
+                  setTargetList((current) => current.map((item) => {
+                    if (item.resourceId !== targetId) return item;
+                    const connections = (item.connections ?? []).filter((entry) => entry.database !== database);
+                    if (saved?.configured && saved.defaultSchema) {
+                      connections.push({
+                        database,
+                        defaultSchema: saved.defaultSchema,
+                        enabled: saved.enabled,
+                        environmentPolicy: saved.environmentPolicy,
+                        runtime: saved.runtimeStatus,
+                      });
+                    }
+                    return { ...item, connections };
+                  }));
+                }}
+                onClose={() => setDialogTarget(null)}
+              />
+            );
+          })()}
         </DialogContent>
       </Dialog>
       {targetsLoading && <span className="sr-only">Loading query targets</span>}

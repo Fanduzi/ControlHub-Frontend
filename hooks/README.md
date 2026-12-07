@@ -7,6 +7,8 @@ Shared React lifecycle hooks.
 | File | Responsibility |
 |---|---|
 | `use-debounce.ts` | Returns a stable delayed callback, replacing pending calls and cancelling pending work when its owner unmounts or when `cancel()` is invoked (e.g. a Clear filters action racing a pending keystroke) |
+| `use-latched-value.ts` | Latches the last non-nullish value across exit transitions so closing sheets/popups keep rendering content until unmounted |
+| `use-media-query.ts` | SSR- and test-safe `useSyncExternalStore` wrapper around `window.matchMedia` for responsive breakpoints |
 
 ## Interfaces
 

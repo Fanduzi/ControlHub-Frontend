@@ -499,7 +499,9 @@ export function QueryObjectExplorer({ targetId, store, onPreviewRequest, connect
       next.set(database, { items: listing.items, status: listing.status, errorCode: listing.errorCode });
     }
     return next;
-  }, [isPostgres, pgDatabases, store, targetId]);
+    // store.getSchemas is a pure read over catalog state — version bump re-derives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalogVersion invalidates the read.
+  }, [isPostgres, pgDatabases, store, targetId, catalogVersion]);
 
   const objectListings = useMemo(() => {
     const next = new Map<string, ObjectListingState>();
@@ -527,7 +529,9 @@ export function QueryObjectExplorer({ targetId, store, onPreviewRequest, connect
       }
     }
     return next;
-  }, [databaseListing, expandedSchemas, isPostgres, queries, store, targetId]);
+    // store.getObjects is a pure read over catalog state — version bump re-derives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalogVersion invalidates the read.
+  }, [databaseListing, expandedSchemas, isPostgres, queries, store, targetId, catalogVersion]);
 
   const loadMoreObjects = useCallback(
     (scope: string) => {

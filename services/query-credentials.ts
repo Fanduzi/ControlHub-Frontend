@@ -38,10 +38,12 @@ export function testQueryConnection(
 export async function getQueryCredential(
   targetResourceId: number,
   database?: string,
+  options?: { signal?: AbortSignal },
 ): Promise<QueryCredentialStatusResponse> {
-  return apiClient<QueryCredentialStatusResponse>(
-    credentialPath(targetResourceId, database),
-  );
+  const path = credentialPath(targetResourceId, database);
+  return options?.signal
+    ? apiClient<QueryCredentialStatusResponse>(path, { signal: options.signal })
+    : apiClient<QueryCredentialStatusResponse>(path);
 }
 
 /**
