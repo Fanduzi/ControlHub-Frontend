@@ -26,6 +26,45 @@ function rejectCrossOrigin(
   return null;
 }
 
+/** Maximum login JSON body size (16 KiB). */
+const MAX_LOGIN_BODY_BYTES = 16 * 1024;
+
+async function readBoundedLoginJson(
+  request: NextRequest,
+): Promise<{ ok: true; body: unknown } | { ok: false; status: 400 | 413 }> {
+  const contentLength = Number(request.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_LOGIN_BODY_BYTES) {
+    return { ok: false, status: 413 };
+  }
+  if (!request.body) {
+    return { ok: false, status: 400 };
+  }
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_LOGIN_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false, status: 413 };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    await reader.cancel().catch(() => undefined);
+    return { ok: false, status: 400 };
+  }
+  try {
+    const raw = Buffer.concat(chunks).toString("utf8");
+    return { ok: true, body: JSON.parse(raw) };
+  } catch {
+    return { ok: false, status: 400 };
+  }
+}
+
 /**
  * Interactive login: backend login server-side, seal the bearer and trusted
  * operator identity into the Operator Session cookie, return identity + role
@@ -40,12 +79,13 @@ export async function login(request: NextRequest): Promise<NextResponse> {
   const originError = rejectCrossOrigin(request, config.value);
   if (originError) return originError;
 
-  let body: unknown;
-  try {
-    body = await request.json();
-  } catch {
-    return bffJson(400, "invalid-request");
+  const parsed = await readBoundedLoginJson(request);
+  if (!parsed.ok) {
+    return parsed.status === 413
+      ? bffJson(413, "payload-too-large")
+      : bffJson(400, "invalid-request");
   }
+  const body = parsed.body;
 
   const { email, password } =
     typeof body === "object" && body !== null

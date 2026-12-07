@@ -16,6 +16,27 @@ const PROXY_TIMEOUT_MS = 30_000;
 /** Maximum request body the BFF buffers for forwarding (10 MiB). */
 const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024;
 
+/** Maximum upstream response body the BFF buffers (16 MiB). */
+const MAX_PROXY_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+/** Hop-by-hop response headers stripped before returning to the browser. */
+const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
+  "connection",
+  "keep-alive",
+  "proxy-authenticate",
+  "proxy-authorization",
+  "te",
+  "trailer",
+  "transfer-encoding",
+  "upgrade",
+]);
+
+/** Upstream content types refused at the BFF JSON boundary to prevent XSS. */
+const BLOCKED_RESPONSE_CONTENT_TYPES = new Set([
+  "text/html",
+  "application/xhtml+xml",
+]);
+
 /** Request headers never forwarded upstream; the BFF owns authentication. */
 const FORBIDDEN_HEADERS = new Set([
   "authorization",
@@ -46,36 +67,103 @@ function clientGoneResponse(): NextResponse {
   });
 }
 
-/** Upstream path prefixes the BFF must never forward (token-minting, etc.). */
-const BLOCKED_PATH_PREFIXES = ["auth"];
+/** Upstream path prefixes the BFF must never forward (token-minting, docs, etc.). */
+const BLOCKED_PATH_PREFIXES = ["auth", "docs", "openapi.yaml"];
+
+function isInvalidPathSegment(segment: string): boolean {
+  return (
+    segment.length === 0 ||
+    segment === "." ||
+    segment === ".." ||
+    /[/\\\0]/.test(segment)
+  );
+}
 
 function isBlockedProxyPath(path: string[]): boolean {
+  if (path.length === 0 || path.some(isInvalidPathSegment)) {
+    return true;
+  }
   const head = path[0]?.toLowerCase() ?? "";
   return BLOCKED_PATH_PREFIXES.includes(head);
 }
 
+function isBlockedUpstreamContentType(contentType: string | null): boolean {
+  if (!contentType) return false;
+  const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  return BLOCKED_RESPONSE_CONTENT_TYPES.has(mediaType);
+}
+
 /**
- * Copy upstream response headers into the proxied response. Set-Cookie and
- * access-control-* headers are never forwarded: the backend must not mint
- * browser cookies or a CORS policy through the BFF. Everything else,
- * including Location on 3xx redirects, is preserved, but Cache-Control is
- * always overridden to no-store so sensitive proxied payloads are never
- * cached by browsers or intermediaries.
+ * Copy upstream response headers into the proxied response. Set-Cookie,
+ * access-control-*, and hop-by-hop headers are never forwarded: the backend
+ * must not mint browser cookies, a CORS policy, or transport-framing headers
+ * through the BFF. Everything else, including Location on 3xx redirects, is
+ * preserved, while Cache-Control is always overridden to no-store and
+ * X-Content-Type-Options to nosniff.
  */
 function upstreamResponseHeaders(upstream: Response): Headers {
+  const connectionTokens = new Set(
+    (upstream.headers.get("connection") ?? "")
+      .split(",")
+      .map((token) => token.trim().toLowerCase())
+      .filter(Boolean),
+  );
   const headers = new Headers();
   for (const [name, value] of upstream.headers) {
     const lower = name.toLowerCase();
-    if (lower === "set-cookie" || lower.startsWith("access-control-")) {
+    if (
+      lower === "set-cookie" ||
+      lower.startsWith("access-control-") ||
+      HOP_BY_HOP_RESPONSE_HEADERS.has(lower) ||
+      connectionTokens.has(lower)
+    ) {
       continue;
     }
     headers.set(name, value);
   }
   headers.set("cache-control", "no-store");
+  headers.set("x-content-type-options", "nosniff");
   if (!headers.has("content-type")) {
     headers.set("content-type", "application/json");
   }
   return headers;
+}
+
+/**
+ * Buffer the upstream response body with a hard size cap so an oversized
+ * backend payload cannot exhaust BFF memory.
+ */
+async function readUpstreamBody(
+  upstream: Response,
+): Promise<{ ok: true; body: Buffer } | { ok: false }> {
+  const contentLength = Number(upstream.headers.get("content-length") ?? "0");
+  if (Number.isFinite(contentLength) && contentLength > MAX_PROXY_RESPONSE_BYTES) {
+    await upstream.body?.cancel().catch(() => undefined);
+    return { ok: false };
+  }
+  if (!upstream.body) {
+    return { ok: true, body: Buffer.alloc(0) };
+  }
+
+  const reader = upstream.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_PROXY_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return { ok: false };
+      }
+      chunks.push(value);
+    }
+    return { ok: true, body: Buffer.concat(chunks) };
+  } catch (error) {
+    await reader.cancel().catch(() => undefined);
+    throw error;
+  }
 }
 
 /**
@@ -152,9 +240,20 @@ async function handleProxy(
   }
 
   const incoming = new URL(request.url);
-  const target = new URL(resolveBffBackendBaseUrl());
+  const base = new URL(resolveBffBackendBaseUrl());
+  const target = new URL(base);
   target.pathname = `/${path.map((segment) => encodeURIComponent(segment)).join("/")}`;
   target.search = incoming.search;
+
+  const normalizedHead =
+    target.pathname.split("/").filter(Boolean)[0]?.toLowerCase() ?? "";
+  if (
+    target.origin !== base.origin ||
+    normalizedHead.length === 0 ||
+    BLOCKED_PATH_PREFIXES.includes(normalizedHead)
+  ) {
+    return bffJson(404, "not-found");
+  }
 
   const headers = new Headers();
   for (const [name, value] of request.headers) {
@@ -204,6 +303,11 @@ async function handleProxy(
       return response;
     }
 
+    if (isBlockedUpstreamContentType(upstream.headers.get("content-type"))) {
+      await upstream.body?.cancel().catch(() => undefined);
+      return bffJson(502, "service-unavailable");
+    }
+
     // 403 and other non-401 statuses keep the session and forward the
     // upstream body so product messages (disclosure policy, validation,
     // etc.) survive.
@@ -220,8 +324,11 @@ async function handleProxy(
     // The composite signal stays armed through the body read: a mid-body
     // cancel or drop rejects here and is classified by the catch below,
     // never forwarded as a raw stream error.
-    const upstreamBody = Buffer.from(await upstream.arrayBuffer());
-    return new NextResponse(upstreamBody, {
+    const upstreamBody = await readUpstreamBody(upstream);
+    if (!upstreamBody.ok) {
+      return bffJson(502, "service-unavailable");
+    }
+    return new NextResponse(new Uint8Array(upstreamBody.body), {
       status: upstream.status,
       headers: responseHeaders,
     });
