@@ -277,6 +277,15 @@ const RESULT_COLUMN_MAX_WIDTH = 640;
 const RESULT_COLUMN_DEFAULT_WIDTH = 160;
 const RESULT_COLUMN_KEY_STEP = 16;
 
+export const RESULT_TABLE_VIRTUALIZATION_THRESHOLD = 60;
+const RESULT_ROW_ESTIMATED_HEIGHT: Record<QueryResultDensity, number> = {
+  compact: 28,
+  default: 36,
+  comfortable: 44,
+};
+const RESULT_VIRTUAL_DEFAULT_VIEWPORT_HEIGHT = 480;
+const RESULT_VIRTUAL_OVERSCAN = 10;
+
 function formatStatNumber(value: number): string {
   if (Number.isInteger(value)) return String(value);
   if (Math.abs(value) < 1e-6 && value !== 0) {
@@ -368,16 +377,52 @@ export function ResultTable({
   const resizeDrag = useRef<{ pointerId: number; column: number; startX: number; width: number } | null>(null);
   const scrollportRef = useRef<HTMLDivElement>(null);
   const [scrollportWidth, setScrollportWidth] = useState(0);
+  const [scrollportHeight, setScrollportHeight] = useState(0);
+  const [scrollTop, setScrollTop] = useState(0);
+  const pendingFocusRef = useRef<ResultCellPoint | null>(null);
+
+  const rowCount = rows.length;
+  const virtualized = !transposed && rowCount > RESULT_TABLE_VIRTUALIZATION_THRESHOLD;
+  const estimatedRowHeight = RESULT_ROW_ESTIMATED_HEIGHT[density];
+  const effectiveViewportHeight =
+    scrollportHeight > 0 ? scrollportHeight : RESULT_VIRTUAL_DEFAULT_VIEWPORT_HEIGHT;
+  const maxVirtualScrollTop = Math.max(0, rowCount * estimatedRowHeight - effectiveViewportHeight);
+  const clampedScrollTop = virtualized ? Math.max(0, Math.min(scrollTop, maxVirtualScrollTop)) : 0;
+  const rawStartRow = virtualized ? Math.floor(clampedScrollTop / estimatedRowHeight) : 0;
+  const visibleRowSpan = virtualized ? Math.max(1, Math.ceil(effectiveViewportHeight / estimatedRowHeight)) : rowCount;
+  const virtualStartRow = virtualized ? Math.max(0, rawStartRow - RESULT_VIRTUAL_OVERSCAN) : 0;
+  const virtualEndRow = virtualized
+    ? Math.min(rowCount, rawStartRow + visibleRowSpan + RESULT_VIRTUAL_OVERSCAN)
+    : rowCount;
+  const topSpacerHeight = virtualized ? virtualStartRow * estimatedRowHeight : 0;
+  const bottomSpacerHeight = virtualized ? Math.max(0, (rowCount - virtualEndRow) * estimatedRowHeight) : 0;
+  const fallbackTabRow =
+    virtualized && activeCell.row >= 0 && (activeCell.row < virtualStartRow || activeCell.row >= virtualEndRow)
+      ? Math.min(rowCount - 1, Math.max(virtualStartRow, rawStartRow))
+      : null;
 
   useEffect(() => {
     const scrollport = scrollportRef.current;
-    if (!scrollport || !pageViewEnabled || transposed || typeof ResizeObserver === "undefined") return;
-    const measure = () => setScrollportWidth(scrollport.clientWidth);
+    if (!scrollport || (!pageViewEnabled && !virtualized) || transposed || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      setScrollportWidth(scrollport.clientWidth);
+      setScrollportHeight(scrollport.clientHeight);
+    };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(scrollport);
     return () => observer.disconnect();
-  }, [pageViewEnabled, transposed, deliveredRows.length]);
+  }, [pageViewEnabled, virtualized, transposed, deliveredRows.length]);
+
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    const el = cellRefs.current.get(`${pending.row},${pending.col}`);
+    if (el) {
+      pendingFocusRef.current = null;
+      el.focus();
+    }
+  }, [virtualStartRow, virtualEndRow, activeCell]);
 
   // Reserve room for scrolling columns where possible without shrinking below the minimum.
   const frozenMaxWidth = visibleColumns.length > 1 && scrollportWidth > 0
@@ -430,7 +475,38 @@ export function ResultTable({
   }
 
   function focusCell(row: number, col: number) {
-    cellRefs.current.get(`${row},${col}`)?.focus();
+    const el = cellRefs.current.get(`${row},${col}`);
+    if (el) {
+      pendingFocusRef.current = null;
+      el.focus();
+      return;
+    }
+    pendingFocusRef.current = { row, col };
+  }
+
+  function ensureRowVisible(targetRow: number) {
+    if (!virtualized || targetRow < 0) return;
+    const rowTop = targetRow * estimatedRowHeight;
+    const rowBottom = rowTop + estimatedRowHeight;
+    let nextScrollTop = clampedScrollTop;
+    if (rowTop < clampedScrollTop) {
+      nextScrollTop = rowTop;
+    } else if (rowBottom > clampedScrollTop + effectiveViewportHeight) {
+      nextScrollTop = Math.min(maxVirtualScrollTop, rowBottom - effectiveViewportHeight);
+    }
+    if (nextScrollTop !== clampedScrollTop) {
+      if (scrollportRef.current) {
+        scrollportRef.current.scrollTop = nextScrollTop;
+      }
+      setScrollTop(nextScrollTop);
+    }
+  }
+
+  function resetScrollPosition() {
+    if (scrollportRef.current) {
+      scrollportRef.current.scrollTop = 0;
+    }
+    setScrollTop(0);
   }
 
   // Selection for copy (distinct from keyboard focus): an anchor/end pair
@@ -455,8 +531,6 @@ export function ResultTable({
       }
     };
   }, []);
-
-  const rowCount = rows.length;
 
   // Per-cell truncation flags follow the validated matrix positionally — the
   // grid never re-derives them from value length or column names.
@@ -594,6 +668,7 @@ export function ResultTable({
     setSelection(null);
     setSelectedHeader(null);
     setActiveCell(active);
+    resetScrollPosition();
   }
 
   function toggleColumn(index: number) {
@@ -652,6 +727,7 @@ export function ResultTable({
       };
       if (event.shiftKey && row >= 0) selectCellAt(next, activeCell);
       setActiveCell(next);
+      ensureRowVisible(next.row);
       focusCell(next.row, next.col);
       return;
     }
@@ -1061,7 +1137,15 @@ export function ResultTable({
           )}
         />
       ) : (
-        <div ref={scrollportRef} className="overflow-x-auto rounded-lg border border-border"
+        <div
+          ref={scrollportRef}
+          data-testid="result-table-scrollport"
+          data-virtualized={virtualized ? "true" : undefined}
+          onScroll={virtualized ? (event) => setScrollTop(event.currentTarget.scrollTop) : undefined}
+          className={cn(
+            "rounded-lg border border-border",
+            virtualized ? "max-h-[60vh] overflow-auto" : "overflow-x-auto",
+          )}
           style={frozenColumn === undefined ? undefined : { scrollPaddingInlineStart: displayedWidth(frozenColumn) }}>
           <span id={gridDescriptionId} className="sr-only">
             {t("result.gridSelectionHelp")}{pageViewEnabled ? ` ${t("result.sortKeyboardHelp")}` : ""}
@@ -1072,6 +1156,7 @@ export function ResultTable({
             style={{ width: visibleColumns.reduce((sum, index) => sum + displayedWidth(index), 0) }}
             aria-multiselectable="true"
             aria-describedby={gridDescriptionId}
+            aria-rowcount={virtualized ? rowCount + 1 : undefined}
             onKeyDown={handleGridKeyDown}
           >
             <colgroup>
@@ -1079,8 +1164,11 @@ export function ResultTable({
                 <col key={index} style={{ width: displayedWidth(index) }} />
               ))}
             </colgroup>
-            <thead>
-              <tr className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <thead className={virtualized ? "sticky top-0 z-20 bg-background" : undefined}>
+              <tr
+                aria-rowindex={virtualized ? 1 : undefined}
+                className="border-b border-border bg-muted/30 text-left text-xs uppercase tracking-wide text-muted-foreground"
+              >
                 {visibleColumns.map((colIndex) => {
                   const column = columns[colIndex]!;
                   const isActive =
@@ -1115,7 +1203,9 @@ export function ResultTable({
                         "cursor-default select-none font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
                         densityClass,
                         "pr-5",
-                        frozen ? "sticky start-0 z-20 bg-background shadow-[1px_0_var(--border)]" : "relative",
+                        frozen
+                          ? cn("sticky start-0 bg-background shadow-[1px_0_var(--border)]", virtualized ? "z-30" : "z-20")
+                          : "relative",
                         isSelected && "ring-2 ring-inset ring-ring",
                       )}
                     >
@@ -1167,47 +1257,75 @@ export function ResultTable({
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, rowIndex) => (
-                <tr key={rowIndex} className="border-b border-border/60">
-                  {visibleColumns.map((cellIndex) => {
-                    const cell = row[cellIndex]!;
-                    const frozen = cellIndex === frozenColumn;
-                    const isActive = activeCell?.row === rowIndex && activeCell.col === cellIndex;
-                    const isSelected = !!range &&
-                      rowIndex >= range.top && rowIndex <= range.bottom &&
-                      cellIndex >= range.left && cellIndex <= range.right;
-                    return (
-                      <td
-                        key={cellIndex}
-                        ref={(el) => setCellRef(rowIndex, cellIndex, el)}
-                        tabIndex={isActive ? 0 : -1}
-                        onMouseDown={(event) => { if (event.shiftKey) event.preventDefault(); }}
-                        onClick={(event) => handleCellClick(rowIndex, cellIndex, event.shiftKey)}
-                        onFocus={() => setActiveCell({ row: rowIndex, col: cellIndex })}
-                        data-selected={isSelected ? "" : undefined}
-                        aria-selected={isSelected}
-                        data-frozen-column={frozen ? "" : undefined}
-                        className={cn(
-                          "cursor-default focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
-                          densityClass,
-                          frozen && "sticky start-0 z-10 bg-background shadow-[1px_0_var(--border)]",
-                          isSelected && isMultiCell && !frozen && "bg-primary/10",
-                          isSelected && (isMultiCell
-                            ? "ring-1 ring-inset ring-primary/40"
-                            : "ring-2 ring-inset ring-ring"),
-                        )}
-                      >
-                        <ResultCell
-                          value={cell}
-                          truncated={isCellTruncated(rowIndex, cellIndex)}
-                          nullMarkerLabel={nullMarkerLabel}
-                          cellTruncatedLabel={cellTruncatedLabel}
-                        />
-                      </td>
-                    );
-                  })}
+              {topSpacerHeight > 0 ? (
+                <tr aria-hidden="true" data-testid="result-virtual-spacer-top">
+                  <td
+                    colSpan={visibleColumns.length}
+                    className="border-0 p-0"
+                    style={{ height: topSpacerHeight }}
+                  />
                 </tr>
-              ))}
+              ) : null}
+              {rows.slice(virtualStartRow, virtualEndRow).map((row, sliceOffset) => {
+                const rowIndex = virtualStartRow + sliceOffset;
+                return (
+                  <tr
+                    key={rowIndex}
+                    aria-rowindex={virtualized ? rowIndex + 2 : undefined}
+                    data-row-index={virtualized ? rowIndex : undefined}
+                    className="border-b border-border/60"
+                  >
+                    {visibleColumns.map((cellIndex) => {
+                      const cell = row[cellIndex]!;
+                      const frozen = cellIndex === frozenColumn;
+                      const isActive =
+                        (activeCell?.row === rowIndex && activeCell.col === cellIndex) ||
+                        (fallbackTabRow === rowIndex && activeCell.col === cellIndex);
+                      const isSelected = !!range &&
+                        rowIndex >= range.top && rowIndex <= range.bottom &&
+                        cellIndex >= range.left && cellIndex <= range.right;
+                      return (
+                        <td
+                          key={cellIndex}
+                          ref={(el) => setCellRef(rowIndex, cellIndex, el)}
+                          tabIndex={isActive ? 0 : -1}
+                          onMouseDown={(event) => { if (event.shiftKey) event.preventDefault(); }}
+                          onClick={(event) => handleCellClick(rowIndex, cellIndex, event.shiftKey)}
+                          onFocus={() => setActiveCell({ row: rowIndex, col: cellIndex })}
+                          data-selected={isSelected ? "" : undefined}
+                          aria-selected={isSelected}
+                          data-frozen-column={frozen ? "" : undefined}
+                          className={cn(
+                            "cursor-default focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
+                            densityClass,
+                            frozen && "sticky start-0 z-10 bg-background shadow-[1px_0_var(--border)]",
+                            isSelected && isMultiCell && !frozen && "bg-primary/10",
+                            isSelected && (isMultiCell
+                              ? "ring-1 ring-inset ring-primary/40"
+                              : "ring-2 ring-inset ring-ring"),
+                          )}
+                        >
+                          <ResultCell
+                            value={cell}
+                            truncated={isCellTruncated(rowIndex, cellIndex)}
+                            nullMarkerLabel={nullMarkerLabel}
+                            cellTruncatedLabel={cellTruncatedLabel}
+                          />
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
+              })}
+              {bottomSpacerHeight > 0 ? (
+                <tr aria-hidden="true" data-testid="result-virtual-spacer-bottom">
+                  <td
+                    colSpan={visibleColumns.length}
+                    className="border-0 p-0"
+                    style={{ height: bottomSpacerHeight }}
+                  />
+                </tr>
+              ) : null}
             </tbody>
           </table>
         </div>

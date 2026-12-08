@@ -14,7 +14,8 @@ Settings-page controls and administrator-gated entry points.
 | `query-approval-entry.tsx` | Links all authenticated operators to `/settings/query-approvals` (hydration-safe role-adapted CTA). |
 | `query-approvals-page.tsx` | Controlled query access & export approval workflow UI: admin Approval queue (`pending`/`active`/`all` filters + approve/reject/revoke decision dialog) and operator My requests (`scope=mine` + submit/cancel). |
 | `query-credential-entry.tsx` | Links administrators to query credential management. |
-| `query-credential-settings.tsx` | Manages saved connection metadata, first PostgreSQL database registration and explicit connectivity tests for non-production MySQL and PostgreSQL. Composite rows always use a database selector. |
+| `query-credential-settings.tsx` | Orchestrates credential pagination, fan-out status loading, filtering, selection, and the detail modal for MySQL and composite PostgreSQL rows. |
+| `query-credentials/` | Cohesive sub-modules for `QueryCredentialSettings`: `helpers.ts` (fetch units, page size, tone/policy helpers), `coverage-and-filters.tsx` (summary cards, filters, bulk bar, pagination), `bulk-dialogs.tsx` (bulk apply/remove dialogs and results), `operations-table.tsx` (desktop rows and mobile cards), and `credential-detail-panel.tsx` (per-target credential form and connection test). |
 | `query-disclosure-entry.tsx` | Links administrators to disclosure policies. |
 | `query-disclosure-catalog.tsx` | Browses the saved MySQL database or PostgreSQL default schema, shows policy status and supplies an exact scope to the existing edit dialog. |
 | `query-disclosure-settings.tsx` | Manages disclosure policies with scoped or all-environment target search and pagination. |
