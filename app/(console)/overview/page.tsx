@@ -21,11 +21,12 @@ export default async function OverviewPage({
   const resolvedScope = environmentSlug
     ? await resolveEnvironmentSlugToId({ environmentSlug })
     : persistedEnvironmentId === null ? {} : { environmentId: persistedEnvironmentId };
-  const { attentionResources, resources, metrics } = resolvedScope === null
+  const { attentionResources, resources, metrics, hasMissingHealthObservation } = resolvedScope === null
     ? {
       attentionResources: [],
       resources: [],
       metrics: { total: 0, critical: 0, warning: 0, pending: 0 },
+      hasMissingHealthObservation: false,
     }
     : await listOverviewResourceViewModels(resolvedScope);
 
@@ -40,6 +41,7 @@ export default async function OverviewPage({
         resources={resources}
         attentionResources={attentionResources}
         metrics={metrics}
+        hasMissingHealthObservation={hasMissingHealthObservation}
       />
     </div>
   );

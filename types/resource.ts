@@ -1,3 +1,5 @@
+import type { Environment, Owner } from "@/types/settings";
+
 export type ResourceType =
   | "host"
   | "database_instance"
@@ -174,6 +176,7 @@ export type PageInfo = {
 };
 
 export type ResourceListParams = {
+  id?: number | number[];
   resourceType?: string | string[];
   resourceSubtype?: string | string[];
   environmentId?: number | number[];
@@ -192,6 +195,19 @@ export type ResourceListParams = {
 export type ResourceListResponse = {
   items: Resource[];
   pageInfo: PageInfo;
+};
+
+export type OverviewSummaryResponse = {
+  metrics: {
+    total: number;
+    critical: number;
+    warning: number;
+    pending: number;
+  };
+  hasMissingHealthObservation: boolean;
+  attentionResources: Resource[];
+  environments: Environment[];
+  owners: Owner[];
 };
 
 export type ResourceProfileValue = string | number | boolean | null;

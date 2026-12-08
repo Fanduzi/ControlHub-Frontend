@@ -1,6 +1,7 @@
 import { apiClient } from "@/services/api-client";
 import type {
   QueryConnectionTestResult,
+  QueryCredentialBatchStatusResponse,
   QueryCredentialStatusResponse,
   QueryCredentialUpsertRequest,
 } from "@/types/query-credential";
@@ -44,6 +45,46 @@ export async function getQueryCredential(
   return options?.signal
     ? apiClient<QueryCredentialStatusResponse>(path, { signal: options.signal })
     : apiClient<QueryCredentialStatusResponse>(path);
+}
+
+const MAX_CREDENTIAL_BATCH_TARGETS = 100;
+
+/**
+ * Batch-fetch credential metadata statuses for multiple query targets in a
+ * single request (chunked at 100 unique IDs). Never returns DSNs or secrets.
+ */
+export async function getQueryCredentialsBatch(
+  targetResourceIds: readonly number[],
+  options?: { signal?: AbortSignal },
+): Promise<QueryCredentialBatchStatusResponse> {
+  const unique = [
+    ...new Set(targetResourceIds.filter((id) => Number.isSafeInteger(id) && id > 0)),
+  ];
+  if (unique.length === 0) {
+    return { items: [] };
+  }
+
+  const chunks: number[][] = [];
+  for (let i = 0; i < unique.length; i += MAX_CREDENTIAL_BATCH_TARGETS) {
+    chunks.push(unique.slice(i, i + MAX_CREDENTIAL_BATCH_TARGETS));
+  }
+
+  const responses = await Promise.all(
+    chunks.map((chunk) => {
+      const searchParams = new URLSearchParams();
+      for (const id of chunk) {
+        searchParams.append("targetId", String(id));
+      }
+      const path = `/query-targets/credentials?${searchParams.toString()}`;
+      return options?.signal
+        ? apiClient<QueryCredentialBatchStatusResponse>(path, { signal: options.signal })
+        : apiClient<QueryCredentialBatchStatusResponse>(path);
+    }),
+  );
+
+  return {
+    items: responses.flatMap((response) => response.items),
+  };
 }
 
 /**

@@ -1,5 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
+import { gzipSync } from "node:zlib";
 
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -869,5 +870,44 @@ describe("BFF proxy path, header, and response hardening", () => {
       message: "service-unavailable",
     });
     expect(cancelled).toBe(true);
+  });
+
+  it("strips stale upstream content-encoding and content-length after fetch decompression", async () => {
+    stubBffEnv();
+    const payload = JSON.stringify({
+      items: Array.from({ length: 40 }, (_, i) => ({
+        id: i + 1,
+        name: `controlhub-resource-${i + 1}`,
+      })),
+    });
+    const fetchMock = vi.fn(async () =>
+      new Response(payload, {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "content-encoding": "gzip",
+          "content-length": String(gzipSync(payload).byteLength),
+        },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    // Even when the browser advertises Accept-Encoding: gzip, the route handler
+    // strips stale upstream framing headers and returns the plain body so
+    // Next.js's HTTP compression layer compresses cleanly once without
+    // double-encoding or IPC header stripping.
+    const gzipReq = new NextRequest("http://localhost:3100/api/proxy/resources", {
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        "accept-encoding": "gzip, deflate",
+        cookie: `${SESSION_COOKIE_NAME}=${sealedCookieValue()}`,
+      },
+    });
+    const res = await GET(gzipReq, routeContext(["resources"]));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("content-length")).toBeNull();
+    expect(await res.text()).toBe(payload);
   });
 });

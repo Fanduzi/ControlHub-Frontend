@@ -62,6 +62,10 @@ export type QueryCredentialStatusResponse = {
   defaultSchema?: string;
 };
 
+export type QueryCredentialBatchStatusResponse = {
+  items: QueryCredentialStatusResponse[];
+};
+
 /**
  * Request body for PUT /query-targets/{id}/credential.
  *

@@ -27,6 +27,7 @@ type OverviewContentProps = {
   resources: ResourceListViewModel[];
   attentionResources: ResourceListViewModel[];
   metrics?: OverviewMetrics;
+  hasMissingHealthObservation?: boolean;
 };
 
 const SEVERITY_ORDER: Record<string, number> = {
@@ -127,9 +128,13 @@ export function OverviewContent({
   resources,
   attentionResources,
   metrics: metricsOverride,
+  hasMissingHealthObservation: missingHealthOverride,
 }: OverviewContentProps) {
   const t = useTranslations();
   const [isAttentionExpanded, setIsAttentionExpanded] = useState(false);
+
+  const missingHealthObservation =
+    missingHealthOverride ?? hasMissingCollectorHealthObservation(resources);
 
   const metrics = useMemo(
     () => metricsOverride ?? computeMetrics(resources),
@@ -226,7 +231,7 @@ export function OverviewContent({
         )}
       </DetailPanel>
 
-      {hasMissingCollectorHealthObservation(resources) && (
+      {missingHealthObservation && (
         <p
           data-testid="health-observation-hint"
           className="rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground"
@@ -238,7 +243,7 @@ export function OverviewContent({
       {/* Attention queue */}
       {visibleAttention.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border px-4 py-3 text-center text-sm text-muted-foreground">
-          {hasMissingCollectorHealthObservation(resources)
+          {missingHealthObservation
             ? t("pages.overview.attention.unknownHealthEmpty")
             : t("pages.overview.attention.emptyDescription")}
         </div>

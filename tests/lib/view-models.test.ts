@@ -9,6 +9,7 @@ import {
   getResourceById,
   getResourceProfileById,
   getOverviewMetrics,
+  getOverviewSummary,
   listAllResources,
   listResourcesByIds,
   listAttentionResources,
@@ -35,6 +36,7 @@ vi.mock("@/services/resources", () => ({
   listDatabaseResources: vi.fn(),
   listAttentionResources: vi.fn(),
   getOverviewMetrics: vi.fn(),
+  getOverviewSummary: vi.fn(),
 }));
 
 vi.mock("@/services/audits", () => ({
@@ -54,6 +56,7 @@ const mockedListResourceRelations = vi.mocked(listResourceRelations);
 const mockedListResources = vi.mocked(listResources);
 const mockedListAllResources = vi.mocked(listAllResources);
 const mockedListResourcesByIds = vi.mocked(listResourcesByIds);
+const mockedGetOverviewSummary = vi.mocked(getOverviewSummary);
 const mockedListEnvironments = vi.mocked(listEnvironments);
 const mockedListOwners = vi.mocked(listOwners);
 const mockedListResourceAuditEvents = vi.mocked(listResourceAuditEvents);
@@ -380,57 +383,25 @@ describe("getResourceViewModel", () => {
       displayName: "C Cluster",
     };
 
-    mockedListResources
-      .mockResolvedValueOnce({
-        items: [firstInstance, secondInstance],
-        pageInfo: {
-          page: 1,
-          pageSize: 4,
-          totalItems: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [firstCluster, secondCluster],
-        pageInfo: {
-          page: 1,
-          pageSize: 4,
-          totalItems: 2,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [],
-        pageInfo: {
-          page: 1,
-          pageSize: 4,
-          totalItems: 0,
-          totalPages: 0,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      });
+    mockedListResources.mockResolvedValueOnce({
+      items: [secondCluster, secondInstance],
+      pageInfo: {
+        page: 2,
+        pageSize: 2,
+        totalItems: 4,
+        totalPages: 2,
+        hasNextPage: false,
+        hasPreviousPage: true,
+      },
+    });
 
     const result = await listDatabaseResourceViewModels({ page: 2, pageSize: 2 });
 
-    expect(mockedListResources).toHaveBeenNthCalledWith(1, {
-      page: 1,
-      pageSize: 4,
-      resourceType: "database_instance",
-    });
-    expect(mockedListResources).toHaveBeenNthCalledWith(2, {
-      page: 1,
-      pageSize: 4,
-      resourceType: "database_cluster",
-    });
-    expect(mockedListResources).toHaveBeenNthCalledWith(3, {
-      page: 1,
-      pageSize: 4,
-      resourceType: "database_proxy",
+    expect(mockedListResources).toHaveBeenCalledTimes(1);
+    expect(mockedListResources).toHaveBeenCalledWith({
+      page: 2,
+      pageSize: 2,
+      resourceType: ["database_instance", "database_cluster", "database_proxy"],
     });
     expect(result.pageInfo).toEqual({
       page: 2,
@@ -515,40 +486,17 @@ describe("getResourceViewModel", () => {
       resourceSubtype: "mysql",
     };
 
-    mockedListResources
-      .mockResolvedValueOnce({
-        items: [instance],
-        pageInfo: {
-          page: 1,
-          pageSize: 20,
-          totalItems: 7,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [cluster],
-        pageInfo: {
-          page: 1,
-          pageSize: 20,
-          totalItems: 3,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [],
-        pageInfo: {
-          page: 1,
-          pageSize: 20,
-          totalItems: 0,
-          totalPages: 0,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      });
+    mockedListResources.mockResolvedValueOnce({
+      items: [instance, cluster],
+      pageInfo: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 10,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
 
     const result = await listDatabaseResourceViewModels({
       page: 1,
@@ -558,33 +506,16 @@ describe("getResourceViewModel", () => {
       q: "db-201",
     });
 
-    // resourceSubtype is passed to both backend calls
-    expect(mockedListResources).toHaveBeenNthCalledWith(1, {
+    expect(mockedListResources).toHaveBeenCalledTimes(1);
+    expect(mockedListResources).toHaveBeenCalledWith({
       page: 1,
       pageSize: 10,
-      resourceType: "database_instance",
-      resourceSubtype: "mysql",
-      environmentId: 42,
-      q: "db-201",
-    });
-    expect(mockedListResources).toHaveBeenNthCalledWith(2, {
-      page: 1,
-      pageSize: 10,
-      resourceType: "database_cluster",
-      resourceSubtype: "mysql",
-      environmentId: 42,
-      q: "db-201",
-    });
-    expect(mockedListResources).toHaveBeenNthCalledWith(3, {
-      page: 1,
-      pageSize: 10,
-      resourceType: "database_proxy",
+      resourceType: ["database_instance", "database_cluster", "database_proxy"],
       resourceSubtype: "mysql",
       environmentId: 42,
       q: "db-201",
     });
 
-    // totalItems = 7 + 3 = 10 (sum of backend totals, not items.length)
     expect(result.pageInfo.totalItems).toBe(10);
     expect(result.items).toHaveLength(2);
   });
@@ -666,36 +597,56 @@ describe("getResourceViewModel", () => {
 });
 
 describe("listOverviewResourceViewModels", () => {
-  it("counts posture from page totals and does not walk the unfiltered fleet", async () => {
-    const countPage = (totalItems: number) => ({
-      items: [],
-      pageInfo: {
-        page: 1,
-        pageSize: 1,
-        totalItems,
-        totalPages: Math.max(1, totalItems),
-        hasNextPage: totalItems > 1,
-        hasPreviousPage: false,
-      },
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("loads posture and attention queue in one aggregated summary request", async () => {
+    mockedGetOverviewSummary.mockResolvedValueOnce({
+      metrics: { total: 40, critical: 3, warning: 5, pending: 1 },
+      hasMissingHealthObservation: true,
+      attentionResources: [
+        {
+          ...resource,
+          healthStatus: "critical",
+        },
+      ],
+      environments: [
+        {
+          id: 1,
+          name: "Production",
+          slug: "prod",
+          description: "",
+          createdAt: "2026-04-12T12:00:00Z",
+        },
+      ],
+      owners: [
+        {
+          id: 1,
+          name: "DBA Team",
+          email: "dba@example.com",
+          createdAt: "2026-04-12T12:00:00Z",
+        },
+      ],
     });
-    mockedListResources
-      .mockResolvedValueOnce(countPage(40) as never)
-      .mockResolvedValueOnce(countPage(3) as never)
-      .mockResolvedValueOnce(countPage(5) as never);
-    mockedListAllResources.mockResolvedValue([]);
 
     const result = await listOverviewResourceViewModels({ environmentId: 1 });
 
+    expect(mockedGetOverviewSummary).toHaveBeenCalledTimes(1);
+    expect(mockedGetOverviewSummary).toHaveBeenCalledWith({ environmentId: 1 });
+    expect(mockedListResources).not.toHaveBeenCalled();
+    expect(mockedListAllResources).not.toHaveBeenCalled();
+    expect(mockedListEnvironments).not.toHaveBeenCalled();
+    expect(mockedListOwners).not.toHaveBeenCalled();
     expect(result.metrics).toEqual({
       total: 40,
       critical: 3,
       warning: 5,
-      pending: 0,
+      pending: 1,
     });
-    expect(mockedListAllResources).toHaveBeenCalledWith(
-      expect.objectContaining({ healthStatus: ["critical", "warning", "unknown"] }),
-    );
-    expect(mockedListAllResources).not.toHaveBeenCalledWith({ environmentId: 1 });
-    expect(mockedListAllResources).not.toHaveBeenCalledWith({});
+    expect(result.hasMissingHealthObservation).toBe(true);
+    expect(result.attentionResources).toHaveLength(1);
+    expect(result.attentionResources[0].environmentName).toBe("Production");
+    expect(result.attentionResources[0].ownerName).toBe("DBA Team");
   });
 });

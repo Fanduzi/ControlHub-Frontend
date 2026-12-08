@@ -13,7 +13,10 @@ import { Loader2, Shield } from "lucide-react";
 import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";
 import type { QueryCredentialStatusResponse } from "@/types/query-credential";
-import { getQueryCredential } from "@/services/query-credentials";
+import {
+  getQueryCredential,
+  getQueryCredentialsBatch,
+} from "@/services/query-credentials";
 import { getQueryTargets } from "@/services/query-targets";
 import {
   Dialog,
@@ -52,7 +55,6 @@ import { CredentialDetailPanel } from "./query-credentials/credential-detail-pan
 import {
   canOnboard,
   credentialFetchUnits,
-  FAN_OUT_CONCURRENCY,
   toCredentialPageSize,
   toCredentialPageSizeFromValue,
   type CredentialFetchUnit,
@@ -198,44 +200,57 @@ export function QueryCredentialSettings({
         }
       }
 
-      // Process in batches of FAN_OUT_CONCURRENCY
-      for (let i = 0; i < fetchUnits.length; i += FAN_OUT_CONCURRENCY) {
-        if (controller.signal.aborted) {
-          return;
-        }
-        const batch = fetchUnits.slice(i, i + FAN_OUT_CONCURRENCY);
-        const results = await Promise.allSettled(
-          batch.map((unit) =>
-            getQueryCredential(unit.resourceId, unit.database, {
-              signal: controller.signal,
-            }),
-          ),
-        );
+      const targetIds = [...new Set(fetchUnits.map((unit) => unit.resourceId))];
+      if (targetIds.length > 0) {
+        try {
+          const response = await getQueryCredentialsBatch(targetIds, {
+            signal: controller.signal,
+          });
+          if (
+            controller.signal.aborted ||
+            statusFetchGenerationRef.current !== generation ||
+            targetFetchGenerationRef.current !== targetPageGeneration ||
+            targetListIdsKeyRef.current !== targetIdsKey
+          ) {
+            return;
+          }
 
-        if (
-          controller.signal.aborted ||
-          statusFetchGenerationRef.current !== generation ||
-          targetFetchGenerationRef.current !== targetPageGeneration ||
-          targetListIdsKeyRef.current !== targetIdsKey
-        ) {
-          return;
-        }
+          const byRowKey = new Map<string, QueryCredentialStatusResponse>();
+          for (const item of response.items) {
+            const key = credentialRowKey(
+              item.resourceId,
+              item.database ? item.database : undefined,
+            );
+            byRowKey.set(key, item);
+          }
 
-        for (let j = 0; j < batch.length; j++) {
-          const result = results[j];
-          const rowKey = batch[j].rowKey;
-          if (result.status === "fulfilled") {
-            newMap.set(rowKey, result.value);
-          } else {
-            newMap.set(rowKey, null);
-            newErrors.set(rowKey, t("errors.loadFailed"));
+          for (const unit of fetchUnits) {
+            const status = byRowKey.get(unit.rowKey);
+            if (status) {
+              newMap.set(unit.rowKey, status);
+            } else {
+              newMap.set(unit.rowKey, null);
+              newErrors.set(unit.rowKey, t("errors.loadFailed"));
+            }
+          }
+        } catch {
+          if (
+            controller.signal.aborted ||
+            statusFetchGenerationRef.current !== generation ||
+            targetFetchGenerationRef.current !== targetPageGeneration ||
+            targetListIdsKeyRef.current !== targetIdsKey
+          ) {
+            return;
+          }
+          for (const unit of fetchUnits) {
+            newMap.set(unit.rowKey, null);
+            newErrors.set(unit.rowKey, t("errors.loadFailed"));
           }
         }
-
-        // Update state after each batch for progressive loading
-        setCredentialMap(new Map(newMap));
-        setErrorMap(new Map(newErrors));
       }
+
+      setCredentialMap(new Map(newMap));
+      setErrorMap(new Map(newErrors));
 
       if (
         !controller.signal.aborted &&

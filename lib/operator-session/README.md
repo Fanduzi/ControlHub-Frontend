@@ -12,6 +12,7 @@ Server-side Operator Session boundary for the Console BFF (Phase 38X-1C).
 | `session-cookie.ts` | Shared Operator Session cookie set/clear helpers (HttpOnly, SameSite=Strict, Path, Secure policy) |
 | `response.ts` | Controlled BFF JSON outcomes `{ error, message }` with `Cache-Control: no-store`; `error` is the snake_case Controlled Error Code |
 | `facade.ts` | login, logout, readIdentity, authenticateCookie, gatePage — HTTP routes are adapters; a rate-limited backend login becomes a controlled 429 `login_rate_limited` with `Retry-After: 60` and no session cookie |
+| `server-fetch.ts` | Zero-loopback direct SSR backend fetch: unseals the HttpOnly session cookie in-process, enforces the blocked-path boundary, and sends `Authorization: Bearer <token>` directly to `CONTROLHUB_API_BASE_URL` |
 
 ## Configuration
 

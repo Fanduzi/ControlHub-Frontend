@@ -372,12 +372,56 @@ describe("testQueryConnection", () => {
   });
 });
 
+describe("getQueryCredentialsBatch", () => {
+  it("batches unique positive target ids into one GET /query-targets/credentials request", async () => {
+    mockApiClient.mockClear();
+    const signal = new AbortController().signal;
+    const expected = {
+      items: [
+        {
+          resourceId: 42,
+          configured: true,
+          engine: "mysql",
+          credentialRef: "ORDER_MYSQL_RO",
+          enabled: true,
+          environmentPolicy: "non_prod_only" as const,
+          runtimeStatus: "secret_resolved" as const,
+          executionEligible: true,
+          message: "ok",
+        },
+      ],
+    };
+    mockApiClient.mockResolvedValueOnce(expected);
+
+    const result = await queryCredentialsModule.getQueryCredentialsBatch(
+      [42, 43, 42],
+      { signal },
+    );
+
+    expect(result).toEqual(expected);
+    expect(mockApiClient).toHaveBeenCalledTimes(1);
+    expect(mockApiClient).toHaveBeenCalledWith(
+      "/query-targets/credentials?targetId=42&targetId=43",
+      { signal },
+    );
+  });
+
+  it("returns empty items without issuing a request when ids are empty", async () => {
+    mockApiClient.mockClear();
+    await expect(
+      queryCredentialsModule.getQueryCredentialsBatch([]),
+    ).resolves.toEqual({ items: [] });
+    expect(mockApiClient).not.toHaveBeenCalled();
+  });
+});
+
 describe("query-credentials module exports", () => {
   it("exports only the metadata and connection test operations", () => {
     const exportedKeys = Object.keys(queryCredentialsModule).sort();
     expect(exportedKeys).toEqual([
       "deleteQueryCredential",
       "getQueryCredential",
+      "getQueryCredentialsBatch",
       "saveQueryCredential",
       "testQueryConnection",
     ]);

@@ -113,6 +113,8 @@ function upstreamResponseHeaders(upstream: Response): Headers {
     const lower = name.toLowerCase();
     if (
       lower === "set-cookie" ||
+      lower === "content-encoding" ||
+      lower === "content-length" ||
       lower.startsWith("access-control-") ||
       HOP_BY_HOP_RESPONSE_HEADERS.has(lower) ||
       connectionTokens.has(lower)
@@ -328,6 +330,10 @@ async function handleProxy(
     if (!upstreamBody.ok) {
       return bffJson(502, "service-unavailable");
     }
+
+    // Return the decompressed payload without manually setting Content-Encoding:
+    // Next.js's built-in HTTP server compression handles wire gzip cleanly once
+    // (and Next.js internal IPC strips Content-Encoding set by Route Handlers).
     return new NextResponse(new Uint8Array(upstreamBody.body), {
       status: upstream.status,
       headers: responseHeaders,
