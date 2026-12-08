@@ -1,6 +1,6 @@
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { gzipSync } from "node:zlib";
 
 import { NextRequest } from "next/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -872,7 +872,7 @@ describe("BFF proxy path, header, and response hardening", () => {
     expect(cancelled).toBe(true);
   });
 
-  it("strips stale upstream content-encoding and compresses >= 1 KiB JSON when browser accepts gzip", async () => {
+  it("strips stale upstream content-encoding and content-length after fetch decompression", async () => {
     stubBffEnv();
     const payload = JSON.stringify({
       items: Array.from({ length: 40 }, (_, i) => ({
@@ -892,16 +892,10 @@ describe("BFF proxy path, header, and response hardening", () => {
     );
     vi.stubGlobal("fetch", fetchMock);
 
-    // Client without Accept-Encoding: gzip gets clean decompressed JSON without stale content-encoding.
-    const plainRes = await GET(
-      proxyRequest("GET", ["resources"], { cookie: sealedCookieValue(), origin: null }),
-      routeContext(["resources"]),
-    );
-    expect(plainRes.status).toBe(200);
-    expect(plainRes.headers.get("content-encoding")).toBeNull();
-    expect(await plainRes.text()).toBe(payload);
-
-    // Client with Accept-Encoding: gzip gets valid gzip-compressed JSON.
+    // Even when the browser advertises Accept-Encoding: gzip, the route handler
+    // strips stale upstream framing headers and returns the plain body so
+    // Next.js's HTTP compression layer compresses cleanly once without
+    // double-encoding or IPC header stripping.
     const gzipReq = new NextRequest("http://localhost:3100/api/proxy/resources", {
       method: "GET",
       headers: {
@@ -910,12 +904,10 @@ describe("BFF proxy path, header, and response hardening", () => {
         cookie: `${SESSION_COOKIE_NAME}=${sealedCookieValue()}`,
       },
     });
-    const gzipRes = await GET(gzipReq, routeContext(["resources"]));
-    expect(gzipRes.status).toBe(200);
-    expect(gzipRes.headers.get("content-encoding")).toBe("gzip");
-    expect(gzipRes.headers.get("vary")).toContain("Accept-Encoding");
-    const rawCompressed = Buffer.from(await gzipRes.arrayBuffer());
-    expect(rawCompressed.byteLength).toBeLessThan(payload.length);
-    expect(gunzipSync(rawCompressed).toString("utf8")).toBe(payload);
+    const res = await GET(gzipReq, routeContext(["resources"]));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-encoding")).toBeNull();
+    expect(res.headers.get("content-length")).toBeNull();
+    expect(await res.text()).toBe(payload);
   });
 });

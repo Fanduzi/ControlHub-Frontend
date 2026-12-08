@@ -204,7 +204,10 @@ const server = http.createServer(async (request, response) => {
         method: request.method,
         headers: Object.fromEntries(
           Object.entries(request.headers)
-            .filter(([key, value]) => key.toLowerCase() !== "host" && value !== undefined)
+            .filter(([key, value]) => {
+              const lower = key.toLowerCase();
+              return lower !== "host" && lower !== "accept-encoding" && value !== undefined;
+            })
             .map(([key, value]) => [key, Array.isArray(value) ? value.join(", ") : value]),
         ),
         body,
@@ -226,6 +229,11 @@ const server = http.createServer(async (request, response) => {
       delete headers["access-control-allow-credentials"];
       delete headers["access-control-allow-headers"];
       delete headers["access-control-allow-methods"];
+      // Node fetch transparently decompresses upstream gzip/deflate/br bodies
+      // while leaving content-encoding and compressed content-length on headers.
+      delete headers["content-encoding"];
+      delete headers["content-length"];
+      delete headers["transfer-encoding"];
       setCorsHeaders(request, response);
       const upstreamBody = Buffer.from(await upstreamResponse.arrayBuffer());
 
