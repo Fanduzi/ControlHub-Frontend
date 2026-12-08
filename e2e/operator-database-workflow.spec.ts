@@ -149,16 +149,20 @@ test.describe("Database operator drilldown workflow", () => {
     expect(firstMemberHref).toMatch(/\/resources\/\d+/);
     await memberLinks.first().click();
 
-    await expect(page).toHaveURL(/\/resources\/\d+/, { timeout: 10_000 });
+    await expect(page).toHaveURL(
+      new RegExp(`${firstMemberHref!.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:[?#]|$)`),
+      { timeout: 10_000 }
+    );
 
-    // Instance detail: identity and merged facts panel
+    // Instance detail: identity and merged facts panel (use accessible heading role
+    // so a hidden Next.js <Activity> previous-route subtree never trips strict mode)
     await expect(
-      page.locator("h3", { hasText: /Identity and ownership/i })
+      page.getByRole("heading", { level: 3, name: /Identity and ownership/i })
     ).toBeVisible();
 
     // Phase 24: Merged instance facts panel (no duplicate parent cluster/connection cards)
     await expect(
-      page.locator("h3", { hasText: /Instance context and consistency|实例上下文与一致性/i })
+      page.getByRole("heading", { level: 3, name: /Instance context and consistency|实例上下文与一致性/i })
     ).toBeVisible();
     await expect(
       page.getByRole("heading", { name: /Parent cluster/i })
@@ -169,21 +173,21 @@ test.describe("Database operator drilldown workflow", () => {
 
     // Topology and audit reachable
     await expect(
-      page.locator("h3", { hasText: /Resource topology/i })
+      page.getByRole("heading", { level: 3, name: /Resource topology/i })
     ).toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /Audit history/i })
+      page.getByRole("heading", { level: 3, name: /Audit history/i })
     ).toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /Operational profile/i })
+      page.getByRole("heading", { level: 3, name: /Operational profile/i })
     ).toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /^Relations$/i })
+      page.getByRole("heading", { level: 3, name: /^Relations$/i })
     ).toBeVisible();
 
     // Phase 24: Supporting details section present
     await expect(
-      page.locator("[data-slot='database-supporting-details']")
+      page.locator("[data-slot='database-supporting-details']:visible")
     ).toBeVisible();
   });
 
