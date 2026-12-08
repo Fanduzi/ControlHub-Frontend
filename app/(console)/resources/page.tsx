@@ -29,29 +29,22 @@ function buildSubtypeOptionsParams(
 }
 
 async function listAvailableSubtypes(params: ResourceListParams) {
-  const subtypeParams = buildSubtypeOptionsParams(params);
-  const firstPage = await listResourceViewModels(subtypeParams);
-  const remainingPages = Array.from(
-    { length: Math.max(firstPage.pageInfo.totalPages - 1, 0) },
-    (_, index) => index + 2,
+  const firstPage = await listResourceViewModels(buildSubtypeOptionsParams(params));
+  const subtypes = new Set(
+    firstPage.items
+      .map((resource) => resource.resourceSubtype)
+      .filter(Boolean),
   );
-  const remainingResponses = await Promise.all(
-    remainingPages.map((page) =>
-      listResourceViewModels({
-        ...subtypeParams,
-        page,
-      }),
-    ),
-  );
-
-  return Array.from(
-    new Set(
-      [firstPage, ...remainingResponses]
-        .flatMap((response) => response.items)
-        .map((resource) => resource.resourceSubtype)
-        .filter(Boolean),
-    ),
-  ).sort();
+  if (params.resourceSubtype) {
+    if (Array.isArray(params.resourceSubtype)) {
+      for (const subtype of params.resourceSubtype) {
+        if (subtype) subtypes.add(subtype);
+      }
+    } else {
+      subtypes.add(params.resourceSubtype);
+    }
+  }
+  return Array.from(subtypes).sort();
 }
 
 export default async function ResourcesPage({

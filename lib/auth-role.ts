@@ -10,6 +10,8 @@
 
 import { useEffect, useState } from "react";
 
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
+
 /**
  * Resolve the current user's admin status for UI gating from the sealed BFF
  * session. Browser storage and readable cookies are untrusted input.
@@ -20,13 +22,16 @@ import { useEffect, useState } from "react";
  * API calls go through the backend which verifies the token signature
  * and enforces role-based access control server-side.
  *
- * The hook is hydration-safe: it returns `null` during SSR and the first
- * client render, then fetches the same-origin session endpoint.
+ * When mounted inside the server-seeded `OperatorSessionProvider`, this hook
+ * reads the seeded role directly with zero client round-trips. Standalone
+ * mounts (e.g. unit tests) fall back to fetching `/api/operator-session`.
  */
 export function useAdminRole(): boolean | null {
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const session = useOperatorSession();
+  const [fetchedAdmin, setFetchedAdmin] = useState<boolean | null>(null);
 
   useEffect(() => {
+    if (session.provided) return;
     let active = true;
     void fetch("/api/operator-session", { cache: "no-store" })
       .then(async (response) => {
@@ -35,16 +40,19 @@ export function useAdminRole(): boolean | null {
         return body.role === "admin";
       })
       .then((admin) => {
-        if (active) setIsAdmin(admin);
+        if (active) setFetchedAdmin(admin);
       })
       .catch(() => {
-        if (active) setIsAdmin(false);
+        if (active) setFetchedAdmin(false);
       });
 
     return () => {
       active = false;
     };
-  }, []);
+  }, [session.provided]);
 
-  return isAdmin;
+  if (session.provided) {
+    return session.identity?.role === "admin";
+  }
+  return fetchedAdmin;
 }

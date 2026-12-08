@@ -38,6 +38,7 @@ import { LabelsEditor } from "@/components/blocks/labels-editor";
 import { ResourceIdentityFields } from "@/components/resources/resource-identity-fields";
 import { createResource } from "@/services/resources";
 import { ApiError } from "@/services/api-client";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import {
   listEnvironments,
   listHealthStatuses,
@@ -139,6 +140,7 @@ export function CreateResourceSheet({
   onOpenChange,
 }: CreateResourceSheetProps) {
   const t = useTranslations("mutations");
+  const tErrors = useTranslations("errors");
   const ct = useTranslations("common");
   const router = useRouter();
 
@@ -346,14 +348,16 @@ export function CreateResourceSheet({
             setError(err.details._form);
           }
         } else if (err instanceof ApiError) {
-          if (err.status === 409) {
-            setError(err.message || t("errors.conflict"));
+          if (err.code) {
+            setError(controlledErrorCopy(tErrors, err));
+          } else if (err.status === 409) {
+            setError(t("errors.conflict"));
           } else if (err.status === 401) {
             setError(t("errors.unauthorized"));
           } else if (err.status === 400) {
             setError(t("errors.validation"));
           } else {
-            setError(err.message || t("errors.backend"));
+            setError(t("errors.backend"));
           }
         } else {
           setError(t("errors.unknown"));
@@ -362,7 +366,7 @@ export function CreateResourceSheet({
         setSubmitting(false);
       }
     },
-    [form, t, router],
+    [form, t, tErrors, router],
   );
 
   const handleResetAndContinue = useCallback(() => {
@@ -647,7 +651,7 @@ export function CreateResourceSheet({
                       </SelectTrigger>
                       <SelectContent>
                         {environments.map((env) => (
-                          <SelectItem key={env.id} value={env.id}>
+                          <SelectItem key={env.id} value={String(env.id)}>
                             {env.name}
                           </SelectItem>
                         ))}
@@ -678,7 +682,7 @@ export function CreateResourceSheet({
                       </SelectTrigger>
                       <SelectContent>
                         {owners.map((own) => (
-                          <SelectItem key={own.id} value={own.id}>
+                          <SelectItem key={own.id} value={String(own.id)}>
                             {own.name}
                           </SelectItem>
                         ))}

@@ -90,6 +90,20 @@ const ByoaCopilotActionsContext = createContext<ByoaCopilotActions>(Object.freez
   setOpen: NOOP, toggleOpen: NOOP, openWithContext: NOOP, registerQueryInsertHandler: () => NOOP,
 }));
 
+// Narrow status context isolates shell/topbar/topology chrome from streaming transcript updates.
+export type ByoaCopilotStatus = Readonly<
+  Pick<
+    ByoaCopilotContextValue,
+    "available" | "open" | "connectionStatus" | "turnStatus" | "setOpen" | "toggleOpen" | "disconnect"
+  > & {
+    hasPendingApprovals: boolean;
+  }
+>;
+const ByoaCopilotStatusContext = createContext<ByoaCopilotStatus>(Object.freeze({
+  available: false, open: false, connectionStatus: "disconnected", turnStatus: "idle",
+  hasPendingApprovals: false, setOpen: NOOP, toggleOpen: NOOP, disconnect: NOOP_ASYNC,
+}));
+
 const mapErrorCode = (error: unknown) => (error instanceof BridgeClientError ? error.code : "unknown_error");
 const str = (v: unknown) => (typeof v === "string" ? v : undefined);
 let messageCounter = 0;
@@ -571,12 +585,30 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     [setOpen, toggleOpen, openWithContext, registerQueryInsertHandler],
   );
 
+  const hasPendingApprovals = state.pendingApprovals.length > 0;
+  const status = useMemo<ByoaCopilotStatus>(
+    () => Object.freeze({
+      available: true,
+      open: state.open,
+      connectionStatus: state.connectionStatus,
+      turnStatus: state.turnStatus,
+      hasPendingApprovals,
+      setOpen,
+      toggleOpen,
+      disconnect,
+    }),
+    [state.open, state.connectionStatus, state.turnStatus, hasPendingApprovals, setOpen, toggleOpen, disconnect],
+  );
+
   return (
     <ByoaCopilotActionsContext.Provider value={actions}>
-      <ByoaCopilotContext.Provider value={value}>{children}</ByoaCopilotContext.Provider>
+      <ByoaCopilotStatusContext.Provider value={status}>
+        <ByoaCopilotContext.Provider value={value}>{children}</ByoaCopilotContext.Provider>
+      </ByoaCopilotStatusContext.Provider>
     </ByoaCopilotActionsContext.Provider>
   );
 }
 
 export const useByoaCopilot = (): ByoaCopilotContextValue => useContext(ByoaCopilotContext);
 export const useByoaCopilotActions = (): ByoaCopilotActions => useContext(ByoaCopilotActionsContext);
+export const useByoaCopilotStatus = (): ByoaCopilotStatus => useContext(ByoaCopilotStatusContext);

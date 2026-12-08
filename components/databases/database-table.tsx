@@ -249,8 +249,7 @@ export function DatabaseTable({
     totalPages,
     hasNextPage: safePage < totalPages,
     hasPreviousPage: safePage > 1,
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- clustersPerPage is stable
-  }), [safePage, totalTopLevels, totalPages]);
+  }), [clustersPerPage, safePage, totalTopLevels, totalPages]);
 
   const availableEngines = useMemo(
     () =>

@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { NextIntlClientProvider } from "next-intl";
@@ -332,6 +333,26 @@ describe("QueryRelationshipMap", () => {
     renderComponent();
 
     expect(await screen.findByText("Target access is not allowed.")).toBeVisible();
+  });
+
+  it("issues strictly one /relationship-map request on mount even under React StrictMode", async () => {
+    mockGetRelationshipMap.mockResolvedValue(buildResponse());
+
+    render(
+      <StrictMode>
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <QueryRelationshipMap
+            targetId={1}
+            database="test_db"
+            name="users"
+            onBack={vi.fn()}
+          />
+        </NextIntlClientProvider>
+      </StrictMode>,
+    );
+
+    expect(await screen.findByText("test_db.users")).toBeVisible();
+    expect(mockGetRelationshipMap).toHaveBeenCalledTimes(1);
   });
 
   it("shows 408 error with timeout message", async () => {

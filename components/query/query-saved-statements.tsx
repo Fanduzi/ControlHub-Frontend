@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Copy, Edit, Loader2, Plus, Search, Trash2, X } from "lucide-react";
 
@@ -48,24 +48,11 @@ import {
 import { cn } from "@/lib/utils";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 /** Returns true when viewport >= 768px (md breakpoint). SSR/test-safe (defaults true). */
 function useIsDesktop(): boolean {
-  const query = useMemo(() => "(min-width: 768px)", []);
-  const [matches, setMatches] = useState(() => {
-    if (typeof window !== "undefined" && window.matchMedia) {
-      return window.matchMedia("(min-width: 768px)").matches;
-    }
-    return true;
-  });
-  useEffect(() => {
-    if (typeof window === "undefined" || !window.matchMedia) return;
-    const mql = window.matchMedia(query);
-    const handler = (e: MediaQueryListEvent) => setMatches(e.matches);
-    mql.addEventListener("change", handler);
-    return () => mql.removeEventListener("change", handler);
-  }, [query]);
-  return matches;
+  return useMediaQuery("(min-width: 768px)", true);
 }
 
 type QuerySavedStatementsProps = {

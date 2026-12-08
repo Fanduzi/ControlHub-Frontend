@@ -2885,10 +2885,12 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     await user.click(statement);
     await user.keyboard("{Meta>}{Shift>}f{/Shift}{/Meta}");
 
-    // Should format the SQL (uppercase keywords)
-    const value = (statement as HTMLTextAreaElement).value;
-    expect(value).toContain("SELECT");
-    expect(value).toContain("FROM");
+    // Should format the SQL (uppercase keywords) once the lazy formatter loads
+    await waitFor(() => {
+      const value = (statement as HTMLTextAreaElement).value;
+      expect(value).toContain("SELECT");
+      expect(value).toContain("FROM");
+    });
   });
 
   it("successful Format marks the worksheet dirty", async () => {

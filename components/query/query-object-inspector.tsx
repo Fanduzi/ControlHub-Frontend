@@ -1,7 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+
+import { useMediaQuery } from "@/hooks/use-media-query";
 
 import { Button } from "@/components/ui/button";
 import { QueryRelationshipMap } from "@/components/query/query-relationship-map";
@@ -27,20 +29,6 @@ import type {
   ObjectDetailResponse,
   TableDefinitionResponse,
 } from "@/types/query-schema";
-
-function subscribe(query: string, callback: () => void): () => void {
-  const mql = window.matchMedia(query);
-  mql.addEventListener("change", callback);
-  return () => mql.removeEventListener("change", callback);
-}
-
-function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (callback) => subscribe(query, callback),
-    () => window.matchMedia(query).matches,
-    () => false,
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /*  Types                                                              */

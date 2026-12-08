@@ -16,6 +16,7 @@ vi.mock("react-hook-form", async () => {
 });
 
 import { CreateResourceSheet } from "@/components/resources/create-resource-sheet";
+import { ApiError } from "@/services/api-client";
 import * as resourceService from "@/services/resources";
 import * as settingsService from "@/services/settings";
 import messages from "@/messages/en.json";
@@ -617,5 +618,47 @@ describe("CreateResourceSheet", () => {
     // The success buttons should NOT be present initially
     expect(screen.queryByText("Create Another")).not.toBeInTheDocument();
     expect(screen.queryByText("View Details")).not.toBeInTheDocument();
+  });
+
+  it("maps submission failures through controlled error copy without leaking raw backend messages", async () => {
+    const user = userEvent.setup();
+    mockedCreateResource.mockRejectedValue(
+      new ApiError(409, "sql: duplicate key internal detail", undefined, "resource_conflict"),
+    );
+
+    render(
+      <NextIntlClientProvider locale="en" messages={messages}>
+        <CreateResourceSheet open onOpenChange={() => undefined} />
+      </NextIntlClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(mockedListResourceTypes).toHaveBeenCalledOnce();
+    });
+
+    // Select Service resource type and fill required fields
+    await user.click(screen.getAllByRole("combobox")[0]!);
+    await user.click(await screen.findByText("Service"));
+    await user.type(screen.getByLabelText(/^Name \*/i), "orders-api");
+    await user.type(screen.getByLabelText(/^Display name \*/i), "Orders API");
+    await user.type(screen.getByLabelText(/System Name \*/i), "orders-system");
+
+    await user.click(screen.getByLabelText(/^Environment \*/i));
+    await user.click(await screen.findByText("Production"));
+    await user.click(screen.getByLabelText(/^Owner \*/i));
+    await user.click(await screen.findByText("DBA Team"));
+    await user.click(screen.getByLabelText(/^Lifecycle status \*/i));
+    await user.click(await screen.findByText("Running"));
+    await user.click(screen.getByLabelText(/^Health status \*/i));
+    await user.click(await screen.findByText("Healthy"));
+
+    await user.click(screen.getByRole("button", { name: /Save/i }));
+
+    await waitFor(() => {
+      expect(mockedCreateResource).toHaveBeenCalledOnce();
+    });
+    const alert = await screen.findByRole("alert");
+    expect(alert).toBeInTheDocument();
+    expect(alert).not.toHaveTextContent(/sql: duplicate key internal detail/i);
   });
 });

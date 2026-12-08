@@ -63,6 +63,13 @@ vi.mock("@/services/resources", async (importOriginal) => ({
   getEffectiveValues: vi.fn().mockResolvedValue({ values: {} }),
 }));
 
+vi.mock("@/components/blocks/topology-panel", async () => {
+  const { TopologyPanelClient } = await vi.importActual<
+    typeof import("@/components/blocks/topology-panel-client")
+  >("@/components/blocks/topology-panel-client");
+  return { TopologyPanel: TopologyPanelClient };
+});
+
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import { ResourceDetailSheet } from "@/components/resources/resource-detail-sheet";
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";

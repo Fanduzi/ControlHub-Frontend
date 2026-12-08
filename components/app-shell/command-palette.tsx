@@ -4,11 +4,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useTheme } from "next-themes";
 import { useTranslations } from "next-intl";
-import * as RadixDialog from "@radix-ui/react-dialog";
 
 import {
   Activity,
-  Check,
   Database,
   FileSearch,
   History,
@@ -20,8 +18,17 @@ import {
   Sun,
 } from "lucide-react";
 
-import { Command } from "cmdk";
-
+import {
+  Command,
+  CommandDialog,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+  CommandSeparator,
+  CommandShortcut,
+} from "@/components/ui/command";
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { useAdminRole } from "@/lib/auth-role";
@@ -101,8 +108,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
   const runCommand = useCallback(
     (command: () => void) => {
-      // Close first and let it commit, so Radix's unmount-time focus restore is
-      // scheduled before the command's own focus move.
+      // Close first and let it commit so Dialog unmount focus restore runs
+      // before the command's own focus move.
       onOpenChange(false);
       setTimeout(command, 0);
     },
@@ -115,181 +122,152 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   );
 
   return (
-    <Command.Dialog
+    <CommandDialog
       open={open}
-      onOpenChange={onOpenChange}
-      shouldFilter={false}
-      label={t("shell.openCommandPalette")}
-      overlayClassName="ch-cmd-overlay fixed inset-0 z-50 bg-black/22 dark:bg-black/56 supports-backdrop-filter:backdrop-blur-[2px]"
-      contentClassName="ch-cmd-surface fixed top-[20%] left-1/2 z-50 w-full max-w-lg -translate-x-1/2 overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-xl ring-1 ring-foreground/10 dark:shadow-black/55 dark:ring-white/12"
+      onOpenChange={(nextOpen) => onOpenChange(nextOpen)}
+      title={t("shell.openCommandPalette")}
+      description={t("shell.commandPaletteHint")}
+      className="top-[20%] max-w-lg border border-border shadow-xl sm:max-w-lg"
     >
-      <RadixDialog.Title className="sr-only">
-        {t("shell.openCommandPalette")}
-      </RadixDialog.Title>
-      <RadixDialog.Description className="sr-only">
-        {t("shell.commandPaletteHint")}
-      </RadixDialog.Description>
-      <div className="flex items-center border-b border-border px-3">
-        <Command.Input
-          className="flex h-10 w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted-foreground"
+      <Command shouldFilter={false} label={t("shell.openCommandPalette")}>
+        <CommandInput
           placeholder={t("shell.searchPlaceholder")}
           onValueChange={handleQueryChange}
         />
-      </div>
-      <Command.List className="max-h-72 overflow-y-auto overflow-x-hidden p-1">
-        {isSearching && isSearchingPending ? (
-          <div
-            role="status"
-            aria-live="polite"
-            className="space-y-1.5 px-2 py-2"
-          >
-            <span className="sr-only">{t("common.loading")}</span>
-            <Skeleton className="h-7 w-full rounded-sm" />
-            <Skeleton className="h-7 w-5/6 rounded-sm" />
-            <Skeleton className="h-7 w-4/6 rounded-sm" />
-          </div>
-        ) : (
-          <Command.Empty className="py-6 text-center text-sm text-muted-foreground">
-            {t("common.noResults")}
-          </Command.Empty>
-        )}
-
-        {!isSearching && (
-          <Command.Group
-            heading={t("navigation._label")}
-            className="overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
-          >
-            {consoleNavigation
-              .filter((item) => isAdmin === true || !item.adminOnly)
-              .map((item) => {
-                const Icon = NAV_ICONS[item.id] ?? LayoutDashboard;
-                return (
-                  <Command.Item
-                    key={item.id}
-                    value={item.id}
-                    onSelect={() => runCommand(() => router.push(item.href))}
-                    className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
-                  >
-                    <Icon className="size-4" />
-                    {t(`navigation.${item.id}.title`)}
-                  </Command.Item>
-                );
-              })}
-          </Command.Group>
-        )}
-
-        {resources.length > 0 && (
-          <Command.Group
-            heading={t("navigation.resources.title")}
-            className="overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
-          >
-            {resources.map((resource) => (
-              <Command.Item
-                key={resource.id}
-                value={resource.displayName}
-                onSelect={() =>
-                  runCommand(() => router.push(`/resources/${resource.id}`))
-                }
-                className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
-              >
-                <ServerCog className="size-4" />
-                <span className="font-medium">{resource.displayName}</span>
-                <span className="ml-auto flex gap-1 text-xs text-muted-foreground">
-                  <span>{localizeResourceType(resource.resourceType, t)}</span>
-                  <span>·</span>
-                  <span>{environmentNames.get(resource.environmentId) ?? String(resource.environmentId)}</span>
-                  <span>·</span>
-                  <span>{t.has(`statusValues.${resource.healthStatus}`)
-                    ? t(`statusValues.${resource.healthStatus}`)
-                    : resource.healthStatus}</span>
-                </span>
-              </Command.Item>
-            ))}
-          </Command.Group>
-        )}
-
-        {!isSearching && onQueryPage && (
-          <Command.Group
-            heading={t("queryWorkbench.commands.group")}
-            className="overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
-          >
-            {([
-              { id: "new", icon: Plus, label: t("queryWorkbench.commands.newWorksheet") },
-              { id: "history", icon: History, label: t("queryWorkbench.commands.openHistory") },
-            ] as const).map(({ id, icon: Icon, label }) => (
-              <Command.Item
-                key={id}
-                value={`query-${id}-worksheet`}
-                onSelect={() =>
-                  runCommand(() => {
-                    window.dispatchEvent(
-                      new CustomEvent("query-worksheet-command", { detail: { command: id } }),
-                    );
-                  })
-                }
-                className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
-              >
-                <Icon className="size-4" />
-                {label}
-              </Command.Item>
-            ))}
-          </Command.Group>
-        )}
-
-        {!isSearching && <Command.Separator className="-mx-1 h-px bg-border" />}
-
-        {!isSearching && <Command.Group
-          heading={t("shell.workspace")}
-          className="overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
-        >
-          {isAdmin === true && (
-            <Command.Item
-              value="create-resource"
-              onSelect={() =>
-                runCommand(() => {
-                  window.dispatchEvent(
-                    new CustomEvent("open-create-resource"),
-                  );
-                })
-              }
-              className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
+        <CommandList className="p-1">
+          {isSearching && isSearchingPending ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="space-y-1.5 px-2 py-2"
             >
-              <Plus className="size-4" />
-              {t("common.actions.createResource")}
-            </Command.Item>
+              <span className="sr-only">{t("common.loading")}</span>
+              <Skeleton className="h-7 w-full rounded-sm" />
+              <Skeleton className="h-7 w-5/6 rounded-sm" />
+              <Skeleton className="h-7 w-4/6 rounded-sm" />
+            </div>
+          ) : (
+            <CommandEmpty className="text-muted-foreground">
+              {t("common.noResults")}
+            </CommandEmpty>
           )}
-        </Command.Group>}
 
-        {!isSearching && <Command.Separator className="-mx-1 h-px bg-border" />}
+          {!isSearching && (
+            <CommandGroup heading={t("navigation._label")}>
+              {consoleNavigation
+                .filter((item) => isAdmin === true || !item.adminOnly)
+                .map((item) => {
+                  const Icon = NAV_ICONS[item.id] ?? LayoutDashboard;
+                  return (
+                    <CommandItem
+                      key={item.id}
+                      value={item.id}
+                      onSelect={() => runCommand(() => router.push(item.href))}
+                    >
+                      <Icon className="size-4" />
+                      {t(`navigation.${item.id}.title`)}
+                    </CommandItem>
+                  );
+                })}
+            </CommandGroup>
+          )}
 
-        {!isSearching && <Command.Group
-          heading={t("controls.theme.label")}
-          className="overflow-hidden p-1 text-foreground [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:py-1.5 [&_[cmdk-group-heading]]:text-xs [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:text-muted-foreground"
-        >
-          <Command.Item
-            value="theme-light"
-            onSelect={() => runCommand(() => setTheme("light"))}
-            className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
-          >
-            <Sun className="size-4" />
-            {t("controls.theme.options.light")}
-            {theme === "light" && (
-              <Check className="ml-auto size-3.5 text-primary" aria-hidden="true" />
-            )}
-          </Command.Item>
-          <Command.Item
-            value="theme-dark"
-            onSelect={() => runCommand(() => setTheme("dark"))}
-            className="relative flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)] data-selected:bg-muted data-selected:text-foreground"
-          >
-            <Moon className="size-4" />
-            {t("controls.theme.options.dark")}
-            {theme === "dark" && (
-              <Check className="ml-auto size-3.5 text-primary" aria-hidden="true" />
-            )}
-          </Command.Item>
-        </Command.Group>}
-      </Command.List>
-    </Command.Dialog>
+          {resources.length > 0 && (
+            <CommandGroup heading={t("navigation.resources.title")}>
+              {resources.map((resource) => (
+                <CommandItem
+                  key={resource.id}
+                  value={resource.displayName}
+                  onSelect={() =>
+                    runCommand(() => router.push(`/resources/${resource.id}`))
+                  }
+                >
+                  <ServerCog className="size-4" />
+                  <span className="font-medium">{resource.displayName}</span>
+                  <CommandShortcut className="flex gap-1 tracking-normal">
+                    <span>{localizeResourceType(resource.resourceType, t)}</span>
+                    <span>·</span>
+                    <span>{environmentNames.get(resource.environmentId) ?? String(resource.environmentId)}</span>
+                    <span>·</span>
+                    <span>{t.has(`statusValues.${resource.healthStatus}`)
+                      ? t(`statusValues.${resource.healthStatus}`)
+                      : resource.healthStatus}</span>
+                  </CommandShortcut>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+
+          {!isSearching && onQueryPage && (
+            <CommandGroup heading={t("queryWorkbench.commands.group")}>
+              {([
+                { id: "new", icon: Plus, label: t("queryWorkbench.commands.newWorksheet") },
+                { id: "history", icon: History, label: t("queryWorkbench.commands.openHistory") },
+              ] as const).map(({ id, icon: Icon, label }) => (
+                <CommandItem
+                  key={id}
+                  value={`query-${id}-worksheet`}
+                  onSelect={() =>
+                    runCommand(() => {
+                      window.dispatchEvent(
+                        new CustomEvent("query-worksheet-command", { detail: { command: id } }),
+                      );
+                    })
+                  }
+                >
+                  <Icon className="size-4" />
+                  {label}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          )}
+
+          {!isSearching && <CommandSeparator />}
+
+          {!isSearching && (
+            <CommandGroup heading={t("shell.workspace")}>
+              {isAdmin === true && (
+                <CommandItem
+                  value="create-resource"
+                  onSelect={() =>
+                    runCommand(() => {
+                      window.dispatchEvent(
+                        new CustomEvent("open-create-resource"),
+                      );
+                    })
+                  }
+                >
+                  <Plus className="size-4" />
+                  {t("common.actions.createResource")}
+                </CommandItem>
+              )}
+            </CommandGroup>
+          )}
+
+          {!isSearching && <CommandSeparator />}
+
+          {!isSearching && (
+            <CommandGroup heading={t("controls.theme.label")}>
+              <CommandItem
+                value="theme-light"
+                data-checked={theme === "light"}
+                onSelect={() => runCommand(() => setTheme("light"))}
+              >
+                <Sun className="size-4" />
+                {t("controls.theme.options.light")}
+              </CommandItem>
+              <CommandItem
+                value="theme-dark"
+                data-checked={theme === "dark"}
+                onSelect={() => runCommand(() => setTheme("dark"))}
+              >
+                <Moon className="size-4" />
+                {t("controls.theme.options.dark")}
+              </CommandItem>
+            </CommandGroup>
+          )}
+        </CommandList>
+      </Command>
+    </CommandDialog>
   );
 }

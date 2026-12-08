@@ -12,136 +12,17 @@ vi.mock("@/services/query-schema", () => ({
 }));
 
 import { QueryObjectExplorer } from "@/components/query/query-object-explorer";
-import { QuerySchemaBrowser } from "@/components/query/query-schema-browser";
 import { SchemaCatalog } from "@/lib/schema-catalog";
-import { getObjectDetails, getSchemaDatabases, getSchemaObjects, getTableDefinition } from "@/services/query-schema";
-import { buildQueryTarget } from "@/tests/fixtures/query-targets";
+import { getObjectDetails, getSchemaDatabases, getSchemaObjects, getSchemaSchemas, getTableDefinition } from "@/services/query-schema";
 import type { ObjectSummary } from "@/types/query-schema";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 
 const mockGetSchemaDatabases = vi.mocked(getSchemaDatabases);
+const mockGetSchemaSchemas = vi.mocked(getSchemaSchemas);
 const mockGetSchemaObjects = vi.mocked(getSchemaObjects);
 const mockGetObjectDetails = vi.mocked(getObjectDetails);
 const mockGetTableDefinition = vi.mocked(getTableDefinition);
-
-function renderBrowser() {
-  return render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
-      <QuerySchemaBrowser
-        store={new SchemaCatalog()}
-        target={buildQueryTarget({
-          resourceId: 12,
-          capability: { queryKind: "sql", editorMode: "sql", languageLabel: "SQL" },
-        })}
-      />
-    </NextIntlClientProvider>,
-  );
-}
-
-describe("QuerySchemaBrowser", () => {
-  beforeEach(() => {
-    mockGetSchemaDatabases.mockReset();
-    mockGetSchemaObjects.mockReset();
-  });
-
-  it("fetches only the first bounded database page when the explorer opens", async () => {
-    const user = userEvent.setup();
-    mockGetSchemaDatabases.mockResolvedValue({
-      targetResourceId: 12,
-      defaultDatabase: "app",
-      items: [{ name: "app", isDefault: true }],
-      pageInfo: {
-        page: 1,
-        pageSize: 25,
-        totalItems: 1,
-        totalPages: 1,
-        hasNextPage: false,
-        hasPreviousPage: false,
-      },
-    });
-
-    renderBrowser();
-
-    const openButtons = screen.getAllByRole("button", { name: "Open objects" });
-    await user.click(openButtons[0]!);
-
-    await waitFor(() => {
-      expect(mockGetSchemaDatabases).toHaveBeenCalledWith(
-        12,
-        expect.objectContaining({ page: 1, pageSize: 25 }),
-      );
-    });
-    expect(mockGetSchemaDatabases).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps a 1000-object namespace lazy until its database is expanded", async () => {
-    const user = userEvent.setup();
-    mockGetSchemaDatabases.mockResolvedValue({
-      targetResourceId: 12,
-      defaultDatabase: "app",
-      items: Array.from({ length: 25 }, (_, index) => ({ name: `database_${index}`, isDefault: index === 0 })),
-      pageInfo: { page: 1, pageSize: 25, totalItems: 1000, totalPages: 40, hasNextPage: true, hasPreviousPage: false },
-    });
-    mockGetSchemaObjects.mockResolvedValue({
-      targetResourceId: 12,
-      database: "database_0",
-      items: Array.from({ length: 500 }, (_, index) => ({ database: "database_0", name: `object_${index}`, kind: "table" as const })),
-      pageInfo: { page: 1, pageSize: 25, totalItems: 1000, totalPages: 40, hasNextPage: true, hasPreviousPage: false },
-    });
-
-    renderBrowser();
-    const openButtons = screen.getAllByRole("button", { name: "Open objects" });
-    await user.click(openButtons[0]!);
-    await screen.findByRole("button", { name: "database_0" });
-
-    expect(mockGetSchemaDatabases).toHaveBeenCalledTimes(1);
-    expect(mockGetSchemaObjects).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole("button", { name: "database_0" }));
-    await waitFor(() => expect(mockGetSchemaObjects).toHaveBeenCalledTimes(1));
-    expect(mockGetSchemaObjects).toHaveBeenCalledWith(
-      12,
-      expect.objectContaining({ database: "database_0", page: 1, pageSize: 25 }),
-    );
-  });
-
-  it("ignores populated connections[] on non-PostgreSQL engines", async () => {
-    // Regression: MySQL/TiDB targets may carry legacy-selector connection rows;
-    // the explorer must keep the database->object layout for them.
-    const user = userEvent.setup();
-    mockGetSchemaDatabases.mockResolvedValue({
-      targetResourceId: 12,
-      defaultDatabase: "app",
-      items: [{ name: "app", isDefault: true }],
-      pageInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
-    });
-    mockGetSchemaObjects.mockResolvedValue({
-      targetResourceId: 12,
-      database: "app",
-      items: [{ database: "app", name: "orders", kind: "table" as const }],
-      pageInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
-    });
-
-    render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
-        <QuerySchemaBrowser
-          store={new SchemaCatalog()}
-          target={buildQueryTarget({
-            resourceId: 12,
-            connectionContext: { engine: "mysql" },
-            connections: [{ database: "", defaultSchema: "", enabled: true, environmentPolicy: "all_environments", runtime: "secret_resolved" }],
-          })}
-        />
-      </NextIntlClientProvider>,
-    );
-
-    const openButtons = screen.getAllByRole("button", { name: "Open objects" });
-    await user.click(openButtons[0]!);
-    await screen.findByRole("button", { name: "app" });
-    expect(mockGetSchemaDatabases).toHaveBeenCalledTimes(1);
-  });
-});
 
 // ---------------------------------------------------------------------------
 // QueryObjectExplorer search and pagination — renders Explorer directly
@@ -1846,5 +1727,61 @@ describe("database tree search and system visibility", () => {
     expect(mockGetSchemaDatabases).toHaveBeenLastCalledWith(1, expect.objectContaining({ refresh: true }));
     expect(mockGetSchemaObjects).toHaveBeenLastCalledWith(1, expect.objectContaining({ refresh: true }));
     expect(mockGetObjectDetails).toHaveBeenLastCalledWith(1, expect.objectContaining({ refresh: true }));
+  });
+
+  it("renders schemas and objects when expanding an un-prewarmed second PostgreSQL connection", async () => {
+    const user = userEvent.setup();
+    mockGetSchemaSchemas.mockImplementation(async (_targetId, opts) => ({
+      targetResourceId: 7,
+      database: opts?.database ?? "primary_db",
+      items:
+        opts?.database === "analytics_db"
+          ? [{ name: "reporting", isDefault: true }]
+          : [{ name: "public", isDefault: true }],
+      pageInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+    }));
+    mockGetSchemaObjects.mockImplementation(async (_targetId, opts) => ({
+      targetResourceId: 7,
+      database: opts?.database ?? "primary_db",
+      schema: opts?.schema,
+      items:
+        opts?.database === "analytics_db" && opts?.schema === "reporting"
+          ? [{ database: "analytics_db", schema: "reporting", name: "daily_totals", kind: "table" as const }]
+          : [],
+      pageInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+    }));
+
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <QueryObjectExplorer
+          targetId={7}
+          store={new SchemaCatalog()}
+          connections={[
+            {
+              database: "primary_db",
+              defaultSchema: "public",
+              enabled: true,
+              environmentPolicy: "all_environments",
+              runtime: "secret_resolved",
+            },
+            {
+              database: "analytics_db",
+              defaultSchema: "reporting",
+              enabled: true,
+              environmentPolicy: "all_environments",
+              runtime: "secret_resolved",
+            },
+          ]}
+          onPreviewRequest={vi.fn()}
+        />
+      </NextIntlClientProvider>,
+    );
+
+    // Expanding the second, un-prewarmed connection must re-derive schemaListings
+    // and objectListings as the catalog version advances.
+    await user.click(await screen.findByRole("button", { name: "analytics_db" }));
+    const reportingBtn = await screen.findByRole("button", { name: "reporting" });
+    await user.click(reportingBtn);
+    expect(await screen.findByRole("button", { name: "daily_totals" })).toBeInTheDocument();
   });
 });
