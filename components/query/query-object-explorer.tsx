@@ -380,24 +380,34 @@ export function QueryObjectExplorer({ targetId, store, onPreviewRequest, connect
   // Object rows carry a right-click menu whose actions need the loaded detail
   // (columns for the inspector, foreign keys for preview provenance). When the
   // detail is not yet fetched, the menu item queues a pending action that this
-  // effect discharges once the catalog reports ready/error.
+  // store subscription discharges once the catalog reports ready/error.
   useEffect(() => {
     if (!pendingObjectAction) return;
+    let active = true;
     const { object, action } = pendingObjectAction;
-    const state = store.getDetailState({
-      targetId,
-      database: object.database ?? "",
-      schema: object.schema ?? "",
-      kind: object.kind,
-      name: object.name,
-    });
-    if (state.status === "ready" && state.data) {
-      performObjectAction(object, action, state.data);
-      setPendingObjectAction(null);
-    } else if (state.status === "error") {
-      setPendingObjectAction(null);
-    }
-  }, [catalogVersion, pendingObjectAction, performObjectAction, store, targetId]);
+    const check = () => {
+      if (!active) return;
+      const state = store.getDetailState({
+        targetId,
+        database: object.database ?? "",
+        schema: object.schema ?? "",
+        kind: object.kind,
+        name: object.name,
+      });
+      if (state.status === "ready" && state.data) {
+        performObjectAction(object, action, state.data);
+        setPendingObjectAction(null);
+      } else if (state.status === "error") {
+        setPendingObjectAction(null);
+      }
+    };
+    const unsubscribe = store.subscribe(check);
+    queueMicrotask(check);
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [pendingObjectAction, performObjectAction, store, targetId]);
 
   const updateDraftQuery = useCallback((scope: string, draft: string) => {
     cancelObjectWork(scope);

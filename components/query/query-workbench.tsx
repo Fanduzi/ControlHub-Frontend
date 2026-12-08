@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Check, Database, ListTree, TriangleAlert, XCircle } from "lucide-react";
@@ -63,6 +63,31 @@ type ScopedTargetCache = {
   readonly environmentId: number | null | undefined;
   readonly items: Map<number, QueryTarget>;
 };
+
+const emptyWorkbenchSubscribe = () => () => {};
+
+function readStoredObjectsOpen(key: string): boolean {
+  try {
+    return window.localStorage.getItem(key) === "true";
+  } catch {
+    return false;
+  }
+}
+
+function readStoredObjectsWidth(
+  key: string,
+  min: number,
+  max: number,
+  fallback: number,
+): number {
+  try {
+    const raw = window.localStorage.getItem(key);
+    const parsed = raw !== null ? Number(raw) : NaN;
+    return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function getInitialActiveTargetId(targets: QueryTarget[]): number | null {
   return (
@@ -147,10 +172,45 @@ export function QueryWorkbench({
     return Math.min(ABSOLUTE_MAX_OBJECTS_WIDTH, window.innerWidth - EDITOR_MIN_WIDTH);
   }
 
-  const [objectsOpen, setObjectsOpen] = useState(false);
-  const [objectsPaneWidth, setObjectsPaneWidth] = useState(DEFAULT_OBJECTS_WIDTH);
+  const isHydrated = useSyncExternalStore(
+    emptyWorkbenchSubscribe,
+    () => true,
+    () => false,
+  );
+  const [objectsOpenOverride, setObjectsOpenOverride] = useState<boolean | null>(null);
+  const [objectsPaneWidthOverride, setObjectsPaneWidthOverride] = useState<number | null>(null);
+  const objectsOpen = objectsOpenOverride ?? (isHydrated ? readStoredObjectsOpen(OBJECTS_PANE_STORAGE_KEY) : false);
+  const objectsPaneWidth = objectsPaneWidthOverride ?? (
+    isHydrated
+      ? readStoredObjectsWidth(OBJECTS_WIDTH_STORAGE_KEY, MIN_OBJECTS_WIDTH, getMaxObjectsWidth(), DEFAULT_OBJECTS_WIDTH)
+      : DEFAULT_OBJECTS_WIDTH
+  );
+  const setObjectsOpen = useCallback(
+    (next: boolean | ((prev: boolean) => boolean)) => {
+      setObjectsOpenOverride((prev) => {
+        const current = prev ?? readStoredObjectsOpen(OBJECTS_PANE_STORAGE_KEY);
+        return typeof next === "function" ? next(current) : next;
+      });
+    },
+    [],
+  );
+  const setObjectsPaneWidth = useCallback(
+    (next: number | ((prev: number) => number)) => {
+      setObjectsPaneWidthOverride((prev) => {
+        const current =
+          prev ??
+          readStoredObjectsWidth(
+            OBJECTS_WIDTH_STORAGE_KEY,
+            MIN_OBJECTS_WIDTH,
+            getMaxObjectsWidth(),
+            DEFAULT_OBJECTS_WIDTH,
+          );
+        return typeof next === "function" ? next(current) : next;
+      });
+    },
+    [],
+  );
   const [isResizingObjects, setIsResizingObjects] = useState(false);
-  const [isHydrated, setIsHydrated] = useState(false);
   const [mobileObjectsOpen, setMobileObjectsOpen] = useState(false);
   const desktopObjectsTriggerRef = useRef<HTMLButtonElement>(null);
   const mobileObjectsTriggerRef = useRef<HTMLButtonElement>(null);
@@ -175,29 +235,18 @@ export function QueryWorkbench({
   }, []);
 
   useEffect(() => {
-    const storedOpen = window.localStorage.getItem(OBJECTS_PANE_STORAGE_KEY) === "true";
-    const rawWidth = window.localStorage.getItem(OBJECTS_WIDTH_STORAGE_KEY);
-    const storedWidth = rawWidth !== null ? Number(rawWidth) : NaN;
-    const max = getMaxObjectsWidth();
-    const clampedWidth = Number.isFinite(storedWidth)
-      ? Math.max(MIN_OBJECTS_WIDTH, Math.min(max, storedWidth))
-      : DEFAULT_OBJECTS_WIDTH;
-
-    // Hydration: read persisted preferences after mount (cannot read localStorage during SSR)
-    setObjectsOpen(storedOpen);
-    setObjectsPaneWidth(clampedWidth);
-    setIsHydrated(true);
-  }, []);
-
-  useEffect(() => {
     objectsPaneWidthRef.current = objectsPaneWidth;
   }, [objectsPaneWidth]);
 
   useEffect(() => {
-    if (isHydrated) {
-      window.localStorage.setItem(OBJECTS_PANE_STORAGE_KEY, String(objectsOpen));
+    if (isHydrated && objectsOpenOverride !== null) {
+      try {
+        window.localStorage.setItem(OBJECTS_PANE_STORAGE_KEY, String(objectsOpen));
+      } catch {
+        // ignore storage failure
+      }
     }
-  }, [objectsOpen, isHydrated]);
+  }, [objectsOpen, objectsOpenOverride, isHydrated]);
 
   const objectsDragCleanupRef = useRef<(() => void) | null>(null);
 
@@ -298,41 +347,52 @@ export function QueryWorkbench({
     }
   }, [activeDatabase, activeTargetId, pathname, router, searchParams]);
 
-  useEffect(() => {
+  const [prevServerScope, setPrevServerScope] = useState({ targets, pageInfo });
+  if (prevServerScope.targets !== targets || prevServerScope.pageInfo !== pageInfo) {
+    setPrevServerScope({ targets, pageInfo });
     setLoadedTargets(targets);
     setLoadedPageInfo(pageInfo);
     setSearchResult(null);
     setSearchError(null);
     setAllEngines(null);
-  }, [pageInfo, targets]);
+  }
+
+  const trimmedFilterQuery = filters.q.trim();
+  const normalizedFilterEngine = isAllFilter(filters.engine) ? "" : filters.engine;
+  const searchScopeKey = `${environmentId ?? ""}\u0000${trimmedFilterQuery}\u0000${normalizedFilterEngine}`;
+  const hasActiveTargetSearch =
+    (trimmedFilterQuery.length > 0 || normalizedFilterEngine !== "") &&
+    environmentId !== null;
+  const searchTriggerKey = `${searchScopeKey}\u0000${searchRetryVersion}`;
+  const [prevSearchTriggerKey, setPrevSearchTriggerKey] = useState(searchTriggerKey);
+  if (prevSearchTriggerKey !== searchTriggerKey) {
+    setPrevSearchTriggerKey(searchTriggerKey);
+    setSearchError(null);
+    if (!hasActiveTargetSearch) {
+      setSearchResult(null);
+      setTargetsLoading(false);
+    } else if (trimmedFilterQuery.length === 0) {
+      setTargetsLoading(true);
+    }
+  }
 
   useEffect(() => {
     const generation = searchGeneration.current + 1;
     searchGeneration.current = generation;
-    setSearchError(null);
-    const query = filters.q.trim();
-    const engine = isAllFilter(filters.engine) ? "" : filters.engine;
-    const key = `${environmentId ?? ""}\u0000${query}\u0000${engine}`;
 
-    if (
-      (query.length === 0 && engine === "") ||
-      environmentId === null
-    ) {
-      setSearchResult(null);
-      setTargetsLoading(false);
+    if (!hasActiveTargetSearch) {
       return;
     }
 
     const controller = new AbortController();
-    const load = () => {
-      setTargetsLoading(true);
+    const runFetch = () => {
       void getQueryTargets(
         {
           page: 1,
           pageSize: 50,
-          ...(query && { q: query }),
+          ...(trimmedFilterQuery && { q: trimmedFilterQuery }),
           ...(typeof environmentId === "number" && { environmentId }),
-          ...(engine && { engine }),
+          ...(normalizedFilterEngine && { engine: normalizedFilterEngine }),
         },
         { signal: controller.signal },
       ).then(
@@ -340,7 +400,7 @@ export function QueryWorkbench({
           if (controller.signal.aborted || generation !== searchGeneration.current) {
             return;
           }
-          setSearchResult({ key, items: response.items, pageInfo: response.pageInfo });
+          setSearchResult({ key: searchScopeKey, items: response.items, pageInfo: response.pageInfo });
           setSearchError(null);
           setTargetsLoading(false);
         },
@@ -348,22 +408,32 @@ export function QueryWorkbench({
           if (controller.signal.aborted || generation !== searchGeneration.current) {
             return;
           }
-          setSearchError({ key });
+          setSearchError({ key: searchScopeKey });
           setTargetsLoading(false);
         },
       );
     };
 
-    const timeout = query
-      ? window.setTimeout(load, SEARCH_DEBOUNCE_MS)
+    const timeout = trimmedFilterQuery
+      ? window.setTimeout(() => {
+          setTargetsLoading(true);
+          runFetch();
+        }, SEARCH_DEBOUNCE_MS)
       : undefined;
-    if (timeout === undefined) load();
+    if (timeout === undefined) runFetch();
 
     return () => {
       if (timeout !== undefined) window.clearTimeout(timeout);
       controller.abort();
     };
-  }, [environmentId, filters.engine, filters.q, searchRetryVersion]);
+  }, [
+    environmentId,
+    hasActiveTargetSearch,
+    normalizedFilterEngine,
+    searchRetryVersion,
+    searchScopeKey,
+    trimmedFilterQuery,
+  ]);
 
   const cachedTargets = useMemo(() => {
     const combined = new Map(
@@ -531,17 +601,12 @@ export function QueryWorkbench({
     router.replace(`${pathname}?${params.toString()}`);
   }
 
-  const setActiveTargetFromWorksheet = useCallback((resourceId: number) => {
+  const fetchExactTarget = useCallback((resourceId: number) => {
     const generation = exactTargetGeneration.current + 1;
     exactTargetGeneration.current = generation;
     exactTargetController.current?.abort();
     exactTargetController.current = null;
 
-    if (targetsById.has(resourceId)) {
-      exactTargetAttempt.current = null;
-      setActiveTargetId(resourceId);
-      return;
-    }
     if (environmentId === null) return;
     const previousAttempt = exactTargetAttempt.current;
     if (
@@ -592,13 +657,25 @@ export function QueryWorkbench({
         // Missing, unauthorized, and failed exact lookups remain unavailable.
       },
     );
-  }, [environmentId, targetsById]);
+  }, [environmentId]);
+
+  const setActiveTargetFromWorksheet = useCallback((resourceId: number) => {
+    if (targetsById.has(resourceId)) {
+      exactTargetGeneration.current += 1;
+      exactTargetController.current?.abort();
+      exactTargetController.current = null;
+      exactTargetAttempt.current = null;
+      setActiveTargetId(resourceId);
+      return;
+    }
+    fetchExactTarget(resourceId);
+  }, [fetchExactTarget, targetsById]);
 
   useEffect(() => {
     if (activeTargetId !== null && !targetsById.has(activeTargetId)) {
-      setActiveTargetFromWorksheet(activeTargetId);
+      fetchExactTarget(activeTargetId);
     }
-  }, [activeTargetId, setActiveTargetFromWorksheet, targetsById]);
+  }, [activeTargetId, fetchExactTarget, targetsById]);
 
   function showAllEnvironments() {
     // The topbar syncs the stored environment preference from the URL, so

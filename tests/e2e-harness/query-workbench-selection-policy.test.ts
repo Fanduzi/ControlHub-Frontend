@@ -3,13 +3,13 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-const SPEC_PATH = resolve(process.cwd(), "e2e/query-workbench.spec.ts");
+const HARNESS_PATH = resolve(process.cwd(), "e2e/harness/query-workbench.ts");
 const CONFIG_PATH = resolve(process.cwd(), "playwright.config.ts");
 
 function extractFunctionBody(source: string, functionName: string): string {
   const start = source.indexOf(`async function ${functionName}`);
   if (start < 0) {
-    throw new Error(`Missing async function ${functionName} in ${SPEC_PATH}`);
+    throw new Error(`Missing async function ${functionName} in ${HARNESS_PATH}`);
   }
   const braceStart = source.indexOf("{", start);
   if (braceStart < 0) {
@@ -30,7 +30,7 @@ function extractFunctionBody(source: string, functionName: string): string {
 }
 
 describe("query-workbench connection selection policy", () => {
-  const source = readFileSync(SPEC_PATH, "utf8");
+  const source = readFileSync(HARNESS_PATH, "utf8");
   const configSource = readFileSync(CONFIG_PATH, "utf8");
   const selectBody = extractFunctionBody(source, "selectConnectionTarget");
   const readyBody = extractFunctionBody(source, "waitForCommittedRunState");

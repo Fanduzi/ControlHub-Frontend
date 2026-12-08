@@ -143,7 +143,9 @@ function applyToolEvent(msg: ByoaTranscriptMessage, event: BridgeEvent): ByoaTra
 export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ProviderState>(INITIAL_STATE);
   const stateRef = useRef(state);
-  stateRef.current = state;
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
   const update = useCallback((patch: Partial<ProviderState> | ((prev: ProviderState) => ProviderState)) => {
     const next = typeof patch === "function" ? patch(stateRef.current) : { ...stateRef.current, ...patch };
     stateRef.current = next;
@@ -581,13 +583,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   ]);
 
   const actions = useMemo<ByoaCopilotActions>(
-    () => Object.freeze({ setOpen, toggleOpen, openWithContext, registerQueryInsertHandler }),
+    () => ({ setOpen, toggleOpen, openWithContext, registerQueryInsertHandler }),
     [setOpen, toggleOpen, openWithContext, registerQueryInsertHandler],
   );
 
   const hasPendingApprovals = state.pendingApprovals.length > 0;
   const status = useMemo<ByoaCopilotStatus>(
-    () => Object.freeze({
+    () => ({
       available: true,
       open: state.open,
       connectionStatus: state.connectionStatus,

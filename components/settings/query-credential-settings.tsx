@@ -245,19 +245,17 @@ export function QueryCredentialSettings({
   const statusFetchControllerRef = useRef<AbortController | null>(null);
   const targetListIdsKeyRef = useRef("");
   const visibleTargetIdsKeyRef = useRef("");
-  const [debouncedSearch, setDebouncedSearch] = useState(filters.search);
+  const trimmedSearch = filters.search.trim();
+  const [debouncedSearch, setDebouncedSearch] = useState(trimmedSearch);
+  const effectiveSearch = trimmedSearch === "" ? "" : debouncedSearch;
 
   useEffect(() => {
-    const trimmed = filters.search.trim();
-    if (trimmed === "") {
-      setDebouncedSearch("");
-      return;
-    }
+    if (trimmedSearch === "") return;
     const timer = window.setTimeout(() => {
-      setDebouncedSearch(trimmed);
+      setDebouncedSearch(trimmedSearch);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [filters.search]);
+  }, [trimmedSearch]);
 
   useEffect(() => () => {
     statusFetchControllerRef.current?.abort();
@@ -395,20 +393,27 @@ export function QueryCredentialSettings({
     () => visibleRows.map((row) => row.rowKey).join(","),
     [visibleRows],
   );
-  // eslint-disable-next-line react-hooks/refs -- async fetch generation guard
-  visibleTargetIdsKeyRef.current = visibleTargetIdsKey;
+  useEffect(() => {
+    visibleTargetIdsKeyRef.current = visibleTargetIdsKey;
+  }, [visibleTargetIdsKey]);
 
   const targetListIdsKey = useMemo(
     () => targetList.map((target) => target.resourceId).join(","),
     [targetList],
   );
-  // eslint-disable-next-line react-hooks/refs -- async fetch generation guard
-  targetListIdsKeyRef.current = targetListIdsKey;
+  useEffect(() => {
+    targetListIdsKeyRef.current = targetListIdsKey;
+  }, [targetListIdsKey]);
 
   useEffect(() => {
-    if (isAdmin) {
-      void fetchAllCredentialStatuses(targetList);
-    }
+    if (!isAdmin) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (active) void fetchAllCredentialStatuses(targetList);
+    });
+    return () => {
+      active = false;
+    };
   }, [isAdmin, targetList, fetchAllCredentialStatuses]);
 
   useEffect(() => {
@@ -423,7 +428,7 @@ export function QueryCredentialSettings({
     targetFetchControllerRef.current?.abort();
     const controller = new AbortController();
     targetFetchControllerRef.current = controller;
-    const trimmedQuery = debouncedSearch.trim();
+    const trimmedQuery = effectiveSearch;
 
     const loadTargets = async () => {
       setTargetsLoading(true);
@@ -473,7 +478,7 @@ export function QueryCredentialSettings({
       });
 
     return () => controller.abort();
-  }, [debouncedSearch, filters.engine, isAdmin, page, pageSize, t]);
+  }, [effectiveSearch, filters.engine, isAdmin, page, pageSize, t]);
 
   // --- Unique values for filter dropdowns ---
   const environments = useMemo(
@@ -655,6 +660,11 @@ export function QueryCredentialSettings({
     );
   }
 
+  const matchedDialogTarget =
+    latchedDialogTarget !== null
+      ? targetList.find((item) => item.resourceId === latchedDialogTarget.resourceId) ?? null
+      : null;
+
   // --- Admin: full operations UI ---
   return (
     <div className="space-y-6">
@@ -748,41 +758,35 @@ export function QueryCredentialSettings({
                 : t("detail.title", { name: "" })}
             </DialogTitle>
           </DialogHeader>
-          {latchedDialogTarget !== null && (() => {
-            const matchedTarget = targetList.find(
-              (item) => item.resourceId === latchedDialogTarget.resourceId,
-            );
-            if (!matchedTarget) return null;
-            return (
-              <CredentialDetailPanel
-                key={credentialRowKey(latchedDialogTarget.resourceId, latchedDialogTarget.database)}
-                target={matchedTarget}
-                database={latchedDialogTarget.database}
-                onCredentialChanged={(database, saved) => {
-                  if (!database) {
-                    void fetchAllCredentialStatuses(targetList);
-                    return;
+          {latchedDialogTarget !== null && matchedDialogTarget !== null && (
+            <CredentialDetailPanel
+              key={credentialRowKey(latchedDialogTarget.resourceId, latchedDialogTarget.database)}
+              target={matchedDialogTarget}
+              database={latchedDialogTarget.database}
+              onCredentialChanged={(database, saved) => {
+                if (!database) {
+                  void fetchAllCredentialStatuses(targetList);
+                  return;
+                }
+                const targetId = latchedDialogTarget.resourceId;
+                setTargetList((current) => current.map((item) => {
+                  if (item.resourceId !== targetId) return item;
+                  const connections = (item.connections ?? []).filter((entry) => entry.database !== database);
+                  if (saved?.configured && saved.defaultSchema) {
+                    connections.push({
+                      database,
+                      defaultSchema: saved.defaultSchema,
+                      enabled: saved.enabled,
+                      environmentPolicy: saved.environmentPolicy,
+                      runtime: saved.runtimeStatus,
+                    });
                   }
-                  const targetId = latchedDialogTarget.resourceId;
-                  setTargetList((current) => current.map((item) => {
-                    if (item.resourceId !== targetId) return item;
-                    const connections = (item.connections ?? []).filter((entry) => entry.database !== database);
-                    if (saved?.configured && saved.defaultSchema) {
-                      connections.push({
-                        database,
-                        defaultSchema: saved.defaultSchema,
-                        enabled: saved.enabled,
-                        environmentPolicy: saved.environmentPolicy,
-                        runtime: saved.runtimeStatus,
-                      });
-                    }
-                    return { ...item, connections };
-                  }));
-                }}
-                onClose={() => setDialogTarget(null)}
-              />
-            );
-          })()}
+                  return { ...item, connections };
+                }));
+              }}
+              onClose={() => setDialogTarget(null)}
+            />
+          )}
         </DialogContent>
       </Dialog>
       {targetsLoading && <span className="sr-only">Loading query targets</span>}
@@ -2216,7 +2220,7 @@ function CredentialDetailPanel({
   const probeController = useRef<AbortController | null>(null);
   const [credential, setCredential] =
     useState<QueryCredentialStatusResponse | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(!newPostgresConnection);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -2293,7 +2297,16 @@ function CredentialDetailPanel({
 
   useEffect(() => {
     activeTargetIdRef.current = target.resourceId;
-    if (!newPostgresConnection) void loadCredential(target.resourceId, connectionDatabase);
+    if (!newPostgresConnection) {
+      let active = true;
+      queueMicrotask(() => {
+        if (active) void loadCredential(target.resourceId, connectionDatabase);
+      });
+      return () => {
+        active = false;
+        activeTargetIdRef.current = -1;
+      };
+    }
     return () => {
       activeTargetIdRef.current = -1;
     };

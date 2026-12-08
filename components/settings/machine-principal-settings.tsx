@@ -60,7 +60,6 @@ export function MachinePrincipalSettings() {
   useEffect(() => {
     if (isAdmin !== true) return;
     let active = true;
-    setLoading(true);
     listMachinePrincipals()
       .then((response) => {
         if (active) setItems(response.items);

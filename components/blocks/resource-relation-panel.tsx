@@ -75,9 +75,12 @@ export function ResourceRelationPanel({
   const [relationTypes, setRelationTypes] = useState<RelationTypeDefinition[]>([]);
   const [relationRules, setRelationRules] = useState<RelationshipRule[]>([]);
   const [sourceEnvironmentId, setSourceEnvironmentId] = useState<number>();
-  const [selectedSourceRules, setSelectedSourceRules] = useState<RelationshipRule[]>([]);
-  const [selectedSourceEnvironmentId, setSelectedSourceEnvironmentId] = useState<number>();
-  const [loadingSelectedSourceRules, setLoadingSelectedSourceRules] = useState(false);
+  const [incomingRulesState, setIncomingRulesState] = useState<{
+    targetId: number;
+    rules: RelationshipRule[];
+    sourceEnvironmentId?: number;
+    done: boolean;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const deletingIdsRef = useRef(new Set<number>());
   const [deletingIds, setDeletingIds] = useState<Set<number>>(new Set());
@@ -101,31 +104,45 @@ export function ResourceRelationPanel({
 
   useEffect(() => {
     if (direction !== "incoming" || !target) {
-      setSelectedSourceRules([]);
-      setSelectedSourceEnvironmentId(undefined);
-      setLoadingSelectedSourceRules(false);
       return;
     }
 
     let current = true;
-    setLoadingSelectedSourceRules(true);
-    getResourceRelationRules(target.id)
+    const requestedTargetId = target.id;
+    getResourceRelationRules(requestedTargetId)
       .then((response) => {
         if (!current) return;
-        setSelectedSourceRules(response.rules);
-        setSelectedSourceEnvironmentId(response.sourceEnvironmentId);
+        setIncomingRulesState({
+          targetId: requestedTargetId,
+          rules: response.rules,
+          sourceEnvironmentId: response.sourceEnvironmentId,
+          done: true,
+        });
       })
       .catch(() => {
-        if (current) setError(mt("errors.backend"));
-      })
-      .finally(() => {
-        if (current) setLoadingSelectedSourceRules(false);
+        if (!current) return;
+        setError(mt("errors.backend"));
+        setIncomingRulesState({
+          targetId: requestedTargetId,
+          rules: [],
+          sourceEnvironmentId: undefined,
+          done: true,
+        });
       });
 
     return () => {
       current = false;
     };
   }, [direction, target, mt]);
+
+  const activeIncomingRules =
+    direction === "incoming" && target && incomingRulesState?.targetId === target.id
+      ? incomingRulesState
+      : null;
+  const selectedSourceRules = activeIncomingRules?.rules ?? [];
+  const selectedSourceEnvironmentId = activeIncomingRules?.sourceEnvironmentId;
+  const loadingSelectedSourceRules =
+    direction === "incoming" && Boolean(target) && activeIncomingRules?.done !== true;
 
   const selectedRule = (direction === "outgoing" ? relationRules : selectedSourceRules).find(
     (rule) => rule.relationType === relationType,
@@ -323,8 +340,7 @@ export function ResourceRelationPanel({
               onSelect={(resource) => {
                 setTarget(resource);
                 if (direction === "incoming") {
-                  setSelectedSourceRules([]);
-                  setSelectedSourceEnvironmentId(undefined);
+                  setIncomingRulesState(null);
                 }
                 setError(null);
               }}
