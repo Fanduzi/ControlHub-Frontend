@@ -8,6 +8,7 @@ import type {
   CreateResourceRelationInput,
   DeploymentInvestigation,
   EffectiveValuesResponse,
+  OverviewSummaryResponse,
   OverrideVersionResponse,
   Resource,
   ResourceDetailResponse,
@@ -118,6 +119,11 @@ function buildResourceListPath(params: ResourceListParams = {}) {
   if (params.pageSize) {
     searchParams.set("pageSize", String(params.pageSize));
   }
+  for (const id of Array.isArray(params.id)
+    ? params.id
+    : params.id === undefined ? [] : [params.id]) {
+    searchParams.append("id", String(id));
+  }
   appendRepeated(searchParams, "resourceType", params.resourceType);
   appendRepeated(searchParams, "resourceSubtype", params.resourceSubtype);
   for (const environmentId of Array.isArray(params.environmentId)
@@ -160,15 +166,55 @@ export async function listResources(
   return apiClient<ResourceListResponse>(buildResourceListPath(params));
 }
 
+export async function getOverviewSummary(params: {
+  environmentId?: number | number[];
+} = {}): Promise<OverviewSummaryResponse> {
+  const searchParams = new URLSearchParams();
+  const envId = Array.isArray(params.environmentId)
+    ? params.environmentId[0]
+    : params.environmentId;
+  if (envId !== undefined) {
+    searchParams.set("environmentId", String(envId));
+  }
+  const query = searchParams.toString();
+  return apiClient<OverviewSummaryResponse>(
+    query ? `/overview/summary?${query}` : "/overview/summary",
+  );
+}
+
+const MAX_RESOURCE_ID_BATCH = 200;
+
 export async function listResourcesByIds(ids: readonly number[]): Promise<Resource[]> {
   const unique = [...new Set(ids.filter((id) => Number.isSafeInteger(id) && id > 0))];
   if (unique.length === 0) return [];
 
-  const rows = await Promise.all(unique.map((id) => getResourceById(id)));
+  const chunks: number[][] = [];
+  for (let i = 0; i < unique.length; i += MAX_RESOURCE_ID_BATCH) {
+    chunks.push(unique.slice(i, i + MAX_RESOURCE_ID_BATCH));
+  }
+
+  const responses = await Promise.all(
+    chunks.map((chunk) =>
+      listResources({
+        id: chunk,
+        includeArchived: true,
+        page: 1,
+        pageSize: chunk.length,
+      }),
+    ),
+  );
+
+  const byId = new Map<number, Resource>();
+  for (const response of responses) {
+    for (const item of response.items) {
+      byId.set(item.id, item);
+    }
+  }
+
   const resources: Resource[] = [];
-  for (const row of rows) {
-    if (!row) continue;
-    resources.push("resource" in row ? row.resource : (row as unknown as Resource));
+  for (const id of unique) {
+    const item = byId.get(id);
+    if (item) resources.push(item);
   }
   return resources;
 }

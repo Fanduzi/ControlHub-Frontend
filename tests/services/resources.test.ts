@@ -169,15 +169,24 @@ describe("listResources", () => {
       archiveReason: null,
     };
     const second = { ...first, id: 14, displayName: "Orders DB Cluster", resourceType: "database_cluster" as const };
-    apiClientMock
-      .mockResolvedValueOnce({ resource: first })
-      .mockResolvedValueOnce({ resource: second });
+    apiClientMock.mockResolvedValueOnce({
+      items: [second, first],
+      pageInfo: {
+        page: 1,
+        pageSize: 2,
+        totalItems: 2,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    } satisfies ResourceListResponse);
 
     await expect(listResourcesByIds([])).resolves.toEqual([]);
     await expect(listResourcesByIds([first.id, second.id, first.id])).resolves.toEqual([first, second]);
-    expect(apiClientMock).toHaveBeenCalledTimes(2);
-    expect(apiClientMock).toHaveBeenNthCalledWith(1, "/resources/2");
-    expect(apiClientMock).toHaveBeenNthCalledWith(2, "/resources/14");
+    expect(apiClientMock).toHaveBeenCalledTimes(1);
+    expect(apiClientMock).toHaveBeenCalledWith(
+      "/resources?page=1&pageSize=2&id=2&id=14&includeArchived=true",
+    );
   });
 
   it("sends resourceType filter for database resources", async () => {

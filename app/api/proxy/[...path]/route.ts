@@ -1,3 +1,6 @@
+import { promisify } from "node:util";
+import { constants as zlibConstants, gzip as zlibGzip } from "node:zlib";
+
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
@@ -18,6 +21,53 @@ const MAX_PROXY_BODY_BYTES = 10 * 1024 * 1024;
 
 /** Maximum upstream response body the BFF buffers (16 MiB). */
 const MAX_PROXY_RESPONSE_BYTES = 16 * 1024 * 1024;
+
+/** Minimum response body size in bytes before BFF applies gzip compression. */
+const MIN_PROXY_GZIP_BYTES = 1024;
+
+const gzipAsync = promisify(zlibGzip);
+
+function acceptsGzipEncoding(header: string | null): boolean {
+  if (!header) return false;
+  for (const rawPart of header.split(",")) {
+    const part = rawPart.trim();
+    if (!part) continue;
+    const segments = part.split(";");
+    const coding = segments[0]?.trim().toLowerCase() ?? "";
+    if (coding !== "gzip") continue;
+    let q = 1;
+    let validQ = true;
+    for (const param of segments.slice(1)) {
+      const [k, v] = param.trim().split("=", 2);
+      if (k?.trim().toLowerCase() !== "q") continue;
+      const parsed = Number(v?.trim());
+      if (!Number.isFinite(parsed)) {
+        validQ = false;
+        break;
+      }
+      q = parsed;
+    }
+    if (validQ && q > 0) return true;
+  }
+  return false;
+}
+
+function isCompressibleResponseType(contentType: string | null): boolean {
+  if (!contentType) return false;
+  const mediaType = contentType.split(";")[0]?.trim().toLowerCase() ?? "";
+  if (mediaType.startsWith("text/")) return true;
+  return (
+    mediaType === "application/json" ||
+    mediaType === "application/problem+json" ||
+    mediaType === "application/yaml" ||
+    mediaType === "application/x-yaml" ||
+    mediaType === "application/javascript" ||
+    mediaType === "application/xml" ||
+    mediaType === "image/svg+xml" ||
+    mediaType.endsWith("+json") ||
+    mediaType.endsWith("+xml")
+  );
+}
 
 /** Hop-by-hop response headers stripped before returning to the browser. */
 const HOP_BY_HOP_RESPONSE_HEADERS = new Set([
@@ -113,6 +163,8 @@ function upstreamResponseHeaders(upstream: Response): Headers {
     const lower = name.toLowerCase();
     if (
       lower === "set-cookie" ||
+      lower === "content-encoding" ||
+      lower === "content-length" ||
       lower.startsWith("access-control-") ||
       HOP_BY_HOP_RESPONSE_HEADERS.has(lower) ||
       connectionTokens.has(lower)
@@ -328,7 +380,26 @@ async function handleProxy(
     if (!upstreamBody.ok) {
       return bffJson(502, "service-unavailable");
     }
-    return new NextResponse(new Uint8Array(upstreamBody.body), {
+
+    let responseBody: Buffer = upstreamBody.body;
+    if (
+      responseBody.byteLength >= MIN_PROXY_GZIP_BYTES &&
+      acceptsGzipEncoding(request.headers.get("accept-encoding")) &&
+      isCompressibleResponseType(responseHeaders.get("content-type"))
+    ) {
+      responseBody = await gzipAsync(responseBody, {
+        level: zlibConstants.Z_BEST_SPEED,
+      });
+      responseHeaders.set("content-encoding", "gzip");
+      const existingVary = responseHeaders.get("vary");
+      if (!existingVary) {
+        responseHeaders.set("vary", "Accept-Encoding");
+      } else if (!existingVary.toLowerCase().includes("accept-encoding")) {
+        responseHeaders.set("vary", `${existingVary}, Accept-Encoding`);
+      }
+    }
+
+    return new NextResponse(new Uint8Array(responseBody), {
       status: upstream.status,
       headers: responseHeaders,
     });

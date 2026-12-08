@@ -19,6 +19,7 @@ vi.mock("@/services/query-credentials", async () => {
   return {
     ...actual,
     getQueryCredential: vi.fn(),
+    getQueryCredentialsBatch: vi.fn(),
     saveQueryCredential: vi.fn(),
     deleteQueryCredential: vi.fn(),
   };
@@ -31,6 +32,7 @@ vi.mock("@/services/query-targets", () => ({
 import {
   deleteQueryCredential,
   getQueryCredential,
+  getQueryCredentialsBatch,
   saveQueryCredential,
 } from "@/services/query-credentials";
 import { getQueryTargets } from "@/services/query-targets";
@@ -46,9 +48,36 @@ import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 
 const mockGetQueryCredential = vi.mocked(getQueryCredential);
+const mockGetQueryCredentialsBatch = vi.mocked(getQueryCredentialsBatch);
 const mockSaveQueryCredential = vi.mocked(saveQueryCredential);
 const mockDeleteQueryCredential = vi.mocked(deleteQueryCredential);
 const mockGetQueryTargets = vi.mocked(getQueryTargets);
+
+// Default batch bridge: delegates each targetId to mockGetQueryCredential so
+// existing per-target UI tests keep exercising the real batch codepath while
+// batch-specific assertions verify single-request page loads directly.
+beforeEach(() => {
+  mockGetQueryCredentialsBatch.mockImplementation(
+    async (targetIds: readonly number[], options?: { signal?: AbortSignal }) => {
+      const results = await Promise.allSettled(
+        targetIds.map((id) => mockGetQueryCredential(id, undefined, options)),
+      );
+      const items: QueryCredentialStatusResponse[] = [];
+      for (let i = 0; i < results.length; i += 1) {
+        const res = results[i];
+        if (res.status === "fulfilled" && res.value) {
+          const item = res.value;
+          items.push(
+            item.resourceId === targetIds[i]
+              ? item
+              : { ...item, resourceId: targetIds[i] },
+          );
+        }
+      }
+      return { items };
+    },
+  );
+});
 
 function pageInfoFor(targets: QueryTarget[], totalItems = targets.length): PageInfo {
   return {
@@ -821,12 +850,14 @@ describe("QueryCredentialSettings — credential status fan-out", () => {
     renderSettings();
 
     await waitFor(() => {
-      expect(mockGetQueryCredential).toHaveBeenCalled();
+      expect(mockGetQueryCredentialsBatch).toHaveBeenCalledTimes(1);
     });
 
-    // Should have been called for both targets with an AbortSignal.
-    expect(mockGetQueryCredential).toHaveBeenCalledWith(42, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(mockGetQueryCredential).toHaveBeenCalledWith(43, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    // Should batch both targets into a single call with an AbortSignal.
+    expect(mockGetQueryCredentialsBatch).toHaveBeenCalledWith(
+      [42, 43],
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it("shows per-row fetch error badge when credential fetch fails", async () => {
@@ -2395,32 +2426,27 @@ describe("QueryCredentialSettings — Phase 38H scalable IA reset", () => {
     });
 
     await waitFor(() => {
-      expect(mockGetQueryCredential).toHaveBeenCalledTimes(25);
+      expect(mockGetQueryCredentialsBatch).toHaveBeenCalledTimes(1);
     });
 
-    for (let id = 1; id <= 25; id++) {
-      expect(mockGetQueryCredential).toHaveBeenCalledWith(id, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    }
+    const wantIds = Array.from({ length: 25 }, (_, i) => i + 1);
+    expect(mockGetQueryCredentialsBatch).toHaveBeenCalledWith(
+      wantIds,
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
     expect(mockGetQueryCredential).not.toHaveBeenCalledWith(26, undefined, expect.anything());
   });
 
   it("continues loading every server-page credential after a readiness filter hides a pending row", async () => {
     const user = userEvent.setup();
     const targets = buildPagedTargets(5);
-    const pendingRequests = new Map<
-      number,
-      ReturnType<typeof createDeferred<QueryCredentialStatusResponse>>
-    >();
-    mockGetQueryCredential.mockImplementation((targetId: number) => {
-      const request = createDeferred<QueryCredentialStatusResponse>();
-      pendingRequests.set(targetId, request);
-      return request.promise;
-    });
+    const pendingBatch = createDeferred<{ items: QueryCredentialStatusResponse[] }>();
+    mockGetQueryCredentialsBatch.mockImplementationOnce(() => pendingBatch.promise);
 
     renderSettings(targets, pageInfoFor(targets));
 
     await waitFor(() => {
-      expect(mockGetQueryCredential).toHaveBeenCalledTimes(4);
+      expect(mockGetQueryCredentialsBatch).toHaveBeenCalledTimes(1);
     });
 
     // The readiness filter is behind the "More filters" button.
@@ -2441,26 +2467,25 @@ describe("QueryCredentialSettings — Phase 38H scalable IA reset", () => {
       expect(screen.queryByText("Target 5")).toBeNull();
     });
 
-    for (const [targetId, request] of pendingRequests) {
-      request.resolve(
+    pendingBatch.resolve({
+      items: targets.map((target) =>
         credentialResponse({
-          resourceId: targetId,
+          resourceId: target.resourceId,
           configured: true,
           runtimeStatus: "secret_resolved",
           executionEligible: true,
         }),
-      );
-    }
+      ),
+    });
 
     await waitFor(() => {
       expect(screen.queryByText("Target 5")).toBeNull();
     });
 
-    await waitFor(() => {
-      for (const target of targets) {
-        expect(mockGetQueryCredential).toHaveBeenCalledWith(target.resourceId, undefined, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-      }
-    });
+    expect(mockGetQueryCredentialsBatch).toHaveBeenCalledWith(
+      [1, 2, 3, 4, 5],
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
   });
 
   it("ignores stale credential status responses after changing pages", async () => {

@@ -6,6 +6,7 @@ import {
 import { listEnvironments, listOwners } from "@/services/settings";
 import {
   getOverviewMetrics,
+  getOverviewSummary,
   getResourceById,
   getResourceProfileById,
   listAttentionResources,
@@ -30,7 +31,6 @@ import type {
   ResourceListResponse,
   ResourceProfileResponse,
   ResourceRelation,
-  ResourceType,
 } from "@/types/resource";
 import type {
   AuditEventViewModel,
@@ -163,10 +163,6 @@ function toAuditEventViewModels(
   );
 }
 
-function compareResourcesForList(left: Resource, right: Resource) {
-  return left.name.localeCompare(right.name);
-}
-
 export async function getDatabasePostureCounts(
   params: ResourceListParams = {},
 ): Promise<{ clusters: number; instances: number }> {
@@ -190,56 +186,6 @@ export async function getDatabasePostureCounts(
   return {
     instances: toResourcePageInfo(instanceResponse).totalItems,
     clusters: toResourcePageInfo(clusterResponse).totalItems,
-  };
-}
-
-async function listPaginatedResourcesByTypes(
-  params: ResourceListParams,
-  resourceTypes: ResourceType[],
-): Promise<ResourceListViewModelResponse> {
-  const page = params.page ?? 1;
-  const pageSize = params.pageSize ?? 20;
-
-  // Fetch each resource type separately — backend handles resourceSubtype
-  // filtering natively (Phase 12.7). We merge client-side because the
-  // backend only accepts a single resourceType per request.
-  const responses = await Promise.all(
-    resourceTypes.map((resourceType) =>
-      listResources({
-        ...params,
-        resourceType,
-        // Request all items up to the current page boundary so we can
-        // merge, sort, and slice client-side while preserving true totals.
-        page: 1,
-        pageSize: page * pageSize,
-      }) as Promise<ResourceListResult>,
-    ),
-  );
-
-  // Sum true totals from backend pageInfo for each resource type
-  const totalItems = responses.reduce(
-    (sum, response) => sum + toResourcePageInfo(response).totalItems,
-    0,
-  );
-
-  const mergedItems = responses
-    .flatMap((response) => toResourceItems(response))
-    .sort(compareResourcesForList);
-
-  const offset = (page - 1) * pageSize;
-
-  return {
-    items: await listResourceListViewModels(
-      mergedItems.slice(offset, offset + pageSize),
-    ),
-    pageInfo: {
-      page,
-      pageSize,
-      totalItems,
-      totalPages: Math.ceil(totalItems / pageSize),
-      hasNextPage: page < Math.ceil(totalItems / pageSize),
-      hasPreviousPage: page > 1,
-    },
   };
 }
 
@@ -400,16 +346,6 @@ export async function listAllResourceViewModels(
   return listResourceListViewModels(await listAllResources(params));
 }
 
-const OVERVIEW_ATTENTION_LIFECYCLES = [
-  "stopped",
-  "failed",
-  "provisioning",
-  "decommissioning",
-  "degraded",
-] as const;
-
-const OVERVIEW_LIST_PAGE_SIZE = 500;
-
 export async function listOverviewResourceViewModels(
   params: ResourceListParams = {},
 ): Promise<{
@@ -421,49 +357,27 @@ export async function listOverviewResourceViewModels(
     warning: number;
     pending: number;
   };
+  hasMissingHealthObservation: boolean;
 }> {
-  const scoped = { ...params, pageSize: OVERVIEW_LIST_PAGE_SIZE };
-  const [
-    totalPage,
-    criticalPage,
-    warningPage,
-    unhealthy,
-    lifecycleOdd,
-    clusters,
-  ] = await Promise.all([
-    listResources({ ...params, page: 1, pageSize: 1 }),
-    listResources({ ...params, page: 1, pageSize: 1, healthStatus: "critical" }),
-    listResources({ ...params, page: 1, pageSize: 1, healthStatus: "warning" }),
-    listAllResources({
-      ...scoped,
-      healthStatus: ["critical", "warning", "unknown"],
-    }),
-    listAllResources({
-      ...scoped,
-      lifecycleStatus: [...OVERVIEW_ATTENTION_LIFECYCLES],
-    }),
-    listAllResources({
-      ...scoped,
-      resourceType: "database_cluster",
-    }),
-  ]);
-
-  const byId = new Map<number, Resource>();
-  for (const item of [...unhealthy, ...lifecycleOdd, ...clusters]) {
-    byId.set(item.id, item);
-  }
-  const viewModels = await listResourceListViewModels([...byId.values()]);
+  const summary = await getOverviewSummary(
+    params.environmentId === undefined ? {} : { environmentId: params.environmentId },
+  );
+  const environmentMap = new Map<number, string>(
+    summary.environments.map((environment) => [environment.id, environment.name]),
+  );
+  const ownerMap = new Map<number, string>(
+    summary.owners.map((owner) => [owner.id, owner.name]),
+  );
+  const viewModels = summary.attentionResources.map((resource) =>
+    toResourceListViewModel(resource, { environmentMap, ownerMap }),
+  );
   const attentionResources = viewModels.filter(isActionableAttention);
 
   return {
     resources: viewModels,
     attentionResources,
-    metrics: {
-      total: totalPage.pageInfo.totalItems,
-      critical: criticalPage.pageInfo.totalItems,
-      warning: warningPage.pageInfo.totalItems,
-      pending: attentionResources.length,
-    },
+    metrics: summary.metrics,
+    hasMissingHealthObservation: summary.hasMissingHealthObservation,
   };
 }
 
@@ -482,11 +396,11 @@ export async function listDatabaseResourceViewModels(
     return listResourceListViewModels(resources);
   }
 
-  return listPaginatedResourcesByTypes(params, [
-    "database_instance",
-    "database_cluster",
-    "database_proxy",
-  ]);
+  const response = (await listResources({
+    ...params,
+    resourceType: ["database_instance", "database_cluster", "database_proxy"],
+  })) as ResourceListResult;
+  return toResourceListViewModelResponse(response);
 }
 
 export async function listAttentionResourceViewModels(

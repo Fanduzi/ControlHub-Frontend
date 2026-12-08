@@ -70,15 +70,22 @@ export async function apiClient<T>(
   init?: RequestInit,
 ): Promise<T> {
   const isMultipart = typeof FormData !== "undefined" && init?.body instanceof FormData;
-  const response = await fetch(`${resolveApiBaseUrl()}${typeof window === "undefined" ? `/api/proxy${path}` : path}`, {
-    ...init,
-    headers: {
-      ...(isMultipart ? {} : { "Content-Type": "application/json" }),
-      ...(typeof window === "undefined" ? await getServerSessionHeaders() : {}),
-      ...(init?.headers ?? {}),
-    },
-    cache: "no-store",
-  });
+  let response: Response | null = null;
+  if (typeof window === "undefined") {
+    const { tryDirectServerFetch } = await import("@/lib/operator-session/server-fetch");
+    response = await tryDirectServerFetch(path, init, isMultipart);
+  }
+  if (!response) {
+    response = await fetch(`${resolveApiBaseUrl()}${typeof window === "undefined" ? `/api/proxy${path}` : path}`, {
+      ...init,
+      headers: {
+        ...(isMultipart ? {} : { "Content-Type": "application/json" }),
+        ...(typeof window === "undefined" ? await getServerSessionHeaders() : {}),
+        ...(init?.headers ?? {}),
+      },
+      cache: "no-store",
+    });
+  }
 
   if (!response.ok) {
     let errorBody: Record<string, unknown> = {};
