@@ -41,11 +41,11 @@ vi.mock("@/services/query-workspace", () => ({
     version: 0,
     updatedAt: "2026-08-30T00:00:00Z",
   }),
-  putQueryWorkspace: vi.fn().mockResolvedValue({
-    worksheets: [],
-    version: 1,
+  putQueryWorkspace: vi.fn().mockImplementation(async (expectedVersion: number, worksheets: unknown[]) => ({
+    worksheets,
+    version: expectedVersion + 1,
     updatedAt: "2026-08-30T00:00:00Z",
-  }),
+  })),
 }));
 
 vi.mock("@/services/query-schema", () => ({
