@@ -166,15 +166,16 @@ test.describe("List pagination and backend query params", () => {
   test("resources search and filters reset to page 1 and stay in query params", async ({
     page,
   }) => {
-    await page.goto("/resources?page=1&pageSize=20");
+    await page.goto("/resources?page=1&pageSize=20", { waitUntil: "networkidle" });
     await expect(page.locator("table").first()).toBeVisible({ timeout: 15_000 });
 
     // Search resets to page 1
     await resetRecordedRequests("/resources");
-    await page
+    const searchInput = page
       .locator("main")
-      .getByPlaceholder("Search resource, owner, hostname, IP, or ID")
-      .fill("orders");
+      .getByPlaceholder("Search resource, owner, hostname, IP, or ID");
+    await searchInput.fill("orders");
+    await expect(searchInput).toHaveValue("orders");
     await expectUrlParam(page, "page", "1");
     await expectUrlParam(page, "q", "orders");
     await expectRequestParam("/resources", "q", "orders", page);

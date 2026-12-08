@@ -104,6 +104,8 @@ function SheetOverlay({ className, ...props }: SheetPrimitive.Backdrop.Props) {
   );
 }
 
+const emptySheetSubscribe = () => () => {};
+
 function SheetContent({
   className,
   children,
@@ -122,22 +124,22 @@ function SheetContent({
   const isRight = side === "right";
   const popupRef = React.useRef<HTMLDivElement>(null);
   const resizeHandleRef = React.useRef<HTMLDivElement>(null);
-  const [sheetWidth, setSheetWidth] = React.useState(DEFAULT_SHEET_WIDTH);
+  const hydrated = React.useSyncExternalStore(
+    emptySheetSubscribe,
+    () => true,
+    () => false,
+  );
+  const [resizedWidth, setResizedWidth] = React.useState<number | null>(null);
+  const sheetWidth = resizedWidth ?? (hydrated && isRight ? readSheetWidth() : DEFAULT_SHEET_WIDTH);
   const dragging = React.useRef(false);
   const activePointerId = React.useRef<number | null>(null);
   const dragOrigin = React.useRef({ x: 0, width: 0 });
 
-  // Load persisted width on mount (client only)
-  React.useEffect(() => {
-    if (isRight) {
-      setSheetWidth(readSheetWidth());
-    }
-  }, [isRight]);
-
   // Clamp on viewport resize
   React.useEffect(() => {
     if (!isRight) return;
-    const onResize = () => setSheetWidth((w) => clampSheetWidth(w));
+    const onResize = () =>
+      setResizedWidth((w) => clampSheetWidth(w ?? readSheetWidth()));
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, [isRight]);
@@ -161,7 +163,7 @@ function SheetContent({
       const raw = parseInt(popupRef.current.style.width, 10);
       if (!Number.isNaN(raw)) {
         const final = clampSheetWidth(raw);
-        setSheetWidth(final);
+        setResizedWidth(final);
         persistSheetWidth(final);
       }
     }

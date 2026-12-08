@@ -1,3 +1,4 @@
+import { StrictMode } from "react";
 import { NextIntlClientProvider } from "next-intl";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -2853,5 +2854,28 @@ describe("QueryCredentialSettings — Phase 38H responsive detail dialog", () =>
       expect(screen.queryByRole("dialog")).toBeNull();
     });
     expect(editButton).toHaveFocus();
+  });
+
+  it("does not trigger a redundant initial target refetch or close an opened dialog under React StrictMode", async () => {
+    const user = userEvent.setup();
+    mockGetQueryCredential.mockResolvedValue(credentialResponse({ configured: false, enabled: false }));
+    const targets = buildTargets();
+
+    render(
+      <StrictMode>
+        <NextIntlClientProvider locale="en" messages={enMessages}>
+          <QueryCredentialSettings targets={targets} pageInfo={pageInfoFor(targets)} />
+        </NextIntlClientProvider>
+      </StrictMode>,
+    );
+
+    const editButtons = await screen.findAllByRole("button", {
+      name: /configure|edit/i,
+    });
+    await user.click(editButtons[0]!);
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("checkbox", { name: /^Enabled$/ })).toBeInTheDocument();
+    expect(mockGetQueryTargets).not.toHaveBeenCalled();
   });
 });

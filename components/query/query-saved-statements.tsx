@@ -1059,7 +1059,6 @@ function ParameterDeclarationsForm({
   const prevParamsRef = useRef(parameters);
   useEffect(() => {
     if (prevParamsRef.current !== parameters && !selfInitiatedRef.current) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
       setRowKeys(parameters.map(() => crypto.randomUUID()));
     }
     selfInitiatedRef.current = false;

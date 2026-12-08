@@ -117,12 +117,22 @@ export function QueryDisclosureSettings({
   const tCommon = useTranslations("common");
 
   // --- Target selection ---
-  const [selectedTargetId, setSelectedTargetId] = useState<number | null>(
+  const [explicitSelectedTargetId, setSelectedTargetId] = useState<number | null>(
     targets.some((target) => target.resourceId === initialTargetId) ? initialTargetId! : null,
   );
   const [targetList, setTargetList] = useState<QueryTarget[]>(targets);
   const [targetPageInfo, setTargetPageInfo] = useState<PageInfo>(pageInfo);
+  const [prevServerProps, setPrevServerProps] = useState({ targets, pageInfo });
   const [targetSearch, setTargetSearch] = useState("");
+  if (prevServerProps.targets !== targets || prevServerProps.pageInfo !== pageInfo) {
+    setPrevServerProps({ targets, pageInfo });
+    setTargetList(targets);
+    setTargetPageInfo(pageInfo);
+    setTargetSearch("");
+  }
+  const selectedTargetId =
+    explicitSelectedTargetId ??
+    (isAdmin && targetList.length > 0 ? targetList[0].resourceId : null);
   const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetLoadError, setTargetLoadError] = useState<string | null>(null);
 
@@ -197,25 +207,36 @@ export function QueryDisclosureSettings({
     [t],
   );
 
-  useEffect(() => {
-    if (isAdmin && selectedTargetId !== null) {
-      void fetchPolicies(selectedTargetId);
+  const policyLoadKey = isAdmin && selectedTargetId !== null ? selectedTargetId : null;
+  const [prevPolicyLoadKey, setPrevPolicyLoadKey] = useState<number | null>(null);
+  if (prevPolicyLoadKey !== policyLoadKey) {
+    setPrevPolicyLoadKey(policyLoadKey);
+    if (policyLoadKey !== null) {
+      setLoading(true);
+      setError(null);
     }
+  }
+
+  useEffect(() => {
+    if (policyLoadKey === null) {
+      return () => { policyAttempt.current += 1; };
+    }
+    const attempt = ++policyAttempt.current;
+    void listDisclosurePolicies(policyLoadKey)
+      .then((response) => {
+        if (attempt === policyAttempt.current) setPolicyPage({ targetId: policyLoadKey, items: response.items });
+      })
+      .catch(() => {
+        if (attempt === policyAttempt.current) {
+          setError(t("loadError"));
+          setPolicyPage(null);
+        }
+      })
+      .finally(() => {
+        if (attempt === policyAttempt.current) setLoading(false);
+      });
     return () => { policyAttempt.current += 1; };
-  }, [isAdmin, selectedTargetId, fetchPolicies]);
-
-  useEffect(() => {
-    setTargetList(targets);
-    setTargetPageInfo(pageInfo);
-    setTargetSearch("");
-  }, [pageInfo, targets]);
-
-  // --- Auto-select first target ---
-  useEffect(() => {
-    if (isAdmin && targetList.length > 0 && selectedTargetId === null) {
-      setSelectedTargetId(targetList[0].resourceId);
-    }
-  }, [isAdmin, targetList, selectedTargetId]);
+  }, [policyLoadKey, t]);
 
   // --- Auto-clear feedback ---
   useEffect(() => {

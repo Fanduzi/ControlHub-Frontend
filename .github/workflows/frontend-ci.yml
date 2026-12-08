@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # The backend companion object is pinned in e2e/backend-fixture.env —
-      # the single reviewed source of truth shared by both jobs. Never follow
+      # the single reviewed source of truth shared by all jobs. Never follow
       # a moving branch here.
       - name: Resolve pinned backend ref
         id: backend-pin
@@ -76,15 +76,176 @@ jobs:
       - name: Run frontend local release gates
         run: npm run release:local
 
-  release-e2e:
-    name: release-e2e
+  # Self-contained Go browser integration suite (ClickHouse, Redis, MongoDB,
+  # cross-engine triage, onboarding, AI review, PG lock evidence, deployment
+  # investigation). Uses its own Testcontainers MySQL + httptest server.
+  release-e2e-integration-browsers-core:
+    name: release-e2e-integration-browsers-core
     if: github.event_name != 'workflow_dispatch' || inputs.run_e2e == 'true'
     runs-on: ubuntu-24.04
-    # The full real-Chromium suite needs ~23-25 min on shared runners (prior
-    # green runs took ~23 min at a 25-min cap). 45 min gives headroom for
-    # Playwright-browser download stalls and runner contention without masking
-    # any test result.
-    timeout-minutes: 45
+    timeout-minutes: 25
+    env:
+      BACKEND_DIR: controlhub-backend
+    steps:
+      - name: Checkout frontend
+        uses: actions/checkout@v4
+
+      - name: Resolve pinned backend ref
+        id: backend-pin
+        run: |
+          sha="$(sed -n 's/^CONTROLHUB_BACKEND_SHA=//p' e2e/backend-fixture.env)"
+          tree="$(sed -n 's/^CONTROLHUB_BACKEND_TREE=//p' e2e/backend-fixture.env)"
+          test "${#sha}" = "40" || { echo "e2e/backend-fixture.env lacks a full 40-hex SHA"; exit 1; }
+          test "${#tree}" = "40" || { echo "e2e/backend-fixture.env lacks a full 40-hex tree"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout backend (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: Fanduzi/ControlHub-Backend
+          ref: ${{ steps.backend-pin.outputs.sha }}
+          path: ${{ env.BACKEND_DIR }}
+          fetch-depth: 0 # The deployment drill reads the pinned Git catalog revision.
+
+      - name: Verify backend checkout identity
+        run: |
+          cd ${{ env.BACKEND_DIR }}
+          head="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "backend HEAD=$head tree=$tree"
+          test "$head" = "${{ steps.backend-pin.outputs.sha }}"
+          test "$tree" = "${{ steps.backend-pin.outputs.tree }}"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.tool-versions'
+          cache: npm
+      - name: Verify Node runtime
+        run: |
+          node --version
+          npm run check:runtime
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.BACKEND_DIR }}/go.mod
+          cache-dependency-path: ${{ env.BACKEND_DIR }}/go.sum
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+      - name: Install Playwright browsers
+        run: npx playwright install chromium
+
+      - name: Verify governed worksheets, order triage and AI workflows in Chromium
+        working-directory: ${{ env.BACKEND_DIR }}
+        env:
+          CONTROLHUB_CH_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_REDIS_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_MONGO_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_M3_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_ONBOARDING_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_AI_REVIEW_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_DISCLOSURE_ONBOARDING_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_PG_LOCK_BROWSER_CHECKOUT: ${{ github.workspace }}
+          CONTROLHUB_DEPLOYMENT_BROWSER_CHECKOUT: ${{ github.workspace }}
+        run: go test -tags=integration -count=1 -v -run '^Test(ClickHousePreview|RedisWorksheet|MongoWorksheet|CrossEngineOrderTriage|FirstQueryOnboarding|PersonalQueryReview|PersonalQueryOnboarding|PGLockEvidence|DeploymentInvestigation)HTTP$' ./internal/integration
+
+  # Self-contained Go browser integration suite for M11 & M12 service investigations.
+  release-e2e-integration-browsers-investigations:
+    name: release-e2e-integration-browsers-investigations
+    if: github.event_name != 'workflow_dispatch' || inputs.run_e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BACKEND_DIR: controlhub-backend
+    steps:
+      - name: Checkout frontend
+        uses: actions/checkout@v4
+
+      - name: Resolve pinned backend ref
+        id: backend-pin
+        run: |
+          sha="$(sed -n 's/^CONTROLHUB_BACKEND_SHA=//p' e2e/backend-fixture.env)"
+          tree="$(sed -n 's/^CONTROLHUB_BACKEND_TREE=//p' e2e/backend-fixture.env)"
+          test "${#sha}" = "40" || { echo "e2e/backend-fixture.env lacks a full 40-hex SHA"; exit 1; }
+          test "${#tree}" = "40" || { echo "e2e/backend-fixture.env lacks a full 40-hex tree"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout backend (pinned)
+        uses: actions/checkout@v4
+        with:
+          repository: Fanduzi/ControlHub-Backend
+          ref: ${{ steps.backend-pin.outputs.sha }}
+          path: ${{ env.BACKEND_DIR }}
+          fetch-depth: 0 # Service investigation drills verify Git catalog sync revisions.
+
+      - name: Verify backend checkout identity
+        run: |
+          cd ${{ env.BACKEND_DIR }}
+          head="$(git rev-parse HEAD)"
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          echo "backend HEAD=$head tree=$tree"
+          test "$head" = "${{ steps.backend-pin.outputs.sha }}"
+          test "$tree" = "${{ steps.backend-pin.outputs.tree }}"
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: '.tool-versions'
+          cache: npm
+      - name: Verify Node runtime
+        run: |
+          node --version
+          npm run check:runtime
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.BACKEND_DIR }}/go.mod
+          cache-dependency-path: ${{ env.BACKEND_DIR }}/go.sum
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+      - name: Install Playwright browsers
+        run: npx playwright install chromium
+
+      - name: Verify M11 and M12 service investigations in Chromium
+        working-directory: ${{ env.BACKEND_DIR }}
+        env:
+          CONTROLHUB_SERVICE_INVESTIGATION_BROWSER_CHECKOUT: ${{ github.workspace }}
+        run: go test -tags=integration -count=1 -timeout 10m -v -run '^(TestServiceInvestigationBrowser|TestM12TeamInvestigationBrowser)$' ./internal/integration
+
+  # Sharded Playwright E2E suite: each shard runs on an isolated runner with
+  # its own disposable MySQL, Query E2E MySQL, TiDB, and PostgreSQL fixtures
+  # and executes one-third of the full Playwright spec matrix via PLAYWRIGHT_SHARD.
+  release-e2e-playwright:
+    name: release-e2e-playwright (${{ matrix.shard }}/3)
+    if: github.event_name != 'workflow_dispatch' || inputs.run_e2e == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     services:
       mysql:
         image: mysql:8.0
@@ -102,10 +263,11 @@ jobs:
           --health-retries=12
     env:
       BACKEND_DIR: controlhub-backend
-      # Per-run identity shared by the fixture listener, the playwright-managed
-      # api-proxy, and the mandatory gate/spec checks.
-      E2E_RUN_ID: e2e-ci-${{ github.run_id }}-${{ github.run_attempt }}
-      E2E_PG_CONTAINER: chub-pg-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      # Per-run, per-shard identity shared by the fixture listener, the
+      # playwright-managed api-proxy, and the mandatory gate/spec checks.
+      E2E_RUN_ID: e2e-ci-${{ github.run_id }}-${{ github.run_attempt }}-s${{ matrix.shard }}
+      E2E_PG_CONTAINER: chub-pg-ci-${{ github.run_id }}-${{ github.run_attempt }}-s${{ matrix.shard }}
+      PLAYWRIGHT_SHARD: ${{ matrix.shard }}/3
       # Dedicated disposable E2E metadata database. The fixture provisioning
       # seam (backend cmd/e2e-fixture-bootstrap) refuses the default
       # `controlhub` database and requires a *_e2e name; the backend server
@@ -142,7 +304,6 @@ jobs:
           repository: Fanduzi/ControlHub-Backend
           ref: ${{ steps.backend-pin.outputs.sha }}
           path: ${{ env.BACKEND_DIR }}
-          fetch-depth: 0 # The deployment drill reads the pinned Git catalog revision.
 
       - name: Verify backend checkout identity
         run: |
@@ -320,27 +481,7 @@ jobs:
       - name: Install Playwright browsers
         run: npx playwright install chromium
 
-      - name: Verify governed worksheets, order triage and AI workflows in Chromium
-        working-directory: ${{ env.BACKEND_DIR }}
-        env:
-          CONTROLHUB_CH_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_REDIS_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_MONGO_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_M3_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_ONBOARDING_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_AI_REVIEW_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_DISCLOSURE_ONBOARDING_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_PG_LOCK_BROWSER_CHECKOUT: ${{ github.workspace }}
-          CONTROLHUB_DEPLOYMENT_BROWSER_CHECKOUT: ${{ github.workspace }}
-        run: go test -tags=integration -count=1 -v -run '^Test(ClickHousePreview|RedisWorksheet|MongoWorksheet|CrossEngineOrderTriage|FirstQueryOnboarding|PersonalQueryReview|PersonalQueryOnboarding|PGLockEvidence|DeploymentInvestigation)HTTP$' ./internal/integration
-
-      - name: Verify M11 and M12 service investigations in Chromium
-        working-directory: ${{ env.BACKEND_DIR }}
-        env:
-          CONTROLHUB_SERVICE_INVESTIGATION_BROWSER_CHECKOUT: ${{ github.workspace }}
-        run: go test -tags=integration -count=1 -timeout 10m -v -run '^(TestServiceInvestigationBrowser|TestM12TeamInvestigationBrowser)$' ./internal/integration
-
-      - name: Run frontend E2E release gates
+      - name: Run frontend E2E release gates (shard ${{ matrix.shard }}/3)
         env:
           E2E_FIXTURE_ADMIN_EMAIL: ${{ steps.provision.outputs.admin_email }}
           E2E_FIXTURE_ADMIN_PASSWORD: ${{ steps.provision.outputs.admin_password }}
@@ -376,10 +517,35 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: frontend-cross-repo-e2e-artifacts
+          name: frontend-cross-repo-e2e-artifacts-shard-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
             e2e-evidence/
           if-no-files-found: error
           retention-days: 7
+
+  # Preserves the single required branch-protection check name (`release-e2e`)
+  # across the parallel Go browser suites and sharded Playwright matrix.
+  release-e2e:
+    name: release-e2e
+    if: always() && (github.event_name != 'workflow_dispatch' || inputs.run_e2e == 'true')
+    needs:
+      - release-e2e-integration-browsers-core
+      - release-e2e-integration-browsers-investigations
+      - release-e2e-playwright
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify all E2E suites succeeded
+        env:
+          CORE_RESULT: ${{ needs.release-e2e-integration-browsers-core.result }}
+          INVESTIGATIONS_RESULT: ${{ needs.release-e2e-integration-browsers-investigations.result }}
+          PLAYWRIGHT_RESULT: ${{ needs.release-e2e-playwright.result }}
+        run: |
+          echo "release-e2e-integration-browsers-core: ${CORE_RESULT}"
+          echo "release-e2e-integration-browsers-investigations: ${INVESTIGATIONS_RESULT}"
+          echo "release-e2e-playwright: ${PLAYWRIGHT_RESULT}"
+          if [ "${CORE_RESULT}" != "success" ] || [ "${INVESTIGATIONS_RESULT}" != "success" ] || [ "${PLAYWRIGHT_RESULT}" != "success" ]; then
+            echo "One or more E2E suites did not succeed."
+            exit 1
+          fi

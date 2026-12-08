@@ -142,13 +142,21 @@ export function ResourceDetailSheet({
   const isAdmin = useAdminRole();
   const resourceId = resource?.id;
 
+  const loadKey = open && resourceId !== undefined ? resourceId : null;
+  const [prevLoadKey, setPrevLoadKey] = useState<number | null>(null);
+  if (prevLoadKey !== loadKey) {
+    setPrevLoadKey(loadKey);
+    if (loadKey !== null) {
+      setEffectiveLoading(true);
+      setOverrideError(null);
+      setEffectiveValues({});
+    }
+  }
+
   useEffect(() => {
     if (!open || resourceId === undefined) return undefined;
 
     let cancelled = false;
-    setEffectiveLoading(true);
-    setOverrideError(null);
-    setEffectiveValues({});
 
     Promise.resolve(getEffectiveValues(resourceId))
       .then((response) => {

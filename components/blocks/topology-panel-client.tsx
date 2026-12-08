@@ -23,7 +23,7 @@ import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLatchedValue } from "@/hooks/use-latched-value";
 import { buildTopologyContext } from "@/lib/agent-context";
-import { mapTopologyToFlow, type TopologyNodeData, type LayerBand } from "@/lib/topology-mapper";
+import { mapTopologyToFlow, type TopologyNodeData } from "@/lib/topology-mapper";
 import { getEnvironmentTopology, getResourceTopology, TopologyNotAvailableError } from "@/services/topology";
 import { cn } from "@/lib/utils";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
@@ -386,13 +386,12 @@ function TopologyPanelInner({
 
   const [nodes, setNodes, onNodesChange] = useNodesState(flowData?.nodes ?? []);
   const [edges, setEdges, onEdgesChange] = useEdgesState(flowData?.edges ?? []);
-  const [layerBands, setLayerBands] = useState<LayerBand[]>([]);
+  const layerBands = flowData?.layerBands ?? [];
 
   useEffect(() => {
     if (flowData) {
       setNodes(flowData.nodes);
       setEdges(flowData.edges);
-      setLayerBands(flowData.layerBands);
     }
   }, [flowData, setNodes, setEdges]);
 
