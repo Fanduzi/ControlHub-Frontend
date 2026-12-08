@@ -97,7 +97,7 @@ test.describe("Query credential settings", () => {
     await loginViaUI(page);
     await page.goto("/settings/query-credentials");
 
-    const searchInput = page.locator('input[type="search"]');
+    const searchInput = page.getByRole("main").locator('input[type="search"]');
     await expect(searchInput).toBeVisible({ timeout: 15_000 });
 
     await expect(
@@ -261,7 +261,7 @@ test.describe("Query credential settings", () => {
     await loginViaUI(page);
     await page.goto("/settings/query-credentials");
 
-    const searchInput = page.locator('input[type="search"]');
+    const searchInput = page.getByRole("main").locator('input[type="search"]');
     await expect(searchInput).toBeVisible({ timeout: 15_000 });
 
     // Type a search term that won't match any target.
@@ -391,7 +391,7 @@ test.describe("Query credential settings", () => {
       .textContent();
     expect(firstPageFirstTarget).toBeTruthy();
 
-    const showingText = page.getByText(/Showing \d+–\d+ of \d+/);
+    const showingText = page.getByRole("main").getByText(/Showing \d+–\d+ of \d+/);
     await expect(showingText).toBeVisible();
 
     const match = (await showingText.textContent())?.match(
@@ -433,7 +433,7 @@ test.describe("Query credential settings", () => {
     await loginViaUI(page);
     await page.goto("/settings/query-credentials");
 
-    const showingText = page.getByText(/Showing \d+–\d+ of \d+/);
+    const showingText = page.getByRole("main").getByText(/Showing \d+–\d+ of \d+/);
     await expect(showingText).toBeVisible({ timeout: 15_000 });
     const match = (await showingText.textContent())?.match(
       /Showing (\d+)–(\d+) of (\d+)/,

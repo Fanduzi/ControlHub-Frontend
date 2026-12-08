@@ -219,10 +219,9 @@ export function QueryRelationshipMap({
   const controllerRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const gen = generation.current + 1;
     generation.current = gen;
-    const refresh = refreshRequestNonce.current === refreshNonce && refreshNonce > 0;
-    if (refresh) refreshRequestNonce.current = 0;
 
     controllerRef.current?.abort();
     const controller = new AbortController();
@@ -232,34 +231,43 @@ export function QueryRelationshipMap({
       setState({ status: "loading" });
     });
 
-    void getRelationshipMap(targetId, {
-      database,
-      ...(schema ? { schema } : {}),
-      name,
-      ...(refresh ? { refresh: true } : {}),
-      signal: controller.signal,
-    }).then(
-      (response) => {
-        if (!controller.signal.aborted && gen === generation.current) {
-          startTransition(() => {
-            setState({ status: "ready", response });
-          });
-        }
-      },
-      (error: unknown) => {
-        if (!controller.signal.aborted && gen === generation.current) {
-          const apiError = error instanceof ApiError ? error : undefined;
-          const httpStatus = apiError?.status ?? (error instanceof Error && "status" in error
-            ? (error as { status: number }).status
-            : 502);
-          startTransition(() => {
-            setState({ status: "error", code: apiError?.code, httpStatus });
-          });
-        }
-      },
-    );
+    // Defer dispatch by one microtask so React StrictMode's synchronous
+    // mount -> cleanup -> remount cancels the probe before any HTTP request fires.
+    queueMicrotask(() => {
+      if (cancelled || controller.signal.aborted) return;
+      const refresh = refreshRequestNonce.current === refreshNonce && refreshNonce > 0;
+      if (refresh) refreshRequestNonce.current = 0;
+
+      void getRelationshipMap(targetId, {
+        database,
+        ...(schema ? { schema } : {}),
+        name,
+        ...(refresh ? { refresh: true } : {}),
+        signal: controller.signal,
+      }).then(
+        (response) => {
+          if (!cancelled && !controller.signal.aborted && gen === generation.current) {
+            startTransition(() => {
+              setState({ status: "ready", response });
+            });
+          }
+        },
+        (error: unknown) => {
+          if (!cancelled && !controller.signal.aborted && gen === generation.current) {
+            const apiError = error instanceof ApiError ? error : undefined;
+            const httpStatus = apiError?.status ?? (error instanceof Error && "status" in error
+              ? (error as { status: number }).status
+              : 502);
+            startTransition(() => {
+              setState({ status: "error", code: apiError?.code, httpStatus });
+            });
+          }
+        },
+      );
+    });
 
     return () => {
+      cancelled = true;
       controller.abort();
     };
   }, [targetId, database, schema, name, refreshNonce, retryNonce]);
