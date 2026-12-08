@@ -239,7 +239,6 @@ export function QueryCredentialSettings({
     toCredentialPageSize(pageInfo.pageSize),
   );
   const targetFetchGenerationRef = useRef(0);
-  const targetFetchInitializedRef = useRef(false);
   const targetFetchControllerRef = useRef<AbortController | null>(null);
   const statusFetchGenerationRef = useRef(0);
   const statusFetchControllerRef = useRef<AbortController | null>(null);
@@ -248,6 +247,8 @@ export function QueryCredentialSettings({
   const trimmedSearch = filters.search.trim();
   const [debouncedSearch, setDebouncedSearch] = useState(trimmedSearch);
   const effectiveSearch = trimmedSearch === "" ? "" : debouncedSearch;
+  const targetQueryKey = `${page}:${pageSize}:${effectiveSearch}:${filters.engine}`;
+  const lastTargetQueryKeyRef = useRef(targetQueryKey);
 
   useEffect(() => {
     if (trimmedSearch === "") return;
@@ -418,11 +419,13 @@ export function QueryCredentialSettings({
 
   useEffect(() => {
     if (!isAdmin) return;
-    if (!targetFetchInitializedRef.current) {
-      targetFetchInitializedRef.current = true;
+    if (lastTargetQueryKeyRef.current === targetQueryKey) {
       return;
     }
 
+    const previousQueryKey = lastTargetQueryKeyRef.current;
+    lastTargetQueryKeyRef.current = targetQueryKey;
+    let completed = false;
     const generation = targetFetchGenerationRef.current + 1;
     targetFetchGenerationRef.current = generation;
     targetFetchControllerRef.current?.abort();
@@ -451,6 +454,7 @@ export function QueryCredentialSettings({
       ) {
         return;
       }
+      completed = true;
       setTargetList(response.items);
       setTargetPageInfo(response.pageInfo);
       setSelectedIds(new Set());
@@ -466,19 +470,22 @@ export function QueryCredentialSettings({
         ) {
           return;
         }
+        lastTargetQueryKeyRef.current = previousQueryKey;
         setTargetLoadError(t("errors.loadTargetsFailed"));
       })
       .finally(() => {
-        if (
-          targetFetchGenerationRef.current === generation &&
-          !controller.signal.aborted
-        ) {
+        if (targetFetchGenerationRef.current === generation) {
           setTargetsLoading(false);
         }
       });
 
-    return () => controller.abort();
-  }, [effectiveSearch, filters.engine, isAdmin, page, pageSize, t]);
+    return () => {
+      controller.abort();
+      if (!completed) {
+        lastTargetQueryKeyRef.current = previousQueryKey;
+      }
+    };
+  }, [effectiveSearch, filters.engine, isAdmin, page, pageSize, t, targetQueryKey]);
 
   // --- Unique values for filter dropdowns ---
   const environments = useMemo(
