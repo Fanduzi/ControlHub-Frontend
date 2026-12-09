@@ -7,12 +7,14 @@ import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
 import { AccountSecuritySection } from "@/components/settings/account-security-section";
+import { GovernanceWebhooksEntry } from "@/components/settings/governance-webhooks-entry";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import { MachinePrincipalEntry } from "@/components/settings/machine-principal-entry";
 import { OwnersSection } from "@/components/settings/owners-section";
 import { QueryApprovalEntry } from "@/components/settings/query-approval-entry";
 import { QueryCredentialEntry } from "@/components/settings/query-credential-entry";
 import { QueryDisclosureEntry } from "@/components/settings/query-disclosure-entry";
+import { SystemDiagnosticsSection } from "@/components/settings/system-diagnostics-section";
 import { TeamMembersEntry } from "@/components/settings/team-members-entry";
 import { ThemeToggle } from "@/components/settings/theme-toggle";
 import {
@@ -127,12 +129,15 @@ export default function SettingsPage() {
       >
         <div className="grid gap-3 lg:grid-cols-2">
           <TeamMembersEntry />
+          <GovernanceWebhooksEntry />
           <QueryCredentialEntry />
           <QueryDisclosureEntry />
           <QueryApprovalEntry />
           <MachinePrincipalEntry />
         </div>
       </DetailPanel>
+
+      <SystemDiagnosticsSection />
 
       <div className="grid gap-4 xl:grid-cols-3">
         <DetailPanel

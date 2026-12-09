@@ -1,0 +1,598 @@
+"use client";
+
+import { type FormEvent, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  ArrowLeft,
+  Pencil,
+  Plus,
+  Send,
+  Shield,
+  Trash2,
+  Webhook,
+} from "lucide-react";
+import { useTranslations } from "use-intl";
+
+import { DetailPanel } from "@/components/blocks/detail-panel";
+import { EmptyState } from "@/components/blocks/empty-state";
+import { PageHeader } from "@/components/blocks/page-header";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAdminRole } from "@/lib/auth-role";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import Link from "@/lib/link";
+import { ApiError } from "@/services/api-client";
+import {
+  createGovernanceWebhook,
+  deleteGovernanceWebhook,
+  listGovernanceWebhooks,
+  testGovernanceWebhook,
+  updateGovernanceWebhook,
+} from "@/services/webhooks";
+import type { GovernanceWebhook } from "@/types/webhook";
+
+const FALLBACK_SUPPORTED_EVENTS = [
+  "query_access_request.submitted",
+  "query_access_request.approved",
+  "query_access_request.rejected",
+  "query_access_request.revoked",
+  "query_execution.killed",
+  "user.created",
+  "user.updated",
+  "user.sessions_revoked",
+] as const;
+
+const MIN_SECRET_BYTES = 16;
+const MAX_SECRET_BYTES = 256;
+
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+/**
+ * Administrator Governance Webhooks management view mounted at `/settings/webhooks`.
+ * Non-administrators receive a clean restricted state and never issue `/admin/webhooks` calls.
+ */
+export function GovernanceWebhooksPage() {
+  const t = useTranslations("webhookManagement");
+  const tErrors = useTranslations("errors");
+  const isAdmin = useAdminRole();
+  const queryClient = useQueryClient();
+
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [testingId, setTestingId] = useState<number | null>(null);
+
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editing, setEditing] = useState<GovernanceWebhook | null>(null);
+  const [name, setName] = useState("");
+  const [url, setUrl] = useState("");
+  const [signingSecret, setSigningSecret] = useState("");
+  const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
+  const [isActive, setIsActive] = useState(true);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+
+  const [deleteTarget, setDeleteTarget] = useState<GovernanceWebhook | null>(
+    null,
+  );
+  const [deleting, setDeleting] = useState(false);
+
+  const query = useQuery({
+    queryKey: ["governance-webhooks"],
+    queryFn: listGovernanceWebhooks,
+    enabled: isAdmin === true,
+    retry: false,
+  });
+
+  const supportedEvents =
+    query.data?.supportedEvents && query.data.supportedEvents.length > 0
+      ? query.data.supportedEvents
+      : [...FALLBACK_SUPPORTED_EVENTS];
+
+  function openCreateDialog() {
+    setEditing(null);
+    setName("");
+    setUrl("");
+    setSigningSecret("");
+    setSelectedEvents([supportedEvents[0] ?? "query_access_request.submitted"]);
+    setIsActive(true);
+    setFormError(null);
+    setDialogOpen(true);
+  }
+
+  function openEditDialog(webhook: GovernanceWebhook) {
+    setEditing(webhook);
+    setName(webhook.name);
+    setUrl(webhook.url);
+    setSigningSecret("");
+    setSelectedEvents([...webhook.eventTypes]);
+    setIsActive(webhook.isActive);
+    setFormError(null);
+    setDialogOpen(true);
+  }
+
+  function toggleEvent(eventType: string) {
+    setSelectedEvents((prev) =>
+      prev.includes(eventType)
+        ? prev.filter((item) => item !== eventType)
+        : [...prev, eventType],
+    );
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setFormError(null);
+    setFeedback(null);
+    setBannerError(null);
+
+    const trimmedName = name.trim();
+    const trimmedUrl = url.trim();
+    const trimmedSecret = signingSecret.trim();
+
+    if (!trimmedName) {
+      setFormError(t("validation.nameRequired"));
+      return;
+    }
+    if (!trimmedUrl) {
+      setFormError(t("validation.urlRequired"));
+      return;
+    }
+    if (!editing || trimmedSecret.length > 0) {
+      const secretBytes = utf8ByteLength(trimmedSecret);
+      if (secretBytes < MIN_SECRET_BYTES || secretBytes > MAX_SECRET_BYTES) {
+        setFormError(t("validation.secretLength"));
+        return;
+      }
+    }
+    if (selectedEvents.length === 0) {
+      setFormError(t("validation.eventsRequired"));
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (editing) {
+        const updated = await updateGovernanceWebhook(editing.id, {
+          name: trimmedName,
+          url: trimmedUrl,
+          ...(trimmedSecret.length > 0 ? { signingSecret: trimmedSecret } : {}),
+          eventTypes: selectedEvents,
+          isActive,
+        });
+        setFeedback(t("feedback.updated", { name: updated.name }));
+      } else {
+        const created = await createGovernanceWebhook({
+          name: trimmedName,
+          url: trimmedUrl,
+          signingSecret: trimmedSecret,
+          eventTypes: selectedEvents,
+          isActive,
+        });
+        setFeedback(t("feedback.created", { name: created.name }));
+      }
+      setDialogOpen(false);
+      await queryClient.invalidateQueries({ queryKey: ["governance-webhooks"] });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setFormError(controlledErrorCopy(tErrors, err));
+      } else {
+        setFormError(tErrors("unexpected"));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleTestPing(webhook: GovernanceWebhook) {
+    setTestingId(webhook.id);
+    setFeedback(null);
+    setBannerError(null);
+    try {
+      const result = await testGovernanceWebhook(webhook.id);
+      if (result.delivered) {
+        setFeedback(
+          t("feedback.testSucceeded", {
+            name: webhook.name,
+            code: result.httpStatus ?? 200,
+            latency: result.latencyMs,
+          }),
+        );
+      } else {
+        setBannerError(
+          t("feedback.testFailed", {
+            name: webhook.name,
+            code: result.errorCode ?? String(result.httpStatus ?? "error"),
+            latency: result.latencyMs,
+          }),
+        );
+      }
+      await queryClient.invalidateQueries({ queryKey: ["governance-webhooks"] });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setBannerError(controlledErrorCopy(tErrors, err));
+      } else {
+        setBannerError(tErrors("unexpected"));
+      }
+    } finally {
+      setTestingId(null);
+    }
+  }
+
+  async function handleDeleteConfirm() {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setFeedback(null);
+    setBannerError(null);
+    try {
+      await deleteGovernanceWebhook(deleteTarget.id);
+      setFeedback(t("feedback.deleted", { name: deleteTarget.name }));
+      setDeleteTarget(null);
+      await queryClient.invalidateQueries({ queryKey: ["governance-webhooks"] });
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setBannerError(controlledErrorCopy(tErrors, err));
+      } else {
+        setBannerError(tErrors("unexpected"));
+      }
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  if (isAdmin === null) {
+    return (
+      <div className="space-y-4">
+        <Skeleton className="h-16 w-full" />
+        <Skeleton className="h-48 w-full" />
+      </div>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <div className="space-y-6">
+        <PageHeader
+          eyebrow={t("eyebrow")}
+          title={t("title")}
+          description={t("description")}
+          actions={
+            <Link
+              href="/settings"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden />
+              {t("backToSettings")}
+            </Link>
+          }
+        />
+        <DetailPanel
+          title={t("restrictedTitle")}
+          description={t("restrictedDescription")}
+        >
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Shield className="size-4 shrink-0" aria-hidden />
+            {t("restrictedDescription")}
+          </p>
+        </DetailPanel>
+      </div>
+    );
+  }
+
+  const items = query.data?.items ?? [];
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow={t("eyebrow")}
+        title={t("title")}
+        description={t("description")}
+        actions={
+          <div className="flex items-center gap-2">
+            <Link
+              href="/settings"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden />
+              {t("backToSettings")}
+            </Link>
+            <Button type="button" size="sm" onClick={openCreateDialog}>
+              <Plus className="mr-1.5 size-3.5" aria-hidden />
+              {t("createButton")}
+            </Button>
+          </div>
+        }
+      />
+
+      {feedback ? (
+        <p
+          role="status"
+          className="rounded-md border border-border bg-muted/40 px-4 py-2.5 text-sm text-foreground"
+        >
+          {feedback}
+        </p>
+      ) : null}
+
+      {bannerError ? (
+        <p
+          role="alert"
+          className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive"
+        >
+          {bannerError}
+        </p>
+      ) : null}
+
+      <DetailPanel title={t("title")} description={t("description")}>
+        {query.isPending ? (
+          <div className="space-y-3">
+            <Skeleton className="h-14 w-full" />
+            <Skeleton className="h-14 w-full" />
+          </div>
+        ) : query.isError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {query.error instanceof ApiError
+              ? controlledErrorCopy(tErrors, query.error)
+              : tErrors("unexpected")}
+          </p>
+        ) : items.length === 0 ? (
+          <EmptyState
+            title={t("emptyTitle")}
+            description={t("emptyDescription")}
+          />
+        ) : (
+          <div className="divide-y divide-border">
+            {items.map((webhook) => (
+              <div
+                key={webhook.id}
+                className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 lg:flex-row lg:items-center lg:justify-between"
+              >
+                <div className="min-w-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Webhook className="size-4 text-muted-foreground" aria-hidden />
+                    <span className="font-medium text-foreground">
+                      {webhook.name}
+                    </span>
+                    <Badge variant={webhook.isActive ? "secondary" : "outline"}>
+                      {webhook.isActive ? t("status.active") : t("status.paused")}
+                    </Badge>
+                  </div>
+                  <p className="truncate font-mono text-xs text-muted-foreground">
+                    {webhook.url}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {webhook.eventTypes.map((ev) => (
+                      <span
+                        key={ev}
+                        className="rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                      >
+                        {ev}
+                      </span>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {webhook.lastDeliveryStatus === "succeeded"
+                      ? t("status.deliveryOk", {
+                          code: webhook.lastDeliveryCode ?? 200,
+                        })
+                      : webhook.lastDeliveryStatus === "failed"
+                        ? t("status.deliveryFailed", {
+                            detail: webhook.lastDeliveryCode
+                              ? `HTTP ${webhook.lastDeliveryCode}`
+                              : "network",
+                          })
+                        : t("status.neverDelivered")}
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={testingId === webhook.id}
+                    onClick={() => {
+                      void handleTestPing(webhook);
+                    }}
+                  >
+                    <Send className="mr-1.5 size-3.5" aria-hidden />
+                    {testingId === webhook.id
+                      ? t("actions.testing")
+                      : t("actions.test")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => openEditDialog(webhook)}
+                  >
+                    <Pencil className="mr-1.5 size-3.5" aria-hidden />
+                    {t("actions.edit")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setDeleteTarget(webhook)}
+                  >
+                    <Trash2 className="mr-1.5 size-3.5" aria-hidden />
+                    {t("actions.delete")}
+                  </Button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </DetailPanel>
+
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {editing ? t("dialog.editTitle") : t("dialog.createTitle")}
+            </DialogTitle>
+            <DialogDescription>{t("dialog.description")}</DialogDescription>
+          </DialogHeader>
+          <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
+            <div className="space-y-1.5">
+              <label
+                htmlFor="webhook-name"
+                className="text-sm font-medium text-foreground"
+              >
+                {t("dialog.nameLabel")}
+              </label>
+              <Input
+                id="webhook-name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder={t("dialog.namePlaceholder")}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="webhook-url"
+                className="text-sm font-medium text-foreground"
+              >
+                {t("dialog.urlLabel")}
+              </label>
+              <Input
+                id="webhook-url"
+                type="url"
+                value={url}
+                onChange={(e) => setUrl(e.target.value)}
+                placeholder={t("dialog.urlPlaceholder")}
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="webhook-secret"
+                className="text-sm font-medium text-foreground"
+              >
+                {t("dialog.secretLabel")}
+              </label>
+              <Input
+                id="webhook-secret"
+                type="password"
+                value={signingSecret}
+                onChange={(e) => setSigningSecret(e.target.value)}
+                placeholder={
+                  editing
+                    ? t("dialog.secretRotatePlaceholder")
+                    : t("dialog.secretPlaceholder")
+                }
+              />
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-sm font-medium text-foreground">
+                {t("dialog.eventsLabel")}
+              </p>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {supportedEvents.map((ev) => (
+                  <label
+                    key={ev}
+                    className="flex items-center gap-2 rounded-md border border-border px-2.5 py-2 text-xs font-mono text-foreground"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selectedEvents.includes(ev)}
+                      onChange={() => toggleEvent(ev)}
+                    />
+                    <span className="truncate">{ev}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => setIsActive(e.target.checked)}
+              />
+              <span>{t("dialog.activeLabel")}</span>
+            </label>
+
+            {formError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {formError}
+              </p>
+            ) : null}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => setDialogOpen(false)}
+                disabled={submitting}
+              >
+                {t("dialog.cancel")}
+              </Button>
+              <Button type="submit" disabled={submitting}>
+                <StablePendingLabel
+                  pending={submitting}
+                  idle={t("dialog.save")}
+                  pendingLabel={t("dialog.saving")}
+                />
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <AlertDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("deleteDialog.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("deleteDialog.description", {
+                name: deleteTarget?.name ?? "",
+              })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleting}>
+              {t("dialog.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={deleting}
+              onClick={(e) => {
+                e.preventDefault();
+                void handleDeleteConfirm();
+              }}
+            >
+              {deleting ? t("deleteDialog.deleting") : t("deleteDialog.confirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </div>
+  );
+}

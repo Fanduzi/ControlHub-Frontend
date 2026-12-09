@@ -30,6 +30,8 @@ Frontend API service modules.
 | `query-disclosure.ts` | Admin disclosure catalog and policy CRUD, with explicit PostgreSQL `schemaName` on policy identities. |
 | `query-credentials.ts` | Credential metadata status/upsert/delete addressed by composite connection key — `?database=` selector for PostgreSQL connections, absent for legacy targets; request body whitelist incl. `defaultSchema` |
 | `users.ts` | Administrator managed-user CRUD (`GET/POST /admin/users`, `PATCH /admin/users/{id}`, `POST /admin/users/{id}/revoke-sessions`) and self-service operator security (`POST /me/password`, `POST /me/sessions/revoke-all`) |
+| `webhooks.ts` | Administrator governance webhook CRUD and synchronous test ping (`GET/POST /admin/webhooks`, `PATCH/DELETE /admin/webhooks/{id}`, `POST /admin/webhooks/{id}/test`) |
+| `diagnostics.ts` | Admin system diagnostics fan-out (`/readyz`, `/ops/auth-audit-metrics`, `/ops/query-evidence-metrics`, `/admin/legacy-hash-count`) and bounded audit log download (`GET /api/proxy/audit-events/export`) |
 
 `api-client.ts` routes every fetch (browser and server/RSC) through the
 same-origin BFF `/api/proxy` without client Authorization; the proxy attaches

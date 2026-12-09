@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Download } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "@/lib/router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -25,17 +25,23 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useDebounceCallback } from "@/hooks/use-debounce";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime, formatLabel, formatRelativeDateTime } from "@/lib/format";
 import { AUDIT_RESULT_DOT, AUDIT_RESULT_BORDER } from "@/lib/severity-colors";
+import { ApiError } from "@/services/api-client";
+import { exportAuditEvents } from "@/services/diagnostics";
 import type { PageInfo } from "@/types/resource";
 import type { AuditEventViewModel } from "@/types/view-models";
 
 type AuditTableProps = {
   events: AuditEventViewModel[];
   pageInfo: PageInfo;
+  environmentId?: number | null;
+  targetResourceId?: number | null;
 };
 
 const columnHelper = createColumnHelper<AuditEventViewModel>();
@@ -71,8 +77,16 @@ const KNOWN_AUDIT_EVENT_TYPES = [
   "query.schema.relationship_map.read",
   "related_record_navigation",
   "auth.login",
+  "auth.oidc.login",
   "auth.bearer",
   "auth.authorization",
+  "audit.exported",
+  "user.created",
+  "user.updated",
+  "user.sessions_revoked",
+  "webhook.created",
+  "webhook.updated",
+  "webhook.deleted",
   "machine_principal.created",
   "machine_credential.rotated",
   "machine_credential.revoked",
@@ -113,11 +127,22 @@ function formatAuditValue(value: unknown) {
   return String(value);
 }
 
-export function AuditTable({ events, pageInfo }: AuditTableProps) {
+export function AuditTable({
+  events,
+  pageInfo,
+  environmentId,
+  targetResourceId,
+}: AuditTableProps) {
   const t = useTranslations();
+  const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const router = useRouter();
+  const [exportingFormat, setExportingFormat] = useState<"csv" | "json" | null>(
+    null,
+  );
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
@@ -288,6 +313,59 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
     getCoreRowModel: getCoreRowModel(),
   });
 
+  async function handleExport(format: "csv" | "json") {
+    setExportingFormat(format);
+    setExportNotice(null);
+    setExportError(null);
+    try {
+      const result = await exportAuditEvents({
+        format,
+        q: search.trim() || undefined,
+        eventTypes: selectedEventTypes,
+        results: selectedResults,
+        environmentId,
+        targetResourceId,
+      });
+
+      const objectUrl = URL.createObjectURL(result.blob);
+      try {
+        const anchor = document.createElement("a");
+        anchor.href = objectUrl;
+        anchor.download = result.filename;
+        anchor.rel = "noopener";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+
+      if (result.truncated) {
+        setExportNotice(
+          t("tables.audits.export.truncated", {
+            count: result.exportedCount,
+            total: result.totalMatched,
+          }),
+        );
+      } else {
+        setExportNotice(
+          t("tables.audits.export.succeeded", {
+            count: result.exportedCount,
+            format: format.toUpperCase(),
+          }),
+        );
+      }
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setExportError(controlledErrorCopy(tErrors, err));
+      } else {
+        setExportError(t("tables.audits.export.failed"));
+      }
+    } finally {
+      setExportingFormat(null);
+    }
+  }
+
   return (
     <DataTableShell
       title={t("tables.audits.title")}
@@ -325,10 +403,56 @@ export function AuditTable({ events, pageInfo }: AuditTableProps) {
             }
             className="w-full sm:w-[180px]"
           />
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={exportingFormat !== null}
+              onClick={() => {
+                void handleExport("csv");
+              }}
+            >
+              <Download className="mr-1.5 size-3.5" aria-hidden />
+              {exportingFormat === "csv"
+                ? t("tables.audits.export.exporting")
+                : t("tables.audits.export.csvButton")}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={exportingFormat !== null}
+              onClick={() => {
+                void handleExport("json");
+              }}
+            >
+              <Download className="mr-1.5 size-3.5" aria-hidden />
+              {exportingFormat === "json"
+                ? t("tables.audits.export.exporting")
+                : t("tables.audits.export.jsonButton")}
+            </Button>
+          </div>
         </>
       }
       pagination={<PaginationControls pageInfo={pageInfo} />}
     >
+      {exportNotice ? (
+        <p
+          role="status"
+          className="mb-3 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+        >
+          {exportNotice}
+        </p>
+      ) : null}
+      {exportError ? (
+        <p
+          role="alert"
+          className="mb-3 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          {exportError}
+        </p>
+      ) : null}
       <div className="overflow-x-auto">
         <Table>
           <TableHeader>

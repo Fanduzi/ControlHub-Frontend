@@ -342,7 +342,13 @@
       "invalidCredentials": "Invalid email or password.",
       "sessionExpired": "Your session ended. Please sign in again.",
       "tooManyAttempts": "Too many sign-in attempts. Try again in a minute.",
+      "oidcFailed": "Single sign-on failed. Please try again or use local credentials.",
+      "oidcAccountUnavailable": "Your SSO account is not active in ControlHub. Contact an administrator to provision or enable it.",
       "unknown": "Unknown error"
+    },
+    "sso": {
+      "divider": "or sign in with SSO",
+      "continueWith": "Continue with {provider}"
     },
     "notices": {
       "passwordChanged": "Password updated. Sign in with your new password.",
@@ -431,7 +437,9 @@
       "unauthorized": "Authentication failed. Please sign in again.",
       "unsupported_limit_offset_form": "This pagination form is not supported.",
       "user_email_conflict": "An operator account with this email address already exists.",
-      "validation_failed": "Validation failed. Check the request and try again."
+      "validation_failed": "Validation failed. Check the request and try again.",
+      "webhook_not_found": "Governance webhook not found.",
+      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination."
     }
   },
   "notFound": {
@@ -806,6 +814,29 @@
         "adminAction": "Manage team members",
         "nonAdminCopy": "Managed by administrators. Contact your admin to add or update accounts."
       },
+      "webhooks": {
+        "title": "Governance webhooks",
+        "description": "Deliver HMAC-signed outbound notifications for access approvals, killed queries, and user lifecycle changes.",
+        "adminAction": "Manage webhooks",
+        "nonAdminCopy": "Managed by administrators. Contact your admin to configure outbound webhooks."
+      },
+      "diagnostics": {
+        "title": "System diagnostics",
+        "description": "Live readiness, schema head, audit/evidence failure counters, and password hash migration posture.",
+        "refresh": "Refresh diagnostics",
+        "refreshing": "Refreshing…",
+        "loadError": "Unable to load system diagnostics right now.",
+        "readinessLabel": "Service readiness",
+        "ready": "Ready",
+        "notReady": "Not ready",
+        "schemaLabel": "Schema version",
+        "schemaValue": "v{current} / v{expected}",
+        "authAuditFailuresLabel": "Auth audit persistence failures",
+        "authAuditSuppressedLabel": "Suppressed untrusted bearer audits",
+        "queryEvidenceFailuresLabel": "Query evidence persistence failures",
+        "legacyHashCountLabel": "Legacy non-Argon2id hashes",
+        "checkedAt": "Checked {timestamp}"
+      },
       "disclosurePolicies": {
         "eyebrow": "Settings",
         "title": "Result Disclosure Policies",
@@ -980,7 +1011,15 @@
         "remove": "Removed"
       },
       "emptyTitle": "No audit events",
-      "emptyDescription": "Audit records will appear here once resource changes are captured."
+      "emptyDescription": "Audit records will appear here once resource changes are captured.",
+      "export": {
+        "csvButton": "Export CSV",
+        "jsonButton": "Export JSON",
+        "exporting": "Exporting…",
+        "succeeded": "Exported {count} audit events ({format}).",
+        "truncated": "Exported {count} of {total} matching audit events (capped at {count}). Refine filters to export older rows.",
+        "failed": "Unable to export audit events."
+      }
     }
   },
   "detailSheet": {
@@ -3153,6 +3192,73 @@
       "updated": "Updated operator account {email}.",
       "passwordReset": "Password reset for {email}. Active sessions were revoked.",
       "sessionsRevoked": "Revoked all active sessions for {email}."
+    }
+  },
+  "webhookManagement": {
+    "eyebrow": "Settings",
+    "title": "Governance webhooks",
+    "description": "Configure SSRF-protected, HMAC-SHA256 signed outbound webhooks for high-value governance events.",
+    "backToSettings": "Back to settings",
+    "restrictedTitle": "Administrator access required",
+    "restrictedDescription": "Governance webhooks can only be viewed and modified by ControlHub administrators.",
+    "createButton": "Add webhook",
+    "emptyTitle": "No governance webhooks",
+    "emptyDescription": "Add an outbound webhook to receive signed notifications for query approvals, killed queries, and user changes.",
+    "columns": {
+      "name": "Webhook",
+      "events": "Subscribed events",
+      "status": "Status",
+      "lastDelivery": "Last delivery",
+      "actions": "Actions"
+    },
+    "status": {
+      "active": "Active",
+      "paused": "Paused",
+      "neverDelivered": "No deliveries yet",
+      "deliveryOk": "Succeeded (HTTP {code})",
+      "deliveryFailed": "Failed ({detail})"
+    },
+    "actions": {
+      "test": "Test ping",
+      "testing": "Sending…",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "dialog": {
+      "createTitle": "Add governance webhook",
+      "editTitle": "Edit governance webhook",
+      "description": "Signing secrets are encrypted at rest and never displayed again after saving.",
+      "nameLabel": "Name",
+      "namePlaceholder": "e.g. Ops PagerDuty Bridge",
+      "urlLabel": "Destination URL",
+      "urlPlaceholder": "https://hooks.example.com/controlhub",
+      "secretLabel": "Signing secret (HMAC-SHA256)",
+      "secretPlaceholder": "At least 16 characters",
+      "secretRotatePlaceholder": "Leave blank to keep existing signing secret",
+      "eventsLabel": "Subscribed events",
+      "activeLabel": "Active (deliver matching events)",
+      "cancel": "Cancel",
+      "save": "Save webhook",
+      "saving": "Saving…"
+    },
+    "deleteDialog": {
+      "title": "Delete webhook",
+      "description": "Remove \"{name}\" permanently? Future events will no longer be delivered to this endpoint.",
+      "confirm": "Delete webhook",
+      "deleting": "Deleting…"
+    },
+    "validation": {
+      "nameRequired": "Webhook name is required.",
+      "urlRequired": "Destination URL is required.",
+      "secretLength": "Signing secret must be between 16 and 256 bytes.",
+      "eventsRequired": "Select at least one governance event."
+    },
+    "feedback": {
+      "created": "Created webhook \"{name}\".",
+      "updated": "Updated webhook \"{name}\".",
+      "deleted": "Deleted webhook \"{name}\".",
+      "testSucceeded": "Test ping delivered to \"{name}\" (HTTP {code}, {latency}ms).",
+      "testFailed": "Test ping to \"{name}\" failed ({code}, {latency}ms)."
     }
   }
 }

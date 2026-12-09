@@ -39,6 +39,9 @@ const QueryDisclosurePoliciesPage = lazy(
   () => import("@/app/(console)/settings/query-disclosure-policies/page"),
 );
 const UsersPage = lazy(() => import("@/app/(console)/settings/users/page"));
+const WebhooksPage = lazy(
+  () => import("@/app/(console)/settings/webhooks/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -78,6 +81,7 @@ export function AppRoutes() {
             element={<QueryDisclosurePoliciesPage />}
           />
           <Route path="/settings/users" element={<UsersPage />} />
+          <Route path="/settings/webhooks" element={<WebhooksPage />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
