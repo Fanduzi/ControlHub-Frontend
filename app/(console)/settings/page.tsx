@@ -6,12 +6,14 @@ import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
+import { AccountSecuritySection } from "@/components/settings/account-security-section";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import { MachinePrincipalEntry } from "@/components/settings/machine-principal-entry";
 import { OwnersSection } from "@/components/settings/owners-section";
 import { QueryApprovalEntry } from "@/components/settings/query-approval-entry";
 import { QueryCredentialEntry } from "@/components/settings/query-credential-entry";
 import { QueryDisclosureEntry } from "@/components/settings/query-disclosure-entry";
+import { TeamMembersEntry } from "@/components/settings/team-members-entry";
 import { ThemeToggle } from "@/components/settings/theme-toggle";
 import {
   listDictionaries,
@@ -117,11 +119,14 @@ export default function SettingsPage() {
         </div>
       </DetailPanel>
 
+      <AccountSecuritySection />
+
       <DetailPanel
         title={t("pages.settings.queryCredentials.sectionTitle")}
         description={t("pages.settings.queryCredentials.sectionDescription")}
       >
         <div className="grid gap-3 lg:grid-cols-2">
+          <TeamMembersEntry />
           <QueryCredentialEntry />
           <QueryDisclosureEntry />
           <QueryApprovalEntry />

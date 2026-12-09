@@ -39,10 +39,16 @@ export default function LoginPage() {
   const t = useTranslations("login");
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     const timeout = window.setTimeout(() => {
-      if (new URLSearchParams(window.location.search).get("reason") === "session-expired") {
+      const reason = new URLSearchParams(window.location.search).get("reason");
+      if (reason === "session-expired") {
         setError(t("errors.sessionExpired"));
+      } else if (reason === "password-changed") {
+        setNotice(t("notices.passwordChanged"));
+      } else if (reason === "sessions-revoked") {
+        setNotice(t("notices.sessionsRevoked"));
       }
     }, 0);
     return () => window.clearTimeout(timeout);
@@ -66,6 +72,7 @@ export default function LoginPage() {
 
   async function onSubmit(values: LoginValues) {
     setError(null);
+    setNotice(null);
 
     try {
       // Same-origin BFF login: the server seals the Backend Bearer Credential
@@ -209,6 +216,15 @@ export default function LoginPage() {
                   </p>
                 ) : null}
               </div>
+
+              {notice ? (
+                <p
+                  role="status"
+                  className="ch-arrival rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+                >
+                  {notice}
+                </p>
+              ) : null}
 
               {error ? (
                 <p role="alert" className="ch-arrival text-sm text-destructive">

@@ -1,0 +1,50 @@
+export type ManagedUserRole = "admin" | "editor";
+
+export type ManagedUserStatusFilter = "all" | "active" | "disabled";
+
+export type ManagedUser = {
+  id: number;
+  email: string;
+  displayName: string;
+  role: ManagedUserRole;
+  isActive: boolean;
+  createdAt: string;
+};
+
+export type ManagedUserListFilter = {
+  q?: string;
+  role?: ManagedUserRole;
+  status?: ManagedUserStatusFilter;
+};
+
+export type ManagedUserListResponse = {
+  items: ManagedUser[];
+};
+
+export type CreateUserRequest = {
+  email: string;
+  displayName: string;
+  role: ManagedUserRole;
+  password: string;
+};
+
+export type UpdateUserRequest = {
+  displayName?: string;
+  role?: ManagedUserRole;
+  isActive?: boolean;
+  password?: string;
+};
+
+export type ChangeOwnPasswordRequest = {
+  currentPassword: string;
+  newPassword: string;
+};
+
+export type RevokeOwnSessionsRequest = {
+  currentPassword: string;
+};
+
+export type SessionMutationResponse = {
+  status: "revoked" | "password_changed";
+  sessionsRevoked: boolean;
+};
