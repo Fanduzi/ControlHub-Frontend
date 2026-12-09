@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { useMediaQuery } from "@/hooks/use-media-query";
 
 import { Button } from "@/components/ui/button";
 import { QueryRelationshipMap } from "@/components/query/query-relationship-map";
-import { SqlCodeEditorClient } from "@/components/query/sql-code-editor-client";
+import { SqlCodeEditor } from "@/components/query/sql-code-editor";
 import { ApiError } from "@/services/api-client";
 import { getTableDefinition } from "@/services/query-schema";
 import {
@@ -348,7 +348,7 @@ function DefinitionSection({
       <h3 className="mb-2 text-sm font-medium text-foreground">
         {t("schema.definitionTitle")}
       </h3>
-      <SqlCodeEditorClient
+      <SqlCodeEditor
         value={state.response.definition}
         onChange={() => {}}
         engine={state.response.dialect}

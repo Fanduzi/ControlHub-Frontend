@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { formatDateTime } from "@/lib/format";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -14,7 +14,7 @@ const replace = vi.fn((url: string) => {
   currentSearchParams = new URL(url, "http://localhost").searchParams;
 });
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => "/audits",
   useSearchParams: () => currentSearchParams,
@@ -49,7 +49,7 @@ function renderTable(
 ) {
 
   const table = () => (
-    <NextIntlClientProvider locale={locale} messages={localizedMessages}>
+    <IntlProvider locale={locale} messages={localizedMessages}>
       <AuditTable
         events={events}
         pageInfo={{
@@ -61,7 +61,7 @@ function renderTable(
           hasPreviousPage: true,
         }}
       />
-    </NextIntlClientProvider>
+    </IntlProvider>
   );
   const rendered = render(table());
 

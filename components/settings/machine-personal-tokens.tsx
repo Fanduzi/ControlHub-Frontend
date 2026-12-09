@@ -2,7 +2,7 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { useLocale } from "next-intl";
+import { useLocale } from "use-intl";
 
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { CopyMorphIcon } from "@/components/motion/icon-morph";

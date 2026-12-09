@@ -1,7 +1,7 @@
 "use client";
 
 import type { RefObject } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";

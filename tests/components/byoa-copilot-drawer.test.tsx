@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -64,11 +64,11 @@ function Harness({
 
 function renderDrawer(props: Parameters<typeof Harness>[0] = {}) {
   return render(
-    <NextIntlClientProvider locale="en" messages={en}>
+    <IntlProvider locale="en" messages={en}>
       <ByoaCopilotProvider>
         <Harness {...props} />
       </ByoaCopilotProvider>
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

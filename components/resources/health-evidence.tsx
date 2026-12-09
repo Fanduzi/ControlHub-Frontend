@@ -1,6 +1,6 @@
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import type { Resource } from "@/types/resource";
 
 type HealthEvidenceProps = {

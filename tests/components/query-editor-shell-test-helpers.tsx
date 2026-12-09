@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, renderHook } from "@testing-library/react";
 
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
@@ -83,13 +83,13 @@ export function renderCopilotWithWorksheet() {
   const store = new SchemaCatalog();
   return renderHook(byoaCopilot.useByoaCopilot, {
     wrapper: ({ children }) => (
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <ByoaCopilotProvider>
           <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
             onActiveTargetChange={() => {}} schemaStore={store} />
           {children}
         </ByoaCopilotProvider>
-      </NextIntlClientProvider>
+      </IntlProvider>
     ),
   });
 }
@@ -100,13 +100,13 @@ export function renderReady(
   locale = "en",
 ) {
   return render(
-    <NextIntlClientProvider locale={locale} messages={messages}>
+    <IntlProvider locale={locale} messages={messages}>
       <QueryWorkbench
         targets={[target]}
         pageInfo={pageInfoFor([target])}
         initialFilters={EMPTY_FILTERS}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

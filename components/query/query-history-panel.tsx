@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
@@ -357,7 +357,6 @@ export function QueryHistoryPanel({
 
   // Controlled filter → local draft sync on external reset (Clear, target switch)
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- sync only on filter identity change
     setLocalStatus(filter.status ?? "");
     setLocalFrom(filter.from ?? "");
     setLocalTo(filter.to ?? "");

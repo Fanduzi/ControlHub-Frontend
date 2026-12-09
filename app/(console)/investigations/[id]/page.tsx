@@ -1,28 +1,45 @@
-import Link from "next/link";
-import { notFound } from "next/navigation";
-import { getLocale, getTranslations } from "next-intl/server";
+import { useQuery } from "@tanstack/react-query";
+import { useParams } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
 
+import ConsoleLoading from "@/app/(console)/loading";
+import NotFound from "@/app/not-found";
 import { PageHeader } from "@/components/blocks/page-header";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
-import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { RerunInvestigationButton } from "@/components/investigations/rerun-investigation-button";
 import { SavedInvestigationView } from "@/components/investigations/saved-investigation-view";
+import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { buildSavedInvestigationContext } from "@/lib/agent-context";
+import { Link } from "@/lib/link";
 import { getInvestigation } from "@/services/investigations";
 
-export default async function InvestigationDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default function InvestigationDetailPage() {
+  const { id } = useParams<{ id: string }>();
   const runId = Number(id);
-  if (!Number.isSafeInteger(runId) || runId <= 0) {
-    notFound();
-  }
-  const t = await getTranslations("pages.investigationDetail");
-  const localeValue = await getLocale();
+  const validId = Boolean(id) && Number.isSafeInteger(runId) && runId > 0;
+  const t = useTranslations("pages.investigationDetail");
+  const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
-  const run = await getInvestigation(runId);
+
+  const query = useQuery({
+    queryKey: ["investigation-detail", runId],
+    enabled: validId,
+    queryFn: () => getInvestigation(runId),
+  });
+
+  if (!validId) {
+    return <NotFound />;
+  }
+  if (query.isError) {
+    throw query.error;
+  }
+  if (query.isPending) {
+    return <ConsoleLoading />;
+  }
+  const run = query.data;
   if (!run) {
-    notFound();
+    return <NotFound />;
   }
 
   const canIncludePrivateExecution =
@@ -37,7 +54,9 @@ export default async function InvestigationDetailPage({ params }: { params: Prom
     deploymentEventId: run.evidence.selected?.eventId,
     topologyTruncated: run.evidence.topologyTruncated,
     deploymentTruncated: run.evidence.deploymentTruncated,
-    executionId: canIncludePrivateExecution ? run.execution?.executionId : undefined,
+    executionId: canIncludePrivateExecution
+      ? run.execution?.executionId
+      : undefined,
     ownerOnlyRedacted: run.execution?.ownerOnlyRedacted,
     ownedByCaller: run.ownedByCaller,
   });
@@ -62,9 +81,18 @@ export default async function InvestigationDetailPage({ params }: { params: Prom
           data-testid="saved-investigation-byoa-trigger"
         />
       </div>
-      <SavedInvestigationView run={run} environment={t("environment", { id: run.environmentId })} locale={locale} />
+      <SavedInvestigationView
+        run={run}
+        environment={t("environment", { id: run.environmentId })}
+        locale={locale}
+      />
       <p className="text-sm">
-        <Link href="/investigations" className="underline underline-offset-4 hover:text-primary">{t("back")}</Link>
+        <Link
+          href="/investigations"
+          className="underline underline-offset-4 hover:text-primary"
+        >
+          {t("back")}
+        </Link>
       </p>
     </div>
   );

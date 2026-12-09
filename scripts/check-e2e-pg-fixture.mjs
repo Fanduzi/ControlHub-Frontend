@@ -47,10 +47,9 @@ export async function runPgFixtureChecks({
   if (!runId) fail("runId.env", "E2E_RUN_ID is not set — the gate cannot prove this run's identity");
   else ok("runId.env", runId);
 
-  // The gate runs BEFORE playwright starts — the :8081 proxy does not exist
-  // yet. Backend checks go straight at the fixture listener; proxy identity is
-  // enforced by the spec's beforeAll run-identity block.
-  const backendBase = (env.E2E_BACKEND_URL ?? "http://localhost:8080").replace(/\/$/, "");
+  // The single-process Go fixture hosts both the Console SPA/BFF and the REST
+  // API on the same origin (default http://localhost:3100).
+  const backendBase = (env.E2E_BACKEND_URL ?? "http://localhost:3100").replace(/\/$/, "");
 
   // ── assembly identity ────────────────────────────────────────────────
   const asm = await getJson(fetchImpl, `${backendBase}/e2e/assembly`);
@@ -62,6 +61,8 @@ export async function runPgFixtureChecks({
     else ok("assembly.kind");
     if (a.pgEntries !== true) fail("assembly.pgEntries", `pgEntries=${JSON.stringify(a.pgEntries)}`);
     else ok("assembly.pgEntries");
+    if (a.consoleHosted !== true) fail("assembly.consoleHosted", `consoleHosted=${JSON.stringify(a.consoleHosted)}`);
+    else ok("assembly.consoleHosted");
     if (runId && a.runId !== runId) fail("assembly.runId", `runId=${JSON.stringify(a.runId)} expected ${runId}`);
     else ok("assembly.runId", a.runId);
     if (pinned.sha && a.backendSha !== pinned.sha) {

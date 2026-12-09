@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { useTranslations } from "use-intl";
 
 import type { AppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
@@ -14,8 +14,8 @@ const WIDTH = 640;
 const HEIGHT = 170;
 const PAD = 18;
 
-export async function ErrorRateEvidence({ errorRate, deployedAt, locale }: Props) {
-  const t = await getTranslations("pages.resourceDetail.serviceInvestigation");
+export function ErrorRateEvidence({ errorRate, deployedAt, locale }: Props) {
+  const t = useTranslations("pages.resourceDetail.serviceInvestigation");
   const format = (value: string) => (Number.isFinite(Date.parse(value)) ? formatDateTime(value, locale) : value);
   const start = Date.parse(errorRate.start);
   const end = Date.parse(errorRate.end);

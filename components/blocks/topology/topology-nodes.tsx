@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { Handle, Position } from "@xyflow/react";
 
 import { StatusBadge } from "@/components/blocks/status-badge";

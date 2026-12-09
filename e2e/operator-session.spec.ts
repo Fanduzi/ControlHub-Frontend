@@ -3,8 +3,7 @@ import type { Page } from "@playwright/test";
 
 import { loginViaUI } from "./harness/auth";
 import { resolveFixtureIdentity } from "./harness/fixtures";
-import { loadOperatorSessionConfig } from "../lib/operator-session/config";
-import { sealSession } from "../lib/operator-session/seal";
+import { sealTestSession } from "./harness/seal-session";
 import {
   assertClean,
   collectConsoleMessages,
@@ -19,18 +18,20 @@ const SESSION_COOKIE = "controlhub.operator-session";
 // the retired 0002 seed accounts are refused by the resolver.
 const FIXTURE = resolveFixtureIdentity("admin");
 
-/** Must match e2e/harness/dev-server-wrapper.sh local BFF key material. */
+/** Must match the local E2E BFF key material. */
 const E2E_BFF_SESSION_KEY =
   "nyx+UbikPW8MHio7TF1uf4CRorPE1eb3CBkqO0xdbn8=";
 
+function sealSession(
+  session: { token: string; role: string; email?: string; displayName?: string },
+  _config: unknown,
+  nowMs?: number,
+): string {
+  return sealTestSession(session, E2E_BFF_SESSION_KEY, nowMs);
+}
+
 function e2eSessionConfig() {
-  const result = loadOperatorSessionConfig({
-    CONTROLHUB_BFF_SESSION_KEY: E2E_BFF_SESSION_KEY,
-    CONTROLHUB_BFF_CONSOLE_ORIGIN: CONSOLE_ORIGIN,
-    CONTROLHUB_BFF_SECURE_COOKIES: "false",
-  });
-  if (!result.ok) throw new Error("e2e BFF config invalid");
-  return result.value;
+  return { activeKey: E2E_BFF_SESSION_KEY };
 }
 
 /**

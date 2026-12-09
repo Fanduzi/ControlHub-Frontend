@@ -63,7 +63,11 @@ printf '%s' "$META_DB" | grep -qE '^controlhub_[a-z0-9_]*e2e$' \
 
 PG_IMAGE="${PG_IMAGE:-postgres:17.10}"
 PG_HOST_PORT="${PG_HOST_PORT:-55432}"
-APP_PORT="${APP_PORT:-8080}"
+APP_PORT="${APP_PORT:-3100}"
+CONSOLE_DIST_DIR="${CONTROLHUB_CONSOLE_DIR:-${REPO_ROOT}/dist}"
+[ -f "${CONSOLE_DIST_DIR}/index.html" ] \
+  || die "CONTROLHUB_CONSOLE_DIR (${CONSOLE_DIST_DIR}) lacks index.html — run npm run build first"
+CONSOLE_DIST_DIR="$(cd "$CONSOLE_DIST_DIR" && pwd)"
 CONTAINER_NAME="${E2E_PG_CONTAINER:-chub-pg-e2e-$(printf '%s' "$E2E_RUN_ID" | tr -c 'A-Za-z0-9-' '-')}"
 
 if command -v lsof >/dev/null 2>&1 && \
@@ -231,10 +235,15 @@ printf '%s\n' "$BIN_META" | grep -q 'vcs.modified=true' \
 FIXTURE_EXE="${RUN_DIR}/e2e-pg-server"
 note "fixture binary sha256=$(shasum -a 256 "$FIXTURE_EXE" | cut -d' ' -f1) vcs.revision=$BIN_SHA vcs.modified=false"
 
-# ── 6. Start the listener with this run's identity ──────────────────────
+# ── 6. Start the single-process Go fixture + Console BFF listener ───────
 env \
   CONTROLHUB_E2E_FIXTURE_MODE=1 \
   CONTROLHUB_PG_HTTP_ENTRIES=on \
+  CONTROLHUB_ENVIRONMENT=nonproduction \
+  CONTROLHUB_CONSOLE_DIR="$CONSOLE_DIST_DIR" \
+  CONTROLHUB_BFF_CONSOLE_ORIGIN="${CONTROLHUB_BFF_CONSOLE_ORIGIN:-http://localhost:${APP_PORT}}" \
+  CONTROLHUB_BFF_SESSION_KEY="${CONTROLHUB_BFF_SESSION_KEY:-nyx+UbikPW8MHio7TF1uf4CRorPE1eb3CBkqO0xdbn8=}" \
+  CONTROLHUB_BFF_SECURE_COOKIES="${CONTROLHUB_BFF_SECURE_COOKIES:-false}" \
   E2E_RUN_ID="$E2E_RUN_ID" \
   DATABASE_DSN="$DATABASE_DSN" \
   JWT_SECRET="$JWT_SECRET" \
@@ -263,6 +272,7 @@ import json, sys
 a, run_id, sha = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
 assert a.get("kind") == "controlhub-e2e-pg-fixture", a
 assert a.get("pgEntries") is True, a
+assert a.get("consoleHosted") is True, a
 assert a.get("runId") == run_id, a
 assert a.get("backendSha") == sha, a
 PY

@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,7 +24,7 @@ import messages from "@/messages/en.json";
 const refresh = vi.fn();
 const push = vi.fn();
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ refresh, push }),
 }));
 
@@ -85,9 +85,9 @@ describe("CreateResourceSheet", () => {
 
   it("renders the form with card sections when open", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Create resource")).toBeInTheDocument();
@@ -112,9 +112,9 @@ describe("CreateResourceSheet", () => {
     mockedListOwners.mockResolvedValue([]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -133,9 +133,9 @@ describe("CreateResourceSheet", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -152,9 +152,9 @@ describe("CreateResourceSheet", () => {
 
   it("renders all required field labels", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Required fields marked with *
@@ -169,9 +169,9 @@ describe("CreateResourceSheet", () => {
 
   it("renders managed identity fields", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText(/Origin \*/)).toBeInTheDocument();
@@ -185,9 +185,9 @@ describe("CreateResourceSheet", () => {
     const onOpenChange = vi.fn();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={onOpenChange} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("button", { name: /Cancel/i })).toBeInTheDocument();
@@ -196,9 +196,9 @@ describe("CreateResourceSheet", () => {
 
   it("renders resource type selector as a Select component", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -219,9 +219,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -242,9 +242,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -276,9 +276,9 @@ describe("CreateResourceSheet", () => {
   it("marks host and service minimum identity fields required", async () => {
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => {
       expect(mockedListResourceTypes).toHaveBeenCalledOnce();
@@ -306,9 +306,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => {
       expect(mockedListResourceTypes).toHaveBeenCalledOnce();
@@ -331,9 +331,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => {
       expect(mockedListResourceTypes).toHaveBeenCalledOnce();
@@ -364,9 +364,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -391,9 +391,9 @@ describe("CreateResourceSheet", () => {
       { key: "unprofiled", label: "Unprofiled", description: "" },
     ]);
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -421,9 +421,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -451,9 +451,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -501,9 +501,9 @@ describe("CreateResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -564,9 +564,9 @@ describe("CreateResourceSheet", () => {
     const onOpenChange = vi.fn();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={onOpenChange} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -606,9 +606,9 @@ describe("CreateResourceSheet", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -627,9 +627,9 @@ describe("CreateResourceSheet", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <CreateResourceSheet open onOpenChange={() => undefined} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {

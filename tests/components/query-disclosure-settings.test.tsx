@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,7 +104,7 @@ function renderSettings(
   } = {},
 ) {
   return render(
-    <NextIntlClientProvider locale={options.locale ?? "en"} messages={messages}>
+    <IntlProvider locale={options.locale ?? "en"} messages={messages}>
       <QueryDisclosureSettings
         targets={targets}
         environmentId={options.environmentId}
@@ -117,7 +117,7 @@ function renderSettings(
           hasPreviousPage: false,
         }}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

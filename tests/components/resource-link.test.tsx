@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ResourceLink } from "@/components/blocks/resource-link";
 
-vi.mock("next/link", () => ({
+vi.mock("@/lib/link", () => ({
   default: () => {
     throw new Error("ResourceLink must not use Next Link");
   },

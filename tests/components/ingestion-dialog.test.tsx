@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -19,7 +19,7 @@ vi.mock("@/services/resources", () => ({
   previewIngestion: previewIngestionMock,
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
 }));
 
@@ -49,9 +49,9 @@ const confirmablePreview = {
 
 function renderDialog(locale = "en", localeMessages = messages) {
   return render(
-    <NextIntlClientProvider locale={locale} messages={localeMessages}>
+    <IntlProvider locale={locale} messages={localeMessages}>
       <IngestionDialog open onOpenChange={() => undefined} />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

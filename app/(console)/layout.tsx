@@ -1,20 +1,30 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
+import { Outlet, useLocation } from "react-router";
 
+import ConsoleLoading from "@/app/(console)/loading";
 import { AppShell } from "@/components/app-shell/app-shell";
 import { EnvironmentProvider } from "@/components/providers/environment-provider";
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
-import { readServerOperatorIdentity } from "@/lib/operator-session/server-identity";
+import { ConsoleErrorBoundary } from "@/components/providers/page-error-boundary";
 
-export default async function ConsoleLayout({
+export default function ConsoleLayout({
   children,
-}: Readonly<{
-  children: ReactNode;
-}>) {
-  const initialIdentity = await readServerOperatorIdentity();
+}: {
+  children?: ReactNode;
+} = {}) {
+  const location = useLocation();
+  const resetKey = `${location.pathname}${location.search}`;
+
   return (
-    <OperatorSessionProvider initialIdentity={initialIdentity}>
+    <OperatorSessionProvider>
       <EnvironmentProvider>
-        <AppShell>{children}</AppShell>
+        <AppShell>
+          <ConsoleErrorBoundary resetKey={resetKey}>
+            <Suspense fallback={<ConsoleLoading />}>
+              {children ?? <Outlet />}
+            </Suspense>
+          </ConsoleErrorBoundary>
+        </AppShell>
       </EnvironmentProvider>
     </OperatorSessionProvider>
   );

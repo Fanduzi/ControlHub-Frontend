@@ -2,7 +2,7 @@
 
 import type * as React from "react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown, Download, ListTree, TriangleAlert } from "lucide-react";
 
 import { CopyMorphIcon } from "@/components/motion/icon-morph";

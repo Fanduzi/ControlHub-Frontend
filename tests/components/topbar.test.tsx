@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -30,7 +30,7 @@ let environments = [
   },
 ];
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ replace }),
   useSearchParams: () => searchParams,
   usePathname: () => "/overview",
@@ -98,9 +98,9 @@ describe("Topbar", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -119,9 +119,9 @@ describe("Topbar", () => {
     searchParams.set("pageSize", "50");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/query" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -138,9 +138,9 @@ describe("Topbar", () => {
     searchParams.set("database", "labdb");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/query" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -155,9 +155,9 @@ describe("Topbar", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/settings/query-disclosure-policies" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -175,9 +175,9 @@ describe("Topbar", () => {
     searchParams.set("topologyExpanded", "1");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/topology" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -193,9 +193,9 @@ describe("Topbar", () => {
     searchParams.set("environment", "prod");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("combobox")).toHaveTextContent("Production");
@@ -206,9 +206,9 @@ describe("Topbar", () => {
     searchParams.set("environment", "missing");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("combobox")).toHaveTextContent("Unknown");
@@ -220,9 +220,9 @@ describe("Topbar", () => {
     searchParams.set("environment", "all");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/overview" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("combobox")).toHaveTextContent("All");
@@ -234,9 +234,9 @@ describe("Topbar", () => {
     currentEnvironmentId = 10000001;
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/overview" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -252,9 +252,9 @@ describe("Topbar", () => {
     searchParams.set("environmentId", "10000000x");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("combobox")).toHaveTextContent("Staging");
@@ -266,9 +266,9 @@ describe("Topbar", () => {
     searchParams.set("environmentId", "9007199254740992");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("combobox")).toHaveTextContent("Staging");
@@ -282,9 +282,9 @@ describe("Topbar", () => {
     searchParams.set("result", "success");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/audits" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -336,9 +336,9 @@ describe("Topbar", () => {
       document.cookie = "controlhub.role=admin; path=/";
 
       render(
-        <NextIntlClientProvider locale="en" messages={messages}>
+        <IntlProvider locale="en" messages={messages}>
           <Topbar pathname="/overview" />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
 
       await openMenuAndClickSignOut(user);
@@ -375,12 +375,12 @@ describe("Topbar", () => {
           ? new Response(null, { status: 204 }) : new Response(null, { status: 401 }));
       });
       render(
-        <NextIntlClientProvider locale="en" messages={messages}>
+        <IntlProvider locale="en" messages={messages}>
           <ByoaCopilotProvider>
             <Topbar pathname="/overview" />
             <ByoaCopilotDrawer />
           </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       const toggle = screen.getByTestId("topbar-byoa-toggle");
       expect(toggle).toHaveAccessibleName(/not paired/i);
@@ -410,9 +410,9 @@ describe("Topbar", () => {
       document.cookie = "controlhub.role=admin; path=/";
 
       render(
-        <NextIntlClientProvider locale="en" messages={messages}>
+        <IntlProvider locale="en" messages={messages}>
           <Topbar pathname="/overview" />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
 
       await openMenuAndClickSignOut(user);
@@ -431,9 +431,9 @@ describe("Topbar", () => {
       window.sessionStorage.setItem("controlhub.role", "admin");
 
       render(
-        <NextIntlClientProvider locale="en" messages={messages}>
+        <IntlProvider locale="en" messages={messages}>
           <Topbar pathname="/overview" />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
 
       await openMenuAndClickSignOut(user);
@@ -467,9 +467,9 @@ describe("Topbar", () => {
     currentEnvironmentId = 10000001;
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Topbar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox"));
@@ -486,12 +486,12 @@ describe("Topbar", () => {
   it("toggles the BYOA Copilot drawer from the topbar button", async () => {
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ByoaCopilotProvider>
           <Topbar pathname="/overview" />
           <ByoaCopilotDrawer />
         </ByoaCopilotProvider>
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const toggle = screen.getByTestId("topbar-byoa-toggle");

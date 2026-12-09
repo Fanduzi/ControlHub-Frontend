@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { usePathname, useRouter, useSearchParams } from "@/lib/router";
+import { useTranslations } from "use-intl";
 
 import {
   createNamedInventoryView,

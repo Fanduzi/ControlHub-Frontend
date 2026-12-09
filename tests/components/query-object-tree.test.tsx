@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { describe, expect, it, vi } from "vitest";
 
 import { QueryObjectTree, type ObjectListingState } from "@/components/query/query-object-tree";
@@ -64,7 +64,7 @@ function renderTree(
   ]);
 
   return render(
-    <NextIntlClientProvider locale={locale} messages={messages}>
+    <IntlProvider locale={locale} messages={messages}>
       <QueryObjectTree
         databases={databases}
         expandedDatabases={new Set(databases)}
@@ -83,7 +83,7 @@ function renderTree(
         onDraftQueryChange={vi.fn()}
         {...treeProps}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

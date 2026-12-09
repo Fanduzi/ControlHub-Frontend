@@ -1,36 +1,20 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
-
-const { getTranslationsMock } = vi.hoisted(() => ({
-  getTranslationsMock: vi.fn(),
-}));
-
-vi.mock("next-intl/server", () => ({
-  getTranslations: getTranslationsMock,
-}));
+import { screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
 
 import CmdbPage from "@/app/(console)/cmdb/page";
+import en from "@/messages/en.json";
+import { renderWithPageProviders } from "@/tests/test-page-wrapper";
 
 describe("/cmdb page", () => {
-  it("shows the new Resources location instead of redirecting bookmarked users", async () => {
-    const messages: Record<string, string> = {
-      "pages.cmdb.eyebrow": "CMDB",
-      "pages.cmdb.title": "CMDB is now in Resources",
-      "pages.cmdb.description": "The CMDB view moved to the unified resource inventory.",
-      "pages.cmdb.message": "CMDB is now available at /resources.",
-      "pages.cmdb.openResources": "Open Resources",
-    };
-    getTranslationsMock.mockResolvedValue((key: string) => messages[key] ?? key);
-
-    render(await CmdbPage());
+  it("shows the new Resources location instead of redirecting bookmarked users", () => {
+    renderWithPageProviders(<CmdbPage />, { route: "/cmdb", locale: "en" });
 
     expect(
-      screen.getByRole("heading", { name: "CMDB is now in Resources" }),
+      screen.getByRole("heading", { name: en.pages.cmdb.title }),
     ).toBeInTheDocument();
-    expect(screen.getByText("CMDB is now available at /resources.")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Open Resources" })).toHaveAttribute(
-      "href",
-      "/resources",
-    );
+    expect(screen.getByText(en.pages.cmdb.message)).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: en.pages.cmdb.openResources }),
+    ).toHaveAttribute("href", "/resources");
   });
 });

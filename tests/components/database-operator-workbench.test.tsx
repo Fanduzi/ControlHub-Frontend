@@ -128,7 +128,7 @@ const diagnosticsKeys: Record<string, string> = {
 const td = (key: string) => diagnosticsKeys[key] ?? key;
 (td as unknown as { has: (k: string) => boolean }).has = (key: string) => key in diagnosticsKeys;
 
-vi.mock("next-intl", () => ({
+vi.mock("use-intl", () => ({
   useTranslations: (ns?: string) => (ns === "diagnostics" ? td : t),
 }));
 

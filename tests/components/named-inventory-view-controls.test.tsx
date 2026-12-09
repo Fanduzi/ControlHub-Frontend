@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,7 +16,7 @@ const mocks = vi.hoisted(() => ({
   currentSearch: "",
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ replace: mocks.replace }),
   usePathname: () => "/resources",
   useSearchParams: () => new URLSearchParams(mocks.currentSearch),
@@ -65,12 +65,12 @@ const sharedView: NamedInventoryView = {
 
 function renderControls(onApplyColumns = vi.fn()) {
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <NamedInventoryViewControls
         columns={["displayName", "status"]}
         onApplyColumns={onApplyColumns}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

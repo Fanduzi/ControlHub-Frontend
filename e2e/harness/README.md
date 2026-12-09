@@ -1,13 +1,13 @@
 # e2e/harness
 
-Shared Playwright harness helpers and the E2E dev-server wrapper.
+Shared Playwright harness helpers for the single-process Go E2E fixture (`cmd/e2e-pg-server`).
 
 | File | Purpose |
 |------|---------|
 | `auth.ts` | UI login helper through the Console BFF login form using the provisioned per-run fixture identity (admin default, editor explicit) |
 | `backend-health.ts` | Backend health check |
 | `console-guards.ts` | Console/network error collection and one-shot expected-error consumption |
-| `dev-server-wrapper.sh` | Dev-server wrapper; sets the E2E proxy target and the Console BFF local-development configuration (fixed dev sealing key, Console Origin `http://localhost:3100`, explicit non-Secure cookie exception) |
+| `seal-session.ts` | Test-only AES-256-GCM cookie sealer matching Go `internal/consolebff` wire format for expired-session boundary E2E checks |
 | `fake-acp-agent.mjs` | Minimal deterministic Node stdio ACP v1 agent spawned by `controlhub-agent-bridge` in `byoa-copilot.spec.ts` (handles `initialize`, `session/new`, `session/prompt`, tool updates, `session/request_permission`, and read-only SQL draft output) |
 | `fixtures.ts` | Fail-loud fixture identity resolver (`E2E_FIXTURE_ADMIN_*` / `E2E_FIXTURE_EDITOR_*`); refuses the retired 0002 seed accounts — no fallback. Consumes identities provisioned by the backend `cmd/e2e-fixture-bootstrap` seam (on backend main, shipped as ticket #19; frontend CI already calls it) |
 | `interaction-stability.ts` | Interaction stability helpers |

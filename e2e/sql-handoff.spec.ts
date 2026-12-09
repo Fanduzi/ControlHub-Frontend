@@ -15,7 +15,7 @@ const cases = [
   { engine: "mysql", name: "Local MySQL Query Dev", database: "query_e2e_aux", schema: "" },
   { engine: "postgresql", name: "Local PostgreSQL Query Dev", database: "labdb", schema: "e2e" },
 ] as const;
-const proxy = process.env.CONTROLHUB_API_PROXY_URL ?? "http://localhost:8081";
+const proxy = process.env.CONTROLHUB_API_PROXY_URL ?? "http://localhost:3100";
 const ids = ["101", "103"];
 const csv = "101,failed\r\n103,failed";
 

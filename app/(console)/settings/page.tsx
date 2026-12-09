@@ -1,10 +1,17 @@
-import { getTranslations } from "next-intl/server";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
+import ConsoleLoading from "@/app/(console)/loading";
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
+import { MachinePrincipalEntry } from "@/components/settings/machine-principal-entry";
+import { OwnersSection } from "@/components/settings/owners-section";
+import { QueryApprovalEntry } from "@/components/settings/query-approval-entry";
+import { QueryCredentialEntry } from "@/components/settings/query-credential-entry";
+import { QueryDisclosureEntry } from "@/components/settings/query-disclosure-entry";
 import { ThemeToggle } from "@/components/settings/theme-toggle";
 import {
   listDictionaries,
@@ -12,14 +19,11 @@ import {
   listOwners,
   listRoles,
 } from "@/services/settings";
-import { OwnersSection } from "@/components/settings/owners-section";
-import { QueryCredentialEntry } from "@/components/settings/query-credential-entry";
-import { QueryDisclosureEntry } from "@/components/settings/query-disclosure-entry";
-import { QueryApprovalEntry } from "@/components/settings/query-approval-entry";
-import { MachinePrincipalEntry } from "@/components/settings/machine-principal-entry";
+
+type Translator = ReturnType<typeof useTranslations>;
 
 function getDictionaryDescription(
-  t: Awaited<ReturnType<typeof getTranslations>>,
+  t: Translator,
   key: string,
   fallback: string,
 ): string {
@@ -27,30 +31,40 @@ function getDictionaryDescription(
   return t.has(i18nKey) ? t(i18nKey) : fallback;
 }
 
-function getDictionaryKeyLabel(
-  t: Awaited<ReturnType<typeof getTranslations>>,
-  key: string,
-): string {
+function getDictionaryKeyLabel(t: Translator, key: string): string {
   const i18nKey = `pages.settings.dictionaries.${key}Label`;
   return t.has(i18nKey) ? t(i18nKey) : key;
 }
 
-function getDictionaryValueLabel(
-  t: Awaited<ReturnType<typeof getTranslations>>,
-  value: string,
-): string {
+function getDictionaryValueLabel(t: Translator, value: string): string {
   const i18nKey = `dictionaryValues.${value}`;
   return t.has(i18nKey) ? t(i18nKey) : value;
 }
 
-export default async function SettingsPage() {
-  const t = await getTranslations();
-  const [environments, owners, roles, dictionaries] = await Promise.all([
-    listEnvironments(),
-    listOwners(),
-    listRoles(),
-    listDictionaries(),
-  ]);
+export default function SettingsPage() {
+  const t = useTranslations();
+
+  const query = useQuery({
+    queryKey: ["settings"],
+    queryFn: async () => {
+      const [environments, owners, roles, dictionaries] = await Promise.all([
+        listEnvironments(),
+        listOwners(),
+        listRoles(),
+        listDictionaries(),
+      ]);
+      return { environments, owners, roles, dictionaries };
+    },
+  });
+
+  if (query.isError) {
+    throw query.error;
+  }
+  if (query.isPending || !query.data) {
+    return <ConsoleLoading />;
+  }
+
+  const { environments, owners, roles, dictionaries } = query.data;
 
   return (
     <div className="space-y-6">
@@ -185,9 +199,15 @@ export default async function SettingsPage() {
               key={dictionary.key}
               className="rounded-lg border border-border bg-background px-4 py-4"
             >
-              <p className="font-medium text-foreground">{getDictionaryKeyLabel(t, dictionary.key)}</p>
+              <p className="font-medium text-foreground">
+                {getDictionaryKeyLabel(t, dictionary.key)}
+              </p>
               <p className="mt-1 text-sm text-muted-foreground">
-                {getDictionaryDescription(t, dictionary.key, dictionary.description)}
+                {getDictionaryDescription(
+                  t,
+                  dictionary.key,
+                  dictionary.description,
+                )}
               </p>
               <div className="mt-3 flex flex-wrap gap-2">
                 {dictionary.values.map((value) => (

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { Search, X } from "lucide-react";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";

@@ -1,8 +1,8 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({ usePathname: () => "/query" }));
-vi.mock("next-intl", () => ({ useTranslations: () => (key: string) => ({ title: "Quick navigator", search: "Search databases and objects", retry: "Retry", insert: "Insert" })[key] ?? key }));
+vi.mock("@/lib/router", () => ({ usePathname: () => "/query" }));
+vi.mock("use-intl", () => ({ useTranslations: () => (key: string) => ({ title: "Quick navigator", search: "Search databases and objects", retry: "Retry", insert: "Insert" })[key] ?? key }));
 vi.mock("@/services/query-schema", () => ({
   getSchemaDatabases: vi.fn().mockResolvedValue({ items: [] }),
   getSchemaSchemas: vi.fn().mockResolvedValue({ items: [] }),

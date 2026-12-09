@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ import messages from "@/messages/en.json";
 
 function renderFilter(onValuesChange = vi.fn()) {
   render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <MultiSelectFilter
         label="Engine"
         options={[
@@ -18,7 +18,7 @@ function renderFilter(onValuesChange = vi.fn()) {
         selectedValues={[]}
         onValuesChange={onValuesChange}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 
   return { onValuesChange };

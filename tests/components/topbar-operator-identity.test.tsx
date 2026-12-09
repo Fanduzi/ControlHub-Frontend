@@ -5,12 +5,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const router = { push: vi.fn(), replace: vi.fn() };
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/overview",
 }));
-vi.mock("next-intl", () => ({
+vi.mock("use-intl", () => ({
   useTranslations: () => (key: string) => `translation:${key}`,
 }));
 vi.mock("@/components/providers/environment-provider", () => ({

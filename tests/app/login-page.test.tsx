@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -7,7 +7,7 @@ import messages from "@/messages/zh-CN.json";
 
 const push = vi.fn();
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ push }),
 }));
 
@@ -22,9 +22,9 @@ describe("LoginPage email validation", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={messages}>
+      <IntlProvider locale="zh-CN" messages={messages}>
         <LoginPage />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.type(screen.getByLabelText("密码"), "secret");
@@ -37,9 +37,9 @@ describe("LoginPage email validation", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={messages}>
+      <IntlProvider locale="zh-CN" messages={messages}>
         <LoginPage />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.type(screen.getByLabelText("邮箱"), "not-an-email");
@@ -69,9 +69,9 @@ describe("LoginPage email validation", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={messages}>
+      <IntlProvider locale="zh-CN" messages={messages}>
         <LoginPage />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.type(screen.getByLabelText("邮箱"), "qa@controlhub.local");
@@ -89,9 +89,9 @@ describe("LoginPage email validation", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={messages}>
+      <IntlProvider locale="zh-CN" messages={messages}>
         <LoginPage />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.type(screen.getByLabelText("邮箱"), "qa@controlhub.local");

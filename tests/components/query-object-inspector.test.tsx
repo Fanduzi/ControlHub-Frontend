@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 Object.defineProperty(window, "matchMedia", {
@@ -101,26 +101,26 @@ function renderExplorer(targetId = 1, locale = "en") {
   const onPreviewRequest = vi.fn();
   const messages = locale === "zh-CN" ? zhMessages : enMessages;
   const result = render(
-    <NextIntlClientProvider locale={locale} messages={messages}>
+    <IntlProvider locale={locale} messages={messages}>
       <QueryObjectExplorer
         targetId={targetId}
         store={new SchemaCatalog()}
         onPreviewRequest={onPreviewRequest}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
   return {
     onPreviewRequest,
     ...result,
     rerenderWithTarget: (newTargetId: number) =>
       result.rerender(
-        <NextIntlClientProvider locale={locale} messages={messages}>
+        <IntlProvider locale={locale} messages={messages}>
           <QueryObjectExplorer
             targetId={newTargetId}
             store={new SchemaCatalog()}
             onPreviewRequest={onPreviewRequest}
           />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       ),
   };
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useState, type ReactNode } from "react";
 
-import { usePathname } from "next/navigation";
+import { usePathname } from "@/lib/router";
 
 import { Sidebar } from "@/components/app-shell/sidebar";
 import { Topbar } from "@/components/app-shell/topbar";

@@ -3,7 +3,7 @@ import { createRoot, hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/clipboard", () => ({
@@ -37,9 +37,9 @@ describe("CopyAgentContextButton", () => {
     });
 
     const { container } = render(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <CopyAgentContextButton envelope={envelope} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const status = screen.getByRole("status");
@@ -89,9 +89,9 @@ describe("CopyAgentContextButton", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhCN}>
+      <IntlProvider locale="zh-CN" messages={zhCN}>
         <CopyAgentContextButton buildEnvelope={buildEnvelope} compact />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(buildEnvelope).not.toHaveBeenCalled();
@@ -114,9 +114,9 @@ describe("CopyAgentContextButton", () => {
     const envelope = buildQueryErrorContext({ targetId: 3, errorCode: "internal_error" });
 
     render(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <CopyAgentContextButton envelope={envelope} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await act(async () => {
@@ -169,13 +169,13 @@ describe("CopyAgentContextButton", () => {
     try {
       await act(async () => {
         root.render(
-          <NextIntlClientProvider locale="en" messages={en}>
+          <IntlProvider locale="en" messages={en}>
             <ResolveOnLayoutCommit run={false} />
             <CopyAgentContextButton
               contextKey="ctx-A"
               buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
             />
-          </NextIntlClientProvider>,
+          </IntlProvider>,
         );
       });
 
@@ -192,13 +192,13 @@ describe("CopyAgentContextButton", () => {
       actEnv.IS_REACT_ACT_ENVIRONMENT = false;
       try {
         root.render(
-          <NextIntlClientProvider locale="en" messages={en}>
+          <IntlProvider locale="en" messages={en}>
             <ResolveOnLayoutCommit run />
             <CopyAgentContextButton
               contextKey="ctx-B"
               buildEnvelope={() => buildQueryErrorContext({ targetId: 2, errorCode: "query_timeout" })}
             />
-          </NextIntlClientProvider>,
+          </IntlProvider>,
         );
         await layoutCommitted;
         await passiveFlushed;
@@ -218,13 +218,13 @@ describe("CopyAgentContextButton", () => {
       // Switching back to ctx-A (revision 2) must also never reveal ctx-A's revision-0 copy result
       await act(async () => {
         root.render(
-          <NextIntlClientProvider locale="en" messages={en}>
+          <IntlProvider locale="en" messages={en}>
             <ResolveOnLayoutCommit run={false} />
             <CopyAgentContextButton
               contextKey="ctx-A"
               buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
             />
-          </NextIntlClientProvider>,
+          </IntlProvider>,
         );
       });
       expect(button).toHaveAttribute("data-copy-state", "idle");
@@ -238,13 +238,13 @@ describe("CopyAgentContextButton", () => {
 
   it("never resurrects stale Copied state across A -> B -> A context round-trip and locks all 3 label slots in one grid", async () => {
     const { container, rerender } = render(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <CopyAgentContextButton
           label="Copy"
           contextKey="ctx-A"
           buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const grid = container.querySelector('[data-slot="stable-copy-label"]');
@@ -261,24 +261,24 @@ describe("CopyAgentContextButton", () => {
 
     // Switch A -> B -> A
     rerender(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <CopyAgentContextButton
           label="Copy"
           contextKey="ctx-B"
           buildEnvelope={() => buildQueryErrorContext({ targetId: 2, errorCode: "query_timeout" })}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute("data-copy-state", "idle");
 
     rerender(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <CopyAgentContextButton
           label="Copy"
           contextKey="ctx-A"
           buildEnvelope={() => buildQueryErrorContext({ targetId: 1, errorCode: "query_timeout" })}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     expect(screen.getByRole("button", { name: "Copy" })).toHaveAttribute("data-copy-state", "idle");
   });
@@ -291,9 +291,9 @@ describe("CopyAgentContextButton", () => {
     );
 
     const element = (
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <CopyAgentContextButton contextKey="hydrate-11" buildEnvelope={buildEnvelope} />
-      </NextIntlClientProvider>
+      </IntlProvider>
     );
 
     let ssrHtml = "";
@@ -347,9 +347,9 @@ describe("CopyAgentContextButton", () => {
     const envelope = buildQueryErrorContext({ targetId: 3, errorCode: "internal_error" });
 
     const { unmount } = render(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <CopyAgentContextButton envelope={envelope} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await act(async () => {

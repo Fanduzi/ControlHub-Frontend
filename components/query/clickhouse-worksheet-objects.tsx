@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import type { ClickHouseWorksheetCatalog } from "@/lib/use-clickhouse-worksheet-catalog";
 
 export function ClickHouseWorksheetObjects({

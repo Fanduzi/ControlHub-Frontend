@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useRouter } from "@/lib/router";
+import { useTranslations } from "use-intl";
 
 import { Button } from "@/components/ui/button";
 import { useAdminRole } from "@/lib/auth-role";

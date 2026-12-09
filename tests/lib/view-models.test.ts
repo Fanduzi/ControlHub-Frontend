@@ -356,12 +356,6 @@ describe("getResourceViewModel", () => {
   });
 
   it("composes exact backend database type pages for paginated database view models", async () => {
-    const firstInstance = {
-      ...resource,
-      id: 201,
-      name: "a-instance",
-      displayName: "A Instance",
-    };
     const secondInstance = {
       ...resource,
       id: 204,

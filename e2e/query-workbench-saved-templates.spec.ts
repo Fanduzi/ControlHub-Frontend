@@ -913,7 +913,7 @@ test.describe("Phase 38W-3: governed template execution", () => {
     const templateUrl = firstRequest.url();
 
     const token = await getAuthToken();
-    const apiBase = process.env.CONTROLHUB_API_PROXY_URL ?? "http://localhost:8081";
+    const apiBase = process.env.CONTROLHUB_API_PROXY_URL ?? "http://localhost:3100";
     const policyUrl = `${apiBase}/query-disclosure-policies?targetResourceId=${targetId}&databaseName=query_e2e&objectName=qe_explain_big&columnName=payload`;
     try {
       const remove = await fetch(policyUrl, {

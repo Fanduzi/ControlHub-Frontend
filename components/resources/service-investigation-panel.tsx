@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { Link } from "@/lib/link";
+import { useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
@@ -18,8 +18,8 @@ type Props = {
   locale: AppLocale;
 };
 
-export async function ServiceInvestigationPanel({ investigation, environment, locale }: Props) {
-  const t = await getTranslations("pages.resourceDetail.serviceInvestigation");
+export function ServiceInvestigationPanel({ investigation, environment, locale }: Props) {
+  const t = useTranslations("pages.resourceDetail.serviceInvestigation");
   const format = (value: string) => formatDateTime(value, locale);
   const { service, selected } = investigation;
   const agentContextEnvelope = buildServiceInvestigationContext({
@@ -101,12 +101,12 @@ export async function ServiceInvestigationPanel({ investigation, environment, lo
           ) : (
             <p className="text-muted-foreground">{t("selectHint")}</p>
           )}
-          {investigation.latency && selected
-            ? await LatencyEvidence({ latency: investigation.latency, deployedAt: selected.deployedAt, locale })
-            : null}
-          {investigation.errorRate && selected
-            ? await ErrorRateEvidence({ errorRate: investigation.errorRate, deployedAt: selected.deployedAt, locale })
-            : null}
+          {investigation.latency && selected ? (
+            <LatencyEvidence latency={investigation.latency} deployedAt={selected.deployedAt} locale={locale} />
+          ) : null}
+          {investigation.errorRate && selected ? (
+            <ErrorRateEvidence errorRate={investigation.errorRate} deployedAt={selected.deployedAt} locale={locale} />
+          ) : null}
           {selected && investigation.captureToken ? (
             <SaveInvestigationForm
               key={selected.eventId}

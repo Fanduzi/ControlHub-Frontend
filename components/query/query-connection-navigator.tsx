@@ -1,7 +1,7 @@
 "use client";
 
 import { type RefObject, useMemo } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, render, screen, waitFor } from "@testing-library/react";import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -58,9 +58,9 @@ describe("TopologyNodePopup", () => {
   it("returns focus to the graph node when reopened during a pending BYOA handoff exit", async () => {
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <Surface />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     const popup = await screen.findByTestId("topology-node-popup");
     const exit = Promise.withResolvers<void>();
@@ -89,9 +89,9 @@ describe("TopologyNodePopup", () => {
       const user = userEvent.setup();
       try {
         render(
-          <NextIntlClientProvider locale="en" messages={en}>
+          <IntlProvider locale="en" messages={en}>
             <Surface />
-          </NextIntlClientProvider>,
+          </IntlProvider>,
         );
         const popup = await screen.findByTestId("topology-node-popup");
         const prompt = screen.getByLabelText("BYOA prompt");
@@ -123,9 +123,9 @@ describe("TopologyNodePopup", () => {
     const user = userEvent.setup();
     try {
       render(
-        <NextIntlClientProvider locale="en" messages={en}>
+        <IntlProvider locale="en" messages={en}>
           <Surface />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       const popup = await screen.findByTestId("topology-node-popup");
       const exit = Promise.withResolvers<void>();

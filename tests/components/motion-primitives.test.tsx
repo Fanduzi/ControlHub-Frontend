@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { describe, expect, it, vi } from "vitest";
 
 import en from "@/messages/en.json";
@@ -257,7 +257,7 @@ describe("Motion system primitives and CSS contracts", () => {
 
   it("uncontrolled Dialog stays interactive when onOpenChange cancels dismissal", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <Dialog
           defaultOpen={true}
           onOpenChange={(nextOpen, details) => {
@@ -269,7 +269,7 @@ describe("Motion system primitives and CSS contracts", () => {
             <DialogDescription>Cannot dismiss with Escape</DialogDescription>
           </DialogContent>
         </Dialog>
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const popup = document.querySelector<HTMLElement>('[data-slot="dialog-content"]')!;

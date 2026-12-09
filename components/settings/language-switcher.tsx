@@ -1,11 +1,12 @@
 "use client";
 
 import { useTransition } from "react";
-import { useRouter } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
+import { useAppLocale } from "@/components/providers/locale-provider";
 import { Button } from "@/components/ui/button";
+import { useRouter } from "@/lib/router";
 import {
   LOCALE_COOKIE_NAME,
   isAppLocale,
@@ -25,6 +26,7 @@ function persistLocale(nextLocale: string) {
 export function LanguageSwitcher() {
   const t = useTranslations("controls.language");
   const locale = useLocale();
+  const { setLocale } = useAppLocale();
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const value = isAppLocale(locale) ? locale : "zh-CN";
@@ -35,6 +37,7 @@ export function LanguageSwitcher() {
     }
 
     persistLocale(nextLocale);
+    setLocale(nextLocale);
     startTransition(() => {
       router.refresh();
     });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { EmptyState } from "@/components/blocks/empty-state";

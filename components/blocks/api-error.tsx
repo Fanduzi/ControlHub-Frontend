@@ -1,6 +1,6 @@
 "use client";
 
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError as ApiErrorClass } from "@/services/api-client";

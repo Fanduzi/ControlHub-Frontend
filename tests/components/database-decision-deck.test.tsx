@@ -82,7 +82,7 @@ function t(key: string, params?: Record<string, number>) {
 
 (t as unknown as { has: (key: string) => boolean }).has = () => true;
 
-vi.mock("next-intl", () => ({
+vi.mock("use-intl", () => ({
   useTranslations: () => t,
 }));
 

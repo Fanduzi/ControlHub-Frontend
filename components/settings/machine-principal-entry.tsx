@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/lib/link";
 import { ExternalLink, Shield } from "lucide-react";
-import { useLocale } from "next-intl";
+import { useLocale } from "use-intl";
 
 import { useAdminRole } from "@/lib/auth-role";
 import { getMachinePrincipalCopy } from "@/lib/machine-principal-copy";

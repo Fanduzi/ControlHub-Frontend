@@ -11,9 +11,10 @@ const SHA = readPinnedBackend(REPO_ROOT).sha;
 const GOOD_ASSEMBLY = {
   kind: "controlhub-e2e-pg-fixture",
   pgEntries: true,
+  consoleHosted: true,
   runId: RUN_ID,
   backendSha: SHA,
-  listenAddr: ":8080",
+  listenAddr: ":3100",
 };
 const GOOD_TARGETS = {
   items: [
@@ -64,6 +65,14 @@ describe("PG fixture gate", () => {
     const r = await check({ assembly: res(404, {}) });
     expect(r.ok).toBe(false);
     expect(r.failures.join()).toContain("assembly.reachable");
+  });
+
+  it("rejects a fixture without hosted Console SPA", async () => {
+    const r = await check({
+      assembly: res(200, { ...GOOD_ASSEMBLY, consoleHosted: false }),
+    });
+    expect(r.ok).toBe(false);
+    expect(r.failures.join()).toContain("assembly.consoleHosted");
   });
 
   it("rejects a mismatched backendSha", async () => {

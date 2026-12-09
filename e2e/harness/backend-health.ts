@@ -1,6 +1,9 @@
 import { expect } from "@playwright/test";
 
-const BACKEND_URL = process.env.BACKEND_URL ?? "http://localhost:8080";
+const BACKEND_URL =
+  process.env.BACKEND_URL ??
+  process.env.E2E_BACKEND_URL ??
+  "http://localhost:3100";
 
 export async function checkBackendHealth(): Promise<void> {
   const res = await fetch(`${BACKEND_URL}/health`, {

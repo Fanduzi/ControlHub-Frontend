@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { Link } from "@/lib/link";
+import { useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { ErrorRateEvidence } from "@/components/resources/error-rate-evidence";
@@ -17,8 +17,8 @@ type Props = {
 
 const KNOWN_EXECUTION_STATUSES = new Set(["succeeded", "failed", "timeout", "cancelled"]);
 
-export async function SavedInvestigationView({ run, environment, locale }: Props) {
-  const t = await getTranslations("pages.investigationDetail");
+export function SavedInvestigationView({ run, environment, locale }: Props) {
+  const t = useTranslations("pages.investigationDetail");
   const format = (value: string) => formatDateTime(value, locale);
   const evidence = run.evidence;
   const selected = evidence.selected;
@@ -121,12 +121,12 @@ export async function SavedInvestigationView({ run, environment, locale }: Props
               </ul>
             )}
           </div>
-          {evidence.latency && selected
-            ? await LatencyEvidence({ latency: evidence.latency, deployedAt: selected.deployedAt, locale })
-            : null}
-          {evidence.errorRate && selected
-            ? await ErrorRateEvidence({ errorRate: evidence.errorRate, deployedAt: selected.deployedAt, locale })
-            : null}
+          {evidence.latency && selected ? (
+            <LatencyEvidence latency={evidence.latency} deployedAt={selected.deployedAt} locale={locale} />
+          ) : null}
+          {evidence.errorRate && selected ? (
+            <ErrorRateEvidence errorRate={evidence.errorRate} deployedAt={selected.deployedAt} locale={locale} />
+          ) : null}
         </div>
       </DetailPanel>
     </div>

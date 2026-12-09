@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,9 +11,9 @@ vi.mock("@/lib/auth-role", () => ({
 
 function renderEntry() {
   return render(
-    <NextIntlClientProvider locale="en" messages={{}}>
+    <IntlProvider locale="en" messages={{}}>
       <MachinePrincipalEntry />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

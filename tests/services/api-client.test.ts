@@ -15,33 +15,15 @@ describe("resolveApiBaseUrl", () => {
     }
   });
 
-  it("uses the BFF proxy in the browser", () => {
+  it("always routes through the same-origin BFF proxy", () => {
     globalThis.window = {} as Window & typeof globalThis;
     vi.stubEnv("NEXT_PUBLIC_API_BASE_URL", "/__api");
     expect(resolveApiBaseUrl()).toBe("/api/proxy");
-  });
 
-  it("uses the BFF origin on the server when set", () => {
-    // @ts-expect-error test server runtime
+    // @ts-expect-error test non-window environment
     delete globalThis.window;
     vi.stubEnv("CONTROLHUB_BFF_CONSOLE_ORIGIN", "http://localhost:3100");
-    expect(resolveApiBaseUrl()).toBe("http://localhost:3100");
-  });
-
-  it("uses the default BFF origin when no console origin is set", () => {
-    // @ts-expect-error test server runtime
-    delete globalThis.window;
-    vi.stubEnv("CONTROLHUB_BFF_CONSOLE_ORIGIN", "");
-    vi.stubEnv("CONTROLHUB_API_BASE_URL", "http://localhost:8081");
-    expect(resolveApiBaseUrl()).toBe("http://localhost:3000");
-  });
-
-  it("uses localhost BFF on the server by default", () => {
-    // @ts-expect-error test server runtime
-    delete globalThis.window;
-    vi.stubEnv("CONTROLHUB_BFF_CONSOLE_ORIGIN", "");
-    vi.stubEnv("CONTROLHUB_API_BASE_URL", "");
-    expect(resolveApiBaseUrl()).toBe("http://localhost:3000");
+    expect(resolveApiBaseUrl()).toBe("/api/proxy");
   });
 });
 

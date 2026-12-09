@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import type { ResourceDetailViewModel } from "@/types/view-models";
 
 const refresh = vi.fn();
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ refresh, push: vi.fn() }),
 }));
 
@@ -204,13 +204,13 @@ describe("EditResourceSheet", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={proxyResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -227,13 +227,13 @@ describe("EditResourceSheet", () => {
 
   it("loads profile data on open and pre-fills profile fields", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Wait for profile to be fetched
@@ -254,13 +254,13 @@ describe("EditResourceSheet", () => {
 
   it("name field is editable (not disabled)", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Name input should be present with its value and NOT disabled
@@ -278,13 +278,13 @@ describe("EditResourceSheet", () => {
 
   it("resourceType field is displayed as disabled", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Resource type should show as a disabled input
@@ -300,13 +300,13 @@ describe("EditResourceSheet", () => {
 
   it("shows immutable origin and managed identity collections", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(await screen.findByText("Origin")).toBeInTheDocument();
@@ -329,9 +329,9 @@ describe("EditResourceSheet", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet open onOpenChange={() => undefined} resource={resource} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => expect(mockedGetResourceProfileById).toHaveBeenCalled());
@@ -352,13 +352,13 @@ describe("EditResourceSheet", () => {
 
   it("pre-fills base form fields from the resource", async () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -378,13 +378,13 @@ describe("EditResourceSheet", () => {
   it("clears the manual health override with null", async () => {
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={{ ...resource, manualHealthOverride: "warning" }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(await screen.findByRole("combobox", { name: "Health status" }));
@@ -403,9 +403,9 @@ describe("EditResourceSheet", () => {
       { key: "warning", label: "Warning", description: "" },
     ]);
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet open onOpenChange={() => undefined} resource={resource} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(await screen.findByRole("combobox", { name: "Health status" }));
@@ -423,13 +423,13 @@ describe("EditResourceSheet", () => {
     mockedUpdateProfile.mockResolvedValue(undefined);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Wait for data to load
@@ -470,13 +470,13 @@ describe("EditResourceSheet", () => {
     mockedUpdateResource.mockResolvedValue({} as never);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Wait for data to load
@@ -513,13 +513,13 @@ describe("EditResourceSheet", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -539,13 +539,13 @@ describe("EditResourceSheet", () => {
     const onOpenChange = vi.fn();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={onOpenChange}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -580,13 +580,13 @@ describe("EditResourceSheet", () => {
     const onOpenChange = vi.fn();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={onOpenChange}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -611,13 +611,13 @@ describe("EditResourceSheet", () => {
     mockedUpdateResource.mockResolvedValue({} as never);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -647,13 +647,13 @@ describe("EditResourceSheet", () => {
     mockedGetResourceProfileById.mockResolvedValue(null);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={hostResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Wait for loading to complete
@@ -678,13 +678,13 @@ describe("EditResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={domainNameResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -709,13 +709,13 @@ describe("EditResourceSheet", () => {
     ]);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={virtualIPResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -731,13 +731,13 @@ describe("EditResourceSheet", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -785,13 +785,13 @@ describe("EditResourceSheet", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <EditResourceSheet
           open
           onOpenChange={() => undefined}
           resource={hostResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {

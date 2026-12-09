@@ -1,39 +1,15 @@
-import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { once } from "node:events";
-import { createServer } from "node:net";
-import { setTimeout as delay } from "node:timers/promises";
 import { chromium, expect } from "@playwright/test";
 
 const [backend, environment, pg, redis, mongo, database] = process.argv.slice(2);
 const fixtureControl = process.env.CONTROLHUB_ORDER_TRIAGE_FIXTURE_CONTROL;
-if (!fixtureControl || new URL(backend).hostname !== "127.0.0.1" || ![environment, pg, redis, mongo].every((part) => /^\d+$/.test(part)) || database !== "discdb") {
+const upstream = new URL(backend);
+if (!fixtureControl || upstream.hostname !== "127.0.0.1" || ![environment, pg, redis, mongo].every((part) => /^\d+$/.test(part)) || database !== "discdb") {
   throw Error("Expected the isolated order-triage backend");
 }
-const portProbe = createServer().listen(0, "127.0.0.1");
-await once(portProbe, "listening");
-const { port } = portProbe.address();
-await new Promise((resolve) => portProbe.close(resolve));
-const origin = `http://127.0.0.1:${port}`;
-const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
-  stdio: "inherit",
-  env: {
-    ...process.env,
-    NODE_ENV: "development",
-    CONTROLHUB_API_BASE_URL: backend,
-    CONTROLHUB_BFF_CONSOLE_ORIGIN: origin,
-    CONTROLHUB_BFF_SESSION_KEY: randomBytes(32).toString("base64"),
-    CONTROLHUB_BFF_SECURE_COOKIES: "false",
-    CONTROLHUB_ORDER_TRIAGE_FIXTURE_CONTROL: "",
-  },
-});
-const exited = once(next, "exit");
+const origin = upstream.origin;
 let browser;
 try {
-  await expect.poll(async () => {
-    if (next.exitCode !== null) throw Error("Console exited");
-    try { return (await fetch(`${origin}/login`)).status; } catch { return 0; }
-  }, { timeout: 90_000 }).toBe(200);
+  expect((await fetch(`${origin}/login`)).status).toBe(200);
   browser = await chromium.launch();
   async function login(context, page, email) {
     await context.addCookies([{ name: "controlhub.locale", value: "en", url: origin }]);
@@ -165,6 +141,4 @@ try {
   console.log("PASS second browser identity: SQL metadata skip, no Redis keys and no MongoDB results");
 } finally {
   await browser?.close();
-  next.kill("SIGTERM");
-  await Promise.race([exited, delay(4000, undefined, { ref: false })]);
 }

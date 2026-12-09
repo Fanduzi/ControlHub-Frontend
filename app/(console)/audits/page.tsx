@@ -1,31 +1,84 @@
-import { cookies } from "next/headers";
-import { getTranslations } from "next-intl/server";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
-import { PageHeader } from "@/components/blocks/page-header";
+import ConsoleLoading from "@/app/(console)/loading";
 import { AuditTable } from "@/components/audits/audit-table";
-import { ApiError } from "@/services/api-client";
+import { PageHeader } from "@/components/blocks/page-header";
 import { resolveEnvironmentSlugToId } from "@/lib/environment-params";
 import { parseAuditListSearchParams } from "@/lib/list-page-search-params";
-import { ENVIRONMENT_STORAGE_KEY, parseEnvironmentId } from "@/lib/preferences";
+import {
+  ENVIRONMENT_STORAGE_KEY,
+  parseEnvironmentId,
+  readStoredEnvironmentId,
+} from "@/lib/preferences";
+import { useSearchParams } from "@/lib/router";
+import { readCookieValue, searchParamsToRecord } from "@/lib/search-params";
 import { listAuditEventViewModels } from "@/lib/view-models";
+import { ApiError } from "@/services/api-client";
 
-export default async function AuditsPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const t = await getTranslations();
-  const parsedParams = await parseAuditListSearchParams(searchParams);
-  const persistedEnvironmentId = parsedParams.environmentSlug
-    ? null
-    : parseEnvironmentId((await cookies()).get(ENVIRONMENT_STORAGE_KEY)?.value);
-  const params = await resolveEnvironmentSlugToId(
-    persistedEnvironmentId === null
-      ? parsedParams
-      : { ...parsedParams, environmentId: persistedEnvironmentId },
-  );
+export default function AuditsPage() {
+  const t = useTranslations();
+  const searchParams = useSearchParams();
+  const queryString = searchParams.toString();
+  const storedEnvId =
+    readStoredEnvironmentId() ??
+    parseEnvironmentId(readCookieValue(ENVIRONMENT_STORAGE_KEY));
 
-  if (!params) {
+  const query = useQuery({
+    queryKey: ["audits", queryString, storedEnvId],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const parsedParams = await parseAuditListSearchParams(
+        Promise.resolve(searchParamsToRecord(new URLSearchParams(queryString))),
+      );
+      const persistedEnvironmentId = parsedParams.environmentSlug
+        ? null
+        : storedEnvId;
+      const params = await resolveEnvironmentSlugToId(
+        persistedEnvironmentId === null
+          ? parsedParams
+          : { ...parsedParams, environmentId: persistedEnvironmentId },
+      );
+
+      if (!params) {
+        return {
+          forbidden: false as const,
+          events: [],
+          pageInfo: {
+            page: parsedParams.page ?? 1,
+            pageSize: parsedParams.pageSize ?? 10,
+            totalItems: 0,
+            totalPages: 0,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        };
+      }
+
+      try {
+        const { items: events, pageInfo } =
+          await listAuditEventViewModels(params);
+        return { forbidden: false as const, events, pageInfo };
+      } catch (error) {
+        // Audit reads are admin-only server-side. Editors who reach this
+        // route directly get a localized forbidden notice instead of the
+        // generic backend-down error boundary.
+        if (error instanceof ApiError && error.status === 403) {
+          return { forbidden: true as const };
+        }
+        throw error;
+      }
+    },
+  });
+
+  if (query.isError) {
+    throw query.error;
+  }
+  if (query.isPending || !query.data) {
+    return <ConsoleLoading />;
+  }
+
+  if (query.data.forbidden) {
     return (
       <div className="space-y-6">
         <PageHeader
@@ -33,46 +86,16 @@ export default async function AuditsPage({
           title={t("pages.audits.title")}
           description={t("pages.audits.description")}
         />
-        <AuditTable events={[]} pageInfo={{
-          page: parsedParams.page ?? 1,
-          pageSize: parsedParams.pageSize ?? 10,
-          totalItems: 0,
-          totalPages: 0,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        }} />
+        <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-5">
+          <p className="text-sm font-medium text-destructive">
+            {t("errors.title")}
+          </p>
+          <p className="mt-1 text-sm text-destructive/80">
+            {t("errors.forbidden")}
+          </p>
+        </div>
       </div>
     );
-  }
-
-  let events: Awaited<ReturnType<typeof listAuditEventViewModels>>["items"];
-  let pageInfo: Awaited<ReturnType<typeof listAuditEventViewModels>>["pageInfo"];
-  try {
-    ({ items: events, pageInfo } = await listAuditEventViewModels(params));
-  } catch (error) {
-    // Audit reads are admin-only server-side. Editors who reach this
-    // route directly get a localized forbidden notice instead of the
-    // generic backend-down error boundary.
-    if (error instanceof ApiError && error.status === 403) {
-      return (
-        <div className="space-y-6">
-          <PageHeader
-            eyebrow={t("pages.audits.eyebrow")}
-            title={t("pages.audits.title")}
-            description={t("pages.audits.description")}
-          />
-          <div className="rounded-lg border border-destructive/30 bg-destructive/5 px-4 py-5">
-            <p className="text-sm font-medium text-destructive">
-              {t("errors.title")}
-            </p>
-            <p className="mt-1 text-sm text-destructive/80">
-              {t("errors.forbidden")}
-            </p>
-          </div>
-        </div>
-      );
-    }
-    throw error;
   }
 
   return (
@@ -82,7 +105,7 @@ export default async function AuditsPage({
         title={t("pages.audits.title")}
         description={t("pages.audits.description")}
       />
-      <AuditTable events={events} pageInfo={pageInfo} />
+      <AuditTable events={query.data.events} pageInfo={query.data.pageInfo} />
     </div>
   );
 }

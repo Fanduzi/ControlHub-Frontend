@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { useTranslations } from "next-intl";
+import Link from "@/lib/link";
+import { useTranslations } from "use-intl";
 import { ExternalLink, Shield } from "lucide-react";
 
 import { useAdminRole } from "@/lib/auth-role";

@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Bot, Loader2, RotateCcw, Send, Square, Unplug, X } from "lucide-react";
-import { useTranslations } from "next-intl";
-import { usePathname } from "next/navigation";
+import { useTranslations } from "use-intl";
+import { usePathname } from "@/lib/router";
 
 import { byoaStatusDotClass, useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaPairingPanel, translateBridgeError } from "@/components/byoa/byoa-pairing-panel";

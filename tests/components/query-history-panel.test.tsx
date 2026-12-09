@@ -1,7 +1,7 @@
 /// <reference types="vitest/jsdom" />
 
 import { useState } from "react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, render, screen, waitFor } from "@testing-library/react";import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 
@@ -66,11 +66,11 @@ describe("QueryHistoryPanel BYOA handoff", () => {
       const user = userEvent.setup();
       try {
         render(
-          <NextIntlClientProvider locale="en" messages={en}>
+          <IntlProvider locale="en" messages={en}>
             <ByoaCopilotProvider>
               <Harness />
             </ByoaCopilotProvider>
-          </NextIntlClientProvider>,
+          </IntlProvider>,
         );
         await user.click(await screen.findByRole("button", { name: /SELECT 1/ }));
         const sheet = await screen.findByRole("dialog");
@@ -103,11 +103,11 @@ describe("QueryHistoryPanel BYOA handoff", () => {
     const user = userEvent.setup();
     try {
       render(
-        <NextIntlClientProvider locale="en" messages={en}>
+        <IntlProvider locale="en" messages={en}>
           <ByoaCopilotProvider>
             <Harness />
           </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       await user.click(await screen.findByRole("button", { name: /SELECT 1/ }));
       const sheet = await screen.findByRole("dialog");

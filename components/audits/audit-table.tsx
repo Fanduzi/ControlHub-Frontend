@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useLocale, useTranslations } from "next-intl";
+import { usePathname, useRouter, useSearchParams } from "@/lib/router";
+import { useLocale, useTranslations } from "use-intl";
 
 import {
   createColumnHelper,

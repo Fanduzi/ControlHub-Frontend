@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { formatDateTime } from "@/lib/format";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -43,7 +43,7 @@ const healthStatuses: DictionaryItem[] = [
   { key: "unknown", label: "Unknown", description: "" },
 ];
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ replace, refresh }),
   usePathname: () => "/resources",
   useSearchParams: () => resourceTableSearchParams,
@@ -138,7 +138,7 @@ function renderTable(availableSubtypes = ["api", "mysql"]) {
   ];
 
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <ResourceTable
         resources={resources}
         pageInfo={{
@@ -156,7 +156,7 @@ function renderTable(availableSubtypes = ["api", "mysql"]) {
         owners={[{ id: 2, name: "Platform", email: "platform@example.com", createdAt: "2026-01-01T00:00:00Z" }]}
         availableSubtypes={availableSubtypes}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -695,7 +695,7 @@ describe("ResourceTable", () => {
     };
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceTable
           resources={[archivedResource]}
           pageInfo={{
@@ -710,7 +710,7 @@ describe("ResourceTable", () => {
           lifecycleStatuses={lifecycleStatuses}
           healthStatuses={healthStatuses}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const badges = screen.getAllByText("Archived");
@@ -729,7 +729,7 @@ describe("ResourceTable filtered empty state", () => {
 
   function renderEmptyTable() {
     return render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceTable
           resources={[]}
           pageInfo={{
@@ -747,7 +747,7 @@ describe("ResourceTable filtered empty state", () => {
           owners={[]}
           availableSubtypes={[]}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
   }
 

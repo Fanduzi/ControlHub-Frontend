@@ -1,45 +1,64 @@
-import Link from "next/link";
-import { getLocale, getTranslations } from "next-intl/server";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useLocale, useTranslations } from "use-intl";
 
+import ConsoleLoading from "@/app/(console)/loading";
 import { PageHeader } from "@/components/blocks/page-header";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
 import { Badge } from "@/components/ui/badge";
-import { formatDateTime } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { formatDateTime } from "@/lib/format";
+import { Link } from "@/lib/link";
+import { useSearchParams } from "@/lib/router";
+import { cn } from "@/lib/utils";
 import { listInvestigations } from "@/services/investigations";
 import type { InvestigationScope } from "@/types/investigation";
 
 const SCOPES: InvestigationScope[] = ["all", "personal", "shared"];
 
-type Props = {
-  searchParams?: Promise<{ scope?: string | string[] }>;
-};
-
-function parseScope(raw: string | string[] | undefined): InvestigationScope {
-  const value = Array.isArray(raw) ? raw[0] : raw;
-  if (value === "personal" || value === "shared" || value === "all") {
-    return value;
+function parseScope(raw: string | null): InvestigationScope {
+  if (raw === "personal" || raw === "shared" || raw === "all") {
+    return raw;
   }
   return "all";
 }
 
-export default async function InvestigationsPage({ searchParams }: Props = {}) {
-  const t = await getTranslations("pages.investigations");
-  const localeValue = await getLocale();
+export default function InvestigationsPage() {
+  const t = useTranslations("pages.investigations");
+  const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
-  const resolvedParams = searchParams ? await searchParams : undefined;
-  const scope = parseScope(resolvedParams?.scope);
-  const runs = await listInvestigations(scope);
+  const searchParams = useSearchParams();
+  const scope = parseScope(searchParams.get("scope"));
+
+  const query = useQuery({
+    queryKey: ["investigations", scope],
+    placeholderData: keepPreviousData,
+    queryFn: () => listInvestigations(scope),
+  });
+
+  if (query.isError) {
+    throw query.error;
+  }
+  if (query.isPending || !query.data) {
+    return <ConsoleLoading />;
+  }
+
+  const runs = query.data;
 
   return (
     <div className="space-y-6">
-      <PageHeader eyebrow={t("eyebrow")} title={t("title")} description={t("description")} />
+      <PageHeader
+        eyebrow={t("eyebrow")}
+        title={t("title")}
+        description={t("description")}
+      />
       <nav aria-label={t("scopeLabel")} className="flex flex-wrap items-center">
         <SlidingSegmentedControl activeKey={scope} className="flex-wrap gap-0.5">
           {SCOPES.map((option) => {
             const active = option === scope;
-            const href = option === "all" ? "/investigations" : `/investigations?scope=${option}`;
+            const href =
+              option === "all"
+                ? "/investigations"
+                : `/investigations?scope=${option}`;
             return (
               <Link
                 key={option}
@@ -64,7 +83,8 @@ export default async function InvestigationsPage({ searchParams }: Props = {}) {
       ) : (
         <ul className="divide-y divide-border rounded-md border border-border">
           {runs.map((run) => {
-            const visibility = run.visibility === "shared" ? "shared" : "personal";
+            const visibility =
+              run.visibility === "shared" ? "shared" : "personal";
             return (
               <li
                 key={run.id}
@@ -76,22 +96,36 @@ export default async function InvestigationsPage({ searchParams }: Props = {}) {
                       href={`/investigations/${run.id}`}
                       className="font-semibold underline underline-offset-4 hover:text-primary"
                     >
-                      {run.evidence.service.name} · {run.evidence.selected?.eventId ?? t("noDeployment")}
+                      {run.evidence.service.name} ·{" "}
+                      {run.evidence.selected?.eventId ?? t("noDeployment")}
                     </Link>
-                    <Badge variant={visibility === "shared" ? "secondary" : "outline"}>
+                    <Badge
+                      variant={
+                        visibility === "shared" ? "secondary" : "outline"
+                      }
+                    >
                       {t(`visibility.${visibility}`)}
                     </Badge>
                     {run.authorLabel ? (
-                      <span className="text-xs text-muted-foreground">{t("author", { author: run.authorLabel })}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {t("author", { author: run.authorLabel })}
+                      </span>
                     ) : null}
                   </div>
-                  <time className="text-xs text-muted-foreground tabular-nums" dateTime={run.capturedAt}>
+                  <time
+                    className="text-xs text-muted-foreground tabular-nums"
+                    dateTime={run.capturedAt}
+                  >
                     {formatDateTime(run.capturedAt, locale)}
                   </time>
                 </div>
-                <p className="text-sm text-muted-foreground">{run.conclusion}</p>
+                <p className="text-sm text-muted-foreground">
+                  {run.conclusion}
+                </p>
                 {run.parentRunId ? (
-                  <p className="text-xs text-muted-foreground tabular-nums">{t("rerunOf", { id: run.parentRunId })}</p>
+                  <p className="text-xs text-muted-foreground tabular-nums">
+                    {t("rerunOf", { id: run.parentRunId })}
+                  </p>
                 ) : null}
               </li>
             );

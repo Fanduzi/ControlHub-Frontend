@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +9,7 @@ const stableSearchParams = new URLSearchParams();
 const stableRouter = { replace };
 const auth = vi.hoisted(() => ({ isAdmin: false }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   usePathname: () => "/query",
   useRouter: () => stableRouter,
   useSearchParams: () => stableSearchParams,
@@ -221,13 +221,13 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
 
   function renderReady(target = buildReadyTarget()) {
     return render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[target]}
           pageInfo={pageInfoFor([target])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
   }
 
@@ -581,13 +581,13 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[targetA, targetB]}
           pageInfo={pageInfoFor([targetA, targetB])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await openHistoryTab(user);
@@ -843,9 +843,9 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
     }
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <TransitionHarness />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const row9001 = screen.getByRole("button", { name: /select \* from users/i });
@@ -880,13 +880,13 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("tab", { name: /查询历史/i }));
@@ -924,13 +924,13 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
     mockListQueryExecutions.mockResolvedValue(emptyHistory());
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("tab", { name: /查询历史/i }));
@@ -964,13 +964,13 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
     const user = userEvent.setup();
     mockListQueryExecutions.mockResolvedValue(emptyHistory());
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("tab", { name: /查询历史/i }));
@@ -992,13 +992,13 @@ describe("QueryWorkbench cursor-based history (Phase 38M)", () => {
       ),
     );
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("tab", { name: /查询历史/i }));
@@ -1072,13 +1072,13 @@ describe("QueryWorkbench Explain (Phase 38N)", () => {
     locale = "en",
   ) {
     return render(
-      <NextIntlClientProvider locale={locale} messages={messages}>
+      <IntlProvider locale={locale} messages={messages}>
         <QueryWorkbench
           targets={[target]}
           pageInfo={pageInfoFor([target])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
   }
 

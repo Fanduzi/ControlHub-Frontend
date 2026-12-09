@@ -1,9 +1,9 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   usePathname: () => "/query",
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -1488,13 +1488,13 @@ describe("Phase 38W-3: template execution through the governed route", () => {
     });
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget(), secondTarget]}
           pageInfo={pageInfoFor([buildReadyTarget(), secondTarget])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Restore the template list for the original target load path.
@@ -1649,13 +1649,13 @@ describe("Phase 38W-3: template execution through the governed route", () => {
       mockGetSchemaObjects.mockResolvedValue(objects("appdb"));
       const user = userEvent.setup();
       render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <QueryWorkbench
             targets={[buildReadyTarget(), secondTarget]}
             pageInfo={pageInfoFor([buildReadyTarget(), secondTarget])}
             initialFilters={EMPTY_FILTERS}
           />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       // Switch target so the first target's in-flight db-list is stale.
       await user.click(screen.getByRole("button", { name: /^open connections$/i }));

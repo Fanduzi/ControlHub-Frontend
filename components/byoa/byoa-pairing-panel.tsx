@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type FormEvent } from "react";
 import { Check, ChevronDown, ChevronRight, Copy, Eye, EyeOff, Loader2, PlugZap, Terminal } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";

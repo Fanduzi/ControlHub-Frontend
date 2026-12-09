@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import { render, renderHook, screen, waitFor } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/overview",
@@ -60,26 +60,26 @@ describe("OperatorSessionProvider", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     const { rerender } = render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <OperatorSessionProvider
           initialIdentity={{ email: "ops@example.com", displayName: "Ops Lead", role: "admin" }}
         >
           <Topbar pathname="/overview" />
         </OperatorSessionProvider>
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Ops Lead")).toBeInTheDocument();
     expect(screen.getByText("admin")).toBeInTheDocument();
 
     rerender(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <OperatorSessionProvider
           initialIdentity={{ email: "ops@example.com", displayName: "Ops Lead", role: "admin" }}
         >
           <Topbar pathname="/resources" />
         </OperatorSessionProvider>
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Ops Lead")).toBeInTheDocument();

@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -6,7 +6,7 @@ import { ResourceTable } from "@/components/resources/resource-table";
 import messages from "@/messages/en.json";
 
 vi.mock("@/lib/auth-role", () => ({ useAdminRole: () => false }));
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   usePathname: () => "/resources",
   useRouter: () => ({ replace: vi.fn(), refresh: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -16,9 +16,9 @@ vi.mock("@/components/resources/resource-detail-sheet-loader", () => ({ Resource
 describe("ResourceTable ingestion control", () => {
   it("hides the inventory import control for editors while the server remains authoritative", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceTable resources={[]} pageInfo={{ page: 1, pageSize: 20, totalItems: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false }} resourceTypes={[]} lifecycleStatuses={[]} healthStatuses={[]} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByRole("button", { name: "Import inventory" })).toBeNull();

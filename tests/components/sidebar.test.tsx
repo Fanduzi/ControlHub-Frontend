@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,7 @@ vi.mock("@/lib/auth-role", () => ({
 
 const searchParams = new URLSearchParams();
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useSearchParams: () => searchParams,
 }));
 
@@ -70,9 +70,9 @@ describe("Sidebar", () => {
     isAdmin = false;
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByRole("link", { name: "Audits" })).toBeNull();
@@ -82,9 +82,9 @@ describe("Sidebar", () => {
 
   it("shows the audits navigation for administrators", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("link", { name: "Audits" })).toBeInTheDocument();
@@ -96,9 +96,9 @@ describe("Sidebar", () => {
 
   it("renders the console navigation groups in the agreed order", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
@@ -129,9 +129,9 @@ describe("Sidebar", () => {
 
   it("marks the active route for the current console section", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
@@ -148,9 +148,9 @@ describe("Sidebar", () => {
     searchParams.set("environment", "prod");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
@@ -179,9 +179,9 @@ describe("Sidebar", () => {
     currentEnvironmentId = "env-prod";
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/audits" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
@@ -203,9 +203,9 @@ describe("Sidebar", () => {
     searchParams.set("environmentId", "env-stage");
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
@@ -227,9 +227,9 @@ describe("Sidebar", () => {
     currentEnvironmentId = "env-stage";
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
@@ -247,13 +247,13 @@ describe("Sidebar", () => {
     const onToggleCollapse = vi.fn();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar
           pathname="/resources"
           collapsed={false}
           onToggleCollapse={onToggleCollapse}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const collapseControl = screen.getByRole("button", {
@@ -273,13 +273,13 @@ describe("Sidebar", () => {
 
   it("renders the collapsed expand control without nesting button elements", () => {
     const { container } = render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar
           pathname="/resources"
           collapsed
           onToggleCollapse={() => undefined}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(container.querySelector("button button")).toBeNull();
@@ -289,13 +289,13 @@ describe("Sidebar", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar
           pathname="/resources"
           collapsed
           onToggleCollapse={() => undefined}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const expandControl = screen.getByRole("button", {
@@ -315,9 +315,9 @@ describe("Sidebar", () => {
 
   it("does not present CMDB as a competing inventory model", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const links = screen.getAllByRole("link");
@@ -329,9 +329,9 @@ describe("Sidebar", () => {
 
   it("presents Resources as the canonical inventory entry", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const resourcesLink = screen.getByRole("link", { name: "Resources" });

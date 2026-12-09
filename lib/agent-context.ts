@@ -285,8 +285,22 @@ export function normalizeStrictHttpsOrigin(
   }
 }
 
+function readConfiguredMcpOriginFromEnv(): string | undefined {
+  const viteValue = (
+    import.meta as ImportMeta & { env?: Record<string, string | undefined> }
+  ).env?.VITE_CONTROLHUB_MCP_URL;
+  if (viteValue) return viteValue;
+  if (typeof process !== "undefined" && process.env) {
+    return (
+      process.env.VITE_CONTROLHUB_MCP_URL ??
+      process.env.NEXT_PUBLIC_CONTROLHUB_MCP_URL
+    );
+  }
+  return undefined;
+}
+
 export function resolveConfiguredControlHubMcpUrl(
-  configuredOrigin: string | null | undefined = process.env.NEXT_PUBLIC_CONTROLHUB_MCP_URL,
+  configuredOrigin: string | null | undefined = readConfiguredMcpOriginFromEnv(),
 ): string {
   return normalizeStrictHttpsOrigin(configuredOrigin) ?? DEFAULT_MCP_URL_PLACEHOLDER;
 }

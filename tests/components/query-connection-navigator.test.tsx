@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -92,7 +92,7 @@ function renderNavigatorElement(
 ) {
   const targets = props.targets ?? buildTwoTargets();
   return (
-    <NextIntlClientProvider locale={locale} messages={messages}>
+    <IntlProvider locale={locale} messages={messages}>
       <QueryConnectionNavigator
         targets={targets}
         activeTargetId={
@@ -116,7 +116,7 @@ function renderNavigatorElement(
         environmentScoped={props.environmentScoped}
         onShowAllEnvironments={props.onShowAllEnvironments}
       />
-    </NextIntlClientProvider>
+    </IntlProvider>
   );
 }
 

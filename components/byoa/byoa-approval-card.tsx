@@ -1,7 +1,7 @@
 "use client";
 
 import { Loader2, ShieldAlert } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import type { ByoaPendingApproval } from "@/components/byoa/byoa-copilot-provider";
 import { Badge } from "@/components/ui/badge";

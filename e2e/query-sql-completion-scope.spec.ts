@@ -18,8 +18,7 @@ import {
 
 const PROBE_API_BASE =
   process.env.CONTROLHUB_API_PROXY_URL ??
-  process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8081";
+  "http://localhost:3100";
 
 const PG_TARGET_DISPLAY_NAME = "Local PostgreSQL Query Dev";
 const MYSQL_TARGET_DISPLAY_NAME = "Local MySQL Query Dev";
@@ -78,16 +77,16 @@ test.beforeAll(async () => {
   expect(assembly.backendSha).toBe(pinnedSha);
 
   const proxyHealth = (await (
-    await fetch("http://localhost:8081/__health", {
+    await fetch(`${PROBE_API_BASE}/__health`, {
       signal: AbortSignal.timeout(10_000),
     })
   ).json()) as { kind?: string; runId?: string | null; target?: string };
-  expect(proxyHealth.kind).toBe("controlhub-e2e-api-proxy");
-  // The proxy must point at the fixture listener this run stood up — derive
-  // it from the environment or the assembly itself, never a fixed port.
+  expect(proxyHealth.kind).toBe("controlhub-e2e-pg-fixture");
+  // The fixture health report must point at the listener this run stood up —
+  // derive it from the environment or the assembly itself, never a fixed port.
   const expectedTarget =
     process.env.PLAYWRIGHT_PROXY_TARGET ??
-    `http://localhost${assembly.listenAddr ?? ":8080"}`;
+    `http://localhost${assembly.listenAddr ?? ":3100"}`;
   expect(proxyHealth.target).toBe(expectedTarget);
   if (process.env.E2E_RUN_ID) {
     expect(proxyHealth.runId).toBe(process.env.E2E_RUN_ID);

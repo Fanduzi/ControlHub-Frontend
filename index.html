@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN" class="h-full antialiased">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ControlHub</title>
+    <meta
+      name="description"
+      content="Unified resource control console for platform engineering teams"
+    />
+    <link rel="icon" href="/favicon.ico" />
+    <script>
+      (() => {
+        const accentKey = "controlhub.accent";
+        const validAccents = new Set(["blue", "purple", "emerald", "amber"]);
+        function applyStoredAccent() {
+          try {
+            const accent = window.localStorage.getItem(accentKey);
+            if (accent && validAccents.has(accent)) {
+              document.documentElement.dataset.accent = accent;
+            }
+          } catch {
+            // Ignore storage access failures.
+          }
+        }
+        try {
+          const match = document.cookie.match(/(?:^|;\s*)controlhub\.locale=([^;]+)/);
+          if (match && (match[1] === "en" || match[1] === "zh-CN")) {
+            document.documentElement.lang = match[1];
+          }
+        } catch {
+          // Ignore cookie read failures.
+        }
+        applyStoredAccent();
+        window.addEventListener("pageshow", (event) => {
+          applyStoredAccent();
+          const navigation = performance.getEntriesByType("navigation")[0];
+          const restoredFromHistory =
+            event.persisted || (navigation && navigation.type === "back_forward");
+          if (restoredFromHistory) {
+            window.location.reload();
+          }
+        });
+      })();
+    </script>
+  </head>
+  <body class="min-h-full flex flex-col">
+    <div id="root" class="min-h-full flex flex-1 flex-col"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

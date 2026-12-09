@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 
 import zhMessages from "@/messages/zh-CN.json";
 import enMessages from "@/messages/en.json";
@@ -31,17 +31,17 @@ function makeMember(overrides: Partial<ClusterMember>): ClusterMember {
 
 function renderZh(ui: React.ReactElement) {
   return render(
-    <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+    <IntlProvider locale="zh-CN" messages={zhMessages}>
       {ui}
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
 function renderEn(ui: React.ReactElement) {
   return render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <IntlProvider locale="en" messages={enMessages}>
       {ui}
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

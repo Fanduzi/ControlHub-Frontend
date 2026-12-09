@@ -1,4 +1,4 @@
-import { getTranslations } from "next-intl/server";
+import { useTranslations } from "use-intl";
 
 import type { AppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
@@ -14,8 +14,8 @@ const WIDTH = 640;
 const HEIGHT = 170;
 const PAD = 18;
 
-export async function LatencyEvidence({ latency, deployedAt, locale }: Props) {
-  const t = await getTranslations("pages.resourceDetail.serviceInvestigation");
+export function LatencyEvidence({ latency, deployedAt, locale }: Props) {
+  const t = useTranslations("pages.resourceDetail.serviceInvestigation");
   const format = (value: string) => formatDateTime(value, locale);
   const start = Date.parse(latency.start);
   const end = Date.parse(latency.end);

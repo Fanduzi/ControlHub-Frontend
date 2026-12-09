@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
-import { useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import Link from "@/lib/link";
+import { useSearchParams } from "@/lib/router";
+import { useTranslations } from "use-intl";
 import { PanelLeftClose, PanelLeft } from "lucide-react";
 
 import { useEnvironment } from "@/components/providers/environment-provider";
