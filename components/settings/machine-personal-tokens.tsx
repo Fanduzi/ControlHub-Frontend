@@ -7,6 +7,7 @@ import { useLocale } from "use-intl";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { CopyMorphIcon } from "@/components/motion/icon-morph";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   buildControlHubCodexTomlSnippet,
@@ -74,6 +75,8 @@ function personalScopeDescription(
 export function MachinePersonalTokens() {
   const locale = useLocale();
   const copy = getMachinePrincipalCopy(locale);
+  const session = useOperatorSession();
+  const isViewer = session.identity?.role === "viewer";
   const [items, setItems] = useState<MachinePrincipalListItem[]>([]);
   const [name, setName] = useState("");
   const [lifetimeDays, setLifetimeDays] = useState("30");
@@ -393,6 +396,15 @@ export function MachinePersonalTokens() {
         </div>
       )}
 
+      {isViewer ? (
+        <div
+          role="status"
+          data-testid="personal-tokens-viewer-readonly"
+          className="rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
+        >
+          {copy.personalViewerReadOnly}
+        </div>
+      ) : (
       <form className="rounded-lg border border-border bg-background p-4" onSubmit={handleCreate}>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="space-y-1 text-sm font-medium text-foreground">
@@ -497,6 +509,7 @@ export function MachinePersonalTokens() {
           />
         </button>
       </form>
+      )}
 
       <div className="rounded-lg border border-border bg-background p-4">
         <h3 className="font-semibold text-foreground">{copy.personalListTitle}</h3>

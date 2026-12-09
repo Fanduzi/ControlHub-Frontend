@@ -47,6 +47,7 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { useLatchedValue } from "@/hooks/use-latched-value";
 import { useMediaQuery } from "@/hooks/use-media-query";
 
@@ -112,6 +113,8 @@ export function QuerySavedStatements({
   className,
 }: QuerySavedStatementsProps) {
   const t = useTranslations("queryWorkbench.savedStatements");
+  const session = useOperatorSession();
+  const isViewer = session.identity?.role === "viewer";
   const isDesktop = useIsDesktop();
   const [state, setState] = useState<SavedStatementsState>({
     status: "idle",
@@ -498,34 +501,44 @@ export function QuerySavedStatements({
             aria-label={t("searchAriaLabel")}
           />
         </div>
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-        <Button
-          ref={createPersonalRef}
-          variant="outline"
-          size="sm"
-          disabled={!canWrite || state.status !== "ready"}
-          onClick={() => handleCreateOpen("personal", createPersonalRef)}
-          aria-label={t("createPersonalAriaLabel")}
-        >
-          <Plus className="mr-1 h-4 w-4" />
-          {t("createPersonal")}
-        </Button>
-        {!clickHouse && state.canManageSharedTemplates && (
-          <Button
-            ref={createSharedRef}
-            variant="outline"
-            size="sm"
-            disabled={state.status !== "ready"}
-            onClick={() =>
-              handleCreateOpen("shared_template", createSharedRef)
-            }
-            aria-label={t("createSharedAriaLabel")}
+        {!isViewer ? (
+          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            <Button
+              ref={createPersonalRef}
+              variant="outline"
+              size="sm"
+              disabled={!canWrite || state.status !== "ready"}
+              onClick={() => handleCreateOpen("personal", createPersonalRef)}
+              aria-label={t("createPersonalAriaLabel")}
+            >
+              <Plus className="mr-1 h-4 w-4" />
+              {t("createPersonal")}
+            </Button>
+            {!clickHouse && state.canManageSharedTemplates && (
+              <Button
+                ref={createSharedRef}
+                variant="outline"
+                size="sm"
+                disabled={state.status !== "ready"}
+                onClick={() =>
+                  handleCreateOpen("shared_template", createSharedRef)
+                }
+                aria-label={t("createSharedAriaLabel")}
+              >
+                <Plus className="mr-1 h-4 w-4" />
+                {t("createShared")}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <p
+            role="status"
+            data-testid="saved-statements-viewer-readonly"
+            className="text-xs text-muted-foreground"
           >
-            <Plus className="mr-1 h-4 w-4" />
-            {t("createShared")}
-          </Button>
+            {t("viewerReadOnly")}
+          </p>
         )}
-        </div>
       </div>
 
       {/* Content */}

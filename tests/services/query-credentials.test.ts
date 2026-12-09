@@ -10,10 +10,13 @@ vi.mock("@/services/api-client", async () => {
 
 import { apiClient } from "@/services/api-client";
 import {
+  deleteManagedCredentialSecret,
   deleteQueryCredential,
   getQueryCredential,
+  listManagedCredentialSecrets,
   saveQueryCredential,
   testQueryConnection,
+  upsertManagedCredentialSecret,
 } from "@/services/query-credentials";
 import * as queryCredentialsModule from "@/services/query-credentials";
 
@@ -415,19 +418,95 @@ describe("getQueryCredentialsBatch", () => {
   });
 });
 
+describe("managed credential secrets vault API", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("lists managed credential secret metadata via GET /admin/query-credential-secrets", async () => {
+    const signal = new AbortController().signal;
+    const response = {
+      items: [
+        {
+          credentialRef: "ORDER_MYSQL_RO",
+          keyId: "v1",
+          updatedByUserId: 1,
+          rotatedAt: "2026-12-10T12:00:00Z",
+          createdAt: "2026-12-10T10:00:00Z",
+          updatedAt: "2026-12-10T12:00:00Z",
+          hasEnvFallback: true,
+        },
+      ],
+    };
+    mockApiClient.mockResolvedValueOnce(response);
+
+    await expect(listManagedCredentialSecrets({ signal })).resolves.toEqual(
+      response,
+    );
+    expect(mockApiClient).toHaveBeenCalledWith(
+      "/admin/query-credential-secrets",
+      { signal },
+    );
+  });
+
+  it("stores or rotates a write-only DSN via PUT /admin/query-credential-secrets/:ref", async () => {
+    const summary = {
+      credentialRef: "ORDER_MYSQL_RO",
+      keyId: "v1",
+      updatedByUserId: 1,
+      rotatedAt: "2026-12-10T12:00:00Z",
+      createdAt: "2026-12-10T12:00:00Z",
+      updatedAt: "2026-12-10T12:00:00Z",
+      hasEnvFallback: false,
+    };
+    mockApiClient.mockResolvedValueOnce(summary);
+
+    await expect(
+      upsertManagedCredentialSecret(
+        " ORDER_MYSQL_RO ",
+        "mysql://ro:secret@db.internal:3306/orders",
+      ),
+    ).resolves.toEqual(summary);
+
+    expect(mockApiClient).toHaveBeenCalledWith(
+      "/admin/query-credential-secrets/ORDER_MYSQL_RO",
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          dsn: "mysql://ro:secret@db.internal:3306/orders",
+        }),
+      },
+    );
+  });
+
+  it("deletes a managed credential secret via DELETE /admin/query-credential-secrets/:ref", async () => {
+    mockApiClient.mockResolvedValueOnce(undefined);
+
+    await deleteManagedCredentialSecret(" ORDER_MYSQL_RO ");
+
+    expect(mockApiClient).toHaveBeenCalledWith(
+      "/admin/query-credential-secrets/ORDER_MYSQL_RO",
+      { method: "DELETE" },
+    );
+  });
+});
+
 describe("query-credentials module exports", () => {
-  it("exports only the metadata and connection test operations", () => {
+  it("exports only the metadata, connection test, and write-only vault operations", () => {
     const exportedKeys = Object.keys(queryCredentialsModule).sort();
     expect(exportedKeys).toEqual([
+      "deleteManagedCredentialSecret",
       "deleteQueryCredential",
       "getQueryCredential",
       "getQueryCredentialsBatch",
+      "listManagedCredentialSecrets",
       "saveQueryCredential",
       "testQueryConnection",
+      "upsertManagedCredentialSecret",
     ]);
   });
 
-  it("never exports a DSN or password helper", () => {
+  it("never exports a plaintext DSN or password getter", () => {
     expect(queryCredentialsModule).not.toHaveProperty("getDSN");
     expect(queryCredentialsModule).not.toHaveProperty("getPassword");
     expect(queryCredentialsModule).not.toHaveProperty("dsn");

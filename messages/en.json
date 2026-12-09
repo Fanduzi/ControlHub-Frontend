@@ -399,6 +399,7 @@
       "query_binding_mismatch": "The bound database object changed. Reload and try again.",
       "query_connection_disabled": "This query connection is disabled.",
       "query_connection_not_found": "The query connection was not found.",
+      "query_credential_secret_not_found": "Managed credential secret not found.",
       "query_dependency_not_approved": "This query depends on an object that is not approved.",
       "query_execution_not_found": "That query execution was not found.",
       "query_explain_not_supported": "Explain is not supported for this target.",
@@ -438,6 +439,7 @@
       "unsupported_limit_offset_form": "This pagination form is not supported.",
       "user_email_conflict": "An operator account with this email address already exists.",
       "validation_failed": "Validation failed. Check the request and try again.",
+      "webhook_delivery_not_found": "Webhook delivery record not found.",
       "webhook_not_found": "Governance webhook not found.",
       "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination."
     }
@@ -522,7 +524,7 @@
         "emptyDisplayedDeployments": "No deployment receipts shown for this service.",
         "deploymentsTruncated": "Deployment coverage is incomplete. Showing the most recent matching receipts.",
         "topologyTruncated": "Dependency coverage is incomplete. Only part of the recorded graph is shown.",
-        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies, latency, and error rate as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "visibility": "Visibility", "visibilityOptions": {"personal": "Personal", "shared": "Shared"}, "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference."},
+        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies, latency, and error rate as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "visibility": "Visibility", "visibilityOptions": {"personal": "Personal", "shared": "Shared"}, "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference.", "viewerReadOnly": "Viewer accounts have read-only access and cannot save investigations."},
         "latency": {
           "title": "Request latency",
           "source": "Source {source} · {metric}",
@@ -704,6 +706,7 @@
       "rerunning": "Re-running…",
       "rerunHint": "Writes a new run and keeps this one unchanged.",
       "rerunFailed": "The re-run did not start. Try again.",
+      "viewerReadOnly": "Viewer accounts have read-only access and cannot re-run investigations.",
       "back": "All investigations"
     },
     "audits": {
@@ -943,6 +946,7 @@
         "rename": "Rename",
         "delete": "Delete",
         "adminRequired": "Only administrators can manage shared views.",
+        "viewerReadOnly": "Viewer accounts can apply saved views but cannot create or modify them.",
         "loadError": "Could not load saved views.",
         "saveError": "Could not save this view.",
         "renameError": "Could not rename this view.",
@@ -1811,8 +1815,26 @@
       "accessPlaceholder": "Access requests are not supported here.",
       "statementLabel": "Statement",
       "redisCommandLabel": "Redis command",
-      "redisValidationFailed": "Use GET, TYPE, or TTL with one approved key, or HGET with an approved key and field. GET and HGET values must be UTF-8 strings of at most 1 KiB.",
-      "mongoValidationFailed": "Enter db.'<collection>'.find('<JSON filter>', '<JSON projection>'), optionally .sort('<JSON>'), with approved fields and $eq, $gt, $gte, $lt, $lte or $in.",
+      "redisValidationFailed": "Use read-only Redis commands: GET, TYPE, TTL, HGET, HGETALL, LRANGE, SMEMBERS, ZRANGE, or SLOWLOG GET with an approved key.",
+      "mongoValidationFailed": "Enter db.'<collection>'.find(...) or bounded db.<collection>.aggregate([{\"$match\": ...}, {\"$group\": ...}, {\"$limit\": 10}]) with approved fields.",
+      "quickSnippets": {
+        "label": "Quick snippets",
+        "insertAriaLabel": "Insert {name} template",
+        "redis": {
+          "lrange": "LRANGE",
+          "hgetall": "HGETALL",
+          "smembers": "SMEMBERS",
+          "zrange": "ZRANGE",
+          "slowlog": "SLOWLOG GET"
+        },
+        "clickhouse": {
+          "filter": "Filter (IN / IS NOT NULL)",
+          "aggregate": "Aggregate (sum/avg/uniqExact)"
+        },
+        "mongodb": {
+          "aggregate": "Bounded aggregate"
+        }
+      },
       "statementPlaceholder": "Enter a read-only SQL statement (e.g. SELECT … or SHOW TABLES)",
       "maxRowsLabel": "Max rows",
       "maxRowsRangeError": "Enter a whole number from 1 to 500",
@@ -2390,6 +2412,7 @@
       "createPersonal": "Save personal",
       "createSharedAriaLabel": "Save current statement as shared template",
       "createShared": "Create Shared",
+      "viewerReadOnly": "Viewer accounts can load and run saved queries, but cannot create new saved statements.",
       "loading": "Loading...",
       "empty": "No saved queries yet.",
       "retry": "Retry",
@@ -2725,6 +2748,57 @@
       "unknown": "Unknown error",
       "saveFailed": "Failed to save credential.",
       "removeFailed": "Failed to remove credential."
+    },
+    "secretSource": {
+      "label": "Secret source",
+      "managed": "Managed Vault",
+      "env": "Environment",
+      "unconfigured": "Unconfigured"
+    },
+    "vault": {
+      "title": "Managed vault secrets",
+      "description": "Store and rotate AES-256-GCM encrypted read-only DSNs server-side without restarting ControlHub. Plaintext DSNs are write-only and never returned or displayed again.",
+      "addButton": "Store vault secret",
+      "refreshButton": "Refresh",
+      "emptyTitle": "No managed vault secrets",
+      "emptyDescription": "Store a write-only encrypted DSN for a credential reference, or continue resolving secrets from backend environment variables.",
+      "keyIdLabel": "Key {keyId}",
+      "rotatedAt": "Rotated {date}",
+      "envFallbackBadge": "Env fallback available",
+      "rotateButton": "Rotate",
+      "deleteButton": "Delete",
+      "loadFailed": "Could not load managed vault secrets.",
+      "dialog": {
+        "storeTitle": "Store managed vault secret",
+        "rotateTitle": "Rotate managed vault secret",
+        "description": "Encrypted at rest with AES-256-GCM (AAD-bound to the reference). Rotating immediately evicts cached connection pools and emits a sanitized credential.rotated webhook event.",
+        "refLabel": "Credential reference",
+        "refPlaceholder": "e.g. ORDER_MYSQL_RO",
+        "refHint": "Uppercase letters, digits, and underscores only (max 64 characters).",
+        "dsnLabel": "Write-only DSN",
+        "dsnPlaceholder": "Enter read-only database DSN…",
+        "dsnHint": "Write-only: encrypted on the backend and never shown again in the UI, API responses, or audit logs.",
+        "cancel": "Cancel",
+        "saveStore": "Store secret",
+        "saveRotate": "Rotate secret",
+        "saving": "Encrypting…"
+      },
+      "deleteDialog": {
+        "title": "Delete managed vault secret",
+        "descriptionFallback": "Remove the managed encrypted secret for \"{ref}\"? Target resolution will fall back to the configured environment variable.",
+        "descriptionFailClosed": "Remove the managed encrypted secret for \"{ref}\"? No environment fallback is configured, so targets bound to this reference will fail closed until a new secret is stored.",
+        "confirm": "Delete secret",
+        "deleting": "Deleting…"
+      },
+      "validation": {
+        "refInvalid": "Enter a valid credential reference (A–Z, 0–9, underscore, max 64 characters).",
+        "dsnRequired": "Enter a read-only DSN to encrypt and store."
+      },
+      "feedback": {
+        "stored": "Stored managed vault secret for \"{ref}\".",
+        "rotated": "Rotated managed vault secret for \"{ref}\". Cached connection pools were evicted.",
+        "deleted": "Deleted managed vault secret for \"{ref}\"."
+      }
     }
   },
   "queryDisclosureSettings": {
@@ -3123,7 +3197,8 @@
     },
     "roles": {
       "admin": "Admin",
-      "editor": "Editor"
+      "editor": "Editor",
+      "viewer": "Viewer"
     },
     "status": {
       "active": "Active",
@@ -3219,10 +3294,45 @@
       "deliveryFailed": "Failed ({detail})"
     },
     "actions": {
+      "deliveries": "Deliveries",
+      "hideDeliveries": "Hide deliveries",
       "test": "Test ping",
       "testing": "Sending…",
       "edit": "Edit",
       "delete": "Delete"
+    },
+    "payloadFormats": {
+      "controlhub": "ControlHub JSON",
+      "slack": "Slack",
+      "feishu": "Feishu",
+      "dingtalk": "DingTalk"
+    },
+    "events": {
+      "query_access_request_submitted": "Access request submitted",
+      "query_access_request_approved": "Access request approved",
+      "query_access_request_rejected": "Access request rejected",
+      "query_access_request_revoked": "Access grant revoked",
+      "query_execution_killed": "Query execution killed",
+      "user_created": "Team member created",
+      "user_updated": "Team member updated",
+      "user_sessions_revoked": "User sessions revoked",
+      "credential_rotated": "Credential rotated",
+      "webhook_test": "Test ping"
+    },
+    "deliveries": {
+      "title": "Delivery history",
+      "refresh": "Refresh",
+      "empty": "No deliveries recorded for this webhook yet.",
+      "loadError": "Could not load delivery history.",
+      "statusSucceeded": "Succeeded",
+      "statusFailed": "Failed",
+      "httpStatus": "HTTP {code}",
+      "networkError": "Network error",
+      "attempts": "{count, plural, one {# attempt} other {# attempts}}",
+      "replayedFrom": "Replayed from #{id}",
+      "showPayload": "Payload JSON",
+      "replay": "Replay",
+      "replaying": "Replaying…"
     },
     "dialog": {
       "createTitle": "Add governance webhook",
@@ -3235,6 +3345,7 @@
       "secretLabel": "Signing secret (HMAC-SHA256)",
       "secretPlaceholder": "At least 16 characters",
       "secretRotatePlaceholder": "Leave blank to keep existing signing secret",
+      "payloadFormatLabel": "Payload format",
       "eventsLabel": "Subscribed events",
       "activeLabel": "Active (deliver matching events)",
       "cancel": "Cancel",
@@ -3258,7 +3369,9 @@
       "updated": "Updated webhook \"{name}\".",
       "deleted": "Deleted webhook \"{name}\".",
       "testSucceeded": "Test ping delivered to \"{name}\" (HTTP {code}, {latency}ms).",
-      "testFailed": "Test ping to \"{name}\" failed ({code}, {latency}ms)."
+      "testFailed": "Test ping to \"{name}\" failed ({code}, {latency}ms).",
+      "replaySucceeded": "Replayed delivery #{id} for \"{name}\" (HTTP {code}).",
+      "replayFailed": "Replayed delivery #{id} for \"{name}\" — delivery failed ({detail})."
     }
   }
 }

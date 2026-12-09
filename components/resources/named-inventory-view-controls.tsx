@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "@/lib/router";
 import { useTranslations } from "use-intl";
 
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import {
   createNamedInventoryView,
   deleteNamedInventoryView,
@@ -62,6 +63,8 @@ function readFilters(searchParams: URLSearchParams): NamedInventoryViewFilters {
 
 export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInventoryViewControlsProps) {
   const t = useTranslations("tables.resources.savedViews");
+  const session = useOperatorSession();
+  const isViewer = session.identity?.role === "viewer";
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -211,77 +214,89 @@ export function NamedInventoryViewControls({ columns, onApplyColumns }: NamedInv
       >
         {t("apply")}
       </button>
-      <label className="sr-only" htmlFor="named-inventory-view-name">
-        {t("nameLabel")}
-      </label>
-      <input
-        id="named-inventory-view-name"
-        className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:w-[180px]"
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-        placeholder={t("namePlaceholder")}
-      />
-      {canManageShared && (
+      {isViewer ? (
+        <span
+          role="status"
+          data-testid="saved-views-viewer-readonly"
+          className="text-xs text-muted-foreground"
+        >
+          {t("viewerReadOnly")}
+        </span>
+      ) : (
         <>
-          <label className="sr-only" htmlFor="named-inventory-view-scope">
-            {t("scopeLabel")}
-          </label>
-          <select
-            id="named-inventory-view-scope"
-            className="h-9 rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-            value={scope}
-            onChange={(event) => setScope(event.target.value as NamedInventoryViewScope)}
-          >
-            <option value="personal">{t("personal")}</option>
-            <option value="shared">{t("sharedScope")}</option>
-          </select>
-        </>
-      )}
-      <button
-        type="button"
-        className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
-        disabled={busyAction !== null}
-        aria-busy={busyAction === "save"}
-        onClick={() => void save()}
-      >
-        {t("save")}
-      </button>
-      {selectedView && (
-        <>
-          <label className="sr-only" htmlFor="named-inventory-view-rename">
-            {t("renameLabel")}
+          <label className="sr-only" htmlFor="named-inventory-view-name">
+            {t("nameLabel")}
           </label>
           <input
-            id="named-inventory-view-rename"
-            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50 sm:w-[180px]"
-            value={renameName}
-            onChange={(event) => setRenameName(event.target.value)}
-            disabled={!canManageSelectedView || busyAction !== null}
+            id="named-inventory-view-name"
+            className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none sm:w-[180px]"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={t("namePlaceholder")}
           />
+          {canManageShared && (
+            <>
+              <label className="sr-only" htmlFor="named-inventory-view-scope">
+                {t("scopeLabel")}
+              </label>
+              <select
+                id="named-inventory-view-scope"
+                className="h-9 rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] hover:bg-muted/40 focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                value={scope}
+                onChange={(event) => setScope(event.target.value as NamedInventoryViewScope)}
+              >
+                <option value="personal">{t("personal")}</option>
+                <option value="shared">{t("sharedScope")}</option>
+              </select>
+            </>
+          )}
           <button
             type="button"
             className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
-            onClick={() => void rename()}
-            disabled={!canManageSelectedView || !renameName.trim() || busyAction !== null}
-            aria-busy={busyAction === "rename"}
-            aria-describedby={!canManageSelectedView ? "named-inventory-view-admin-required" : undefined}
+            disabled={busyAction !== null}
+            aria-busy={busyAction === "save"}
+            onClick={() => void save()}
           >
-            {t("rename")}
+            {t("save")}
           </button>
-          <button
-            type="button"
-            className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
-            onClick={() => void remove()}
-            disabled={!canManageSelectedView || busyAction !== null}
-            aria-busy={busyAction === "delete"}
-            aria-describedby={!canManageSelectedView ? "named-inventory-view-admin-required" : undefined}
-          >
-            {t("delete")}
-          </button>
-          {!canManageSelectedView && (
-            <p id="named-inventory-view-admin-required" className="text-sm text-muted-foreground">
-              {t("adminRequired")}
-            </p>
+          {selectedView && (
+            <>
+              <label className="sr-only" htmlFor="named-inventory-view-rename">
+                {t("renameLabel")}
+              </label>
+              <input
+                id="named-inventory-view-rename"
+                className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm transition-[color,background-color,border-color,box-shadow] duration-[var(--motion-micro)] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50 sm:w-[180px]"
+                value={renameName}
+                onChange={(event) => setRenameName(event.target.value)}
+                disabled={!canManageSelectedView || busyAction !== null}
+              />
+              <button
+                type="button"
+                className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-muted disabled:pointer-events-none disabled:opacity-50"
+                onClick={() => void rename()}
+                disabled={!canManageSelectedView || !renameName.trim() || busyAction !== null}
+                aria-busy={busyAction === "rename"}
+                aria-describedby={!canManageSelectedView ? "named-inventory-view-admin-required" : undefined}
+              >
+                {t("rename")}
+              </button>
+              <button
+                type="button"
+                className="ch-interactive h-9 rounded-md border border-border px-3 text-sm hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
+                onClick={() => void remove()}
+                disabled={!canManageSelectedView || busyAction !== null}
+                aria-busy={busyAction === "delete"}
+                aria-describedby={!canManageSelectedView ? "named-inventory-view-admin-required" : undefined}
+              >
+                {t("delete")}
+              </button>
+              {!canManageSelectedView && (
+                <p id="named-inventory-view-admin-required" className="text-sm text-muted-foreground">
+                  {t("adminRequired")}
+                </p>
+              )}
+            </>
           )}
         </>
       )}

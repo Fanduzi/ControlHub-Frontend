@@ -33,6 +33,7 @@ import {
   isCompositeCredentialTarget,
 } from "@/lib/query-credential-operations";
 import { canOnboard, getRuntimeTone, toWritablePolicy } from "./helpers";
+import { SecretSourceBadge } from "./secret-source-badge";
 
 // ---------------------------------------------------------------------------
 // Credential Detail Panel (preserved from Phase 38A)
@@ -292,19 +293,24 @@ export function CredentialDetailPanel({
               />
             )}
             <div>
-              <p
-                className={cn(
-                  "text-sm font-semibold",
-                  runtimeTone === "green" &&
-                    "text-emerald-700 dark:text-emerald-300",
-                  runtimeTone === "amber" &&
-                    "text-amber-700 dark:text-amber-300",
-                  runtimeTone === "red" &&
-                    "text-rose-700 dark:text-rose-300",
-                )}
-              >
-                {t(`runtimeStatus.${runtimeStatus}`)}
-              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <p
+                  className={cn(
+                    "text-sm font-semibold",
+                    runtimeTone === "green" &&
+                      "text-emerald-700 dark:text-emerald-300",
+                    runtimeTone === "amber" &&
+                      "text-amber-700 dark:text-amber-300",
+                    runtimeTone === "red" &&
+                      "text-rose-700 dark:text-rose-300",
+                  )}
+                >
+                  {t(`runtimeStatus.${runtimeStatus}`)}
+                </p>
+                {credential?.configured && credential.credentialRef ? (
+                  <SecretSourceBadge source={credential.secretSource} />
+                ) : null}
+              </div>
               {credential?.message && (
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   {credential.message}

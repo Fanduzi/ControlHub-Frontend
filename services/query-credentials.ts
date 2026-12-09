@@ -2,6 +2,8 @@ import { apiClient } from "@/services/api-client";
 import type {
   QueryConnectionTestResult,
   QueryCredentialBatchStatusResponse,
+  QueryCredentialSecretListResponse,
+  QueryCredentialSecretSummary,
   QueryCredentialStatusResponse,
   QueryCredentialUpsertRequest,
 } from "@/types/query-credential";
@@ -132,6 +134,51 @@ export async function deleteQueryCredential(
   database?: string,
 ): Promise<void> {
   return apiClient<void>(credentialPath(targetResourceId, database), {
+    method: "DELETE",
+  });
+}
+
+/**
+ * List metadata summaries for all AES-256-GCM encrypted managed query
+ * credential secrets. Never returns plaintext DSNs, passwords, or ciphertexts.
+ */
+export function listManagedCredentialSecrets(
+  options?: { signal?: AbortSignal },
+): Promise<QueryCredentialSecretListResponse> {
+  const path = "/admin/query-credential-secrets";
+  return options?.signal
+    ? apiClient<QueryCredentialSecretListResponse>(path, { signal: options.signal })
+    : apiClient<QueryCredentialSecretListResponse>(path);
+}
+
+/**
+ * Store or rotate a write-only encrypted DSN secret for an opaque
+ * credential reference. Only sends `{ dsn }` to the dedicated vault endpoint
+ * and receives non-secret metadata back.
+ */
+export function upsertManagedCredentialSecret(
+  credentialRef: string,
+  dsn: string,
+): Promise<QueryCredentialSecretSummary> {
+  const ref = encodeURIComponent(credentialRef.trim());
+  return apiClient<QueryCredentialSecretSummary>(
+    `/admin/query-credential-secrets/${ref}`,
+    {
+      method: "PUT",
+      body: JSON.stringify({ dsn }),
+    },
+  );
+}
+
+/**
+ * Delete a managed encrypted credential secret. Target resolution falls back
+ * to environment variables if configured, or fails closed otherwise.
+ */
+export function deleteManagedCredentialSecret(
+  credentialRef: string,
+): Promise<void> {
+  const ref = encodeURIComponent(credentialRef.trim());
+  return apiClient<void>(`/admin/query-credential-secrets/${ref}`, {
     method: "DELETE",
   });
 }

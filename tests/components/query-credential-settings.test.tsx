@@ -22,6 +22,9 @@ vi.mock("@/services/query-credentials", async () => {
     getQueryCredentialsBatch: vi.fn(),
     saveQueryCredential: vi.fn(),
     deleteQueryCredential: vi.fn(),
+    listManagedCredentialSecrets: vi.fn(),
+    upsertManagedCredentialSecret: vi.fn(),
+    deleteManagedCredentialSecret: vi.fn(),
   };
 });
 
@@ -30,10 +33,13 @@ vi.mock("@/services/query-targets", () => ({
 }));
 
 import {
+  deleteManagedCredentialSecret,
   deleteQueryCredential,
   getQueryCredential,
   getQueryCredentialsBatch,
+  listManagedCredentialSecrets,
   saveQueryCredential,
+  upsertManagedCredentialSecret,
 } from "@/services/query-credentials";
 import { getQueryTargets } from "@/services/query-targets";
 import { QueryCredentialSettings } from "@/components/settings/query-credential-settings";
@@ -51,12 +57,16 @@ const mockGetQueryCredential = vi.mocked(getQueryCredential);
 const mockGetQueryCredentialsBatch = vi.mocked(getQueryCredentialsBatch);
 const mockSaveQueryCredential = vi.mocked(saveQueryCredential);
 const mockDeleteQueryCredential = vi.mocked(deleteQueryCredential);
+const mockListManagedSecrets = vi.mocked(listManagedCredentialSecrets);
+const mockUpsertManagedSecret = vi.mocked(upsertManagedCredentialSecret);
+const mockDeleteManagedSecret = vi.mocked(deleteManagedCredentialSecret);
 const mockGetQueryTargets = vi.mocked(getQueryTargets);
 
 // Default batch bridge: delegates each targetId to mockGetQueryCredential so
 // existing per-target UI tests keep exercising the real batch codepath while
 // batch-specific assertions verify single-request page loads directly.
 beforeEach(() => {
+  mockListManagedSecrets.mockResolvedValue({ items: [] });
   mockGetQueryCredentialsBatch.mockImplementation(
     async (targetIds: readonly number[], options?: { signal?: AbortSignal }) => {
       const results = await Promise.allSettled(
@@ -2902,5 +2912,192 @@ describe("QueryCredentialSettings — Phase 38H responsive detail dialog", () =>
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("checkbox", { name: /^Enabled$/ })).toBeInTheDocument();
     expect(mockGetQueryTargets).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// v0.8.0: Managed Vault Secrets & secretSource badges
+// ---------------------------------------------------------------------------
+
+describe("QueryCredentialSettings — v0.8.0 managed vault secrets", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListManagedSecrets.mockResolvedValue({ items: [] });
+  });
+
+  it("displays secretSource badges on operations table rows and inside the credential detail dialog", async () => {
+    const user = userEvent.setup();
+    const targets = buildTargets().slice(0, 2);
+    mockGetQueryCredential.mockImplementation(async (targetId: number) => {
+      if (targetId === 42) {
+        return {
+          resourceId: 42,
+          configured: true,
+          engine: "mysql",
+          credentialRef: "ORDER_MYSQL_RO",
+          enabled: true,
+          environmentPolicy: "all_environments",
+          runtimeStatus: "secret_resolved",
+          executionEligible: true,
+          message: "Ready",
+          secretSource: "managed",
+        };
+      }
+      return {
+        resourceId: 43,
+        configured: true,
+        engine: "mysql",
+        credentialRef: "PAYMENT_MYSQL_RO",
+        enabled: true,
+        environmentPolicy: "non_prod_only",
+        runtimeStatus: "secret_resolved",
+        executionEligible: true,
+        message: "Ready",
+        secretSource: "env",
+      };
+    });
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <QueryCredentialSettings targets={targets} pageInfo={pageInfoFor(targets)} />
+      </IntlProvider>,
+    );
+
+    expect(await screen.findByTestId("secret-source-badge-managed")).toHaveTextContent(
+      "Managed Vault",
+    );
+    expect(screen.getByTestId("secret-source-badge-env")).toHaveTextContent(
+      "Environment",
+    );
+
+    // Opening the detail panel shows the Managed Vault badge without exposing any password input.
+    await user.click(screen.getByRole("button", { name: "Order MySQL Instance" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByTestId("secret-source-badge-managed"),
+    ).toHaveTextContent("Managed Vault");
+    expect(dialog.querySelector('input[type="password"]')).toBeNull();
+  });
+
+  it("allows admins to store, rotate, and delete write-only managed vault secrets", async () => {
+    const user = userEvent.setup();
+    const targets = buildTargets().slice(0, 1);
+    mockGetQueryCredential.mockResolvedValue({
+      resourceId: 42,
+      configured: true,
+      engine: "mysql",
+      credentialRef: "ORDER_MYSQL_RO",
+      enabled: true,
+      environmentPolicy: "non_prod_only",
+      runtimeStatus: "secret_missing",
+      executionEligible: false,
+      message: "Secret missing",
+      secretSource: "unconfigured",
+    });
+
+    const storedSummary = {
+      credentialRef: "ORDER_MYSQL_RO",
+      keyId: "v1",
+      updatedByUserId: 1,
+      rotatedAt: "2026-12-10T10:00:00Z",
+      createdAt: "2026-12-10T10:00:00Z",
+      updatedAt: "2026-12-10T10:00:00Z",
+      hasEnvFallback: true,
+    };
+
+    mockListManagedSecrets
+      .mockResolvedValueOnce({ items: [] })
+      .mockResolvedValueOnce({ items: [storedSummary] })
+      .mockResolvedValueOnce({
+        items: [{ ...storedSummary, rotatedAt: "2026-12-10T11:00:00Z" }],
+      })
+      .mockResolvedValueOnce({ items: [] });
+
+    mockUpsertManagedSecret
+      .mockResolvedValueOnce(storedSummary)
+      .mockResolvedValueOnce({
+        ...storedSummary,
+        rotatedAt: "2026-12-10T11:00:00Z",
+      });
+    mockDeleteManagedSecret.mockResolvedValueOnce(undefined);
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <QueryCredentialSettings targets={targets} pageInfo={pageInfoFor(targets)} />
+      </IntlProvider>,
+    );
+
+    const vaultSection = await screen.findByTestId("managed-vault-secrets-section");
+    expect(within(vaultSection).getByText("No managed vault secrets")).toBeInTheDocument();
+
+    // Store a new write-only secret.
+    await user.click(within(vaultSection).getByRole("button", { name: "Store vault secret" }));
+    const storeDialog = await screen.findByRole("dialog");
+    await user.type(within(storeDialog).getByLabelText("Credential reference"), "ORDER_MYSQL_RO");
+    const dsnInput = within(storeDialog).getByLabelText("Write-only DSN");
+    expect(dsnInput).toHaveAttribute("type", "password");
+    await user.type(dsnInput, "mysql://ro:secret1@order-db.internal:3306/orders");
+    await user.click(within(storeDialog).getByRole("button", { name: "Store secret" }));
+
+    await waitFor(() => {
+      expect(mockUpsertManagedSecret).toHaveBeenCalledWith(
+        "ORDER_MYSQL_RO",
+        "mysql://ro:secret1@order-db.internal:3306/orders",
+      );
+    });
+    expect(mockSaveQueryCredential).not.toHaveBeenCalled();
+
+    const secretRow = await screen.findByTestId("vault-secret-row-ORDER_MYSQL_RO");
+    expect(within(secretRow).getByText("Key v1")).toBeInTheDocument();
+    expect(within(secretRow).getByText("Env fallback available")).toBeInTheDocument();
+
+    // Rotate the secret (ref field is locked).
+    await user.click(within(secretRow).getByRole("button", { name: "Rotate" }));
+    const rotateDialog = await screen.findByRole("dialog");
+    expect(within(rotateDialog).getByLabelText("Credential reference")).toBeDisabled();
+    await user.type(
+      within(rotateDialog).getByLabelText("Write-only DSN"),
+      "mysql://ro:secret2@order-db.internal:3306/orders",
+    );
+    await user.click(within(rotateDialog).getByRole("button", { name: "Rotate secret" }));
+
+    await waitFor(() => {
+      expect(mockUpsertManagedSecret).toHaveBeenLastCalledWith(
+        "ORDER_MYSQL_RO",
+        "mysql://ro:secret2@order-db.internal:3306/orders",
+      );
+    });
+
+    // Delete with env-fallback confirmation copy.
+    await user.click(within(secretRow).getByRole("button", { name: "Delete" }));
+    const deleteDialog = await screen.findByRole("alertdialog");
+    expect(
+      within(deleteDialog).getByText(/fall back to the configured environment variable/i),
+    ).toBeInTheDocument();
+    await user.click(within(deleteDialog).getByRole("button", { name: "Delete secret" }));
+
+    await waitFor(() => {
+      expect(mockDeleteManagedSecret).toHaveBeenCalledWith("ORDER_MYSQL_RO");
+    });
+    expect(
+      await screen.findByText('Deleted managed vault secret for "ORDER_MYSQL_RO".'),
+    ).toBeInTheDocument();
+  });
+
+  it("never renders ManagedVaultSecretsSection or fetches vault secrets for non-admins", async () => {
+    auth.isAdmin = false;
+    const targets = buildTargets().slice(0, 1);
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <QueryCredentialSettings targets={targets} pageInfo={pageInfoFor(targets)} />
+      </IntlProvider>,
+    );
+
+    expect(
+      await screen.findByText(/managed by administrators/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("managed-vault-secrets-section")).toBeNull();
+    expect(mockListManagedSecrets).not.toHaveBeenCalled();
   });
 });

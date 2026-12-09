@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { StatusBanner } from "@/components/motion/status-banner";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Button } from "@/components/ui/button";
 import { rerunInvestigation } from "@/services/investigations";
 
@@ -15,6 +16,8 @@ type Props = {
 
 export function RerunInvestigationButton({ runId }: Props) {
   const t = useTranslations("pages.investigationDetail");
+  const session = useOperatorSession();
+  const isViewer = session.identity?.role === "viewer";
   const router = useRouter();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -29,6 +32,18 @@ export function RerunInvestigationButton({ runId }: Props) {
       setError(t("rerunFailed"));
       setSubmitting(false);
     }
+  }
+
+  if (isViewer) {
+    return (
+      <p
+        role="status"
+        data-testid="rerun-investigation-viewer-readonly"
+        className="text-xs text-muted-foreground"
+      >
+        {t("viewerReadOnly")}
+      </p>
+    );
   }
 
   return (

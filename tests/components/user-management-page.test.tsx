@@ -240,4 +240,70 @@ describe("UserManagementPage and TeamMembersEntry", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("supports creating, filtering, displaying, and updating the viewer role", async () => {
+    const user = userEvent.setup();
+    const viewerUser: ManagedUser = {
+      id: 14,
+      email: "viewer@example.com",
+      displayName: "Read-Only Auditor",
+      role: "viewer",
+      isActive: true,
+      createdAt: "2026-12-10T10:00:00Z",
+    };
+    mockListUsers.mockResolvedValue({
+      items: [ADMIN_USER, EDITOR_USER, viewerUser],
+    });
+    mockCreateUser.mockResolvedValueOnce({
+      id: 15,
+      email: "new.viewer@example.com",
+      displayName: "New Viewer",
+      role: "viewer",
+      isActive: true,
+      createdAt: "2026-12-10T12:00:00Z",
+    });
+    mockUpdateUser.mockResolvedValueOnce({
+      ...EDITOR_USER,
+      role: "viewer",
+    });
+
+    renderPage();
+
+    const viewerRow = await screen.findByTestId("managed-user-row-14");
+    expect(within(viewerRow).getByText("Viewer")).toBeInTheDocument();
+
+    // Filter by viewer role
+    await user.selectOptions(screen.getByLabelText("Filter by role"), "viewer");
+    await waitFor(() => {
+      expect(mockListUsers).toHaveBeenCalledWith({ role: "viewer" });
+    });
+
+    // Create a viewer user
+    await user.click(screen.getByRole("button", { name: "Add member" }));
+    await user.type(screen.getByLabelText("Email"), "new.viewer@example.com");
+    await user.type(screen.getByLabelText("Display name"), "New Viewer");
+    await user.selectOptions(screen.getByLabelText("Role"), "viewer");
+    await user.type(screen.getByLabelText("Initial password"), "ViewerPass1!");
+    await user.type(screen.getByLabelText("Confirm password"), "ViewerPass1!");
+    await user.click(screen.getByRole("button", { name: "Create member" }));
+
+    await waitFor(() => {
+      expect(mockCreateUser).toHaveBeenCalledWith({
+        email: "new.viewer@example.com",
+        displayName: "New Viewer",
+        role: "viewer",
+        password: "ViewerPass1!",
+      });
+    });
+
+    // Demote editor to viewer in Edit dialog
+    const editorRow = screen.getByTestId("managed-user-row-7");
+    await user.click(within(editorRow).getByRole("button", { name: "Edit" }));
+    await user.selectOptions(screen.getByLabelText("Role"), "viewer");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+
+    await waitFor(() => {
+      expect(mockUpdateUser).toHaveBeenCalledWith(7, { role: "viewer" });
+    });
+  });
 });

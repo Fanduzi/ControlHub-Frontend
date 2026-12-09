@@ -89,6 +89,7 @@ const english = {
   personalLastUsed: "Last used",
   personalInvalidForm: "Enter a name and use 1–90 days.",
   personalLoadFailed: "Your tokens could not be loaded.",
+  personalViewerReadOnly: "Viewer accounts have read-only access and cannot create personal AI API tokens.",
   owner: "Owner ID",
   servicePrincipal: "Service principal",
 } as const;
@@ -176,6 +177,7 @@ const chinese = {
   personalLastUsed: "最近使用",
   personalInvalidForm: "请输入名称，并使用 1–90 天。",
   personalLoadFailed: "无法加载你的令牌。",
+  personalViewerReadOnly: "只读观察者账号仅具有只读权限，无法创建个人 AI API 令牌。",
   owner: "归属人 ID",
   servicePrincipal: "服务型主体",
 } as const;

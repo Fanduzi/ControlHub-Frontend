@@ -1,9 +1,16 @@
+export type GovernanceWebhookPayloadFormat =
+  | "controlhub"
+  | "slack"
+  | "feishu"
+  | "dingtalk";
+
 export interface GovernanceWebhook {
   id: number;
   name: string;
   url: string;
   hasSigningSecret: boolean;
   eventTypes: string[];
+  payloadFormat?: GovernanceWebhookPayloadFormat;
   isActive: boolean;
   createdByUserId: number;
   createdAt: string;
@@ -16,6 +23,7 @@ export interface GovernanceWebhook {
 export interface GovernanceWebhookListResponse {
   items: GovernanceWebhook[];
   supportedEvents: string[];
+  supportedPayloadFormats?: GovernanceWebhookPayloadFormat[];
 }
 
 export interface GovernanceWebhookCreateInput {
@@ -23,6 +31,7 @@ export interface GovernanceWebhookCreateInput {
   url: string;
   signingSecret: string;
   eventTypes: string[];
+  payloadFormat?: GovernanceWebhookPayloadFormat;
   isActive?: boolean;
 }
 
@@ -31,6 +40,7 @@ export interface GovernanceWebhookUpdateInput {
   url?: string;
   signingSecret?: string;
   eventTypes?: string[];
+  payloadFormat?: GovernanceWebhookPayloadFormat;
   isActive?: boolean;
 }
 
@@ -40,6 +50,26 @@ export interface GovernanceWebhookTestResult {
   latencyMs: number;
   errorCode?: string;
   deliveryId: string;
+}
+
+export interface GovernanceWebhookDelivery {
+  id: number;
+  webhookId: number;
+  deliveryUuid: string;
+  eventType: string;
+  payloadFormat: GovernanceWebhookPayloadFormat;
+  status: "succeeded" | "failed";
+  httpStatus: number | null;
+  attempts: number;
+  errorSummary: string;
+  payloadJson: string;
+  replayedFromId: number | null;
+  createdAt: string;
+  completedAt: string;
+}
+
+export interface GovernanceWebhookDeliveryListResponse {
+  items: GovernanceWebhookDelivery[];
 }
 
 export interface ReadinessDiagnostic {

@@ -2,6 +2,8 @@ import { apiClient } from "@/services/api-client";
 import type {
   GovernanceWebhook,
   GovernanceWebhookCreateInput,
+  GovernanceWebhookDelivery,
+  GovernanceWebhookDeliveryListResponse,
   GovernanceWebhookListResponse,
   GovernanceWebhookTestResult,
   GovernanceWebhookUpdateInput,
@@ -21,6 +23,9 @@ export function createGovernanceWebhook(
       url: input.url.trim(),
       signingSecret: input.signingSecret.trim(),
       eventTypes: input.eventTypes,
+      ...(input.payloadFormat !== undefined
+        ? { payloadFormat: input.payloadFormat }
+        : {}),
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
     }),
   });
@@ -43,6 +48,9 @@ export function updateGovernanceWebhook(
   if (input.eventTypes !== undefined) {
     body.eventTypes = input.eventTypes;
   }
+  if (input.payloadFormat !== undefined) {
+    body.payloadFormat = input.payloadFormat;
+  }
   if (input.isActive !== undefined) {
     body.isActive = input.isActive;
   }
@@ -64,4 +72,27 @@ export function testGovernanceWebhook(
   return apiClient<GovernanceWebhookTestResult>(`/admin/webhooks/${id}/test`, {
     method: "POST",
   });
+}
+
+export function listWebhookDeliveries(
+  id: number,
+  limit = 50,
+): Promise<GovernanceWebhookDeliveryListResponse> {
+  const params = new URLSearchParams({ limit: String(limit) });
+  return apiClient<GovernanceWebhookDeliveryListResponse>(
+    `/admin/webhooks/${id}/deliveries?${params.toString()}`,
+  );
+}
+
+export function replayWebhookDelivery(
+  id: number,
+  deliveryId: number,
+): Promise<GovernanceWebhookDelivery> {
+  return apiClient<GovernanceWebhookDelivery>(
+    `/admin/webhooks/${id}/deliveries/${deliveryId}/replay`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
 }

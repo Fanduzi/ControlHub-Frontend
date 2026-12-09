@@ -5,6 +5,7 @@ import { useRouter } from "@/lib/router";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { saveInvestigation } from "@/services/investigations";
@@ -19,6 +20,8 @@ type Props = {
 
 export function SaveInvestigationForm({ resourceId, reviewed, deployment, captureToken }: Props) {
   const t = useTranslations("pages.resourceDetail.serviceInvestigation.save");
+  const session = useOperatorSession();
+  const isViewer = session.identity?.role === "viewer";
   const router = useRouter();
   const conclusionRef = useRef<HTMLTextAreaElement>(null);
   const [conclusion, setConclusion] = useState("");
@@ -52,6 +55,18 @@ export function SaveInvestigationForm({ resourceId, reviewed, deployment, captur
       setError(t("failed"));
       setSubmitting(false);
     }
+  }
+
+  if (isViewer) {
+    return (
+      <div
+        role="status"
+        data-testid="save-investigation-viewer-readonly"
+        className="rounded-md border border-border bg-muted/30 p-3 text-xs text-muted-foreground"
+      >
+        {t("viewerReadOnly")}
+      </div>
+    );
   }
 
   return (

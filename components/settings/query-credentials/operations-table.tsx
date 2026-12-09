@@ -13,6 +13,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { CredentialOperationRow } from "@/lib/query-credential-operations";
 import { useIsMobile } from "./helpers";
+import { SecretSourceBadge } from "./secret-source-badge";
 
 // ---------------------------------------------------------------------------
 // Operations Table
@@ -273,10 +274,15 @@ function MobileOperationCard({
           <dt className="text-muted-foreground">
             {t("operations.columns.binding")}
           </dt>
-          <dd className="text-foreground">
-            {row.credential?.configured
-              ? row.credential.credentialRef || "—"
-              : "—"}
+          <dd className="flex flex-wrap items-center gap-1.5 text-foreground">
+            <span>
+              {row.credential?.configured
+                ? row.credential.credentialRef || "—"
+                : "—"}
+            </span>
+            {row.credential?.configured && row.credential.credentialRef ? (
+              <SecretSourceBadge source={row.credential.secretSource} />
+            ) : null}
           </dd>
         </div>
         <div>
@@ -458,9 +464,16 @@ function OperationRow({
         )}
       </td>
 
-      {/* Binding: credential ref */}
+      {/* Binding: credential ref + secret source */}
       <td className="px-3 py-2 text-xs text-muted-foreground">
-        {row.credential?.configured ? row.credential.credentialRef || "—" : "—"}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span>
+            {row.credential?.configured ? row.credential.credentialRef || "—" : "—"}
+          </span>
+          {row.credential?.configured && row.credential.credentialRef ? (
+            <SecretSourceBadge source={row.credential.secretSource} />
+          ) : null}
+        </div>
       </td>
 
       {/* Policy: environment policy */}
