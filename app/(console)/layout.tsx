@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell/app-shell";
 import { EnvironmentProvider } from "@/components/providers/environment-provider";
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
 import { ConsoleErrorBoundary } from "@/components/providers/page-error-boundary";
+import { TooltipProvider } from "@/components/ui/tooltip";
 
 export default function ConsoleLayout({
   children,
@@ -18,13 +19,15 @@ export default function ConsoleLayout({
   return (
     <OperatorSessionProvider>
       <EnvironmentProvider>
-        <AppShell>
-          <ConsoleErrorBoundary resetKey={resetKey}>
-            <Suspense fallback={<ConsoleLoading />}>
-              {children ?? <Outlet />}
-            </Suspense>
-          </ConsoleErrorBoundary>
-        </AppShell>
+        <TooltipProvider delay={300}>
+          <AppShell>
+            <ConsoleErrorBoundary resetKey={resetKey}>
+              <Suspense fallback={<ConsoleLoading />}>
+                {children ?? <Outlet />}
+              </Suspense>
+            </ConsoleErrorBoundary>
+          </AppShell>
+        </TooltipProvider>
       </EnvironmentProvider>
     </OperatorSessionProvider>
   );
