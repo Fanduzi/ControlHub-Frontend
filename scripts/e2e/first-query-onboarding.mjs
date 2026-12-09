@@ -23,7 +23,20 @@ try {
     page.on("response", (res) => {
       if (res.status() >= 400) loginDiag.push(`http ${res.status()}: ${res.request().method()} ${res.url()}`);
     });
-    const navResponse = await page.goto(`${origin}/login`);
+    let navResponse;
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      loginDiag.length = 0;
+      navResponse = await page.goto(`${origin}/login`);
+      // On Linux CI runners, newly started Testcontainers Docker veth
+      // interfaces finish IPv6 DAD ~1s after container start, causing Chromium's
+      // NetworkChangeNotifierLinux to abort in-flight loopback module fetches
+      // with net::ERR_NETWORK_CHANGED. Retry once strictly for that host-level
+      // network-change abort; all application errors fail immediately.
+      if (attempt === 1 && loginDiag.some((entry) => entry.includes("net::ERR_NETWORK_CHANGED"))) {
+        continue;
+      }
+      break;
+    }
     try {
       await page.locator("#email").fill(`m4-onboarding-${role}@example.com`);
     } catch (err) {

@@ -35,7 +35,7 @@ export default defineConfig({
           groups: [
             {
               name: "react-vendor",
-              test: /node_modules\/(react|react-dom|react-router|scheduler|use-sync-external-store)\//,
+              test: /node_modules\/(react|react-dom|react-router|scheduler|use-sync-external-store|use-intl|next-themes)\//,
               priority: 40,
             },
             {
@@ -75,13 +75,22 @@ export default defineConfig({
             },
             {
               name: "base-ui",
-              test: /node_modules\/(@base-ui|@floating-ui)\//,
+              test: /node_modules\/(@base-ui|@floating-ui|class-variance-authority|clsx|tailwind-merge)\//,
               priority: 20,
             },
             {
               name: "icons",
               test: /node_modules\/lucide-react\//,
               priority: 20,
+            },
+            {
+              // Consolidate tiny statically-imported console shell primitives
+              // into one chunk so initial page load avoids a 30+ micro-chunk
+              // HTTP/1.1 modulepreload waterfall while keeping all lazy route
+              // code and heavy editors/diagrams strictly out of index.html.
+              name: "app-shell",
+              test: /(?:^|\/)(?:app\/\(console\)\/loading\.tsx|components\/providers\/[^/]+\.tsx|components\/byoa\/byoa-copilot-provider\.tsx|components\/settings\/(?:accent-switcher|language-switcher|theme-toggle)\.tsx|components\/motion\/sliding-segmented-control\.tsx|components\/ui\/(?:button|dropdown-menu|popover|select|sheet|tooltip)\.tsx|i18n\/locales\.ts|services\/(?:api-client|settings)\.ts|lib\/(?:agent-bridge-client|agent-context|auth-role|controlled-error-codes|controlled-error-copy|link|list-page-search-params|navigation|preferences|query-client|router|utils)\.tsx?)$/,
+              priority: 15,
             },
           ],
         },
