@@ -13,14 +13,11 @@ if (!rootEl) {
   throw new Error("Root mount element #root not found");
 }
 
-async function mount() {
-  const initialLocale = readCookieLocale();
-  const initialMessages = await loadLocaleMessages(initialLocale);
-  createRoot(rootEl!).render(
-    <StrictMode>
-      <App initialLocale={initialLocale} initialMessages={initialMessages} />
-    </StrictMode>,
-  );
-}
+const initialLocale = readCookieLocale();
+const initialMessages = await loadLocaleMessages(initialLocale);
 
-void mount();
+createRoot(rootEl).render(
+  <StrictMode>
+    <App initialLocale={initialLocale} initialMessages={initialMessages} />
+  </StrictMode>,
+);

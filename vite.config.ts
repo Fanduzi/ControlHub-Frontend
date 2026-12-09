@@ -73,6 +73,16 @@ export default defineConfig({
               test: /node_modules\/(zod|react-hook-form|@hookform)\//,
               priority: 25,
             },
+            {
+              name: "base-ui",
+              test: /node_modules\/(@base-ui|@floating-ui)\//,
+              priority: 20,
+            },
+            {
+              name: "icons",
+              test: /node_modules\/lucide-react\//,
+              priority: 20,
+            },
           ],
         },
       },

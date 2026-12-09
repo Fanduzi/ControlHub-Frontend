@@ -2,13 +2,13 @@ import { lazy, Suspense } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import type { AbstractIntlMessages } from "use-intl";
 
+import ConsoleLayout from "@/app/(console)/layout";
 import { AppProviders } from "@/components/providers/app-providers";
 import type { AppLocale } from "@/i18n/locales";
 import { AppNavigationProvider } from "@/lib/router";
 
 const LoginPage = lazy(() => import("@/app/login/page"));
 const NotFound = lazy(() => import("@/app/not-found"));
-const ConsoleLayout = lazy(() => import("@/app/(console)/layout"));
 const OverviewPage = lazy(() => import("@/app/(console)/overview/page"));
 const CmdbPage = lazy(() => import("@/app/(console)/cmdb/page"));
 const DatabasesPage = lazy(() => import("@/app/(console)/databases/page"));
