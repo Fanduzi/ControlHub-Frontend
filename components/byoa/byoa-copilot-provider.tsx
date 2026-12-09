@@ -143,9 +143,11 @@ function applyToolEvent(msg: ByoaTranscriptMessage, event: BridgeEvent): ByoaTra
 export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<ProviderState>(INITIAL_STATE);
   const stateRef = useRef(state);
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
+  // `update` is the sole mutator of `state` and advances `stateRef.current`
+  // synchronously. Do NOT mirror `state` back into `stateRef.current` in a
+  // `useEffect`: passive effects flush after commit, so an older render's
+  // effect would roll `stateRef.current` backwards during rapid SSE bursts and
+  // clobber tool calls / text deltas on the next `update()`.
   const update = useCallback((patch: Partial<ProviderState> | ((prev: ProviderState) => ProviderState)) => {
     const next = typeof patch === "function" ? patch(stateRef.current) : { ...stateRef.current, ...patch };
     stateRef.current = next;

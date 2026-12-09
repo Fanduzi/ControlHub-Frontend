@@ -14,8 +14,24 @@ try {
     const context = await browser.newContext({ locale: "en-US" });
     await context.addCookies([{ name: "controlhub.locale", value: "en", url: origin }]);
     const page = await context.newPage();
-    await page.goto(`${origin}/login`);
-    await page.locator("#email").fill(`m4-onboarding-${role}@example.com`);
+    const loginDiag = [];
+    page.on("pageerror", (err) => loginDiag.push(`pageerror: ${err.message}`));
+    page.on("console", (msg) => {
+      if (msg.type() === "error") loginDiag.push(`console.error: ${msg.text()}`);
+    });
+    page.on("requestfailed", (req) => loginDiag.push(`requestfailed: ${req.method()} ${req.url()} (${req.failure()?.errorText ?? "unknown"})`));
+    page.on("response", (res) => {
+      if (res.status() >= 400) loginDiag.push(`http ${res.status()}: ${res.request().method()} ${res.url()}`);
+    });
+    const navResponse = await page.goto(`${origin}/login`);
+    try {
+      await page.locator("#email").fill(`m4-onboarding-${role}@example.com`);
+    } catch (err) {
+      const rootHtml = await page.evaluate(() => document.getElementById("root")?.innerHTML?.slice(0, 600) ?? "<no #root>").catch(() => "<eval failed>");
+      const docTitle = await page.title().catch(() => "<title failed>");
+      console.error(`[first-query-onboarding] login(${role}) failed: navStatus=${navResponse?.status()} url=${page.url()} title=${JSON.stringify(docTitle)} rootHtml=${JSON.stringify(rootHtml)} diag=${JSON.stringify(loginDiag)}`);
+      throw err;
+    }
     await page.locator("#password").fill("secret123");
     await page.locator("button[type=submit]").click();
     await expect(page).toHaveURL(/\/overview/);

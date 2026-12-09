@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -251,5 +251,61 @@ describe("ByoaCopilotProvider", () => {
     await act(async () => { await result.current.cancelTurn(); });
     expect(result.current.connectionStatus).toBe("disconnected");
     expect(result.current.connectionErrorCode).toBe("session_expired");
+  });
+
+  it("does not roll stateRef backwards when passive effects flush after a newer state update", async () => {
+    // React flushes passive effects bottom-up: child -> ByoaCopilotProvider -> parent.
+    // If a state update runs before ByoaCopilotProvider's passive effect flushes
+    // (e.g. a concurrent SSE burst or child effect), ByoaCopilotProvider must not
+    // overwrite stateRef.current with the older committed render and lose that
+    // update on the next update() call.
+    let ctxApi: ReturnType<typeof useByoaCopilot> | null = null;
+    let triggerInterleave = false;
+    let interleaved = false;
+    let bumpOuter: (() => void) | null = null;
+
+    function OuterObserver({ children }: { children: ReactNode }) {
+      const [, setTick] = useState(0);
+      bumpOuter = () => setTick((t) => t + 1);
+      useEffect(() => {
+        if (interleaved && ctxApi) {
+          // Runs immediately after ByoaCopilotProvider's passive effect for the
+          // earlier commit — mimics the next SSE event or POST /turns resolution.
+          ctxApi.setOpen(true);
+        }
+      });
+      return <>{children}</>;
+    }
+
+    const observedWrapper = ({ children }: { children: ReactNode }) => (
+      <OuterObserver>
+        <ByoaCopilotProvider>{children}</ByoaCopilotProvider>
+      </OuterObserver>
+    );
+
+    const { result } = renderHook(
+      () => {
+        const ctx = useByoaCopilot();
+        useEffect(() => {
+          ctxApi = ctx;
+          if (triggerInterleave && !interleaved) {
+            interleaved = true;
+            // Update state BEFORE ByoaCopilotProvider's own passive effect runs.
+            ctx.setDraftPrompt("preserved-draft");
+          }
+        });
+        return ctx;
+      },
+      { wrapper: observedWrapper },
+    );
+
+    await act(async () => {
+      triggerInterleave = true;
+      bumpOuter?.();
+      result.current.setSelectedAdapter("codex");
+    });
+
+    expect(result.current.open).toBe(true);
+    expect(result.current.draftPrompt).toBe("preserved-draft");
   });
 });
