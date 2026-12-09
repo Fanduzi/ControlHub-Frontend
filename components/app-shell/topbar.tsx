@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Bell, Bot, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-react";
 import { useRouter, useSearchParams } from "@/lib/router";
 import { useTranslations } from "use-intl";
@@ -12,7 +12,6 @@ import { cn } from "@/lib/utils";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import { ThemeToggle } from "@/components/settings/theme-toggle";
-import { CommandPalette } from "@/components/app-shell/command-palette";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -37,11 +36,22 @@ import {
 } from "@/components/ui/select";
 import { useEnvironment } from "@/components/providers/environment-provider";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
-import { CreateResourceSheet } from "@/components/resources/create-resource-sheet";
 import { consoleNavigation, getConsoleSectionId } from "@/lib/navigation";
 import { useAdminRole } from "@/lib/auth-role";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
+
+const CreateResourceSheetLazy = lazy(() =>
+  import("@/components/resources/create-resource-sheet").then((mod) => ({
+    default: mod.CreateResourceSheet,
+  })),
+);
+
+const CommandPaletteLazy = lazy(() =>
+  import("@/components/app-shell/command-palette").then((mod) => ({
+    default: mod.CommandPalette,
+  })),
+);
 
 type TopbarProps = {
   pathname: string;
@@ -116,6 +126,19 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
     return () =>
       window.removeEventListener("open-create-resource", handleOpenCreate);
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (paletteOpen) return;
+    function handleKeyDown(e: KeyboardEvent) {
+      if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        if (document.querySelector('[data-byoa-modal-open="true"]')) return;
+        setPaletteOpen(true);
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [paletteOpen]);
   const sectionId = getConsoleSectionId(pathname);
   const sectionTitle = sectionId
     ? t(`navigation.${sectionId}.title`)
@@ -445,11 +468,23 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         </DropdownMenuContent>
       </DropdownMenu>
 
-      {isAdmin === true && (
-        <CreateResourceSheet open={showCreate} onOpenChange={setShowCreate} />
+      {isAdmin === true && showCreate && (
+        <Suspense fallback={null}>
+          <CreateResourceSheetLazy
+            open={showCreate}
+            onOpenChange={setShowCreate}
+          />
+        </Suspense>
       )}
 
-      <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+      {paletteOpen && (
+        <Suspense fallback={null}>
+          <CommandPaletteLazy
+            open={paletteOpen}
+            onOpenChange={setPaletteOpen}
+          />
+        </Suspense>
+      )}
     </header>
   );
 }

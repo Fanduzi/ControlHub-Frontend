@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -15,17 +16,26 @@ import {
   isAppLocale,
   type AppLocale,
 } from "@/i18n/locales";
-import enMessages from "@/messages/en.json";
-import zhCNMessages from "@/messages/zh-CN.json";
-
-const MESSAGES_BY_LOCALE: Record<AppLocale, AbstractIntlMessages> = {
-  "zh-CN": zhCNMessages as AbstractIntlMessages,
-  en: enMessages as AbstractIntlMessages,
-};
 
 const DEFAULT_TIME_ZONE = "Asia/Shanghai";
 
-function readCookieLocale(): AppLocale {
+const messageCache = new Map<AppLocale, AbstractIntlMessages>();
+
+export async function loadLocaleMessages(
+  locale: AppLocale,
+): Promise<AbstractIntlMessages> {
+  const cached = messageCache.get(locale);
+  if (cached) return cached;
+  const mod =
+    locale === "en"
+      ? await import("@/messages/en.json")
+      : await import("@/messages/zh-CN.json");
+  const loaded = mod.default as AbstractIntlMessages;
+  messageCache.set(locale, loaded);
+  return loaded;
+}
+
+export function readCookieLocale(): AppLocale {
   if (typeof document === "undefined") return DEFAULT_LOCALE;
   const match = document.cookie.match(
     new RegExp(`(?:^|;\\s*)${LOCALE_COOKIE_NAME.replace(".", "\\.")}=([^;]+)`),
@@ -52,33 +62,71 @@ export function LocaleProvider({
   timeZone?: string;
   children: ReactNode;
 }) {
-  const [locale, setLocaleState] = useState<AppLocale>(
-    () => initialLocale ?? readCookieLocale(),
-  );
+  const resolvedInitialLocale = initialLocale ?? readCookieLocale();
+  if (initialMessages) {
+    messageCache.set(resolvedInitialLocale, initialMessages);
+  }
+
+  const [state, setState] = useState<{
+    locale: AppLocale;
+    messages: AbstractIntlMessages;
+  }>(() => ({
+    locale: resolvedInitialLocale,
+    messages:
+      initialMessages ??
+      messageCache.get(resolvedInitialLocale) ??
+      ({} as AbstractIntlMessages),
+  }));
+  const requestSeqRef = useRef(0);
 
   const setLocale = useCallback((next: AppLocale) => {
-    setLocaleState(next);
+    const cached = messageCache.get(next);
+    if (cached) {
+      requestSeqRef.current += 1;
+      setState({ locale: next, messages: cached });
+      return;
+    }
+    const seq = ++requestSeqRef.current;
+    void loadLocaleMessages(next).then((loaded) => {
+      if (requestSeqRef.current === seq) {
+        setState({ locale: next, messages: loaded });
+      }
+    });
   }, []);
 
   useEffect(() => {
     if (typeof document !== "undefined") {
-      document.documentElement.lang = locale;
+      document.documentElement.lang = state.locale;
     }
-  }, [locale]);
+  }, [state.locale]);
+
+  useEffect(() => {
+    if (Object.keys(state.messages).length > 0) return;
+    let cancelled = false;
+    void loadLocaleMessages(state.locale).then((loaded) => {
+      if (!cancelled) {
+        setState((prev) =>
+          prev.locale === state.locale ? { ...prev, messages: loaded } : prev,
+        );
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [state.locale, state.messages]);
 
   const contextValue = useMemo(
-    () => ({ locale, setLocale }),
-    [locale, setLocale],
+    () => ({ locale: state.locale, setLocale }),
+    [state.locale, setLocale],
   );
-
-  const messages =
-    initialMessages && locale === initialLocale
-      ? initialMessages
-      : MESSAGES_BY_LOCALE[locale];
 
   return (
     <LocaleContext.Provider value={contextValue}>
-      <IntlProvider locale={locale} messages={messages} timeZone={timeZone}>
+      <IntlProvider
+        locale={state.locale}
+        messages={state.messages}
+        timeZone={timeZone}
+      >
         {children}
       </IntlProvider>
     </LocaleContext.Provider>

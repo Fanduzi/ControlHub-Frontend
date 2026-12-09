@@ -81,8 +81,9 @@ test.describe("Settings page", () => {
     ]);
     await loginViaUI(page);
     await page.locator('a[href="/settings"]').first().click();
-    // Wait for page to render (any heading)
-    await expect(page.locator("h1, h2, h3").first()).toBeVisible({
+    await expect(page).toHaveURL(/\/settings/, { timeout: 15_000 });
+    // Wait for the Settings page content (inside <main>) to finish loading
+    await expect(page.locator("main h1").first()).toBeVisible({
       timeout: 15_000,
     });
   });

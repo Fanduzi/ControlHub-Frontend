@@ -1,14 +1,19 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
 
 import { usePathname } from "@/lib/router";
 
 import { Sidebar } from "@/components/app-shell/sidebar";
 import { Topbar } from "@/components/app-shell/topbar";
 import { useSidebarState } from "@/components/app-shell/use-sidebar-state";
-import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import { ByoaCopilotProvider, useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
+
+const ByoaCopilotDrawerLazy = lazy(() =>
+  import("@/components/byoa/byoa-copilot-drawer").then((mod) => ({
+    default: mod.ByoaCopilotDrawer,
+  })),
+);
 import {
   Sheet,
   SheetContent,
@@ -31,6 +36,8 @@ export function AppShell({ children }: AppShellProps) {
 function AppShellFrame({ children }: AppShellProps) {
   const pathname = usePathname();
   const { open: byoaOpen } = useByoaCopilotStatus();
+  const [byoaEverOpened, setByoaEverOpened] = useState(byoaOpen);
+  if (byoaOpen && !byoaEverOpened) setByoaEverOpened(true);
   const { collapsed, toggle, hydrated } = useSidebarState();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -78,7 +85,11 @@ function AppShellFrame({ children }: AppShellProps) {
         </SheetContent>
       </Sheet>
 
-      <ByoaCopilotDrawer />
+      {byoaEverOpened && (
+        <Suspense fallback={null}>
+          <ByoaCopilotDrawerLazy />
+        </Suspense>
+      )}
     </div>
   );
 }

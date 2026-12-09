@@ -29,15 +29,61 @@ export default defineConfig({
   build: {
     outDir: "dist",
     sourcemap: false,
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes("node_modules/@xyflow/")) return "xyflow";
-          if (id.includes("node_modules/@codemirror/") || id.includes("node_modules/@uiw/react-codemirror") || id.includes("node_modules/sql-formatter")) {
-            return "sql-editor";
-          }
-          if (id.includes("node_modules/@tanstack/")) return "tanstack";
-          if (id.includes("node_modules/lucide-react")) return "icons";
+        codeSplitting: {
+          groups: [
+            {
+              name: "react-vendor",
+              test: /node_modules\/(react|react-dom|react-router|scheduler|use-sync-external-store)\//,
+              priority: 40,
+            },
+            {
+              name: "sql-formatter",
+              test: /node_modules\/sql-formatter\//,
+              priority: 35,
+            },
+            {
+              name: "sql-lang",
+              test: /node_modules\/(@codemirror\/lang-sql|@lezer\/)/,
+              priority: 32,
+            },
+            {
+              name: "codemirror",
+              test: /node_modules\/(@codemirror\/|@uiw\/react-codemirror|crelt|style-mod|w3c-keyname)/,
+              priority: 30,
+            },
+            {
+              name: "xyflow",
+              test: /node_modules\/(@xyflow\/|d3-)/,
+              priority: 30,
+            },
+            {
+              name: "tanstack-query",
+              test: /node_modules\/@tanstack\/(react-query|query-core)\//,
+              priority: 25,
+            },
+            {
+              name: "tanstack-table",
+              test: /node_modules\/@tanstack\/(react-table|table-core)\//,
+              priority: 25,
+            },
+            {
+              name: "forms-zod",
+              test: /node_modules\/(zod|react-hook-form|@hookform)\//,
+              priority: 25,
+            },
+            {
+              name: "base-ui",
+              test: /node_modules\/(@base-ui|@floating-ui)\//,
+              priority: 20,
+            },
+            {
+              name: "icons",
+              test: /node_modules\/lucide-react\//,
+              priority: 20,
+            },
+          ],
         },
       },
     },
