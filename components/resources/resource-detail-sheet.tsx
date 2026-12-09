@@ -265,6 +265,7 @@ export function ResourceDetailSheet({
               <Link
                 href={`/resources/${activeResource.id}`}
                 className={buttonVariants({ variant: "outline", size: "xs" })}
+                onClick={() => onOpenChange(false)}
               >
                 {t("common.actions.openFullDetail")}
               </Link>

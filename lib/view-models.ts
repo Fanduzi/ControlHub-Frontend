@@ -246,14 +246,18 @@ function toResourceListViewModel(
 async function toResourceDetailViewModel(
   resource: Resource,
   inlineMembers?: ClusterMember[],
+  options?: { includeAuditEvents?: boolean },
 ): Promise<ResourceDetailViewModel> {
   const isDatabase = resource.resourceType === "database_cluster" ||
     resource.resourceType === "database_instance";
+  const includeAuditEvents = options?.includeAuditEvents ?? true;
 
   const [listLookups, relations, auditEvents, profileResponse, fetchedMembers] = await Promise.all([
     buildListLookupMaps(),
     listResourceRelations(resource.id),
-    listResourceAuditEvents(resource.id),
+    includeAuditEvents
+      ? listResourceAuditEvents(resource.id)
+      : Promise.resolve([]),
     getResourceProfileById(resource.id),
     resource.resourceType === "database_cluster"
       ? listClusterMembers(resource.id)
@@ -415,6 +419,7 @@ export async function listAttentionResourceViewModels(
 
 export async function getResourceViewModel(
   resourceId: number,
+  options?: { includeAuditEvents?: boolean },
 ): Promise<ResourceDetailViewModel | null> {
   const detailResponse = await getResourceById(resourceId);
 
@@ -432,7 +437,7 @@ export async function getResourceViewModel(
       ? (detailResponse as ResourceDetailResponse).members
       : undefined;
 
-  return toResourceDetailViewModel(resource, members);
+  return toResourceDetailViewModel(resource, members, options);
 }
 
 export async function listAuditEventViewModels(): Promise<AuditEventViewModel[]>;

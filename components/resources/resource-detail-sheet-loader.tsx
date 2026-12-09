@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { getResourceViewModel } from "@/lib/view-models";
 import type {
   ResourceDetailViewModel,
@@ -21,6 +22,10 @@ export function ResourceDetailSheetLoader({
   onOpenChange,
   resource,
 }: ResourceDetailSheetLoaderProps) {
+  const operatorSession = useOperatorSession();
+  const sessionReady = !operatorSession.provided || !operatorSession.loading;
+  const includeAuditEvents =
+    !operatorSession.provided || operatorSession.identity?.role === "admin";
   const [detailResource, setDetailResource] =
     useState<ResourceDetailViewModel | null>(null);
   const [failedResourceId, setFailedResourceId] = useState<number | null>(null);
@@ -36,11 +41,15 @@ export function ResourceDetailSheetLoader({
   useEffect(() => {
     let cancelled = false;
 
-    if (!requestedResourceId) {
+    if (!requestedResourceId || !sessionReady) {
       return undefined;
     }
 
-    getResourceViewModel(requestedResourceId)
+    const loader = includeAuditEvents
+      ? getResourceViewModel(requestedResourceId)
+      : getResourceViewModel(requestedResourceId, { includeAuditEvents: false });
+
+    loader
       .then((nextResource) => {
         if (!cancelled) {
           setFailedResourceId(null);
@@ -56,7 +65,7 @@ export function ResourceDetailSheetLoader({
     return () => {
       cancelled = true;
     };
-  }, [detailRefresh, requestedResourceId]);
+  }, [detailRefresh, includeAuditEvents, requestedResourceId, sessionReady]);
 
   return (
     <ResourceDetailSheet

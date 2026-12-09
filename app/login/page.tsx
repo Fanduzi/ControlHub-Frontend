@@ -12,6 +12,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import {
+  parseOperatorIdentity,
+  seedOperatorSession,
+} from "@/components/providers/operator-session-provider";
 
 type LoginValues = {
   email: string;
@@ -88,6 +92,13 @@ export default function LoginPage() {
         }
         setError(t("errors.backend"));
         return;
+      }
+
+      try {
+        const body = (await response.json()) as unknown;
+        seedOperatorSession(parseOperatorIdentity(body));
+      } catch {
+        seedOperatorSession(null);
       }
 
       router.push(postLoginPath());

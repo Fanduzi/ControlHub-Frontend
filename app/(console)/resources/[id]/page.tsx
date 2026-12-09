@@ -25,6 +25,7 @@ import { ResourceCompletenessPanel } from "@/components/resources/resource-compl
 import { ResourceDetailEditButton } from "@/components/resources/resource-detail-edit-button";
 import { ResourcesBreadcrumbLink } from "@/components/resources/resources-breadcrumb-link";
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -72,10 +73,17 @@ export default function ResourceDetailPage() {
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const { id = "" } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
+  const operatorSession = useOperatorSession();
 
   const isPositiveInt = /^[1-9]\d*$/.test(id);
   const resourceId = isPositiveInt ? Number(id) : NaN;
   const validId = isPositiveInt && Number.isSafeInteger(resourceId);
+  const sessionReady = !operatorSession.provided || !operatorSession.loading;
+  const includeAuditEvents =
+    !operatorSession.provided || operatorSession.identity?.role === "admin";
+  const deploymentInvestigationEnabled =
+    !operatorSession.provided ||
+    operatorSession.features.deploymentInvestigation === true;
 
   const symptomAtValues = searchParams.getAll("symptomAt");
   const symptomAt =
@@ -90,12 +98,16 @@ export default function ResourceDetailPage() {
       resourceId,
       symptomAt ?? null,
       deployment ?? null,
+      includeAuditEvents,
+      deploymentInvestigationEnabled,
     ],
-    enabled: validId,
+    enabled: validId && sessionReady,
     placeholderData: (previousData, previousQuery) =>
       previousQuery?.queryKey[1] === resourceId ? previousData : undefined,
     queryFn: async () => {
-      const resource = await getResourceViewModel(resourceId);
+      const resource = includeAuditEvents
+        ? await getResourceViewModel(resourceId)
+        : await getResourceViewModel(resourceId, { includeAuditEvents: false });
       if (!resource) {
         return { notFound: true as const };
       }
@@ -107,12 +119,16 @@ export default function ResourceDetailPage() {
 
       const [deploymentInvestigation, serviceInvestigationResult, topology] =
         await Promise.all([
-          isDatabaseResource && symptomAtValues.length <= 1
+          deploymentInvestigationEnabled &&
+          isDatabaseResource &&
+          symptomAtValues.length <= 1
             ? getDeploymentInvestigation(resource.id, symptomAt).catch(
                 () => undefined,
               )
             : Promise.resolve(undefined),
-          isServiceResource && deploymentValues.length <= 1
+          deploymentInvestigationEnabled &&
+          isServiceResource &&
+          deploymentValues.length <= 1
             ? getServiceInvestigation(resource.id, deployment).catch(
                 () => undefined,
               )

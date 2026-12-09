@@ -113,8 +113,12 @@ test.describe("Settings page", () => {
     const dictSection = page.getByText("Dictionaries").first();
     await expect(dictSection).toBeVisible();
 
-    const bodyText = await page.locator("body").textContent();
+    const bodyText = await page.locator("main").textContent();
     const hasDictValues =
+      bodyText?.includes("Resource Type") ||
+      bodyText?.includes("Relation Type") ||
+      bodyText?.includes("Lifecycle Status") ||
+      bodyText?.includes("Health Status") ||
       bodyText?.includes("resourceType") ||
       bodyText?.includes("relationType") ||
       bodyText?.includes("lifecycleStatus") ||

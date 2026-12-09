@@ -1,41 +1,25 @@
-import { lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 
+import AuditsPage from "@/app/(console)/audits/page";
+import CmdbPage from "@/app/(console)/cmdb/page";
+import DatabasesPage from "@/app/(console)/databases/page";
+import InvestigationDetailPage from "@/app/(console)/investigations/[id]/page";
+import InvestigationsPage from "@/app/(console)/investigations/page";
 import ConsoleLayout from "@/app/(console)/layout";
 import OverviewPage from "@/app/(console)/overview/page";
+import QueryWorkbenchPage from "@/app/(console)/query/page";
+import ResourceDetailPage from "@/app/(console)/resources/[id]/page";
+import ResourcesPage from "@/app/(console)/resources/page";
+import MachinePrincipalsPage from "@/app/(console)/settings/machine-principals/page";
+import SettingsPage from "@/app/(console)/settings/page";
+import QueryApprovalsPage from "@/app/(console)/settings/query-approvals/page";
+import QueryCredentialsPage from "@/app/(console)/settings/query-credentials/page";
+import QueryDisclosurePoliciesPage from "@/app/(console)/settings/query-disclosure-policies/page";
+import TopologyPage from "@/app/(console)/topology/page";
 import LoginPage from "@/app/login/page";
 import NotFound from "@/app/not-found";
 import { AppProviders } from "@/components/providers/app-providers";
 import { AppNavigationProvider } from "@/lib/router";
-
-const AuditsPage = lazy(() => import("@/app/(console)/audits/page"));
-const CmdbPage = lazy(() => import("@/app/(console)/cmdb/page"));
-const DatabasesPage = lazy(() => import("@/app/(console)/databases/page"));
-const InvestigationsPage = lazy(
-  () => import("@/app/(console)/investigations/page"),
-);
-const InvestigationDetailPage = lazy(
-  () => import("@/app/(console)/investigations/[id]/page"),
-);
-const QueryWorkbenchPage = lazy(() => import("@/app/(console)/query/page"));
-const ResourcesPage = lazy(() => import("@/app/(console)/resources/page"));
-const ResourceDetailPage = lazy(
-  () => import("@/app/(console)/resources/[id]/page"),
-);
-const SettingsPage = lazy(() => import("@/app/(console)/settings/page"));
-const MachinePrincipalsPage = lazy(
-  () => import("@/app/(console)/settings/machine-principals/page"),
-);
-const QueryApprovalsPage = lazy(
-  () => import("@/app/(console)/settings/query-approvals/page"),
-);
-const QueryCredentialsPage = lazy(
-  () => import("@/app/(console)/settings/query-credentials/page"),
-);
-const QueryDisclosurePoliciesPage = lazy(
-  () => import("@/app/(console)/settings/query-disclosure-policies/page"),
-);
-const TopologyPage = lazy(() => import("@/app/(console)/topology/page"));
 
 export function AppRoutes() {
   return (
@@ -82,7 +66,7 @@ export function AppRoutes() {
 export function App() {
   return (
     <AppProviders>
-      <BrowserRouter>
+      <BrowserRouter useTransitions={false}>
         <AppNavigationProvider>
           <AppRoutes />
         </AppNavigationProvider>
