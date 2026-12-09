@@ -6,11 +6,6 @@ import {
   collectConsoleMessages,
   collectNetworkErrors,
 } from "./harness/console-guards";
-import {
-  findReadyOptionIndex,
-  openQueryWorkbench,
-  selectConnectionTarget,
-} from "./harness/query-workbench";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
 
@@ -243,10 +238,38 @@ test.describe("v0.8.0 Managed credential vault, viewer RBAC, and webhook deliver
       ).toHaveCount(0);
 
       // /query workbench loads read-only targets and hides saved-statement creation.
-      await openQueryWorkbench(viewerPage);
-      const readyIndex = await findReadyOptionIndex(viewerPage);
-      if (readyIndex !== null) {
-        await selectConnectionTarget(viewerPage, readyIndex);
+      const targetsRes = await viewerPage.request.get(
+        `${origin}/api/proxy/query-targets`,
+      );
+      expect(targetsRes.status()).toBe(200);
+      const targetsBody = (await targetsRes.json()) as {
+        items?: Array<{
+          resourceId: number;
+          availableActions?: { run?: boolean };
+        }>;
+      };
+      const readyTarget = (targetsBody.items ?? []).find(
+        (item) => item.availableActions?.run === true,
+      );
+      if (readyTarget) {
+        const savedDenyRes = await viewerPage.request.post(
+          `${origin}/api/proxy/query-targets/${readyTarget.resourceId}/saved-statements`,
+          {
+            headers: { Origin: origin },
+            data: {
+              name: `viewer-denied-stmt-${suffix}`,
+              statement: "SELECT 1",
+              scope: "personal",
+            },
+          },
+        );
+        expect(savedDenyRes.status()).toBe(403);
+        expect(
+          (await savedDenyRes.json()) as { error?: string },
+        ).toMatchObject({ error: "forbidden" });
+
+        await viewerPage.goto(`/query?targetId=${readyTarget.resourceId}`);
+        await expect(viewerPage).toHaveURL(/\/query/);
         await viewerPage.getByRole("tab", { name: /saved sheets/i }).click();
         await expect(
           viewerPage.getByTestId("saved-statements-viewer-readonly"),

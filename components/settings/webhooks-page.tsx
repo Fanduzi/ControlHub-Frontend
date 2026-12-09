@@ -534,27 +534,55 @@ export function GovernanceWebhooksPage() {
       </DetailPanel>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {editing ? t("dialog.editTitle") : t("dialog.createTitle")}
             </DialogTitle>
             <DialogDescription>{t("dialog.description")}</DialogDescription>
           </DialogHeader>
-          <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="webhook-name"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("dialog.nameLabel")}
-              </label>
-              <Input
-                id="webhook-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t("dialog.namePlaceholder")}
-              />
+          <form className="space-y-3" onSubmit={(e) => void handleSubmit(e)}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="webhook-name"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {t("dialog.nameLabel")}
+                </label>
+                <Input
+                  id="webhook-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t("dialog.namePlaceholder")}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="webhook-payload-format"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {t("dialog.payloadFormatLabel")}
+                </label>
+                <select
+                  id="webhook-payload-format"
+                  value={payloadFormat}
+                  onChange={(e) =>
+                    setPayloadFormat(
+                      e.target.value as GovernanceWebhookPayloadFormat,
+                    )
+                  }
+                  disabled={submitting}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                >
+                  {supportedPayloadFormats.map((fmt) => (
+                    <option key={fmt} value={fmt}>
+                      {formatLabel(fmt)}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -591,32 +619,6 @@ export function GovernanceWebhooksPage() {
                     : t("dialog.secretPlaceholder")
                 }
               />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="webhook-payload-format"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("dialog.payloadFormatLabel")}
-              </label>
-              <select
-                id="webhook-payload-format"
-                value={payloadFormat}
-                onChange={(e) =>
-                  setPayloadFormat(
-                    e.target.value as GovernanceWebhookPayloadFormat,
-                  )
-                }
-                disabled={submitting}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-              >
-                {supportedPayloadFormats.map((fmt) => (
-                  <option key={fmt} value={fmt}>
-                    {formatLabel(fmt)}
-                  </option>
-                ))}
-              </select>
             </div>
 
             <div className="space-y-2">
