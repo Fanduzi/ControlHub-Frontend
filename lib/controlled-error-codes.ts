@@ -20,6 +20,7 @@ export const CONTROLLED_ERROR_CODES = [
   "invalid_credentials",
   "invalid_payload",
   "invalid_request",
+  "last_admin_protected",
   "login_rate_limited",
   "machine_credential_expired",
   "machine_credential_invalid",
@@ -69,10 +70,12 @@ export const CONTROLLED_ERROR_CODES = [
   "schema_target_not_found",
   "schema_timeout",
   "schema_validation_failed",
+  "self_action_forbidden",
   "self_approval_forbidden",
   "service_unavailable",
   "unauthorized",
   "unsupported_limit_offset_form",
+  "user_email_conflict",
   "validation_failed",
 ] as const;
 

@@ -38,6 +38,7 @@ const QueryCredentialsPage = lazy(
 const QueryDisclosurePoliciesPage = lazy(
   () => import("@/app/(console)/settings/query-disclosure-policies/page"),
 );
+const UsersPage = lazy(() => import("@/app/(console)/settings/users/page"));
 
 export function AppRoutes() {
   return (
@@ -76,6 +77,7 @@ export function AppRoutes() {
             path="/settings/query-disclosure-policies"
             element={<QueryDisclosurePoliciesPage />}
           />
+          <Route path="/settings/users" element={<UsersPage />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

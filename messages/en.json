@@ -343,6 +343,10 @@
       "sessionExpired": "Your session ended. Please sign in again.",
       "tooManyAttempts": "Too many sign-in attempts. Try again in a minute.",
       "unknown": "Unknown error"
+    },
+    "notices": {
+      "passwordChanged": "Password updated. Sign in with your new password.",
+      "sessionsRevoked": "All active sessions were signed out. Sign in again to continue."
     }
   },
   "errors": {
@@ -371,6 +375,7 @@
       "invalid_credentials": "Invalid email or password.",
       "invalid_payload": "The request payload is invalid.",
       "invalid_request": "The request is invalid.",
+      "last_admin_protected": "At least one active administrator account must remain enabled.",
       "login_rate_limited": "Too many sign-in attempts. Please wait a moment and try again.",
       "machine_credential_expired": "This machine credential has expired.",
       "machine_credential_invalid": "This machine credential is invalid.",
@@ -420,10 +425,12 @@
       "schema_target_not_found": "That schema target was not found.",
       "schema_timeout": "Reading metadata timed out. Try again shortly.",
       "schema_validation_failed": "Schema validation failed.",
+      "self_action_forbidden": "You cannot perform this administrative action on your own account.",
       "self_approval_forbidden": "You cannot approve or reject your own access request.",
       "service_unavailable": "The service is temporarily unavailable.",
       "unauthorized": "Authentication failed. Please sign in again.",
       "unsupported_limit_offset_form": "This pagination form is not supported.",
+      "user_email_conflict": "An operator account with this email address already exists.",
       "validation_failed": "Validation failed. Check the request and try again."
     }
   },
@@ -752,6 +759,52 @@
         "description": "Administrators manage metadata references such as credential name and environment policy. Connection secrets (DSN, password) are never exposed to the browser.",
         "adminAction": "Open credential settings",
         "nonAdminCopy": "Managed by administrators. Contact your admin for credential changes."
+      },
+      "accountSecurity": {
+        "sectionTitle": "Account security",
+        "sectionDescription": "Manage your own operator password and active sessions across devices.",
+        "signedInAs": "Signed in as",
+        "changePassword": {
+          "title": "Change password",
+          "description": "Update your password. All existing sessions will be signed out immediately.",
+          "action": "Change password",
+          "dialogTitle": "Change your password",
+          "dialogDescription": "Enter your current password and choose a new password (8–128 bytes). You will be signed out to sign in again.",
+          "submit": "Update password",
+          "submitting": "Updating…"
+        },
+        "revokeSessions": {
+          "title": "Sign out all sessions",
+          "description": "Immediately revoke every active browser and API session for your account.",
+          "action": "Sign out all sessions",
+          "dialogTitle": "Sign out all active sessions",
+          "dialogDescription": "Confirm your current password to invalidate all active sessions on every device.",
+          "submit": "Sign out all sessions",
+          "submitting": "Signing out…"
+        },
+        "fields": {
+          "currentPassword": "Current password",
+          "newPassword": "New password",
+          "confirmPassword": "Confirm new password"
+        },
+        "actions": {
+          "cancel": "Cancel"
+        },
+        "validation": {
+          "currentPasswordRequired": "Enter your current password.",
+          "passwordLength": "Password must be between 8 and 128 bytes.",
+          "passwordMustDiffer": "New password must differ from your current password.",
+          "passwordMismatch": "New passwords do not match."
+        },
+        "errors": {
+          "incorrectCurrentPassword": "Current password is incorrect."
+        }
+      },
+      "teamMembers": {
+        "title": "Team members",
+        "description": "Create operator accounts, update roles or active status, reset passwords, and revoke active sessions.",
+        "adminAction": "Manage team members",
+        "nonAdminCopy": "Managed by administrators. Contact your admin to add or update accounts."
       },
       "disclosurePolicies": {
         "eyebrow": "Settings",
@@ -2997,6 +3050,109 @@
       "confirmReject": "Confirm rejection",
       "confirmRevoke": "Confirm revocation",
       "submitting": "Submitting…"
+    }
+  },
+  "userManagement": {
+    "eyebrow": "Settings · Team Members",
+    "title": "Team members",
+    "description": "Manage operator accounts, roles, account status, password resets, and active session revocation.",
+    "backToSettings": "Back to settings",
+    "restricted": "Only administrators can manage team member accounts.",
+    "summary": {
+      "total": "Visible members",
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "list": {
+      "title": "Operator directory",
+      "description": "Role changes, disablement, password resets, and session revocation take effect immediately via authorization version rotation."
+    },
+    "filters": {
+      "searchLabel": "Search members",
+      "searchPlaceholder": "Search by email or display name",
+      "roleLabel": "Filter by role",
+      "roleAll": "All roles",
+      "statusLabel": "Filter by status",
+      "statusAll": "All statuses"
+    },
+    "table": {
+      "member": "Member",
+      "role": "Role",
+      "status": "Status",
+      "created": "Created",
+      "actions": "Actions"
+    },
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor"
+    },
+    "status": {
+      "active": "Active",
+      "disabled": "Disabled"
+    },
+    "badges": {
+      "you": "You"
+    },
+    "empty": {
+      "title": "No matching team members",
+      "description": "Adjust your search or filter criteria, or add a new member."
+    },
+    "actions": {
+      "addMember": "Add member",
+      "edit": "Edit",
+      "resetPassword": "Reset password",
+      "revokeSessions": "Revoke sessions",
+      "cancel": "Cancel",
+      "dismiss": "Dismiss"
+    },
+    "fields": {
+      "email": "Email",
+      "displayName": "Display name",
+      "role": "Role",
+      "status": "Status",
+      "initialPassword": "Initial password",
+      "newPassword": "New password",
+      "confirmPassword": "Confirm password"
+    },
+    "create": {
+      "title": "Add team member",
+      "description": "Create a new operator account with an initial password (8–128 bytes).",
+      "submit": "Create member",
+      "submitting": "Creating…"
+    },
+    "edit": {
+      "title": "Edit team member",
+      "submit": "Save changes",
+      "submitting": "Saving…",
+      "sessionInvalidationHint": "Changing role or active status immediately signs out all existing sessions for this account."
+    },
+    "resetPassword": {
+      "title": "Reset member password",
+      "description": "Set a new password for {email}. All active sessions for this account will be revoked immediately.",
+      "submit": "Reset password",
+      "submitting": "Resetting…"
+    },
+    "revokeSessions": {
+      "title": "Revoke all sessions",
+      "description": "Immediately sign out {email} from all active browsers and API clients?",
+      "submit": "Revoke sessions",
+      "submitting": "Revoking…"
+    },
+    "selfSafeguard": {
+      "useAccountSecurity": "Use Account security on Settings to manage your own password or sessions.",
+      "roleAndStatusLocked": "You cannot demote or disable your own administrator account."
+    },
+    "validation": {
+      "emailInvalid": "Enter a valid email address.",
+      "displayNameRequired": "Display name is required.",
+      "passwordLength": "Password must be between 8 and 128 bytes.",
+      "passwordMismatch": "Passwords do not match."
+    },
+    "feedback": {
+      "created": "Created operator account {email}.",
+      "updated": "Updated operator account {email}.",
+      "passwordReset": "Password reset for {email}. Active sessions were revoked.",
+      "sessionsRevoked": "Revoked all active sessions for {email}."
     }
   }
 }

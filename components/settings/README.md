@@ -7,6 +7,7 @@ Settings-page controls and administrator-gated entry points.
 | File | Responsibility |
 |------|----------------|
 | `accent-switcher.tsx` | Selects the console accent color. |
+| `account-security-section.tsx` | Self-service account security panel on `/settings` allowing any authenticated operator to change their password (`POST /me/password`) or sign out all active sessions (`POST /me/sessions/revoke-all`) with current-password confirmation and automatic BFF session cleanup. |
 | `language-switcher.tsx` | Selects the active locale. |
 | `machine-principal-entry.tsx` | Links administrators to machine credential lifecycle management. |
 | `machine-principal-settings.tsx` | Issues, rotates, revokes, and displays safe credential lifecycle records. |
@@ -19,6 +20,8 @@ Settings-page controls and administrator-gated entry points.
 | `query-disclosure-entry.tsx` | Links administrators to disclosure policies. |
 | `query-disclosure-catalog.tsx` | Browses the saved MySQL database or PostgreSQL default schema, shows policy status and supplies an exact scope to the existing edit dialog. |
 | `query-disclosure-settings.tsx` | Manages disclosure policies with scoped or all-environment target search and pagination. |
+| `team-members-entry.tsx` | Hydration-safe settings entry card linking administrators to `/settings/users` and showing read-only guidance for non-admins. |
+| `user-management-page.tsx` | Administrator Team Members directory at `/settings/users` supporting search, role/status filtering, account creation, partial updates, password resets, session revocation, and self-action/last-admin safeguards. |
 | `theme-toggle.tsx` | Selects the console theme. |
 
 ## Interfaces

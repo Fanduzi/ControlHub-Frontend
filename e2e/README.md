@@ -34,6 +34,7 @@ Playwright end-to-end tests running against real Chromium with a live backend.
 | resource-archive.spec.ts | Resource archiving |
 | resources-sheet.spec.ts | Resources sheet |
 | settings.spec.ts | Settings page |
+| team-users-and-security.spec.ts | v0.6.0 Team Members (`/settings/users`), self-service Account Security (`/me/password`, `/me/sessions/revoke-all`), `/login` notice banners, non-admin restriction, and live `/readyz` readiness probe |
 | topology.spec.ts | Topology view |
 
 The MySQL and PostgreSQL workbench specs also verify executing a selection and the statement at the cursor. PostgreSQL coverage checks scoped history and semicolons inside string literals.

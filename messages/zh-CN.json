@@ -343,6 +343,10 @@
       "sessionExpired": "会话已结束，请重新登录。",
       "tooManyAttempts": "登录尝试次数过多，请稍后再试。",
       "unknown": "未知错误"
+    },
+    "notices": {
+      "passwordChanged": "密码已更新，请使用新密码重新登录。",
+      "sessionsRevoked": "所有活跃会话已注销，请重新登录以继续。"
     }
   },
   "errors": {
@@ -371,6 +375,7 @@
       "invalid_credentials": "邮箱或密码不正确。",
       "invalid_payload": "请求内容无效。",
       "invalid_request": "请求无效。",
+      "last_admin_protected": "必须至少保留一个启用的管理员账号。",
       "login_rate_limited": "登录尝试次数过多，请稍后再试。",
       "machine_credential_expired": "该机器凭证已过期。",
       "machine_credential_invalid": "该机器凭证无效。",
@@ -420,10 +425,12 @@
       "schema_target_not_found": "未找到该模式目标。",
       "schema_timeout": "读取元数据超时，请稍后重试。",
       "schema_validation_failed": "模式校验失败。",
+      "self_action_forbidden": "不能对自己的账号执行该管理操作。",
       "self_approval_forbidden": "不能审批或驳回自己提交的访问申请。",
       "service_unavailable": "服务暂时不可用。",
       "unauthorized": "认证失败。请重新登录。",
       "unsupported_limit_offset_form": "不支持该分页写法。",
+      "user_email_conflict": "该邮箱已被注册。",
       "validation_failed": "校验失败。请检查请求后重试。"
     }
   },
@@ -752,6 +759,52 @@
         "description": "管理员管理凭据名称和环境策略等元数据引用。连接密钥（DSN、密码）不会暴露到浏览器。",
         "adminAction": "打开凭据设置",
         "nonAdminCopy": "由管理员管理。如需变更凭据，请联系管理员。"
+      },
+      "accountSecurity": {
+        "sectionTitle": "账号安全",
+        "sectionDescription": "管理你自己的操作员密码和跨设备活跃会话。",
+        "signedInAs": "当前登录账号",
+        "changePassword": {
+          "title": "修改密码",
+          "description": "更新你的登录密码。所有既有会话将立即失效。",
+          "action": "修改密码",
+          "dialogTitle": "修改登录密码",
+          "dialogDescription": "输入当前密码并设置新密码（8–128 字节）。保存后将退出登录以便使用新密码重新认证。",
+          "submit": "更新密码",
+          "submitting": "正在更新…"
+        },
+        "revokeSessions": {
+          "title": "注销全部会话",
+          "description": "立即使你账号下所有浏览器和 API 活跃会话失效。",
+          "action": "注销全部会话",
+          "dialogTitle": "注销全部活跃会话",
+          "dialogDescription": "输入当前密码以确认立即注销你账号在所有设备上的活跃会话。",
+          "submit": "注销全部会话",
+          "submitting": "正在注销…"
+        },
+        "fields": {
+          "currentPassword": "当前密码",
+          "newPassword": "新密码",
+          "confirmPassword": "确认新密码"
+        },
+        "actions": {
+          "cancel": "取消"
+        },
+        "validation": {
+          "currentPasswordRequired": "请输入当前密码。",
+          "passwordLength": "密码长度需在 8 到 128 字节之间。",
+          "passwordMustDiffer": "新密码不能与当前密码相同。",
+          "passwordMismatch": "两次输入的新密码不一致。"
+        },
+        "errors": {
+          "incorrectCurrentPassword": "当前密码不正确。"
+        }
+      },
+      "teamMembers": {
+        "title": "团队成员",
+        "description": "创建操作员账号、调整角色或启停状态、重置密码以及注销活跃会话。",
+        "adminAction": "管理团队成员",
+        "nonAdminCopy": "由管理员管理。如需新增或修改成员账号，请联系管理员。"
       },
       "disclosurePolicies": {
         "eyebrow": "设置",
@@ -2997,6 +3050,109 @@
       "confirmReject": "确认驳回",
       "confirmRevoke": "确认吊销",
       "submitting": "正在提交…"
+    }
+  },
+  "userManagement": {
+    "eyebrow": "设置 · 团队成员",
+    "title": "团队成员",
+    "description": "管理操作员账号、角色、启停状态、密码重置和活跃会话注销。",
+    "backToSettings": "返回设置",
+    "restricted": "仅管理员可以管理团队成员账号。",
+    "summary": {
+      "total": "当前展示成员",
+      "active": "已启用",
+      "disabled": "已停用"
+    },
+    "list": {
+      "title": "操作员目录",
+      "description": "角色变更、停用、重置密码与注销会话均通过授权版本轮换即时生效。"
+    },
+    "filters": {
+      "searchLabel": "搜索成员",
+      "searchPlaceholder": "按邮箱或显示名搜索",
+      "roleLabel": "按角色筛选",
+      "roleAll": "全部角色",
+      "statusLabel": "按状态筛选",
+      "statusAll": "全部状态"
+    },
+    "table": {
+      "member": "成员",
+      "role": "角色",
+      "status": "状态",
+      "created": "创建时间",
+      "actions": "操作"
+    },
+    "roles": {
+      "admin": "管理员",
+      "editor": "编辑者"
+    },
+    "status": {
+      "active": "已启用",
+      "disabled": "已停用"
+    },
+    "badges": {
+      "you": "当前账号"
+    },
+    "empty": {
+      "title": "没有匹配的团队成员",
+      "description": "调整搜索或筛选条件，或新增一名团队成员。"
+    },
+    "actions": {
+      "addMember": "新增成员",
+      "edit": "编辑",
+      "resetPassword": "重置密码",
+      "revokeSessions": "注销会话",
+      "cancel": "取消",
+      "dismiss": "关闭"
+    },
+    "fields": {
+      "email": "邮箱",
+      "displayName": "显示名",
+      "role": "角色",
+      "status": "状态",
+      "initialPassword": "初始密码",
+      "newPassword": "新密码",
+      "confirmPassword": "确认密码"
+    },
+    "create": {
+      "title": "新增团队成员",
+      "description": "创建新的操作员账号并设置初始密码（8–128 字节）。",
+      "submit": "创建成员",
+      "submitting": "正在创建…"
+    },
+    "edit": {
+      "title": "编辑团队成员",
+      "submit": "保存更改",
+      "submitting": "正在保存…",
+      "sessionInvalidationHint": "变更角色或启停状态会立即注销该账号的所有现有会话。"
+    },
+    "resetPassword": {
+      "title": "重置成员密码",
+      "description": "为 {email} 设置新密码。该账号的所有活跃会话将立即失效。",
+      "submit": "重置密码",
+      "submitting": "正在重置…"
+    },
+    "revokeSessions": {
+      "title": "注销全部会话",
+      "description": "确认立即注销 {email} 在所有浏览器和 API 客户端上的活跃会话？",
+      "submit": "注销会话",
+      "submitting": "正在注销…"
+    },
+    "selfSafeguard": {
+      "useAccountSecurity": "请在设置页的「账号安全」中管理自己的密码或会话。",
+      "roleAndStatusLocked": "不能降级或停用你自己的管理员账号。"
+    },
+    "validation": {
+      "emailInvalid": "请输入有效的邮箱地址。",
+      "displayNameRequired": "请输入显示名。",
+      "passwordLength": "密码长度需在 8 到 128 字节之间。",
+      "passwordMismatch": "两次输入的密码不一致。"
+    },
+    "feedback": {
+      "created": "已创建操作员账号 {email}。",
+      "updated": "已更新操作员账号 {email}。",
+      "passwordReset": "已重置 {email} 的密码，相关活跃会话已注销。",
+      "sessionsRevoked": "已注销 {email} 的全部活跃会话。"
     }
   }
 }
