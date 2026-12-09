@@ -1816,7 +1816,7 @@
       "statementLabel": "语句",
       "redisCommandLabel": "Redis 命令",
       "redisValidationFailed": "请使用只读 Redis 命令：GET、TYPE、TTL、HGET、HGETALL、LRANGE、SMEMBERS、ZRANGE 或 SLOWLOG GET 操作已批准的键。",
-      "mongoValidationFailed": "请输入 db.'<集合>'.find(...) 或有界 db.<集合>.aggregate([{\"$match\": ...}, {\"$group\": ...}, {\"$limit\": 10}])，仅使用已批准字段。",
+      "mongoValidationFailed": "请输入 db.'<集合>'.find('<JSON 过滤条件>', '<JSON 投影>')，可接 .sort('<JSON>')，或有界 db.'<集合>'.aggregate(...)，仅使用已批准字段。",
       "quickSnippets": {
         "label": "快捷片段",
         "insertAriaLabel": "插入 {name} 模板",

@@ -1816,7 +1816,7 @@
       "statementLabel": "Statement",
       "redisCommandLabel": "Redis command",
       "redisValidationFailed": "Use read-only Redis commands: GET, TYPE, TTL, HGET, HGETALL, LRANGE, SMEMBERS, ZRANGE, or SLOWLOG GET with an approved key.",
-      "mongoValidationFailed": "Enter db.'<collection>'.find(...) or bounded db.<collection>.aggregate([{\"$match\": ...}, {\"$group\": ...}, {\"$limit\": 10}]) with approved fields.",
+      "mongoValidationFailed": "Enter db.'<collection>'.find('<JSON filter>', '<JSON projection>'), optionally .sort('<JSON>'), or bounded db.'<collection>'.aggregate(...) with approved fields.",
       "quickSnippets": {
         "label": "Quick snippets",
         "insertAriaLabel": "Insert {name} template",
