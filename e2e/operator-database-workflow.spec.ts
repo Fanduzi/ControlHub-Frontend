@@ -218,67 +218,70 @@ test.describe("Database operator drilldown workflow", () => {
     await healthyInstanceLink.click();
     await expect(page).toHaveURL(new RegExp(instanceHref!.replace(/\//g, "\\/")), { timeout: 10_000 });
 
+    // Scope assertions to app-shell-main-region so hidden Next.js streaming SSR
+    // templates outside the active main landmark never trip strict mode.
+    const main = page.getByTestId("app-shell-main-region");
+
     // Phase 22B: Compact health deck is visible
-    await expect(
-      page.locator("[data-testid='database-compact-health-deck']")
-    ).toBeVisible();
+    const compactDeck = main.getByTestId("database-compact-health-deck");
+    await expect(compactDeck).toBeVisible();
 
     // Compact deck: no links inside (topology button removed)
-    const deckLinks = page.locator("[data-testid='database-compact-health-deck']").locator("a");
+    const deckLinks = compactDeck.locator("a");
     await expect(deckLinks).toHaveCount(0);
 
     // No diagnostic panels for healthy resource
     await expect(
-      page.locator("h3", { hasText: /Top evidence/i })
+      main.getByRole("heading", { level: 3, name: /Top evidence/i })
     ).not.toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /Next checks/i })
+      main.getByRole("heading", { level: 3, name: /Next checks/i })
     ).not.toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /Abnormal members/i })
+      main.getByRole("heading", { level: 3, name: /Abnormal members/i })
     ).not.toBeVisible();
 
     // Resource topology section still visible below deck
     await expect(
-      page.locator("h3", { hasText: /Resource topology/i })
+      main.getByRole("heading", { level: 3, name: /Resource topology/i })
     ).toBeVisible();
 
     // Phase 24: Merged instance context and consistency panel
     await expect(
-      page.locator("h3", { hasText: /Instance context and consistency|实例上下文与一致性/i })
+      main.getByRole("heading", { level: 3, name: /Instance context and consistency|实例上下文与一致性/i })
     ).toBeVisible();
 
     // Phase 24: No duplicate parent cluster / connection full cards
     await expect(
-      page.getByRole("heading", { name: /Parent cluster/i })
+      main.getByRole("heading", { name: /Parent cluster/i })
     ).toHaveCount(0);
     await expect(
-      page.getByRole("heading", { name: /Connection info/i })
+      main.getByRole("heading", { name: /Connection info/i })
     ).toHaveCount(0);
 
     // Phase 24: No "0 members" text
     await expect(
-      page.locator("body", { hasText: /0 members|0 个成员/ })
+      main.getByText(/0 members|0 个成员/)
     ).toHaveCount(0);
 
     // Phase 24: Supporting details section
     await expect(
-      page.locator("[data-slot='database-supporting-details']")
+      main.locator("[data-slot='database-supporting-details']")
     ).toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /Operational profile/i })
+      main.getByRole("heading", { level: 3, name: /Operational profile/i })
     ).toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /^Relations$/i })
+      main.getByRole("heading", { level: 3, name: /^Relations$/i })
     ).toBeVisible();
     await expect(
-      page.locator("h3", { hasText: /Audit history/i })
+      main.getByRole("heading", { level: 3, name: /Audit history/i })
     ).toBeVisible();
 
     // Phase 25: Audit history is full width in supporting details
-    const auditPanel = page.locator("[data-testid='database-supporting-full-width']");
+    const auditPanel = main.getByTestId("database-supporting-full-width");
     await expect(auditPanel).toBeVisible();
-    await expect(auditPanel.locator("h3", { hasText: /Audit history/i })).toBeVisible();
+    await expect(auditPanel.getByRole("heading", { level: 3, name: /Audit history/i })).toBeVisible();
   });
 
   test("database list shows operational signal column with member-derived signals", async ({
