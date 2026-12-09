@@ -489,6 +489,7 @@ export function UserManagementPage() {
               <option value="all">{t("filters.roleAll")}</option>
               <option value="admin">{t("roles.admin")}</option>
               <option value="editor">{t("roles.editor")}</option>
+              <option value="viewer">{t("roles.viewer")}</option>
             </select>
 
             <label className="sr-only" htmlFor="users-status-filter">
@@ -567,7 +568,11 @@ export function UserManagementPage() {
                       <td className="py-3 pr-4">
                         <Badge
                           variant={
-                            user.role === "admin" ? "default" : "secondary"
+                            user.role === "admin"
+                              ? "default"
+                              : user.role === "editor"
+                                ? "secondary"
+                                : "outline"
                           }
                         >
                           {t(`roles.${user.role}`)}
@@ -697,6 +702,7 @@ export function UserManagementPage() {
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
               >
                 <option value="editor">{t("roles.editor")}</option>
+                <option value="viewer">{t("roles.viewer")}</option>
                 <option value="admin">{t("roles.admin")}</option>
               </select>
             </div>
@@ -812,6 +818,7 @@ export function UserManagementPage() {
                   className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
                 >
                   <option value="editor">{t("roles.editor")}</option>
+                  <option value="viewer">{t("roles.viewer")}</option>
                   <option value="admin">{t("roles.admin")}</option>
                 </select>
               </div>

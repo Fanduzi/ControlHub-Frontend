@@ -87,4 +87,38 @@ describe("users service", () => {
       ],
     ]);
   });
+
+  it("supports the viewer role across list filter, creation, and role updates", async () => {
+    await listManagedUsers({ role: "viewer" });
+    await createManagedUser({
+      email: "viewer@example.com",
+      displayName: "Read Only Viewer",
+      role: "viewer",
+      password: "ViewerPassword1!",
+    });
+    await updateManagedUser(15, { role: "viewer" });
+
+    expect(mockApiClient.mock.calls).toEqual([
+      ["/admin/users?role=viewer"],
+      [
+        "/admin/users",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            email: "viewer@example.com",
+            displayName: "Read Only Viewer",
+            role: "viewer",
+            password: "ViewerPassword1!",
+          }),
+        },
+      ],
+      [
+        "/admin/users/15",
+        {
+          method: "PATCH",
+          body: JSON.stringify({ role: "viewer" }),
+        },
+      ],
+    ]);
+  });
 });

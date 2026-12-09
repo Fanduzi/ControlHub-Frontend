@@ -4,6 +4,7 @@ import { type FormEvent, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  History,
   Pencil,
   Plus,
   Send,
@@ -50,7 +51,11 @@ import {
   testGovernanceWebhook,
   updateGovernanceWebhook,
 } from "@/services/webhooks";
-import type { GovernanceWebhook } from "@/types/webhook";
+import type {
+  GovernanceWebhook,
+  GovernanceWebhookPayloadFormat,
+} from "@/types/webhook";
+import { WebhookDeliveriesPanel } from "./webhook-deliveries-panel";
 
 const FALLBACK_SUPPORTED_EVENTS = [
   "query_access_request.submitted",
@@ -61,7 +66,15 @@ const FALLBACK_SUPPORTED_EVENTS = [
   "user.created",
   "user.updated",
   "user.sessions_revoked",
+  "credential.rotated",
 ] as const;
+
+const FALLBACK_PAYLOAD_FORMATS: readonly GovernanceWebhookPayloadFormat[] = [
+  "controlhub",
+  "slack",
+  "feishu",
+  "dingtalk",
+];
 
 const MIN_SECRET_BYTES = 16;
 const MAX_SECRET_BYTES = 256;
@@ -83,12 +96,17 @@ export function GovernanceWebhooksPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [testingId, setTestingId] = useState<number | null>(null);
+  const [expandedDeliveriesId, setExpandedDeliveriesId] = useState<
+    number | null
+  >(null);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<GovernanceWebhook | null>(null);
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
   const [signingSecret, setSigningSecret] = useState("");
+  const [payloadFormat, setPayloadFormat] =
+    useState<GovernanceWebhookPayloadFormat>("controlhub");
   const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -111,11 +129,28 @@ export function GovernanceWebhooksPage() {
       ? query.data.supportedEvents
       : [...FALLBACK_SUPPORTED_EVENTS];
 
+  const supportedPayloadFormats: readonly GovernanceWebhookPayloadFormat[] =
+    query.data?.supportedPayloadFormats &&
+    query.data.supportedPayloadFormats.length > 0
+      ? query.data.supportedPayloadFormats
+      : FALLBACK_PAYLOAD_FORMATS;
+
+  function formatLabel(format?: GovernanceWebhookPayloadFormat): string {
+    const key = format ?? "controlhub";
+    return t.has(`payloadFormats.${key}`) ? t(`payloadFormats.${key}`) : key;
+  }
+
+  function eventLabel(eventType: string): string {
+    const key = `events.${eventType.replaceAll(".", "_")}`;
+    return t.has(key) ? t(key) : eventType;
+  }
+
   function openCreateDialog() {
     setEditing(null);
     setName("");
     setUrl("");
     setSigningSecret("");
+    setPayloadFormat("controlhub");
     setSelectedEvents([supportedEvents[0] ?? "query_access_request.submitted"]);
     setIsActive(true);
     setFormError(null);
@@ -127,6 +162,7 @@ export function GovernanceWebhooksPage() {
     setName(webhook.name);
     setUrl(webhook.url);
     setSigningSecret("");
+    setPayloadFormat(webhook.payloadFormat ?? "controlhub");
     setSelectedEvents([...webhook.eventTypes]);
     setIsActive(webhook.isActive);
     setFormError(null);
@@ -179,6 +215,7 @@ export function GovernanceWebhooksPage() {
           url: trimmedUrl,
           ...(trimmedSecret.length > 0 ? { signingSecret: trimmedSecret } : {}),
           eventTypes: selectedEvents,
+          payloadFormat,
           isActive,
         });
         setFeedback(t("feedback.updated", { name: updated.name }));
@@ -188,6 +225,7 @@ export function GovernanceWebhooksPage() {
           url: trimmedUrl,
           signingSecret: trimmedSecret,
           eventTypes: selectedEvents,
+          payloadFormat,
           isActive,
         });
         setFeedback(t("feedback.created", { name: created.name }));
@@ -228,7 +266,12 @@ export function GovernanceWebhooksPage() {
           }),
         );
       }
-      await queryClient.invalidateQueries({ queryKey: ["governance-webhooks"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["governance-webhooks"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["governance-webhook-deliveries", webhook.id],
+        }),
+      ]);
     } catch (err) {
       if (err instanceof ApiError) {
         setBannerError(controlledErrorCopy(tErrors, err));
@@ -246,9 +289,11 @@ export function GovernanceWebhooksPage() {
     setFeedback(null);
     setBannerError(null);
     try {
-      await deleteGovernanceWebhook(deleteTarget.id);
+      const deletedId = deleteTarget.id;
+      await deleteGovernanceWebhook(deletedId);
       setFeedback(t("feedback.deleted", { name: deleteTarget.name }));
       setDeleteTarget(null);
+      setExpandedDeliveriesId((prev) => (prev === deletedId ? null : prev));
       await queryClient.invalidateQueries({ queryKey: ["governance-webhooks"] });
     } catch (err) {
       if (err instanceof ApiError) {
@@ -362,111 +407,182 @@ export function GovernanceWebhooksPage() {
           />
         ) : (
           <div className="divide-y divide-border">
-            {items.map((webhook) => (
-              <div
-                key={webhook.id}
-                className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 lg:flex-row lg:items-center lg:justify-between"
-              >
-                <div className="min-w-0 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Webhook className="size-4 text-muted-foreground" aria-hidden />
-                    <span className="font-medium text-foreground">
-                      {webhook.name}
-                    </span>
-                    <Badge variant={webhook.isActive ? "secondary" : "outline"}>
-                      {webhook.isActive ? t("status.active") : t("status.paused")}
-                    </Badge>
-                  </div>
-                  <p className="truncate font-mono text-xs text-muted-foreground">
-                    {webhook.url}
-                  </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {webhook.eventTypes.map((ev) => (
-                      <span
-                        key={ev}
-                        className="rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
-                      >
-                        {ev}
-                      </span>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    {webhook.lastDeliveryStatus === "succeeded"
-                      ? t("status.deliveryOk", {
-                          code: webhook.lastDeliveryCode ?? 200,
-                        })
-                      : webhook.lastDeliveryStatus === "failed"
-                        ? t("status.deliveryFailed", {
-                            detail: webhook.lastDeliveryCode
-                              ? `HTTP ${webhook.lastDeliveryCode}`
-                              : "network",
-                          })
-                        : t("status.neverDelivered")}
-                  </p>
-                </div>
+            {items.map((webhook) => {
+              const deliveriesOpen = expandedDeliveriesId === webhook.id;
+              return (
+                <div
+                  key={webhook.id}
+                  className="py-4 first:pt-0 last:pb-0 space-y-3"
+                >
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                    <div className="min-w-0 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Webhook className="size-4 text-muted-foreground" aria-hidden />
+                        <span className="font-medium text-foreground">
+                          {webhook.name}
+                        </span>
+                        <Badge variant={webhook.isActive ? "secondary" : "outline"}>
+                          {webhook.isActive ? t("status.active") : t("status.paused")}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          data-testid={`webhook-format-badge-${webhook.id}`}
+                        >
+                          {formatLabel(webhook.payloadFormat)}
+                        </Badge>
+                      </div>
+                      <p className="truncate font-mono text-xs text-muted-foreground">
+                        {webhook.url}
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {webhook.eventTypes.map((ev) => (
+                          <span
+                            key={ev}
+                            title={eventLabel(ev)}
+                            className="rounded bg-muted px-2 py-0.5 font-mono text-[11px] text-muted-foreground"
+                          >
+                            {ev}
+                          </span>
+                        ))}
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {webhook.lastDeliveryStatus === "succeeded"
+                          ? t("status.deliveryOk", {
+                              code: webhook.lastDeliveryCode ?? 200,
+                            })
+                          : webhook.lastDeliveryStatus === "failed"
+                            ? t("status.deliveryFailed", {
+                                detail: webhook.lastDeliveryCode
+                                  ? `HTTP ${webhook.lastDeliveryCode}`
+                                  : "network",
+                              })
+                            : t("status.neverDelivered")}
+                      </p>
+                    </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={testingId === webhook.id}
-                    onClick={() => {
-                      void handleTestPing(webhook);
-                    }}
-                  >
-                    <Send className="mr-1.5 size-3.5" aria-hidden />
-                    {testingId === webhook.id
-                      ? t("actions.testing")
-                      : t("actions.test")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => openEditDialog(webhook)}
-                  >
-                    <Pencil className="mr-1.5 size-3.5" aria-hidden />
-                    {t("actions.edit")}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setDeleteTarget(webhook)}
-                  >
-                    <Trash2 className="mr-1.5 size-3.5" aria-hidden />
-                    {t("actions.delete")}
-                  </Button>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <Button
+                        type="button"
+                        variant={deliveriesOpen ? "secondary" : "outline"}
+                        size="sm"
+                        aria-expanded={deliveriesOpen}
+                        onClick={() =>
+                          setExpandedDeliveriesId((prev) =>
+                            prev === webhook.id ? null : webhook.id,
+                          )
+                        }
+                      >
+                        <History className="mr-1.5 size-3.5" aria-hidden />
+                        {deliveriesOpen
+                          ? t("actions.hideDeliveries")
+                          : t("actions.deliveries")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={testingId === webhook.id}
+                        onClick={() => {
+                          void handleTestPing(webhook);
+                        }}
+                      >
+                        <Send className="mr-1.5 size-3.5" aria-hidden />
+                        {testingId === webhook.id
+                          ? t("actions.testing")
+                          : t("actions.test")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openEditDialog(webhook)}
+                      >
+                        <Pencil className="mr-1.5 size-3.5" aria-hidden />
+                        {t("actions.edit")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDeleteTarget(webhook)}
+                      >
+                        <Trash2 className="mr-1.5 size-3.5" aria-hidden />
+                        {t("actions.delete")}
+                      </Button>
+                    </div>
+                  </div>
+
+                  {deliveriesOpen ? (
+                    <WebhookDeliveriesPanel
+                      webhook={webhook}
+                      onReplayFeedback={(kind, message) => {
+                        if (kind === "success") {
+                          setBannerError(null);
+                          setFeedback(message);
+                        } else {
+                          setFeedback(null);
+                          setBannerError(message);
+                        }
+                      }}
+                    />
+                  ) : null}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </DetailPanel>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {editing ? t("dialog.editTitle") : t("dialog.createTitle")}
             </DialogTitle>
             <DialogDescription>{t("dialog.description")}</DialogDescription>
           </DialogHeader>
-          <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="webhook-name"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("dialog.nameLabel")}
-              </label>
-              <Input
-                id="webhook-name"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder={t("dialog.namePlaceholder")}
-              />
+          <form className="space-y-3" onSubmit={(e) => void handleSubmit(e)}>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="webhook-name"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {t("dialog.nameLabel")}
+                </label>
+                <Input
+                  id="webhook-name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder={t("dialog.namePlaceholder")}
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="webhook-payload-format"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {t("dialog.payloadFormatLabel")}
+                </label>
+                <select
+                  id="webhook-payload-format"
+                  value={payloadFormat}
+                  onChange={(e) =>
+                    setPayloadFormat(
+                      e.target.value as GovernanceWebhookPayloadFormat,
+                    )
+                  }
+                  disabled={submitting}
+                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                >
+                  {supportedPayloadFormats.map((fmt) => (
+                    <option key={fmt} value={fmt}>
+                      {formatLabel(fmt)}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -513,14 +629,22 @@ export function GovernanceWebhooksPage() {
                 {supportedEvents.map((ev) => (
                   <label
                     key={ev}
-                    className="flex items-center gap-2 rounded-md border border-border px-2.5 py-2 text-xs font-mono text-foreground"
+                    className="flex items-start gap-2 rounded-md border border-border px-2.5 py-2 text-xs text-foreground"
                   >
                     <input
                       type="checkbox"
+                      className="mt-0.5"
                       checked={selectedEvents.includes(ev)}
                       onChange={() => toggleEvent(ev)}
                     />
-                    <span className="truncate">{ev}</span>
+                    <span className="min-w-0">
+                      <span className="block truncate font-medium">
+                        {eventLabel(ev)}
+                      </span>
+                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                        {ev}
+                      </span>
+                    </span>
                   </label>
                 ))}
               </div>

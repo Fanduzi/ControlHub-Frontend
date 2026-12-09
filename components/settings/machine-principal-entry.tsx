@@ -4,11 +4,14 @@ import Link from "@/lib/link";
 import { ExternalLink, Shield } from "lucide-react";
 import { useLocale } from "use-intl";
 
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { useAdminRole } from "@/lib/auth-role";
 import { getMachinePrincipalCopy } from "@/lib/machine-principal-copy";
 
 export function MachinePrincipalEntry() {
   const isAdmin = useAdminRole();
+  const session = useOperatorSession();
+  const isViewer = session.identity?.role === "viewer";
   const copy = getMachinePrincipalCopy(useLocale());
 
   return (
@@ -21,6 +24,15 @@ export function MachinePrincipalEntry() {
             {copy.manage}
             <ExternalLink className="size-3.5" aria-hidden />
           </Link>
+        ) : isViewer ? (
+          <p
+            role="status"
+            data-testid="machine-principal-entry-viewer-readonly"
+            className="flex items-center gap-1.5 text-sm text-muted-foreground"
+          >
+            <Shield className="size-3.5 shrink-0" aria-hidden />
+            {copy.personalViewerReadOnly}
+          </p>
         ) : (
           <>
             <Link href="/settings/machine-principals" className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground">

@@ -37,6 +37,7 @@ export const CONTROLLED_ERROR_CODES = [
   "query_binding_mismatch",
   "query_connection_disabled",
   "query_connection_not_found",
+  "query_credential_secret_not_found",
   "query_dependency_not_approved",
   "query_execution_not_found",
   "query_explain_not_supported",
@@ -77,6 +78,7 @@ export const CONTROLLED_ERROR_CODES = [
   "unsupported_limit_offset_form",
   "user_email_conflict",
   "validation_failed",
+  "webhook_delivery_not_found",
   "webhook_not_found",
   "webhook_url_forbidden",
 ] as const;

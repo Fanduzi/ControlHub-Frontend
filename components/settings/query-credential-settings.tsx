@@ -60,6 +60,7 @@ import {
   type CredentialFetchUnit,
   type CredentialPageSize,
 } from "./query-credentials/helpers";
+import { ManagedVaultSecretsSection } from "./query-credentials/managed-vault-secrets";
 import { OperationsTable } from "./query-credentials/operations-table";
 
 // ---------------------------------------------------------------------------
@@ -640,6 +641,10 @@ export function QueryCredentialSettings({
           onPageSizeChange={handlePageSizeChange}
         />
       </div>
+
+      <ManagedVaultSecretsSection
+        onSecretsChanged={() => void fetchAllCredentialStatuses(targetList)}
+      />
 
       <Dialog
         open={dialogTarget !== null}

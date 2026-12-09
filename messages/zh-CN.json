@@ -399,6 +399,7 @@
       "query_binding_mismatch": "绑定的数据库对象已变更，请刷新后重试。",
       "query_connection_disabled": "该查询连接已停用。",
       "query_connection_not_found": "未找到该查询连接。",
+      "query_credential_secret_not_found": "未找到对应的托管凭据密钥。",
       "query_dependency_not_approved": "该查询依赖的对象未获批准。",
       "query_execution_not_found": "未找到该查询执行记录。",
       "query_explain_not_supported": "该目标不支持 Explain。",
@@ -438,6 +439,7 @@
       "unsupported_limit_offset_form": "不支持该分页写法。",
       "user_email_conflict": "该邮箱已被注册。",
       "validation_failed": "校验失败。请检查请求后重试。",
+      "webhook_delivery_not_found": "未找到对应的 Webhook 投递记录。",
       "webhook_not_found": "未找到对应的治理 Webhook。",
       "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。"
     }
@@ -522,7 +524,7 @@
         "emptyDisplayedDeployments": "该服务没有可显示的部署回执。",
         "deploymentsTruncated": "部署覆盖不完整，仅显示最近匹配的回执。",
         "topologyTruncated": "依赖覆盖不完整，仅显示部分记录的关系。",
-        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖、延迟和错误率证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "visibility": "可见性", "visibilityOptions": {"personal": "个人", "shared": "共享"}, "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。"},
+        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖、延迟和错误率证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "visibility": "可见性", "visibilityOptions": {"personal": "个人", "shared": "共享"}, "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。", "viewerReadOnly": "只读观察者账号仅具有只读权限，无法保存调查快照。"},
         "latency": {
           "title": "请求延迟",
           "source": "来源 {source} · {metric}",
@@ -704,6 +706,7 @@
       "rerunning": "重跑中…",
       "rerunHint": "生成新的一份，当前这份保持不变。",
       "rerunFailed": "重跑没有开始，请重试。",
+      "viewerReadOnly": "只读观察者账号仅具有只读权限，无法重跑调查。",
       "back": "全部调查"
     },
     "audits": {
@@ -943,6 +946,7 @@
         "rename": "重命名",
         "delete": "删除",
         "adminRequired": "只有管理员可以管理共享视图。",
+        "viewerReadOnly": "只读观察者账号可以应用已保存视图，但不能创建或修改视图。",
         "loadError": "无法加载已保存视图。",
         "saveError": "无法保存此视图。",
         "renameError": "无法重命名此视图。",
@@ -1811,8 +1815,26 @@
       "accessPlaceholder": "暂不支持在此申请访问授权。",
       "statementLabel": "语句",
       "redisCommandLabel": "Redis 命令",
-      "redisValidationFailed": "请用 GET、TYPE 或 TTL 操作一个已批准的键，或用 HGET 读取已批准的键和字段。GET 和 HGET 的值须为不超过 1 KiB 的 UTF-8 字符串。",
-      "mongoValidationFailed": "请输入 db.'<集合>'.find('<JSON 过滤条件>', '<JSON 投影>')，可接 .sort('<JSON>')，只使用已批准字段和 $eq、$gt、$gte、$lt、$lte、$in。",
+      "redisValidationFailed": "请使用只读 Redis 命令：GET、TYPE、TTL、HGET、HGETALL、LRANGE、SMEMBERS、ZRANGE 或 SLOWLOG GET 操作已批准的键。",
+      "mongoValidationFailed": "请输入 db.'<集合>'.find('<JSON 过滤条件>', '<JSON 投影>')，可接 .sort('<JSON>')，或有界 db.'<集合>'.aggregate(...)，仅使用已批准字段。",
+      "quickSnippets": {
+        "label": "快捷片段",
+        "insertAriaLabel": "插入 {name} 模板",
+        "redis": {
+          "lrange": "LRANGE",
+          "hgetall": "HGETALL",
+          "smembers": "SMEMBERS",
+          "zrange": "ZRANGE",
+          "slowlog": "SLOWLOG GET"
+        },
+        "clickhouse": {
+          "filter": "条件筛选（IN / IS NOT NULL）",
+          "aggregate": "聚合统计（sum/avg/uniqExact）"
+        },
+        "mongodb": {
+          "aggregate": "有界聚合管道"
+        }
+      },
       "statementPlaceholder": "输入一条只读 SQL 语句（如 SELECT … 或 SHOW TABLES）",
       "maxRowsLabel": "最大行数",
       "maxRowsRangeError": "请输入 1 到 500 之间的整数。",
@@ -2390,6 +2412,7 @@
       "createPersonal": "保存为个人",
       "createSharedAriaLabel": "将当前语句保存为共享模板",
       "createShared": "保存为共享",
+      "viewerReadOnly": "只读观察者账号可以加载并运行已保存的查询，但不能新建已保存语句。",
       "loading": "加载中…",
       "empty": "暂无已保存的查询。",
       "retry": "重试",
@@ -2725,6 +2748,57 @@
       "unknown": "未知错误",
       "saveFailed": "保存凭据失败。",
       "removeFailed": "删除凭据失败。"
+    },
+    "secretSource": {
+      "label": "密钥来源",
+      "managed": "托管密钥库",
+      "env": "环境变量",
+      "unconfigured": "未配置密钥"
+    },
+    "vault": {
+      "title": "托管密钥库",
+      "description": "在服务端使用 AES-256-GCM 加密存储并在线轮换只读 DSN，无需重启 ControlHub。明文 DSN 仅可写入，永不回显或返回。",
+      "addButton": "存入托管密钥",
+      "refreshButton": "刷新",
+      "emptyTitle": "暂无托管密钥",
+      "emptyDescription": "可为凭据引用写入加密托管 DSN，或继续通过后端环境变量解析密钥。",
+      "keyIdLabel": "密钥版本 {keyId}",
+      "rotatedAt": "轮换于 {date}",
+      "envFallbackBadge": "存在环境变量回退",
+      "rotateButton": "轮换",
+      "deleteButton": "删除",
+      "loadFailed": "无法加载托管密钥列表。",
+      "dialog": {
+        "storeTitle": "存入托管密钥",
+        "rotateTitle": "轮换托管密钥",
+        "description": "落盘采用 AES-256-GCM 加密（AAD 绑定凭据引用）。轮换后立即驱逐已缓存连接池，并触发脱敏的 credential.rotated Webhook 事件。",
+        "refLabel": "凭据引用",
+        "refPlaceholder": "例如 ORDER_MYSQL_RO",
+        "refHint": "仅允许大写字母、数字和下划线（最长 64 个字符）。",
+        "dsnLabel": "只写 DSN",
+        "dsnPlaceholder": "输入只读数据库 DSN…",
+        "dsnHint": "只写字段：后端加密保存，不会在界面、API 响应或审计日志中再次明文显示。",
+        "cancel": "取消",
+        "saveStore": "加密存入",
+        "saveRotate": "确认轮换",
+        "saving": "正在加密保存…"
+      },
+      "deleteDialog": {
+        "title": "删除托管密钥",
+        "descriptionFallback": "确认删除「{ref}」的托管加密密钥？删除后目标连接将回退至已配置的环境变量。",
+        "descriptionFailClosed": "确认删除「{ref}」的托管加密密钥？当前无环境变量回退，绑定该引用的目标将在重新写入密钥前保持关闭。",
+        "confirm": "删除密钥",
+        "deleting": "正在删除…"
+      },
+      "validation": {
+        "refInvalid": "请输入有效的凭据引用（仅限 A–Z、0–9 和下划线，最长 64 字符）。",
+        "dsnRequired": "请输入要加密存入的只读 DSN。"
+      },
+      "feedback": {
+        "stored": "已为「{ref}」存入托管加密密钥。",
+        "rotated": "已轮换「{ref}」的托管加密密钥，并驱逐相关连接池。",
+        "deleted": "已删除「{ref}」的托管加密密钥。"
+      }
     }
   },
   "queryDisclosureSettings": {
@@ -3123,7 +3197,8 @@
     },
     "roles": {
       "admin": "管理员",
-      "editor": "编辑者"
+      "editor": "编辑者",
+      "viewer": "只读观察者"
     },
     "status": {
       "active": "已启用",
@@ -3219,10 +3294,45 @@
       "deliveryFailed": "失败（{detail}）"
     },
     "actions": {
+      "deliveries": "投递记录",
+      "hideDeliveries": "收起记录",
       "test": "测试推送",
       "testing": "发送中…",
       "edit": "编辑",
       "delete": "删除"
+    },
+    "payloadFormats": {
+      "controlhub": "ControlHub JSON",
+      "slack": "Slack",
+      "feishu": "飞书（Feishu）",
+      "dingtalk": "钉钉（DingTalk）"
+    },
+    "events": {
+      "query_access_request_submitted": "查询访问申请提交",
+      "query_access_request_approved": "查询访问申请批准",
+      "query_access_request_rejected": "查询访问申请驳回",
+      "query_access_request_revoked": "查询访问授权吊销",
+      "query_execution_killed": "查询执行被终止",
+      "user_created": "新增团队成员",
+      "user_updated": "团队成员变更",
+      "user_sessions_revoked": "成员会话已注销",
+      "credential_rotated": "凭据密钥轮换",
+      "webhook_test": "测试推送"
+    },
+    "deliveries": {
+      "title": "投递历史",
+      "refresh": "刷新",
+      "empty": "该 Webhook 尚无投递记录。",
+      "loadError": "无法加载投递历史。",
+      "statusSucceeded": "成功",
+      "statusFailed": "失败",
+      "httpStatus": "HTTP {code}",
+      "networkError": "网络错误",
+      "attempts": "{count} 次尝试",
+      "replayedFrom": "重放自 #{id}",
+      "showPayload": "载荷 JSON",
+      "replay": "重放",
+      "replaying": "重放中…"
     },
     "dialog": {
       "createTitle": "新增治理 Webhook",
@@ -3235,6 +3345,7 @@
       "secretLabel": "签名密钥（HMAC-SHA256）",
       "secretPlaceholder": "至少 16 个字符",
       "secretRotatePlaceholder": "留空以保留当前签名密钥",
+      "payloadFormatLabel": "载荷格式",
       "eventsLabel": "订阅事件",
       "activeLabel": "启用（向该地址推送匹配事件）",
       "cancel": "取消",
@@ -3258,7 +3369,9 @@
       "updated": "已更新 Webhook「{name}」。",
       "deleted": "已删除 Webhook「{name}」。",
       "testSucceeded": "向「{name}」测试推送成功（HTTP {code}，{latency}ms）。",
-      "testFailed": "向「{name}」测试推送失败（{code}，{latency}ms）。"
+      "testFailed": "向「{name}」测试推送失败（{code}，{latency}ms）。",
+      "replaySucceeded": "已重放「{name}」的投递记录 #{id}（HTTP {code}）。",
+      "replayFailed": "已重放「{name}」的投递记录 #{id}，但投递失败（{detail}）。"
     }
   }
 }

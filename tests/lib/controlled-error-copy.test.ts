@@ -68,4 +68,35 @@ describe("controlledErrorCopy", () => {
       controlledErrorCopy(translator(en), { status: 401 }),
     ).toBe("Authentication failed. Please sign in again.");
   });
+
+  it("maps v0.8.0 vault and webhook delivery controlled codes in en and zh-CN", () => {
+    expect(CONTROLLED_ERROR_CODES).toContain("query_credential_secret_not_found");
+    expect(CONTROLLED_ERROR_CODES).toContain("webhook_delivery_not_found");
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 404,
+        code: "query_credential_secret_not_found",
+      }),
+    ).toBe("Managed credential secret not found.");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 404,
+        code: "query_credential_secret_not_found",
+      }),
+    ).toBe("未找到对应的托管凭据密钥。");
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 404,
+        code: "webhook_delivery_not_found",
+      }),
+    ).toBe("Webhook delivery record not found.");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 404,
+        code: "webhook_delivery_not_found",
+      }),
+    ).toBe("未找到对应的 Webhook 投递记录。");
+  });
 });

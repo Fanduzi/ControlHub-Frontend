@@ -55,6 +55,69 @@ import { QueryExecuteError, isRetryableControlledErrorCode } from "@/services/qu
 import type { QueryExecutePaginationResponse, QueryExecuteResponse } from "@/types/query-execution";
 import type { QuerySavedStatementParameterDefinition } from "@/types/query-saved-statement";
 
+export type EngineQuickSnippet = {
+  id: string;
+  labelKey: string;
+  statement: string;
+};
+
+const ENGINE_QUICK_SNIPPETS: Readonly<Record<string, readonly EngineQuickSnippet[]>> = {
+  redis: [
+    {
+      id: "redis-lrange",
+      labelKey: "redis.lrange",
+      statement: "LRANGE <key> 0 19",
+    },
+    {
+      id: "redis-hgetall",
+      labelKey: "redis.hgetall",
+      statement: "HGETALL <key>",
+    },
+    {
+      id: "redis-smembers",
+      labelKey: "redis.smembers",
+      statement: "SMEMBERS <key>",
+    },
+    {
+      id: "redis-zrange",
+      labelKey: "redis.zrange",
+      statement: "ZRANGE <key> 0 19 WITHSCORES",
+    },
+    {
+      id: "redis-slowlog",
+      labelKey: "redis.slowlog",
+      statement: "SLOWLOG GET 10",
+    },
+  ],
+  clickhouse: [
+    {
+      id: "clickhouse-filter",
+      labelKey: "clickhouse.filter",
+      statement:
+        "SELECT *\nFROM <table>\nWHERE <column> IN ('value_a', 'value_b')\n  AND <column> IS NOT NULL\nLIMIT 50",
+    },
+    {
+      id: "clickhouse-aggregate",
+      labelKey: "clickhouse.aggregate",
+      statement:
+        "SELECT\n  <group_col>,\n  count() AS row_count,\n  sum(<metric_col>) AS total_val,\n  avg(<metric_col>) AS avg_val,\n  min(<metric_col>) AS min_val,\n  max(<metric_col>) AS max_val,\n  uniqExact(<id_col>) AS unique_ids\nFROM <table>\nGROUP BY <group_col>\nLIMIT 50",
+    },
+  ],
+  mongodb: [
+    {
+      id: "mongodb-aggregate",
+      labelKey: "mongodb.aggregate",
+      statement:
+        'db.<collection>.aggregate([{"$match": {"<field>": {"$eq": "<value>"}}}, {"$group": {"_id": "$<group_field>", "count": {"$sum": 1}}}, {"$limit": 10}])',
+    },
+  ],
+};
+
+export function getEngineQuickSnippets(engine?: string): readonly EngineQuickSnippet[] {
+  if (!engine) return [];
+  return ENGINE_QUICK_SNIPPETS[engine.trim().toLowerCase()] ?? [];
+}
+
 export function WorksheetParameterInputs({
   worksheetId,
   parameters,
@@ -301,6 +364,7 @@ export function ReadyWorksheet({
   const draftResult = parseMaxRowsDraft(maxRowsDraft);
   const redis = engine === "redis";
   const mongo = engine === "mongodb";
+  const quickSnippets = getEngineQuickSnippets(engine);
   const canRun = runEnabled && (redis || draftResult.valid);
   const statementLabel = t(redis ? "editor.redisCommandLabel" : "editor.statementLabel");
   const [runScope, setRunScope] = useState<WorksheetRunScope>("document");
@@ -545,9 +609,41 @@ export function ReadyWorksheet({
         </p>
       )}
       <div className="border-b border-border bg-muted/20 p-3">
-        <label className="mb-1 block font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
-          {statementLabel}
-        </label>
+        <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
+          <label className="block font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            {statementLabel}
+          </label>
+          {!templateMode && quickSnippets.length > 0 && (
+            <div
+              className="flex flex-wrap items-center gap-1.5"
+              role="group"
+              aria-label={t("editor.quickSnippets.label")}
+              data-testid="engine-quick-snippets"
+            >
+              <span className="text-[11px] text-muted-foreground">
+                {t("editor.quickSnippets.label")}:
+              </span>
+              {quickSnippets.map((snippet) => {
+                const snippetLabel = t(`editor.quickSnippets.${snippet.labelKey}`);
+                return (
+                  <button
+                    key={snippet.id}
+                    type="button"
+                    disabled={isExecuting || explainLoading}
+                    aria-label={t("editor.quickSnippets.insertAriaLabel", {
+                      name: snippetLabel,
+                    })}
+                    title={snippet.statement}
+                    onClick={() => onStatementChange(snippet.statement)}
+                    className="ch-interactive rounded border border-border bg-background px-2 py-0.5 font-mono text-[11px] text-muted-foreground transition-colors hover:border-primary/40 hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
+                  >
+                    {snippetLabel}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
         {metadataError ? (
           <div
             role="alert"

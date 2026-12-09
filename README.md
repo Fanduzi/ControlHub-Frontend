@@ -1,14 +1,17 @@
-# ControlHub Frontend
+# ControlHub Frontend (`v0.8.0`)
 
-Phase 4 static SPA frontend for the unified resource console. The app is built with Vite 8, React 19, React Router v7, TanStack Query v5, TypeScript, Tailwind CSS v4, shadcn/ui primitives, TanStack Table, React Hook Form, Zod, `use-intl`, and Vitest, and is served directly by the Go server (`cmd/server`) with its embedded Console BFF (`internal/consolebff`).
+Static operator console SPA for **ControlHub** — built with **Vite 8**, **React 19**, **React Router v7**, **TanStack Query v5**, TypeScript, Tailwind CSS v4, shadcn/ui (`@base-ui/react`), CodeMirror 6, `@xyflow/react`, `use-intl` (zh-CN / en), Vitest, and Playwright.
 
-## Product shell
+In production, `dist/` is embedded directly into the pure-Go ControlHub single binary (`cmd/server`) via `go:embed` (`-tags console_embed`) and served behind its in-process same-origin Console BFF (`internal/consolebff`) — **zero Node.js runtime in production**, strict **7-file initial JS preload graph** (`6 modulepreload + 1 entry module`), zero chunk-size warnings, and lazy route-level code splitting for heavy editors and topology canvases.
 
-- Shared `AppShell` across overview, resources, CMDB, databases, audits, and settings
-- Dense table-first layout with right-side detail sheets for list interactions
-- Full `/resources/[id]` page for deeper inspection
-- Resource create/edit/detail flows manage immutable origin, aliases, and external identifiers
-- One accent color, border-led separation, minimal shadow usage
+## Highlights (`v0.8.0`)
+
+- **6-Engine Zero-Trust Query Workbench (`/query`)**: Governed read-only execution across **MySQL, TiDB, PostgreSQL, ClickHouse, Redis, and MongoDB** — server-enforced read-only guards, native Explain plans, governed result paging, typed parameterized saved statements, PostgreSQL composite connection/schema context, active-query kill controls, and non-intrusive engine quick snippets (`LRANGE`/`HGETALL`/`SMEMBERS`/`ZRANGE`/`SLOWLOG GET`, ClickHouse `IN`/`IS NOT NULL` & aggregate templates, bounded MongoDB `aggregate(...)` pipelines).
+- **Managed Credential Vault (`/settings/query-credentials`)**: Write-only AES-256-GCM encrypted target credential secret storage and live rotation without server restarts, per-target secret-source badges (`Managed Vault` / `Environment` / `Unconfigured`), immediate pool eviction, and fallback-aware deletion — while keeping `/query-targets/{id}/credential` strictly metadata-only.
+- **Role-Based Access Control (`admin` / `editor` / `viewer`)**: Full team member lifecycle on `/settings/users`, OIDC/SSO + local authentication, self-service password & session revocation, and role-aware read-only UI guards across personal AI tokens, named inventory views, saved investigations, and saved statements backed by authoritative server `403 forbidden` enforcement.
+- **Governance Webhooks with Multi-Channel Adapters & Replay (`/settings/webhooks`)**: SSRF-protected, HMAC-SHA256 signed outbound webhooks with **ControlHub JSON**, **Slack**, **Feishu**, and **DingTalk** payload formats, `credential.rotated` subscriptions, expandable per-webhook **Delivery History**, sanitized JSON payload inspection, and one-click **Delivery Replay**.
+- **Unified Inventory, Topology & Investigations (`/overview`, `/resources`, `/databases`, `/topology`, `/investigations`, `/audits`)**: Dense table-first CMDB inventory with saved views, CSV/JSON inventory ingestion preview, interactive dependency graph, deployment & service investigations with immutable captures and re-runs, governed CSV/JSON audit export, and admin System Diagnostics.
+- **BYOA Copilot Drawer**: Built-in Bring-Your-Own-Agent drawer paired over loopback with `controlhub-agent-bridge` for local coding/ops agents, plus personal scoped MCP token management (`/settings/machine-principals`).
 
 ## Screenshots
 
@@ -22,14 +25,22 @@ Phase 4 static SPA frontend for the unified resource console. The app is built w
 
 ## Routes
 
-- `/login`
-- `/overview`
-- `/resources`
-- `/resources/[id]`
+- `/login` — local credentials and optional OIDC/SSO sign-in
+- `/overview` — attention queue, posture metrics, environment lanes, recent audits
+- `/resources` & `/resources/[id]` — unified CMDB inventory, saved views, ingestion, detail sheets, and service/deployment investigations
 - `/cmdb` — retained bookmark notice linking to `/resources`
-- `/databases`
-- `/audits`
-- `/settings`
+- `/databases` — database clusters and instances workbench
+- `/query` — 6-engine zero-trust query workbench
+- `/topology` — interactive environment dependency graph
+- `/investigations` & `/investigations/[id]` — saved personal and team-shared investigation captures
+- `/audits` — audit event timeline with governed CSV/JSON export
+- `/settings` — appearance, account security, system diagnostics, environments, owners, roles, and dictionaries
+- `/settings/users` — admin team member management (`admin` / `editor` / `viewer`)
+- `/settings/query-credentials` — query credential metadata operations & AES-256-GCM managed vault secrets
+- `/settings/query-disclosure-policies` — schema disclosure policy management
+- `/settings/query-approvals` — time-bounded query access and export exception approvals
+- `/settings/webhooks` — SSRF-protected governance webhooks, channel adapters, delivery history, and replay
+- `/settings/machine-principals` — personal AI/MCP tokens and admin service principals
 
 Unmatched routes use the localized root `app/not-found.tsx` boundary. Missing
 or archived resource detail IDs use the console-localized boundary at
@@ -37,7 +48,7 @@ or archived resource detail IDs use the console-localized boundary at
 
 ## Console BFF (Operator Sessions)
 
-Phase 38X-1C establishes a same-origin Console BFF boundary, hosted in-process inside the Go `cmd/server` binary (`internal/consolebff` in the backend repository) with zero Node.js runtime in production. Interactive login (`app/login`) posts to `/api/operator-session`, which calls the backend login handler in-process and seals the Backend Bearer Credential into an HttpOnly Operator Session cookie (`controlhub.operator-session`, `SameSite=Strict`, eight-hour maximum age, AES-256-GCM with an active key plus a short previous-key rotation window of 15 minutes). The login and session responses return trusted operator identity and role — never a bearer token. Browser client fetches without client Authorization use `/api/proxy/*`, which attaches the server-held credential in-process and rejects client-supplied `Authorization` headers, blocked prefixes such as `auth/*`, and unsafe cross-origin requests. The Go server's Console page gate accepts a valid unexpired Operator Session; forged, tampered, unknown-key, or expired cookies fail closed to login while preserving the protected path and query through re-authentication. UI sign-out is fail-closed: the console leaves for `/login` only after the BFF confirms the session cookie is cleared, then hard-navigates there via `window.location.replace`; a failed logout (network or non-2xx) keeps the operator in the console with a controlled error instead of presenting a logged-out UI while the session survives. A backend login rate limit (HTTP 429) is surfaced as the controlled `login_rate_limited` outcome with `Retry-After: 60`, and the login page renders the localized too-many-attempts message. There is no open `/__api` rewrite to the backend; browser API access is only via `/api/proxy`. Admin presentation gates read the same-origin sealed-session response and do not trust browser storage or readable role cookies.
+ControlHub uses a same-origin Console BFF boundary hosted in-process inside the Go `cmd/server` binary (`internal/consolebff` in the backend repository) with zero Node.js runtime in production. Interactive login (`app/login`) posts to `/api/operator-session` (or completes `/api/operator-session/oidc/start`), which calls the backend authentication handler in-process and seals the Backend Bearer Credential into an HttpOnly Operator Session cookie (`controlhub.operator-session`, `SameSite=Strict`, eight-hour maximum age, AES-256-GCM with an active key plus a short previous-key rotation window of 15 minutes). The login and session responses return trusted operator identity and role (`admin` / `editor` / `viewer`) — never a bearer token. Browser client fetches without client Authorization use `/api/proxy/*`, which attaches the server-held credential in-process and rejects client-supplied `Authorization` headers, blocked prefixes such as `auth/*`, and unsafe cross-origin requests. The Go server's Console page gate accepts a valid unexpired Operator Session; forged, tampered, unknown-key, or expired cookies fail closed to login while preserving the protected path and query through re-authentication. UI sign-out is fail-closed: the console leaves for `/login` only after the BFF confirms the session cookie is cleared, then hard-navigates there via `window.location.replace`; a failed logout (network or non-2xx) keeps the operator in the console with a controlled error instead of presenting a logged-out UI while the session survives. A backend login rate limit (HTTP 429) is surfaced as the controlled `login_rate_limited` outcome with `Retry-After: 60`, and the login page renders the localized too-many-attempts message. There is no open `/__api` rewrite to the backend; browser API access is only via `/api/proxy`. Role presentation gates read the same-origin sealed-session response and never trust browser storage or readable role cookies.
 
 ### BFF environment (configured on Go `cmd/server`)
 

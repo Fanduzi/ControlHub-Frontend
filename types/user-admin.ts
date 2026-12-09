@@ -1,4 +1,4 @@
-export type ManagedUserRole = "admin" | "editor";
+export type ManagedUserRole = "admin" | "editor" | "viewer";
 
 export type ManagedUserStatusFilter = "all" | "active" | "disabled";
 

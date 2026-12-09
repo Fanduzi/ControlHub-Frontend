@@ -48,6 +48,9 @@ export type QueryConnectionTestResult = {
     "schema_unavailable" | "timeout" | "connection_failed" | "version_unsupported";
 };
 
+/** Source used to resolve the target's runtime DSN secret. */
+export type QueryCredentialSecretSource = "managed" | "env" | "unconfigured";
+
 export type QueryCredentialStatusResponse = {
   resourceId: number;
   configured: boolean;
@@ -60,6 +63,25 @@ export type QueryCredentialStatusResponse = {
   message: string;
   database?: string;
   defaultSchema?: string;
+  secretSource?: QueryCredentialSecretSource;
+};
+
+/**
+ * API-safe metadata projection for an AES-256-GCM encrypted managed query
+ * credential secret. Never exposes DSN, password, host, port, or ciphertext.
+ */
+export type QueryCredentialSecretSummary = {
+  credentialRef: string;
+  keyId: string;
+  updatedByUserId: number;
+  rotatedAt: string;
+  createdAt: string;
+  updatedAt: string;
+  hasEnvFallback: boolean;
+};
+
+export type QueryCredentialSecretListResponse = {
+  items: QueryCredentialSecretSummary[];
 };
 
 export type QueryCredentialBatchStatusResponse = {
