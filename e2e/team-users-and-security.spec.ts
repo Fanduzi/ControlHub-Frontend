@@ -105,9 +105,20 @@ test.describe("Team member management and self-service account security", () => 
       // Navigate to /settings -> Account Security: wrong current password stays signed in (403 invalid_credentials).
       await memberPage.goto("/settings");
       await memberPage.getByRole("button", { name: "Change password" }).click();
-      await memberPage.getByLabel("Current password", { exact: true }).fill("WrongCurrentPass!");
-      await memberPage.getByLabel("New password", { exact: true }).fill(rotatedPass);
-      await memberPage.getByLabel("Confirm new password", { exact: true }).fill(rotatedPass);
+      const pwDialog = memberPage.getByRole("dialog");
+      await expect(pwDialog).toBeVisible();
+      await expect(
+        pwDialog.getByLabel("Current password", { exact: true }),
+      ).toBeFocused();
+      await pwDialog
+        .getByLabel("Current password", { exact: true })
+        .fill("WrongCurrentPass!");
+      await pwDialog
+        .getByLabel("New password", { exact: true })
+        .fill(rotatedPass);
+      await pwDialog
+        .getByLabel("Confirm new password", { exact: true })
+        .fill(rotatedPass);
       const wrongResp = memberPage.waitForResponse(
         (res) =>
           res.request().method() === "POST" &&

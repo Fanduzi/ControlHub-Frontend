@@ -342,7 +342,13 @@
       "invalidCredentials": "邮箱或密码无效。",
       "sessionExpired": "会话已结束，请重新登录。",
       "tooManyAttempts": "登录尝试次数过多，请稍后再试。",
+      "oidcFailed": "单点登录失败，请重试或使用本地账号登录。",
+      "oidcAccountUnavailable": "您的 SSO 账号尚未在 ControlHub 中启用，请联系管理员预先创建或激活账号。",
       "unknown": "未知错误"
+    },
+    "sso": {
+      "divider": "或使用单点登录",
+      "continueWith": "使用 {provider} 登录"
     },
     "notices": {
       "passwordChanged": "密码已更新，请使用新密码重新登录。",
@@ -431,7 +437,9 @@
       "unauthorized": "认证失败。请重新登录。",
       "unsupported_limit_offset_form": "不支持该分页写法。",
       "user_email_conflict": "该邮箱已被注册。",
-      "validation_failed": "校验失败。请检查请求后重试。"
+      "validation_failed": "校验失败。请检查请求后重试。",
+      "webhook_not_found": "未找到对应的治理 Webhook。",
+      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。"
     }
   },
   "notFound": {
@@ -806,6 +814,29 @@
         "adminAction": "管理团队成员",
         "nonAdminCopy": "由管理员管理。如需新增或修改成员账号，请联系管理员。"
       },
+      "webhooks": {
+        "title": "治理 Webhook",
+        "description": "针对查询审批、紧急终止查询与成员变更推送带 HMAC 签名的出站事件通知。",
+        "adminAction": "管理 Webhook",
+        "nonAdminCopy": "由管理员管理。如需配置出站 Webhook，请联系管理员。"
+      },
+      "diagnostics": {
+        "title": "系统诊断",
+        "description": "实时查看服务就绪状态、Schema 迁移版本、审计与证据失败计数以及密码哈希迁移进度。",
+        "refresh": "刷新诊断",
+        "refreshing": "刷新中…",
+        "loadError": "暂时无法加载系统诊断信息。",
+        "readinessLabel": "服务就绪状态",
+        "ready": "就绪",
+        "notReady": "未就绪",
+        "schemaLabel": "Schema 版本",
+        "schemaValue": "v{current} / v{expected}",
+        "authAuditFailuresLabel": "认证审计持久化失败",
+        "authAuditSuppressedLabel": "未受信凭证限流审计数",
+        "queryEvidenceFailuresLabel": "查询证据持久化失败",
+        "legacyHashCountLabel": "旧版非 Argon2id 哈希数",
+        "checkedAt": "检查于 {timestamp}"
+      },
       "disclosurePolicies": {
         "eyebrow": "设置",
         "title": "结果披露策略",
@@ -980,7 +1011,15 @@
         "remove": "删除"
       },
       "emptyTitle": "暂无审计事件",
-      "emptyDescription": "资源变更被捕获后，审计记录会显示在这里。"
+      "emptyDescription": "资源变更被捕获后，审计记录会显示在这里。",
+      "export": {
+        "csvButton": "导出 CSV",
+        "jsonButton": "导出 JSON",
+        "exporting": "导出中…",
+        "succeeded": "已导出 {count} 条审计记录（{format}）。",
+        "truncated": "已导出 {count} / {total} 条匹配审计记录（单次上限 {count} 条），可缩小筛选条件后导出更早记录。",
+        "failed": "审计记录导出失败。"
+      }
     }
   },
   "detailSheet": {
@@ -3153,6 +3192,73 @@
       "updated": "已更新操作员账号 {email}。",
       "passwordReset": "已重置 {email} 的密码，相关活跃会话已注销。",
       "sessionsRevoked": "已注销 {email} 的全部活跃会话。"
+    }
+  },
+  "webhookManagement": {
+    "eyebrow": "设置",
+    "title": "治理 Webhook",
+    "description": "配置具备 SSRF 防护与 HMAC-SHA256 签名的出站 Webhook，用于接收高价值治理事件通知。",
+    "backToSettings": "返回设置",
+    "restrictedTitle": "需要管理员权限",
+    "restrictedDescription": "仅 ControlHub 管理员可查看或配置治理 Webhook。",
+    "createButton": "新增 Webhook",
+    "emptyTitle": "暂无治理 Webhook",
+    "emptyDescription": "新增出站 Webhook 以接收查询审批、紧急终止查询与成员变更的签名通知。",
+    "columns": {
+      "name": "名称",
+      "events": "订阅事件",
+      "status": "状态",
+      "lastDelivery": "最近投递",
+      "actions": "操作"
+    },
+    "status": {
+      "active": "已启用",
+      "paused": "已暂停",
+      "neverDelivered": "尚无投递记录",
+      "deliveryOk": "成功（HTTP {code}）",
+      "deliveryFailed": "失败（{detail}）"
+    },
+    "actions": {
+      "test": "测试推送",
+      "testing": "发送中…",
+      "edit": "编辑",
+      "delete": "删除"
+    },
+    "dialog": {
+      "createTitle": "新增治理 Webhook",
+      "editTitle": "编辑治理 Webhook",
+      "description": "签名密钥在落盘时加密存储，保存后不会再次明文展示。",
+      "nameLabel": "名称",
+      "namePlaceholder": "例如：运维告警接收端",
+      "urlLabel": "目标 URL",
+      "urlPlaceholder": "https://hooks.example.com/controlhub",
+      "secretLabel": "签名密钥（HMAC-SHA256）",
+      "secretPlaceholder": "至少 16 个字符",
+      "secretRotatePlaceholder": "留空以保留当前签名密钥",
+      "eventsLabel": "订阅事件",
+      "activeLabel": "启用（向该地址推送匹配事件）",
+      "cancel": "取消",
+      "save": "保存 Webhook",
+      "saving": "保存中…"
+    },
+    "deleteDialog": {
+      "title": "删除 Webhook",
+      "description": "确认永久删除「{name}」？删除后将不再向该地址推送事件。",
+      "confirm": "删除 Webhook",
+      "deleting": "删除中…"
+    },
+    "validation": {
+      "nameRequired": "请输入 Webhook 名称。",
+      "urlRequired": "请输入目标 URL。",
+      "secretLength": "签名密钥长度需在 16 到 256 字节之间。",
+      "eventsRequired": "请至少选择一个治理事件。"
+    },
+    "feedback": {
+      "created": "已创建 Webhook「{name}」。",
+      "updated": "已更新 Webhook「{name}」。",
+      "deleted": "已删除 Webhook「{name}」。",
+      "testSucceeded": "向「{name}」测试推送成功（HTTP {code}，{latency}ms）。",
+      "testFailed": "向「{name}」测试推送失败（{code}，{latency}ms）。"
     }
   }
 }

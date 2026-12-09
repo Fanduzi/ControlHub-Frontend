@@ -44,6 +44,8 @@ export default function AuditsPage() {
         return {
           forbidden: false as const,
           events: [],
+          environmentId: null as number | null,
+          targetResourceId: null as number | null,
           pageInfo: {
             page: parsedParams.page ?? 1,
             pageSize: parsedParams.pageSize ?? 10,
@@ -58,7 +60,13 @@ export default function AuditsPage() {
       try {
         const { items: events, pageInfo } =
           await listAuditEventViewModels(params);
-        return { forbidden: false as const, events, pageInfo };
+        return {
+          forbidden: false as const,
+          events,
+          environmentId: params.environmentId ?? null,
+          targetResourceId: params.targetResourceId ?? null,
+          pageInfo,
+        };
       } catch (error) {
         // Audit reads are admin-only server-side. Editors who reach this
         // route directly get a localized forbidden notice instead of the
@@ -105,7 +113,12 @@ export default function AuditsPage() {
         title={t("pages.audits.title")}
         description={t("pages.audits.description")}
       />
-      <AuditTable events={query.data.events} pageInfo={query.data.pageInfo} />
+      <AuditTable
+        events={query.data.events}
+        pageInfo={query.data.pageInfo}
+        environmentId={query.data.environmentId}
+        targetResourceId={query.data.targetResourceId}
+      />
     </div>
   );
 }

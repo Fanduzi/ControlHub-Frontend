@@ -40,18 +40,53 @@ export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [oidcProvider, setOidcProvider] = useState<{
+    enabled: boolean;
+    displayName: string;
+  } | null>(null);
+
   useEffect(() => {
+    let active = true;
     const timeout = window.setTimeout(() => {
       const reason = new URLSearchParams(window.location.search).get("reason");
       if (reason === "session-expired") {
         setError(t("errors.sessionExpired"));
+      } else if (reason === "oidc-failed") {
+        setError(t("errors.oidcFailed"));
+      } else if (reason === "oidc-account-unavailable") {
+        setError(t("errors.oidcAccountUnavailable"));
       } else if (reason === "password-changed") {
         setNotice(t("notices.passwordChanged"));
       } else if (reason === "sessions-revoked") {
         setNotice(t("notices.sessionsRevoked"));
       }
     }, 0);
-    return () => window.clearTimeout(timeout);
+
+    fetch("/api/operator-session/auth-methods", { cache: "no-store" })
+      .then((res) =>
+        res && res.ok && typeof res.json === "function" ? res.json() : null,
+      )
+      .then((body: unknown) => {
+        if (!active || !body || typeof body !== "object") return;
+        const oidc = (body as { oidc?: { enabled?: unknown; displayName?: unknown } }).oidc;
+        if (oidc?.enabled === true) {
+          setOidcProvider({
+            enabled: true,
+            displayName:
+              typeof oidc.displayName === "string" && oidc.displayName.trim().length > 0
+                ? oidc.displayName.trim()
+                : "SSO",
+          });
+        }
+      })
+      .catch(() => {
+        // Optional discovery: fail quietly so local login stays available.
+      });
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeout);
+    };
   }, [t]);
 
   const loginSchema = z.object({
@@ -245,6 +280,24 @@ export default function LoginPage() {
                 />
               </Button>
             </form>
+
+            {oidcProvider?.enabled ? (
+              <div className="mt-5 space-y-3">
+                <div className="relative flex items-center justify-center">
+                  <div className="h-px w-full bg-border" />
+                  <span className="bg-card px-2 text-xs uppercase tracking-wider text-muted-foreground whitespace-nowrap">
+                    {t("sso.divider")}
+                  </span>
+                  <div className="h-px w-full bg-border" />
+                </div>
+                <a
+                  href={`/api/operator-session/oidc/start?from=${encodeURIComponent(postLoginPath())}`}
+                  className="inline-flex h-9 w-full items-center justify-center rounded-md border border-border bg-background px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+                >
+                  {t("sso.continueWith", { provider: oidcProvider.displayName })}
+                </a>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
       </div>

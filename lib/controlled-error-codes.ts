@@ -77,6 +77,8 @@ export const CONTROLLED_ERROR_CODES = [
   "unsupported_limit_offset_form",
   "user_email_conflict",
   "validation_failed",
+  "webhook_not_found",
+  "webhook_url_forbidden",
 ] as const;
 
 export type ControlledErrorCode = (typeof CONTROLLED_ERROR_CODES)[number];
