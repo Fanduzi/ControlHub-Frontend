@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { AlertCircle, Database, Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";

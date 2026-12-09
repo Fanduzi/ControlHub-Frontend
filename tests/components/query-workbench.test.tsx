@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ const stableSearchParams = new URLSearchParams();
 const stableRouter = { replace };
 const auth = vi.hoisted(() => ({ isAdmin: false }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   usePathname: () => "/query",
   useRouter: () => stableRouter,
   useSearchParams: () => stableSearchParams,
@@ -618,13 +618,13 @@ describe("QueryWorkbench execution (ready target)", () => {
     messages: Record<string, unknown> = enMessages,
   ) {
     return render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <QueryWorkbench
           targets={[target]}
           pageInfo={pageInfoFor([target])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
   }
 
@@ -669,13 +669,13 @@ describe("QueryWorkbench execution (ready target)", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[lockedTarget]}
           pageInfo={pageInfoFor([lockedTarget])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Blocker")).toBeInTheDocument();
@@ -1039,13 +1039,13 @@ describe("QueryWorkbench initial worksheet mount", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={targets}
           pageInfo={pageInfoFor(targets)}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(worksheetTabs()).toHaveLength(1);
@@ -1197,13 +1197,13 @@ describe("QueryWorkbench target switching (ready targets)", () => {
 
   function renderWithTargets(targets: QueryTarget[] = buildSwitchTargets()) {
     return render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={targets}
           pageInfo={pageInfoFor(targets)}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
   }
 

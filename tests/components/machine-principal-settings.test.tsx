@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -71,9 +71,9 @@ const principal = {
 
 function renderSettings(locale = "en") {
   return render(
-    <NextIntlClientProvider locale={locale} messages={{}}>
+    <IntlProvider locale={locale} messages={{}}>
       <MachinePrincipalSettings />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
-import { useTranslations } from "next-intl";
-import { useRouter } from "next/navigation";
+import { useTranslations } from "use-intl";
+import { useRouter } from "@/lib/router";
 
 import { useEnvironment } from "@/components/providers/environment-provider";
 import { Skeleton } from "@/components/ui/skeleton";

@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -94,7 +94,7 @@ describe("Phase 38S: Select scroll arrow behavior", () => {
 describe("Phase 38S: Paging i18n labels", () => {
   it("EN: pagination.pageSize renders correct label", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <Select defaultValue="25">
           <SelectTrigger aria-label={enMessages.pagination.pageSize}>
             <SelectValue />
@@ -103,7 +103,7 @@ describe("Phase 38S: Paging i18n labels", () => {
             <SelectItem value="25">25</SelectItem>
           </SelectContent>
         </Select>
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("combobox", { name: "Rows per page" })).toBeInTheDocument();
@@ -111,7 +111,7 @@ describe("Phase 38S: Paging i18n labels", () => {
 
   it("zh-CN: pagination.pageSize renders correct label", () => {
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhCNMessages}>
+      <IntlProvider locale="zh-CN" messages={zhCNMessages}>
         <Select defaultValue="25">
           <SelectTrigger aria-label={zhCNMessages.pagination.pageSize}>
             <SelectValue />
@@ -120,7 +120,7 @@ describe("Phase 38S: Paging i18n labels", () => {
             <SelectItem value="25">25</SelectItem>
           </SelectContent>
         </Select>
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("combobox", { name: "每页行数" })).toBeInTheDocument();

@@ -136,6 +136,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Build static Console SPA
+        run: npm run build
+
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:
@@ -218,6 +221,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Build static Console SPA
+        run: npm run build
+
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         with:
@@ -276,11 +282,13 @@ jobs:
       E2E_FIXTURE_DATABASE_DSN: controlhub:controlhub_dev@tcp(127.0.0.1:3306)/controlhub_e2e?parseTime=true&charset=utf8mb4
       CONTROLHUB_E2E_FIXTURE_MODE: "1"
       JWT_SECRET: ci-e2e-secret-must-be-at-least-32b
-      APP_PORT: "8080"
-      PLAYWRIGHT_PROXY_TARGET: http://localhost:8080
-      PLAYWRIGHT_PROXY_PORT: "8081"
-      CONTROLHUB_API_BASE_URL: http://localhost:8081
-      CONTROLHUB_API_PROXY_URL: http://localhost:8081
+      APP_PORT: "3100"
+      E2E_BACKEND_URL: http://localhost:3100
+      BACKEND_URL: http://localhost:3100
+      PLAYWRIGHT_PROXY_TARGET: http://localhost:3100
+      CONTROLHUB_API_BASE_URL: http://localhost:3100
+      CONTROLHUB_API_PROXY_URL: http://localhost:3100
+      CONTROLHUB_CONSOLE_DIR: ${{ github.workspace }}/dist
       CONTROLHUB_QUERY_CREDENTIAL_LOCAL_QUERY_RO: "query_e2e_ro:ci_password@tcp(127.0.0.1:3306)/query_e2e?parseTime=true&charset=utf8mb4"
     steps:
       - name: Checkout frontend
@@ -332,6 +340,9 @@ jobs:
 
       - name: Install frontend dependencies
         run: npm ci
+
+      - name: Build static Console SPA
+        run: npm run build
 
       - name: Install goose
         working-directory: ${{ env.BACKEND_DIR }}
@@ -442,20 +453,24 @@ jobs:
           bash scripts/e2e/tidb-fixture.sh up
           cat "$E2E_TIDB_STATE_DIR/$E2E_RUN_ID/runtime.env" >> "$GITHUB_ENV"
 
-      # The full suite's backend is the TEST/CI-ONLY cmd/e2e-pg-server listener
-      # built from the pinned object: identical serverboot production graph
-      # plus the two construction-time fixture gates (PG HTTP entries +
-      # connection lister). A disposable postgres:17.10 container is provisioned
-      # with per-run secrets, seeded (labdb/labdb_other + SELECT-only ro_user +
+      - name: Run E2E preflight
+        run: npm run check:e2e-preflight
+
+      # The full suite runs against a single Go process (cmd/e2e-pg-server)
+      # built from the pinned backend object hosting the REST API, the embedded
+      # Console BFF, the built static SPA, and test-only E2E diagnostics on
+      # port 3100. A disposable postgres:17.10 container is provisioned with
+      # per-run secrets, seeded (labdb/labdb_other + SELECT-only ro_user +
       # credential/policy metadata), and its /e2e/assembly identity is verified
-      # (kind, pgEntries, runId, backendSha == pin) before the suite may run.
-      - name: Provision PG fixture + start fixture listener
+      # (kind, pgEntries, consoleHosted, runId, backendSha == pin) before the
+      # suite may run.
+      - name: Provision PG fixture + start single-process Go listener
         run: bash scripts/e2e/pg-fixture-up.sh
 
-      - name: Wait for backend health
+      - name: Wait for single-process Go Console + API health
         run: |
           for i in {1..30}; do
-            if curl -fsS http://localhost:8080/health; then
+            if curl -fsS http://localhost:3100/health && curl -fsS -o /dev/null http://localhost:3100/login; then
               exit 0
             fi
             sleep 2
@@ -464,9 +479,6 @@ jobs:
           echo "---- fixture-server.log ----"
           cat ".e2e-pg-fixture-state/${E2E_RUN_ID}/fixture-server.log" || true
           exit 1
-
-      - name: Run E2E preflight
-        run: npm run check:e2e-preflight
 
       - name: Cache Playwright browsers
         uses: actions/cache@v4

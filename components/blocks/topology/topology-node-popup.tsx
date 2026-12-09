@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, type RefObject } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { ExternalLink, X } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";

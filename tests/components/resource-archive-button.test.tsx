@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,7 +24,7 @@ vi.mock("@/services/resources", () => ({
   unarchiveResource: unarchiveMock,
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ refresh: refreshMock }),
 }));
 
@@ -67,12 +67,12 @@ function renderArchiveButton(
   onArchiveChange?: () => void,
 ) {
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <ResourceArchiveButton
         resource={resource}
         onArchiveChange={onArchiveChange}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

@@ -1,7 +1,5 @@
-"use client";
-
-import dynamic from "next/dynamic";
-import { useTranslations } from "next-intl";
+import { lazy, Suspense } from "react";
+import { useTranslations } from "use-intl";
 
 import { Skeleton } from "@/components/ui/skeleton";
 import type { SqlCodeEditorProps } from "@/components/query/sql-code-editor-client";
@@ -23,21 +21,18 @@ function SqlCodeEditorLoading() {
   );
 }
 
-const SqlCodeEditorClient = dynamic(
-  () =>
-    import("@/components/query/sql-code-editor-client").then(
-      (mod) => mod.SqlCodeEditorClient,
-    ),
-  {
-    ssr: false,
-    loading: () => <SqlCodeEditorLoading />,
-  },
+const SqlCodeEditorClientLazy = lazy(() =>
+  import("@/components/query/sql-code-editor-client").then((mod) => ({
+    default: mod.SqlCodeEditorClient,
+  })),
 );
 
 export function SqlCodeEditor(props: SqlCodeEditorProps) {
   return (
     <div className="overflow-hidden rounded-lg border border-border">
-      <SqlCodeEditorClient {...props} />
+      <Suspense fallback={<SqlCodeEditorLoading />}>
+        <SqlCodeEditorClientLazy {...props} />
+      </Suspense>
     </div>
   );
 }

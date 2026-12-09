@@ -9,11 +9,11 @@ export default defineConfig({
     globals: true,
     setupFiles: ["./tests/setup.ts"],
     css: true,
-    exclude: ["e2e/**", "node_modules/**", ".worktrees/**", "controlhub-backend/**"],
+    exclude: ["e2e/**", "dist/**", "node_modules/**", ".worktrees/**", "controlhub-backend/**"],
   },
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "."),
+      "@": path.resolve(import.meta.dirname, "."),
     },
   },
 });

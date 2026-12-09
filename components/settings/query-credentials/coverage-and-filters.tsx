@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { Filter, Layers, Loader2, Search, Trash2 } from "lucide-react";
 
 import type { QueryTarget } from "@/types/query-target";

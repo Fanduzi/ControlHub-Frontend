@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -50,9 +50,9 @@ function personalItem(overrides: Record<string, unknown> = {}) {
 
 function renderPersonal(locale = "en") {
   return render(
-    <NextIntlClientProvider locale={locale} messages={{}}>
+    <IntlProvider locale={locale} messages={{}}>
       <MachinePersonalTokens />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

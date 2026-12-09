@@ -1,16 +1,15 @@
 /**
  * Playwright API helpers for authenticated backend requests.
  *
- * All calls go through the api-proxy (localhost:8081) so they are
- * recorded the same way as browser-initiated requests.
+ * All calls target the single-process Go E2E fixture (default localhost:3100)
+ * so they are recorded the same way as browser-initiated requests.
  */
 
 import { resolveFixtureIdentity, type FixtureRole } from "./harness/fixtures";
 
 const API_BASE =
   process.env.CONTROLHUB_API_PROXY_URL ??
-  process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8081";
+  "http://localhost:3100";
 
 // ── Types ────────────────────────────────────────────────────────────
 

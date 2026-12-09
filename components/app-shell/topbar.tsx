@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Bell, Bot, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useRouter, useSearchParams } from "@/lib/router";
+import { useTranslations } from "use-intl";
 
 import { byoaStatusDotClass, useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
@@ -41,7 +41,7 @@ import { CreateResourceSheet } from "@/components/resources/create-resource-shee
 import { consoleNavigation, getConsoleSectionId } from "@/lib/navigation";
 import { useAdminRole } from "@/lib/auth-role";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
-import type { OperatorSessionIdentity } from "@/lib/operator-session/server-identity";
+import type { OperatorSessionIdentity } from "@/types/operator-session";
 
 type TopbarProps = {
   pathname: string;

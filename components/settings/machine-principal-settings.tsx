@@ -1,6 +1,6 @@
 "use client";
 
-import { useLocale } from "next-intl";
+import { useLocale } from "use-intl";
 import { FormEvent, useEffect, useRef, useState } from "react";
 
 import { CopyMorphIcon } from "@/components/motion/icon-morph";

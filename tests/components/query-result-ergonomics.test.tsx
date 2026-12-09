@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,9 +38,9 @@ function col(
 
 function renderIntl(ui: React.ReactElement) {
   return render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <IntlProvider locale="en" messages={enMessages}>
       {ui}
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -136,7 +136,7 @@ describe("M16 Query Result Grid Ergonomics", () => {
 
       // Clean exportable page: hiding all-NULL column leaves whole-page JSON export intact.
       rerender(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <ResultTable
             key="clean-export"
             columns={[col("id", "BIGINT"), col("all_null", "VARCHAR")]}
@@ -145,7 +145,7 @@ describe("M16 Query Result Grid Ergonomics", () => {
             exportEnabled
             pageViewEnabled
           />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
 
       await user.click(screen.getByRole("button", { name: "Visible columns" }));

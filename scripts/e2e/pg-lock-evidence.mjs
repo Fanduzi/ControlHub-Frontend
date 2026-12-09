@@ -1,7 +1,3 @@
-import { spawn } from "node:child_process";
-import { randomBytes } from "node:crypto";
-import { once } from "node:events";
-import { createServer } from "node:net";
 import { chromium, expect } from "@playwright/test";
 
 const [backend] = process.argv.slice(2);
@@ -12,23 +8,10 @@ if (upstream.protocol !== "http:" || upstream.hostname !== "127.0.0.1" || !upstr
 let input = "";
 for await (const chunk of process.stdin) input += chunk;
 const { database, humanStatement, evidence: [blocked, unobserved, human] } = JSON.parse(input);
-const portProbe = createServer().listen(0, "127.0.0.1");
-await once(portProbe, "listening");
-const { port } = portProbe.address();
-await new Promise((resolve) => portProbe.close(resolve));
-const origin = `http://127.0.0.1:${port}`;
-const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port)], {
-  stdio: ["ignore", process.stderr, process.stderr],
-  env: { ...process.env, NODE_ENV: "development", CONTROLHUB_API_BASE_URL: backend,
-    CONTROLHUB_BFF_CONSOLE_ORIGIN: origin, CONTROLHUB_BFF_SESSION_KEY: randomBytes(32).toString("base64"), CONTROLHUB_BFF_SECURE_COOKIES: "false" },
-});
-const exited = once(next, "exit");
+const origin = upstream.origin;
 let browser;
 try {
-  await expect.poll(async () => {
-    if (next.exitCode !== null) throw Error("Console exited before the lock evidence check");
-    try { return (await fetch(`${origin}/login`)).status; } catch { return 0; }
-  }, { timeout: 90_000 }).toBe(200);
+  expect((await fetch(`${origin}/login`)).status).toBe(200);
   browser = await chromium.launch();
   const owner = await login("pghttp-admin@example.com");
   const other = await login("pg-lock-other@example.invalid");
@@ -61,8 +44,6 @@ try {
   console.log(`PASS Chromium: precise lock and insufficient-evidence timestamps, own history details, execution ${blocked.executionId} hidden from another user`);
 } finally {
   await browser?.close();
-  if (next.exitCode === null) next.kill("SIGTERM");
-  await exited;
 }
 
 async function login(email) {

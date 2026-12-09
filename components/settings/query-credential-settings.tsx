@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { Loader2, Shield } from "lucide-react";
 
 import type { QueryTarget } from "@/types/query-target";

@@ -15,7 +15,7 @@ function t(key: string) {
 
 (t as unknown as { has: (key: string) => boolean }).has = (key: string) => key in keys;
 
-vi.mock("next-intl", () => ({
+vi.mock("use-intl", () => ({
   useLocale: () => "en",
   useTranslations: () => t,
 }));

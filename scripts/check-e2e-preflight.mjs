@@ -2,7 +2,7 @@
 
 import { execSync } from "node:child_process";
 
-const E2E_PORTS = [3100, 8081];
+const E2E_PORTS = [3100];
 
 export function parseLsofOutput(output) {
   if (!output || !output.trim()) return [];
@@ -27,7 +27,7 @@ export function formatPortWarning(port, listeners) {
   const details = listeners
     .map((l) => `    PID ${l.pid} (${l.command})`)
     .join("\n");
-  return `  :${port} — ${listeners.length} listener(s)\n${details}\n    Stale processes can break E2E proxy recording if :3100 was started without CONTROLHUB_API_BASE_URL=http://localhost:8081`;
+  return `  :${port} — ${listeners.length} listener(s)\n${details}\n    Stale processes on :3100 can block or masquerade as the single-process Go E2E fixture listener`;
 }
 
 export function shouldFailPreflight({ strict, listeners }) {

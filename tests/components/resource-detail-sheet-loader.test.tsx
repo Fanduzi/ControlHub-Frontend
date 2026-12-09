@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -35,7 +35,7 @@ vi.mock("@/services/resources", () => ({
   unarchiveResource: unarchiveMock,
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ push: vi.fn(), refresh: refreshMock }),
 }));
 
@@ -130,13 +130,13 @@ describe("ResourceDetailSheetLoader", () => {
 
   it("does not fetch detail data until the sheet opens", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheetLoader
           open={false}
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(mockedGetResourceViewModel).not.toHaveBeenCalled();
@@ -146,13 +146,13 @@ describe("ResourceDetailSheetLoader", () => {
     mockedGetResourceViewModel.mockResolvedValue(activeDetail);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheetLoader
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -171,13 +171,13 @@ describe("ResourceDetailSheetLoader", () => {
     archiveMock.mockResolvedValue(archivedDetail);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheetLoader
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => expect(mockedGetResourceViewModel).toHaveBeenCalledTimes(1));
@@ -198,13 +198,13 @@ describe("ResourceDetailSheetLoader", () => {
     unarchiveMock.mockResolvedValue(activeDetail);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheetLoader
           open
           onOpenChange={() => undefined}
           resource={archivedResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => expect(mockedGetResourceViewModel).toHaveBeenCalledTimes(1));
@@ -227,13 +227,13 @@ describe("ResourceDetailSheetLoader", () => {
     archiveMock.mockResolvedValue(archivedDetail);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheetLoader
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => expect(mockedGetResourceViewModel).toHaveBeenCalledTimes(1));
@@ -259,13 +259,13 @@ describe("ResourceDetailSheetLoader", () => {
     unarchiveMock.mockResolvedValue(activeDetail);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheetLoader
           open
           onOpenChange={() => undefined}
           resource={archivedResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => expect(mockedGetResourceViewModel).toHaveBeenCalledTimes(1));

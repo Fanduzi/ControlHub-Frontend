@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { usePathname, useRouter, useSearchParams } from "@/lib/router";
+import { useTranslations } from "use-intl";
 import { Check, Database, ListTree, TriangleAlert, XCircle } from "lucide-react";
 
 import type { QueryTarget } from "@/types/query-target";

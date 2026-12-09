@@ -23,13 +23,9 @@ export class ApiError extends Error {
 }
 
 export function resolveApiBaseUrl(): string {
-  if (typeof window !== "undefined") {
-    // Browser requests rely on the HttpOnly BFF session; no readable bearer
-    // token or legacy page-gate cookie participates in authentication.
-    return "/api/proxy";
-  }
-
-  return process.env.CONTROLHUB_BFF_CONSOLE_ORIGIN || "http://localhost:3000";
+  // Browser requests rely on the HttpOnly Go-embedded BFF session; no readable
+  // bearer token or legacy page-gate cookie participates in authentication.
+  return "/api/proxy";
 }
 
 function assertNoUnsafeIntegers(value: unknown) {
@@ -54,38 +50,21 @@ function assertNoUnsafeIntegers(value: unknown) {
   }
 }
 
-async function getServerSessionHeaders(): Promise<Record<string, string>> {
-  try {
-    const { cookies } = await import("next/headers");
-    const cookieHeader = (await cookies()).toString();
-    return cookieHeader ? { Cookie: cookieHeader } : {};
-  } catch {
-    // Outside a Next.js request scope (unit tests, build) — no credentials.
-  }
-  return {};
-}
-
 export async function apiClient<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  const isMultipart = typeof FormData !== "undefined" && init?.body instanceof FormData;
-  let response: Response | null = null;
-  if (typeof window === "undefined") {
-    const { tryDirectServerFetch } = await import("@/lib/operator-session/server-fetch");
-    response = await tryDirectServerFetch(path, init, isMultipart);
-  }
-  if (!response) {
-    response = await fetch(`${resolveApiBaseUrl()}${typeof window === "undefined" ? `/api/proxy${path}` : path}`, {
-      ...init,
-      headers: {
-        ...(isMultipart ? {} : { "Content-Type": "application/json" }),
-        ...(typeof window === "undefined" ? await getServerSessionHeaders() : {}),
-        ...(init?.headers ?? {}),
-      },
-      cache: "no-store",
-    });
-  }
+  const isMultipart =
+    typeof FormData !== "undefined" && init?.body instanceof FormData;
+
+  const response = await fetch(`${resolveApiBaseUrl()}${path}`, {
+    ...init,
+    headers: {
+      ...(isMultipart ? {} : { "Content-Type": "application/json" }),
+      ...(init?.headers ?? {}),
+    },
+    cache: "no-store",
+  });
 
   if (!response.ok) {
     let errorBody: Record<string, unknown> = {};
@@ -94,19 +73,17 @@ export async function apiClient<T>(
     } catch {
       // not JSON
     }
-    const message = (errorBody?.message as string) || `Request failed: ${response.status}`;
-    const details = (errorBody?.details as Record<string, string>) || undefined;
+    const message =
+      (errorBody?.message as string) || `Request failed: ${response.status}`;
+    const details =
+      (errorBody?.details as Record<string, string>) || undefined;
     const code =
       typeof errorBody?.error === "string" && errorBody.error.length > 0
         ? errorBody.error
         : undefined;
     const error = new ApiError(response.status, message, details, code, errorBody);
 
-    if (response.status === 401) {
-      if (typeof window === "undefined") {
-        const { redirect } = await import("next/navigation");
-        redirect("/login?reason=session-expired");
-      }
+    if (response.status === 401 && typeof window !== "undefined") {
       // Browser requests rely on the HttpOnly BFF session. A rejected session is
       // cleared by the proxy and must return the user to the generic login flow.
       window.sessionStorage.removeItem("controlhub.token");

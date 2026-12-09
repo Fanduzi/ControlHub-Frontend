@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { QueryObjectInspector } from "@/components/query/query-object-inspector";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";

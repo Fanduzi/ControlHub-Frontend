@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
-import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import Link from "@/lib/link";
+import { useLocale, useTranslations } from "use-intl";
 import {
   AlertCircle,
   ArrowLeft,

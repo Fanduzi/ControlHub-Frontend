@@ -1,47 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createTranslator } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import InvestigationDetailPage from "@/app/(console)/investigations/[id]/page";
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { copyToClipboard } from "@/lib/clipboard";
-import en from "@/messages/en.json";
+import { renderWithPageProviders } from "@/tests/test-page-wrapper";
 import type { SavedInvestigationRun } from "@/types/investigation";
 
-const { getLocaleMock, getTranslationsMock, getInvestigationMock } = vi.hoisted(() => ({
-  getLocaleMock: vi.fn(),
-  getTranslationsMock: vi.fn(),
+const { getInvestigationMock } = vi.hoisted(() => ({
   getInvestigationMock: vi.fn(),
-}));
-
-const scopedMessages = (namespace?: string) =>
-  (namespace ?? "")
-    .split(".")
-    .filter(Boolean)
-    .reduce<Record<string, unknown>>(
-      (node, key) => (node[key] ?? {}) as Record<string, unknown>,
-      en as unknown as Record<string, unknown>,
-    );
-
-vi.mock("next-intl/server", () => ({
-  getLocale: getLocaleMock,
-  getTranslations: getTranslationsMock,
-}));
-
-vi.mock("next-intl", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("next-intl")>()),
-  useTranslations: (namespace: string) =>
-    createTranslator({ locale: "en", messages: scopedMessages(namespace) as never }),
-}));
-
-vi.mock("next/navigation", () => ({
-  notFound: vi.fn(() => {
-    throw new Error("NEXT_NOT_FOUND");
-  }),
-  usePathname: () => "/investigations/12",
-  useRouter: () => ({ push: vi.fn() }),
 }));
 
 vi.mock("@/services/investigations", () => ({
@@ -90,7 +59,14 @@ const baseRun: SavedInvestigationRun = {
       deployedAt: "2026-12-03T21:58:00Z",
       sourceUrl: "https://example.com/commit/1",
     },
-    dependencies: [{ resourceId: 55, name: "orders-pg", type: "database_cluster", freshness: "current" }],
+    dependencies: [
+      {
+        resourceId: 55,
+        name: "orders-pg",
+        type: "database_cluster",
+        freshness: "current",
+      },
+    ],
     topologyTruncated: false,
     deploymentTruncated: false,
   },
@@ -99,23 +75,27 @@ const baseRun: SavedInvestigationRun = {
 describe("/investigations/[id] page agent context handoff", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getLocaleMock.mockResolvedValue("en");
-    getTranslationsMock.mockImplementation(async (namespace?: string) =>
-      createTranslator({ locale: "en", messages: scopedMessages(namespace) as never }),
-    );
   });
 
   it("includes executionId when caller owns the run and it is not ownerOnlyRedacted, using canonical IDs only", async () => {
     const user = userEvent.setup();
     getInvestigationMock.mockResolvedValueOnce(baseRun);
 
-    render(await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) }));
+    renderWithPageProviders(<InvestigationDetailPage />, {
+      route: "/investigations/12",
+      path: "/investigations/:id",
+      locale: "en",
+    });
 
-    await user.click(screen.getByTestId("saved-investigation-copy-agent-context"));
+    await user.click(
+      await screen.findByTestId("saved-investigation-copy-agent-context"),
+    );
 
     expect(copyToClipboard).toHaveBeenCalledTimes(1);
     const copied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
-    const envelope = JSON.parse(copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    const envelope = JSON.parse(
+      copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}",
+    );
     expect(envelope.kind).toBe("saved_investigation");
     expect(envelope.path).toBe("/investigations/12");
     expect(envelope.subject).toMatchObject({
@@ -140,13 +120,21 @@ describe("/investigations/[id] page agent context handoff", () => {
       },
     });
 
-    render(await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) }));
+    renderWithPageProviders(<InvestigationDetailPage />, {
+      route: "/investigations/12",
+      path: "/investigations/:id",
+      locale: "en",
+    });
 
-    await user.click(screen.getByTestId("saved-investigation-copy-agent-context"));
+    await user.click(
+      await screen.findByTestId("saved-investigation-copy-agent-context"),
+    );
 
     const copied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
     expect(copied).not.toContain('"executionId"');
-    const envelope = JSON.parse(copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    const envelope = JSON.parse(
+      copied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}",
+    );
     expect(envelope.subject.executionRedacted).toBe(true);
   });
 
@@ -158,10 +146,18 @@ describe("/investigations/[id] page agent context handoff", () => {
       execution: undefined,
     });
 
-    const first = render(await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) }));
-    await user.click(screen.getByTestId("saved-investigation-copy-agent-context"));
+    const first = renderWithPageProviders(<InvestigationDetailPage />, {
+      route: "/investigations/12",
+      path: "/investigations/:id",
+      locale: "en",
+    });
+    await user.click(
+      await screen.findByTestId("saved-investigation-copy-agent-context"),
+    );
     const firstCopied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
-    const firstEnvelope = JSON.parse(firstCopied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    const firstEnvelope = JSON.parse(
+      firstCopied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}",
+    );
     expect("executionId" in firstEnvelope.subject).toBe(false);
     expect(firstEnvelope.subject.executionRedacted).toBe(true);
     first.unmount();
@@ -176,12 +172,20 @@ describe("/investigations/[id] page agent context handoff", () => {
       },
     });
 
-    render(await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) }));
-    await user.click(screen.getByTestId("saved-investigation-copy-agent-context"));
+    renderWithPageProviders(<InvestigationDetailPage />, {
+      route: "/investigations/12",
+      path: "/investigations/:id",
+      locale: "en",
+    });
+    await user.click(
+      await screen.findByTestId("saved-investigation-copy-agent-context"),
+    );
     const secondCopied = vi.mocked(copyToClipboard).mock.calls[0]?.[0] ?? "";
     expect(secondCopied).not.toContain('"executionId"');
     expect(secondCopied).not.toContain('"77"');
-    const secondEnvelope = JSON.parse(secondCopied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}");
+    const secondEnvelope = JSON.parse(
+      secondCopied.split("```json\n")[1]?.replace(/\n```$/, "") ?? "{}",
+    );
     expect(secondEnvelope.subject.executionRedacted).toBe(true);
   });
 
@@ -196,15 +200,21 @@ describe("/investigations/[id] page agent context handoff", () => {
       },
     });
 
-    const page = await InvestigationDetailPage({ params: Promise.resolve({ id: "12" }) });
-    render(
+    renderWithPageProviders(
       <ByoaCopilotProvider>
-        {page}
+        <InvestigationDetailPage />
         <ByoaCopilotDrawer />
       </ByoaCopilotProvider>,
+      {
+        route: "/investigations/12",
+        path: "/investigations/:id",
+        locale: "en",
+      },
     );
 
-    await user.click(screen.getByTestId("saved-investigation-byoa-trigger"));
+    await user.click(
+      await screen.findByTestId("saved-investigation-byoa-trigger"),
+    );
     expect(screen.getByTestId("byoa-copilot-drawer")).toBeInTheDocument();
     const card = screen.getByTestId("byoa-attached-context-card");
     expect(card).toHaveTextContent("/investigations/12");

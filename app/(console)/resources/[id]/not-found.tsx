@@ -1,8 +1,9 @@
-import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { useTranslations } from "use-intl";
 
-export default async function ResourceNotFound() {
-  const t = await getTranslations("notFound.resource");
+import { Link } from "@/lib/link";
+
+export default function ResourceNotFound() {
+  const t = useTranslations("notFound.resource");
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/30 px-4">

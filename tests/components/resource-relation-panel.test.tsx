@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -26,7 +26,7 @@ vi.mock("@/lib/auth-role", () => ({
 
 const refresh = vi.fn();
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ refresh }),
 }));
 
@@ -158,9 +158,9 @@ describe("ResourceRelationPanel", () => {
     isAdmin = false;
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={relations} resourceId={101} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByText("Add relation")).toBeNull();
@@ -171,9 +171,9 @@ describe("ResourceRelationPanel", () => {
 
   it("renders relations with linked name, type, and resource type badge", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={relations} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Name is rendered as a link to the resource detail page
@@ -191,9 +191,9 @@ describe("ResourceRelationPanel", () => {
 
   it("shows empty state when no relations and no resourceId", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[]} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("No linked resources")).toBeInTheDocument();
@@ -202,9 +202,9 @@ describe("ResourceRelationPanel", () => {
 
   it("shows add-relation button when resourceId is provided", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[]} resourceId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Add relation")).toBeInTheDocument();
@@ -214,9 +214,9 @@ describe("ResourceRelationPanel", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[]} resourceId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Click to open add form
@@ -240,9 +240,9 @@ describe("ResourceRelationPanel", () => {
 	const user = userEvent.setup();
 
 	render(
-	  <NextIntlClientProvider locale="en" messages={messages}>
+	  <IntlProvider locale="en" messages={messages}>
 		<ResourceRelationPanel relations={[]} resourceId={101} />
-	  </NextIntlClientProvider>,
+	  </IntlProvider>,
 	);
 
 	await user.click(screen.getByText("Add relation"));
@@ -274,9 +274,9 @@ describe("ResourceRelationPanel", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[]} resourceId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText("Add relation"));
@@ -326,14 +326,14 @@ describe("ResourceRelationPanel", () => {
       });
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel
           relations={[]}
           resourceId={101}
           resourceType="database_cluster"
           environmentId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText("Add relation"));
@@ -370,9 +370,9 @@ describe("ResourceRelationPanel", () => {
       }));
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[]} resourceId={101} resourceType="database_cluster" environmentId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText("Add relation"));
@@ -398,9 +398,9 @@ describe("ResourceRelationPanel", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[]} resourceId={101} resourceType="database_cluster" environmentId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText("Add relation"));
@@ -432,14 +432,14 @@ describe("ResourceRelationPanel", () => {
       });
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel
           relations={[]}
           resourceId={101}
           resourceType="database_cluster"
           environmentId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText("Add relation"));
@@ -471,14 +471,14 @@ describe("ResourceRelationPanel", () => {
       });
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel
           relations={[]}
           resourceId={101}
           resourceType="database_cluster"
           environmentId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText("Add relation"));
@@ -497,14 +497,14 @@ describe("ResourceRelationPanel", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale={locale} messages={localizedMessages}>
+      <IntlProvider locale={locale} messages={localizedMessages}>
         <ResourceRelationPanel
           relations={[]}
           resourceId={101}
           resourceType="database_cluster"
           environmentId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText(locale === "en" ? "Add relation" : "添加关系"));
@@ -521,9 +521,9 @@ describe("ResourceRelationPanel", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[]} resourceId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByText("Add relation"));
@@ -543,12 +543,12 @@ describe("ResourceRelationPanel", () => {
     mockedDeleteRelation.mockResolvedValue(undefined);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel
           relations={relations}
           resourceId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const removeButton = screen.getByRole("button", {
@@ -574,9 +574,9 @@ describe("ResourceRelationPanel", () => {
     }));
 
     const { rerender } = render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={relationsInBothDirections} resourceId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getAllByRole("button", { name: /Remove this relation/i })[0]);
@@ -597,9 +597,9 @@ describe("ResourceRelationPanel", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Relation removed.");
 
     rerender(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={[...relationsInBothDirections]} resourceId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByRole("link", { name: "orders-cluster" })).not.toBeInTheDocument();
@@ -619,9 +619,9 @@ describe("ResourceRelationPanel", () => {
       }));
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel relations={relationsInBothDirections} resourceId={1} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getAllByRole("button", { name: /Remove this relation/i })[0]);
@@ -656,9 +656,9 @@ describe("ResourceRelationPanel", () => {
     "localizes relation types, directions, and resource types in %s",
     (locale, localizedMessages, firstRelation, secondRelation, firstType, secondType) => {
       render(
-        <NextIntlClientProvider locale={locale} messages={localizedMessages}>
+        <IntlProvider locale={locale} messages={localizedMessages}>
           <ResourceRelationPanel relations={relationsInBothDirections} />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
 
       expect(screen.getByText(firstRelation)).toBeInTheDocument();
@@ -673,12 +673,12 @@ describe("ResourceRelationPanel", () => {
     mockedDeleteRelation.mockResolvedValue(undefined);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel
           relations={relations}
           resourceId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(
@@ -707,12 +707,12 @@ describe("ResourceRelationPanel", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel
           relations={relations}
           resourceId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(
@@ -736,12 +736,12 @@ describe("ResourceRelationPanel", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceRelationPanel
           relations={relations}
           resourceId={1}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(

@@ -31,7 +31,7 @@ afterEach(() => {
   stubFixtureEnv();
 });
 
-const API_BASE = "http://localhost:8081";
+const API_BASE = "http://localhost:3100";
 
 const mockAuthResponse = () => {
   fetchMock.mockResolvedValueOnce({

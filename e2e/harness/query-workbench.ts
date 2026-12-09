@@ -14,8 +14,7 @@ export const FIXTURE_ADMIN_EMAIL = resolveFixtureIdentity("admin").email;
 
 export const PROBE_API_BASE =
   process.env.CONTROLHUB_API_PROXY_URL ??
-  process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8081";
+  "http://localhost:3100";
 
 let readyTargetDisplayName: string | null = null;
 let readyTargetResourceId: number | null = null;

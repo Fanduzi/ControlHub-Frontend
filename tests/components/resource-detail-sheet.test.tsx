@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { formatDateTime } from "@/lib/format";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -24,7 +24,7 @@ vi.mock("@/services/resources", () => ({
   clearResourceOverride: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
 
@@ -127,13 +127,13 @@ describe("ResourceDetailSheet", () => {
     isAdmin = false;
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
@@ -144,13 +144,13 @@ describe("ResourceDetailSheet", () => {
     isAdmin = true;
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
@@ -176,13 +176,13 @@ describe("ResourceDetailSheet", () => {
     );
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText(messages.detailSheet.effectiveValues)).toBeInTheDocument();
@@ -235,13 +235,13 @@ describe("ResourceDetailSheet", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(
@@ -257,7 +257,7 @@ describe("ResourceDetailSheet", () => {
     function ControlledSheet() {
       const [open, setOpen] = useState(true);
       return (
-        <NextIntlClientProvider locale="en" messages={messages}>
+        <IntlProvider locale="en" messages={messages}>
           <ResourceDetailSheet
             open={open}
             onOpenChange={(nextOpen) => {
@@ -266,7 +266,7 @@ describe("ResourceDetailSheet", () => {
             }}
             resource={resource}
           />
-        </NextIntlClientProvider>
+        </IntlProvider>
       );
     }
 
@@ -287,13 +287,13 @@ describe("ResourceDetailSheet", () => {
       .mockImplementation(() => undefined);
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={resource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Orders DB Primary")).toBeInTheDocument();
@@ -317,13 +317,13 @@ describe("ResourceDetailSheet", () => {
 
   it("localizes health freshness and exposes the manual override", () => {
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={{ ...resource, manualHealthOverride: "critical" }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("新鲜")).toBeInTheDocument();
@@ -334,7 +334,7 @@ describe("ResourceDetailSheet", () => {
 
   it("shows empty states when profile, relations, or audit events are absent", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
@@ -345,7 +345,7 @@ describe("ResourceDetailSheet", () => {
             auditEvents: [],
           }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getAllByText("Not set")).not.toHaveLength(0);
@@ -369,13 +369,13 @@ describe("ResourceDetailSheet", () => {
     expect(Number.isSafeInteger(fallbackResource.id)).toBe(true);
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={fallbackResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Summary must not contain English fallback words
@@ -405,13 +405,13 @@ describe("ResourceDetailSheet", () => {
     expect(Number.isSafeInteger(fallbackResource.id)).toBe(true);
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={fallbackResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByText(/Database Cluster/)).not.toBeInTheDocument();
@@ -436,13 +436,13 @@ describe("ResourceDetailSheet", () => {
     expect(Number.isSafeInteger(fallbackResource.id)).toBe(true);
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <ResourceDetailSheet
           open
           onOpenChange={() => undefined}
           resource={fallbackResource}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Header description should not show "Database Cluster"

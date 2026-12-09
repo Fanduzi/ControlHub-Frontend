@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import userEvent from "@testing-library/user-event";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,16 +38,16 @@ vi.mock("next-themes", () => ({
   useTheme: () => ({ setTheme: vi.fn(), theme: "light" }),
 }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ push: routerPushMock }),
   usePathname: () => pathname,
 }));
 
 function renderPalette() {
   render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <CommandPalette open onOpenChange={() => undefined} />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -66,10 +66,10 @@ describe("CommandPalette", () => {
   it("blocks the command shortcut while the BYOA modal owns focus", () => {
     const onOpenChange = vi.fn();
     const surface = (modalOpen: boolean) => (
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         {modalOpen && <button autoFocus data-byoa-modal-open="true">Close BYOA</button>}
         <CommandPalette open={false} onOpenChange={onOpenChange} />
-      </NextIntlClientProvider>
+      </IntlProvider>
     );
     const { rerender } = render(surface(true));
     const close = screen.getByRole("button", { name: "Close BYOA" });
@@ -84,10 +84,10 @@ describe("CommandPalette", () => {
   it("closes an open command palette with the shortcut while a BYOA modal owns focus", () => {
     const onOpenChange = vi.fn();
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <button autoFocus data-byoa-modal-open="true">Close BYOA</button>
         <CommandPalette open onOpenChange={onOpenChange} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     fireEvent.keyDown(screen.getByRole("combobox"), { key: "k", metaKey: true });

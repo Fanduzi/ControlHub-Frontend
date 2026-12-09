@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,7 +8,7 @@ const stableSearchParams = new URLSearchParams();
 const stableRouter = { replace };
 const auth = vi.hoisted(() => ({ isAdmin: false }));
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   usePathname: () => "/query",
   useRouter: () => stableRouter,
   useSearchParams: () => stableSearchParams,
@@ -1245,13 +1245,13 @@ describe("QueryGovernancePanel action badge semantics", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[target]}
           pageInfo={pageInfoFor([target])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(
@@ -1412,13 +1412,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const statement = screen.getByRole("textbox", { name: /statement/i });
@@ -1437,13 +1437,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const statement = screen.getByRole("textbox", { name: /statement/i });
@@ -1464,13 +1464,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Default "select 1" is clean — no dirty marker.
@@ -1488,13 +1488,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Ensure a close control exists (cannot close the last worksheet).
@@ -1532,13 +1532,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const statement = screen.getByRole("textbox", { name: /statement/i });
@@ -1585,13 +1585,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: /^run$/i }));
@@ -1662,13 +1662,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadyTarget()]}
           pageInfo={pageInfoFor([buildReadyTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Both desktop and mobile Objects triggers render; mobile uses openObjects aria-label.
@@ -1718,13 +1718,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[lockedTarget]}
           pageInfo={pageInfoFor([lockedTarget])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Blocker")).toBeInTheDocument();
@@ -1748,13 +1748,13 @@ describe("QueryWorkbench keyboard shortcuts", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[readyTarget, lockedTarget]}
           pageInfo={pageInfoFor([readyTarget, lockedTarget])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const runButton = screen.getByRole("button", { name: /^run$/i });
@@ -1797,13 +1797,13 @@ describe("QueryWorkbench worksheet rename", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildQueryTarget({ resourceId: 30, readiness: "ready", availableActions: { run: true, explain: false, export: false, saveSheet: false, requestAccess: false } })]}
           pageInfo={pageInfoFor([buildQueryTarget({ resourceId: 30 })])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Click rename button
@@ -1827,13 +1827,13 @@ describe("QueryWorkbench worksheet rename", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildQueryTarget({ resourceId: 30, readiness: "ready", availableActions: { run: true, explain: false, export: false, saveSheet: false, requestAccess: false } })]}
           pageInfo={pageInfoFor([buildQueryTarget({ resourceId: 30 })])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Click rename button
@@ -1874,13 +1874,13 @@ describe("QueryWorkbench filter-hidden target", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={targets}
           pageInfo={pageInfoFor(targets)}
           initialFilters={{ ...EMPTY_FILTERS, engine: "redis" }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("MySQL Dev")).toBeInTheDocument();
@@ -1937,13 +1937,13 @@ describe("QueryWorkbench history target-race guard", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={targets}
           pageInfo={pageInfoFor(targets)}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Initial mount must not load history; start a pending A history via Run.
@@ -2042,13 +2042,13 @@ describe("QueryWorkbench SQL completion integration", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadySqlTarget()]}
           pageInfo={pageInfoFor([buildReadySqlTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const statement = screen.getByRole("textbox", { name: /statement/i });
@@ -2062,13 +2062,13 @@ describe("QueryWorkbench SQL completion integration", () => {
     window.localStorage.setItem(QUERY_EDITOR_HEIGHT_STORAGE_KEY, "400");
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[buildReadySqlTarget()]}
           pageInfo={pageInfoFor([buildReadySqlTarget()])}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {

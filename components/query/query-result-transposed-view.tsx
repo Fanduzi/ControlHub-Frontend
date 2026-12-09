@@ -1,7 +1,7 @@
 "use client";
 
 import type * as React from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { ArrowDown, ArrowUp } from "lucide-react";
 
 import type { QueryResultDensity } from "@/lib/query-editor-preferences";

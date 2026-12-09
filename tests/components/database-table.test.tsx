@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,7 +12,7 @@ import type { ResourceListViewModel } from "@/types/view-models";
 const replace = vi.fn();
 let currentSearch = "page=1";
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => "/databases",
   useSearchParams: () => new URLSearchParams(currentSearch),
@@ -116,9 +116,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("db-prod-01.internal")).toBeInTheDocument();
@@ -144,9 +144,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Orders ProxySQL")).toBeInTheDocument();
@@ -162,9 +162,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText(/3 nodes/i)).toBeInTheDocument();
@@ -179,9 +179,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const body = screen.getByRole("table").querySelector("tbody");
@@ -215,11 +215,11 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable
           resources={resources}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(
@@ -232,11 +232,11 @@ describe("DatabaseTable", () => {
     vi.setSystemTime(new Date("2026-04-14T12:00:00Z"));
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable
           resources={[makeInstance(1, "Orders Primary", undefined)]}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("2 hours ago")).toBeInTheDocument();
@@ -248,9 +248,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Resource status")).toBeInTheDocument();
@@ -262,9 +262,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Operational signal")).toBeInTheDocument();
@@ -277,9 +277,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const headers = screen.getAllByRole("columnheader");
@@ -318,9 +318,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
@@ -345,9 +345,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("All members are healthy")).toBeInTheDocument();
@@ -372,9 +372,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText(/Resource itself is healthy/)).toBeInTheDocument();
@@ -392,9 +392,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
@@ -413,9 +413,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
@@ -432,9 +432,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Instance is healthy")).toBeInTheDocument();
@@ -455,9 +455,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Primary")).toBeInTheDocument();
@@ -475,9 +475,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
@@ -495,9 +495,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Needs attention")).toBeInTheDocument();
@@ -510,9 +510,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("Status unknown")).toBeInTheDocument();
@@ -529,9 +529,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByText("No data")).not.toBeInTheDocument();
@@ -546,9 +546,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("row", { name: /view details for orders cluster/i }));
@@ -562,9 +562,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByLabelText("Operational signal")).toBeInTheDocument();
@@ -578,9 +578,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const sortTrigger = screen.getByLabelText("Sort");
@@ -594,9 +594,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByText("abnormal_first")).not.toBeInTheDocument();
@@ -608,9 +608,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const signalTrigger = screen.getByLabelText("Operational signal");
@@ -624,9 +624,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.queryByText("needs_attention")).not.toBeInTheDocument();
@@ -654,9 +654,9 @@ describe("DatabaseTable", () => {
     ];
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByLabelText("Operational signal"));
@@ -669,9 +669,9 @@ describe("DatabaseTable", () => {
     currentSearch = "environment=prod&page=5&pageSize=10";
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={[]} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     fireEvent.change(screen.getByPlaceholderText("Search database name, host, port, or role"), {
@@ -698,9 +698,9 @@ describe("DatabaseTable", () => {
     currentSearch = "environment=prod&q=db-201&page=21&pageSize=10";
 
     const view = render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} pageInfo={pageInfo} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByDisplayValue("db-201")).toBeInTheDocument();
@@ -710,9 +710,9 @@ describe("DatabaseTable", () => {
 
     currentSearch = "environment=prod&q=orders&page=1&pageSize=10";
     view.rerender(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <DatabaseTable resources={resources} pageInfo={pageInfo} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByDisplayValue("orders")).toBeInTheDocument();
@@ -722,12 +722,12 @@ describe("DatabaseTable", () => {
     currentSearch = "q=missing&databaseSignal=healthy";
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <DatabaseTable
           resources={[]}
           pageInfo={{ page: 1, pageSize: 10, totalItems: 0, totalPages: 0, hasNextPage: false, hasPreviousPage: false }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("未找到匹配的数据库")).toBeInTheDocument();

@@ -9,15 +9,16 @@ import {
 } from "./harness/console-guards";
 import { clearAndType, openConnectionNavigator, openQueryWorkbench } from "./harness/workbench";
 
-const proxy = process.env.CONTROLHUB_API_PROXY_URL ?? "http://localhost:8081";
+const proxy = process.env.CONTROLHUB_API_PROXY_URL ?? "http://localhost:3100";
 
 async function openTiDbWorksheet(page: Page) {
   const runId = process.env.E2E_RUN_ID;
-  if (!runId || !process.env.PLAYWRIGHT_PROXY_TARGET) throw new Error("Expected the identified disposable TiDB fixture.");
+  const expectedTarget = process.env.PLAYWRIGHT_PROXY_TARGET ?? proxy;
+  if (!runId) throw new Error("Expected the identified disposable TiDB fixture.");
   const pin = readFileSync("e2e/backend-fixture.env", "utf8").match(/^CONTROLHUB_BACKEND_SHA=([0-9a-f]{40})$/m)?.[1];
   expect(pin).toBeTruthy();
   const health = await fetch(`${proxy}/__health`, { signal: AbortSignal.timeout(10_000) });
-  expect(await health.json()).toMatchObject({ kind: "controlhub-e2e-api-proxy", runId, target: process.env.PLAYWRIGHT_PROXY_TARGET });
+  expect(await health.json()).toMatchObject({ kind: "controlhub-e2e-pg-fixture", runId, target: expectedTarget });
   const assembly = await fetch(`${proxy}/e2e/assembly`, { signal: AbortSignal.timeout(10_000) });
   expect(await assembly.json()).toMatchObject({ kind: "controlhub-e2e-pg-fixture", runId, backendSha: pin });
   const token = await getAuthToken();

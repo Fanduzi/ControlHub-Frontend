@@ -27,8 +27,7 @@ import {
 
 const PROBE_API_BASE =
   process.env.CONTROLHUB_API_PROXY_URL ??
-  process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8081";
+  "http://localhost:3100";
 
 const PG_TARGET_DISPLAY_NAME = "Local PostgreSQL Query Dev";
 const PG_CONN_LABDB = "labdb";
@@ -66,10 +65,10 @@ async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
 test.beforeAll(async () => {
   await checkBackendHealth();
 
-  // Run-identity gate (§三): prove the :8080 listener is THIS run's test-only
-  // e2e-pg fixture and the :8081 proxy is THIS run's playwright-managed proxy —
-  // never whatever happens to hold the ports. The production cmd/server never
-  // serves /e2e/assembly, so a non-fixture listener is detected, not trusted.
+  // Run-identity gate (§三): prove the single-process fixture listener is THIS
+  // run's test-only e2e-pg fixture — never whatever happens to hold the port.
+  // The production cmd/server never serves /e2e/assembly, so a non-fixture
+  // listener is detected, not trusted.
   const assemblyRes = await fetch(`${PROBE_API_BASE}/e2e/assembly`, {
     signal: AbortSignal.timeout(10_000),
   });
@@ -107,12 +106,15 @@ test.beforeAll(async () => {
   expect(assembly.backendSha).toBe(pinnedSha);
 
   const proxyHealth = (await (
-    await fetch("http://localhost:8081/__health", {
+    await fetch(`${PROBE_API_BASE}/__health`, {
       signal: AbortSignal.timeout(10_000),
     })
   ).json()) as { kind?: string; runId?: string | null; target?: string };
-  expect(proxyHealth.kind).toBe("controlhub-e2e-api-proxy");
-  expect(proxyHealth.target).toMatch(/^https?:\/\/(localhost|127\.0\.0\.1):8080\/?$/);
+  expect(proxyHealth.kind).toBe("controlhub-e2e-pg-fixture");
+  expect(proxyHealth.target).toBe(
+    process.env.PLAYWRIGHT_PROXY_TARGET ??
+      `http://localhost${assembly.listenAddr ?? ":3100"}`,
+  );
   if (process.env.E2E_RUN_ID) {
     expect(proxyHealth.runId).toBe(process.env.E2E_RUN_ID);
   }
@@ -754,7 +756,7 @@ test.describe("PG cancellation and history", () => {
     // downstream abort into the upstream fetch. The UI still aborts its own
     // fetch and still probes — but nothing can reach the backend, so the
     // keyed record must NEVER land cancelled+stopped.
-    const toggleUrl = "http://localhost:8081/__cancel-forwarding";
+    const toggleUrl = `${PROBE_API_BASE}/__cancel-forwarding`;
     const setForwarding = async (enabled: boolean) => {
       const res = await fetch(toggleUrl, {
         method: "POST",
@@ -820,7 +822,7 @@ test.describe("PG cancellation and history", () => {
       // leaving it off would silently break every later cancel assertion.
       await setForwarding(true);
       const health = (await (
-        await fetch("http://localhost:8081/__health", {
+        await fetch(`${PROBE_API_BASE}/__health`, {
           signal: AbortSignal.timeout(10_000),
         })
       ).json()) as { cancelForwarding?: boolean };

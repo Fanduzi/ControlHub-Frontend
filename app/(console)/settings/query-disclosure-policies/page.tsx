@@ -1,49 +1,93 @@
-import { getTranslations } from "next-intl/server";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
+import ConsoleLoading from "@/app/(console)/loading";
 import { PageHeader } from "@/components/blocks/page-header";
 import { QueryDisclosureSettings } from "@/components/settings/query-disclosure-settings";
 import { resolveEnvironmentSlugToId } from "@/lib/environment-params";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
+import { useSearchParams } from "@/lib/router";
+import { searchParamsToRecord } from "@/lib/search-params";
 import { getQueryTargets } from "@/services/query-targets";
 
-export default async function QueryDisclosurePoliciesPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const t = await getTranslations();
-  const resolved = await searchParams;
-  const parsedEnvironmentId = parsePositiveDecimalInteger(resolved.environmentId);
-  const scope = resolved.environmentId !== undefined && parsedEnvironmentId === undefined
-    ? null
-    : await resolveEnvironmentSlugToId({
-        environmentId: parsedEnvironmentId,
-        environmentSlug: Array.isArray(resolved.environment) ? resolved.environment[0] : resolved.environment,
-      });
-  const environmentId = typeof scope?.environmentId === "number" ? scope.environmentId : undefined;
-  const targetId = parsePositiveDecimalInteger(resolved.targetId);
-  const initialDatabase = typeof resolved.database === "string" ? resolved.database : undefined;
-  const targetResponse = scope
-    ? await getQueryTargets({
-        page: 1,
-        pageSize: 25,
-        ...(environmentId !== undefined && { environmentId }),
-      })
-    : {
-        items: [],
-        pageInfo: {
-          page: 1,
-          pageSize: 25,
-          totalItems: 0,
-          totalPages: 0,
-          hasNextPage: false,
-          hasPreviousPage: false,
-        },
-      };
+export default function QueryDisclosurePoliciesPage() {
+  const t = useTranslations();
+  const searchParams = useSearchParams();
+  const queryString = searchParams.toString();
 
-  const pinned = scope && targetId !== undefined && !targetResponse.items.some((item) => item.resourceId === targetId)
-    ? (await getQueryTargets({ targetId, ...(environmentId !== undefined && { environmentId }) })).items.find((item) => item.resourceId === targetId)
-    : undefined;
+  const query = useQuery({
+    queryKey: ["settings-query-disclosure-policies", queryString],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const resolved = searchParamsToRecord(new URLSearchParams(queryString));
+      const parsedEnvironmentId = parsePositiveDecimalInteger(
+        resolved.environmentId,
+      );
+      const scope =
+        resolved.environmentId !== undefined &&
+        parsedEnvironmentId === undefined
+          ? null
+          : await resolveEnvironmentSlugToId({
+              environmentId: parsedEnvironmentId,
+              environmentSlug: Array.isArray(resolved.environment)
+                ? resolved.environment[0]
+                : resolved.environment,
+            });
+      const environmentId =
+        typeof scope?.environmentId === "number" ? scope.environmentId : undefined;
+      const targetId = parsePositiveDecimalInteger(resolved.targetId);
+      const initialDatabase =
+        typeof resolved.database === "string" ? resolved.database : undefined;
+      const targetResponse = scope
+        ? await getQueryTargets({
+            page: 1,
+            pageSize: 25,
+            ...(environmentId !== undefined && { environmentId }),
+          })
+        : {
+            items: [],
+            pageInfo: {
+              page: 1,
+              pageSize: 25,
+              totalItems: 0,
+              totalPages: 0,
+              hasNextPage: false,
+              hasPreviousPage: false,
+            },
+          };
+
+      const pinned =
+        scope &&
+        targetId !== undefined &&
+        !targetResponse.items.some((item) => item.resourceId === targetId)
+          ? (
+              await getQueryTargets({
+                targetId,
+                ...(environmentId !== undefined && { environmentId }),
+              })
+            ).items.find((item) => item.resourceId === targetId)
+          : undefined;
+
+      return {
+        environmentId,
+        hasScope: scope !== null,
+        targetId,
+        initialDatabase,
+        openCatalog: resolved.catalog === "1",
+        targets: pinned
+          ? [pinned, ...targetResponse.items]
+          : targetResponse.items,
+        pageInfo: targetResponse.pageInfo,
+      };
+    },
+  });
+
+  if (query.isError) {
+    throw query.error;
+  }
+  if (query.isPending || !query.data) {
+    return <ConsoleLoading />;
+  }
 
   return (
     <div className="space-y-6">
@@ -53,13 +97,18 @@ export default async function QueryDisclosurePoliciesPage({
         description={t("queryDisclosureSettings.description")}
       />
       <QueryDisclosureSettings
-        key={JSON.stringify([environmentId ?? null, scope !== null, targetId ?? null, initialDatabase ?? null])}
-        targets={pinned ? [pinned, ...targetResponse.items] : targetResponse.items}
-        initialTargetId={targetId}
-        initialDatabase={initialDatabase}
-        openCatalog={resolved.catalog === "1"}
-        pageInfo={targetResponse.pageInfo}
-        environmentId={scope ? environmentId : null}
+        key={JSON.stringify([
+          query.data.environmentId ?? null,
+          query.data.hasScope,
+          query.data.targetId ?? null,
+          query.data.initialDatabase ?? null,
+        ])}
+        targets={query.data.targets}
+        initialTargetId={query.data.targetId}
+        initialDatabase={query.data.initialDatabase}
+        openCatalog={query.data.openCatalog}
+        pageInfo={query.data.pageInfo}
+        environmentId={query.data.hasScope ? query.data.environmentId : null}
       />
     </div>
   );

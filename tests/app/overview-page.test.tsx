@@ -1,18 +1,12 @@
-import { render } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const {
-  cookiesMock,
-  getTranslationsMock,
-  listOverviewResourceViewModelsMock,
-} = vi.hoisted(() => ({
-  cookiesMock: vi.fn(),
-  getTranslationsMock: vi.fn(),
+import { renderWithPageProviders } from "@/tests/test-page-wrapper";
+
+const { listOverviewResourceViewModelsMock } = vi.hoisted(() => ({
   listOverviewResourceViewModelsMock: vi.fn(),
 }));
 
-vi.mock("next/headers", () => ({ cookies: cookiesMock }));
-vi.mock("next-intl/server", () => ({ getTranslations: getTranslationsMock }));
 vi.mock("@/lib/view-models", () => ({
   listAllResourceViewModels: vi.fn().mockResolvedValue([]),
   listAttentionResourceViewModels: vi.fn().mockResolvedValue([]),
@@ -28,39 +22,45 @@ vi.mock("@/components/overview/overview-content", () => ({
 import OverviewPage from "@/app/(console)/overview/page";
 
 describe("/overview page", () => {
-  it("parses the environment cookie and scopes the combined server loader", async () => {
-    const cookieStore = { get: vi.fn().mockReturnValue({ value: "42" }) };
-    cookiesMock.mockResolvedValue(cookieStore);
-    getTranslationsMock.mockResolvedValue((key: string) => key);
+  beforeEach(() => {
+    vi.clearAllMocks();
+    window.localStorage.clear();
+    document.cookie = "controlhub.environmentId=; path=/; max-age=0";
+  });
+
+  it("parses the environment cookie and scopes the combined loader", async () => {
+    document.cookie = "controlhub.environmentId=42; path=/";
     listOverviewResourceViewModelsMock.mockResolvedValue({
       resources: [],
       attentionResources: [],
       metrics: { total: 0, critical: 0, warning: 0, pending: 0 },
+      hasMissingHealthObservation: false,
     });
 
-    render(await OverviewPage());
+    renderWithPageProviders(<OverviewPage />, { route: "/overview" });
 
-    expect(cookieStore.get).toHaveBeenCalledWith("controlhub.environmentId");
-    expect(listOverviewResourceViewModelsMock).toHaveBeenCalledWith({ environmentId: 42 });
+    await waitFor(() =>
+      expect(listOverviewResourceViewModelsMock).toHaveBeenCalledWith({
+        environmentId: 42,
+      }),
+    );
   });
 
   it("lets an explicit all-environments URL override a stale environment cookie", async () => {
-    const cookieStore = { get: vi.fn().mockReturnValue({ value: "42" }) };
-    cookiesMock.mockResolvedValue(cookieStore);
-    getTranslationsMock.mockResolvedValue((key: string) => key);
+    document.cookie = "controlhub.environmentId=42; path=/";
     listOverviewResourceViewModelsMock.mockResolvedValue({
       resources: [],
       attentionResources: [],
       metrics: { total: 0, critical: 0, warning: 0, pending: 0 },
+      hasMissingHealthObservation: false,
     });
-    const pageWithSearchParams = OverviewPage as unknown as (props: {
-      searchParams: Promise<Record<string, string | string[] | undefined>>;
-    }) => ReturnType<typeof OverviewPage>;
 
-    render(await pageWithSearchParams({
-      searchParams: Promise.resolve({ environment: "all" }),
-    }));
+    renderWithPageProviders(<OverviewPage />, {
+      route: "/overview?environment=all",
+    });
 
-    expect(listOverviewResourceViewModelsMock).toHaveBeenCalledWith({});
+    await waitFor(() =>
+      expect(listOverviewResourceViewModelsMock).toHaveBeenCalledWith({}),
+    );
   });
 });

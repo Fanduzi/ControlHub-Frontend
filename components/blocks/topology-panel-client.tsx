@@ -3,8 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { Loader2 } from "lucide-react";
-import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useRouter, usePathname, useSearchParams } from "@/lib/router";
+import { useTranslations } from "use-intl";
 import {
   ReactFlow,
   Background,

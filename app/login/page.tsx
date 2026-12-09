@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useRouter } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { useRouter } from "@/lib/router";
+import { useTranslations } from "use-intl";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 

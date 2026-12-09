@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -18,9 +18,9 @@ vi.mock("next-themes", () => ({
 describe("ThemeToggle", () => {
   it("renders a theme toggle button", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ThemeToggle />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(
@@ -32,9 +32,9 @@ describe("ThemeToggle", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <ThemeToggle />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: "Theme: System" }));

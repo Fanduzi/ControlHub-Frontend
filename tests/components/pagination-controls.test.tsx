@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -7,7 +7,7 @@ import messages from "@/messages/en.json";
 
 const replace = vi.fn();
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ replace }),
   usePathname: () => "/resources",
   useSearchParams: () => new URLSearchParams("q=orders&resourceType=service&page=2"),
@@ -22,7 +22,7 @@ describe("PaginationControls", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <PaginationControls
           pageInfo={{
             page: 2,
@@ -33,7 +33,7 @@ describe("PaginationControls", () => {
             hasPreviousPage: true,
           }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: "Page 3" }));
@@ -45,7 +45,7 @@ describe("PaginationControls", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <PaginationControls
           pageInfo={{
             page: 2,
@@ -56,7 +56,7 @@ describe("PaginationControls", () => {
             hasPreviousPage: true,
           }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox", { name: "Rows per page" }));
@@ -71,7 +71,7 @@ describe("PaginationControls", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <PaginationControls
           pageInfo={{
             page: 4,
@@ -82,7 +82,7 @@ describe("PaginationControls", () => {
             hasPreviousPage: true,
           }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("combobox", { name: "Rows per page" }));
@@ -92,7 +92,7 @@ describe("PaginationControls", () => {
 
   it("disables previous on the first page and next on the last page", () => {
     const { rerender } = render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <PaginationControls
           pageInfo={{
             page: 1,
@@ -103,14 +103,14 @@ describe("PaginationControls", () => {
             hasPreviousPage: false,
           }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Next page" })).not.toBeDisabled();
 
     rerender(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <PaginationControls
           pageInfo={{
             page: 10,
@@ -121,7 +121,7 @@ describe("PaginationControls", () => {
             hasPreviousPage: true,
           }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
@@ -129,7 +129,7 @@ describe("PaginationControls", () => {
 
   it("prefers the explicit server navigation booleans over locally-derived totals", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <PaginationControls
           pageInfo={{
             page: 2,
@@ -140,7 +140,7 @@ describe("PaginationControls", () => {
             hasNextPage: false,
           }}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();

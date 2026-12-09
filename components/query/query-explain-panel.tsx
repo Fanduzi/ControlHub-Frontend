@@ -3,7 +3,7 @@
 import type * as React from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { ChevronRight, Loader2 } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";

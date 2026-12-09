@@ -1,6 +1,6 @@
 # ControlHub Frontend
 
-Phase 1 frontend for the unified resource console. The app is built with Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui primitives, TanStack Table, React Hook Form, Zod, and Vitest.
+Phase 4 static SPA frontend for the unified resource console. The app is built with Vite 8, React 19, React Router v7, TanStack Query v5, TypeScript, Tailwind CSS v4, shadcn/ui primitives, TanStack Table, React Hook Form, Zod, `use-intl`, and Vitest, and is served directly by the Go server (`cmd/server`) with its embedded Console BFF (`internal/consolebff`).
 
 ## Product shell
 
@@ -37,44 +37,19 @@ or archived resource detail IDs use the console-localized boundary at
 
 ## Console BFF (Operator Sessions)
 
-Phase 38X-1C establishes a same-origin Console BFF boundary. Interactive login
-(`app/login`) posts to `/api/operator-session`, which calls the backend login
-API server-side and seals the Backend Bearer Credential into an HttpOnly
-Operator Session cookie (`controlhub.operator-session`, `SameSite=Strict`,
-eight-hour maximum age, AES-256-GCM with an active key plus a short
-previous-key rotation window of 15 minutes). The login and session responses
-return trusted operator identity and role — never a bearer token. Browser client fetches without client Authorization use `/api/proxy/[...path]`, which attaches the server-held credential and
-rejects client-supplied `Authorization` headers, blocked prefixes such as
-`auth/*`, and unsafe cross-origin requests. The console route guard (`proxy.ts`)
-accepts a valid unexpired Operator Session; forged, tampered, unknown-key, or
-expired cookies fail closed to login while preserving the protected path and
-query through re-authentication. UI sign-out is fail-closed: the console
-leaves for `/login` only after the BFF confirms the session cookie is cleared,
-then hard-navigates there via `window.location.replace`;
-a failed logout (network or non-2xx) keeps the operator in the console with a
-controlled error instead of presenting a logged-out UI while the session survives.
-A backend login rate limit (HTTP 429) is surfaced as the controlled
-`login_rate_limited` outcome with `Retry-After: 60`, and the login page renders
-the localized too-many-attempts message.
-There is no open `/__api` rewrite to the backend; browser API access is only via `/api/proxy`.
-Admin presentation gates read the same-origin sealed-session response and do not
-trust browser storage or readable role cookies.
+Phase 38X-1C establishes a same-origin Console BFF boundary, hosted in-process inside the Go `cmd/server` binary (`internal/consolebff` in the backend repository) with zero Node.js runtime in production. Interactive login (`app/login`) posts to `/api/operator-session`, which calls the backend login handler in-process and seals the Backend Bearer Credential into an HttpOnly Operator Session cookie (`controlhub.operator-session`, `SameSite=Strict`, eight-hour maximum age, AES-256-GCM with an active key plus a short previous-key rotation window of 15 minutes). The login and session responses return trusted operator identity and role — never a bearer token. Browser client fetches without client Authorization use `/api/proxy/*`, which attaches the server-held credential in-process and rejects client-supplied `Authorization` headers, blocked prefixes such as `auth/*`, and unsafe cross-origin requests. The Go server's Console page gate accepts a valid unexpired Operator Session; forged, tampered, unknown-key, or expired cookies fail closed to login while preserving the protected path and query through re-authentication. UI sign-out is fail-closed: the console leaves for `/login` only after the BFF confirms the session cookie is cleared, then hard-navigates there via `window.location.replace`; a failed logout (network or non-2xx) keeps the operator in the console with a controlled error instead of presenting a logged-out UI while the session survives. A backend login rate limit (HTTP 429) is surfaced as the controlled `login_rate_limited` outcome with `Retry-After: 60`, and the login page renders the localized too-many-attempts message. There is no open `/__api` rewrite to the backend; browser API access is only via `/api/proxy`. Admin presentation gates read the same-origin sealed-session response and do not trust browser storage or readable role cookies.
 
-### BFF environment
+### BFF environment (configured on Go `cmd/server`)
 
 | Env var | Required | Meaning |
 |---------|----------|---------|
+| `CONTROLHUB_CONSOLE_DIR` | when serving from disk | Absolute path to built `dist/` (omit when using a `-tags console_embed` single binary) |
 | `CONTROLHUB_BFF_SESSION_KEY` | yes | Active 32-byte sealing key (44 base64 chars; hex encoding rejected) |
 | `CONTROLHUB_BFF_PREVIOUS_SESSION_KEY` | no | Previous key accepted during the short rotation window (base64 only) |
-| `CONTROLHUB_BFF_CONSOLE_ORIGIN` | yes | The single configured Console Origin (HTTPS required in production; HTTP allowed only in local development, for example `http://localhost:3000`, matching `npm run dev`) |
-| `CONTROLHUB_BFF_SECURE_COOKIES` | no | `true` (default) or `false`; `false` is the explicit local-development non-Secure exception and is rejected in production |
+| `CONTROLHUB_BFF_CONSOLE_ORIGIN` | yes | The single configured Console Origin (HTTPS required in production; HTTP allowed only in nonproduction local development) |
+| `CONTROLHUB_BFF_SECURE_COOKIES` | no | `true` (default) or `false`; `false` is the explicit nonproduction exception and is rejected in production |
 
-Production startup (`next start`) fails closed when any of these are missing,
-malformed, or unsafe, or when a non-Secure cookie policy is requested; see
-`instrumentation.ts`. Route handlers also refuse BFF traffic with a generic
-`503` until the configuration is valid. Key material with a short repeating
-pattern (periods 1–16 bytes) is rejected; this is a structural check, not an
-entropy proof.
+Production startup in Go `cmd/server` fails closed when any of these are missing, malformed, or unsafe, or when a non-Secure cookie policy is requested. Key material with a short repeating pattern (periods 1–16 bytes) is rejected; this is a structural check, not an entropy proof.
 
 ## Local development
 
@@ -100,28 +75,23 @@ runtime-specific artifacts:
 ASDF_NODEJS_VERSION=22.22.0 npm ci
 ```
 
-The `prestart`, `predev`, and `prebuild` hooks run `npm run check:runtime`.
-Unsupported Node versions fail before `npm start`, `npm run dev`, or
-`npm run build` reaches Next.js or Turbopack.
+The `predev` and `prebuild` hooks run `npm run check:runtime`. Unsupported Node
+versions fail before `npm run dev` or `npm run build` reaches Vite.
 
 ```bash
 npm ci
 ```
 
-The console browser always uses same-origin `/api/proxy`; `NEXT_PUBLIC_API_BASE_URL`
-is not a browser authentication or routing setting.
+The console browser always uses same-origin `/api/proxy`.
 
 ### Running with the backend
 
-Start an isolated backend and configure the BFF server target:
+Build the static SPA once (`npm run build`) and serve it directly from the Go
+backend with `CONTROLHUB_CONSOLE_DIR=$PWD/dist` (or run `npm run dev` with Vite
+proxying `/api` to the Go backend on `CONTROLHUB_DEV_BACKEND_ORIGIN`, default
+`http://localhost:8080`).
 
-```bash
-export CONTROLHUB_API_BASE_URL=http://localhost:8080
-```
-
-The Console Origin port must match the port where the frontend is running.
-
-Then run `npm run dev` and smoke-test these pages:
+Smoke-test these pages:
    - `/login` — sign in with backend credentials
    - `/overview` — attention queue, posture metrics, environment lanes, recent audits
    - `/resources` — resource table with effective status, freshness, observed time, observer, search/filter, and detail sheet
@@ -226,15 +196,18 @@ npm run lint
 
 ## Architecture
 
-The Next.js App Router renders authenticated console pages. Components keep
-presentation state, services own the same-origin JSON boundary, transport
-types mirror OpenAPI, and shared libraries normalize URL and view-model state.
+React Router v7 (`src/App.tsx`) and TanStack Query v5 render authenticated
+console views inside a Vite static SPA hosted by the Go server (`cmd/server`).
+Components keep presentation state, services own the same-origin `/api/proxy`
+JSON boundary, transport types mirror OpenAPI, and shared libraries normalize
+URL and view-model state.
 
 ### Modules
 
 | Module | Responsibility | Doc |
 |--------|----------------|-----|
-| app | Routes, layouts, and Console BFF handlers | [README](app/README.md) |
+| src | Vite SPA entry point (`src/main.tsx`) and lazy React Router route table (`src/App.tsx`) | — |
+| app | Console page components, layouts, and not-found boundaries | [README](app/README.md) |
 | components/resources | Inventory UI and saved-view controls | [README](components/resources/README.md) |
 | components/settings | Settings controls and administrator management entry points | [README](components/settings/README.md) |
 | lib | URL parsing, view models, session, and shared helpers | [README](lib/README.md) |

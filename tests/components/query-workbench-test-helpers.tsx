@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { QueryWorkbench } from "@/components/query/query-workbench";
@@ -85,7 +85,7 @@ export function renderWorkbench(
   initialActiveTargetId?: number | null,
 ) {
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <QueryWorkbench
         targets={targets}
         pageInfo={pageInfoFor(targets)}
@@ -93,7 +93,7 @@ export function renderWorkbench(
         environmentId={environmentId}
         initialActiveTargetId={initialActiveTargetId}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -167,12 +167,12 @@ export function renderWithCredentialState(
 ) {
   const target = buildTargetWithCredentialState(credentialState);
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <QueryWorkbench
         targets={[target]}
         pageInfo={pageInfoFor([target])}
         initialFilters={EMPTY_FILTERS}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }

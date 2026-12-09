@@ -1,36 +1,50 @@
-import { getTranslations } from "next-intl/server";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "use-intl";
 
+import ConsoleLoading from "@/app/(console)/loading";
 import { EnvironmentTopologyContent } from "@/components/blocks/environment-topology-content";
 import { PageHeader } from "@/components/blocks/page-header";
 import { resolveEnvironmentSlugToId } from "@/lib/environment-params";
+import { useSearchParams } from "@/lib/router";
 
-export default async function TopologyPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
-  const t = await getTranslations("topology");
-  const params = await searchParams;
-  const hasEnvironment = params.environment !== undefined;
-  const scope = hasEnvironment
-    ? await resolveEnvironmentSlugToId<{
+export default function TopologyPage() {
+  const t = useTranslations("topology");
+  const searchParams = useSearchParams();
+  const hasEnvironment = searchParams.has("environment");
+  const environmentSlug = searchParams.get("environment") ?? undefined;
+
+  const query = useQuery({
+    queryKey: ["topology-scope", environmentSlug ?? null],
+    enabled: hasEnvironment,
+    queryFn: () =>
+      resolveEnvironmentSlugToId<{
         environmentSlug?: string;
         environmentId?: number;
       }>({
-        environmentSlug: Array.isArray(params.environment)
-          ? params.environment[0]
-          : params.environment,
-      })
+        environmentSlug,
+      }),
+  });
+
+  if (hasEnvironment && query.isError) {
+    throw query.error;
+  }
+  if (hasEnvironment && query.isPending) {
+    return <ConsoleLoading />;
+  }
+
+  const resolvedEnvId = hasEnvironment
+    ? typeof query.data?.environmentId === "number"
+      ? query.data.environmentId
+      : null
     : undefined;
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t("environmentTitle")} description={t("environmentDescription")} />
-      <EnvironmentTopologyContent
-        environmentId={hasEnvironment
-          ? (typeof scope?.environmentId === "number" ? scope.environmentId : null)
-          : undefined}
+      <PageHeader
+        title={t("environmentTitle")}
+        description={t("environmentDescription")}
       />
+      <EnvironmentTopologyContent environmentId={resolvedEnvId} />
     </div>
   );
 }

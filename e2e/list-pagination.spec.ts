@@ -14,9 +14,12 @@ type RecordedRequest = {
   method: string;
 };
 
+const API_BASE =
+  process.env.CONTROLHUB_API_PROXY_URL ?? "http://localhost:3100";
+
 async function resetRecordedRequests(pathname: string): Promise<void> {
   const response = await fetch(
-    `http://localhost:8081/__reset-recorded-requests?path=${encodeURIComponent(pathname)}`,
+    `${API_BASE}/__reset-recorded-requests?path=${encodeURIComponent(pathname)}`,
   );
 
   if (!response.ok) {
@@ -26,7 +29,7 @@ async function resetRecordedRequests(pathname: string): Promise<void> {
 
 async function getRecordedRequests(pathname: string): Promise<RecordedRequest[]> {
   const response = await fetch(
-    `http://localhost:8081/__recorded-requests?path=${encodeURIComponent(pathname)}`,
+    `${API_BASE}/__recorded-requests?path=${encodeURIComponent(pathname)}`,
   );
 
   if (!response.ok) {
@@ -100,14 +103,13 @@ async function expectUrlParam(
 
 async function verifyProxyRecording(pathname: string): Promise<void> {
   await resetRecordedRequests(pathname);
-  const proxyUrl = `http://localhost:8081${pathname}?_proxy_check=1`;
+  const proxyUrl = `${API_BASE}${pathname}?_proxy_check=1`;
   await fetch(proxyUrl).catch(() => {});
   const requests = await getRecordedRequests(pathname);
   if (requests.length === 0) {
     throw new Error(
-      `API proxy on :8081 did not record the ${pathname} request. ` +
-      `The dev server on :3100 may be running without E2E proxy env vars. ` +
-      `Kill the server on :3100 and re-run the tests.`,
+      `E2E fixture on ${API_BASE} did not record the ${pathname} request. ` +
+      `Ensure cmd/e2e-pg-server is running on ${API_BASE} and re-run the tests.`,
     );
   }
   await resetRecordedRequests(pathname);

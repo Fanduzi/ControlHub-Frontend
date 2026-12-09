@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import {

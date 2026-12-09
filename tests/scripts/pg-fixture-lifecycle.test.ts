@@ -129,6 +129,9 @@ beforeEach(async () => {
   const evidenceDir = join(dir, "evidence");
   const callLog = join(dir, "calls.log");
   const manifest = join(dir, "manifest.env");
+  const consoleDistDir = join(dir, "dist");
+  mkdirSync(consoleDistDir, { recursive: true });
+  writeFileSync(join(consoleDistDir, "index.html"), "<!doctype html><div id=\"root\"></div>\n");
   writeFileSync(
     manifest,
     `CONTROLHUB_BACKEND_SHA=${backendSha}\nCONTROLHUB_BACKEND_TREE=${backendTree}\n`,
@@ -150,6 +153,7 @@ beforeEach(async () => {
       PG_FIXTURE_STATE_DIR: stateBase,
       PG_FIXTURE_EVIDENCE_DIR: evidenceDir,
       PG_FIXTURE_MANIFEST: manifest,
+      CONTROLHUB_CONSOLE_DIR: consoleDistDir,
       E2E_RUN_ID: RUN_ID,
       BACKEND_DIR: backendDir,
       DATABASE_DSN: DSN,
@@ -204,7 +208,7 @@ echo "curl $*" >> "$CALL_LOG"
 if [[ "$*" == *"/e2e/assembly"* ]] && [ "${"$"}{STUB_CURL_FAIL:-}" = "assembly" ]; then exit 1; fi
 if [[ "$*" == *"/health"* ]]; then exit 0; fi
 if [[ "$*" == *"/e2e/assembly"* ]]; then
-  printf '{\\n  "backendSha": "%s",\\n  "kind": "controlhub-e2e-pg-fixture",\\n  "listenAddr": ":8080",\\n  "pgEntries": true,\\n  "runId": "%s"\\n}\\n' "$(git -C "$STUB_BACKEND_DIR" rev-parse HEAD)" "$E2E_RUN_ID"
+  printf '{\\n  "backendSha": "%s",\\n  "consoleHosted": true,\\n  "kind": "controlhub-e2e-pg-fixture",\\n  "listenAddr": ":3100",\\n  "pgEntries": true,\\n  "runId": "%s"\\n}\\n' "$(git -C "$STUB_BACKEND_DIR" rev-parse HEAD)" "$E2E_RUN_ID"
   exit 0
 fi
 exit 1`);
@@ -274,6 +278,13 @@ describe("A: input precheck precedes every side effect", () => {
     const r = run(UP);
     expect(r.code).toBe(1);
     expect(r.out).toContain("uncommitted");
+    expect(existsSync(fx.runDir)).toBe(false);
+  });
+  it("rejects a missing static SPA build before side effects", () => {
+    const r = run(UP, { CONTROLHUB_CONSOLE_DIR: join(fx.dir, "missing-dist") });
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("index.html");
+    expect(calls()).toBe("");
     expect(existsSync(fx.runDir)).toBe(false);
   });
 });

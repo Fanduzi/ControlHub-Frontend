@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { expect, it, vi } from "vitest";
 
 import { QueryDisclosureCatalog } from "@/components/settings/query-disclosure-catalog";
@@ -21,11 +21,11 @@ it("preserves bound PostgreSQL identity and ignores a delayed response from the 
   read.mockResolvedValueOnce({ ...base, tables: [{ name: "LiveLedger", comment: "Current orders" }] });
   read.mockResolvedValueOnce({ ...base, tables: [{ name: "LiveLedger", columns: [{ name: "OrderCode", comment: "Order identity", dataType: "text", nullable: false }] }] });
   const select = vi.fn();
-  render(<NextIntlClientProvider locale="en" messages={en}>
+  render(<IntlProvider locale="en" messages={en}>
     <QueryDisclosureCatalog target={target} initiallyOpen initialDatabase="First" policies={[
       { id: 84, targetResourceId: 41, databaseName: "Orders", schemaName: "Other", objectName: "LiveLedger", columnName: "OrderCode", mode: "raw_copy_allowed", createdAt: "", updatedAt: "" },
     ]} onSelect={select} />
-  </NextIntlClientProvider>);
+  </IntlProvider>);
   fireEvent.change(screen.getByLabelText("PostgreSQL connection"), { target: { value: "Orders" } });
   const live = await screen.findByRole("button", { name: "LiveLedger" });
   expect(read.mock.calls[0]?.[2].aborted).toBe(true);

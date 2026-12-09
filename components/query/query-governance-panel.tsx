@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import Link from "@/lib/link";
+import { useLocale, useTranslations } from "use-intl";
 import {
   CheckCircle2,
   ExternalLink,

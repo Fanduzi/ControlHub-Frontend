@@ -1,13 +1,15 @@
-import { render } from "@testing-library/react";
+import { waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const getTranslationsMock = vi.fn();
-const resolveEnvironmentSlugToIdMock = vi.fn();
-const topologyWorkspaceMock = vi.fn();
+import TopologyPage from "@/app/(console)/topology/page";
+import { renderWithPageProviders } from "@/tests/test-page-wrapper";
 
-vi.mock("next-intl/server", () => ({
-  getTranslations: getTranslationsMock,
-}));
+const { resolveEnvironmentSlugToIdMock, topologyWorkspaceMock } = vi.hoisted(
+  () => ({
+    resolveEnvironmentSlugToIdMock: vi.fn(),
+    topologyWorkspaceMock: vi.fn(),
+  }),
+);
 
 vi.mock("@/lib/environment-params", () => ({
   resolveEnvironmentSlugToId: resolveEnvironmentSlugToIdMock,
@@ -27,7 +29,6 @@ vi.mock("@/components/blocks/page-header", () => ({
 describe("TopologyPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getTranslationsMock.mockResolvedValue((key: string) => key);
   });
 
   it("resolves an explicit environment slug to its backend ID", async () => {
@@ -35,41 +36,45 @@ describe("TopologyPage", () => {
       environmentSlug: "prod",
       environmentId: 7,
     });
-    const { default: TopologyPage } = await import("@/app/(console)/topology/page");
 
-    render(await TopologyPage({
-      searchParams: Promise.resolve({ environment: "prod", rootId: "42" }),
-    }));
+    renderWithPageProviders(<TopologyPage />, {
+      route: "/topology?environment=prod&rootId=42",
+    });
 
-    expect(resolveEnvironmentSlugToIdMock).toHaveBeenCalledWith({ environmentSlug: "prod" });
-    expect(topologyWorkspaceMock).toHaveBeenCalledWith({
-      environmentId: 7,
+    await waitFor(() =>
+      expect(topologyWorkspaceMock).toHaveBeenCalledWith({
+        environmentId: 7,
+      }),
+    );
+    expect(resolveEnvironmentSlugToIdMock).toHaveBeenCalledWith({
+      environmentSlug: "prod",
     });
   });
 
   it("keeps the provider environment fallback when the environment parameter is absent", async () => {
-    const { default: TopologyPage } = await import("@/app/(console)/topology/page");
-
-    render(await TopologyPage({
-      searchParams: Promise.resolve({ rootId: "42" }),
-    }));
-
-    expect(resolveEnvironmentSlugToIdMock).not.toHaveBeenCalled();
-    expect(topologyWorkspaceMock).toHaveBeenCalledWith({
-      environmentId: undefined,
+    renderWithPageProviders(<TopologyPage />, {
+      route: "/topology?rootId=42",
     });
+
+    await waitFor(() =>
+      expect(topologyWorkspaceMock).toHaveBeenCalledWith({
+        environmentId: undefined,
+      }),
+    );
+    expect(resolveEnvironmentSlugToIdMock).not.toHaveBeenCalled();
   });
 
   it("fails closed for an unknown environment and malformed root without falling back to provider scope", async () => {
     resolveEnvironmentSlugToIdMock.mockResolvedValue(null);
-    const { default: TopologyPage } = await import("@/app/(console)/topology/page");
 
-    render(await TopologyPage({
-      searchParams: Promise.resolve({ environment: "missing", rootId: "0" }),
-    }));
-
-    expect(topologyWorkspaceMock).toHaveBeenCalledWith({
-      environmentId: null,
+    renderWithPageProviders(<TopologyPage />, {
+      route: "/topology?environment=missing&rootId=0",
     });
+
+    await waitFor(() =>
+      expect(topologyWorkspaceMock).toHaveBeenCalledWith({
+        environmentId: null,
+      }),
+    );
   });
 });

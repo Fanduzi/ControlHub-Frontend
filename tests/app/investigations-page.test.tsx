@@ -1,20 +1,12 @@
-import { render, screen } from "@testing-library/react";
-import { createTranslator } from "next-intl";
+import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import InvestigationsPage from "@/app/(console)/investigations/page";
-import en from "@/messages/en.json";
+import { renderWithPageProviders } from "@/tests/test-page-wrapper";
 import type { SavedInvestigationRun } from "@/types/investigation";
 
-const { getLocaleMock, getTranslationsMock, listInvestigationsMock } = vi.hoisted(() => ({
-  getLocaleMock: vi.fn(),
-  getTranslationsMock: vi.fn(),
+const { listInvestigationsMock } = vi.hoisted(() => ({
   listInvestigationsMock: vi.fn(),
-}));
-
-vi.mock("next-intl/server", () => ({
-  getLocale: getLocaleMock,
-  getTranslations: getTranslationsMock,
 }));
 
 vi.mock("@/services/investigations", () => ({
@@ -75,28 +67,44 @@ const sampleRuns: SavedInvestigationRun[] = [
 describe("/investigations page", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    getLocaleMock.mockResolvedValue("en");
-    getTranslationsMock.mockImplementation(async (namespace?: string) => {
-      const messages = (namespace ?? "").split(".").filter(Boolean)
-        .reduce<Record<string, unknown>>((node, key) => (node[key] ?? {}) as Record<string, unknown>, en as unknown as Record<string, unknown>);
-      return createTranslator({ locale: "en", messages: messages as never });
-    });
   });
 
   it("defaults to scope=all and renders scope filters, visibility badges, and author labels", async () => {
     listInvestigationsMock.mockResolvedValue(sampleRuns);
 
-    render(await InvestigationsPage());
+    renderWithPageProviders(<InvestigationsPage />, {
+      route: "/investigations",
+      locale: "en",
+    });
 
-    expect(listInvestigationsMock).toHaveBeenCalledWith("all");
-    expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Personal" })).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("link", { name: "Shared" })).not.toHaveAttribute("aria-current");
-    expect(screen.getByRole("link", { name: "Personal" })).toHaveAttribute("href", "/investigations?scope=personal");
-    expect(screen.getByRole("link", { name: "Shared" })).toHaveAttribute("href", "/investigations?scope=shared");
+    await waitFor(() =>
+      expect(listInvestigationsMock).toHaveBeenCalledWith("all"),
+    );
+    expect(await screen.findByRole("link", { name: "All" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Personal" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(screen.getByRole("link", { name: "Shared" })).not.toHaveAttribute(
+      "aria-current",
+    );
+    expect(screen.getByRole("link", { name: "Personal" })).toHaveAttribute(
+      "href",
+      "/investigations?scope=personal",
+    );
+    expect(screen.getByRole("link", { name: "Shared" })).toHaveAttribute(
+      "href",
+      "/investigations?scope=shared",
+    );
 
-    expect(screen.getByText("Personal", { selector: "[data-slot='badge']" })).toBeInTheDocument();
-    expect(screen.getByText("Shared", { selector: "[data-slot='badge']" })).toBeInTheDocument();
+    expect(
+      screen.getByText("Personal", { selector: "[data-slot='badge']" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Shared", { selector: "[data-slot='badge']" }),
+    ).toBeInTheDocument();
     expect(screen.getByText("By alice@example.com")).toBeInTheDocument();
     expect(screen.getByText("By bob@example.com")).toBeInTheDocument();
   });
@@ -104,19 +112,37 @@ describe("/investigations page", () => {
   it("passes validated scope=shared and marks Shared as the active filter", async () => {
     listInvestigationsMock.mockResolvedValue([sampleRuns[1]]);
 
-    render(await InvestigationsPage({ searchParams: Promise.resolve({ scope: "shared" }) }));
+    renderWithPageProviders(<InvestigationsPage />, {
+      route: "/investigations?scope=shared",
+      locale: "en",
+    });
 
-    expect(listInvestigationsMock).toHaveBeenCalledWith("shared");
-    expect(screen.getByRole("link", { name: "Shared" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "All" })).not.toHaveAttribute("aria-current");
+    await waitFor(() =>
+      expect(listInvestigationsMock).toHaveBeenCalledWith("shared"),
+    );
+    expect(await screen.findByRole("link", { name: "Shared" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "All" })).not.toHaveAttribute(
+      "aria-current",
+    );
   });
 
   it("falls back to scope=all when searchParams contains an invalid scope", async () => {
     listInvestigationsMock.mockResolvedValue([]);
 
-    render(await InvestigationsPage({ searchParams: Promise.resolve({ scope: "bogus" }) }));
+    renderWithPageProviders(<InvestigationsPage />, {
+      route: "/investigations?scope=bogus",
+      locale: "en",
+    });
 
-    expect(listInvestigationsMock).toHaveBeenCalledWith("all");
-    expect(screen.getByRole("link", { name: "All" })).toHaveAttribute("aria-current", "page");
+    await waitFor(() =>
+      expect(listInvestigationsMock).toHaveBeenCalledWith("all"),
+    );
+    expect(await screen.findByRole("link", { name: "All" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 });

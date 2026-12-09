@@ -1,29 +1,36 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import type { ReactNode } from "react";
+import { screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { formatDateTime } from "@/lib/format";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
+import { renderWithPageProviders } from "@/tests/test-page-wrapper";
 import type { ResourceDetailViewModel } from "@/types/view-models";
 
-const getTranslationsMock = vi.fn();
-const getLocaleMock = vi.fn();
-const getResourceViewModelMock = vi.fn();
-const notFoundMock = vi.fn(() => {
-  throw new Error("NEXT_NOT_FOUND");
+const { getResourceViewModelMock, translatorRef } = vi.hoisted(() => {
+  const defaultT = Object.assign(
+    (key: string, values?: { time?: string }) =>
+      values?.time ? `${key} ${values.time}` : key,
+    { has: () => false },
+  );
+  return {
+    getResourceViewModelMock: vi.fn(),
+    translatorRef: { current: defaultT },
+  };
 });
 
-vi.mock("next-intl/server", () => ({
-  getTranslations: getTranslationsMock,
-  getLocale: getLocaleMock,
-}));
+vi.mock("use-intl", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("use-intl")>();
+  return {
+    ...actual,
+    useLocale: () => "en",
+    useTranslations: () => translatorRef.current,
+  };
+});
 
-vi.mock("next-intl", () => ({
-  useTranslations: () => t,
-}));
-
-vi.mock("next/navigation", () => ({
-  notFound: notFoundMock,
+vi.mock("@/app/(console)/resources/[id]/not-found", () => ({
+  default: () => <div data-testid="resource-not-found">not-found</div>,
 }));
 
 vi.mock("@/lib/view-models", () => ({
@@ -31,13 +38,17 @@ vi.mock("@/lib/view-models", () => ({
 }));
 
 vi.mock("@/components/blocks/page-header", () => ({
-  PageHeader: ({ children }: { children?: React.ReactNode }) => <div>{children}</div>,
+  PageHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }));
 
 vi.mock("@/components/blocks/detail-panel", () => ({
-  DetailPanel: ({ children, className }: { children?: React.ReactNode; className?: string }) => (
-    <section className={className}>{children}</section>
-  ),
+  DetailPanel: ({
+    children,
+    className,
+  }: {
+    children?: ReactNode;
+    className?: string;
+  }) => <section className={className}>{children}</section>,
 }));
 
 vi.mock("@/components/blocks/activity-timeline", () => ({
@@ -53,9 +64,12 @@ vi.mock("@/components/blocks/status-badge", () => ({
 }));
 
 vi.mock("@/components/blocks/topology-panel", () => ({
-  TopologyPanel: ({ resourceId }: { resourceId: number; initialTopology?: unknown }) => (
-    <div>topology:{resourceId}</div>
-  ),
+  TopologyPanel: ({
+    resourceId,
+  }: {
+    resourceId: number;
+    initialTopology?: unknown;
+  }) => <div>topology:{resourceId}</div>,
 }));
 
 vi.mock("@/components/resources/resource-detail-edit-button", () => ({
@@ -67,10 +81,16 @@ vi.mock("@/components/resources/resource-archive-button", () => ({
 }));
 
 vi.mock("@/components/blocks/cluster-members-table", () => ({
-  ClusterMembersTable: ({ members }: { members: Array<{ id: number; displayName: string }> }) => (
+  ClusterMembersTable: ({
+    members,
+  }: {
+    members: Array<{ id: number; displayName: string }>;
+  }) => (
     <div data-testid="cluster-members-table">
       {members.map((m) => (
-        <span key={m.id} data-member-name>{m.displayName}</span>
+        <span key={m.id} data-member-name>
+          {m.displayName}
+        </span>
       ))}
     </div>
   ),
@@ -81,9 +101,9 @@ vi.mock("@/components/blocks/deployed-resources-card", () => ({
 }));
 
 vi.mock("@/components/ui/breadcrumb", () => ({
-  Breadcrumb: ({ children }: { children: React.ReactNode }) => <nav>{children}</nav>,
-  BreadcrumbList: ({ children }: { children: React.ReactNode }) => <ol>{children}</ol>,
-  BreadcrumbItem: ({ children }: { children: React.ReactNode }) => <li>{children}</li>,
+  Breadcrumb: ({ children }: { children: ReactNode }) => <nav>{children}</nav>,
+  BreadcrumbList: ({ children }: { children: ReactNode }) => <ol>{children}</ol>,
+  BreadcrumbItem: ({ children }: { children: ReactNode }) => <li>{children}</li>,
   BreadcrumbSeparator: () => <span>/</span>,
 }));
 
@@ -108,16 +128,30 @@ vi.mock("@/lib/format", () => ({
 }));
 
 vi.mock("@/components/resources/database-operator-workbench", () => ({
-  DatabaseOperatorWorkbench: ({ resource: r }: { resource: { id: number; resourceType: string } }) => (
-    <div data-testid="database-operator-workbench" data-resource-type={r.resourceType}>
+  DatabaseOperatorWorkbench: ({
+    resource: r,
+  }: {
+    resource: { id: number; resourceType: string };
+  }) => (
+    <div
+      data-testid="database-operator-workbench"
+      data-resource-type={r.resourceType}
+    >
       operator-workbench:{r.id}
     </div>
   ),
 }));
 
 vi.mock("@/components/resources/database-decision-deck", () => ({
-  DatabaseDecisionDeck: ({ resource: r }: { resource: { id: number; resourceType: string } }) => (
-    <div data-testid="database-decision-deck" data-resource-type={r.resourceType}>
+  DatabaseDecisionDeck: ({
+    resource: r,
+  }: {
+    resource: { id: number; resourceType: string };
+  }) => (
+    <div
+      data-testid="database-decision-deck"
+      data-resource-type={r.resourceType}
+    >
       decision-deck:{r.id}
     </div>
   ),
@@ -142,15 +176,22 @@ vi.mock("@/components/resources/database-consistency-panel", () => ({
 }));
 
 vi.mock("@/components/resources/database-instance-facts-panel", () => ({
-  DatabaseInstanceFactsPanel: ({ result }: { result: { status: string; facts: { parentClusterName?: string } } }) => (
-    <div data-testid="database-instance-facts-panel" data-consistency-status={result.status}>
+  DatabaseInstanceFactsPanel: ({
+    result,
+  }: {
+    result: { status: string; facts: { parentClusterName?: string } };
+  }) => (
+    <div
+      data-testid="database-instance-facts-panel"
+      data-consistency-status={result.status}
+    >
       instance-facts:{result.facts.parentClusterName ?? "none"}
     </div>
   ),
 }));
 
 vi.mock("@/components/resources/database-supporting-details", () => ({
-  DatabaseSupportingDetails: ({ children }: { children: React.ReactNode }) => (
+  DatabaseSupportingDetails: ({ children }: { children?: ReactNode }) => (
     <div data-testid="database-supporting-details">{children}</div>
   ),
 }));
@@ -159,10 +200,12 @@ vi.mock("@/services/topology", () => ({
   getResourceTopology: vi.fn().mockResolvedValue(null),
 }));
 
-function t(key: string) {
-  return key;
-}
-t.has = () => false;
+vi.mock("@/services/resources", () => ({
+  getDeploymentInvestigation: vi.fn().mockResolvedValue(undefined),
+  getServiceInvestigation: vi.fn().mockResolvedValue(undefined),
+}));
+
+import ResourceDetailPage from "@/app/(console)/resources/[id]/page";
 
 const resource: ResourceDetailViewModel = {
   id: 101,
@@ -195,39 +238,38 @@ const resource: ResourceDetailViewModel = {
   auditEvents: [],
 };
 
+function renderResourceDetail(id: string) {
+  return renderWithPageProviders(<ResourceDetailPage />, {
+    route: `/resources/${id}`,
+    path: "/resources/:id",
+  });
+}
+
 describe("ResourceDetailPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getTranslationsMock.mockResolvedValue(t);
-    getLocaleMock.mockResolvedValue("en");
     getResourceViewModelMock.mockResolvedValue(resource);
   });
 
-  it("rejects malformed numeric route params", async () => {
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+  it("rejects malformed numeric route params", () => {
+    renderResourceDetail("101oops");
 
-    await expect(
-      ResourceDetailPage({
-        params: Promise.resolve({ id: "101oops" }),
-      }),
-    ).rejects.toThrow("NEXT_NOT_FOUND");
-
-    expect(notFoundMock).toHaveBeenCalled();
+    expect(screen.getByTestId("resource-not-found")).toBeInTheDocument();
     expect(getResourceViewModelMock).not.toHaveBeenCalled();
   });
 
   it("renders server-derived completeness on the full detail page", async () => {
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+    renderResourceDetail(String(resource.id));
 
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: String(resource.id) }),
-    });
-
-    render(element);
-
-    expect(screen.getByText("common.completeness.score")).toBeInTheDocument();
-    expect(screen.getByText("common.completeness.status.partial")).toBeInTheDocument();
-    expect(screen.getByText("minimumIdentity, structuralRelationship")).toBeInTheDocument();
+    expect(
+      await screen.findByText("common.completeness.score"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("common.completeness.status.partial"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("minimumIdentity, structuralRelationship"),
+    ).toBeInTheDocument();
   });
 
   it("keeps the last Git declaration visible with a failed attempt and missing state", async () => {
@@ -236,8 +278,6 @@ describe("ResourceDetailPage", () => {
     const lastAttempt = "2026-04-11T13:00:00Z";
     const lastSuccess = "2026-04-11T12:00:00Z";
     const missingSince = "2026-04-11T12:30:00Z";
-    getTranslationsMock.mockResolvedValue(Object.assign((key: string, values?: { time?: string }) =>
-      values?.time ? `${key} ${values.time}` : t(key), { has: t.has }));
     getResourceViewModelMock.mockResolvedValue({
       ...resource,
       resourceType: "service",
@@ -252,17 +292,34 @@ describe("ResourceDetailPage", () => {
         missingSince,
       },
     });
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
-    expect(screen.getByRole("link", { name: revision })).toHaveAttribute("href", `${repository}/commit/${revision}`);
-    expect(screen.getByRole("link", { name: "#402" })).toHaveAttribute("href", "/resources/402");
+    renderResourceDetail(String(resource.id));
+
+    expect(
+      await screen.findByRole("link", { name: revision }),
+    ).toHaveAttribute("href", `${repository}/commit/${revision}`);
+    expect(screen.getByRole("link", { name: "#402" })).toHaveAttribute(
+      "href",
+      "/resources/402",
+    );
     expect(screen.getByText("ControlHub maintainers")).toBeInTheDocument();
-    expect(screen.getByText(/pages\.resourceDetail\.gitCatalog\.results\.failed/)).toBeInTheDocument();
-    expect(screen.getByText(`pages.resourceDetail.gitCatalog.missing ${formatDateTime(missingSince, "en")}`)).toBeInTheDocument();
-    expect(screen.getByText("pages.resourceDetail.gitCatalog.lastAttempt").nextElementSibling?.querySelector("time"))
-      .toHaveAttribute("datetime", lastAttempt);
-    expect(screen.getByText("pages.resourceDetail.gitCatalog.lastSuccess").nextElementSibling?.querySelector("time"))
-      .toHaveAttribute("datetime", lastSuccess);
+    expect(
+      screen.getByText(/pages\.resourceDetail\.gitCatalog\.results\.failed/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        `pages.resourceDetail.gitCatalog.missing ${formatDateTime(missingSince, "en")}`,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getByText("pages.resourceDetail.gitCatalog.lastAttempt")
+        .nextElementSibling?.querySelector("time"),
+    ).toHaveAttribute("datetime", lastAttempt);
+    expect(
+      screen
+        .getByText("pages.resourceDetail.gitCatalog.lastSuccess")
+        .nextElementSibling?.querySelector("time"),
+    ).toHaveAttribute("datetime", lastSuccess);
   });
 
   it("renders the Git revision as text when the source URI cannot be opened securely", async () => {
@@ -280,16 +337,26 @@ describe("ResourceDetailPage", () => {
         lastSuccessAt: "2026-04-11T12:00:00Z",
       },
     });
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
-    expect(screen.getByText(revision)).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: revision })).not.toBeInTheDocument();
+    renderResourceDetail(String(resource.id));
+    expect(await screen.findByText(revision)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: revision }),
+    ).not.toBeInTheDocument();
   });
 
   it("includes every Git catalog label and result in both supported locales", () => {
     const copy = expect.stringMatching(/\S/);
-    const fields = { title: copy, revision: copy, team: copy, database: copy, dependencies: copy, lastAttempt: copy, lastSuccess: copy,
-      missing: expect.stringContaining("{time}"), results: { complete: copy, incomplete: copy, failed: copy } };
+    const fields = {
+      title: copy,
+      revision: copy,
+      team: copy,
+      database: copy,
+      dependencies: copy,
+      lastAttempt: copy,
+      lastSuccess: copy,
+      missing: expect.stringContaining("{time}"),
+      results: { complete: copy, incomplete: copy, failed: copy },
+    };
     expect(en.pages.resourceDetail.gitCatalog).toEqual(fields);
     expect(zhCN.pages.resourceDetail.gitCatalog).toEqual(fields);
   });
@@ -331,14 +398,25 @@ describe("ResourceDetailPage", () => {
         lastSuccessAt: "2026-04-11T12:00:00Z",
       },
     });
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
+    renderResourceDetail(String(resource.id));
 
-    expect(screen.getByText("pages.resourceDetail.gitCatalog.dependencies")).toBeInTheDocument();
-    expect(screen.queryByText("pages.resourceDetail.gitCatalog.database")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Orders Primary DB" })).toHaveAttribute("href", "/resources/402");
-    expect(screen.getByRole("link", { name: "#403" })).toHaveAttribute("href", "/resources/403");
-    expect(screen.getByRole("link", { name: "#404" })).toHaveAttribute("href", "/resources/404");
+    expect(
+      await screen.findByText("pages.resourceDetail.gitCatalog.dependencies"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("pages.resourceDetail.gitCatalog.database"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Orders Primary DB" }),
+    ).toHaveAttribute("href", "/resources/402");
+    expect(screen.getByRole("link", { name: "#403" })).toHaveAttribute(
+      "href",
+      "/resources/403",
+    );
+    expect(screen.getByRole("link", { name: "#404" })).toHaveAttribute(
+      "href",
+      "/resources/404",
+    );
   });
 
   it("falls back to databaseResourceId when dependencyResourceIds is empty", async () => {
@@ -368,23 +446,20 @@ describe("ResourceDetailPage", () => {
         lastSuccessAt: "2026-04-11T12:00:00Z",
       },
     });
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-    render(await ResourceDetailPage({ params: Promise.resolve({ id: String(resource.id) }) }));
+    renderResourceDetail(String(resource.id));
 
-    expect(screen.getByText("pages.resourceDetail.gitCatalog.database")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Orders Primary DB" })).toHaveAttribute("href", "/resources/402");
+    expect(
+      await screen.findByText("pages.resourceDetail.gitCatalog.database"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Orders Primary DB" }),
+    ).toHaveAttribute("href", "/resources/402");
   });
 
-  it("rejects unsafe numeric route params", async () => {
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+  it("rejects unsafe numeric route params", () => {
+    renderResourceDetail("9007199254740992");
 
-    await expect(
-      ResourceDetailPage({
-        params: Promise.resolve({ id: "9007199254740992" }),
-      }),
-    ).rejects.toThrow("NEXT_NOT_FOUND");
-
-    expect(notFoundMock).toHaveBeenCalled();
+    expect(screen.getByTestId("resource-not-found")).toBeInTheDocument();
     expect(getResourceViewModelMock).not.toHaveBeenCalled();
   });
 
@@ -400,23 +475,25 @@ describe("ResourceDetailPage", () => {
 
     getResourceViewModelMock.mockResolvedValue(genericResource);
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
+    const { container } = renderResourceDetail(String(genericResource.id));
+    await screen.findByText(`topology:${genericResource.id}`);
 
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: String(genericResource.id) }),
-    });
-
-    const { container } = render(element);
-    const topologySurface = container.querySelector("[data-resource-topology-surface]");
-    const profileSurface = container.querySelector("[data-resource-profile-surface]");
+    const topologySurface = container.querySelector(
+      "[data-resource-topology-surface]",
+    );
+    const profileSurface = container.querySelector(
+      "[data-resource-profile-surface]",
+    );
 
     expect(topologySurface).not.toBeNull();
-    expect(topologySurface).toHaveAttribute("data-resource-topology-surface", "prominent");
+    expect(topologySurface).toHaveAttribute(
+      "data-resource-topology-surface",
+      "prominent",
+    );
     expect(profileSurface).not.toBeNull();
     expect(topologySurface?.compareDocumentPosition(profileSurface as Node)).toBe(
       Node.DOCUMENT_POSITION_PRECEDING,
     );
-    expect(screen.getByText(`topology:${genericResource.id}`)).toBeInTheDocument();
     expect(screen.getByText("Replica")).toBeInTheDocument();
     expect(screen.getByText("MySQL 8.0")).toBeInTheDocument();
   });
@@ -451,18 +528,10 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(clusterResource);
+    renderResourceDetail("14");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "14" }),
-    });
-
-    render(element);
-
-    const memberTable = screen.getByTestId("cluster-members-table");
+    const memberTable = await screen.findByTestId("cluster-members-table");
     expect(memberTable).toBeInTheDocument();
-
     expect(screen.getByText("Orders Primary")).toBeInTheDocument();
     expect(screen.getByText("Orders Replica")).toBeInTheDocument();
   });
@@ -488,21 +557,23 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(instanceResource);
+    renderResourceDetail("22");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "22" }),
-    });
-
-    render(element);
-
-    const factsPanel = screen.getByTestId("database-instance-facts-panel");
+    const factsPanel = await screen.findByTestId(
+      "database-instance-facts-panel",
+    );
     expect(factsPanel).toBeInTheDocument();
     expect(factsPanel).toHaveAttribute("data-consistency-status", "ok");
-
-    expect(screen.queryByRole("heading", { name: "pages.resourceDetail.parentCluster.title" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "pages.resourceDetail.connectionInfo.title" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", {
+        name: "pages.resourceDetail.parentCluster.title",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", {
+        name: "pages.resourceDetail.connectionInfo.title",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("renders operator summary for database clusters with profileSummary", async () => {
@@ -518,16 +589,9 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(clusterResource);
+    renderResourceDetail("1");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "1" }),
-    });
-
-    render(element);
-
-    expect(screen.getByText("3")).toBeInTheDocument();
+    expect(await screen.findByText("3")).toBeInTheDocument();
   });
 
   it("renders database operator workbench for database_cluster resources", async () => {
@@ -539,16 +603,9 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(clusterResource);
+    renderResourceDetail("14");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "14" }),
-    });
-
-    render(element);
-
-    const workbench = screen.getByTestId("database-operator-workbench");
+    const workbench = await screen.findByTestId("database-operator-workbench");
     expect(workbench).toBeInTheDocument();
     expect(workbench).toHaveAttribute("data-resource-type", "database_cluster");
     expect(screen.getByTestId("cluster-members-table")).toBeInTheDocument();
@@ -568,18 +625,14 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(instanceResource);
+    renderResourceDetail("22");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "22" }),
-    });
-
-    render(element);
-
-    const workbench = screen.getByTestId("database-operator-workbench");
+    const workbench = await screen.findByTestId("database-operator-workbench");
     expect(workbench).toBeInTheDocument();
-    expect(workbench).toHaveAttribute("data-resource-type", "database_instance");
+    expect(workbench).toHaveAttribute(
+      "data-resource-type",
+      "database_instance",
+    );
   });
 
   it("renders decision deck for database resources", async () => {
@@ -591,16 +644,9 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(clusterResource);
+    renderResourceDetail("14");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "14" }),
-    });
-
-    render(element);
-
-    const deck = screen.getByTestId("database-decision-deck");
+    const deck = await screen.findByTestId("database-decision-deck");
     expect(deck).toBeInTheDocument();
     expect(deck).toHaveAttribute("data-resource-type", "database_cluster");
   });
@@ -617,7 +663,11 @@ describe("ResourceDetailPage", () => {
           displayName: "Orders Primary",
           resourceType: "database_instance",
           resourceSubtype: "mysql",
-          profileSummary: { role: "primary", hostname: "db-01.internal", port: 3306 },
+          profileSummary: {
+            role: "primary",
+            hostname: "db-01.internal",
+            port: 3306,
+          },
           healthStatus: "healthy",
           lifecycleStatus: "running",
         },
@@ -625,22 +675,17 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(clusterResource);
+    const { container } = renderResourceDetail("14");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "14" }),
-    });
-
-    const { container } = render(element);
-    const deck = screen.getByTestId("database-decision-deck");
+    const deck = await screen.findByTestId("database-decision-deck");
     const membersTable = screen.getByTestId("cluster-members-table");
-    const topologySurface = container.querySelector("[data-resource-topology-surface]");
+    const topologySurface = container.querySelector(
+      "[data-resource-topology-surface]",
+    );
     const workbench = screen.getByTestId("database-operator-workbench");
 
     expect(membersTable).toBeInTheDocument();
     expect(topologySurface).not.toBeNull();
-    // Decision deck → cluster members → topology → workbench
     expect(deck.compareDocumentPosition(membersTable)).toBe(
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
@@ -664,7 +709,11 @@ describe("ResourceDetailPage", () => {
           displayName: "Orders Primary",
           resourceType: "database_instance",
           resourceSubtype: "mysql",
-          profileSummary: { role: "primary", hostname: "db-01.internal", port: 3306 },
+          profileSummary: {
+            role: "primary",
+            hostname: "db-01.internal",
+            port: 3306,
+          },
           healthStatus: "healthy",
           lifecycleStatus: "running",
         },
@@ -672,19 +721,17 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(clusterResource);
+    renderResourceDetail("14");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "14" }),
-    });
-
-    render(element);
-
-    const consistencyPanel = screen.getByTestId("database-consistency-panel");
+    const consistencyPanel = await screen.findByTestId(
+      "database-consistency-panel",
+    );
     expect(consistencyPanel).toBeInTheDocument();
     expect(consistencyPanel).toHaveAttribute("data-consistency-status", "ok");
-    expect(consistencyPanel).toHaveAttribute("data-consistency-scope", "cluster");
+    expect(consistencyPanel).toHaveAttribute(
+      "data-consistency-scope",
+      "cluster",
+    );
   });
 
   it("renders instance context and consistency panels with instance scope", async () => {
@@ -707,17 +754,12 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(instanceResource);
+    renderResourceDetail("22");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "22" }),
-    });
-
-    render(element);
-
-    expect(screen.getByTestId("database-instance-facts-panel")).toBeInTheDocument();
-    const factsPanel = screen.getByTestId("database-instance-facts-panel");
+    const factsPanel = await screen.findByTestId(
+      "database-instance-facts-panel",
+    );
+    expect(factsPanel).toBeInTheDocument();
     expect(factsPanel).toHaveAttribute("data-consistency-status", "ok");
   });
 
@@ -741,18 +783,21 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(instanceResource);
+    renderResourceDetail("22");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "22" }),
-    });
-
-    render(element);
-
-    expect(screen.getByTestId("database-instance-facts-panel")).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "pages.resourceDetail.parentCluster.title" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "pages.resourceDetail.connectionInfo.title" })).not.toBeInTheDocument();
+    expect(
+      await screen.findByTestId("database-instance-facts-panel"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", {
+        name: "pages.resourceDetail.parentCluster.title",
+      }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("heading", {
+        name: "pages.resourceDetail.connectionInfo.title",
+      }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText(/0 members/)).not.toBeInTheDocument();
   });
 
@@ -774,16 +819,11 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(instanceResource);
+    renderResourceDetail("22");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "22" }),
-    });
-
-    render(element);
-
-    expect(screen.getByTestId("database-supporting-details")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("database-supporting-details"),
+    ).toBeInTheDocument();
   });
 
   it("renders supporting details section for database cluster pages", async () => {
@@ -795,16 +835,11 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(clusterResource);
+    renderResourceDetail("14");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "14" }),
-    });
-
-    render(element);
-
-    expect(screen.getByTestId("database-supporting-details")).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("database-supporting-details"),
+    ).toBeInTheDocument();
   });
 
   it("does not render supporting details for non-database resources", async () => {
@@ -816,15 +851,13 @@ describe("ResourceDetailPage", () => {
     };
 
     getResourceViewModelMock.mockResolvedValue(hostResource);
+    renderResourceDetail("5");
 
-    const { default: ResourceDetailPage } = await import("@/app/(console)/resources/[id]/page");
-
-    const element = await ResourceDetailPage({
-      params: Promise.resolve({ id: "5" }),
-    });
-
-    render(element);
-
-    expect(screen.queryByTestId("database-supporting-details")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByText("deployed-resources")).toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByTestId("database-supporting-details"),
+    ).not.toBeInTheDocument();
   });
 });

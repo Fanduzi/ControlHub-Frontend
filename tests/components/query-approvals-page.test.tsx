@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -88,9 +88,9 @@ function makeRequest(
 function renderWithIntl(ui: React.ReactElement, locale: "en" | "zh-CN" = "en") {
   const messages = locale === "zh-CN" ? zhMessages : enMessages;
   return render(
-    <NextIntlClientProvider locale={locale} messages={messages}>
+    <IntlProvider locale={locale} messages={messages}>
       {ui}
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -471,9 +471,9 @@ describe("QueryApprovalEntry", () => {
 
     roleState.isAdmin = true;
     rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryApprovalEntry />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     expect(
       screen.getByRole("link", { name: /open approval queue/i }),

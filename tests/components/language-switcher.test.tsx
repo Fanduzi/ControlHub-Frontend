@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -7,7 +7,7 @@ import messages from "@/messages/en.json";
 
 const refresh = vi.fn();
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ refresh }),
   usePathname: () => "/",
 }));
@@ -21,9 +21,9 @@ describe("LanguageSwitcher", () => {
 
   it("renders direct Chinese and English switch buttons", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <LanguageSwitcher />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByRole("button", { name: "中" })).toBeInTheDocument();
@@ -34,9 +34,9 @@ describe("LanguageSwitcher", () => {
     const user = userEvent.setup();
 
     render(
-      <NextIntlClientProvider locale="en" messages={messages}>
+      <IntlProvider locale="en" messages={messages}>
         <LanguageSwitcher />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(screen.getByRole("button", { name: "中" }));

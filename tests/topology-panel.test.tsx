@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, useState } from "react";
 
 import en from "@/messages/en.json";
@@ -11,7 +11,7 @@ const push = vi.fn();
 const replace = vi.fn();
 let searchParams = new URLSearchParams();
 let pathname = "/resources/1";
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   useRouter: () => ({ push, replace }),
   usePathname: () => pathname,
   useSearchParams: () => searchParams,
@@ -87,9 +87,9 @@ function renderWithProviders(
   locale: "en" | "zh-CN" = "en",
 ) {
   return render(
-    <NextIntlClientProvider locale={locale} messages={locale === "en" ? en : zhCN}>
+    <IntlProvider locale={locale} messages={locale === "en" ? en : zhCN}>
       {ui}
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -713,9 +713,9 @@ describe("TopologyPanel", () => {
 
     searchParams = new URLSearchParams("environment=prod&rootId=2");
     rerender(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <TopologyPanel environmentId={7} urlSync />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => expect(mockGetEnvironmentTopology).toHaveBeenCalledTimes(2));
 
@@ -762,9 +762,9 @@ describe("TopologyPanel", () => {
     const firstSignal = mockGetEnvironmentTopology.mock.calls[0]?.[2]?.signal;
 
     rerender(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <TopologyPanel environmentId={8} urlSync />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => expect(mockGetEnvironmentTopology).toHaveBeenCalledWith(
@@ -1104,9 +1104,9 @@ describe("TopologyPanel", () => {
   it("preserves the expanded history entry after collapsing an uncommitted expansion", async () => {
     const user = userEvent.setup();
     const panel = () => (
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
-      </NextIntlClientProvider>
+      </IntlProvider>
     );
     const { rerender } = render(panel());
 
@@ -1129,12 +1129,12 @@ describe("TopologyPanel", () => {
     const user = userEvent.setup();
     searchParams = new URLSearchParams("topologyExpanded=1");
     const surface = () => (
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <ByoaCopilotProvider>
           <TopologyPanel resourceId={1} urlSync initialTopology={mockTopologyResponse} />
           <ByoaCopilotDrawer />
         </ByoaCopilotProvider>
-      </NextIntlClientProvider>
+      </IntlProvider>
     );
     const { rerender } = render(surface());
     const trigger = await screen.findByTestId("topology-expanded-byoa-trigger");

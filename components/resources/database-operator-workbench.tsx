@@ -1,8 +1,8 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/lib/link";
 import { ChevronRight } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import type { AuditEventViewModel, ResourceDetailViewModel } from "@/types/view-models";
 import type { ClusterMember } from "@/types/resource";

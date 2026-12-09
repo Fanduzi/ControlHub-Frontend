@@ -1,5 +1,5 @@
 import { StrictMode } from "react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -144,9 +144,9 @@ function renderSettings(
   messages: Record<string, unknown> = enMessages,
 ) {
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <QueryCredentialSettings targets={targets} pageInfo={pageInfo} />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -894,12 +894,12 @@ describe("QueryCredentialSettings — credential status fan-out", () => {
     mockGetQueryCredential.mockRejectedValue(new Error("Network error"));
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <QueryCredentialSettings
           targets={buildTargets()}
           pageInfo={pageInfoFor(buildTargets())}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -2888,9 +2888,9 @@ describe("QueryCredentialSettings — Phase 38H responsive detail dialog", () =>
 
     render(
       <StrictMode>
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <QueryCredentialSettings targets={targets} pageInfo={pageInfoFor(targets)} />
-        </NextIntlClientProvider>
+        </IntlProvider>
       </StrictMode>,
     );
 

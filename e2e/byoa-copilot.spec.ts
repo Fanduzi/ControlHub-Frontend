@@ -22,8 +22,7 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 
 const PROBE_API_BASE =
   process.env.CONTROLHUB_API_PROXY_URL ??
-  process.env.NEXT_PUBLIC_API_BASE_URL ??
-  "http://localhost:8081";
+  "http://localhost:3100";
 
 const DRAFT_SQL = "SELECT 1 AS byoa_draft_check";
 

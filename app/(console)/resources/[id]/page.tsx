@@ -1,47 +1,55 @@
-import Link from "next/link";
-import { getLocale, getTranslations } from "next-intl/server";
-import { notFound } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { useParams } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
 
+import ConsoleLoading from "@/app/(console)/loading";
+import ResourceNotFound from "@/app/(console)/resources/[id]/not-found";
 import { ActivityTimeline } from "@/components/blocks/activity-timeline";
-import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { ClusterMembersTable } from "@/components/blocks/cluster-members-table";
+import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { DeployedResourcesCard } from "@/components/blocks/deployed-resources-card";
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { PageHeader } from "@/components/blocks/page-header";
 import { ResourceRelationPanel } from "@/components/blocks/resource-relation-panel";
 import { StatusBadge } from "@/components/blocks/status-badge";
 import { TopologyPanel } from "@/components/blocks/topology-panel";
-import { ResourceDetailEditButton } from "@/components/resources/resource-detail-edit-button";
+import { DatabaseConsistencyPanel } from "@/components/resources/database-consistency-panel";
+import { DatabaseDecisionDeck } from "@/components/resources/database-decision-deck";
+import { DatabaseInstanceFactsPanel } from "@/components/resources/database-instance-facts-panel";
+import { DatabaseOperatorWorkbench } from "@/components/resources/database-operator-workbench";
+import { DatabaseSupportingDetails } from "@/components/resources/database-supporting-details";
+import { DeploymentInvestigationPanel } from "@/components/resources/deployment-investigation-panel";
+import { HealthEvidence } from "@/components/resources/health-evidence";
 import { ResourceArchiveButton } from "@/components/resources/resource-archive-button";
 import { ResourceCompletenessPanel } from "@/components/resources/resource-completeness-panel";
-import { DatabaseOperatorWorkbench } from "@/components/resources/database-operator-workbench";
-import { DeploymentInvestigationPanel } from "@/components/resources/deployment-investigation-panel";
+import { ResourceDetailEditButton } from "@/components/resources/resource-detail-edit-button";
+import { ResourcesBreadcrumbLink } from "@/components/resources/resources-breadcrumb-link";
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
-import { DatabaseDecisionDeck } from "@/components/resources/database-decision-deck";
-import { DatabaseConsistencyPanel } from "@/components/resources/database-consistency-panel";
-import { DatabaseInstanceFactsPanel } from "@/components/resources/database-instance-facts-panel";
-import { DatabaseSupportingDetails } from "@/components/resources/database-supporting-details";
-import { HealthEvidence } from "@/components/resources/health-evidence";
 import {
   Breadcrumb,
   BreadcrumbItem,
   BreadcrumbList,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
-import { ResourcesBreadcrumbLink } from "@/components/resources/resources-breadcrumb-link";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
-import { formatDateTime, formatLabel, formatRole } from "@/lib/format";
 import {
   buildClusterConsistency,
   buildInstanceConsistency,
 } from "@/lib/database-read-model-consistency";
+import { formatDateTime, formatLabel, formatRole } from "@/lib/format";
 import {
   buildLocalizedFallbackSummary,
   localizeResourceType,
 } from "@/lib/resource-summary";
+import { Link } from "@/lib/link";
+import { useSearchParams } from "@/lib/router";
 import { getResourceViewModel } from "@/lib/view-models";
-import { getDeploymentInvestigation, getServiceInvestigation } from "@/services/resources";
-import type { GitServiceCatalog } from "@/types/resource";
+import {
+  getDeploymentInvestigation,
+  getServiceInvestigation,
+} from "@/services/resources";
+import { getResourceTopology } from "@/services/topology";
+import type { GitServiceCatalog, TopologyResponse } from "@/types/resource";
 
 function gitCommitHref(catalog: GitServiceCatalog): string | undefined {
   const { repository, revision } = catalog;
@@ -58,39 +66,93 @@ function gitCommitHref(catalog: GitServiceCatalog): string | undefined {
   }
 }
 
-type ResourceDetailPageProps = {
-  searchParams?: Promise<{ symptomAt?: string | string[]; deployment?: string | string[] }>;
-  params: Promise<{
-    id: string;
-  }>;
-};
-
-export default async function ResourceDetailPage({
-  params,
-  searchParams,
-}: ResourceDetailPageProps) {
-  const [localeValue, t] = await Promise.all([
-    getLocale(),
-    getTranslations(),
-  ]);
+export default function ResourceDetailPage() {
+  const localeValue = useLocale();
+  const t = useTranslations();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
-  const { id } = await params;
+  const { id = "" } = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
 
-  if (!/^[1-9]\d*$/.test(id)) {
-    notFound();
+  const isPositiveInt = /^[1-9]\d*$/.test(id);
+  const resourceId = isPositiveInt ? Number(id) : NaN;
+  const validId = isPositiveInt && Number.isSafeInteger(resourceId);
+
+  const symptomAtValues = searchParams.getAll("symptomAt");
+  const symptomAt =
+    symptomAtValues.length === 1 ? symptomAtValues[0] : undefined;
+  const deploymentValues = searchParams.getAll("deployment");
+  const deployment =
+    deploymentValues.length === 1 ? deploymentValues[0] : undefined;
+
+  const query = useQuery({
+    queryKey: [
+      "resource-detail",
+      resourceId,
+      symptomAt ?? null,
+      deployment ?? null,
+    ],
+    enabled: validId,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey[1] === resourceId ? previousData : undefined,
+    queryFn: async () => {
+      const resource = await getResourceViewModel(resourceId);
+      if (!resource) {
+        return { notFound: true as const };
+      }
+
+      const isDatabaseResource =
+        resource.resourceType === "database_cluster" ||
+        resource.resourceType === "database_instance";
+      const isServiceResource = resource.resourceType === "service";
+
+      const [deploymentInvestigation, serviceInvestigationResult, topology] =
+        await Promise.all([
+          isDatabaseResource && symptomAtValues.length <= 1
+            ? getDeploymentInvestigation(resource.id, symptomAt).catch(
+                () => undefined,
+              )
+            : Promise.resolve(undefined),
+          isServiceResource && deploymentValues.length <= 1
+            ? getServiceInvestigation(resource.id, deployment).catch(
+                () => undefined,
+              )
+            : Promise.resolve(undefined),
+          isDatabaseResource
+            ? getResourceTopology(resource.id)
+                .then((res) => (res ?? undefined) as TopologyResponse | undefined)
+                .catch(() => undefined)
+            : Promise.resolve(undefined),
+        ]);
+
+      return {
+        notFound: false as const,
+        resource,
+        deploymentInvestigation,
+        serviceInvestigationResult,
+        topology,
+      };
+    },
+  });
+
+  if (!validId) {
+    return <ResourceNotFound />;
+  }
+  if (query.isError) {
+    throw query.error;
+  }
+  if (query.isPending || !query.data) {
+    return <ConsoleLoading />;
+  }
+  if (query.data.notFound) {
+    return <ResourceNotFound />;
   }
 
-  const resourceId = Number(id);
-
-  if (!Number.isSafeInteger(resourceId)) {
-    notFound();
-  }
-
-  const resource = await getResourceViewModel(resourceId);
-
-  if (!resource) {
-    notFound();
-  }
+  const {
+    resource,
+    deploymentInvestigation,
+    serviceInvestigationResult,
+    topology,
+  } = query.data;
 
   const summary = buildLocalizedFallbackSummary(resource, t);
   const profileEntries = Object.entries(resource.profile);
@@ -98,15 +160,16 @@ export default async function ResourceDetailPage({
   const catalog = resource.gitServiceCatalog;
   const revisionHref = catalog && gitCommitHref(catalog);
   const catalogDependencyIds = catalog
-    ? (catalog.dependencyResourceIds && catalog.dependencyResourceIds.length > 0
+    ? catalog.dependencyResourceIds && catalog.dependencyResourceIds.length > 0
       ? catalog.dependencyResourceIds
-      : [catalog.databaseResourceId])
+      : [catalog.databaseResourceId]
     : [];
   const catalogDependencies = catalogDependencyIds.map((depId) => {
-    const relation = resource.relations.find((entry) =>
-      entry.direction === "outgoing" &&
-      entry.relationType === "depends_on" &&
-      entry.relatedResourceId === depId,
+    const relation = resource.relations.find(
+      (entry) =>
+        entry.direction === "outgoing" &&
+        entry.relationType === "depends_on" &&
+        entry.relatedResourceId === depId,
     );
     return {
       id: depId,
@@ -116,44 +179,20 @@ export default async function ResourceDetailPage({
   const isDatabaseResource =
     resource.resourceType === "database_cluster" ||
     resource.resourceType === "database_instance";
-
   const isDatabaseCluster = resource.resourceType === "database_cluster";
   const isDatabaseInstance = resource.resourceType === "database_instance";
-  const { symptomAt, deployment } = (await searchParams) ?? {};
-  const investigation = isDatabaseResource && !Array.isArray(symptomAt)
-    ? getDeploymentInvestigation(resource.id, symptomAt).catch(() => undefined)
-    : undefined;
-  const isServiceResource = resource.resourceType === "service";
-  const serviceInvestigation = isServiceResource && !Array.isArray(deployment)
-    ? getServiceInvestigation(resource.id, deployment).catch(() => undefined)
-    : undefined;
 
-  let topology: import("@/types/resource").TopologyResponse | undefined;
-  if (isDatabaseResource) {
-    try {
-      const { getResourceTopology } = await import("@/services/topology");
-      const topologyResponse = await getResourceTopology(resource.id);
-      topology = topologyResponse ?? undefined;
-    } catch {
-      // Topology unavailable — consistency helpers handle undefined gracefully
-    }
-  }
+  const clusterConsistency = isDatabaseCluster
+    ? buildClusterConsistency({
+        resource,
+        members: resource.members ?? [],
+        topology,
+      })
+    : null;
 
-  const deploymentInvestigation = await investigation;
-  const serviceInvestigationResult = await serviceInvestigation;
-  const clusterConsistency =
-    isDatabaseCluster
-      ? buildClusterConsistency({
-          resource,
-          members: resource.members ?? [],
-          topology,
-        })
-      : null;
-
-  const instanceConsistency =
-    isDatabaseInstance
-      ? buildInstanceConsistency({ resource, topology })
-      : null;
+  const instanceConsistency = isDatabaseInstance
+    ? buildInstanceConsistency({ resource, topology })
+    : null;
 
   return (
     <div className="space-y-6">
@@ -164,7 +203,9 @@ export default async function ResourceDetailPage({
           </BreadcrumbItem>
           <BreadcrumbSeparator />
           <BreadcrumbItem>
-            <span className="text-sm text-muted-foreground">{resource.displayName}</span>
+            <span className="text-sm text-muted-foreground">
+              {resource.displayName}
+            </span>
           </BreadcrumbItem>
         </BreadcrumbList>
       </Breadcrumb>
@@ -212,7 +253,10 @@ export default async function ResourceDetailPage({
                     {(resource.resourceType === "database_instance" ||
                       resource.resourceType === "database_cluster" ||
                       resource.resourceType === "database_proxy") && (
-                      <DbTypeIcon subtype={resource.resourceSubtype} className="size-4" />
+                      <DbTypeIcon
+                        subtype={resource.resourceSubtype}
+                        className="size-4"
+                      />
                     )}
                     {formatLabel(resource.resourceSubtype)}
                   </span>
@@ -263,7 +307,9 @@ export default async function ResourceDetailPage({
           <div className="space-y-3">
             <div className="flex flex-wrap gap-2">
               {Object.keys(resource.labels).length === 0 ? (
-                <span className="text-sm text-muted-foreground">{t("common.notSet")}</span>
+                <span className="text-sm text-muted-foreground">
+                  {t("common.notSet")}
+                </span>
               ) : (
                 Object.entries(resource.labels).map(([key, value]) => (
                   <span
@@ -279,7 +325,9 @@ export default async function ResourceDetailPage({
               <p className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
                 {t("common.fields.source")}
               </p>
-              <p className="mt-1 text-sm font-medium text-foreground">{resource.source}</p>
+              <p className="mt-1 text-sm font-medium text-foreground">
+                {resource.source}
+              </p>
             </div>
           </div>
         </DetailPanel>
@@ -296,16 +344,26 @@ export default async function ResourceDetailPage({
           )}
           <dl className="grid gap-4 text-sm md:grid-cols-2">
             <div>
-              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.revision")}</dt>
+              <dt className="text-muted-foreground">
+                {t("pages.resourceDetail.gitCatalog.revision")}
+              </dt>
               <dd className="break-all font-mono">
                 {revisionHref ? (
-                  <a className="underline underline-offset-4" href={revisionHref}>{catalog.revision}</a>
-                ) : catalog.revision}
+                  <a className="underline underline-offset-4" href={revisionHref}>
+                    {catalog.revision}
+                  </a>
+                ) : (
+                  catalog.revision
+                )}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.team")}</dt>
-              <dd className="break-words font-medium">{catalog.declaredTeam}</dd>
+              <dt className="text-muted-foreground">
+                {t("pages.resourceDetail.gitCatalog.team")}
+              </dt>
+              <dd className="break-words font-medium">
+                {catalog.declaredTeam}
+              </dd>
             </div>
             <div>
               <dt className="text-muted-foreground">
@@ -315,23 +373,38 @@ export default async function ResourceDetailPage({
               </dt>
               <dd className="flex flex-wrap gap-x-3 gap-y-1">
                 {catalogDependencies.map((dep, index) => (
-                  <Link key={`${dep.id}-${index}`} className="underline underline-offset-4" href={`/resources/${dep.id}`}>
+                  <Link
+                    key={`${dep.id}-${index}`}
+                    className="underline underline-offset-4"
+                    href={`/resources/${dep.id}`}
+                  >
                     {dep.label}
                   </Link>
                 ))}
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.lastAttempt")}</dt>
+              <dt className="text-muted-foreground">
+                {t("pages.resourceDetail.gitCatalog.lastAttempt")}
+              </dt>
               <dd className="font-medium">
-                {t(`pages.resourceDetail.gitCatalog.results.${catalog.lastAttemptResult}`)} ·{" "}
-                <time dateTime={catalog.lastAttemptAt}>{formatDateTime(catalog.lastAttemptAt, locale)}</time>
+                {t(
+                  `pages.resourceDetail.gitCatalog.results.${catalog.lastAttemptResult}`,
+                )}{" "}
+                ·{" "}
+                <time dateTime={catalog.lastAttemptAt}>
+                  {formatDateTime(catalog.lastAttemptAt, locale)}
+                </time>
               </dd>
             </div>
             <div>
-              <dt className="text-muted-foreground">{t("pages.resourceDetail.gitCatalog.lastSuccess")}</dt>
+              <dt className="text-muted-foreground">
+                {t("pages.resourceDetail.gitCatalog.lastSuccess")}
+              </dt>
               <dd className="font-medium">
-                <time dateTime={catalog.lastSuccessAt}>{formatDateTime(catalog.lastSuccessAt, locale)}</time>
+                <time dateTime={catalog.lastSuccessAt}>
+                  {formatDateTime(catalog.lastSuccessAt, locale)}
+                </time>
               </dd>
             </div>
           </dl>
@@ -343,11 +416,19 @@ export default async function ResourceDetailPage({
       )}
 
       {deploymentInvestigation && (
-        <DeploymentInvestigationPanel investigation={deploymentInvestigation} environment={resource.environmentName} locale={locale} />
+        <DeploymentInvestigationPanel
+          investigation={deploymentInvestigation}
+          environment={resource.environmentName}
+          locale={locale}
+        />
       )}
 
       {serviceInvestigationResult && (
-        <ServiceInvestigationPanel investigation={serviceInvestigationResult} environment={resource.environmentName} locale={locale} />
+        <ServiceInvestigationPanel
+          investigation={serviceInvestigationResult}
+          environment={resource.environmentName}
+          locale={locale}
+        />
       )}
 
       {isDatabaseResource && (
@@ -359,13 +440,13 @@ export default async function ResourceDetailPage({
       )}
 
       {resource.resourceType === "database_cluster" && (
-          <DetailPanel
-            title={t("pages.resourceDetail.clusterMembers.title")}
-            description={t("pages.resourceDetail.clusterMembers.description")}
-          >
-            <ClusterMembersTable members={resource.members ?? []} />
-          </DetailPanel>
-        )}
+        <DetailPanel
+          title={t("pages.resourceDetail.clusterMembers.title")}
+          description={t("pages.resourceDetail.clusterMembers.description")}
+        >
+          <ClusterMembersTable members={resource.members ?? []} />
+        </DetailPanel>
+      )}
 
       {isDatabaseResource && (
         <DetailPanel
@@ -401,45 +482,46 @@ export default async function ResourceDetailPage({
         />
       )}
 
-      {resource.resourceType === "database_cluster" && resource.profileSummary && (
-        <DetailPanel
-          title={t("pages.resourceDetail.operatorSummary.title")}
-          description={t("pages.resourceDetail.operatorSummary.description")}
-        >
-          <dl className="grid gap-3 text-sm md:grid-cols-3">
-            {resource.profileSummary.nodeCount != null && (
-              <div>
-                <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                  {t("common.fields.nodes")}
-                </dt>
-                <dd className="mt-1 text-2xl font-semibold text-foreground">
-                  {resource.profileSummary.nodeCount}
-                </dd>
-              </div>
-            )}
-            {resource.profileSummary.engine && (
-              <div>
-                <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                  {t("common.fields.engine")}
-                </dt>
-                <dd className="mt-1 font-medium text-foreground">
-                  {resource.profileSummary.engine}
-                </dd>
-              </div>
-            )}
-            {resource.profileSummary.version && (
-              <div>
-                <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                  {t("profileFields.version")}
-                </dt>
-                <dd className="mt-1 font-mono text-sm font-medium text-foreground">
-                  {resource.profileSummary.version}
-                </dd>
-              </div>
-            )}
-          </dl>
-        </DetailPanel>
-      )}
+      {resource.resourceType === "database_cluster" &&
+        resource.profileSummary && (
+          <DetailPanel
+            title={t("pages.resourceDetail.operatorSummary.title")}
+            description={t("pages.resourceDetail.operatorSummary.description")}
+          >
+            <dl className="grid gap-3 text-sm md:grid-cols-3">
+              {resource.profileSummary.nodeCount != null && (
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                    {t("common.fields.nodes")}
+                  </dt>
+                  <dd className="mt-1 text-2xl font-semibold text-foreground">
+                    {resource.profileSummary.nodeCount}
+                  </dd>
+                </div>
+              )}
+              {resource.profileSummary.engine && (
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                    {t("common.fields.engine")}
+                  </dt>
+                  <dd className="mt-1 font-medium text-foreground">
+                    {resource.profileSummary.engine}
+                  </dd>
+                </div>
+              )}
+              {resource.profileSummary.version && (
+                <div>
+                  <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
+                    {t("profileFields.version")}
+                  </dt>
+                  <dd className="mt-1 font-mono text-sm font-medium text-foreground">
+                    {resource.profileSummary.version}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </DetailPanel>
+        )}
 
       {resource.resourceType === "host" && (
         <DetailPanel
@@ -451,17 +533,16 @@ export default async function ResourceDetailPage({
       )}
 
       {resource.isArchived && (
-        <DetailPanel
-          title={t("archive.metadataTitle")}
-          description=""
-        >
+        <DetailPanel title={t("archive.metadataTitle")} description="">
           <dl className="grid gap-3 text-sm md:grid-cols-3">
             <div>
               <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
                 {t("common.fields.archivedAt")}
               </dt>
               <dd className="mt-1 font-medium text-foreground">
-                {resource.archivedAt ? formatDateTime(resource.archivedAt, locale) : t("common.notSet")}
+                {resource.archivedAt
+                  ? formatDateTime(resource.archivedAt, locale)
+                  : t("common.notSet")}
               </dd>
             </div>
             <div>
@@ -495,7 +576,10 @@ export default async function ResourceDetailPage({
                 {profileEntries.length ? (
                   <dl className="grid gap-3 md:grid-cols-2">
                     {profileEntries.map(([key, value]) => (
-                      <div key={key} className="rounded-lg border border-border bg-background px-3 py-3">
+                      <div
+                        key={key}
+                        className="rounded-lg border border-border bg-background px-3 py-3"
+                      >
                         <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
                           {formatLabel(key)}
                         </dt>
@@ -508,7 +592,9 @@ export default async function ResourceDetailPage({
                     ))}
                   </dl>
                 ) : (
-                  <p className="text-sm text-muted-foreground">{t("common.notSet")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("common.notSet")}
+                  </p>
                 )}
               </div>
             </DetailPanel>
@@ -546,7 +632,10 @@ export default async function ResourceDetailPage({
                 {profileEntries.length ? (
                   <dl className="grid gap-3 md:grid-cols-2">
                     {profileEntries.map(([key, value]) => (
-                      <div key={key} className="rounded-lg border border-border bg-background px-3 py-3">
+                      <div
+                        key={key}
+                        className="rounded-lg border border-border bg-background px-3 py-3"
+                      >
                         <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
                           {formatLabel(key)}
                         </dt>
@@ -559,7 +648,9 @@ export default async function ResourceDetailPage({
                     ))}
                   </dl>
                 ) : (
-                  <p className="text-sm text-muted-foreground">{t("common.notSet")}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t("common.notSet")}
+                  </p>
                 )}
               </div>
             </DetailPanel>

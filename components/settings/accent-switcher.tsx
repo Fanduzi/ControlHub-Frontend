@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Check, Palette } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 
 import { useAccent } from "@/components/providers/accent-provider";
 import { Button } from "@/components/ui/button";

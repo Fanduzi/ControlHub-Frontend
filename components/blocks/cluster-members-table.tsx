@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
-import { useTranslations } from "next-intl";
+import Link from "@/lib/link";
+import { useTranslations } from "use-intl";
 
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";
 import { ResourceLink } from "@/components/blocks/resource-link";

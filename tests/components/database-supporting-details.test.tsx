@@ -9,7 +9,7 @@ function t(key: string) {
   return keys[key] ?? key;
 }
 
-vi.mock("next-intl", () => ({
+vi.mock("use-intl", () => ({
   useTranslations: () => t,
 }));
 

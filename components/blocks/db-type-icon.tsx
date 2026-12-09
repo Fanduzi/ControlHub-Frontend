@@ -27,7 +27,6 @@ export function DbTypeIcon({ subtype, className }: DbTypeIconProps) {
   }
 
   return (
-    // eslint-disable-next-line @next/next/no-img-element
     <img
       src={src}
       alt={subtype ?? "database"}

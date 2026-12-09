@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import Link from "next/link";
-import { useTranslations } from "next-intl";
+import Link from "@/lib/link";
+import { useTranslations } from "use-intl";
 import { AlertTriangle, CheckCircle2, Loader2, Unlink, XCircle } from "lucide-react";
 
 import type { QueryTarget } from "@/types/query-target";

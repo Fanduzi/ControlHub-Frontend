@@ -2,7 +2,7 @@
 
 import { useId, useMemo } from "react";
 import { Plus, Trash2 } from "lucide-react";
-import { useTranslations } from "next-intl";
+import { useTranslations } from "use-intl";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";

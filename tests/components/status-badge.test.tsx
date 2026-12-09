@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -7,9 +7,9 @@ import messages from "@/messages/en.json";
 
 function renderLifecycleBadge(status: string) {
   return render(
-    <NextIntlClientProvider locale="en" messages={messages}>
+    <IntlProvider locale="en" messages={messages}>
       <StatusBadge status={status} tone="lifecycle" />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

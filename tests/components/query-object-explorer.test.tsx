@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/query-schema", () => ({
@@ -39,13 +39,13 @@ function buildObjects(database: string, count: number, startIndex = 0): ObjectSu
 function renderExplorer(targetId = 1) {
   const onPreviewRequest = vi.fn();
   const result = render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <IntlProvider locale="en" messages={enMessages}>
       <QueryObjectExplorer
         targetId={targetId}
         store={new SchemaCatalog()}
         onPreviewRequest={onPreviewRequest}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
   return { onPreviewRequest, ...result };
 }
@@ -538,9 +538,9 @@ describe("QueryObjectExplorer search and pagination", () => {
 
     // Switch target before page 2 resolves
     rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryObjectExplorer targetId={2} store={new SchemaCatalog()} onPreviewRequest={vi.fn()} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Now resolve page 2 for old target
@@ -1125,9 +1125,9 @@ describe("QueryObjectExplorer search and pagination", () => {
     await user.click(screen.getByRole("button", { name: "db1" }));
 
     rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryObjectExplorer targetId={2} store={new SchemaCatalog()} onPreviewRequest={vi.fn()} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     resolveObjects({
@@ -1522,9 +1522,9 @@ describe("Phase 38S: search abort and stale rejection in QueryObjectExplorer", (
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryObjectExplorer targetId={1} store={new SchemaCatalog()} onPreviewRequest={vi.fn()} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await screen.findByRole("button", { name: "mydb" });
     await user.click(screen.getByRole("button", { name: "mydb" }));
@@ -1681,9 +1681,9 @@ describe("database tree search and system visibility", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhMessages}>
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
         <QueryObjectExplorer targetId={1} store={new SchemaCatalog()} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(await screen.findByRole("textbox", { name: "搜索数据库" })).toBeInTheDocument();
@@ -1752,7 +1752,7 @@ describe("database tree search and system visibility", () => {
     }));
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryObjectExplorer
           targetId={7}
           store={new SchemaCatalog()}
@@ -1774,7 +1774,7 @@ describe("database tree search and system visibility", () => {
           ]}
           onPreviewRequest={vi.fn()}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     // Expanding the second, un-prewarmed connection must re-derive schemaListings

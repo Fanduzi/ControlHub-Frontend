@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useAdminRole } from "@/lib/auth-role";
-import Link from "next/link";
-import { useLocale, useTranslations } from "next-intl";
+import Link from "@/lib/link";
+import { useLocale, useTranslations } from "use-intl";
 
 import { ActivityTimeline } from "@/components/blocks/activity-timeline";
 import { DbTypeIcon } from "@/components/blocks/db-type-icon";

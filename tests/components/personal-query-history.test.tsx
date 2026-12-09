@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { expect, it, vi } from "vitest";
 import { PersonalQueryHistory } from "@/components/query/personal-query-history";
 import en from "@/messages/en.json";
@@ -14,9 +14,9 @@ it("keeps exact execution IDs and discards a late response for an earlier lookup
   read.mockImplementationOnce(() => new Promise((resolve) => { finishOld = resolve; }));
   read.mockResolvedValueOnce({ items: [] });
   render(
-    <NextIntlClientProvider locale="en" messages={en}>
+    <IntlProvider locale="en" messages={en}>
       <PersonalQueryHistory initialExecutionId="42" />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
   const dialog = await screen.findByRole("dialog", { name: "My AI queries" });
   const controls = within(dialog);

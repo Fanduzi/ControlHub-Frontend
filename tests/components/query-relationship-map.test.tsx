@@ -1,7 +1,7 @@
 import { StrictMode } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/services/query-schema", () => ({
@@ -48,7 +48,7 @@ function renderComponent(
   const onBack = vi.fn();
   const messages = locale === "zh-CN" ? zhMessages : enMessages;
   const result = render(
-    <NextIntlClientProvider locale={locale} messages={messages}>
+    <IntlProvider locale={locale} messages={messages}>
       <QueryRelationshipMap
         targetId={1}
         database="test_db"
@@ -56,7 +56,7 @@ function renderComponent(
         onBack={onBack}
         {...props}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
   return { onBack, ...result };
 }
@@ -234,9 +234,9 @@ describe("QueryRelationshipMap", () => {
     });
 
     rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryRelationshipMap targetId={1} database="test_db" name="orders" onBack={vi.fn()} />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => {
       expect(mockGetRelationshipMap).toHaveBeenCalledTimes(3);
@@ -340,14 +340,14 @@ describe("QueryRelationshipMap", () => {
 
     render(
       <StrictMode>
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <QueryRelationshipMap
             targetId={1}
             database="test_db"
             name="users"
             onBack={vi.fn()}
           />
-        </NextIntlClientProvider>
+        </IntlProvider>
       </StrictMode>,
     );
 

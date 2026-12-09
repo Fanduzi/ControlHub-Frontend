@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -53,9 +53,9 @@ function makeItem(overrides: Partial<ActiveQueryItem> = {}): ActiveQueryItem {
 function renderSheet(locale: "en" | "zh-CN" = "en") {
   const messages = locale === "zh-CN" ? zhMessages : enMessages;
   return render(
-    <NextIntlClientProvider locale={locale} messages={messages}>
+    <IntlProvider locale={locale} messages={messages}>
       <ActiveQueriesSheet />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 

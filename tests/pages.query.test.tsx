@@ -1,30 +1,28 @@
-import { render, screen } from "@testing-library/react";
+import { screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { QueryTarget } from "@/types/query-target";
 import type { WorkbenchFilters } from "@/lib/query-target-display";
 import { buildQueryTarget } from "@/tests/fixtures/query-targets";
+import { renderWithPageProviders } from "@/tests/test-page-wrapper";
+import type { QueryTarget } from "@/types/query-target";
 
-const {
-  getTranslationsMock,
-  getQueryTargetsMock,
-  listEnvironmentsMock,
-  captured,
-} = vi.hoisted(() => ({
-  getTranslationsMock: vi.fn(),
-  getQueryTargetsMock: vi.fn(),
-  listEnvironmentsMock: vi.fn(),
-  captured: {} as {
-    targets?: QueryTarget[];
-    pageInfo?: { page: number; pageSize: number; totalItems: number; totalPages: number };
-    initialFilters?: WorkbenchFilters;
-    initialActiveTargetId?: number | null;
-  },
-}));
-
-vi.mock("next-intl/server", () => ({
-  getTranslations: getTranslationsMock,
-}));
+const { getQueryTargetsMock, listEnvironmentsMock, captured } = vi.hoisted(
+  () => ({
+    getQueryTargetsMock: vi.fn(),
+    listEnvironmentsMock: vi.fn(),
+    captured: {} as {
+      targets?: QueryTarget[];
+      pageInfo?: {
+        page: number;
+        pageSize: number;
+        totalItems: number;
+        totalPages: number;
+      };
+      initialFilters?: WorkbenchFilters;
+      initialActiveTargetId?: number | null;
+    },
+  }),
+);
 
 vi.mock("@/services/query-targets", () => ({
   getQueryTargets: getQueryTargetsMock,
@@ -46,7 +44,12 @@ vi.mock("@/components/query/query-workbench", () => ({
     initialActiveTargetId,
   }: {
     targets: QueryTarget[];
-    pageInfo: { page: number; pageSize: number; totalItems: number; totalPages: number };
+    pageInfo: {
+      page: number;
+      pageSize: number;
+      totalItems: number;
+      totalPages: number;
+    };
     initialFilters: WorkbenchFilters;
     initialActiveTargetId?: number | null;
   }) => {
@@ -59,7 +62,9 @@ vi.mock("@/components/query/query-workbench", () => ({
 }));
 
 vi.mock("@/components/settings/query-disclosure-settings", () => ({
-  QueryDisclosureSettings: () => <div data-testid="query-disclosure-settings" />,
+  QueryDisclosureSettings: () => (
+    <div data-testid="query-disclosure-settings" />
+  ),
 }));
 
 import QueryWorkbenchPage from "@/app/(console)/query/page";
@@ -68,7 +73,6 @@ import QueryDisclosurePoliciesPage from "@/app/(console)/settings/query-disclosu
 describe("/query page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getTranslationsMock.mockResolvedValue(Object.assign((key: string) => key, { rich: (key: string) => key }));
     listEnvironmentsMock.mockResolvedValue([{ id: 7, slug: "prod" }]);
     captured.targets = undefined;
     captured.pageInfo = undefined;
@@ -78,18 +82,21 @@ describe("/query page", () => {
 
   it("renders the workbench shell directly without a page hero", async () => {
     getQueryTargetsMock.mockResolvedValue({
-      items: [buildQueryTarget({ resourceId: 1 }), buildQueryTarget({ resourceId: 2 })],
+      items: [
+        buildQueryTarget({ resourceId: 1 }),
+        buildQueryTarget({ resourceId: 2 }),
+      ],
       pageInfo: { page: 1, pageSize: 50, totalItems: 2, totalPages: 1 },
     });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7",
     });
-    render(element);
 
-    // Phase 38I removed the hero from /query — the page renders the workbench directly.
+    expect(await screen.findByTestId("query-workbench")).toHaveTextContent(
+      "workbench:2",
+    );
     expect(screen.queryByRole("heading")).toBeNull();
-    expect(screen.getByTestId("query-workbench")).toHaveTextContent("workbench:2");
   });
 
   it("passes backend targets and parsed filters to the workbench", async () => {
@@ -98,11 +105,11 @@ describe("/query page", () => {
       pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", engine: "mysql", q: "redis" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7&engine=mysql&q=redis",
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenCalled();
     expect(captured.targets).toHaveLength(1);
     expect(captured.targets?.[0].resourceId).toBe(9);
@@ -116,17 +123,17 @@ describe("/query page", () => {
       pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", engine: "mysql", q: "orders" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7&engine=mysql&q=orders",
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenCalledWith({
       page: 1,
       pageSize: 50,
-        environmentId: 7,
-        engine: "mysql",
-        q: "orders",
+      environmentId: 7,
+      engine: "mysql",
+      q: "orders",
     });
   });
 
@@ -136,11 +143,11 @@ describe("/query page", () => {
       pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7",
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenCalledWith({
       page: 1,
       pageSize: 50,
@@ -154,22 +161,21 @@ describe("/query page", () => {
       pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
     });
 
-    const query = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environment: "prod" }),
+    const first = renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environment=prod",
     });
-    render(query);
-
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenLastCalledWith({
       page: 1,
       pageSize: 50,
       environmentId: 7,
     });
+    first.unmount();
 
-    const disclosure = await QueryDisclosurePoliciesPage({
-      searchParams: Promise.resolve({ environment: "prod" }),
-    } as never);
-    render(disclosure);
-
+    renderWithPageProviders(<QueryDisclosurePoliciesPage />, {
+      route: "/settings/query-disclosure-policies?environment=prod",
+    });
+    await screen.findByTestId("query-disclosure-settings");
     expect(getQueryTargetsMock).toHaveBeenLastCalledWith({
       page: 1,
       pageSize: 25,
@@ -188,11 +194,11 @@ describe("/query page", () => {
         pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
       });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", targetId: "42", q: "orders", engine: "mysql" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7&targetId=42&q=orders&engine=mysql",
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenNthCalledWith(1, {
       page: 1,
       pageSize: 50,
@@ -212,14 +218,14 @@ describe("/query page", () => {
       pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryWorkbenchPage({ searchParams: Promise.resolve({}) });
-    render(element);
+    renderWithPageProviders(<QueryWorkbenchPage />, { route: "/query" });
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenCalledWith({ page: 1, pageSize: 50 });
     expect(captured.targets).toHaveLength(1);
   });
 
-  it.each(["0", "-1", "1.5", "1e2", "9007199254740992"]) (
+  it.each(["0", "-1", "1.5", "1e2", "9007199254740992"])(
     "fails closed for an explicitly invalid environment id of %s",
     async (environmentId) => {
       getQueryTargetsMock.mockResolvedValue({
@@ -227,11 +233,11 @@ describe("/query page", () => {
         pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
       });
 
-      const element = await QueryWorkbenchPage({
-        searchParams: Promise.resolve({ environmentId }),
+      renderWithPageProviders(<QueryWorkbenchPage />, {
+        route: `/query?environmentId=${encodeURIComponent(environmentId)}`,
       });
-      render(element);
 
+      await screen.findByTestId("query-workbench");
       expect(getQueryTargetsMock).not.toHaveBeenCalled();
     },
   );
@@ -242,11 +248,11 @@ describe("/query page", () => {
       pageInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryDisclosurePoliciesPage({
-      searchParams: Promise.resolve({ environmentId: "7" }),
-    } as never);
-    render(element);
+    renderWithPageProviders(<QueryDisclosurePoliciesPage />, {
+      route: "/settings/query-disclosure-policies?environmentId=7",
+    });
 
+    await screen.findByTestId("query-disclosure-settings");
     expect(getQueryTargetsMock).toHaveBeenCalledWith({
       page: 1,
       pageSize: 25,
@@ -260,15 +266,15 @@ describe("/query page", () => {
       pageInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryDisclosurePoliciesPage({
-      searchParams: Promise.resolve({}),
-    } as never);
-    render(element);
+    renderWithPageProviders(<QueryDisclosurePoliciesPage />, {
+      route: "/settings/query-disclosure-policies",
+    });
 
+    await screen.findByTestId("query-disclosure-settings");
     expect(getQueryTargetsMock).toHaveBeenCalledWith({ page: 1, pageSize: 25 });
   });
 
-  it.each(["0", "-1", "1.5", "1e2", "9007199254740992"]) (
+  it.each(["0", "-1", "1.5", "1e2", "9007199254740992"])(
     "fails closed for an explicitly invalid disclosure environment id of %s",
     async (environmentId) => {
       getQueryTargetsMock.mockResolvedValue({
@@ -276,35 +282,30 @@ describe("/query page", () => {
         pageInfo: { page: 1, pageSize: 25, totalItems: 1, totalPages: 1 },
       });
 
-      const element = await QueryDisclosurePoliciesPage({
-        searchParams: Promise.resolve({ environmentId }),
-      } as never);
-      render(element);
+      renderWithPageProviders(<QueryDisclosurePoliciesPage />, {
+        route: `/settings/query-disclosure-policies?environmentId=${encodeURIComponent(environmentId)}`,
+      });
 
+      await screen.findByTestId("query-disclosure-settings");
       expect(getQueryTargetsMock).not.toHaveBeenCalled();
     },
   );
 
   it("does not call any query execution service", () => {
-    // Only the read-only target fetch is imported by the page.
     expect(getQueryTargetsMock).not.toHaveBeenCalled();
   });
 
-  /**
-   * Phase 38H: The page must call getQueryTargets with bounded pagination
-   * defaults (page: 1, pageSize: 50) instead of fetching all targets.
-   */
   it("calls getQueryTargets with bounded page and pageSize defaults", async () => {
     getQueryTargetsMock.mockResolvedValue({
       items: [buildQueryTarget({ resourceId: 1 })],
       pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7",
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenCalledWith({
       page: 1,
       pageSize: 50,
@@ -329,22 +330,21 @@ describe("/query page", () => {
         pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
       });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", targetId: "42" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7&targetId=42",
     });
-    render(element);
 
+    await waitFor(() => expect(captured.targets).toHaveLength(3));
     expect(getQueryTargetsMock).toHaveBeenCalledTimes(2);
     expect(getQueryTargetsMock).toHaveBeenNthCalledWith(1, {
       page: 1,
-        pageSize: 50,
-        environmentId: 7,
+      pageSize: 50,
+      environmentId: 7,
     });
     expect(getQueryTargetsMock).toHaveBeenNthCalledWith(2, {
-        targetId: 42,
-        environmentId: 7,
+      targetId: 42,
+      environmentId: 7,
     });
-    expect(captured.targets).toHaveLength(3);
     expect(captured.targets?.map((t) => t.resourceId)).toEqual([1, 2, 42]);
     expect(captured.initialActiveTargetId).toBe(42);
   });
@@ -365,12 +365,11 @@ describe("/query page", () => {
         pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
       });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", targetId: "42" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7&targetId=42",
     });
-    render(element);
 
-    expect(captured.targets).toHaveLength(2);
+    await waitFor(() => expect(captured.targets).toHaveLength(2));
     expect(captured.targets?.map((t) => t.resourceId)).toEqual([42, 5]);
     expect(captured.initialActiveTargetId).toBe(42);
   });
@@ -386,11 +385,11 @@ describe("/query page", () => {
         pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
       });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", targetId: "42" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7&targetId=42",
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenNthCalledWith(2, {
       targetId: 42,
       environmentId: 7,
@@ -408,35 +407,34 @@ describe("/query page", () => {
         pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
       });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", targetId: "42" }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: "/query?environmentId=7&targetId=42",
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(captured.targets?.map((target) => target.resourceId)).toEqual([1]);
     expect(captured.initialActiveTargetId).toBeNull();
   });
 
   it.each([
-    "0",
-    "-1",
-    "1.5",
-    "1e2",
-    "not-a-target",
-    "",
-    ["42"],
-    ["42", "43"],
-  ])("fails closed for an explicitly invalid targetId of %o", async (targetId) => {
+    "targetId=0",
+    "targetId=-1",
+    "targetId=1.5",
+    "targetId=1e2",
+    "targetId=not-a-target",
+    "targetId=",
+    "targetId=42&targetId=43",
+  ])("fails closed for an explicitly invalid %s", async (queryPart) => {
     getQueryTargetsMock.mockResolvedValue({
       items: [buildQueryTarget({ resourceId: 1 })],
       pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1 },
     });
 
-    const element = await QueryWorkbenchPage({
-      searchParams: Promise.resolve({ environmentId: "7", targetId }),
+    renderWithPageProviders(<QueryWorkbenchPage />, {
+      route: `/query?environmentId=7&${queryPart}`,
     });
-    render(element);
 
+    await screen.findByTestId("query-workbench");
     expect(getQueryTargetsMock).toHaveBeenCalledTimes(1);
     expect(captured.targets?.map((target) => target.resourceId)).toEqual([1]);
     expect(captured.initialActiveTargetId).toBeNull();

@@ -1,10 +1,10 @@
-import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { useTranslations } from "use-intl";
 
 import { PageHeader } from "@/components/blocks/page-header";
+import { Link } from "@/lib/link";
 
-export default async function CmdbPage() {
-  const t = await getTranslations();
+export default function CmdbPage() {
+  const t = useTranslations();
 
   return (
     <div className="space-y-6">

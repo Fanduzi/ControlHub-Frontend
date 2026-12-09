@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QuerySavedStatements } from "@/components/query/query-saved-statements";
@@ -41,14 +41,14 @@ function renderComponent(
   props: Partial<React.ComponentProps<typeof QuerySavedStatements>> = {},
 ) {
   return render(
-    <NextIntlClientProvider locale="en" messages={enMessages}>
+    <IntlProvider locale="en" messages={enMessages}>
       <QuerySavedStatements
         targetResourceId={22}
         currentStatement="SELECT 1"
         onStatementLoad={vi.fn()}
         {...props}
       />
-    </NextIntlClientProvider>,
+    </IntlProvider>,
   );
 }
 
@@ -369,13 +369,13 @@ describe("QuerySavedStatements", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     view.rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QuerySavedStatements
           targetResourceId={33}
           currentStatement="SELECT 1"
           onStatementLoad={vi.fn()}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -403,24 +403,24 @@ describe("QuerySavedStatements", () => {
     await user.click(screen.getByRole("button", { name: "Create" }));
 
     view.rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QuerySavedStatements
           targetResourceId={33}
           currentStatement="SELECT 1"
           onStatementLoad={vi.fn()}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => expect(mockListSavedStatements).toHaveBeenCalledTimes(2));
 
     view.rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QuerySavedStatements
           targetResourceId={22}
           currentStatement="SELECT 1"
           onStatementLoad={vi.fn()}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => expect(mockListSavedStatements).toHaveBeenCalledTimes(3));
 
@@ -451,13 +451,13 @@ describe("QuerySavedStatements", () => {
     const view = renderComponent();
 
     view.rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QuerySavedStatements
           targetResourceId={33}
           currentStatement="SELECT 1"
           onStatementLoad={vi.fn()}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() => expect(mockListSavedStatements).toHaveBeenCalledTimes(2));
 
@@ -1059,13 +1059,13 @@ describe("QuerySavedStatements delete terminal state", () => {
     expect(await screen.findByRole("alertdialog")).toBeInTheDocument();
 
     view.rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QuerySavedStatements
           targetResourceId={33}
           currentStatement="SELECT 1"
           onStatementLoad={vi.fn()}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
     await waitFor(() =>
       expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),

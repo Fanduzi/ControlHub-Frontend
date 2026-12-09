@@ -28,11 +28,11 @@ Shared frontend libraries.
 | `byoa-sql-extract.ts` | Deterministic read-only SQL fence extractor for BYOA Query Assist proposals (supports SQL engine tags, deduplicates, and rejects obvious DML/DDL/DCL or multi-statement mutations before offering worksheet draft insertion) |
 
 `auth-role.ts` reads the presentation-only admin gate from the trusted,
-same-origin Operator Session endpoint. It does not trust browser storage or
-readable cookies, and never reads or decodes Backend Bearer Credentials.
-Operator Session BFF primitives live in `lib/operator-session/`.
-`lib/operator-session/facade.ts` is the login / logout / identity / cookie /
-page-gate surface; HTTP routes are adapters.
+same-origin Operator Session endpoint (`/api/operator-session`, served by the
+Go-embedded Console BFF in `internal/consolebff`). It does not trust browser
+storage or readable cookies, and never reads or decodes Backend Bearer
+Credentials. Navigation adapters live in `lib/link.tsx`, `lib/router.tsx`,
+`lib/search-params.ts`, and `lib/query-client.ts`.
 
 `schema-catalog.ts` is the query workbench schema catalog: lists, table
 details, and SQL completion namespace keyed by 库身份. Object explorer,
@@ -148,7 +148,7 @@ ClickHouse Explain sends the current worksheet approval generation; PostgreSQL c
 
 ## Dependencies
 
-- Upstream: Next.js route search params and transport types
+- Upstream: React Router search params (`URLSearchParams`) and transport types
 - Downstream: app routes and services
 # Resource summaries
 

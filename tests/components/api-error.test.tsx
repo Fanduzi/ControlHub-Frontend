@@ -1,4 +1,4 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
@@ -10,7 +10,7 @@ import zhCN from "@/messages/zh-CN.json";
 describe("ApiError", () => {
   it("shows catalog copy for validation_failed and hides the English message", () => {
     render(
-      <NextIntlClientProvider locale="zh-CN" messages={zhCN}>
+      <IntlProvider locale="zh-CN" messages={zhCN}>
         <ApiError
           error={
             new ApiErrorClass(
@@ -21,7 +21,7 @@ describe("ApiError", () => {
             )
           }
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("校验失败。请检查请求后重试。")).toBeInTheDocument();
@@ -32,13 +32,13 @@ describe("ApiError", () => {
 
   it("does not interpolate a raw message for unknown codes", () => {
     render(
-      <NextIntlClientProvider locale="en" messages={en}>
+      <IntlProvider locale="en" messages={en}>
         <ApiError
           error={
             new ApiErrorClass(500, "disk is on fire", undefined, "not_a_published_code")
           }
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(screen.getByText("A controlled failure occurred (not_a_published_code).")).toBeInTheDocument();

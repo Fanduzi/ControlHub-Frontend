@@ -1,9 +1,9 @@
-import { NextIntlClientProvider } from "next-intl";
+import { IntlProvider } from "use-intl";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/navigation", () => ({
+vi.mock("@/lib/router", () => ({
   usePathname: () => "/query",
   useRouter: () => ({ replace: vi.fn() }),
   useSearchParams: () => new URLSearchParams(),
@@ -265,9 +265,9 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     const replacement = { ...original, resourceId: 31, displayName: "Mongo Events B" };
     const store = new SchemaCatalog();
     const layout = (target: QueryTarget) => (
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0} onActiveTargetChange={() => {}} schemaStore={store} />
-      </NextIntlClientProvider>
+      </IntlProvider>
     );
     const user = userEvent.setup();
     const { rerender } = render(layout(original));
@@ -345,14 +345,14 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     mockExecuteQueryTarget.mockResolvedValueOnce(buildExecuteResponse({ targetResourceId: 81 }));
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[initialTarget]}
           pageInfo={pageInfoFor([initialTarget])}
           initialFilters={EMPTY_FILTERS}
           environmentId={7}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(await screen.findByRole("tab", { name: "Page two target" }));
@@ -391,14 +391,14 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       .mockResolvedValueOnce({ items: [targetA], pageInfo: pageInfoFor([targetA]) });
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[initialTarget]}
           pageInfo={pageInfoFor([initialTarget])}
           initialFilters={EMPTY_FILTERS}
           environmentId={7}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(await screen.findByRole("tab", { name: "Race A" }));
@@ -432,14 +432,14 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     mockGetQueryTargets.mockReturnValueOnce(deferred.promise);
     const user = userEvent.setup();
     const view = render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[initialTarget]}
           pageInfo={pageInfoFor([initialTarget])}
           initialFilters={EMPTY_FILTERS}
           environmentId={7}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await user.click(await screen.findByRole("tab", { name: "Pending exact" }));
@@ -476,14 +476,14 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       }
 
       render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <QueryWorkbench
             targets={[initialTarget]}
             pageInfo={pageInfoFor([initialTarget])}
             initialFilters={EMPTY_FILTERS}
             environmentId={7}
           />
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
 
       expect(await screen.findByRole("alert")).toHaveTextContent(
@@ -518,26 +518,26 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
       .mockResolvedValueOnce({ items: [exactTarget], pageInfo: pageInfoFor([exactTarget]) })
       .mockResolvedValueOnce({ items: [], pageInfo: pageInfoFor([]) });
     const view = render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[initialTarget]}
           pageInfo={pageInfoFor([initialTarget])}
           initialFilters={EMPTY_FILTERS}
           environmentId={7}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     expect(await screen.findByRole("button", { name: /^run$/i })).toBeEnabled();
     view.rerender(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={[initialTarget]}
           pageInfo={pageInfoFor([initialTarget])}
           initialFilters={EMPTY_FILTERS}
           environmentId={8}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await waitFor(() => {
@@ -967,13 +967,13 @@ describe("QueryEditorShell workspace persistence and history restore", () => {
     });
     const user = userEvent.setup();
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <QueryWorkbench
           targets={targets}
           pageInfo={pageInfoFor(targets)}
           initialFilters={EMPTY_FILTERS}
         />
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     await screen.findByRole("tab", { name: "Worksheet 32" });
@@ -1599,7 +1599,7 @@ describe("worksheet tab structure (UX-03)", () => {
     });
 
     render(
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <ByoaCopilotProvider>
           <QueryEditorShell
             targets={[target]}
@@ -1610,7 +1610,7 @@ describe("worksheet tab structure (UX-03)", () => {
           />
           <ByoaCopilotDrawer />
         </ByoaCopilotProvider>
-      </NextIntlClientProvider>,
+      </IntlProvider>,
     );
 
     const connectionSelect = await screen.findByTestId("pg-connection-select");
@@ -1757,13 +1757,13 @@ describe("worksheet tab structure (UX-03)", () => {
     }));
     try {
       render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <ByoaCopilotProvider>
             <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
               onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
             <ByoaCopilotDrawer />
           </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       await screen.findByRole("tab", { name: "Source worksheet" });
       let trigger = "query-workbench-byoa-trigger";
@@ -1827,13 +1827,13 @@ describe("worksheet tab structure (UX-03)", () => {
 
     try {
       render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <ByoaCopilotProvider>
             <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
               onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
             <ByoaCopilotDrawer />
           </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       await user.selectOptions(await screen.findByTestId("pg-connection-select"), "销售 档案");
       await user.selectOptions(await screen.findByTestId("pg-schema-select"), "ventes été");
@@ -1884,12 +1884,12 @@ describe("worksheet tab structure (UX-03)", () => {
 
     try {
       render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <ByoaCopilotProvider>
             <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
               onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
           </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       await waitFor(() => expect(mockGetSchemaObjects).toHaveBeenCalledWith(30, expect.objectContaining({ database: "alpha" })));
       await user.type(screen.getByRole("textbox", { name: /statement/i }), "SELECT 1");
@@ -1932,12 +1932,12 @@ describe("worksheet tab structure (UX-03)", () => {
 
     try {
       render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <ByoaCopilotProvider>
             <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
               onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
           </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       await user.click(await screen.findByTestId("query-workbench-byoa-trigger"));
       const [insert, options] = registerQueryInsertHandler.mock.lastCall!;
@@ -1984,12 +1984,12 @@ describe("worksheet tab structure (UX-03)", () => {
 
     try {
       render(
-        <NextIntlClientProvider locale="en" messages={enMessages}>
+        <IntlProvider locale="en" messages={enMessages}>
           <ByoaCopilotProvider>
             <QueryEditorShell targets={[target]} activeTarget={target} targetSelectionVersion={0}
               onActiveTargetChange={() => {}} schemaStore={new SchemaCatalog()} />
           </ByoaCopilotProvider>
-        </NextIntlClientProvider>,
+        </IntlProvider>,
       );
       await user.click(await screen.findByRole("tab", { name: /query history/i }));
       await user.click(await screen.findByRole("button", { name: /SELECT 1/i }));
@@ -2045,13 +2045,13 @@ describe("worksheet tab structure (UX-03)", () => {
     }));
 
     const renderSurface = (selected: QueryTarget = target, version = 0) => (
-      <NextIntlClientProvider locale="en" messages={enMessages}>
+      <IntlProvider locale="en" messages={enMessages}>
         <ByoaCopilotProvider>
           <QueryEditorShell targets={[target, otherTarget]} activeTarget={selected} targetSelectionVersion={version}
             onActiveTargetChange={() => {}} schemaStore={store} />
           <ByoaCopilotDrawer />
         </ByoaCopilotProvider>
-      </NextIntlClientProvider>
+      </IntlProvider>
     );
 
     try {

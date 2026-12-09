@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { getTranslations } from "next-intl/server";
+import { Link } from "@/lib/link";
+import { useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import type { AppLocale } from "@/i18n/locales";
@@ -12,8 +12,8 @@ type Props = {
   locale: AppLocale;
 };
 
-export async function DeploymentInvestigationPanel({ investigation, environment, locale }: Props) {
-  const t = await getTranslations("pages.resourceDetail.deploymentInvestigation");
+export function DeploymentInvestigationPanel({ investigation, environment, locale }: Props) {
+  const t = useTranslations("pages.resourceDetail.deploymentInvestigation");
   const format = (value: string) => formatDateTime(value, locale);
 
   return (
