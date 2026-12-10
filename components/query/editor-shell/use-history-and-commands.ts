@@ -32,6 +32,7 @@ export function useHistoryAndCommands({
   setWorksheetLimitReached,
   setActiveTab,
   onAddWorksheet,
+  onFormatWorksheet,
 }: {
   session: WorksheetSession;
   targetsByIdRef: RefObject<Map<number, QueryTarget>>;
@@ -50,6 +51,7 @@ export function useHistoryAndCommands({
   setWorksheetLimitReached: (value: boolean) => void;
   setActiveTab: (tab: WorksheetTab) => void;
   onAddWorksheet: () => void;
+  onFormatWorksheet?: () => void;
 }) {
   const [historyRestoreError, setHistoryRestoreError] = useState<string | null>(null);
   const [isRestoringHistoryStatement, setIsRestoringHistoryStatement] = useState(false);
@@ -158,7 +160,9 @@ export function useHistoryAndCommands({
   const pendingEditorFocusRef = useRef(false);
   const historyPanelRef = useRef<HTMLDivElement>(null);
   const [historyFocusRequest, setHistoryFocusRequest] = useState(0);
-  const worksheetCommandRef = useRef<(command: "new" | "history") => void>(() => undefined);
+  const worksheetCommandRef = useRef<(command: "new" | "history" | "format") => void>(
+    () => undefined,
+  );
 
   useEffect(() => {
     worksheetCommandRef.current = (command) => {
@@ -171,6 +175,10 @@ export function useHistoryAndCommands({
         if (before < MAX_WORKSHEETS) pendingEditorFocusRef.current = true;
         return;
       }
+      if (command === "format") {
+        onFormatWorksheet?.();
+        return;
+      }
       selectWorksheetTab("history");
       setHistoryFocusRequest((request) => request + 1);
     };
@@ -179,7 +187,9 @@ export function useHistoryAndCommands({
   useEffect(() => {
     function handleCommand(event: Event) {
       const command = (event as CustomEvent<{ command?: string }>).detail?.command;
-      if (command === "new" || command === "history") worksheetCommandRef.current(command);
+      if (command === "new" || command === "history" || command === "format") {
+        worksheetCommandRef.current(command);
+      }
     }
     window.addEventListener("query-worksheet-command", handleCommand);
     return () => window.removeEventListener("query-worksheet-command", handleCommand);
@@ -214,21 +224,31 @@ export function useHistoryAndCommands({
   }, [historyReplaceStatus]);
 
   const lastSeenVersionRef = useRef(targetSelectionVersion);
+  const pendingTargetSwitchRef = useRef<number | null>(null);
   useEffect(() => {
     if (targetSelectionVersion === lastSeenVersionRef.current) {
       return;
     }
     lastSeenVersionRef.current = targetSelectionVersion;
-    if (session.active.targetResourceId === activeTargetResourceId) return;
+    if (session.active.targetResourceId === activeTargetResourceId) {
+      pendingTargetSwitchRef.current = null;
+      return;
+    }
     const canActivateBound = session.list.some(
       (ws) => ws.targetResourceId === activeTargetResourceId,
     );
     if (!canActivateBound && session.list.length >= MAX_WORKSHEETS) {
+      pendingTargetSwitchRef.current = null;
       setWorksheetLimitReached(true);
       return;
     }
     markLocalWorkspaceChanged();
-    if (!session.openForTarget(activeTargetResourceId)) setWorksheetLimitReached(true);
+    if (!session.openForTarget(activeTargetResourceId)) {
+      pendingTargetSwitchRef.current = null;
+      setWorksheetLimitReached(true);
+      return;
+    }
+    pendingTargetSwitchRef.current = activeTargetResourceId;
   }, [
     targetSelectionVersion,
     activeTargetResourceId,
@@ -305,6 +325,16 @@ export function useHistoryAndCommands({
   ]);
 
   useEffect(() => {
+    if (pendingTargetSwitchRef.current !== null) {
+      if (activeWorksheetTargetResourceId === pendingTargetSwitchRef.current) {
+        pendingTargetSwitchRef.current = null;
+        return;
+      }
+      if (activeTargetResourceId === pendingTargetSwitchRef.current) {
+        return;
+      }
+      pendingTargetSwitchRef.current = null;
+    }
     if (activeWorksheetTargetResourceId !== activeTargetResourceId) {
       onActiveTargetChange(activeWorksheetTargetResourceId);
     }

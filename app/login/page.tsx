@@ -41,8 +41,11 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [mfaChallenge, setMfaChallenge] = useState(false);
+  const [mfaMethod, setMfaMethod] = useState<"totp" | "recovery">("totp");
   const [totpCode, setTotpCode] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
   const totpInputRef = useRef<HTMLInputElement | null>(null);
+  const recoveryInputRef = useRef<HTMLInputElement | null>(null);
   const [oidcProvider, setOidcProvider] = useState<{
     enabled: boolean;
     displayName: string;
@@ -51,10 +54,14 @@ export default function LoginPage() {
   useEffect(() => {
     if (!mfaChallenge) return;
     const focusTimer = window.setTimeout(() => {
-      totpInputRef.current?.focus();
+      if (mfaMethod === "recovery") {
+        recoveryInputRef.current?.focus();
+      } else {
+        totpInputRef.current?.focus();
+      }
     }, 0);
     return () => window.clearTimeout(focusTimer);
-  }, [mfaChallenge]);
+  }, [mfaChallenge, mfaMethod]);
 
   useEffect(() => {
     let active = true;
@@ -118,9 +125,22 @@ export default function LoginPage() {
 
   function resetMfaStep() {
     setMfaChallenge(false);
+    setMfaMethod("totp");
     setTotpCode("");
+    setRecoveryCode("");
     setError(null);
     setNotice(null);
+  }
+
+  function handleToggleMfaMethod() {
+    const nextMethod = mfaMethod === "totp" ? "recovery" : "totp";
+    setMfaMethod(nextMethod);
+    setTotpCode("");
+    setRecoveryCode("");
+    setError(null);
+    setNotice(
+      nextMethod === "recovery" ? t("mfa.recoveryPrompt") : t("mfa.prompt"),
+    );
   }
 
   async function onSubmit(values: LoginValues) {
@@ -128,10 +148,19 @@ export default function LoginPage() {
     setNotice(null);
 
     const normalizedTotp = totpCode.replace(/\D/g, "").trim();
-    if (mfaChallenge && !/^\d{6}$/.test(normalizedTotp)) {
-      setError(t("mfa.codeInvalid"));
-      totpInputRef.current?.focus();
-      return;
+    const trimmedRecovery = recoveryCode.trim();
+    if (mfaChallenge) {
+      if (mfaMethod === "recovery") {
+        if (trimmedRecovery.replace(/[\s-]+/g, "").length === 0) {
+          setError(t("mfa.recoveryRequired"));
+          recoveryInputRef.current?.focus();
+          return;
+        }
+      } else if (!/^\d{6}$/.test(normalizedTotp)) {
+        setError(t("mfa.codeInvalid"));
+        totpInputRef.current?.focus();
+        return;
+      }
     }
 
     try {
@@ -142,12 +171,17 @@ export default function LoginPage() {
         email: string;
         password: string;
         totpCode?: string;
+        recoveryCode?: string;
       } = {
         email: values.email,
         password: values.password,
       };
       if (mfaChallenge) {
-        payload.totpCode = normalizedTotp;
+        if (mfaMethod === "recovery") {
+          payload.recoveryCode = trimmedRecovery;
+        } else {
+          payload.totpCode = normalizedTotp;
+        }
       }
 
       const response = await fetch("/api/operator-session", {
@@ -173,19 +207,29 @@ export default function LoginPage() {
         if (response.status === 401) {
           if (errorCode === "mfa_required") {
             setMfaChallenge(true);
+            setMfaMethod("totp");
             setTotpCode("");
+            setRecoveryCode("");
             setNotice(t("mfa.prompt"));
             return;
           }
           if (errorCode === "invalid_mfa_code") {
             setMfaChallenge(true);
-            setTotpCode("");
-            setError(t("mfa.invalidCode"));
-            window.setTimeout(() => totpInputRef.current?.focus(), 0);
+            if (mfaMethod === "recovery") {
+              setRecoveryCode("");
+              setError(t("mfa.invalidRecoveryCode"));
+              window.setTimeout(() => recoveryInputRef.current?.focus(), 0);
+            } else {
+              setTotpCode("");
+              setError(t("mfa.invalidCode"));
+              window.setTimeout(() => totpInputRef.current?.focus(), 0);
+            }
             return;
           }
           setMfaChallenge(false);
+          setMfaMethod("totp");
           setTotpCode("");
+          setRecoveryCode("");
           setError(t("errors.invalidCredentials"));
           return;
         }
@@ -319,30 +363,63 @@ export default function LoginPage() {
 
               {mfaChallenge ? (
                 <div className="ch-arrival space-y-2" data-testid="login-mfa-challenge">
-                  <label
-                    className="text-sm font-medium text-foreground"
-                    htmlFor="totp-code"
-                  >
-                    {t("mfa.label")}
-                  </label>
-                  <Input
-                    ref={totpInputRef}
-                    id="totp-code"
-                    name="totpCode"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    pattern="[0-9]{6}"
-                    placeholder={t("mfa.placeholder")}
-                    data-testid="login-totp-input"
-                    className="font-mono tracking-[0.25em]"
-                    value={totpCode}
-                    onChange={(e) =>
-                      setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                    }
-                    disabled={form.formState.isSubmitting}
-                  />
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      className="text-sm font-medium text-foreground"
+                      htmlFor={mfaMethod === "recovery" ? "recovery-code" : "totp-code"}
+                    >
+                      {mfaMethod === "recovery"
+                        ? t("mfa.recoveryLabel")
+                        : t("mfa.label")}
+                    </label>
+                    <button
+                      type="button"
+                      data-testid="login-mfa-method-toggle"
+                      disabled={form.formState.isSubmitting}
+                      onClick={handleToggleMfaMethod}
+                      className="rounded-xs text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                    >
+                      {mfaMethod === "recovery"
+                        ? t("mfa.useAuthenticatorCode")
+                        : t("mfa.useRecoveryCode")}
+                    </button>
+                  </div>
+                  {mfaMethod === "recovery" ? (
+                    <Input
+                      ref={recoveryInputRef}
+                      id="recovery-code"
+                      name="recoveryCode"
+                      type="text"
+                      autoComplete="one-time-code"
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      placeholder={t("mfa.recoveryPlaceholder")}
+                      data-testid="login-recovery-input"
+                      className="font-mono uppercase tracking-[0.15em]"
+                      value={recoveryCode}
+                      onChange={(e) => setRecoveryCode(e.target.value)}
+                      disabled={form.formState.isSubmitting}
+                    />
+                  ) : (
+                    <Input
+                      ref={totpInputRef}
+                      id="totp-code"
+                      name="totpCode"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={6}
+                      pattern="[0-9]{6}"
+                      placeholder={t("mfa.placeholder")}
+                      data-testid="login-totp-input"
+                      className="font-mono tracking-[0.25em]"
+                      value={totpCode}
+                      onChange={(e) =>
+                        setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                      }
+                      disabled={form.formState.isSubmitting}
+                    />
+                  )}
                 </div>
               ) : null}
 

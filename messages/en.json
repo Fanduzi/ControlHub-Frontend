@@ -360,6 +360,13 @@
       "prompt": "Enter the 6-digit code from your authenticator app.",
       "codeInvalid": "Enter the 6-digit code from your authenticator app.",
       "invalidCode": "Invalid or already-used verification code. Enter a fresh 6-digit code.",
+      "recoveryLabel": "Recovery code",
+      "recoveryPlaceholder": "XXXXX-XXXXX",
+      "recoveryPrompt": "Enter one of your one-time recovery codes.",
+      "recoveryRequired": "Enter a one-time recovery code.",
+      "invalidRecoveryCode": "Invalid or already-used recovery code. Enter another unused recovery code.",
+      "useRecoveryCode": "Use a recovery code",
+      "useAuthenticatorCode": "Use authenticator app code",
       "verifySubmit": "Verify and sign in",
       "verifying": "Verifying…",
       "back": "Use a different account"
@@ -849,13 +856,28 @@
           "disableDialogDescription": "Confirm your current password and enter a fresh 6-digit code from your authenticator app to turn off two-factor authentication.",
           "disableSubmit": "Disable two-factor authentication",
           "disabling": "Disabling…",
+          "recoveryCodesRemaining": "Recovery codes: {remaining} / {total} remaining",
+          "regenerateRecoveryAction": "Regenerate recovery codes",
+          "recoveryDialogTitle": "Recovery codes",
+          "recoveryDialogDescription": "Use any of these one-time codes to sign in if you lose access to your authenticator app.",
+          "recoveryDialogRegeneratedDescription": "Your previous unused recovery codes are no longer valid. Save these new one-time codes before closing.",
+          "recoveryDialogWarning": "Shown once only. Store these codes in a password manager or offline safe.",
+          "recoveryCopyAll": "Copy all",
+          "recoveryDownloadTxt": "Download .txt",
+          "recoveryAcknowledge": "I have saved these codes",
+          "recoveryDone": "Done",
+          "regenerateDialogTitle": "Regenerate recovery codes",
+          "regenerateDialogDescription": "Confirm your current password and enter a fresh 6-digit code from your authenticator app to generate 8 new recovery codes. Previous unused codes will be invalidated immediately.",
+          "regenerateSubmit": "Regenerate recovery codes",
+          "regenerating": "Regenerating…",
           "validation": {
             "codeInvalid": "Enter a valid 6-digit code from your authenticator app.",
             "currentPasswordRequired": "Enter your current password."
           },
           "feedback": {
             "enabled": "Two-factor authentication is now enabled for your account.",
-            "disabled": "Two-factor authentication has been disabled for your account."
+            "disabled": "Two-factor authentication has been disabled for your account.",
+            "recoveryCodesRegenerated": "Generated 8 fresh recovery codes. Previous unused codes have been invalidated."
           }
         }
       },
@@ -2048,7 +2070,37 @@
       "selectionStatsUnavailable": "Summary unavailable for protected or truncated values",
       "cellViewerCopy": "Copy value",
       "cellViewerSearch": "Search in value",
-      "cellViewerMatchCount": "{count} matches"
+      "cellViewerMatchCount": "{count} matches",
+      "cellViewerTree": "Tree",
+      "cellViewerJsonTree": "JSON tree",
+      "cellViewerExpandAll": "Expand all",
+      "cellViewerCollapseAll": "Collapse all",
+      "cellViewerExpandNode": "Expand {path}",
+      "cellViewerCollapseNode": "Collapse {path}",
+      "cellViewerCopyPath": "Copy path",
+      "cellViewerCopyPathAria": "Copy JSONPath {path}",
+      "cellViewerCopyNodeValue": "Copy value",
+      "cellViewerCopyNodeValueAria": "Copy value at {path}",
+      "cellViewerObjectCount": "{count} keys",
+      "cellViewerArrayCount": "{count} items",
+      "cellViewerShowMore": "Show {count} more",
+      "columnProfile": "Column profile",
+      "columnProfileFor": "Column profile for {name}",
+      "columnProfileScope": "Current page · {count} rows",
+      "columnProfileNonNull": "Non-null",
+      "columnProfileNull": "NULL",
+      "columnProfileDistinct": "Distinct",
+      "columnProfileNumeric": "Numeric summary",
+      "columnProfileNumericCount": "Numeric values",
+      "columnProfileMin": "Min",
+      "columnProfileMax": "Max",
+      "columnProfileAvg": "Avg",
+      "columnProfileSum": "Sum",
+      "columnProfileTopValues": "Top values",
+      "columnProfileAllNull": "All values on this page are NULL.",
+      "columnProfileEmpty": "No rows on this page.",
+      "columnProfileProtectedNote": "Computed from delivered display values only.",
+      "columnProfileEmptyString": "(empty)"
     },
     "error": {
       "title": "Query could not run",
@@ -2555,8 +2607,10 @@
     },
     "commands": {
       "group": "Worksheet",
+      "queryTargetsGroup": "Query targets",
       "newWorksheet": "New worksheet for this target",
-      "openHistory": "Open this worksheet's query history"
+      "openHistory": "Open this worksheet's query history",
+      "formatSql": "Format SQL"
     }
   },
   "queryCredentialSettings": {

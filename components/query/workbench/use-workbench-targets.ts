@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
+import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
 import { usePathname, useRouter, useSearchParams } from "@/lib/router";
 import {
   collectEngines,
@@ -77,6 +78,17 @@ export function useWorkbenchTargets({
   );
   const [targetSelectionVersion, setTargetSelectionVersion] = useState(0);
   const [activeDatabase, setActiveDatabase] = useState<string | null>(null);
+
+  const urlTargetId = searchParams.get("targetId");
+  const [prevUrlTargetId, setPrevUrlTargetId] = useState(urlTargetId);
+  if (prevUrlTargetId !== urlTargetId) {
+    setPrevUrlTargetId(urlTargetId);
+    const parsedTargetId = urlTargetId ? parsePositiveDecimalInteger(urlTargetId) : undefined;
+    if (parsedTargetId !== undefined && parsedTargetId !== activeTargetId) {
+      setActiveTargetId(parsedTargetId);
+      setTargetSelectionVersion((version) => version + 1);
+    }
+  }
 
   const searchGeneration = useRef(0);
   const exactTargetGeneration = useRef(0);

@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { QueryResultCellViewer } from "@/components/query/query-result-cell-viewer";
+import { ColumnProfilePopover } from "./column-profile-popover";
 import {
   normalizeResultDensity,
   setResultDensity,
@@ -40,6 +41,7 @@ import {
 
 export type ResultTableToolbarProps = {
   columns: QueryExecuteResponse["columns"];
+  deliveredRows: QueryExecuteResponse["rows"];
   columnNames: readonly string[];
   columnLabel: (index: number) => string;
   visibleColumns: readonly number[];
@@ -49,11 +51,14 @@ export type ResultTableToolbarProps = {
   isMultiCell: boolean;
   selectedCell: ResultCellPoint | null;
   selectedHeader: { colIndex: number; name: string } | null;
+  profileColumnIndex: number | null;
+  profileOpen: boolean;
+  onProfileOpenChange: (open: boolean) => void;
   copyRefusal: ReturnType<typeof resultRangeCopyRefusal>;
   sqlInText: string | null;
   copyButtonAriaLabel: string;
   copyFeedback: ResultCopyFeedback | null;
-  viewableCell: { name: string; value: string } | null;
+  viewableCell: { name: string; value: string; copyAllowed?: boolean } | null;
   exportEnabled: boolean;
   pageExportable: boolean;
   pageViewEnabled: boolean;
@@ -76,6 +81,7 @@ export type ResultTableToolbarProps = {
 
 export function ResultTableToolbar({
   columns,
+  deliveredRows,
   columnNames,
   columnLabel,
   visibleColumns,
@@ -85,6 +91,9 @@ export function ResultTableToolbar({
   isMultiCell,
   selectedCell,
   selectedHeader,
+  profileColumnIndex,
+  profileOpen,
+  onProfileOpenChange,
   copyRefusal,
   sqlInText,
   copyButtonAriaLabel,
@@ -192,6 +201,15 @@ export function ResultTableToolbar({
         key={viewableCell && selectedCell ? `${selectedCell.row}:${selectedCell.col}` : "unavailable"}
         cell={viewableCell}
       />
+      {pageViewEnabled && (
+        <ColumnProfilePopover
+          column={profileColumnIndex !== null ? (columns[profileColumnIndex] ?? null) : null}
+          columnIndex={profileColumnIndex}
+          rows={deliveredRows}
+          open={profileOpen}
+          onOpenChange={onProfileOpenChange}
+        />
+      )}
       {exportEnabled && (
         <Button
           type="button"

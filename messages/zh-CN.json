@@ -360,6 +360,13 @@
       "prompt": "请输入验证器应用生成的 6 位动态验证码。",
       "codeInvalid": "请输入验证器应用生成的 6 位数字验证码。",
       "invalidCode": "验证码无效或已被使用，请输入新的 6 位动态验证码。",
+      "recoveryLabel": "恢复码",
+      "recoveryPlaceholder": "XXXXX-XXXXX",
+      "recoveryPrompt": "请输入你的任意一个一次性恢复码。",
+      "recoveryRequired": "请输入一次性恢复码。",
+      "invalidRecoveryCode": "恢复码无效或已被使用，请输入其他未使用的恢复码。",
+      "useRecoveryCode": "使用恢复码",
+      "useAuthenticatorCode": "使用验证器动态码",
       "verifySubmit": "验证并登录",
       "verifying": "正在验证…",
       "back": "切换其他账号"
@@ -849,13 +856,28 @@
           "disableDialogDescription": "输入当前密码以及验证器应用生成的最新 6 位动态码以关闭两步验证。",
           "disableSubmit": "关闭两步验证",
           "disabling": "正在关闭…",
+          "recoveryCodesRemaining": "恢复码：剩余 {remaining} / {total} 个",
+          "regenerateRecoveryAction": "重新生成恢复码",
+          "recoveryDialogTitle": "恢复码",
+          "recoveryDialogDescription": "如果无法访问验证器应用，可以使用以下任意一个一次性恢复码完成登录。",
+          "recoveryDialogRegeneratedDescription": "旧的未使用恢复码已失效。请在关闭前妥善保存这组新的一次性恢复码。",
+          "recoveryDialogWarning": "仅展示一次。请将这些恢复码妥善保存在密码管理器或离线安全位置。",
+          "recoveryCopyAll": "全部复制",
+          "recoveryDownloadTxt": "下载 .txt",
+          "recoveryAcknowledge": "我已妥善保存这些恢复码",
+          "recoveryDone": "完成",
+          "regenerateDialogTitle": "重新生成恢复码",
+          "regenerateDialogDescription": "输入当前密码以及验证器应用生成的最新 6 位动态码以生成 8 个新恢复码。旧的未使用恢复码将立即失效。",
+          "regenerateSubmit": "重新生成恢复码",
+          "regenerating": "正在重新生成…",
           "validation": {
             "codeInvalid": "请输入验证器应用生成的有效 6 位数字验证码。",
             "currentPasswordRequired": "请输入当前密码。"
           },
           "feedback": {
             "enabled": "已为当前账号启用两步验证。",
-            "disabled": "已关闭当前账号的两步验证。"
+            "disabled": "已关闭当前账号的两步验证。",
+            "recoveryCodesRegenerated": "已生成 8 个新的恢复码，旧的未使用恢复码已失效。"
           }
         }
       },
@@ -2048,7 +2070,37 @@
       "selectionStatsUnavailable": "受保护或已截断的值不展示统计摘要",
       "cellViewerCopy": "复制值",
       "cellViewerSearch": "在值中搜索",
-      "cellViewerMatchCount": "{count} 处匹配"
+      "cellViewerMatchCount": "{count} 处匹配",
+      "cellViewerTree": "树形视图",
+      "cellViewerJsonTree": "JSON 树",
+      "cellViewerExpandAll": "全部展开",
+      "cellViewerCollapseAll": "全部折叠",
+      "cellViewerExpandNode": "展开 {path}",
+      "cellViewerCollapseNode": "折叠 {path}",
+      "cellViewerCopyPath": "复制路径",
+      "cellViewerCopyPathAria": "复制 JSONPath {path}",
+      "cellViewerCopyNodeValue": "复制值",
+      "cellViewerCopyNodeValueAria": "复制 {path} 的值",
+      "cellViewerObjectCount": "{count} 个键",
+      "cellViewerArrayCount": "{count} 项",
+      "cellViewerShowMore": "再显示 {count} 项",
+      "columnProfile": "列统计",
+      "columnProfileFor": "查看 {name} 列统计",
+      "columnProfileScope": "当前页 · {count} 行",
+      "columnProfileNonNull": "非空",
+      "columnProfileNull": "NULL",
+      "columnProfileDistinct": "去重",
+      "columnProfileNumeric": "数值统计",
+      "columnProfileNumericCount": "数值项",
+      "columnProfileMin": "最小值",
+      "columnProfileMax": "最大值",
+      "columnProfileAvg": "平均值",
+      "columnProfileSum": "合计",
+      "columnProfileTopValues": "高频值",
+      "columnProfileAllNull": "当前页该列全为 NULL。",
+      "columnProfileEmpty": "当前页暂无数据行。",
+      "columnProfileProtectedNote": "仅基于已返回展示值计算。",
+      "columnProfileEmptyString": "（空字符串）"
     },
     "error": {
       "title": "查询未能执行",
@@ -2555,8 +2607,10 @@
     },
     "commands": {
       "group": "工作表",
+      "queryTargetsGroup": "查询目标",
       "newWorksheet": "为当前目标新建工作表",
-      "openHistory": "打开当前工作表的查询历史"
+      "openHistory": "打开当前工作表的查询历史",
+      "formatSql": "格式化 SQL"
     }
   },
   "queryCredentialSettings": {

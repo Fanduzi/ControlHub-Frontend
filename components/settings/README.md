@@ -7,7 +7,9 @@ Settings-page controls and administrator-gated entry points.
 | File | Responsibility |
 |------|----------------|
 | `accent-switcher.tsx` | Selects the console accent color. |
+| `account-mfa-section.tsx` | Self-service RFC 6238 TOTP MFA management card embedded inside Account Security on `/settings`, including setup key/URI enrollment, 6-digit verification, remaining recovery-code badge, regeneration trigger, and password + TOTP disablement. |
 | `account-security-section.tsx` | Self-service account security panel on `/settings` allowing any authenticated operator to change their password (`POST /me/password`) or sign out all active sessions (`POST /me/sessions/revoke-all`) with current-password confirmation and automatic BFF session cleanup. |
+| `mfa-recovery-codes-dialog.tsx` | One-time TOTP recovery-code reveal modal (copy all, client-side `.txt` download, acknowledgement gate) and password + TOTP regeneration dialog. |
 | `language-switcher.tsx` | Selects the active locale. |
 | `machine-principal-entry.tsx` | Links administrators to machine credential lifecycle management. |
 | `machine-principal-settings.tsx` | Issues, rotates, revokes, and displays safe credential lifecycle records. |

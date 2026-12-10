@@ -9,7 +9,8 @@ time, observer, and manual override consistently in list and detail surfaces.
 
 | File | Responsibility |
 |------|----------------|
-| `resource-table.tsx` | Inventory filters, column visibility, rows, saved-view integration, compact completeness/health evidence, collector-unknown health guidance, and a filtered-empty state that distinguishes "no matches" from an empty inventory with a Clear filters action that preserves environment scope/pageSize, resets to page 1, and cancels any pending debounced search |
+| `resource-table.tsx` | Inventory table shell: integrates TanStack Table, row selection/detail sheet, filtered-empty state ("no matches" vs empty inventory with Clear filters preserving environment scope/pageSize, resetting to page 1, and canceling pending debounced search), and collector-unknown health guidance |
+| `resource-table/` | Cohesive modules supporting `ResourceTable`: `columns.tsx` (column definitions, default visibility, cell renderers, completeness/health evidence), `use-resource-table-filters.ts` (URL filter state, debounced search, optimistic label chips, multi-select options), `resource-table-toolbar.tsx` (admin controls, column visibility menu, saved-view controls, filter bar), and `bulk-mutation-dialog.tsx` (reviewed atomic bulk mutation preview/confirm dialog) |
 | `resource-completeness-panel.tsx` | Read-only server-derived completeness score and missing-requirement presentation |
 | `named-inventory-view-controls.tsx` | Personal/shared view save, apply, rename, delete, and permission presentation |
 | `ingestion-dialog.tsx` | Sends one CSV/JSON file for server preview, renders localized counts and returned diffs/conflicts including fresh 409 previews, and confirms only a reviewed fingerprint |
