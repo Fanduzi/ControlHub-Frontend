@@ -84,6 +84,13 @@ export type QueryCredentialSecretListResponse = {
   items: QueryCredentialSecretSummary[];
 };
 
+export type QueryCredentialSecretRewrapResult = {
+  primaryKeyId: string;
+  totalCount: number;
+  rewrappedCount: number;
+  skippedCount: number;
+};
+
 export type QueryCredentialBatchStatusResponse = {
   items: QueryCredentialStatusResponse[];
 };

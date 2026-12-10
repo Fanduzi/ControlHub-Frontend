@@ -92,10 +92,32 @@ export interface LegacyHashCountDiagnostic {
   count: number;
 }
 
+export type WorkbookEngineName = "redis" | "mongodb" | "clickhouse";
+export type WorkbookEngineMode = "disabled" | "single" | "multi";
+
+export interface WorkbookEngineTargetSummary {
+  targetId: number;
+  environment: string;
+  credentialRef: string;
+  capabilities: string[];
+}
+
+export interface WorkbookEngineDiagnostic {
+  engine: WorkbookEngineName;
+  mode: WorkbookEngineMode;
+  invalidFileCount: number;
+  configuredTargets: WorkbookEngineTargetSummary[];
+}
+
+export interface WorkbookEnginesDiagnostic {
+  engines: WorkbookEngineDiagnostic[];
+}
+
 export interface SystemDiagnosticsSnapshot {
   readiness: ReadinessDiagnostic;
   authAuditMetrics: AuthAuditMetricsDiagnostic;
   queryEvidenceMetrics: QueryEvidenceMetricsDiagnostic;
   legacyHashCount: LegacyHashCountDiagnostic;
+  workbookEngines?: WorkbookEnginesDiagnostic;
   fetchedAt: string;
 }

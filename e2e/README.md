@@ -36,6 +36,7 @@ Playwright end-to-end tests running against real Chromium with a live backend.
 | settings.spec.ts | Settings page |
 | team-users-and-security.spec.ts | v0.6.0 Team Members (`/settings/users`), self-service Account Security (`/me/password`, `/me/sessions/revoke-all`), `/login` notice banners, non-admin restriction, and live `/readyz` readiness probe |
 | topology.spec.ts | Topology view |
+| v090-ha-mfa-rewrap.spec.ts | v0.9.0 Workbook Engine Governance diagnostics (`/ops/workbook-engines`, admin-only guard), Vault master-key rewrap (`POST /admin/query-credential-secrets/rewrap` with zero DSN exposure), live RFC 6238 TOTP MFA enroll/verify/login (`mfa_required`, replay rejection `invalid_mfa_code`, next-step login, wrong-password disable session preservation), and Admin Reset MFA (`POST /admin/users/{id}/reset-mfa`) |
 
 The MySQL and PostgreSQL workbench specs also verify executing a selection and the statement at the cursor. PostgreSQL coverage checks scoped history and semicolons inside string literals.
 

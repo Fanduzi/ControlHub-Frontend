@@ -1,0 +1,110 @@
+# Changelog
+
+All notable changes to **ControlHub Frontend** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.9.0] - 2026-12-10
+
+### Added
+
+- **Vault master-key rewrap UI (`/settings/query-credentials`)**: Mixed-key indicator badge when managed vault secrets span multiple `keyId`s, one-click **"Rewrap all secrets"** action with confirmation (`POST /api/proxy/admin/query-credential-secrets/rewrap`), summary banner reporting `primaryKeyId` and aggregate counts (`rewrappedCount` / `skippedCount` / `totalCount`), and immediate list refresh with zero plaintext DSN exposure.
+- **Optional RFC 6238 TOTP MFA**:
+  - **Login challenge (`/login`)**: Keeps the default email/password form uncluttered for non-MFA operators and smoothly reveals a focused 6-digit authenticator code step on `401 mfa_required`, with retry feedback on `401 invalid_mfa_code` while preserving entered credentials.
+  - **Self-service enrollment & disable (`/settings` Account Security)**: Live MFA status badge + `verifiedAt`, zero-dependency Base32 manual setup key and `otpauth://` URI copy controls, 6-digit verification (`POST /api/proxy/me/mfa/totp/verify`), and password + TOTP disable flow (`POST /api/proxy/me/mfa/totp/disable`) preserving active operator sessions on validation/credential errors.
+  - **Admin MFA status & reset (`/settings/users`)**: Per-user `MFA` badge and non-self **"Reset MFA"** confirmation flow (`POST /api/proxy/admin/users/{id}/reset-mfa`) that disables TOTP and revokes active sessions.
+- **Multi-target workbook engine diagnostics (`/settings`)**: Admin-only **Workbook engine governance** panel backed by `GET /api/proxy/ops/workbook-engines`, displaying `Redis`, `MongoDB`, and `ClickHouse` modes (`Disabled` / `Single target` / `Multi-target`), invalid-config warnings, and metadata-only target summaries (`targetId`, `environment`, `credentialRef`, `capabilities` chips).
+- **Controlled error-code parity (79/79) & bilingual i18n**: Added `mfa_required` and `invalid_mfa_code` to `lib/controlled-error-codes.ts` and full `en` / `zh-CN` ICU-audited translations.
+
+### Changed
+
+- **Query Workbench structural decomposition (v0.9.0 Wave 4A)**: Decomposed the four largest Query Workbench monolith components (`> 1,000` lines each) into focused, acyclic modules while preserving all public exports, prop contracts, `data-testid` hooks, ARIA semantics, and user-visible workflows:
+  - `components/query/query-editor-shell.tsx` split into cohesive hooks and view modules under `components/query/editor-shell/` (OCC workspace persistence, schema/PostgreSQL metadata sync, editor resize handling, SQL file/BYOA copilot draft intake, history/palette command coordination, execution/explain/paging/format orchestration, tab bar, context header, and confirmation dialogs).
+  - `components/query/query-result-table.tsx` split into `components/query/result-table/` (shared helpers & FK eligibility, result toolbar / page-view filter / selection stats, virtualized grid table & cell renderer, and core `ResultTable` orchestrator).
+  - `components/query/query-saved-statements.tsx` split into `components/query/saved-statements/` (saved statement list row, parameter declarations form, and create/edit/delete dialogs).
+  - `components/query/query-workbench.tsx` split into `components/query/workbench/` (target discovery/search/URL-sync hook, objects pane persistence/resize hook, context bar, and desktop/mobile objects explorer).
+- **Team Members dialog extraction**: Extracted create, edit, password-reset, and confirmation dialogs from `components/settings/user-management-page.tsx` into `components/settings/user-management-dialogs.tsx` with scrollable `max-h-[90vh]` dialog containers.
+
+## [0.8.0] - 2026-12-10
+
+### Added
+
+- **Managed Credential Vault UI (`/settings/query-credentials`)**: Write-only AES-256-GCM encrypted target credential storage, live secret rotation, per-target secret-source badges (`Managed Vault` / `Environment` / `Unconfigured`), and fallback-aware deletion while keeping credential status endpoints metadata-only.
+- **Viewer RBAC guards**: Role-aware read-only UI guards for `viewer` operators across personal AI/MCP tokens, named inventory views, saved investigations, and saved statements backed by server `403 forbidden` enforcement.
+- **Governance webhook adapters & delivery replay (`/settings/webhooks`)**: Multi-channel Slack, Feishu, DingTalk, and ControlHub JSON templates, `credential.rotated` event subscriptions, expandable delivery history inspection, and one-click delivery replay.
+- **Engine quick snippets**: Non-intrusive quick snippets for Redis (`LRANGE`/`HGETALL`/`SMEMBERS`/`ZRANGE`/`SLOWLOG GET`), ClickHouse (`IN`/`IS NOT NULL` and aggregate templates), and bounded MongoDB `aggregate(...)` pipelines.
+- **Documentation**: Updated root `README.md` with full `v0.8.0` architecture, routes, and Go-embedded BFF deployment notes.
+
+## [0.7.0] - 2026-12-10
+
+### Added
+
+- **OIDC / SSO login entry**: Optional OIDC/SSO authentication entry alongside local credentials on `/login`.
+- **Governance webhooks UI (`/settings/webhooks`)**: SSRF-protected, HMAC-SHA256 signed outbound governance webhook management.
+- **Governed audit export (`/audits`)**: Bounded CSV and JSON audit timeline export.
+- **System diagnostics (`/settings`)**: Admin-only runtime health and diagnostics panel.
+
+## [0.6.0] - 2026-12-09
+
+### Added
+
+- **Team member management (`/settings/users`)**: Admin user provisioning, role management (`admin` / `editor` / `viewer`), and lifecycle controls.
+- **Account security UI (`/settings`)**: Self-service password updates and active session revocation.
+
+## [0.5.0] - 2026-12-09
+
+### Performance & Reliability
+
+- **Route-level code splitting & lazy locales**: Split heavy route bundles (CodeMirror 6, SQL formatter, `@xyflow/react`) and lazy-loaded active `use-intl` locale bundles (`zh-CN` / `en`).
+- **Initial shell consolidation**: Consolidated statically imported console shell primitives from 35 micro-chunks down to a strict 7-file initial JS preload graph (`6 modulepreload + 1 entry module`) with zero Vite chunk-size warnings.
+- **BYOA Copilot SSE stability**: Prevented passive React effects from rolling `stateRef` backwards during SSE bursts and handled transient CI network-change aborts.
+
+## [0.4.0] - 2026-12-09
+
+### Changed
+
+- **Vite 8 SPA migration**: Migrated the operator console from Next.js SSR to a static Vite 8 + React 19 + React Router v7 + TanStack Query v5 SPA hosted directly by the Go Console BFF (`internal/consolebff`), eliminating the production Node.js runtime.
+
+## [0.3.0] - 2026-12-09
+
+### Performance & Fixes
+
+- **Zero-loopback BFF & batch adoption**: Eliminated SSR self-loopback requests, enabled BFF response compression, and adopted backend batch endpoints.
+- **E2E locator scoping**: Scoped instance deck and drilldown assertions cleanly to `#app-shell-main-region`.
+
+## [0.2.0] - 2026-12-08
+
+### Added
+
+- **Active Queries & Kill Query UI**: Right-side Active Queries sheet with bounded polling and server-authorized cancellation (`canKill`).
+- **Controlled query access & export approvals (`/settings/query-approvals`)**: Time-bounded `target_access` and `export_exception` request and approval workflow.
+- **Query Workbench ergonomics**: Rectangular range selection & multi-format copy (TSV/CSV/Markdown/JSON/SQL IN) with live selection stats, column visibility picker, hide all-NULL columns, auto-fit widths, column freezing/resizing, transposed record view, persisted row density, and display-only current-page sort/filter.
+- **BYOA Copilot drawer**: Loopback `controlhub-agent-bridge` integration and personal scoped MCP token management.
+
+### Performance & Hardening
+
+- **ResultTable virtualization**: Lightweight vertical row virtualization for large result pages (`> 60` rows) preserving keyboard roving-tabindex, sticky headers, frozen columns, and whole-page export.
+- **Credential settings decomposition**: Decomposed `query-credential-settings.tsx` into `components/settings/query-credentials/` and sharded Playwright CI suites.
+- **BFF security hardening**: Hardened proxy boundary headers, login payload cap, CSV formula escaping, and React StrictMode request coalescing.
+
+## [0.1.0] - 2026-12-03
+
+### Added
+
+- **Initial ControlHub Operator Console**: Same-origin sealed HttpOnly Operator Session BFF, bilingual `zh-CN` / `en` UI, and core views across `/overview`, `/resources`, `/databases`, `/topology`, `/investigations`, `/audits`, and `/settings`.
+- **Governed Multi-Engine Query Workbench (`/query`)**: Read-only execution across MySQL, TiDB, PostgreSQL, ClickHouse, Redis, and MongoDB with schema explorer, native Explain plans, governed result paging, parameterized saved statements, FK related-record navigation, PostgreSQL lock evidence, and OCC-persisted multi-tab worksheets.
+- **Git service catalog & deployment investigations**: Service catalog declarations, topology coverage evidence (distinguishing truncated coverage from confirmed absence), and immutable investigation captures.
+
+[Unreleased]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.8.0...v0.9.0
+[0.8.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.7.0...v0.8.0
+[0.7.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.5.0...v0.6.0
+[0.5.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.4.0...v0.5.0
+[0.4.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.2.0...v0.3.0
+[0.2.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/Fanduzi/ControlHub-Frontend/releases/tag/v0.1.0

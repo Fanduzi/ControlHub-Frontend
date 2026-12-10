@@ -5,6 +5,7 @@ import type {
   QueryEvidenceMetricsDiagnostic,
   ReadinessDiagnostic,
   SystemDiagnosticsSnapshot,
+  WorkbookEnginesDiagnostic,
 } from "@/types/webhook";
 
 export interface AuditExportRequest {
@@ -25,25 +26,36 @@ export interface AuditExportDownload {
   truncated: boolean;
 }
 
+export function fetchWorkbookEnginesDiagnostics(): Promise<WorkbookEnginesDiagnostic> {
+  return apiClient<WorkbookEnginesDiagnostic>("/ops/workbook-engines");
+}
+
 export async function fetchSystemDiagnostics(): Promise<SystemDiagnosticsSnapshot> {
-  const [readiness, authAuditMetrics, queryEvidenceMetrics, legacyHashCount] =
-    await Promise.all([
-      apiClient<ReadinessDiagnostic>("/readyz").catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 503) {
-          return { status: "not_ready", reason: err.code } satisfies ReadinessDiagnostic;
-        }
-        throw err;
-      }),
-      apiClient<AuthAuditMetricsDiagnostic>("/ops/auth-audit-metrics"),
-      apiClient<QueryEvidenceMetricsDiagnostic>("/ops/query-evidence-metrics"),
-      apiClient<LegacyHashCountDiagnostic>("/admin/legacy-hash-count"),
-    ]);
+  const [
+    readiness,
+    authAuditMetrics,
+    queryEvidenceMetrics,
+    legacyHashCount,
+    workbookEngines,
+  ] = await Promise.all([
+    apiClient<ReadinessDiagnostic>("/readyz").catch((err: unknown) => {
+      if (err instanceof ApiError && err.status === 503) {
+        return { status: "not_ready", reason: err.code } satisfies ReadinessDiagnostic;
+      }
+      throw err;
+    }),
+    apiClient<AuthAuditMetricsDiagnostic>("/ops/auth-audit-metrics"),
+    apiClient<QueryEvidenceMetricsDiagnostic>("/ops/query-evidence-metrics"),
+    apiClient<LegacyHashCountDiagnostic>("/admin/legacy-hash-count"),
+    fetchWorkbookEnginesDiagnostics(),
+  ]);
 
   return {
     readiness,
     authAuditMetrics,
     queryEvidenceMetrics,
     legacyHashCount,
+    workbookEngines,
     fetchedAt: new Date().toISOString(),
   };
 }

@@ -1,0 +1,294 @@
+"use client";
+
+import type { RefObject } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { EditorView } from "@codemirror/view";
+
+import { useByoaCopilotActions } from "@/components/byoa/byoa-copilot-provider";
+import { downloadTextFile } from "@/components/query/query-result-table";
+import { MAX_WORKSHEETS, type WorksheetSession } from "@/lib/worksheet-session";
+import { canDownloadWorksheetSql, readWorksheetSqlFile } from "@/lib/worksheet-sql-file";
+import type { PersonalExecutionSummary } from "@/types/query-execution";
+import type { QueryTarget } from "@/types/query-target";
+import {
+  isOrdinarySqlDraft,
+  sqlFileScope,
+  type SqlFileNotice,
+  type WorksheetTab,
+} from "./helpers";
+
+export function useSqlFileAndCopilot({
+  session,
+  targetsByIdRef,
+  persistAliveRef,
+  workspaceHydrated,
+  workspaceHydratedRef,
+  markLocalWorkspaceChanged,
+  setWorksheetLimitReached,
+  setActiveTab,
+  activeWorksheetId,
+  worksheetTarget,
+  worksheetEngine,
+  canExecute,
+  canOpenSqlFile,
+  showSqlDraftDownload,
+  isSqlInsertTarget,
+  editorViewRef,
+}: {
+  session: WorksheetSession;
+  targetsByIdRef: RefObject<Map<number, QueryTarget>>;
+  persistAliveRef: RefObject<boolean>;
+  workspaceHydrated: boolean;
+  workspaceHydratedRef: RefObject<boolean>;
+  markLocalWorkspaceChanged: () => void;
+  setWorksheetLimitReached: (value: boolean) => void;
+  setActiveTab: (tab: WorksheetTab) => void;
+  activeWorksheetId: string;
+  worksheetTarget: QueryTarget | null;
+  worksheetEngine: string | undefined;
+  canExecute: boolean;
+  canOpenSqlFile: boolean;
+  showSqlDraftDownload: boolean;
+  isSqlInsertTarget: boolean;
+  editorViewRef: RefObject<EditorView | null>;
+}) {
+  const [sqlFileNotice, setSqlFileNotice] = useState<{ kind: SqlFileNotice; scope: string } | null>(
+    null,
+  );
+  const [isReadingSqlFile, setIsReadingSqlFile] = useState(false);
+  const sqlFileInputRef = useRef<HTMLInputElement>(null);
+  const sqlFileRequestRef = useRef<{
+    scope: string;
+    invalidated: boolean;
+    reading: boolean;
+    review?: PersonalExecutionSummary;
+  } | null>(null);
+  const sqlFileAllowedRef = useRef(canOpenSqlFile);
+  sqlFileAllowedRef.current = canOpenSqlFile;
+
+  useEffect(
+    () =>
+      session.subscribe(() => {
+        const request = sqlFileRequestRef.current;
+        const scope = sqlFileScope(session.active);
+        if (request && request.scope !== scope) request.invalidated = true;
+        setSqlFileNotice((notice) => (notice?.scope === scope ? notice : null));
+      }),
+    [session],
+  );
+
+  function showSqlFileNotice(kind: SqlFileNotice) {
+    setSqlFileNotice({ kind, scope: sqlFileScope(session.active) });
+  }
+
+  function downloadSqlDraft() {
+    const worksheet = session.active;
+    const view = editorViewRef.current;
+    if (
+      !showSqlDraftDownload ||
+      worksheet.id !== activeWorksheetId ||
+      !isOrdinarySqlDraft(worksheet)
+    )
+      return;
+    const text = view?.dom.isConnected ? view.state.doc.toString() : null;
+    if (text === null || text !== worksheet.statement || !canDownloadWorksheetSql(text)) {
+      showSqlFileNotice("downloadUnavailable");
+      return;
+    }
+    try {
+      downloadTextFile(text, "worksheet.sql", "text/plain;charset=utf-8");
+    } catch {
+      showSqlFileNotice("downloadUnavailable");
+    }
+  }
+
+  function canImportReview(record: PersonalExecutionSummary) {
+    if (
+      !canOpenSqlFile ||
+      !canExecute ||
+      isReadingSqlFile ||
+      record.status !== "success" ||
+      record.targetId !== session.active.targetResourceId ||
+      record.engine !== worksheetEngine
+    )
+      return false;
+    return (
+      record.engine !== "postgresql" ||
+      Boolean(
+        record.schema &&
+          worksheetTarget?.connections?.some(
+            (connection) =>
+              connection.database === record.database &&
+              connection.enabled &&
+              connection.runtime === "secret_resolved",
+          ),
+      )
+    );
+  }
+
+  function chooseSqlFile(review?: PersonalExecutionSummary) {
+    if (
+      !canOpenSqlFile ||
+      sqlFileRequestRef.current?.reading ||
+      (review && !canImportReview(review))
+    )
+      return;
+    if (session.list.length >= MAX_WORKSHEETS) {
+      setWorksheetLimitReached(true);
+      return;
+    }
+    sqlFileRequestRef.current = {
+      scope: sqlFileScope(session.active),
+      invalidated: false,
+      reading: false,
+      review,
+    };
+    setSqlFileNotice(null);
+    sqlFileInputRef.current?.click();
+  }
+
+  async function openSqlFile(file: File) {
+    const request = sqlFileRequestRef.current;
+    if (!request || request.reading) return;
+    const source = session.active;
+    const scopeUnchanged = () =>
+      sqlFileAllowedRef.current &&
+      !request.invalidated &&
+      request.scope === sqlFileScope(session.active);
+    if (!scopeUnchanged()) {
+      sqlFileRequestRef.current = null;
+      showSqlFileNotice("context");
+      return;
+    }
+    request.reading = true;
+    setIsReadingSqlFile(true);
+    const result = await readWorksheetSqlFile(file);
+    if (!persistAliveRef.current) return;
+    sqlFileRequestRef.current = null;
+    setIsReadingSqlFile(false);
+    if (!scopeUnchanged()) {
+      showSqlFileNotice("context");
+      return;
+    }
+    if ("error" in result) {
+      showSqlFileNotice(result.error);
+      return;
+    }
+    if (session.list.length >= MAX_WORKSHEETS) {
+      setWorksheetLimitReached(true);
+      return;
+    }
+    const pg = request.review?.engine === "postgresql" ? request.review : undefined;
+    if (
+      pg &&
+      !targetsByIdRef.current
+        .get(source.targetResourceId)
+        ?.connections?.some(
+          (row) =>
+            row.database === pg.database &&
+            row.enabled &&
+            row.runtime === "secret_resolved",
+        )
+    ) {
+      showSqlFileNotice("context");
+      return;
+    }
+    if (
+      !session.restoreDraft(
+        {
+          targetId: source.targetResourceId,
+          statement: result.statement,
+          activeDatabase: pg?.database ?? source.activeDatabase,
+          activeSchema: pg?.schema ?? source.activeSchema,
+        },
+        { enforceWorkspaceBudget: true },
+      )
+    ) {
+      showSqlFileNotice("capacity");
+      return;
+    }
+    markLocalWorkspaceChanged();
+    setActiveTab("worksheet");
+    showSqlFileNotice("opened");
+  }
+
+  function handleSqlFileInputChange(file: File | null) {
+    if (file) void openSqlFile(file);
+    else if (!sqlFileRequestRef.current?.reading) sqlFileRequestRef.current = null;
+  }
+
+  const { registerQueryInsertHandler } = useByoaCopilotActions();
+
+  useEffect(() => {
+    return registerQueryInsertHandler(
+      ({ sql, targetId, engine, database, schema }) => {
+        if (!workspaceHydratedRef.current) return { ok: false, reason: "unavailable" };
+        const source = session.active;
+        const target = targetsByIdRef.current.get(source.targetResourceId);
+        if (target?.capability.queryKind !== "sql") return { ok: false, reason: "unavailable" };
+        const targetEngine = target.connectionContext.engine;
+        const bindingDb = database?.trim() || null;
+        const bindingSchema = schema?.trim() || null;
+        const sourceDb = source.activeDatabase?.trim() || null;
+        if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
+          return { ok: false, reason: "target_mismatch" };
+        }
+        if (bindingDb !== null && sourceDb !== null && bindingDb !== sourceDb) {
+          return { ok: false, reason: "target_mismatch" };
+        }
+        if (targetEngine === "postgresql") {
+          const expectedSchema =
+            (
+              source.activeSchema ??
+              target.connections?.find((row) => row.database === source.activeDatabase)
+                ?.defaultSchema
+            )?.trim() || null;
+          if (bindingDb !== sourceDb || bindingSchema !== expectedSchema) {
+            return { ok: false, reason: "target_mismatch" };
+          }
+        }
+        if (session.list.length >= MAX_WORKSHEETS) {
+          setWorksheetLimitReached(true);
+          return { ok: false, reason: "limit" };
+        }
+        const restored = session.restoreDraft(
+          {
+            targetId,
+            statement: sql,
+            activeDatabase:
+              targetEngine === "clickhouse"
+                ? source.activeDatabase
+                : database || source.activeDatabase,
+            activeSchema: targetEngine === "postgresql" ? schema || source.activeSchema : null,
+          },
+          { enforceWorkspaceBudget: true },
+        );
+        if (!restored) return { ok: false, reason: "capacity" };
+        markLocalWorkspaceChanged();
+        setActiveTab("worksheet");
+        return { ok: true };
+      },
+      { sqlSupported: isSqlInsertTarget && workspaceHydrated },
+    );
+  }, [
+    registerQueryInsertHandler,
+    session,
+    isSqlInsertTarget,
+    workspaceHydrated,
+    workspaceHydratedRef,
+    targetsByIdRef,
+    setWorksheetLimitReached,
+    markLocalWorkspaceChanged,
+    setActiveTab,
+  ]);
+
+  return {
+    sqlFileNotice,
+    isReadingSqlFile,
+    sqlFileInputRef,
+    downloadSqlDraft,
+    canImportReview,
+    chooseSqlFile,
+    handleSqlFileInputChange,
+  };
+}
