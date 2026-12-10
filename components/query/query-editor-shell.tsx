@@ -336,6 +336,8 @@ export function QueryEditorShell({
     setRenameValue(currentName);
   }
 
+  const onFormatCommandRef = useRef<(() => void) | null>(null);
+
   const historyCommands = useHistoryAndCommands({
     session,
     targetsByIdRef,
@@ -354,6 +356,7 @@ export function QueryEditorShell({
     setWorksheetLimitReached,
     setActiveTab,
     onAddWorksheet: addWorksheet,
+    onFormatWorksheet: () => onFormatCommandRef.current?.(),
   });
 
   const execution = useWorksheetExecution({
@@ -371,6 +374,19 @@ export function QueryEditorShell({
     persistAliveRef: persistence.persistAliveRef,
     markLocalWorkspaceChanged: persistence.markLocalWorkspaceChanged,
     refreshHistory: historyCommands.refreshHistory,
+  });
+
+  useEffect(() => {
+    onFormatCommandRef.current =
+      canExecute &&
+      !isNativeCommandTarget &&
+      !activeWorksheet.isExecuting &&
+      activeWorksheet.explain.status !== "loading"
+        ? () => {
+            setActiveTab("worksheet");
+            void execution.handleFormat();
+          }
+        : null;
   });
 
   const editorThemePreference = normalizeEditorTheme(

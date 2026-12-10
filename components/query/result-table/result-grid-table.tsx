@@ -3,7 +3,7 @@
 import type * as React from "react";
 import { useId, useRef } from "react";
 import { useTranslations } from "use-intl";
-import { ArrowDown, ArrowDownUp, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowUp, BarChart3 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import type { ResultPageSort } from "@/lib/query-result-page-view";
@@ -89,6 +89,7 @@ export type ResultGridTableProps = {
   onCellClick: (rowIndex: number, colIndex: number, extend: boolean) => void;
   onCellFocus: (point: ResultCellPoint) => void;
   onCycleSort: (colIndex: number) => void;
+  onOpenColumnProfile?: (colIndex: number) => void;
   onAutoFitColumn: (colIndex: number) => void;
   onAdjustColumnWidth: (colIndex: number, delta: number, startWidth?: number) => void;
 };
@@ -123,6 +124,7 @@ export function ResultGridTable({
   onCellClick,
   onCellFocus,
   onCycleSort,
+  onOpenColumnProfile,
   onAutoFitColumn,
   onAdjustColumnWidth,
 }: ResultGridTableProps) {
@@ -206,7 +208,7 @@ export function ResultGridTable({
                   aria-description={t("result.columnWidth", { width: displayedWidth(colIndex) })}
                   data-frozen-column={frozen ? "" : undefined}
                   className={cn(
-                    "cursor-default select-none font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
+                    "group/th cursor-default select-none font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
                     densityClass,
                     "pr-5",
                     frozen
@@ -217,25 +219,48 @@ export function ResultGridTable({
                 >
                   <div className="flex min-w-0 items-center justify-between gap-1">
                     <span className="truncate">{column.name}</span>
-                    {sortable && (
-                      <button
-                        type="button"
-                        tabIndex={-1}
-                        aria-label={sortLabel}
-                        title={sortLabel}
-                        className={cn(
-                          "ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
-                          direction && "bg-primary/10 text-primary",
-                        )}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          onCycleSort(colIndex);
-                        }}
-                        onKeyDown={(event) => event.stopPropagation()}
-                      >
-                        <SortIcon className="size-3.5" aria-hidden />
-                      </button>
-                    )}
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      {pageViewEnabled && onOpenColumnProfile && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-label={t("result.columnProfileFor", { name: column.name })}
+                          title={t("result.columnProfileFor", { name: column.name })}
+                          data-testid={`column-profile-header-${colIndex}`}
+                          className={cn(
+                            "ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
+                            !(isSelected || isActive) &&
+                              "opacity-0 group-hover/th:opacity-100 group-focus-within/th:opacity-100",
+                          )}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onOpenColumnProfile(colIndex);
+                          }}
+                          onKeyDown={(event) => event.stopPropagation()}
+                        >
+                          <BarChart3 className="size-3.5" aria-hidden />
+                        </button>
+                      )}
+                      {sortable && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-label={sortLabel}
+                          title={sortLabel}
+                          className={cn(
+                            "ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                            direction && "bg-primary/10 text-primary",
+                          )}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onCycleSort(colIndex);
+                          }}
+                          onKeyDown={(event) => event.stopPropagation()}
+                        >
+                          <SortIcon className="size-3.5" aria-hidden />
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <span
                     aria-hidden="true"

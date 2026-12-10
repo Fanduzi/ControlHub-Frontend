@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 
 import {
   Activity,
+  AlignLeft,
   Database,
   FileSearch,
   History,
@@ -18,6 +19,7 @@ import {
   Sun,
 } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
 import {
   Command,
   CommandDialog,
@@ -33,9 +35,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 import { useAdminRole } from "@/lib/auth-role";
 import { consoleNavigation } from "@/lib/navigation";
+import { sortTargetsForPicker } from "@/lib/query-target-display";
 import { localizeResourceType } from "@/lib/resource-summary";
+import { getQueryTargets } from "@/services/query-targets";
 import { listResources } from "@/services/resources";
 import { useEnvironment } from "@/components/providers/environment-provider";
+import type { QueryTarget } from "@/types/query-target";
 import type { Resource } from "@/types/resource";
 
 type CommandPaletteProps = {
@@ -52,6 +57,35 @@ const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
   settings: Settings,
 };
 
+const ENGINE_DISPLAY_LABELS: Record<string, string> = {
+  mysql: "MySQL",
+  postgresql: "PostgreSQL",
+  postgres: "PostgreSQL",
+  tidb: "TiDB",
+  clickhouse: "ClickHouse",
+  redis: "Redis",
+  mongodb: "MongoDB",
+  mongo: "MongoDB",
+};
+
+const EMPTY_QUERY_TARGET_LIMIT = 6;
+const SEARCH_QUERY_TARGET_LIMIT = 10;
+
+export function formatQueryTargetEngine(engine: string): string {
+  const normalized = engine.trim().toLowerCase();
+  if (!normalized) return "";
+  return ENGINE_DISPLAY_LABELS[normalized] ?? engine.trim();
+}
+
+function isEnabledQueryTarget(target: QueryTarget): boolean {
+  return (
+    target.readiness !== "disabled" &&
+    (target.availableActions?.run === true ||
+      target.governance?.executionEnabled === true ||
+      target.readiness === "ready")
+  );
+}
+
 export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const t = useTranslations();
   const router = useRouter();
@@ -62,9 +96,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const { environments } = useEnvironment();
   const [query, setQuery] = useState("");
   const [resources, setResources] = useState<Resource[]>([]);
+  const [queryTargets, setQueryTargets] = useState<QueryTarget[]>([]);
   const [isSearchingPending, setIsSearchingPending] = useState(false);
   const searchGeneration = useRef(0);
-  const isSearching = query.trim().length > 0;
+  const trimmedQuery = query.trim().toLowerCase();
+  const isSearching = trimmedQuery.length > 0;
 
   const handleQueryChange = useCallback((value: string) => {
     setQuery(value);
@@ -83,6 +119,24 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open, onOpenChange]);
+
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    void getQueryTargets({ page: 1, pageSize: 50 }, { signal: controller.signal })
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        const items = Array.isArray(response?.items) ? response.items : [];
+        const enabled = sortTargetsForPicker(items.filter(isEnabledQueryTarget));
+        setQueryTargets((prev) => (enabled.length === 0 && prev.length === 0 ? prev : enabled));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setQueryTargets((prev) => (prev.length === 0 ? prev : []));
+        }
+      });
+    return () => controller.abort();
+  }, [open]);
 
   useEffect(() => {
     const search = query.trim();
@@ -121,6 +175,47 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     [environments],
   );
 
+  const visibleQueryTargets = useMemo(() => {
+    if (!trimmedQuery) {
+      return queryTargets.slice(0, EMPTY_QUERY_TARGET_LIMIT);
+    }
+    return queryTargets
+      .filter((target) => {
+        const engineRaw = target.connectionContext.engine;
+        const haystack = [
+          target.displayName,
+          target.resourceName,
+          engineRaw,
+          formatQueryTargetEngine(engineRaw),
+          target.connectionContext.environment,
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(trimmedQuery);
+      })
+      .slice(0, SEARCH_QUERY_TARGET_LIMIT);
+  }, [queryTargets, trimmedQuery]);
+
+  const worksheetCommands = useMemo(
+    () =>
+      [
+        { id: "new", icon: Plus, label: t("queryWorkbench.commands.newWorksheet") },
+        { id: "history", icon: History, label: t("queryWorkbench.commands.openHistory") },
+        { id: "format", icon: AlignLeft, label: t("queryWorkbench.commands.formatSql") },
+      ] as const,
+    [t],
+  );
+
+  const visibleWorksheetCommands = useMemo(() => {
+    if (!onQueryPage) return [];
+    if (!trimmedQuery) return worksheetCommands;
+    return worksheetCommands.filter(
+      (item) =>
+        item.label.toLowerCase().includes(trimmedQuery) ||
+        item.id.includes(trimmedQuery),
+    );
+  }, [onQueryPage, trimmedQuery, worksheetCommands]);
+
   return (
     <CommandDialog
       open={open}
@@ -135,7 +230,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           onValueChange={handleQueryChange}
         />
         <CommandList className="p-1">
-          {isSearching && isSearchingPending ? (
+          {isSearching &&
+          isSearchingPending &&
+          visibleQueryTargets.length === 0 &&
+          visibleWorksheetCommands.length === 0 ? (
             <div
               role="status"
               aria-live="polite"
@@ -172,6 +270,39 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             </CommandGroup>
           )}
 
+          {visibleQueryTargets.length > 0 && (
+            <CommandGroup heading={t("queryWorkbench.commands.queryTargetsGroup")}>
+              {visibleQueryTargets.map((target) => {
+                const engineLabel = formatQueryTargetEngine(target.connectionContext.engine);
+                return (
+                  <CommandItem
+                    key={target.resourceId}
+                    value={`query-target-${target.resourceId}`}
+                    onSelect={() =>
+                      runCommand(() => router.push(`/query?targetId=${target.resourceId}`))
+                    }
+                  >
+                    <Database className="size-4" />
+                    <span className="truncate font-medium">{target.displayName}</span>
+                    <CommandShortcut className="flex items-center gap-1.5 tracking-normal">
+                      {engineLabel ? (
+                        <Badge
+                          variant="outline"
+                          className="px-1.5 py-0 text-[10px] font-medium leading-tight"
+                        >
+                          {engineLabel}
+                        </Badge>
+                      ) : null}
+                      {target.connectionContext.environment ? (
+                        <span>{target.connectionContext.environment}</span>
+                      ) : null}
+                    </CommandShortcut>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          )}
+
           {resources.length > 0 && (
             <CommandGroup heading={t("navigation.resources.title")}>
               {resources.map((resource) => (
@@ -198,12 +329,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             </CommandGroup>
           )}
 
-          {!isSearching && onQueryPage && (
+          {visibleWorksheetCommands.length > 0 && (
             <CommandGroup heading={t("queryWorkbench.commands.group")}>
-              {([
-                { id: "new", icon: Plus, label: t("queryWorkbench.commands.newWorksheet") },
-                { id: "history", icon: History, label: t("queryWorkbench.commands.openHistory") },
-              ] as const).map(({ id, icon: Icon, label }) => (
+              {visibleWorksheetCommands.map(({ id, icon: Icon, label }) => (
                 <CommandItem
                   key={id}
                   value={`query-${id}-worksheet`}

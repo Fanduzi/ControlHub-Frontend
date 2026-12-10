@@ -2048,7 +2048,37 @@
       "selectionStatsUnavailable": "Summary unavailable for protected or truncated values",
       "cellViewerCopy": "Copy value",
       "cellViewerSearch": "Search in value",
-      "cellViewerMatchCount": "{count} matches"
+      "cellViewerMatchCount": "{count} matches",
+      "cellViewerTree": "Tree",
+      "cellViewerJsonTree": "JSON tree",
+      "cellViewerExpandAll": "Expand all",
+      "cellViewerCollapseAll": "Collapse all",
+      "cellViewerExpandNode": "Expand {path}",
+      "cellViewerCollapseNode": "Collapse {path}",
+      "cellViewerCopyPath": "Copy path",
+      "cellViewerCopyPathAria": "Copy JSONPath {path}",
+      "cellViewerCopyNodeValue": "Copy value",
+      "cellViewerCopyNodeValueAria": "Copy value at {path}",
+      "cellViewerObjectCount": "{count} keys",
+      "cellViewerArrayCount": "{count} items",
+      "cellViewerShowMore": "Show {count} more",
+      "columnProfile": "Column profile",
+      "columnProfileFor": "Column profile for {name}",
+      "columnProfileScope": "Current page · {count} rows",
+      "columnProfileNonNull": "Non-null",
+      "columnProfileNull": "NULL",
+      "columnProfileDistinct": "Distinct",
+      "columnProfileNumeric": "Numeric summary",
+      "columnProfileNumericCount": "Numeric values",
+      "columnProfileMin": "Min",
+      "columnProfileMax": "Max",
+      "columnProfileAvg": "Avg",
+      "columnProfileSum": "Sum",
+      "columnProfileTopValues": "Top values",
+      "columnProfileAllNull": "All values on this page are NULL.",
+      "columnProfileEmpty": "No rows on this page.",
+      "columnProfileProtectedNote": "Computed from delivered display values only.",
+      "columnProfileEmptyString": "(empty)"
     },
     "error": {
       "title": "Query could not run",
@@ -2555,8 +2585,10 @@
     },
     "commands": {
       "group": "Worksheet",
+      "queryTargetsGroup": "Query targets",
       "newWorksheet": "New worksheet for this target",
-      "openHistory": "Open this worksheet's query history"
+      "openHistory": "Open this worksheet's query history",
+      "formatSql": "Format SQL"
     }
   },
   "queryCredentialSettings": {

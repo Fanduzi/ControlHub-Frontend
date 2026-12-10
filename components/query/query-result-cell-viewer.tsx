@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { Check, TriangleAlert } from "lucide-react";
 
 import { CopyMorphIcon } from "@/components/motion/icon-morph";
+import { QueryResultJsonTree } from "@/components/query/query-result-json-tree";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,41 +18,93 @@ import {
 import { Input } from "@/components/ui/input";
 import { copyToClipboard } from "@/lib/clipboard";
 import { formatResultJson, splitCellViewerMatches } from "@/lib/query-result-cell-json";
+import { parseResultJsonTree, searchJsonTree } from "@/lib/query-result-json-tree";
+
+type CellViewerMode = "formatted" | "tree" | "raw";
+
+const EMPTY_TREE_SEARCH = {
+  matchingPaths: new Set<string>(),
+  autoExpandPaths: new Set<string>(),
+  totalMatchCount: 0,
+} as const;
 
 /**
- * Read-only viewer for a delivered string cell: pretty-printed JSON when the
- * text parses, exact raw text otherwise. Supports in-dialog search highlight
- * (preserving exact `.textContent`) and copying the displayed value. Disabled
- * when the selected cell is not inspectable — nothing is fetched or persisted.
+ * Read-only viewer for a delivered string cell: pretty-printed JSON and
+ * collapsible JSON tree when the text parses as a JSON object/array, exact raw
+ * text otherwise. Supports in-dialog search highlight (preserving exact
+ * `.textContent`) and copying the displayed value when permitted. Disabled when
+ * the selected cell is not inspectable — nothing is fetched or persisted.
  */
 export function QueryResultCellViewer({
   cell,
 }: {
-  cell: { name: string; value: string } | null;
+  cell: { name: string; value: string; copyAllowed?: boolean } | null;
 }) {
   const t = useTranslations("queryWorkbench.result");
   const [open, setOpen] = useState(false);
-  const [raw, setRaw] = useState(false);
+  const [mode, setMode] = useState<CellViewerMode | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [copyStatus, setCopyStatus] = useState<"copied" | "failed" | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const value = cell?.value;
+  const copyAllowed = cell?.copyAllowed !== false;
   const formatted = useMemo(
     () => (open && value !== undefined ? formatResultJson(value) : null),
     [open, value],
   );
-  const displayedText = cell ? (!raw && formatted !== null ? formatted : cell.value) : "";
-  const searchMatches = useMemo(
-    () => (open ? splitCellViewerMatches(displayedText, searchQuery) : { segments: [], matchCount: 0 }),
-    [open, displayedText, searchQuery],
+  const jsonTree = useMemo(
+    () => (open && value !== undefined ? parseResultJsonTree(value) : null),
+    [open, value],
   );
+
+  const effectiveMode: CellViewerMode =
+    mode === "tree" && jsonTree !== null
+      ? "tree"
+      : mode === "raw"
+        ? "raw"
+        : mode === "formatted" && formatted !== null
+          ? "formatted"
+          : formatted !== null
+            ? "formatted"
+            : "raw";
+
+  const displayedText = cell
+    ? effectiveMode !== "raw" && formatted !== null
+      ? formatted
+      : cell.value
+    : "";
+  const searchMatches = useMemo(
+    () =>
+      open && effectiveMode !== "tree"
+        ? splitCellViewerMatches(displayedText, searchQuery)
+        : { segments: [], matchCount: 0 },
+    [open, effectiveMode, displayedText, searchQuery],
+  );
+  const treeSearch = useMemo(
+    () =>
+      open && effectiveMode === "tree" && jsonTree !== null
+        ? searchJsonTree(jsonTree.root, searchQuery)
+        : EMPTY_TREE_SEARCH,
+    [open, effectiveMode, jsonTree, searchQuery],
+  );
+  const activeMatchCount =
+    effectiveMode === "tree" ? treeSearch.totalMatchCount : searchMatches.matchCount;
 
   function clearCopyTimer() {
     if (copyTimerRef.current) {
       clearTimeout(copyTimerRef.current);
       copyTimerRef.current = null;
     }
+  }
+
+  function showCopyFeedback(ok: boolean) {
+    clearCopyTimer();
+    setCopyStatus(ok ? "copied" : "failed");
+    copyTimerRef.current = setTimeout(() => {
+      setCopyStatus(null);
+      copyTimerRef.current = null;
+    }, 2000);
   }
 
   useEffect(() => {
@@ -61,14 +114,9 @@ export function QueryResultCellViewer({
   }, []);
 
   async function handleCopy() {
-    if (!cell) return;
+    if (!cell || !copyAllowed) return;
     const ok = await copyToClipboard(displayedText);
-    clearCopyTimer();
-    setCopyStatus(ok ? "copied" : "failed");
-    copyTimerRef.current = setTimeout(() => {
-      setCopyStatus(null);
-      copyTimerRef.current = null;
-    }, 2000);
+    showCopyFeedback(ok);
   }
 
   if (!cell) {
@@ -79,12 +127,14 @@ export function QueryResultCellViewer({
     );
   }
 
+  const hasModeSwitch = formatted !== null || jsonTree !== null;
+
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
         setOpen(next);
-        setRaw(false);
+        setMode(null);
         setSearchQuery("");
         setCopyStatus(null);
         clearCopyTimer();
@@ -98,30 +148,44 @@ export function QueryResultCellViewer({
           <DialogTitle>{t("viewCellValue")}</DialogTitle>
           <DialogDescription className="break-all pr-8">
             {cell.name}
-            {formatted === null ? (
+            {!hasModeSwitch ? (
               <span className="text-muted-foreground"> · {t("cellViewerText")}</span>
             ) : null}
           </DialogDescription>
         </DialogHeader>
         <div className="flex min-h-0 min-w-0 flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {formatted !== null ? (
+            {hasModeSwitch ? (
               <div className="inline-flex items-center gap-1" role="group">
+                {formatted !== null ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={effectiveMode === "formatted" ? "secondary" : "ghost"}
+                    aria-pressed={effectiveMode === "formatted"}
+                    onClick={() => setMode("formatted")}
+                  >
+                    {t("cellViewerFormattedJson")}
+                  </Button>
+                ) : null}
+                {jsonTree !== null ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={effectiveMode === "tree" ? "secondary" : "ghost"}
+                    aria-pressed={effectiveMode === "tree"}
+                    data-testid="result-cell-mode-tree"
+                    onClick={() => setMode("tree")}
+                  >
+                    {t("cellViewerTree")}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
-                  variant={!raw ? "secondary" : "ghost"}
-                  aria-pressed={!raw}
-                  onClick={() => setRaw(false)}
-                >
-                  {t("cellViewerFormattedJson")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant={raw ? "secondary" : "ghost"}
-                  aria-pressed={raw}
-                  onClick={() => setRaw(true)}
+                  variant={effectiveMode === "raw" ? "secondary" : "ghost"}
+                  aria-pressed={effectiveMode === "raw"}
+                  onClick={() => setMode("raw")}
                 >
                   {t("cellViewerRawText")}
                 </Button>
@@ -143,7 +207,7 @@ export function QueryResultCellViewer({
                 data-testid="result-cell-match-count"
                 className="text-xs tabular-nums text-muted-foreground"
               >
-                {t("cellViewerMatchCount", { count: searchMatches.matchCount })}
+                {t("cellViewerMatchCount", { count: activeMatchCount })}
               </span>
             ) : null}
             <div className="ml-auto flex items-center gap-2">
@@ -165,6 +229,8 @@ export function QueryResultCellViewer({
                 type="button"
                 size="sm"
                 variant="outline"
+                disabled={!copyAllowed}
+                title={!copyAllowed ? t("copyNotAllowed") : undefined}
                 data-testid="result-cell-copy"
                 onClick={() => void handleCopy()}
               >
@@ -173,27 +239,37 @@ export function QueryResultCellViewer({
               </Button>
             </div>
           </div>
-          <pre
-            tabIndex={0}
-            className="min-h-0 min-w-0 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed"
-            aria-label={t("cellViewerContent")}
-            data-testid="result-cell-content"
-          >
-            {searchQuery.length === 0 || searchMatches.matchCount === 0
-              ? displayedText
-              : searchMatches.segments.map((segment, index) =>
-                  segment.match ? (
-                    <mark
-                      key={index}
-                      className="rounded-xs bg-amber-300/60 text-inherit dark:bg-amber-400/35"
-                    >
-                      {segment.text}
-                    </mark>
-                  ) : (
-                    segment.text
-                  ),
-                )}
-          </pre>
+          {effectiveMode === "tree" && jsonTree !== null ? (
+            <QueryResultJsonTree
+              tree={jsonTree}
+              searchQuery={searchQuery}
+              searchResult={treeSearch}
+              copyAllowed={copyAllowed}
+              onCopyFeedback={showCopyFeedback}
+            />
+          ) : (
+            <pre
+              tabIndex={0}
+              className="min-h-0 min-w-0 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere] rounded-md border border-border bg-muted/30 p-3 font-mono text-xs leading-relaxed"
+              aria-label={t("cellViewerContent")}
+              data-testid="result-cell-content"
+            >
+              {searchQuery.length === 0 || searchMatches.matchCount === 0
+                ? displayedText
+                : searchMatches.segments.map((segment, index) =>
+                    segment.match ? (
+                      <mark
+                        key={index}
+                        className="rounded-xs bg-amber-300/60 text-inherit dark:bg-amber-400/35"
+                      >
+                        {segment.text}
+                      </mark>
+                    ) : (
+                      segment.text
+                    ),
+                  )}
+            </pre>
+          )}
         </div>
       </DialogContent>
     </Dialog>

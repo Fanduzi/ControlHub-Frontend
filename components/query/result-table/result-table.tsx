@@ -279,6 +279,7 @@ export function ResultTable({
     colIndex: number;
     name: string;
   } | null>(null);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState<ResultCopyFeedback | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -382,9 +383,16 @@ export function ResultTable({
     selectHeaderAt(col);
   }
 
+  function handleOpenColumnProfile(col: number) {
+    setActiveCell({ row: -1, col });
+    selectHeaderAt(col);
+    setProfileOpen(true);
+  }
+
   function resetViewSelection(active: ResultCellPoint = { row: 0, col: visibleColumns[0] ?? 0 }) {
     setSelection(null);
     setSelectedHeader(null);
+    setProfileOpen(false);
     setActiveCell(active);
     resetScrollPosition();
   }
@@ -556,8 +564,13 @@ export function ResultTable({
     cellTruncated[selectedCell.row]?.[selectedCell.col] === false &&
     typeof viewerValue === "string" &&
     viewerValue.length > 0
-      ? { name: viewerColumn.name, value: viewerValue }
+      ? { name: viewerColumn.name, value: viewerValue, copyAllowed: isColumnCopyable(viewerColumn) }
       : null;
+
+  const profileColumnIndex =
+    selectedHeader?.colIndex ??
+    selectedCell?.col ??
+    (range && range.left === range.right ? range.left : null);
 
   if (deliveredRows.length === 0) {
     return <p className="text-sm text-muted-foreground">{t("result.noRows")}</p>;
@@ -567,6 +580,7 @@ export function ResultTable({
     <div className="space-y-2" data-density={density}>
       <ResultTableToolbar
         columns={columns}
+        deliveredRows={deliveredRows}
         columnNames={columnNames}
         columnLabel={columnLabel}
         visibleColumns={visibleColumns}
@@ -576,6 +590,9 @@ export function ResultTable({
         isMultiCell={isMultiCell}
         selectedCell={selectedCell}
         selectedHeader={selectedHeader}
+        profileColumnIndex={profileColumnIndex}
+        profileOpen={profileOpen && profileColumnIndex !== null}
+        onProfileOpenChange={setProfileOpen}
         copyRefusal={copyRefusal}
         sqlInText={sqlInText}
         copyButtonAriaLabel={copyButtonLabel()}
@@ -674,6 +691,7 @@ export function ResultTable({
           onCellClick={handleCellClick}
           onCellFocus={setActiveCell}
           onCycleSort={cycleSort}
+          onOpenColumnProfile={handleOpenColumnProfile}
           onAutoFitColumn={autoFitColumn}
           onAdjustColumnWidth={adjustColumnWidth}
         />
