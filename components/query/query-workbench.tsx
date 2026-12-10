@@ -87,7 +87,7 @@ export function QueryWorkbench({
     !(activeTarget.availableActions.clickHousePreview && !activeTarget.availableActions.run);
 
   return (
-    <div ref={objectsPane.workbenchRef} className="flex min-h-0 min-w-0 flex-col gap-0">
+    <div ref={objectsPane.workbenchRef} className="flex min-h-0 min-w-0 max-w-full flex-col gap-0">
       {!hasEditor && (
         <div className="flex items-center justify-end gap-2 border-b border-border px-3 py-2">
           {targetState.loadedTargets.length === 0 && <ActiveQueriesSheet />}
@@ -158,7 +158,7 @@ export function QueryWorkbench({
           {activeTarget?.availableActions.clickHousePreview && !activeTarget.availableActions.run ? (
             <ClickHousePreview key={activeTarget.resourceId} targetId={activeTarget.resourceId} />
           ) : activeTarget ? (
-            <div data-testid="query-workbench-grid" className="flex min-h-0 min-w-0 flex-1">
+            <div data-testid="query-workbench-grid" className="flex min-h-0 min-w-0 max-w-full flex-1">
               <WorkbenchObjectsPane
                 activeTarget={activeTarget}
                 chCatalog={chCatalog}
@@ -180,7 +180,7 @@ export function QueryWorkbench({
                 onInsertObject={handleInsertObject}
               />
 
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 max-w-full flex-1">
                 {activeTarget.availableActions.clickHousePreview && (
                   <details className="border-b p-2">
                     <summary className="cursor-pointer text-sm">

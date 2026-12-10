@@ -16,8 +16,6 @@ import {
 import { serializeQueryResultCsv } from "@/lib/query-result-csv";
 import { isQueryResultExportable, serializeQueryResultJson } from "@/lib/query-result-export";
 import {
-  estimateAutoFitColumnWidth,
-  findAllNullHideableColumns,
   viewQueryResultPage,
   type ResultPageFilter,
   type ResultPageSort,
@@ -40,10 +38,7 @@ import {
   computeEligibleForeignKeys,
   downloadTextFile,
   getCellCopyText,
-  RESULT_COLUMN_DEFAULT_WIDTH,
   RESULT_COLUMN_KEY_STEP,
-  RESULT_COLUMN_MAX_WIDTH,
-  RESULT_COLUMN_MIN_WIDTH,
   RESULT_ROW_ESTIMATED_HEIGHT,
   RESULT_TABLE_VIRTUALIZATION_THRESHOLD,
   RESULT_VIRTUAL_DEFAULT_VIEWPORT_HEIGHT,
@@ -57,13 +52,16 @@ import {
   ResultSelectionStatsBar,
   ResultTableToolbar,
 } from "./result-toolbar";
+import { useResultColumnLayout } from "./use-result-column-layout";
 
 /**
  * Roving-focus grid for a single delivered result page. Arrow keys move focus
  * and Enter/Space select a cell or header; Shift extends a data-cell range.
- * Execution-keyed remounts reset selection and column widths together.
+ * Execution-keyed remounts reset transient selection while restoring any saved
+ * per-target column width/visibility layout for the same column signature.
  */
 export function ResultTable({
+  targetId,
   columns,
   rows: deliveredRows,
   cellTruncated: deliveredTruncation,
@@ -73,6 +71,7 @@ export function ResultTable({
   exportEnabled,
   pageViewEnabled = false,
 }: {
+  targetId?: number;
   columns: QueryExecuteResponse["columns"];
   rows: QueryExecuteResponse["rows"];
   cellTruncated: readonly (readonly boolean[])[];
@@ -86,57 +85,74 @@ export function ResultTable({
   const nullMarkerLabel = t("result.nullMarker");
   const cellTruncatedLabel = t("result.cellTruncated");
 
+  const columnNames = useMemo(() => columns.map((column) => column.name), [columns]);
+
   // Display-only page view: sort/filter reorder and hide *aligned* view rows;
   // the delivered page stays the source of truth for export and paging.
   const [sort, setSort] = useState<ResultPageSort | null>(null);
   const [filter, setFilter] = useState<ResultPageFilter | null>(null);
-  const [hiddenColumns, setHiddenColumns] = useState<ReadonlySet<number>>(() => new Set());
   const [freezeFirst, setFreezeFirst] = useState(false);
   const [transposed, setTransposed] = useState(false);
   const [density, setDensity] = useState<QueryResultDensity>(() =>
     pageViewEnabled ? getResultDensity() : "default",
   );
-  // Keep the delivered column indices for selection, flags, and copy refusal.
-  const visibleColumns = columns.flatMap((_, index) => (hiddenColumns.has(index) ? [] : [index]));
-  const filterableColumns = pageViewEnabled
-    ? visibleColumns.filter((index) => isColumnCopyable(columns[index]))
-    : [];
-  const frozenColumn = freezeFirst ? visibleColumns[0] : undefined;
-  const densityClass = RESULT_DENSITY_CELL_CLASSES[density];
 
-  const allNullColumns = useMemo(
-    () => (pageViewEnabled ? findAllNullHideableColumns(columns, deliveredRows, deliveredTruncation) : []),
-    [pageViewEnabled, columns, deliveredRows, deliveredTruncation],
-  );
-  const visibleAllNull = allNullColumns.filter((index) => !hiddenColumns.has(index));
-  const hideableAllNullColumns =
-    visibleAllNull.length >= visibleColumns.length ? visibleAllNull.slice(1) : visibleAllNull;
-
-  const columnNames = columns.map((column) => column.name);
-  const hasDuplicateNames = new Set(columnNames).size !== columns.length;
-  function columnLabel(index: number) {
-    const name = columnNames[index]!;
-    return hasDuplicateNames ? `${name} (${index + 1})` : name;
-  }
   const { rows, cellTruncated } = useMemo(
     () => viewQueryResultPage({ columns, rows: deliveredRows, cellTruncated: deliveredTruncation }, sort, filter),
     [columns, deliveredRows, deliveredTruncation, sort, filter],
   );
 
-  // Roving-tabindex active cell. row = -1 means the header row.
-  // Initialized to the first data cell so Tab can enter the grid.
-  const [activeCell, setActiveCell] = useState<ResultCellPoint>({ row: 0, col: 0 });
-  // Ref map for programmatic focus during arrow-key navigation.
-  const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
-
-  // Per-column widths are presentation-only: never persisted, never part of
-  // the governed payload, and reset on each executionId-keyed remount.
-  const [columnWidths, setColumnWidths] = useState(() => columns.map(() => RESULT_COLUMN_DEFAULT_WIDTH));
   const scrollportRef = useRef<HTMLDivElement>(null);
   const [scrollportWidth, setScrollportWidth] = useState(0);
   const [scrollportHeight, setScrollportHeight] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
   const pendingFocusRef = useRef<ResultCellPoint | null>(null);
+
+  const layout = useResultColumnLayout({
+    targetId,
+    columns,
+    columnNames,
+    deliveredRows,
+    rows,
+    cellTruncated,
+    pageViewEnabled,
+    nullMarkerLabel,
+    scrollportWidth,
+    freezeFirst,
+  });
+  const {
+    hiddenColumns,
+    visibleColumns,
+    frozenColumn,
+    hideableAllNullColumns,
+    toggleableAllNullCount,
+    hideAllNullActive,
+    hasCustomLayout,
+    displayedWidth,
+    adjustColumnWidth,
+    autoFitColumn,
+    autoFitVisibleColumns,
+  } = layout;
+
+  const filterableColumns = pageViewEnabled
+    ? visibleColumns.filter((index) => isColumnCopyable(columns[index]))
+    : [];
+  const densityClass = RESULT_DENSITY_CELL_CLASSES[density];
+
+  const hasDuplicateNames = new Set(columnNames).size !== columns.length;
+  function columnLabel(index: number) {
+    const name = columnNames[index]!;
+    return hasDuplicateNames ? `${name} (${index + 1})` : name;
+  }
+
+  // Roving-tabindex active cell. row = -1 means the header row.
+  // Initialized to the first visible data cell so Tab can enter the grid.
+  const [activeCell, setActiveCell] = useState<ResultCellPoint>(() => ({
+    row: 0,
+    col: layout.initialFirstVisibleCol,
+  }));
+  // Ref map for programmatic focus during arrow-key navigation.
+  const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   const rowCount = rows.length;
   const virtualized = !transposed && rowCount > RESULT_TABLE_VIRTUALIZATION_THRESHOLD;
@@ -182,51 +198,6 @@ export function ResultTable({
       el.focus();
     }
   }, [virtualStartRow, virtualEndRow, activeCell]);
-
-  // Reserve room for scrolling columns where possible without shrinking below the minimum.
-  const frozenMaxWidth =
-    visibleColumns.length > 1 && scrollportWidth > 0
-      ? Math.min(RESULT_COLUMN_MAX_WIDTH, Math.max(RESULT_COLUMN_MIN_WIDTH, scrollportWidth - RESULT_COLUMN_MIN_WIDTH))
-      : RESULT_COLUMN_MAX_WIDTH;
-  function displayedWidth(index: number) {
-    return Math.min(columnWidths[index]!, index === frozenColumn ? frozenMaxWidth : RESULT_COLUMN_MAX_WIDTH);
-  }
-
-  function adjustColumnWidth(column: number, delta: number, startWidth?: number) {
-    const maxWidth = column === frozenColumn ? frozenMaxWidth : RESULT_COLUMN_MAX_WIDTH;
-    setColumnWidths((widths) =>
-      widths.map((width, index) =>
-        index === column
-          ? Math.min(maxWidth, Math.max(RESULT_COLUMN_MIN_WIDTH, (startWidth ?? Math.min(width, maxWidth)) + delta))
-          : width,
-      ),
-    );
-  }
-
-  function computeAutoFitWidth(column: number): number {
-    const maxWidth = column === frozenColumn ? frozenMaxWidth : RESULT_COLUMN_MAX_WIDTH;
-    const values = rows.map((row) => row[column] ?? null);
-    const flags = cellTruncated.map((row) => row[column] === true);
-    return estimateAutoFitColumnWidth(
-      columns[column]?.name ?? "",
-      values,
-      nullMarkerLabel,
-      flags,
-      RESULT_COLUMN_MIN_WIDTH,
-      maxWidth,
-    );
-  }
-
-  function autoFitColumn(column: number) {
-    const nextWidth = computeAutoFitWidth(column);
-    setColumnWidths((widths) => widths.map((width, index) => (index === column ? nextWidth : width)));
-  }
-
-  function autoFitVisibleColumns() {
-    setColumnWidths((widths) =>
-      widths.map((width, index) => (hiddenColumns.has(index) ? width : computeAutoFitWidth(index))),
-    );
-  }
 
   function setCellRef(row: number, col: number, el: HTMLElement | null) {
     const key = `${row},${col}`;
@@ -398,28 +369,34 @@ export function ResultTable({
   }
 
   function toggleColumn(index: number) {
-    const next = new Set(hiddenColumns);
-    if (!next.delete(index)) {
-      if (visibleColumns.length === 1) return;
-      next.add(index);
-      setSort((current) => (current?.column === index ? null : current));
-      setFilter((current) => (current?.column === index ? null : current));
+    const outcome = layout.toggleColumn(index);
+    if (!outcome.changed) return;
+    if (outcome.hiddenColumn !== undefined) {
+      setSort((current) => (current?.column === outcome.hiddenColumn ? null : current));
+      setFilter((current) => (current?.column === outcome.hiddenColumn ? null : current));
     }
-    setHiddenColumns(next);
-    resetViewSelection({ row: 0, col: columns.findIndex((_, column) => !next.has(column)) });
+    resetViewSelection({ row: 0, col: outcome.firstVisible });
+  }
+
+  function toggleHideAllNull() {
+    const outcome = layout.toggleHideAllNull();
+    if (!outcome.changed) return;
+    setSort((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
+    setFilter((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
+    resetViewSelection({ row: 0, col: outcome.firstVisible });
   }
 
   function hideAllNullColumns() {
-    if (hideableAllNullColumns.length === 0) return;
-    const next = new Set(hiddenColumns);
-    for (const index of hideableAllNullColumns) {
-      next.add(index);
-    }
-    setSort((current) => (current && next.has(current.column) ? null : current));
-    setFilter((current) => (current && next.has(current.column) ? null : current));
-    setHiddenColumns(next);
-    const firstVisible = columns.findIndex((_, column) => !next.has(column));
-    resetViewSelection({ row: 0, col: firstVisible === -1 ? 0 : firstVisible });
+    const outcome = layout.hideAllNullColumns();
+    if (!outcome.changed) return;
+    setSort((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
+    setFilter((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
+    resetViewSelection({ row: 0, col: outcome.firstVisible });
+  }
+
+  function resetColumnLayout() {
+    layout.resetColumnLayout();
+    resetViewSelection({ row: 0, col: 0 });
   }
 
   function cycleSort(column: number) {
@@ -586,6 +563,9 @@ export function ResultTable({
         visibleColumns={visibleColumns}
         hiddenColumns={hiddenColumns}
         hideableAllNullColumns={hideableAllNullColumns}
+        toggleableAllNullCount={toggleableAllNullCount}
+        hideAllNullActive={hideAllNullActive}
+        hasCustomLayout={hasCustomLayout}
         range={range}
         isMultiCell={isMultiCell}
         selectedCell={selectedCell}
@@ -611,10 +591,12 @@ export function ResultTable({
         onExport={handleExport}
         onToggleFreezeFirst={() => setFreezeFirst((current) => !current)}
         onToggleColumn={toggleColumn}
+        onToggleHideAllNull={toggleHideAllNull}
         onHideAllNullColumns={hideAllNullColumns}
         onAutoFitVisibleColumns={autoFitVisibleColumns}
+        onResetColumnLayout={resetColumnLayout}
         onShowAllColumns={() => {
-          setHiddenColumns(new Set());
+          layout.showAllColumns();
           resetViewSelection({ row: 0, col: 0 });
         }}
         onToggleTransposed={() => {

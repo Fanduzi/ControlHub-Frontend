@@ -187,9 +187,27 @@ function SheetContent({
     document.body.classList.remove("select-none");
   }, [isRight, sheetWidth]);
 
+  const prevOpenRef = React.useRef(isOpen);
   React.useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = isOpen;
     if (!isOpen) {
       cancelResizeDrag();
+      if (wasOpen && typeof document !== "undefined") {
+        // Guard against browser focus-restoration horizontal scroll drift while
+        // Base UI releases its document scroll lock on narrow mobile viewports.
+        const resetHorizontalDrift = () => {
+          if (document.documentElement.scrollLeft !== 0) {
+            document.documentElement.scrollLeft = 0;
+          }
+          if (document.body.scrollLeft !== 0) {
+            document.body.scrollLeft = 0;
+          }
+        };
+        resetHorizontalDrift();
+        const timer = window.setTimeout(resetHorizontalDrift, 0);
+        return () => window.clearTimeout(timer);
+      }
     }
   }, [isOpen, cancelResizeDrag]);
 
@@ -230,7 +248,7 @@ function SheetContent({
         initialFocus={false}
         inert={!isOpen || inert || undefined}
         className={cn(
-          "ch-sheet-surface fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:border-b data-[side=left]:sm:max-w-sm dark:shadow-black/60",
+          "ch-sheet-surface fixed z-50 flex flex-col gap-4 bg-popover bg-clip-padding text-sm text-popover-foreground shadow-xl data-[side=bottom]:inset-x-0 data-[side=bottom]:bottom-0 data-[side=bottom]:h-auto data-[side=bottom]:max-w-full data-[side=bottom]:overflow-x-clip data-[side=bottom]:border-t data-[side=left]:inset-y-0 data-[side=left]:left-0 data-[side=left]:h-full data-[side=left]:w-3/4 data-[side=left]:max-w-[100vw] data-[side=left]:border-r data-[side=right]:inset-y-0 data-[side=right]:right-0 data-[side=right]:h-full data-[side=right]:border-l data-[side=top]:inset-x-0 data-[side=top]:top-0 data-[side=top]:h-auto data-[side=top]:max-w-full data-[side=top]:overflow-x-clip data-[side=top]:border-b data-[side=left]:sm:max-w-sm dark:shadow-black/60",
           className,
         )}
         style={rightStyle}

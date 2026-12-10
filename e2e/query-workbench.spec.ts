@@ -197,10 +197,15 @@ test.describe("Query Workbench shell", () => {
         const geometry = await page.evaluate(() => {
           const main = document.querySelector("main");
           const header = document.querySelector("header");
+          const tablist = document.querySelector('[role="tablist"]');
           return {
             mainX: main?.getBoundingClientRect().x ?? null,
             headerX: header?.getBoundingClientRect().x ?? null,
             overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            bodyOverflow: document.body.scrollWidth - window.innerWidth,
+            docScrollLeft: document.documentElement.scrollLeft,
+            bodyScrollLeft: document.body.scrollLeft,
+            tablistOverflowX: tablist ? getComputedStyle(tablist).overflowX : null,
           };
         });
         expect(geometry.mainX).not.toBeNull();
@@ -208,6 +213,10 @@ test.describe("Query Workbench shell", () => {
         expect(Math.abs(geometry.mainX ?? 0)).toBeLessThanOrEqual(1);
         expect(Math.abs(geometry.headerX ?? 0)).toBeLessThanOrEqual(1);
         expect(geometry.overflow).toBeLessThanOrEqual(1);
+        expect(geometry.bodyOverflow).toBeLessThanOrEqual(1);
+        expect(geometry.docScrollLeft).toBe(0);
+        expect(geometry.bodyScrollLeft).toBe(0);
+        expect(geometry.tablistOverflowX).toBe("auto");
       }
     }
   });

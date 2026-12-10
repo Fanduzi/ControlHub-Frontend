@@ -4,7 +4,7 @@ import type * as React from "react";
 import { useEffect, useId, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useTranslations } from "use-intl";
-import { ChevronRight, Loader2 } from "lucide-react";
+import { AlertOctagon, ChevronRight, Info, Loader2, TriangleAlert } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
@@ -246,10 +246,10 @@ export function ExplainPanel({
 
       {state.status === "error" && (
         <div role="alert" className="space-y-2" data-testid="explain-error">
-          <p className="text-sm font-medium text-rose-700 dark:text-rose-300">
+          <p className="text-sm font-medium text-rose-800 dark:text-rose-300">
             {t("explain.error.title")}
           </p>
-          <p className="text-sm text-rose-700 dark:text-rose-300">
+          <p className="text-sm text-rose-800 dark:text-rose-300">
             {t(`explain.error.${explainErrorCopyCode(state.errorCode)}`)}
           </p>
           {isRetryableControlledErrorCode(state.errorCode ?? "service_unavailable") ? (
@@ -263,7 +263,8 @@ export function ExplainPanel({
       {state.status === "ready" && state.response && (
         <div className="space-y-3" data-testid="explain-ready">
           {state.response.truncated ? (
-            <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
+            <p className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+              <TriangleAlert className="size-3.5 shrink-0" aria-hidden="true" />
               {t("explain.truncated")}
             </p>
           ) : null}
@@ -275,16 +276,24 @@ export function ExplainPanel({
                   <Badge
                     variant="outline"
                     className={cn(
+                      "gap-1",
                       risk.severity === "warning" &&
-                        "border-amber-500/40 text-amber-700 dark:text-amber-300",
+                        "border-amber-600/40 bg-amber-500/10 text-amber-800 dark:text-amber-300",
                       risk.severity === "critical" &&
-                        "border-rose-500/40 text-rose-700 dark:text-rose-300",
+                        "border-rose-600/40 bg-rose-500/10 text-rose-800 dark:text-rose-300",
                       risk.severity === "info" &&
-                        "border-sky-500/40 text-sky-700 dark:text-sky-300",
+                        "border-sky-600/40 bg-sky-500/10 text-sky-800 dark:text-sky-300",
                     )}
                     data-risk-code={risk.code}
                     data-risk-severity={risk.severity}
                   >
+                    {risk.severity === "critical" ? (
+                      <AlertOctagon className="size-3 shrink-0" aria-hidden="true" />
+                    ) : risk.severity === "warning" ? (
+                      <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
+                    ) : (
+                      <Info className="size-3 shrink-0" aria-hidden="true" />
+                    )}
                     {t(`explain.risks.${risk.code}.label`)}
                     <span className="sr-only">
                       {t(`explain.severities.${risk.severity}`)}

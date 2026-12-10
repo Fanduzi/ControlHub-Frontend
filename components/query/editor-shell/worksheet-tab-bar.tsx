@@ -48,7 +48,7 @@ export function WorkspaceStatusBanners({
       ) : workspaceProblem ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center gap-2 border-b border-rose-500/40 bg-rose-500/5 px-3 py-2 text-sm text-rose-700 dark:text-rose-300"
+          className="flex flex-wrap items-center gap-2 border-b border-rose-500/40 bg-rose-500/5 px-3 py-2 text-sm text-rose-800 dark:text-rose-200"
         >
           <span>{t(`workspace.${workspaceProblem}Error`)}</span>
           <Button type="button" size="sm" variant="outline" onClick={onRetryWorkspaceProblem}>
@@ -144,7 +144,7 @@ export function WorksheetTabBar({
             id={`ws-tab-${ws.id}`}
             role="tab"
             aria-selected={ws.id === activeWorksheetId}
-            aria-controls="worksheet-content"
+            aria-controls={ws.id === activeWorksheetId ? "worksheet-content" : undefined}
             tabIndex={ws.id === activeWorksheetId ? 0 : -1}
             className={cn(
               "cursor-pointer rounded-t-md border px-3 py-1.5 text-sm transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)]",
@@ -200,7 +200,11 @@ export function WorksheetTabBar({
           >
             {ws.name}
             {ws.isDirty && (
-              <span className="ml-1 text-muted-foreground" aria-label={t("editor.unsavedChanges")}>
+              <span
+                role="img"
+                className="ml-1 text-muted-foreground"
+                aria-label={t("editor.unsavedChanges")}
+              >
                 •
               </span>
             )}

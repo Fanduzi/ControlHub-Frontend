@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "use-intl";
-import { Check } from "lucide-react";
+import { Check, TriangleAlert } from "lucide-react";
 
 import type { QueryTarget } from "@/types/query-target";
 import { Badge } from "@/components/ui/badge";
@@ -117,7 +117,7 @@ function ConnectionTargetItem({
           {isReady && (
             <Badge
               variant="secondary"
-              className="h-4 border-green-500/30 px-1 py-0 text-[10px] text-green-700 dark:text-green-300"
+              className="h-4 border-green-600/35 px-1 py-0 text-[10px] text-green-800 dark:text-green-300"
             >
               {t("connectionNavigator.ready")}
             </Badge>
@@ -131,7 +131,8 @@ function ConnectionTargetItem({
           {!isReady && (
             <>
               <span className="text-border">·</span>
-              <span className="text-amber-600 dark:text-amber-400">
+              <span className="inline-flex items-center gap-1 font-medium text-amber-800 dark:text-amber-300">
+                <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
                 {t(readinessLabelKey(target.readiness))}
               </span>
             </>

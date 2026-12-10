@@ -2053,6 +2053,8 @@
       "transposedFieldColumn": "字段",
       "transposedRowHeader": "第 {index} 行",
       "hideAllNullColumns": "隐藏全 NULL 列",
+      "hideAllNullToggle": "隐藏全空列 ({count})",
+      "resetColumnLayout": "重置列布局",
       "densityLabel": "行密度",
       "densityCompact": "紧凑",
       "densityDefault": "默认",

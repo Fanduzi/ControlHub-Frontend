@@ -49,7 +49,7 @@ function AppShellFrame({ children }: AppShellProps) {
 
   return (
     <div
-      className="grid min-h-screen bg-muted/35 lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]"
+      className="grid min-h-screen w-full max-w-full grid-cols-[minmax(0,1fr)] overflow-x-clip bg-muted/35 lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]"
       style={
         {
           "--sidebar-width": effectiveCollapsed ? "56px" : "300px",
@@ -63,7 +63,7 @@ function AppShellFrame({ children }: AppShellProps) {
           onToggleCollapse={toggle}
         />
       </div>
-      <div className="flex min-w-0 flex-col">
+      <div className="flex min-w-0 max-w-full flex-col">
         <Topbar pathname={pathname} onMobileMenuOpen={() => setMobileMenuOpen(true)} />
         <div
           className={cn("flex min-w-0 flex-1 flex-col", byoaOpen && "lg:pr-[380px] xl:pr-[440px]")}
@@ -75,7 +75,7 @@ function AppShellFrame({ children }: AppShellProps) {
       </div>
 
       <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-        <SheetContent side="left" showCloseButton={false} className="w-[300px] p-0">
+        <SheetContent side="left" showCloseButton={false} className="w-[300px] max-w-[100vw] p-0">
           <SheetTitle className="sr-only">Navigation</SheetTitle>
           <Sidebar
             pathname={pathname}

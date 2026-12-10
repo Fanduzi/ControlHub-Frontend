@@ -2053,6 +2053,8 @@
       "transposedFieldColumn": "Field",
       "transposedRowHeader": "Row {index}",
       "hideAllNullColumns": "Hide all-NULL columns",
+      "hideAllNullToggle": "Hide all-NULL ({count})",
+      "resetColumnLayout": "Reset layout",
       "densityLabel": "Row density",
       "densityCompact": "Compact",
       "densityDefault": "Default",

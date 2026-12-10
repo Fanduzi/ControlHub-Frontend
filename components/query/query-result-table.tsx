@@ -47,7 +47,7 @@ export function WorksheetBatchPanel({
         )}
       </p>
       {batch.phase === "failed" && (
-        <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">
+        <p role="alert" className="text-sm text-rose-800 dark:text-rose-300">
           {t(`error.${executeErrorCopyCode(batch.errorCode ?? "internal_error")}`)}
         </p>
       )}
@@ -60,7 +60,7 @@ export function WorksheetBatchPanel({
                 role="tab"
                 key={index}
                 id={`${id}-tab-${index}`}
-                aria-controls={`${id}-panel`}
+                aria-controls={selected === index ? `${id}-panel` : undefined}
                 aria-selected={selected === index}
                 tabIndex={selected === index ? 0 : -1}
                 size="sm"
@@ -117,7 +117,7 @@ export function ExecuteResult({
   if (!normalized.ok) {
     return (
       <div role="alert" className="rounded-lg border border-rose-500/40 bg-rose-500/5 p-3">
-        <p className="flex items-center gap-2 text-sm font-semibold text-rose-700 dark:text-rose-300">
+        <p className="flex items-center gap-2 text-sm font-semibold text-rose-800 dark:text-rose-300">
           <TriangleAlert className="size-4 shrink-0" aria-hidden />
           {t("error.internal_error")}
         </p>
@@ -141,7 +141,10 @@ export function ExecuteResult({
         <dd>{t("result.durationMs", { count: safeResult.durationMs })}</dd>
         <dd>{t("result.limitApplied", { limit: safeResult.limitApplied })}</dd>
         {safeResult.truncated ? (
-          <dd className="font-medium text-amber-700 dark:text-amber-400">{t("result.truncated")}</dd>
+          <dd className="inline-flex items-center gap-1 font-medium text-amber-800 dark:text-amber-300">
+            <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
+            {t("result.truncated")}
+          </dd>
         ) : null}
         <dd>
           {t("result.executionIdLabel")} {safeResult.executionId}
@@ -153,7 +156,7 @@ export function ExecuteResult({
 
       {safeResult.cellTruncated.some((row) => row.some((flag) => flag)) ? (
         <p
-          className="rounded-lg border border-amber-500/40 bg-amber-500/5 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300"
+          className="rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300"
           data-testid="truncated-page-notice"
         >
           {t("result.truncatedPageNotice")}
@@ -162,6 +165,7 @@ export function ExecuteResult({
 
       <ResultTable
         key={safeResult.executionId}
+        targetId={safeResult.targetResourceId}
         columns={safeResult.columns}
         rows={safeResult.rows}
         cellTruncated={safeResult.cellTruncated}
@@ -226,7 +230,7 @@ export function RelatedRecordsPanel({
         (() => {
           const normalized = normalizeExecuteResponse(state.response);
           if (!normalized.ok) {
-            return <p className="text-sm text-rose-700 dark:text-rose-300">{t("result.relatedRecordsError")}</p>;
+            return <p className="text-sm text-rose-800 dark:text-rose-300">{t("result.relatedRecordsError")}</p>;
           }
           const safeResponse = normalized.response;
           if (safeResponse.rowCount === 0) {
@@ -238,7 +242,8 @@ export function RelatedRecordsPanel({
                 <dd>{t("result.rowCount", { count: safeResponse.rowCount })}</dd>
                 <dd>{t("result.durationMs", { count: safeResponse.durationMs })}</dd>
                 {safeResponse.truncated ? (
-                  <dd className="font-medium text-amber-700 dark:text-amber-400">
+                  <dd className="inline-flex items-center gap-1 font-medium text-amber-800 dark:text-amber-300">
+                    <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
                     {t("result.relatedRecordsTruncated")}
                   </dd>
                 ) : null}
@@ -254,7 +259,7 @@ export function RelatedRecordsPanel({
           );
         })()}
       {state.status === "error" && (
-        <p className="text-sm text-rose-700 dark:text-rose-300">{t("result.relatedRecordsError")}</p>
+        <p className="text-sm text-rose-800 dark:text-rose-300">{t("result.relatedRecordsError")}</p>
       )}
     </div>
   );

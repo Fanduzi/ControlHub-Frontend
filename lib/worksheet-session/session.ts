@@ -59,6 +59,7 @@ import {
   defaultStatementForEngine,
   hydrateWorksheets,
   invalidateExplainState,
+  maxGeneratedNameSuffix,
   toPersistedWorksheet,
 } from "./state";
 import {
@@ -197,17 +198,27 @@ export class WorksheetSession {
     return next ? this.appendWorksheet(next.worksheet, next.index) : null;
   }
 
+  private hasWorksheetName(candidate: string, excludeId?: string): boolean {
+    const normalized = candidate.trim().toLowerCase();
+    return this.worksheets.some(
+      (ws) => ws.id !== excludeId && ws.name.trim().toLowerCase() === normalized,
+    );
+  }
+
   private newWorksheet(
     targetResourceId: number,
   ): { worksheet: Worksheet; index: number } | null {
     if (this.worksheets.length >= MAX_WORKSHEETS) return null;
-    let index = this.nextIndex;
+    let index = Math.max(
+      this.nextIndex,
+      maxGeneratedNameSuffix(this.worksheets, this.worksheetName),
+    );
     let name: string;
     do {
       index += 1;
-      if (!Number.isSafeInteger(index)) index = 0;
+      if (!Number.isSafeInteger(index)) index = 1;
       name = this.worksheetName(index);
-    } while (this.worksheets.some((ws) => ws.name === name));
+    } while (this.hasWorksheetName(name));
     const unique = this.createId();
     const worksheet = createWorksheetRecord(
       `worksheet-${index}-${unique}`,
@@ -418,8 +429,17 @@ export class WorksheetSession {
     });
     const worksheet = this.add(input.targetId);
     if (!worksheet) return;
+    const basePreviewName = this.previewName(input.table);
+    let previewTitle = basePreviewName;
+    if (this.hasWorksheetName(previewTitle, worksheet.id)) {
+      let suffix = 2;
+      while (this.hasWorksheetName(`${basePreviewName} (${suffix})`, worksheet.id)) {
+        suffix += 1;
+      }
+      previewTitle = `${basePreviewName} (${suffix})`;
+    }
     this.patch(worksheet.id, {
-      name: this.previewName(input.table),
+      name: previewTitle,
       statement,
       ...(pg
         ? {

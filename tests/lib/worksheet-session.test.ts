@@ -1832,6 +1832,123 @@ describe("WorksheetSession generated naming", () => {
     expect(added!.name).toBe("Worksheet 2");
     expect(session.list.some((ws) => ws.name === "Worksheet 99999999999999999999")).toBe(true);
   });
+
+  it("keeps names unique across sparse hydrate, add, close, reload, and add again (UX-01)", () => {
+    const firstSession = createSession();
+    firstSession.hydrate(
+      [
+        { id: "ws-sparse-a", name: "Worksheet 10", targetResourceId: 1, statement: "select 10", activeDatabase: null },
+        { id: "ws-sparse-b", name: "Worksheet 12", targetResourceId: 1, statement: "select 12", activeDatabase: null },
+      ],
+      1,
+    );
+
+    const addedBeforeReload = firstSession.add(1);
+    expect(addedBeforeReload?.name).toBe("Worksheet 13");
+    firstSession.close("ws-sparse-b");
+    expect(firstSession.list.map((ws) => ws.name)).toEqual(["Worksheet 10", "Worksheet 13"]);
+
+    // Simulate reload by hydrating a brand-new session from the persisted snapshot.
+    const reloadedSession = createSession();
+    reloadedSession.hydrate(firstSession.persistedSnapshot(), 1);
+    const addedAfterReload = reloadedSession.add(1);
+    expect(addedAfterReload?.name).toBe("Worksheet 14");
+
+    // Closing the newly added tab and adding again stays monotonic and collision-free.
+    reloadedSession.close(addedAfterReload!.id);
+    const addedAfterClose = reloadedSession.add(1);
+    expect(addedAfterClose?.name).toBe("Worksheet 15");
+    expect(new Set(reloadedSession.list.map((ws) => ws.name)).size).toBe(reloadedSession.list.length);
+  });
+
+  it("never collides when a user manually renames an existing tab to the next generated title", () => {
+    const session = createSession();
+    session.hydrate(
+      [
+        { id: "ws-a", name: "Worksheet 10", targetResourceId: 1, statement: "select 10", activeDatabase: null },
+        { id: "ws-b", name: "Worksheet 12", targetResourceId: 1, statement: "select 12", activeDatabase: null },
+      ],
+      1,
+    );
+
+    // User manually types "worksheet 13" (even with different casing) before adding.
+    session.rename("ws-a", "worksheet 13");
+    const next = session.add(1);
+    expect(next?.name).toBe("Worksheet 14");
+    expect(
+      new Set(session.list.map((ws) => ws.name.trim().toLowerCase())).size,
+    ).toBe(session.list.length);
+  });
+
+  it("handles sparse localized prefixes and preserves user-authored titles across locale switches", () => {
+    let locale: "zh-CN" | "en" = "zh-CN";
+    let idSeq = 0;
+    const session = new WorksheetSession({
+      initialTargetId: 1,
+      createId: () => `loc-${++idSeq}`,
+      worksheetName: (index) => (locale === "zh-CN" ? `工作表 ${index}` : `Worksheet ${index}`),
+      previewName: (table) => (locale === "zh-CN" ? `预览：${table}` : `Preview: ${table}`),
+    });
+
+    session.hydrate(
+      [
+        { id: "cn-10", name: "工作表 10", targetResourceId: 1, statement: "select 10", activeDatabase: null },
+        { id: "cn-12", name: "工作表 12", targetResourceId: 1, statement: "select 12", activeDatabase: null },
+        { id: "custom-1", name: "Orders audit", targetResourceId: 1, statement: "select 1", activeDatabase: null },
+      ],
+      1,
+    );
+
+    expect(session.add(1)?.name).toBe("工作表 13");
+
+    // Switch locale to English: existing Chinese and user-authored titles remain untouched,
+    // while new auto-generated tabs continue monotonically beyond the highest suffix.
+    locale = "en";
+    expect(session.add(1)?.name).toBe("Worksheet 14");
+    expect(session.list.map((ws) => ws.name)).toEqual([
+      "工作表 10",
+      "工作表 12",
+      "Orders audit",
+      "工作表 13",
+      "Worksheet 14",
+    ]);
+
+    // Custom non-built-in localized template (e.g. French) is also parsed dynamically.
+    const frenchSession = new WorksheetSession({
+      initialTargetId: 1,
+      createId: () => `fr-${++idSeq}`,
+      worksheetName: (index) => `Feuille ${index}`,
+    });
+    frenchSession.hydrate(
+      [
+        { id: "fr-a", name: "Feuille 10", targetResourceId: 1, statement: "select 1", activeDatabase: null },
+        { id: "fr-b", name: "Feuille 12", targetResourceId: 1, statement: "select 2", activeDatabase: null },
+      ],
+      1,
+    );
+    expect(frenchSession.add(1)?.name).toBe("Feuille 13");
+  });
+
+  it("deduplicates repeated table preview worksheet titles", () => {
+    const session = createSession();
+    const previewInput = {
+      targetId: 1,
+      database: "labdb",
+      table: "orders",
+      foreignKeys: [],
+      foreignKeysTruncated: false,
+    };
+
+    session.openPreview(previewInput);
+    expect(session.active.name).toBe("Preview: orders");
+
+    session.openPreview(previewInput);
+    expect(session.active.name).toBe("Preview: orders (2)");
+
+    session.openPreview(previewInput);
+    expect(session.active.name).toBe("Preview: orders (3)");
+    expect(new Set(session.list.map((ws) => ws.name)).size).toBe(session.list.length);
+  });
 });
 
 describe("WorksheetSession run scope", () => {

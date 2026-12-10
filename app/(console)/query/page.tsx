@@ -114,7 +114,7 @@ export default function QueryWorkbenchPage() {
   }
 
   return (
-    <div className="min-h-0">
+    <div className="min-h-0 min-w-0 max-w-full">
       <QueryWorkbench
         // Environment switches change the whole target scope; remount so a
         // pinned target/database from the previous scope cannot leak through

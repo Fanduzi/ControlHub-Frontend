@@ -96,7 +96,7 @@ export function QueryContextBar({
 
   if (!target) {
     return (
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-1">
+      <div className="flex min-h-12 min-w-0 max-w-full shrink-0 flex-wrap items-center gap-2 border-b border-border bg-muted/30 px-3 py-1">
         <span className="min-w-0 flex-1" />
         {activeQueries}
         {catalogSearch}
@@ -111,8 +111,8 @@ export function QueryContextBar({
     target.displayName.length > 32 ? `${target.displayName.slice(0, 30)}…` : target.displayName;
 
   return (
-    <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-muted/30 px-3 py-1">
-      <div className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2">
+    <div className="flex min-h-12 min-w-0 max-w-full shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-muted/30 px-3 py-1">
+      <div className="flex min-w-0 flex-1 basis-44 flex-wrap items-center gap-2 sm:basis-56">
         <span
           className="max-w-[200px] truncate text-sm font-medium text-foreground"
           title={target.displayName}
@@ -131,7 +131,7 @@ export function QueryContextBar({
           variant="secondary"
           className={cn(
             "text-xs",
-            isProduction && "border-amber-500/30 text-amber-700 dark:text-amber-300",
+            isProduction && "border-amber-600/35 text-amber-800 dark:text-amber-300",
           )}
         >
           {target.connectionContext.environment}
@@ -142,8 +142,8 @@ export function QueryContextBar({
           className={cn(
             "text-xs",
             isReady
-              ? "border-green-500/30 text-green-800 dark:text-green-300"
-              : "border-amber-500/30 text-amber-700 dark:text-amber-300",
+              ? "border-green-600/35 text-green-800 dark:text-green-300"
+              : "border-amber-600/35 text-amber-800 dark:text-amber-300",
           )}
         >
           {isReady ? (
