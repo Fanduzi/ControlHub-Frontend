@@ -1,0 +1,518 @@
+"use client";
+
+import type * as React from "react";
+import { useRef, useState } from "react";
+import { useTranslations } from "use-intl";
+import { Check, ChevronDown, Download, ListTree, TriangleAlert } from "lucide-react";
+
+import { CopyMorphIcon } from "@/components/motion/icon-morph";
+import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { Input } from "@/components/ui/input";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
+import { QueryResultCellViewer } from "@/components/query/query-result-cell-viewer";
+import {
+  normalizeResultDensity,
+  setResultDensity,
+  type QueryResultDensity,
+} from "@/lib/query-editor-preferences";
+import type { ResultPageFilter } from "@/lib/query-result-page-view";
+import type {
+  ResultCellPoint,
+  ResultRange,
+  ResultRangeStats,
+  resultRangeCopyRefusal,
+} from "@/lib/query-result-range";
+import { cn } from "@/lib/utils";
+import type { QueryExecuteResponse } from "@/types/query-execution";
+import {
+  formatStatNumber,
+  type EligibleForeignKey,
+  type NavigationCapability,
+  type ResultCopyFeedback,
+  type ResultCopyFormat,
+} from "./result-helpers";
+
+export type ResultTableToolbarProps = {
+  columns: QueryExecuteResponse["columns"];
+  columnNames: readonly string[];
+  columnLabel: (index: number) => string;
+  visibleColumns: readonly number[];
+  hiddenColumns: ReadonlySet<number>;
+  hideableAllNullColumns: readonly number[];
+  range: ResultRange | null;
+  isMultiCell: boolean;
+  selectedCell: ResultCellPoint | null;
+  selectedHeader: { colIndex: number; name: string } | null;
+  copyRefusal: ReturnType<typeof resultRangeCopyRefusal>;
+  sqlInText: string | null;
+  copyButtonAriaLabel: string;
+  copyFeedback: ResultCopyFeedback | null;
+  viewableCell: { name: string; value: string } | null;
+  exportEnabled: boolean;
+  pageExportable: boolean;
+  pageViewEnabled: boolean;
+  freezeFirst: boolean;
+  transposed: boolean;
+  density: QueryResultDensity;
+  eligibleFKs: readonly EligibleForeignKey[];
+  navigationCapability?: NavigationCapability;
+  relatedRecordsTriggerRef?: React.RefObject<HTMLButtonElement | null>;
+  onCopy: (format?: ResultCopyFormat) => void;
+  onExport: (format: "csv" | "json") => void;
+  onToggleFreezeFirst: () => void;
+  onToggleColumn: (index: number) => void;
+  onHideAllNullColumns: () => void;
+  onAutoFitVisibleColumns: () => void;
+  onShowAllColumns: () => void;
+  onToggleTransposed: () => void;
+  onDensityChange: (next: QueryResultDensity) => void;
+};
+
+export function ResultTableToolbar({
+  columns,
+  columnNames,
+  columnLabel,
+  visibleColumns,
+  hiddenColumns,
+  hideableAllNullColumns,
+  range,
+  isMultiCell,
+  selectedCell,
+  selectedHeader,
+  copyRefusal,
+  sqlInText,
+  copyButtonAriaLabel,
+  copyFeedback,
+  viewableCell,
+  exportEnabled,
+  pageExportable,
+  pageViewEnabled,
+  freezeFirst,
+  transposed,
+  density,
+  eligibleFKs,
+  navigationCapability,
+  relatedRecordsTriggerRef,
+  onCopy,
+  onExport,
+  onToggleFreezeFirst,
+  onToggleColumn,
+  onHideAllNullColumns,
+  onAutoFitVisibleColumns,
+  onShowAllColumns,
+  onToggleTransposed,
+  onDensityChange,
+}: ResultTableToolbarProps) {
+  const t = useTranslations("queryWorkbench");
+  const [columnSearch, setColumnSearch] = useState("");
+  const [columnPickerOpen, setColumnPickerOpen] = useState(false);
+  const columnSearchRef = useRef<HTMLInputElement>(null);
+
+  const columnNeedle = columnSearch.trim().toLowerCase();
+  const matchingColumns = columnNames.flatMap((name, index) =>
+    name.toLowerCase().includes(columnNeedle) ? [index] : [],
+  );
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        disabled={(!range && !selectedHeader) || copyRefusal !== null}
+        onClick={() => onCopy()}
+        title={t(isMultiCell && copyRefusal ? "result.copyRangeBlocked" : "result.gridSelectionHelp")}
+        aria-label={copyButtonAriaLabel}
+        data-testid="copy-selection"
+      >
+        <CopyMorphIcon copied={copyFeedback?.type === "success"} />
+        {t(isMultiCell ? "result.copyRange" : "result.copyCellValue")}
+      </Button>
+      {pageViewEnabled && isMultiCell && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={copyRefusal !== null}
+          title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+          onClick={() => onCopy("markdown")}
+        >
+          {t("result.copyRangeMarkdown")}
+        </Button>
+      )}
+      {pageViewEnabled && range && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={copyRefusal !== null}
+          title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+          onClick={() => onCopy("csv")}
+        >
+          {t("result.copyRangeCsv")}
+        </Button>
+      )}
+      {pageViewEnabled && range && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={copyRefusal !== null}
+          title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+          onClick={() => onCopy("json")}
+        >
+          {t("result.copyRangeJson")}
+        </Button>
+      )}
+      {pageViewEnabled && range && range.left === range.right && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={copyRefusal !== null || sqlInText === null}
+          title={
+            copyRefusal
+              ? t("result.copyRangeBlocked")
+              : sqlInText === null
+                ? t("result.copyRangeSqlInUnavailable")
+                : undefined
+          }
+          onClick={() => onCopy("sqlIn")}
+        >
+          {t("result.copyRangeSqlIn")}
+        </Button>
+      )}
+      <QueryResultCellViewer
+        key={viewableCell && selectedCell ? `${selectedCell.row}:${selectedCell.col}` : "unavailable"}
+        cell={viewableCell}
+      />
+      {exportEnabled && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onExport("csv")}
+          disabled={!pageExportable}
+          title={!pageExportable ? t("result.exportCsvBlocked") : undefined}
+          aria-label={!pageExportable ? t("result.exportCsvBlocked") : undefined}
+          data-testid="export-csv"
+        >
+          <Download className="size-3.5" aria-hidden />
+          {t("result.exportCsv")}
+        </Button>
+      )}
+      {exportEnabled && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onExport("json")}
+          disabled={!pageExportable}
+          title={!pageExportable ? t("result.exportJsonBlocked") : undefined}
+          aria-label={!pageExportable ? t("result.exportJsonBlocked") : undefined}
+          data-testid="export-json"
+        >
+          <Download className="size-3.5" aria-hidden />
+          {t("result.exportJson")}
+        </Button>
+      )}
+      {pageViewEnabled && columns.length > 1 && (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            variant={freezeFirst ? "secondary" : "outline"}
+            disabled={transposed}
+            aria-pressed={freezeFirst}
+            onClick={onToggleFreezeFirst}
+          >
+            {t("result.freezeFirstColumn")}
+          </Button>
+          <Popover
+            open={columnPickerOpen}
+            onOpenChange={(open) => {
+              setColumnPickerOpen(open);
+              if (open) setColumnSearch("");
+            }}
+          >
+            <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>
+              {t("result.visibleColumns")}
+              <ChevronDown
+                className={cn(
+                  "size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
+                  columnPickerOpen && "rotate-180",
+                )}
+                aria-hidden
+              />
+            </PopoverTrigger>
+            <PopoverContent align="start" initialFocus={columnSearchRef} className="max-w-[calc(100vw-2rem)]">
+              <PopoverTitle>{t("result.visibleColumns")}</PopoverTitle>
+              <Input
+                ref={columnSearchRef}
+                type="search"
+                aria-label={t("result.searchColumns")}
+                placeholder={t("result.searchColumns")}
+                value={columnSearch}
+                onChange={(event) => setColumnSearch(event.target.value)}
+              />
+              <div className="max-h-48 space-y-1 overflow-y-auto">
+                {matchingColumns.length === 0 ? (
+                  <p role="status" className="text-muted-foreground">
+                    {t("result.noMatchingColumns")}
+                  </p>
+                ) : (
+                  matchingColumns.map((index) => (
+                    <label
+                      key={index}
+                      className="flex min-h-7 items-center gap-2 rounded px-1 has-[:disabled]:opacity-50"
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-4 shrink-0 accent-primary"
+                        checked={!hiddenColumns.has(index)}
+                        disabled={visibleColumns.length === 1 && !hiddenColumns.has(index)}
+                        onChange={() => onToggleColumn(index)}
+                      />
+                      <span className="truncate" title={columnLabel(index)}>
+                        {columnLabel(index)}
+                      </span>
+                    </label>
+                  ))
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1 border-t border-border pt-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  data-testid="hide-all-null-columns"
+                  disabled={hideableAllNullColumns.length === 0}
+                  onClick={() => {
+                    onHideAllNullColumns();
+                    setColumnPickerOpen(false);
+                  }}
+                >
+                  {t("result.hideAllNullColumns")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  data-testid="auto-fit-columns"
+                  onClick={() => {
+                    onAutoFitVisibleColumns();
+                    setColumnPickerOpen(false);
+                  }}
+                >
+                  {t("result.autoFitColumns")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={hiddenColumns.size === 0}
+                  onClick={() => {
+                    onShowAllColumns();
+                    setColumnPickerOpen(false);
+                  }}
+                >
+                  {t("result.showAllColumns")}
+                </Button>
+              </div>
+            </PopoverContent>
+          </Popover>
+        </>
+      )}
+      {pageViewEnabled && (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            variant={transposed ? "secondary" : "outline"}
+            aria-pressed={transposed}
+            data-testid="toggle-transpose-view"
+            onClick={onToggleTransposed}
+          >
+            {t("result.transposeView")}
+          </Button>
+          <select
+            aria-label={t("result.densityLabel")}
+            data-testid="result-density-select"
+            value={density}
+            onChange={(event) => {
+              const next = normalizeResultDensity(event.target.value);
+              onDensityChange(next);
+              setResultDensity(next);
+            }}
+            className="h-7 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <option value="compact">{t("result.densityCompact")}</option>
+            <option value="default">{t("result.densityDefault")}</option>
+            <option value="comfortable">{t("result.densityComfortable")}</option>
+          </select>
+        </>
+      )}
+      {eligibleFKs.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                ref={relatedRecordsTriggerRef}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="group/related-trigger"
+                data-testid="related-records"
+              />
+            }
+          >
+            <ListTree className="size-3.5" aria-hidden />
+            {t("result.relatedRecords")}
+            <ChevronDown
+              className="size-3 transition-[rotate] duration-[var(--motion-micro)] ease-[var(--ease-in-out-spatial)] group-data-[popup-open]/related-trigger:rotate-180 motion-reduce:transition-none"
+              aria-hidden
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start" className="w-56">
+            {eligibleFKs.map((fk) => (
+              <DropdownMenuItem
+                key={fk.foreignKey}
+                onClick={() => navigationCapability?.onNavigate(fk.foreignKey, fk.localValues)}
+              >
+                {t("result.relatedRecordsFor", {
+                  foreignKey: fk.foreignKey,
+                  referencedTable: `${fk.referencedDatabase}.${fk.referencedObject}`,
+                })}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {copyFeedback && (
+        <span
+          role="status"
+          aria-live="polite"
+          className="ch-arrival inline-flex items-center gap-1 text-xs font-medium text-foreground"
+        >
+          {copyFeedback.type === "success" ? (
+            <Check className="size-3 text-[var(--status-success)]" aria-hidden />
+          ) : (
+            <TriangleAlert className="size-3 text-[var(--status-danger)]" aria-hidden />
+          )}
+          {copyFeedback.message}
+        </span>
+      )}
+    </div>
+  );
+}
+
+export function ResultPageFilterBar({
+  filterableColumns,
+  columnLabel,
+  filter,
+  visibleRowCount,
+  deliveredRowCount,
+  onFilterChange,
+  onResetPageView,
+}: {
+  filterableColumns: readonly number[];
+  columnLabel: (index: number) => string;
+  filter: ResultPageFilter | null;
+  visibleRowCount: number;
+  deliveredRowCount: number;
+  onFilterChange: (next: ResultPageFilter | null) => void;
+  onResetPageView: () => void;
+}) {
+  const t = useTranslations("queryWorkbench");
+
+  return (
+    <div className="space-y-1.5 rounded-md border border-border bg-muted/20 px-2.5 py-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-xs font-medium">{t("result.pageView")}</span>
+        <select
+          aria-label={t("result.filterColumn")}
+          value={filter?.column ?? ""}
+          onChange={(event) => {
+            const value = event.target.value;
+            onFilterChange(value === "" ? null : { column: Number(value), text: "" });
+          }}
+          className="h-8 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+        >
+          <option value="">{t("result.filterColumn")}</option>
+          {filterableColumns.map((index) => (
+            <option key={index} value={index}>
+              {columnLabel(index)}
+            </option>
+          ))}
+        </select>
+        <Input
+          aria-label={t("result.filterContains")}
+          placeholder={t("result.filterContains")}
+          disabled={filter === null}
+          value={filter?.text ?? ""}
+          onChange={(event) => {
+            if (!filter) return;
+            onFilterChange({ ...filter, text: event.target.value });
+          }}
+          className="w-44 max-w-full"
+        />
+        <Button type="button" size="sm" variant="ghost" onClick={onResetPageView}>
+          {t("result.resetPageView")}
+        </Button>
+        {filter?.text ? (
+          <span role="status" className="text-xs tabular-nums text-muted-foreground">
+            {t("result.pageMatchCount", { visible: visibleRowCount, delivered: deliveredRowCount })}
+          </span>
+        ) : null}
+      </div>
+      <p className="text-xs text-muted-foreground">{t("result.pageViewHelp")}</p>
+    </div>
+  );
+}
+
+export function ResultSelectionStatsBar({ rangeStats }: { rangeStats: ResultRangeStats }) {
+  const t = useTranslations("queryWorkbench");
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      data-testid="result-selection-stats"
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-muted/20 px-2.5 py-1.5 text-xs tabular-nums text-muted-foreground"
+    >
+      <span className="font-medium text-foreground">
+        {t("result.selectionStatsCells", {
+          cells: rangeStats.cellCount,
+          rows: rangeStats.rowCount,
+          cols: rangeStats.colCount,
+        })}
+      </span>
+      {rangeStats.statsEligible ? (
+        <>
+          <span>{t("result.selectionStatsNonNull", { count: rangeStats.nonNullCount })}</span>
+          <span>{t("result.selectionStatsDistinct", { count: rangeStats.distinctCount })}</span>
+          {rangeStats.numericCount > 0 &&
+          rangeStats.sum !== null &&
+          rangeStats.avg !== null &&
+          rangeStats.min !== null &&
+          rangeStats.max !== null ? (
+            <>
+              <span>{t("result.selectionStatsSum", { value: formatStatNumber(rangeStats.sum) })}</span>
+              <span>{t("result.selectionStatsAvg", { value: formatStatNumber(rangeStats.avg) })}</span>
+              <span>{t("result.selectionStatsMin", { value: formatStatNumber(rangeStats.min) })}</span>
+              <span>{t("result.selectionStatsMax", { value: formatStatNumber(rangeStats.max) })}</span>
+            </>
+          ) : null}
+        </>
+      ) : (
+        <span>{t("result.selectionStatsUnavailable")}</span>
+      )}
+    </div>
+  );
+}
