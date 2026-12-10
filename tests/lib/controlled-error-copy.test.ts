@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(79);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(89);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -130,5 +130,49 @@ describe("controlledErrorCopy", () => {
         code: "invalid_mfa_code",
       }),
     ).toContain("无效或已被使用");
+  });
+
+  it("maps all 10 v1.1.0 enterprise ops governance controlled codes in en and zh-CN", () => {
+    const v110Codes = [
+      "actor_mfa_enrollment_required",
+      "conflict",
+      "mfa_enrollment_required",
+      "mfa_required_by_policy",
+      "team_archived",
+      "team_member_not_found",
+      "team_not_found",
+      "team_owner_conflict",
+      "team_slug_conflict",
+      "webhook_format_changed",
+    ] as const;
+
+    for (const code of v110Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "actor_mfa_enrollment_required",
+      }),
+    ).toContain("Enroll your own TOTP");
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "mfa_required_by_policy",
+      }),
+    ).toContain("recovery codes");
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "webhook_format_changed",
+      }),
+    ).toContain("payload format has changed");
   });
 });

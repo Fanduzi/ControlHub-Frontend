@@ -377,14 +377,15 @@ function TopologyPanelInner({
 
   const handleNodeClick: NodeMouseHandler = useCallback(
     (event, node) => {
-      if (isEnvironmentTopology) {
-        setRootResourceId(Number((node.data as TopologyNodeData).id));
+      const nodeData = node.data as TopologyNodeData;
+      if (isEnvironmentTopology && !nodeData.restricted) {
+        setRootResourceId(Number(nodeData.id));
       }
       const targetEl = event.currentTarget as HTMLElement;
       nodePopupReturnFocusRef.current = targetEl;
       const rect = targetEl.getBoundingClientRect();
       setSelectedNodePopup({
-        data: node.data as TopologyNodeData,
+        data: nodeData,
         position: { x: rect.right + 12, y: rect.top },
         snapshotKey: loadedSnapshot?.loadKey ?? "",
       });

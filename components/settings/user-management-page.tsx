@@ -2,17 +2,7 @@
 
 import { type FormEvent, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  ArrowLeft,
-  KeyRound,
-  LogOut,
-  Pencil,
-  Search,
-  Shield,
-  ShieldCheck,
-  ShieldOff,
-  UserPlus,
-} from "lucide-react";
+import { ArrowLeft, Search, Shield, UserPlus } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
@@ -25,7 +15,7 @@ import {
   EditUserDialog,
   ResetPasswordDialog,
 } from "@/components/settings/user-management-dialogs";
-import { Badge } from "@/components/ui/badge";
+import { ManagedUsersTable } from "@/components/settings/user-management-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -44,6 +34,7 @@ import type {
   ManagedUser,
   ManagedUserRole,
   ManagedUserStatusFilter,
+  UserAccessMode,
 } from "@/types/user-admin";
 
 const MIN_PASSWORD_BYTES = 8;
@@ -51,12 +42,6 @@ const MAX_PASSWORD_BYTES = 128;
 
 function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).length;
-}
-
-function formatCreatedAt(iso: string): string {
-  const parsed = Date.parse(iso);
-  if (Number.isNaN(parsed)) return iso;
-  return new Date(parsed).toISOString().slice(0, 10);
 }
 
 /**
@@ -83,6 +68,8 @@ export function UserManagementPage() {
   const [createEmail, setCreateEmail] = useState("");
   const [createDisplayName, setCreateDisplayName] = useState("");
   const [createRole, setCreateRole] = useState<ManagedUserRole>("editor");
+  const [createAccessMode, setCreateAccessMode] =
+    useState<UserAccessMode>("global");
   const [createPassword, setCreatePassword] = useState("");
   const [createConfirm, setCreateConfirm] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
@@ -92,6 +79,8 @@ export function UserManagementPage() {
   const [editTarget, setEditTarget] = useState<ManagedUser | null>(null);
   const [editDisplayName, setEditDisplayName] = useState("");
   const [editRole, setEditRole] = useState<ManagedUserRole>("editor");
+  const [editAccessMode, setEditAccessMode] =
+    useState<UserAccessMode>("global");
   const [editActive, setEditActive] = useState(true);
   const [editError, setEditError] = useState<string | null>(null);
   const [editSubmitting, setEditSubmitting] = useState(false);
@@ -154,6 +143,7 @@ export function UserManagementPage() {
     setCreateEmail("");
     setCreateDisplayName("");
     setCreateRole("editor");
+    setCreateAccessMode("global");
     setCreatePassword("");
     setCreateConfirm("");
     setCreateError(null);
@@ -163,6 +153,9 @@ export function UserManagementPage() {
     setEditTarget(user);
     setEditDisplayName(user.displayName);
     setEditRole(user.role);
+    setEditAccessMode(
+      user.role === "admin" ? "global" : (user.accessMode ?? "global"),
+    );
     setEditActive(user.isActive);
     setEditError(null);
   }
@@ -204,10 +197,15 @@ export function UserManagementPage() {
 
     setCreateSubmitting(true);
     try {
+      const effectiveAccessMode: UserAccessMode =
+        createRole === "admin" ? "global" : createAccessMode;
       const created = await createManagedUser({
         email,
         displayName,
         role: createRole,
+        ...(effectiveAccessMode === "scoped"
+          ? { accessMode: effectiveAccessMode }
+          : {}),
         password: createPassword,
       });
       setCreateOpen(false);
@@ -236,6 +234,7 @@ export function UserManagementPage() {
     const patch: {
       displayName?: string;
       role?: ManagedUserRole;
+      accessMode?: UserAccessMode;
       isActive?: boolean;
     } = {};
     if (displayName !== editTarget.displayName) {
@@ -245,6 +244,15 @@ export function UserManagementPage() {
       if (editRole !== editTarget.role) {
         patch.role = editRole;
       }
+      const nextAccessMode: UserAccessMode =
+        editRole === "admin" ? "global" : editAccessMode;
+      const prevAccessMode: UserAccessMode =
+        editTarget.role === "admin"
+          ? "global"
+          : (editTarget.accessMode ?? "global");
+      if (nextAccessMode !== prevAccessMode) {
+        patch.accessMode = nextAccessMode;
+      }
       if (editActive !== editTarget.isActive) {
         patch.isActive = editActive;
       }
@@ -253,6 +261,7 @@ export function UserManagementPage() {
     if (
       patch.displayName === undefined &&
       patch.role === undefined &&
+      patch.accessMode === undefined &&
       patch.isActive === undefined
     ) {
       setEditTarget(null);
@@ -542,135 +551,14 @@ export function UserManagementPage() {
             description={t("empty.description")}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead>
-                <tr className="border-b border-border text-xs text-muted-foreground">
-                  <th className="py-2 pr-4 font-medium">
-                    {t("table.member")}
-                  </th>
-                  <th className="py-2 pr-4 font-medium">{t("table.role")}</th>
-                  <th className="py-2 pr-4 font-medium">{t("table.status")}</th>
-                  <th className="py-2 pr-4 font-medium">
-                    {t("table.created")}
-                  </th>
-                  <th className="py-2 text-right font-medium">
-                    {t("table.actions")}
-                  </th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {users.map((user) => {
-                  const self = isSelf(user);
-                  return (
-                    <tr key={user.id} data-testid={`managed-user-row-${user.id}`}>
-                      <td className="py-3 pr-4">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-medium text-foreground">
-                            {user.displayName}
-                          </span>
-                          {self ? (
-                            <Badge variant="outline" className="text-[11px]">
-                              {t("badges.you")}
-                            </Badge>
-                          ) : null}
-                          {user.mfaEnabled === true ? (
-                            <Badge
-                              variant="secondary"
-                              data-testid={`managed-user-mfa-badge-${user.id}`}
-                              className="inline-flex items-center gap-1 text-[11px]"
-                            >
-                              <ShieldCheck className="size-3" aria-hidden />
-                              {t("badges.mfa")}
-                            </Badge>
-                          ) : null}
-                        </div>
-                        <p className="font-mono text-xs text-muted-foreground">
-                          {user.email}
-                        </p>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <Badge
-                          variant={
-                            user.role === "admin"
-                              ? "default"
-                              : user.role === "editor"
-                                ? "secondary"
-                                : "outline"
-                          }
-                        >
-                          {t(`roles.${user.role}`)}
-                        </Badge>
-                      </td>
-                      <td className="py-3 pr-4">
-                        <Badge
-                          variant={user.isActive ? "outline" : "destructive"}
-                        >
-                          {user.isActive
-                            ? t("status.active")
-                            : t("status.disabled")}
-                        </Badge>
-                      </td>
-                      <td className="py-3 pr-4 font-mono text-xs text-muted-foreground">
-                        {formatCreatedAt(user.createdAt)}
-                      </td>
-                      <td className="py-3 text-right">
-                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            onClick={() => openEditDialog(user)}
-                          >
-                            <Pencil className="size-3" aria-hidden />
-                            {t("actions.edit")}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            disabled={self}
-                            title={
-                              self ? t("selfSafeguard.useAccountSecurity") : undefined
-                            }
-                            onClick={() => openResetDialog(user)}
-                          >
-                            <KeyRound className="size-3" aria-hidden />
-                            {t("actions.resetPassword")}
-                          </Button>
-                          {!self && user.mfaEnabled === true ? (
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="xs"
-                              data-testid={`reset-mfa-button-${user.id}`}
-                              onClick={() => setResetMfaTarget(user)}
-                            >
-                              <ShieldOff className="size-3" aria-hidden />
-                              {t("actions.resetMfa")}
-                            </Button>
-                          ) : null}
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="xs"
-                            disabled={self}
-                            title={
-                              self ? t("selfSafeguard.useAccountSecurity") : undefined
-                            }
-                            onClick={() => setRevokeTarget(user)}
-                          >
-                            <LogOut className="size-3" aria-hidden />
-                            {t("actions.revokeSessions")}
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+          <ManagedUsersTable
+            users={users}
+            isSelf={isSelf}
+            onEdit={openEditDialog}
+            onResetPassword={openResetDialog}
+            onResetMfa={setResetMfaTarget}
+            onRevokeSessions={setRevokeTarget}
+          />
         )}
       </DetailPanel>
 
@@ -688,6 +576,8 @@ export function UserManagementPage() {
         onDisplayNameChange={setCreateDisplayName}
         role={createRole}
         onRoleChange={setCreateRole}
+        accessMode={createAccessMode}
+        onAccessModeChange={setCreateAccessMode}
         password={createPassword}
         onPasswordChange={setCreatePassword}
         confirmPassword={createConfirm}
@@ -708,6 +598,8 @@ export function UserManagementPage() {
         onDisplayNameChange={setEditDisplayName}
         role={editRole}
         onRoleChange={setEditRole}
+        accessMode={editAccessMode}
+        onAccessModeChange={setEditAccessMode}
         isActive={editActive}
         onIsActiveChange={setEditActive}
         error={editError}

@@ -243,6 +243,7 @@ export type OverrideVersionResponse = {
 
 export type RelatedResourceSummary = {
   id: number;
+  restricted?: boolean;
   displayName: string;
   resourceType: ResourceType;
   resourceSubtype?: string;
@@ -376,6 +377,7 @@ export type EdgeSemanticType =
 
 export type TopologyNode = {
   id: number;
+  restricted?: boolean;
   resourceType: string;
   resourceSubtype: string;
   name: string;

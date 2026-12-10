@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+### Added
+
+- **Enterprise Ops Governance UI (`/settings/workbook-engines`, `/settings/teams`, `/settings/security`, `/settings/users`, `/settings/webhooks`)**:
+  - **DB-Managed Multi-Engine Workbook Targets (`/settings/workbook-engines`)**: Admin console for ClickHouse, Redis, and MongoDB workbook target configs backed by `/admin/workbook-engines*`, displaying `resourceName`, `engine`, `credentialRef`, Managed Vault `secretSource` badges (`Managed Vault` / `Environment fallback` / `Unconfigured secret`), `environmentPolicy`, `enabled` kill-switch toggle (explaining override of legacy file configs), monotonic `version` badge, starter JSON templates, and client-side embedded secret-key rejection.
+  - **Teams & Scoped RBAC (`/settings/teams` & `/settings/users`)**: Admin team directory with immutable slugs, optional 1:1 linked inventory owners, soft-archive workflow, member management distinguishing `manual` vs `oidc` provenance badges, and `(environment, owner)` RBAC scope rule editor (with explicit intra-rule `AND` / cross-rule `OR` guidance). Added `accessMode` (`global` vs `scoped`, locked to `global` for `admin` role with fail-closed helper warning) to User Management and canonical environment `tier` badges (`production` / `staging` / `development` / `test`) to Settings environments.
+  - **Admin-Enforced MFA Security Policy & Guided Operator Enrollment Gate (`/settings/security` & AppShell)**: Admin workspace MFA enforcement toggles (`requireMfaForAdmins`, `requireMfaForProductionAccess`, `requireMfaForAllUsers`) via `GET/PUT /admin/security-policy` with `appliesToLocalPasswordLogins` scope note and actionable `409 actor_mfa_enrollment_required` enrollment jump. Live `GET /api/proxy/security-policy/me` lookup on operator session load plus global `403 mfa_enrollment_required` listener render a non-dead-end guided enrollment gate routing directly to `/settings/security`, and `409 mfa_required_by_policy` surfaces recovery-code guidance on TOTP disable.
+  - **Enterprise WeCom（企业微信）Webhooks & Governance Events (`/settings/webhooks`)**: Added `wecom` payload format with host-pinned URL (`https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...`) and secret-redaction hints, encrypted URL preservation on edit, bilingual subscriptions for `security_policy.updated`, `team.membership_changed`, and `workbook_engine.updated`, and `409 webhook_format_changed` handling on delivery replay.
+  - **Topology RBAC redacted stubs**: Cleanly renders restricted neighbor stubs (`{id, resourceType, restricted: true}`) as dashed scoped placeholders (`Restricted resource` / `受限资源`) in both topology graph nodes and detail popups without blank fields or broken navigation.
+  - **Controlled error-code parity (89/89) & real-Chromium E2E**: Registered all 10 v1.1.0 backend error codes with full bilingual `en` / `zh-CN` copy, added `e2e/v110-enterprise-ops-foundation.spec.ts`, and pinned `e2e/backend-fixture.env` to ControlHub-Backend `678291e695bdbd71e9bc22d1ada2378f63de2482`.
+
+### Changed
+
+- **UX closure, Result Grid layout persistence & hotspot decomposition (Wave 3, `#340`)**: Closed UX-01/UX-03/UX-06 gaps, persisted Query Workbench result grid column layouts cleanly across reruns, and decomposed remaining frontend hotspots while keeping all non-test modules `< 800` lines, `0` static import cycles, and the strict `7`-file initial JS preload budget (`dist/index.html`).
+
 ## [1.0.0] - 2026-12-10
 
 ### Added
@@ -116,7 +132,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Governed Multi-Engine Query Workbench (`/query`)**: Read-only execution across MySQL, TiDB, PostgreSQL, ClickHouse, Redis, and MongoDB with schema explorer, native Explain plans, governed result paging, parameterized saved statements, FK related-record navigation, PostgreSQL lock evidence, and OCC-persisted multi-tab worksheets.
 - **Git service catalog & deployment investigations**: Service catalog declarations, topology coverage evidence (distinguishing truncated coverage from confirmed absence), and immutable investigation captures.
 
-[Unreleased]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.7.0...v0.8.0

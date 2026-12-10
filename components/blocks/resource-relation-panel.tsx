@@ -389,7 +389,10 @@ export function ResourceRelationPanel({
       ) : (
         visibleRelations.map((relation) => {
           const related = relation.relatedResource;
-          const displayName = related?.displayName ?? relation.relatedResourceName;
+          const isRestricted = related?.restricted === true;
+          const displayName = isRestricted
+            ? t("topology.restrictedResource")
+            : related?.displayName || relation.relatedResourceName;
 
           return (
             <div
@@ -397,7 +400,7 @@ export function ResourceRelationPanel({
               className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-3 transition-colors duration-[var(--motion-tactile)] hover:bg-muted/45"
             >
               <div>
-                {related ? (
+                {related && !isRestricted ? (
                   <Link
                     href={`/resources/${related.id}`}
                     className="text-sm font-medium text-foreground hover:text-primary focus-visible:outline-2 focus-visible:outline-ring/50"
@@ -405,7 +408,7 @@ export function ResourceRelationPanel({
                     {displayName}
                   </Link>
                 ) : (
-                  <span className="text-sm font-medium text-foreground">
+                  <span className="text-sm font-medium text-muted-foreground">
                     {displayName}
                   </span>
                 )}

@@ -2,7 +2,8 @@ export type GovernanceWebhookPayloadFormat =
   | "controlhub"
   | "slack"
   | "feishu"
-  | "dingtalk";
+  | "dingtalk"
+  | "wecom";
 
 export interface GovernanceWebhook {
   id: number;

@@ -17,7 +17,6 @@ import { useTranslations } from "use-intl";
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
-import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,15 +29,6 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAdminRole } from "@/lib/auth-role";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
@@ -56,6 +46,7 @@ import type {
   GovernanceWebhookPayloadFormat,
 } from "@/types/webhook";
 import { WebhookDeliveriesPanel } from "./webhook-deliveries-panel";
+import { WebhookFormDialog } from "./webhook-form-dialog";
 
 const FALLBACK_SUPPORTED_EVENTS = [
   "query_access_request.submitted",
@@ -67,6 +58,9 @@ const FALLBACK_SUPPORTED_EVENTS = [
   "user.updated",
   "user.sessions_revoked",
   "credential.rotated",
+  "security_policy.updated",
+  "team.membership_changed",
+  "workbook_engine.updated",
 ] as const;
 
 const FALLBACK_PAYLOAD_FORMATS: readonly GovernanceWebhookPayloadFormat[] = [
@@ -74,6 +68,7 @@ const FALLBACK_PAYLOAD_FORMATS: readonly GovernanceWebhookPayloadFormat[] = [
   "slack",
   "feishu",
   "dingtalk",
+  "wecom",
 ];
 
 const MIN_SECRET_BYTES = 16;
@@ -212,7 +207,9 @@ export function GovernanceWebhooksPage() {
       if (editing) {
         const updated = await updateGovernanceWebhook(editing.id, {
           name: trimmedName,
-          url: trimmedUrl,
+          // Preserve the encrypted stored URL when the admin leaves the
+          // redacted display URL untouched during an edit.
+          ...(trimmedUrl !== editing.url ? { url: trimmedUrl } : {}),
           ...(trimmedSecret.length > 0 ? { signingSecret: trimmedSecret } : {}),
           eventTypes: selectedEvents,
           payloadFormat,
@@ -533,158 +530,30 @@ export function GovernanceWebhooksPage() {
         )}
       </DetailPanel>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>
-              {editing ? t("dialog.editTitle") : t("dialog.createTitle")}
-            </DialogTitle>
-            <DialogDescription>{t("dialog.description")}</DialogDescription>
-          </DialogHeader>
-          <form className="space-y-3" onSubmit={(e) => void handleSubmit(e)}>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="webhook-name"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {t("dialog.nameLabel")}
-                </label>
-                <Input
-                  id="webhook-name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder={t("dialog.namePlaceholder")}
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="webhook-payload-format"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {t("dialog.payloadFormatLabel")}
-                </label>
-                <select
-                  id="webhook-payload-format"
-                  value={payloadFormat}
-                  onChange={(e) =>
-                    setPayloadFormat(
-                      e.target.value as GovernanceWebhookPayloadFormat,
-                    )
-                  }
-                  disabled={submitting}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                >
-                  {supportedPayloadFormats.map((fmt) => (
-                    <option key={fmt} value={fmt}>
-                      {formatLabel(fmt)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="webhook-url"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("dialog.urlLabel")}
-              </label>
-              <Input
-                id="webhook-url"
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                placeholder={t("dialog.urlPlaceholder")}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="webhook-secret"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("dialog.secretLabel")}
-              </label>
-              <Input
-                id="webhook-secret"
-                type="password"
-                value={signingSecret}
-                onChange={(e) => setSigningSecret(e.target.value)}
-                placeholder={
-                  editing
-                    ? t("dialog.secretRotatePlaceholder")
-                    : t("dialog.secretPlaceholder")
-                }
-              />
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-sm font-medium text-foreground">
-                {t("dialog.eventsLabel")}
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {supportedEvents.map((ev) => (
-                  <label
-                    key={ev}
-                    className="flex items-start gap-2 rounded-md border border-border px-2.5 py-2 text-xs text-foreground"
-                  >
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={selectedEvents.includes(ev)}
-                      onChange={() => toggleEvent(ev)}
-                    />
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">
-                        {eventLabel(ev)}
-                      </span>
-                      <span className="block truncate font-mono text-[11px] text-muted-foreground">
-                        {ev}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2 text-sm text-foreground">
-              <input
-                type="checkbox"
-                checked={isActive}
-                onChange={(e) => setIsActive(e.target.checked)}
-              />
-              <span>{t("dialog.activeLabel")}</span>
-            </label>
-
-            {formError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {formError}
-              </p>
-            ) : null}
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDialogOpen(false)}
-                disabled={submitting}
-              >
-                {t("dialog.cancel")}
-              </Button>
-              <Button type="submit" disabled={submitting}>
-                <StablePendingLabel
-                  pending={submitting}
-                  idle={t("dialog.save")}
-                  pendingLabel={t("dialog.saving")}
-                />
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <WebhookFormDialog
+        open={dialogOpen}
+        onOpenChange={setDialogOpen}
+        editing={editing}
+        name={name}
+        onNameChange={setName}
+        url={url}
+        onUrlChange={setUrl}
+        signingSecret={signingSecret}
+        onSigningSecretChange={setSigningSecret}
+        payloadFormat={payloadFormat}
+        onPayloadFormatChange={setPayloadFormat}
+        selectedEvents={selectedEvents}
+        onToggleEvent={toggleEvent}
+        isActive={isActive}
+        onIsActiveChange={setIsActive}
+        supportedEvents={supportedEvents}
+        supportedPayloadFormats={supportedPayloadFormats}
+        formatLabel={formatLabel}
+        eventLabel={eventLabel}
+        formError={formError}
+        submitting={submitting}
+        onSubmit={(e) => void handleSubmit(e)}
+      />
 
       <AlertDialog
         open={deleteTarget !== null}

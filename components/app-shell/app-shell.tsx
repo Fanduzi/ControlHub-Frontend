@@ -1,13 +1,17 @@
 "use client";
 
 import { lazy, Suspense, useCallback, useState, type ReactNode } from "react";
+import { ShieldAlert } from "lucide-react";
+import { useTranslations } from "use-intl";
 
+import Link from "@/lib/link";
 import { usePathname } from "@/lib/router";
 
 import { Sidebar } from "@/components/app-shell/sidebar";
 import { Topbar } from "@/components/app-shell/topbar";
 import { useSidebarState } from "@/components/app-shell/use-sidebar-state";
 import { ByoaCopilotProvider, useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 
 const ByoaCopilotDrawerLazy = lazy(() =>
   import("@/components/byoa/byoa-copilot-drawer").then((mod) => ({
@@ -34,7 +38,9 @@ export function AppShell({ children }: AppShellProps) {
 }
 
 function AppShellFrame({ children }: AppShellProps) {
+  const t = useTranslations("mfaGate");
   const pathname = usePathname();
+  const { mfaEnrollmentRequired } = useOperatorSession();
   const { open: byoaOpen } = useByoaCopilotStatus();
   const [byoaEverOpened, setByoaEverOpened] = useState(byoaOpen);
   if (byoaOpen && !byoaEverOpened) setByoaEverOpened(true);
@@ -70,6 +76,34 @@ function AppShellFrame({ children }: AppShellProps) {
           data-byoa-docked={byoaOpen ? "true" : "false"}
           data-testid="app-shell-main-region"
         >
+          {mfaEnrollmentRequired ? (
+            <div
+              role="alert"
+              data-testid="mfa-enrollment-gate-banner"
+              className="mx-3 mt-3 flex flex-col gap-3 rounded-lg border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-950 sm:mx-5 sm:mt-4 sm:flex-row sm:items-center sm:justify-between dark:text-amber-100"
+            >
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+                <div className="space-y-0.5">
+                  <p className="font-medium">{t("bannerTitle")}</p>
+                  <p className="text-xs opacity-90">
+                    {pathname === "/settings/security"
+                      ? t("onSecurityPageHint")
+                      : t("bannerDescription")}
+                  </p>
+                </div>
+              </div>
+              {pathname !== "/settings/security" ? (
+                <Link
+                  href="/settings/security"
+                  data-testid="mfa-enrollment-gate-cta"
+                  className="inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-amber-600/40 bg-amber-600 px-3 text-xs font-medium text-white transition-colors hover:bg-amber-700"
+                >
+                  {t("enrollCta")}
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
           <main className="min-w-0 flex-1 px-3 py-3 sm:px-5 sm:py-5">{children}</main>
         </div>
       </div>

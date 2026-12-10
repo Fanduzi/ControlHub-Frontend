@@ -26,6 +26,15 @@ const InvestigationDetailPage = lazy(
   () => import("@/app/(console)/investigations/[id]/page"),
 );
 const SettingsPage = lazy(() => import("@/app/(console)/settings/page"));
+const SecurityPolicyPage = lazy(
+  () => import("@/app/(console)/settings/security/page"),
+);
+const TeamsSettingsPage = lazy(
+  () => import("@/app/(console)/settings/teams/page"),
+);
+const WorkbookEnginesSettingsPage = lazy(
+  () => import("@/app/(console)/settings/workbook-engines/page"),
+);
 const MachinePrincipalsPage = lazy(
   () => import("@/app/(console)/settings/machine-principals/page"),
 );
@@ -64,6 +73,12 @@ export function AppRoutes() {
             element={<InvestigationDetailPage />}
           />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/settings/security" element={<SecurityPolicyPage />} />
+          <Route path="/settings/teams" element={<TeamsSettingsPage />} />
+          <Route
+            path="/settings/workbook-engines"
+            element={<WorkbookEnginesSettingsPage />}
+          />
           <Route
             path="/settings/machine-principals"
             element={<MachinePrincipalsPage />}
