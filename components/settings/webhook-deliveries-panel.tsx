@@ -141,6 +141,9 @@ export function WebhookDeliveriesPanel({
             const formatLabel = t.has(`payloadFormats.${delivery.payloadFormat}`)
               ? t(`payloadFormats.${delivery.payloadFormat}`)
               : delivery.payloadFormat;
+            const formatChanged =
+              Boolean(webhook.payloadFormat) &&
+              delivery.payloadFormat !== webhook.payloadFormat;
             const isSucceeded = delivery.status === "succeeded";
 
             return (
@@ -173,6 +176,15 @@ export function WebhookDeliveriesPanel({
                     <Badge variant="outline" className="text-[11px]">
                       {formatLabel}
                     </Badge>
+                    {formatChanged ? (
+                      <Badge
+                        variant="outline"
+                        data-testid={`delivery-format-changed-${delivery.id}`}
+                        className="border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200"
+                      >
+                        {t("deliveries.formatChangedBadge")}
+                      </Badge>
+                    ) : null}
                     <span className="font-mono text-muted-foreground">
                       {delivery.httpStatus !== null
                         ? t("deliveries.httpStatus", {

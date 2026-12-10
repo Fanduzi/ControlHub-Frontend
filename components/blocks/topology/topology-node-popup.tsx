@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type RefObject } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useTranslations } from "use-intl";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, Lock, X } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
@@ -52,6 +52,11 @@ export function TopologyNodePopup({
   useEffect(() => {
     if (open) byoaHandoffRef.current = false;
   }, [open, data]);
+
+  const isRestricted = data.restricted === true;
+  const resolvedTitle = isRestricted
+    ? t("topology.restrictedResource")
+    : data.displayName || data.name || `#${data.id}`;
 
   const isDb = data.resourceType === "database_instance" ||
     data.resourceType === "database_cluster" ||
@@ -105,14 +110,21 @@ export function TopologyNodePopup({
           inert={!open || undefined}
           className="ch-popover-surface fixed z-[60] min-w-[280px] max-w-[min(340px,calc(100vw-2rem))] rounded-xl border border-border bg-card p-4 shadow-xl ring-1 ring-foreground/10 outline-none dark:shadow-black/50 dark:ring-white/12"
           style={{ left: px, top: py }}
-          aria-label={`${data.displayName || data.name} details`}
+          aria-label={`${resolvedTitle} details`}
           data-testid="topology-node-popup"
         >
           <div className="mb-3 flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
-              {isDb && data.resourceSubtype && <DbTypeIcon subtype={data.resourceSubtype} className="size-4 shrink-0" />}
+              {isRestricted ? (
+                <Lock className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+              ) : (
+                isDb &&
+                data.resourceSubtype && (
+                  <DbTypeIcon subtype={data.resourceSubtype} className="size-4 shrink-0" />
+                )
+              )}
               <DialogPrimitive.Title className="truncate text-sm font-medium text-foreground">
-                {data.displayName || data.name}
+                {resolvedTitle}
               </DialogPrimitive.Title>
             </div>
             <button
@@ -127,6 +139,18 @@ export function TopologyNodePopup({
             </button>
           </div>
 
+          {isRestricted ? (
+            <div className="space-y-2.5 text-xs" data-testid="topology-node-popup-restricted">
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">{t("common.fields.resourceType")}</span>
+                <span className="text-foreground">{getTypeLabel(data.resourceType)}</span>
+              </div>
+              <p className="rounded-md border border-dashed border-border bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                {t("topology.restrictedDescription")}
+              </p>
+            </div>
+          ) : (
+            <>
           <div className="space-y-2 text-xs">
             <div className="flex justify-between">
               <span className="text-muted-foreground">{t("common.fields.resourceType")}</span>
@@ -233,6 +257,8 @@ export function TopologyNodePopup({
               </>
             ) : null}
           </div>
+            </>
+          )}
         </DialogPrimitive.Popup>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

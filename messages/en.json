@@ -460,7 +460,17 @@
       "validation_failed": "Validation failed. Check the request and try again.",
       "webhook_delivery_not_found": "Webhook delivery record not found.",
       "webhook_not_found": "Governance webhook not found.",
-      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination."
+      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination.",
+      "actor_mfa_enrollment_required": "Enroll your own TOTP authenticator first before enabling administrator or workspace-wide MFA enforcement.",
+      "conflict": "The resource state changed concurrently. Refresh and try again.",
+      "mfa_enrollment_required": "Workspace security policy requires you to enroll TOTP two-factor authentication before accessing this feature.",
+      "mfa_required_by_policy": "Workspace security policy requires two-factor authentication on your account, so TOTP cannot be disabled. Keep your recovery codes safely stored in case you lose device access.",
+      "team_archived": "This team is archived and can no longer be modified.",
+      "team_member_not_found": "Team member was not found.",
+      "team_not_found": "Team was not found.",
+      "team_owner_conflict": "That inventory owner is already linked to another team.",
+      "team_slug_conflict": "A team with this slug already exists.",
+      "webhook_format_changed": "This delivery cannot be replayed because the webhook payload format has changed since it was originally sent."
     }
   },
   "notFound": {
@@ -543,7 +553,24 @@
         "emptyDisplayedDeployments": "No deployment receipts shown for this service.",
         "deploymentsTruncated": "Deployment coverage is incomplete. Showing the most recent matching receipts.",
         "topologyTruncated": "Dependency coverage is incomplete. Only part of the recorded graph is shown.",
-        "save": {"title": "Save this investigation", "hint": "Stores the deployment, dependencies, latency, and error rate as they are now. Reopening shows this capture; a re-run writes a new one.", "conclusion": "Conclusion", "conclusionPlaceholder": "What the evidence supports, and what it does not.", "conclusionRequired": "Write a conclusion before saving.", "visibility": "Visibility", "visibilityOptions": {"personal": "Personal", "shared": "Shared"}, "execution": "Linked execution (optional)", "executionPlaceholder": "Decimal execution ID you can already read", "submit": "Save investigation", "saving": "Saving…", "failed": "The investigation was not saved. Check the conclusion and the execution reference.", "viewerReadOnly": "Viewer accounts have read-only access and cannot save investigations."},
+        "save": {
+          "title": "Save this investigation",
+          "hint": "Stores the deployment, dependencies, latency, and error rate as they are now. Reopening shows this capture; a re-run writes a new one.",
+          "conclusion": "Conclusion",
+          "conclusionPlaceholder": "What the evidence supports, and what it does not.",
+          "conclusionRequired": "Write a conclusion before saving.",
+          "visibility": "Visibility",
+          "visibilityOptions": {
+            "personal": "Personal",
+            "shared": "Shared"
+          },
+          "execution": "Linked execution (optional)",
+          "executionPlaceholder": "Decimal execution ID you can already read",
+          "submit": "Save investigation",
+          "saving": "Saving…",
+          "failed": "The investigation was not saved. Check the conclusion and the execution reference.",
+          "viewerReadOnly": "Viewer accounts have read-only access and cannot save investigations."
+        },
         "latency": {
           "title": "Request latency",
           "source": "Source {source} · {metric}",
@@ -576,7 +603,11 @@
             "disabled": "No error-rate metric is configured for this instance."
           }
         },
-        "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"}
+        "freshness": {
+          "current": "Recorded in window",
+          "unknown": "Freshness unknown",
+          "stale": "Recorded before window"
+        }
       },
       "deploymentInvestigation": {
         "title": "Deployment investigation",
@@ -693,8 +724,15 @@
       "noDeployment": "no deployment",
       "rerunOf": "Re-run of #{id}",
       "scopeLabel": "Investigation scope",
-      "scopes": {"all": "All", "personal": "Personal", "shared": "Shared"},
-      "visibility": {"personal": "Personal", "shared": "Shared"},
+      "scopes": {
+        "all": "All",
+        "personal": "Personal",
+        "shared": "Shared"
+      },
+      "visibility": {
+        "personal": "Personal",
+        "shared": "Shared"
+      },
       "author": "By {author}"
     },
     "investigationDetail": {
@@ -705,7 +743,10 @@
       "captured": "Captured {at}",
       "scope": "{environment} · {service}",
       "environment": "Environment #{id}",
-      "visibility": {"personal": "Personal", "shared": "Shared"},
+      "visibility": {
+        "personal": "Personal",
+        "shared": "Shared"
+      },
       "author": "By {author}",
       "rerunOf": "Re-run of",
       "conclusion": "Conclusion",
@@ -713,12 +754,24 @@
       "source": "Deployment source",
       "execution": "Linked execution",
       "executionSummary": "{engine} · {status} · {rowCount} row(s)",
-      "executionStatus": {"succeeded": "succeeded", "failed": "failed", "timeout": "timeout", "cancelled": "cancelled"},
+      "executionStatus": {
+        "succeeded": "succeeded",
+        "failed": "failed",
+        "timeout": "timeout",
+        "cancelled": "cancelled"
+      },
       "executionRedacted": "Execution ID and lock details are visible only to the author.",
       "dependencies": "Recorded dependencies",
       "noDependencies": "No recorded depends_on target in this environment.",
-      "freshness": {"current": "Recorded in window", "unknown": "Freshness unknown", "stale": "Recorded before window"},
-      "lock": {"lock_wait_observed": "PostgreSQL reported a lock wait at {at}.", "not_observed": "No lock wait was observed at {at}."},
+      "freshness": {
+        "current": "Recorded in window",
+        "unknown": "Freshness unknown",
+        "stale": "Recorded before window"
+      },
+      "lock": {
+        "lock_wait_observed": "PostgreSQL reported a lock wait at {at}.",
+        "not_observed": "No lock wait was observed at {at}."
+      },
       "lockDetail": "PostgreSQL sampled the wait at {at} with {sessions} blocking session(s).",
       "databaseEvidence": "Open the database evidence",
       "rerun": "Re-run with current evidence",
@@ -755,7 +808,13 @@
         "title": "Environments",
         "description": "Environment catalog for resource registration and filtering.",
         "emptyTitle": "No environments",
-        "emptyDescription": "Environments will appear here once they are created in the backend."
+        "emptyDescription": "Environments will appear here once they are created in the backend.",
+        "tiers": {
+          "production": "Production",
+          "staging": "Staging",
+          "development": "Development",
+          "test": "Test"
+        }
       },
       "owners": {
         "title": "Owners",
@@ -878,7 +937,8 @@
             "enabled": "Two-factor authentication is now enabled for your account.",
             "disabled": "Two-factor authentication has been disabled for your account.",
             "recoveryCodesRegenerated": "Generated 8 fresh recovery codes. Previous unused codes have been invalidated."
-          }
+          },
+          "policyLockNote": "Required by workspace security policy. Disabling MFA is blocked while this policy applies; keep your recovery codes stored safely."
         }
       },
       "teamMembers": {
@@ -957,6 +1017,23 @@
         "description": "Submit time-bounded query access or export exception requests and review active grants.",
         "adminAction": "Open approval queue",
         "operatorAction": "Open my requests"
+      },
+      "securityPolicy": {
+        "title": "Account & MFA security policy",
+        "description": "Manage personal TOTP MFA and workspace-wide MFA enforcement for admins, production access, and all operators.",
+        "action": "Open security & MFA"
+      },
+      "teams": {
+        "title": "Teams & scoped RBAC",
+        "description": "Organize operators into teams, inspect manual vs OIDC memberships, and bind environment/owner access scopes.",
+        "adminAction": "Manage teams & scopes",
+        "nonAdminCopy": "Managed by administrators. Contact your admin to update team memberships or scopes."
+      },
+      "workbookEngines": {
+        "title": "Workbook engine targets",
+        "description": "Configure DB-managed ClickHouse, Redis, and MongoDB workbook targets linked to Managed Vault credentials.",
+        "adminAction": "Manage workbook engines",
+        "nonAdminCopy": "Managed by administrators. Contact your admin to configure multi-engine workbook targets."
       }
     }
   },
@@ -1254,7 +1331,10 @@
     "unavailableTitle": "Topology not available",
     "unavailableDescription": "The backend topology endpoint is not yet available. Check back after the backend is updated.",
     "severityCritical": "Critical",
-    "severityWarning": "Warning"
+    "severityWarning": "Warning",
+    "restrictedResource": "Restricted resource",
+    "restrictedBadge": "Scoped",
+    "restrictedDescription": "This linked resource lies outside your team's RBAC access scope, so its identity and metadata are redacted."
   },
   "pagination": {
     "previous": "Previous page",
@@ -1680,9 +1760,18 @@
   },
   "queryWorkbench": {
     "clickHousePreview": {
-      "timeColumn": "Time column (UTC)", "dailyCount": "Count rows by day · Last 7 days",
-      "title": "ClickHouse table preview", "loading": "Loading approved tables…", "noTables": "No columns are available for preview.", "table": "Table", "columns": "Columns", "rows": "Row limit",
-      "run": "Preview rows", "cancel": "Cancel preview", "failed": "Could not load the preview.", "empty": "No rows returned."
+      "timeColumn": "Time column (UTC)",
+      "dailyCount": "Count rows by day · Last 7 days",
+      "title": "ClickHouse table preview",
+      "loading": "Loading approved tables…",
+      "noTables": "No columns are available for preview.",
+      "table": "Table",
+      "columns": "Columns",
+      "rows": "Row limit",
+      "run": "Preview rows",
+      "cancel": "Cancel preview",
+      "failed": "Could not load the preview.",
+      "empty": "No rows returned."
     },
     "banner": {
       "title": "Governed query execution",
@@ -2463,7 +2552,7 @@
         "query_connection_disabled": "Query connection is disabled",
         "dsn_binding_mismatch": "Stored connection binding does not match this request",
         "query_explain_not_supported": "Explain is not supported for this target",
-      "query_index_required": "This query must use an index. Filter or sort on an indexed field.",
+        "query_index_required": "This query must use an index. Filter or sort on an indexed field.",
         "query_timeout": "Explain exceeded the timeout",
         "query_backend_error": "Target database rejected the explain request",
         "query_result_disclosure_blocked": "Explain blocked by result disclosure policy",
@@ -3328,7 +3417,8 @@
       "role": "Role",
       "status": "Status",
       "created": "Created",
-      "actions": "Actions"
+      "actions": "Actions",
+      "accessScope": "Access scope"
     },
     "roles": {
       "admin": "Admin",
@@ -3363,7 +3453,8 @@
       "status": "Status",
       "initialPassword": "Initial password",
       "newPassword": "New password",
-      "confirmPassword": "Confirm password"
+      "confirmPassword": "Confirm password",
+      "accessMode": "Access mode"
     },
     "create": {
       "title": "Add team member",
@@ -3411,6 +3502,13 @@
       "passwordReset": "Password reset for {email}. Active sessions were revoked.",
       "sessionsRevoked": "Revoked all active sessions for {email}.",
       "mfaReset": "Reset two-factor authentication and revoked active sessions for {email}."
+    },
+    "accessMode": {
+      "global": "Global",
+      "scoped": "Scoped (teams)",
+      "globalHint": "Global operators can see resources across all environments and owners.",
+      "scopedFailClosedHint": "Fail-closed: a scoped user with 0 active team scopes sees zero resources until assigned to a scoped team.",
+      "adminLockedHint": "Administrators always retain global access."
     }
   },
   "webhookManagement": {
@@ -3449,7 +3547,8 @@
       "controlhub": "ControlHub JSON",
       "slack": "Slack",
       "feishu": "Feishu",
-      "dingtalk": "DingTalk"
+      "dingtalk": "DingTalk",
+      "wecom": "WeCom"
     },
     "events": {
       "query_access_request_submitted": "Access request submitted",
@@ -3461,7 +3560,10 @@
       "user_updated": "Team member updated",
       "user_sessions_revoked": "User sessions revoked",
       "credential_rotated": "Credential rotated",
-      "webhook_test": "Test ping"
+      "webhook_test": "Test ping",
+      "security_policy_updated": "Security policy updated",
+      "team_membership_changed": "Team membership changed",
+      "workbook_engine_updated": "Workbook engine config updated"
     },
     "deliveries": {
       "title": "Delivery history",
@@ -3476,7 +3578,8 @@
       "replayedFrom": "Replayed from #{id}",
       "showPayload": "Payload JSON",
       "replay": "Replay",
-      "replaying": "Replaying…"
+      "replaying": "Replaying…",
+      "formatChangedBadge": "Format changed"
     },
     "dialog": {
       "createTitle": "Add governance webhook",
@@ -3494,7 +3597,11 @@
       "activeLabel": "Active (deliver matching events)",
       "cancel": "Cancel",
       "save": "Save webhook",
-      "saving": "Saving…"
+      "saving": "Saving…",
+      "wecomUrlPlaceholder": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
+      "wecomUrlHint": "WeCom group robot URLs are pinned to https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=.... Query secrets are encrypted at rest and redacted on read.",
+      "urlRedactionHint": "Sensitive query parameters in destination URLs are encrypted at rest and redacted on read.",
+      "wecomSecretHint": "WeCom group robots authenticate via the encrypted webhook key and ignore custom HMAC headers; ControlHub still requires an internal 16+ char signing secret on creation."
     },
     "deleteDialog": {
       "title": "Delete webhook",
@@ -3516,6 +3623,247 @@
       "testFailed": "Test ping to \"{name}\" failed ({code}, {latency}ms).",
       "replaySucceeded": "Replayed delivery #{id} for \"{name}\" (HTTP {code}).",
       "replayFailed": "Replayed delivery #{id} for \"{name}\" — delivery failed ({detail})."
+    }
+  },
+  "mfaGate": {
+    "bannerTitle": "Two-factor authentication enrollment required",
+    "bannerDescription": "Your workspace security policy requires TOTP MFA on this account before you can access governed inventory or query routes.",
+    "onSecurityPageHint": "Complete TOTP authenticator enrollment below to immediately unlock full workspace access.",
+    "enrollCta": "Enroll TOTP MFA"
+  },
+  "securityPolicyManagement": {
+    "eyebrow": "Settings",
+    "pageTitle": "Security & MFA policy",
+    "pageDescription": "Enroll personal two-factor authentication and configure workspace-wide MFA enforcement.",
+    "backToSettings": "Back to settings",
+    "title": "Workspace MFA security policy",
+    "description": "Control when local password operators must enroll and verify RFC 6238 TOTP MFA.",
+    "restricted": "Only administrators can modify workspace-wide MFA security policy.",
+    "enrollFirstToManage": "Complete your own TOTP enrollment above before viewing or changing workspace security policy.",
+    "localPasswordScopeNote": "Enforcement applies to local password logins and operator TOTP enrollment compliance. OIDC IdP amr/acr verification is tracked separately.",
+    "localLoginsEnforcedBadge": "Applies to local password logins",
+    "localLoginsInactiveBadge": "Local login enforcement inactive",
+    "lastUpdated": "Last updated {timestamp}",
+    "neverUpdated": "Using default workspace policy (not yet customized).",
+    "flags": {
+      "requireMfaForAdmins": {
+        "title": "Require MFA for administrators",
+        "description": "Every administrator must enroll TOTP MFA before accessing admin and workspace routes."
+      },
+      "requireMfaForProductionAccess": {
+        "title": "Require MFA for production access",
+        "description": "Operators must have TOTP MFA enrolled before executing or inspecting queries against production-tier targets."
+      },
+      "requireMfaForAllUsers": {
+        "title": "Require MFA for all users",
+        "description": "All operators (admin, editor, and viewer) must enroll TOTP MFA to use workspace routes."
+      }
+    },
+    "actions": {
+      "enrollTotpFirst": "Enroll my TOTP authenticator",
+      "reset": "Discard changes",
+      "save": "Save security policy",
+      "saving": "Saving…"
+    },
+    "feedback": {
+      "saved": "Workspace MFA security policy updated."
+    }
+  },
+  "workbookEngineManagement": {
+    "eyebrow": "Settings",
+    "title": "Workbook engine targets",
+    "description": "Manage DB-stored ClickHouse, Redis, and MongoDB workbook target configs with Managed Vault secret bindings.",
+    "backToSettings": "Back to settings",
+    "restrictedTitle": "Administrator access required",
+    "restrictedDescription": "DB-managed workbook engine configurations can only be viewed and modified by ControlHub administrators.",
+    "listTitle": "Configured workbook engine targets",
+    "listDescription": "Each target binds an active database_instance CI to a non-secret engine config and Vault credentialRef.",
+    "emptyTitle": "No DB-managed workbook engine configs",
+    "emptyDescription": "Add a ClickHouse, Redis, or MongoDB target to manage workbook governance directly in ControlHub without restarting servers.",
+    "guidance": {
+      "vaultOnly": "Passwords and DSNs live exclusively in the Managed Credential Vault (referenced by credentialRef) and are strictly rejected inside config JSON.",
+      "killSwitchOverride": "Disabling a DB-managed entry (enabled: false) acts as an authoritative kill-switch that overrides any legacy file-based configuration for that target."
+    },
+    "engines": {
+      "clickhouse": "ClickHouse",
+      "redis": "Redis",
+      "mongodb": "MongoDB"
+    },
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
+    "secretSource": {
+      "managed": "Managed Vault",
+      "env": "Environment fallback",
+      "unconfigured": "Unconfigured secret"
+    },
+    "policies": {
+      "disabled": "Disabled",
+      "non_prod_only": "Non-prod only",
+      "all_environments": "All environments"
+    },
+    "meta": {
+      "credentialRef": "Credential ref",
+      "environment": "Environment",
+      "environmentPolicy": "Environment policy"
+    },
+    "actions": {
+      "addTarget": "Add engine target",
+      "enable": "Enable",
+      "disable": "Disable",
+      "edit": "Edit",
+      "delete": "Delete",
+      "insertTemplate": "Insert starter template",
+      "cancel": "Cancel",
+      "save": "Save config",
+      "saving": "Saving…"
+    },
+    "dialog": {
+      "createTitle": "Configure workbook engine target",
+      "editTitle": "Edit workbook engine target",
+      "description": "Link an active ClickHouse, Redis, or MongoDB database_instance CI with non-secret governance settings.",
+      "vaultGuidance": "Store the runtime password or DSN in Managed Credential Vault under the same credentialRef. Never embed passwords, DSNs, or private keys in config JSON.",
+      "openVaultLink": "Open Managed Credential Vault →"
+    },
+    "fields": {
+      "targetResource": "Target database instance",
+      "selectResourcePlaceholder": "Select a ClickHouse, Redis, or MongoDB instance…",
+      "resourceIdPlaceholder": "Database instance resource ID",
+      "engine": "Workbook engine",
+      "credentialRef": "Vault credentialRef",
+      "credentialRefPlaceholder": "e.g. CLICKHOUSE_ANALYTICS_RO",
+      "credentialRefHint": "Uppercase letters, digits, and underscores only (A-Z, 0-9, _).",
+      "environmentPolicy": "Environment policy",
+      "enabledLabel": "Enable target for workbook execution",
+      "enabledOverrideHint": "When unchecked, this DB entry overrides legacy file configs and blocks workbook runs on this target.",
+      "configJson": "Non-secret engine config (JSON)",
+      "configJsonHint": "Strict engine schema (<= 64 KiB): address, database/user, approved user IDs, and approved tables/keys/collections."
+    },
+    "validation": {
+      "resourceRequired": "Select a valid target database instance.",
+      "credentialRefInvalid": "Credential reference must use 1–64 uppercase letters, digits, or underscores.",
+      "configJsonInvalid": "Engine config must be a valid JSON object.",
+      "configContainsSecrets": "Config JSON must not contain embedded secrets (password, dsn, uri, secret, or private keys). Store credentials in Managed Vault."
+    },
+    "feedback": {
+      "created": "Saved workbook engine config for {name}.",
+      "updated": "Updated workbook engine config for {name}.",
+      "enabled": "Enabled workbook engine target {name}.",
+      "disabled": "Disabled workbook engine target {name} (legacy file fallback overridden).",
+      "deleted": "Deleted DB-managed workbook engine config for {name}."
+    },
+    "deleteDialog": {
+      "title": "Delete workbook engine config?",
+      "description": "Remove the DB-managed workbook engine config for {name} and invalidate cached connection pools immediately.",
+      "confirm": "Delete config",
+      "deleting": "Deleting…"
+    }
+  },
+  "teamManagement": {
+    "eyebrow": "Settings",
+    "title": "Teams & scoped RBAC",
+    "description": "Manage teams, manual vs OIDC memberships, and (environment, owner) RBAC scope rules for scoped operators.",
+    "backToSettings": "Back to settings",
+    "restrictedTitle": "Administrator access required",
+    "restrictedDescription": "Teams and RBAC scope bindings can only be viewed and modified by ControlHub administrators.",
+    "listTitle": "Teams",
+    "listDescription": "Active teams contribute RBAC access scopes to scoped members. Archived teams contribute no scopes.",
+    "emptyTitle": "No teams configured",
+    "emptyDescription": "Create a team and assign environment/owner scope rules to grant least-privilege access to scoped operators.",
+    "filters": {
+      "includeArchived": "Show archived teams"
+    },
+    "links": {
+      "manageUserAccessMode": "Configure user accessMode in Team Members →"
+    },
+    "badges": {
+      "members": "{count} members",
+      "archived": "Archived"
+    },
+    "meta": {
+      "owner": "Linked owner"
+    },
+    "actions": {
+      "createTeam": "Create team",
+      "members": "Members",
+      "scopes": "Scopes",
+      "edit": "Edit",
+      "archive": "Archive",
+      "cancel": "Cancel",
+      "create": "Create team",
+      "saveChanges": "Save changes",
+      "saving": "Saving…"
+    },
+    "form": {
+      "createTitle": "Create team",
+      "editTitle": "Edit team",
+      "description": "Configure team identity and optional 1:1 linkage to an inventory owner."
+    },
+    "fields": {
+      "slug": "Team slug",
+      "slugPlaceholder": "e.g. payments-sre",
+      "slugImmutableHint": "Lowercase letters, digits, and hyphens. Slugs are immutable after creation.",
+      "name": "Team name",
+      "namePlaceholder": "e.g. Payments SRE",
+      "description": "Description",
+      "descriptionPlaceholder": "Responsibility and service ownership notes",
+      "owner": "Linked inventory owner (optional)",
+      "noOwner": "None",
+      "ownerHint": "Each inventory owner can be linked 1:1 with at most one active team."
+    },
+    "members": {
+      "dialogTitle": "Members — {name}",
+      "dialogDescription": "Manage team members and view membership provenance (manual vs OIDC synced). Removing a member revokes team-only scopes immediately.",
+      "selectUser": "Operator account",
+      "selectUserPlaceholder": "Select an operator…",
+      "roleLabel": "Team role",
+      "addAction": "Add member",
+      "adding": "Adding…",
+      "empty": "No members in this team yet.",
+      "removeAction": "Remove member",
+      "roles": {
+        "member": "Member",
+        "lead": "Lead"
+      },
+      "sources": {
+        "manual": "Manual",
+        "oidc": "OIDC"
+      }
+    },
+    "scopes": {
+      "dialogTitle": "RBAC scopes — {name}",
+      "dialogDescription": "Configure which environments and inventory owners this team grants access to for scoped users.",
+      "logicHint": "Within one scope rule, Environment AND Owner both apply. Across multiple rules and teams, OR applies. Each rule must specify at least an environment or an owner.",
+      "emptyRules": "No scope rules configured. Scoped users relying only on this team will see zero resources (fail-closed).",
+      "environmentLabel": "Environment",
+      "anyEnvironment": "Any environment",
+      "ownerLabel": "Inventory owner",
+      "anyOwner": "Any owner",
+      "addRule": "Add scope rule",
+      "removeRule": "Remove rule",
+      "saveAction": "Save scopes",
+      "zeroScopesBadge": "0 scope rules (fail-closed)",
+      "chipEnv": "Env: {name}",
+      "chipOwner": "Owner: {name}"
+    },
+    "validation": {
+      "slugInvalid": "Slug must start with a lowercase letter or digit and use only a–z, 0–9, and hyphens (max 64 chars).",
+      "nameRequired": "Team name is required (1–120 characters).",
+      "memberRequired": "Select an operator account to add.",
+      "scopePairRequired": "Every scope rule must select at least an environment or an owner."
+    },
+    "feedback": {
+      "created": "Created team {name}.",
+      "updated": "Updated team {name}.",
+      "archived": "Archived team {name}. It no longer contributes RBAC scopes.",
+      "scopesUpdated": "Updated RBAC scope rules for {name}."
+    },
+    "archiveDialog": {
+      "title": "Archive team?",
+      "description": "Soft-archive {name}. Archived teams can no longer be edited and immediately stop contributing RBAC scopes.",
+      "confirm": "Archive team",
+      "archiving": "Archiving…"
     }
   }
 }

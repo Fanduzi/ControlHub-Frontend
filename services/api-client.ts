@@ -1,3 +1,6 @@
+export const MFA_ENROLLMENT_REQUIRED_EVENT =
+  "controlhub:mfa-enrollment-required";
+
 export class ApiError extends Error {
   status: number;
   details?: Record<string, string>;
@@ -93,6 +96,14 @@ export async function apiClient<T>(
       window.location.replace(
         new URL("/login?reason=session-expired", window.location.origin).href,
       );
+    }
+
+    if (
+      response.status === 403 &&
+      code === "mfa_enrollment_required" &&
+      typeof window !== "undefined"
+    ) {
+      window.dispatchEvent(new CustomEvent(MFA_ENROLLMENT_REQUIRED_EVENT));
     }
 
     throw error;

@@ -1,7 +1,10 @@
+export type EnvironmentTier = "production" | "staging" | "development" | "test";
+
 export type Environment = {
   id: number;
   name: string;
   slug: string;
+  tier?: EnvironmentTier;
   description: string;
   createdAt: string;
 };

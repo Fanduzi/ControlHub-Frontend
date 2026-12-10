@@ -5,6 +5,7 @@ import { Check, Copy, KeyRound, ShieldCheck, Smartphone } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import {
   MfaDisableDialog,
   MfaRecoveryCodesRevealDialog,
@@ -42,6 +43,7 @@ export function AccountMfaSection() {
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const { securityPolicy, refreshSecurityPolicy } = useOperatorSession();
 
   const [status, setStatus] = useState<UserMfaTotpStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -164,6 +166,7 @@ export function AccountMfaSection() {
       setEnrollment(null);
       setVerifyCode("");
       setFeedback(t("mfa.feedback.enabled"));
+      void refreshSecurityPolicy();
       if (
         Array.isArray(nextStatus.recoveryCodes) &&
         nextStatus.recoveryCodes.length > 0
@@ -201,6 +204,7 @@ export function AccountMfaSection() {
   function handleMfaDisabled(nextStatus: UserMfaTotpStatus) {
     setStatus(nextStatus);
     setFeedback(t("mfa.feedback.disabled"));
+    void refreshSecurityPolicy();
   }
 
   const recoveryCodesRemaining =
@@ -212,6 +216,7 @@ export function AccountMfaSection() {
 
   return (
     <div
+      id="account-mfa-section"
       data-testid="account-mfa-section"
       className="mt-3 rounded-lg border border-border bg-background px-4 py-4 space-y-3"
     >
@@ -256,6 +261,14 @@ export function AccountMfaSection() {
               {t("mfa.verifiedAt", {
                 timestamp: formatDateTime(status.verifiedAt, locale),
               })}
+            </p>
+          ) : null}
+          {status?.enabled && securityPolicy?.mfaRequiredForActor ? (
+            <p
+              data-testid="mfa-policy-required-note"
+              className="text-xs text-amber-700 dark:text-amber-300"
+            >
+              {t("mfa.policyLockNote")}
             </p>
           ) : null}
         </div>

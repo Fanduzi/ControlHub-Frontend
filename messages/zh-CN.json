@@ -460,7 +460,17 @@
       "validation_failed": "校验失败。请检查请求后重试。",
       "webhook_delivery_not_found": "未找到对应的 Webhook 投递记录。",
       "webhook_not_found": "未找到对应的治理 Webhook。",
-      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。"
+      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。",
+      "actor_mfa_enrollment_required": "启用管理员或全员 MFA 强制策略前，请先为当前管理员账号完成 TOTP 双因素认证绑定。",
+      "conflict": "对象状态发生并发变更，请刷新后重试。",
+      "mfa_enrollment_required": "根据工作区安全策略，请先完成 TOTP 双因素认证绑定后再继续访问。",
+      "mfa_required_by_policy": "当前工作区安全策略强制要求您的账号启用双因素认证，无法关闭 TOTP。如设备遗失，请妥善使用恢复码登录。",
+      "team_archived": "该团队已归档，无法继续修改。",
+      "team_member_not_found": "未找到对应的团队成员。",
+      "team_not_found": "未找到对应的团队。",
+      "team_owner_conflict": "该资产负责人已绑定到其他团队。",
+      "team_slug_conflict": "该团队标识符（slug）已被使用。",
+      "webhook_format_changed": "该 Webhook 的报文格式已在投递后发生变更，无法重放旧格式的历史投递记录。"
     }
   },
   "notFound": {
@@ -543,7 +553,24 @@
         "emptyDisplayedDeployments": "该服务没有可显示的部署回执。",
         "deploymentsTruncated": "部署覆盖不完整，仅显示最近匹配的回执。",
         "topologyTruncated": "依赖覆盖不完整，仅显示部分记录的关系。",
-        "save": {"title": "保存这次调查", "hint": "按当前状态保存部署、依赖、延迟和错误率证据。再次打开看到这份快照；重跑会生成新的一份。", "conclusion": "结论", "conclusionPlaceholder": "证据支持什么，又不支持什么。", "conclusionRequired": "保存前请先写下结论。", "visibility": "可见性", "visibilityOptions": {"personal": "个人", "shared": "共享"}, "execution": "关联执行（可选）", "executionPlaceholder": "你能读取的十进制执行 ID", "submit": "保存调查", "saving": "保存中…", "failed": "调查未保存。请检查结论和执行引用。", "viewerReadOnly": "只读观察者账号仅具有只读权限，无法保存调查快照。"},
+        "save": {
+          "title": "保存这次调查",
+          "hint": "按当前状态保存部署、依赖、延迟和错误率证据。再次打开看到这份快照；重跑会生成新的一份。",
+          "conclusion": "结论",
+          "conclusionPlaceholder": "证据支持什么，又不支持什么。",
+          "conclusionRequired": "保存前请先写下结论。",
+          "visibility": "可见性",
+          "visibilityOptions": {
+            "personal": "个人",
+            "shared": "共享"
+          },
+          "execution": "关联执行（可选）",
+          "executionPlaceholder": "你能读取的十进制执行 ID",
+          "submit": "保存调查",
+          "saving": "保存中…",
+          "failed": "调查未保存。请检查结论和执行引用。",
+          "viewerReadOnly": "只读观察者账号仅具有只读权限，无法保存调查快照。"
+        },
         "latency": {
           "title": "请求延迟",
           "source": "来源 {source} · {metric}",
@@ -576,7 +603,11 @@
             "disabled": "该实例未配置错误率指标。"
           }
         },
-        "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"}
+        "freshness": {
+          "current": "窗口内记录",
+          "unknown": "新鲜度未知",
+          "stale": "记录早于窗口"
+        }
       },
       "deploymentInvestigation": {
         "title": "部署排查",
@@ -693,8 +724,15 @@
       "noDeployment": "无部署",
       "rerunOf": "#{id} 的重跑",
       "scopeLabel": "调查范围",
-      "scopes": {"all": "全部", "personal": "个人", "shared": "共享"},
-      "visibility": {"personal": "个人", "shared": "共享"},
+      "scopes": {
+        "all": "全部",
+        "personal": "个人",
+        "shared": "共享"
+      },
+      "visibility": {
+        "personal": "个人",
+        "shared": "共享"
+      },
       "author": "作者 {author}"
     },
     "investigationDetail": {
@@ -705,7 +743,10 @@
       "captured": "保存于 {at}",
       "scope": "{environment} · {service}",
       "environment": "环境 #{id}",
-      "visibility": {"personal": "个人", "shared": "共享"},
+      "visibility": {
+        "personal": "个人",
+        "shared": "共享"
+      },
       "author": "作者 {author}",
       "rerunOf": "重跑自",
       "conclusion": "结论",
@@ -713,12 +754,24 @@
       "source": "部署来源",
       "execution": "关联执行",
       "executionSummary": "{engine} · {status} · {rowCount} 行",
-      "executionStatus": {"succeeded": "成功", "failed": "失败", "timeout": "超时", "cancelled": "已取消"},
+      "executionStatus": {
+        "succeeded": "成功",
+        "failed": "失败",
+        "timeout": "超时",
+        "cancelled": "已取消"
+      },
       "executionRedacted": "执行 ID 和锁等待详情仅对作者可见。",
       "dependencies": "已记录依赖",
       "noDependencies": "该环境中没有已记录的 depends_on 目标。",
-      "freshness": {"current": "窗口内记录", "unknown": "新鲜度未知", "stale": "记录早于窗口"},
-      "lock": {"lock_wait_observed": "PostgreSQL 在 {at} 观察到锁等待。", "not_observed": "{at} 未观察到锁等待。"},
+      "freshness": {
+        "current": "窗口内记录",
+        "unknown": "新鲜度未知",
+        "stale": "记录早于窗口"
+      },
+      "lock": {
+        "lock_wait_observed": "PostgreSQL 在 {at} 观察到锁等待。",
+        "not_observed": "{at} 未观察到锁等待。"
+      },
       "lockDetail": "PostgreSQL 在 {at} 采样到等待，阻塞会话 {sessions} 个。",
       "databaseEvidence": "打开数据库证据",
       "rerun": "用当前证据重跑",
@@ -755,7 +808,13 @@
         "title": "环境",
         "description": "用于资源登记和过滤的环境目录。",
         "emptyTitle": "暂无环境",
-        "emptyDescription": "后端创建环境后会显示在这里。"
+        "emptyDescription": "后端创建环境后会显示在这里。",
+        "tiers": {
+          "production": "生产",
+          "staging": "预发",
+          "development": "开发",
+          "test": "测试"
+        }
       },
       "owners": {
         "title": "负责人",
@@ -878,7 +937,8 @@
             "enabled": "已为当前账号启用两步验证。",
             "disabled": "已关闭当前账号的两步验证。",
             "recoveryCodesRegenerated": "已生成 8 个新的恢复码，旧的未使用恢复码已失效。"
-          }
+          },
+          "policyLockNote": "受工作区安全策略强制约束，策略生效期间无法关闭双因素认证；请妥善保存恢复码以防设备遗失。"
         }
       },
       "teamMembers": {
@@ -957,6 +1017,23 @@
         "description": "提交有时效的查询访问或导出例外申请，并查看当前生效授权。",
         "adminAction": "打开审批队列",
         "operatorAction": "查看我的申请"
+      },
+      "securityPolicy": {
+        "title": "账号安全与 MFA 策略",
+        "description": "管理个人 TOTP 双因素认证，并由管理员统一配置管理员、生产访问及全员 MFA 强制策略。",
+        "action": "进入安全与 MFA 设置"
+      },
+      "teams": {
+        "title": "团队与范围化 RBAC",
+        "description": "管理团队目录、查看手动与 OIDC 同步成员来源，并按环境与负责人配置团队资产访问范围。",
+        "adminAction": "管理团队与访问范围",
+        "nonAdminCopy": "由管理员维护。如需调整团队成员或资源访问范围，请联系管理员。"
+      },
+      "workbookEngines": {
+        "title": "工作簿多引擎目标配置",
+        "description": "在数据库中集中管理 ClickHouse、Redis 与 MongoDB 工作簿目标配置，并与托管凭据库联动。",
+        "adminAction": "管理工作簿引擎目标",
+        "nonAdminCopy": "由管理员维护。如需配置多引擎工作簿目标，请联系管理员。"
       }
     }
   },
@@ -1254,7 +1331,10 @@
     "unavailableTitle": "拓扑不可用",
     "unavailableDescription": "后端拓扑接口尚未上线，请等待后端更新后重试。",
     "severityCritical": "严重",
-    "severityWarning": "警告"
+    "severityWarning": "警告",
+    "restrictedResource": "受限资源",
+    "restrictedBadge": "权限受限",
+    "restrictedDescription": "该关联资源不在您所属团队的 RBAC 访问范围内，其标识与元数据已脱敏隐藏。"
   },
   "pagination": {
     "previous": "上一页",
@@ -1680,9 +1760,18 @@
   },
   "queryWorkbench": {
     "clickHousePreview": {
-      "timeColumn": "时间列（UTC）", "dailyCount": "按日统计行数 · 最近 7 天",
-      "title": "ClickHouse 表预览", "loading": "正在读取已授权的表…", "noTables": "当前没有可预览的列。", "table": "表", "columns": "列", "rows": "行数上限",
-      "run": "预览数据", "cancel": "取消预览", "failed": "无法加载预览。", "empty": "没有返回行。"
+      "timeColumn": "时间列（UTC）",
+      "dailyCount": "按日统计行数 · 最近 7 天",
+      "title": "ClickHouse 表预览",
+      "loading": "正在读取已授权的表…",
+      "noTables": "当前没有可预览的列。",
+      "table": "表",
+      "columns": "列",
+      "rows": "行数上限",
+      "run": "预览数据",
+      "cancel": "取消预览",
+      "failed": "无法加载预览。",
+      "empty": "没有返回行。"
     },
     "banner": {
       "title": "受治理的查询执行",
@@ -2463,7 +2552,7 @@
         "query_connection_disabled": "该查询连接已停用",
         "dsn_binding_mismatch": "连接绑定与请求不匹配",
         "query_explain_not_supported": "此目标不支持 Explain",
-      "query_index_required": "查询必须走索引，请按带索引的字段筛选或排序。",
+        "query_index_required": "查询必须走索引，请按带索引的字段筛选或排序。",
         "query_timeout": "Explain 超时",
         "query_backend_error": "目标数据库拒绝了 Explain 请求",
         "query_result_disclosure_blocked": "Explain 被结果披露策略阻止",
@@ -3328,7 +3417,8 @@
       "role": "角色",
       "status": "状态",
       "created": "创建时间",
-      "actions": "操作"
+      "actions": "操作",
+      "accessScope": "访问范围"
     },
     "roles": {
       "admin": "管理员",
@@ -3363,7 +3453,8 @@
       "status": "状态",
       "initialPassword": "初始密码",
       "newPassword": "新密码",
-      "confirmPassword": "确认密码"
+      "confirmPassword": "确认密码",
+      "accessMode": "访问模式（accessMode）"
     },
     "create": {
       "title": "新增团队成员",
@@ -3411,6 +3502,13 @@
       "passwordReset": "已重置 {email} 的密码，相关活跃会话已注销。",
       "sessionsRevoked": "已注销 {email} 的全部活跃会话。",
       "mfaReset": "已重置 {email} 的两步验证并注销其所有活跃会话。"
+    },
+    "accessMode": {
+      "global": "全局（Global）",
+      "scoped": "团队受限（Scoped）",
+      "globalHint": "全局模式操作员可访问全部环境与负责人的资产。",
+      "scopedFailClosedHint": "Fail-closed 安全约束：处于受限（scoped）模式且没有任何有效团队访问范围的用户将看不到任何资源。",
+      "adminLockedHint": "管理员角色始终保持全局访问模式。"
     }
   },
   "webhookManagement": {
@@ -3449,7 +3547,8 @@
       "controlhub": "ControlHub JSON",
       "slack": "Slack",
       "feishu": "飞书（Feishu）",
-      "dingtalk": "钉钉（DingTalk）"
+      "dingtalk": "钉钉（DingTalk）",
+      "wecom": "企业微信（WeCom）"
     },
     "events": {
       "query_access_request_submitted": "查询访问申请提交",
@@ -3461,7 +3560,10 @@
       "user_updated": "团队成员变更",
       "user_sessions_revoked": "成员会话已注销",
       "credential_rotated": "凭据密钥轮换",
-      "webhook_test": "测试推送"
+      "webhook_test": "测试推送",
+      "security_policy_updated": "安全策略变更",
+      "team_membership_changed": "团队成员变更",
+      "workbook_engine_updated": "工作簿引擎配置变更"
     },
     "deliveries": {
       "title": "投递历史",
@@ -3476,7 +3578,8 @@
       "replayedFrom": "重放自 #{id}",
       "showPayload": "载荷 JSON",
       "replay": "重放",
-      "replaying": "重放中…"
+      "replaying": "重放中…",
+      "formatChangedBadge": "格式已变更"
     },
     "dialog": {
       "createTitle": "新增治理 Webhook",
@@ -3494,7 +3597,11 @@
       "activeLabel": "启用（向该地址推送匹配事件）",
       "cancel": "取消",
       "save": "保存 Webhook",
-      "saving": "保存中…"
+      "saving": "保存中…",
+      "wecomUrlPlaceholder": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
+      "wecomUrlHint": "企业微信群机器人地址固定校验为 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...，URL 中的密钥参数落库加密并在读取时自动脱敏。",
+      "urlRedactionHint": "目标地址中的敏感查询参数在落库时加密存储，读取接口仅返回脱敏后的 URL。",
+      "wecomSecretHint": "企业微信群机器人通过加密 Webhook key 鉴权并会忽略自定义 HMAC 请求头；创建时 ControlHub 仍需填写至少 16 位内部签名密钥。"
     },
     "deleteDialog": {
       "title": "删除 Webhook",
@@ -3516,6 +3623,247 @@
       "testFailed": "向「{name}」测试推送失败（{code}，{latency}ms）。",
       "replaySucceeded": "已重放「{name}」的投递记录 #{id}（HTTP {code}）。",
       "replayFailed": "已重放「{name}」的投递记录 #{id}，但投递失败（{detail}）。"
+    }
+  },
+  "mfaGate": {
+    "bannerTitle": "需要完成双因素认证绑定",
+    "bannerDescription": "当前工作区安全策略要求您的账号先绑定 TOTP 双因素认证，之后才可访问受管资产与查询功能。",
+    "onSecurityPageHint": "请在下方完成 TOTP 验证器绑定，验证通过后将立即恢复全部工作区访问权限。",
+    "enrollCta": "前往绑定 TOTP MFA"
+  },
+  "securityPolicyManagement": {
+    "eyebrow": "设置",
+    "pageTitle": "安全与 MFA 策略",
+    "pageDescription": "管理个人双因素认证绑定，并配置工作区级 MFA 强制策略。",
+    "backToSettings": "返回设置",
+    "title": "工作区 MFA 安全策略",
+    "description": "统一配置本地密码登录操作员何时必须绑定并校验 RFC 6238 TOTP 双因素认证。",
+    "restricted": "仅管理员可修改工作区级 MFA 安全策略。",
+    "enrollFirstToManage": "请先在上方完成您本人的 TOTP 绑定，随后即可管理工作区安全策略。",
+    "localPasswordScopeNote": "当前强制策略适用于本地密码登录及操作员 TOTP 绑定合规检查；OIDC IdP 的 amr/acr 校验将在后续版本支持。",
+    "localLoginsEnforcedBadge": "适用于本地密码登录",
+    "localLoginsInactiveBadge": "本地登录策略未生效",
+    "lastUpdated": "最近更新：{timestamp}",
+    "neverUpdated": "当前使用默认工作区策略（尚未自定义）。",
+    "flags": {
+      "requireMfaForAdmins": {
+        "title": "强制管理员启用 MFA",
+        "description": "所有管理员必须先绑定 TOTP 双因素认证，方可访问管理与工作区功能。"
+      },
+      "requireMfaForProductionAccess": {
+        "title": "访问生产环境强制启用 MFA",
+        "description": "操作员在访问或执行生产层级（production）目标查询前必须先完成 TOTP 绑定。"
+      },
+      "requireMfaForAllUsers": {
+        "title": "强制所有用户启用 MFA",
+        "description": "所有操作员（管理员、编辑者、只读查看者）均须绑定 TOTP 双因素认证后方可使用工作区。"
+      }
+    },
+    "actions": {
+      "enrollTotpFirst": "立即绑定我的 TOTP 验证器",
+      "reset": "放弃更改",
+      "save": "保存安全策略",
+      "saving": "保存中…"
+    },
+    "feedback": {
+      "saved": "工作区 MFA 安全策略已更新。"
+    }
+  },
+  "workbookEngineManagement": {
+    "eyebrow": "设置",
+    "title": "工作簿多引擎目标配置",
+    "description": "在数据库中集中管理 ClickHouse、Redis 与 MongoDB 工作簿目标，并关联托管凭据库密钥。",
+    "backToSettings": "返回设置",
+    "restrictedTitle": "需要管理员权限",
+    "restrictedDescription": "仅 ControlHub 管理员可查看或修改数据库托管的工作簿引擎配置。",
+    "listTitle": "已配置的工作簿引擎目标",
+    "listDescription": "每个目标将活跃的 database_instance 资产绑定到非敏感引擎配置与托管凭据引用（credentialRef）。",
+    "emptyTitle": "暂无数据库托管的工作簿引擎配置",
+    "emptyDescription": "新增 ClickHouse、Redis 或 MongoDB 目标即可在线热生效治理配置，无需重启服务。",
+    "guidance": {
+      "vaultOnly": "密码与 DSN 仅存储于托管凭据库（通过 credentialRef 引用），config JSON 中严禁包含任何明文密码或 DSN。",
+      "killSwitchOverride": "将数据库托管配置设为停用（enabled: false）将作为权威熔断开关，覆盖同目标的遗留文件配置。"
+    },
+    "engines": {
+      "clickhouse": "ClickHouse",
+      "redis": "Redis",
+      "mongodb": "MongoDB"
+    },
+    "status": {
+      "enabled": "已启用",
+      "disabled": "已停用"
+    },
+    "secretSource": {
+      "managed": "托管凭据库",
+      "env": "环境变量回退",
+      "unconfigured": "密钥未配置"
+    },
+    "policies": {
+      "disabled": "禁用",
+      "non_prod_only": "仅非生产环境",
+      "all_environments": "全部环境"
+    },
+    "meta": {
+      "credentialRef": "凭据引用",
+      "environment": "环境",
+      "environmentPolicy": "环境策略"
+    },
+    "actions": {
+      "addTarget": "新增引擎目标",
+      "enable": "启用",
+      "disable": "停用",
+      "edit": "编辑",
+      "delete": "删除",
+      "insertTemplate": "填入示例模板",
+      "cancel": "取消",
+      "save": "保存配置",
+      "saving": "保存中…"
+    },
+    "dialog": {
+      "createTitle": "新增工作簿引擎目标配置",
+      "editTitle": "编辑工作簿引擎目标配置",
+      "description": "将活跃的 ClickHouse、Redis 或 MongoDB 数据库实例资产绑定到非敏感治理配置。",
+      "vaultGuidance": "请先在托管凭据库中以相同的 credentialRef 存储运行时密码或 DSN，切勿在 config JSON 中写入密码、DSN 或私钥。",
+      "openVaultLink": "前往托管凭据库 →"
+    },
+    "fields": {
+      "targetResource": "目标数据库实例",
+      "selectResourcePlaceholder": "选择 ClickHouse、Redis 或 MongoDB 实例…",
+      "resourceIdPlaceholder": "数据库实例资源 ID",
+      "engine": "工作簿引擎",
+      "credentialRef": "托管凭据引用（credentialRef）",
+      "credentialRefPlaceholder": "例如 CLICKHOUSE_ANALYTICS_RO",
+      "credentialRefHint": "仅允许 1–64 位大写字母、数字和下划线（A-Z、0-9、_）。",
+      "environmentPolicy": "环境放行策略",
+      "enabledLabel": "启用该目标的工作簿执行",
+      "enabledOverrideHint": "取消勾选后，该数据库记录将覆盖同目标的遗留文件配置并阻止执行。",
+      "configJson": "非敏感引擎配置（JSON）",
+      "configJsonHint": "严格校验引擎结构（<= 64 KiB）：包含地址、库名/用户名、已授权用户 ID 以及白名单表/键/集合。"
+    },
+    "validation": {
+      "resourceRequired": "请选择有效的目标数据库实例。",
+      "credentialRefInvalid": "凭据引用必须由 1–64 位大写字母、数字或下划线组成。",
+      "configJsonInvalid": "引擎配置必须是合法的 JSON 对象。",
+      "configContainsSecrets": "config JSON 禁止包含嵌入密钥（password、dsn、uri、secret 或私钥），请将凭据存入托管凭据库。"
+    },
+    "feedback": {
+      "created": "已保存 {name} 的工作簿引擎配置。",
+      "updated": "已更新 {name} 的工作簿引擎配置。",
+      "enabled": "已启用工作簿引擎目标 {name}。",
+      "disabled": "已停用工作簿引擎目标 {name}（已覆盖遗留文件回退）。",
+      "deleted": "已删除 {name} 的数据库托管工作簿引擎配置。"
+    },
+    "deleteDialog": {
+      "title": "删除工作簿引擎配置？",
+      "description": "将删除 {name} 的数据库托管工作簿引擎配置，并立即失效已缓存的连接池。",
+      "confirm": "确认删除",
+      "deleting": "删除中…"
+    }
+  },
+  "teamManagement": {
+    "eyebrow": "设置",
+    "title": "团队与范围化 RBAC",
+    "description": "管理团队目录、区分手动与 OIDC 同步成员，并为受限（scoped）用户配置（环境、负责人）访问范围规则。",
+    "backToSettings": "返回设置",
+    "restrictedTitle": "需要管理员权限",
+    "restrictedDescription": "仅 ControlHub 管理员可查看或配置团队及 RBAC 访问范围。",
+    "listTitle": "团队列表",
+    "listDescription": "活跃团队为受限成员提供 RBAC 资源访问范围；归档团队不再贡献任何权限范围。",
+    "emptyTitle": "暂无团队配置",
+    "emptyDescription": "创建团队并绑定环境/负责人访问范围规则，即可为受限成员实施最小权限控制。",
+    "filters": {
+      "includeArchived": "显示已归档团队"
+    },
+    "links": {
+      "manageUserAccessMode": "前往成员管理配置用户 accessMode →"
+    },
+    "badges": {
+      "members": "{count} 名成员",
+      "archived": "已归档"
+    },
+    "meta": {
+      "owner": "关联负责人"
+    },
+    "actions": {
+      "createTeam": "创建团队",
+      "members": "成员",
+      "scopes": "访问范围",
+      "edit": "编辑",
+      "archive": "归档",
+      "cancel": "取消",
+      "create": "创建团队",
+      "saveChanges": "保存修改",
+      "saving": "保存中…"
+    },
+    "form": {
+      "createTitle": "创建团队",
+      "editTitle": "编辑团队",
+      "description": "配置团队基本信息以及可选的 1:1 资产负责人关联。"
+    },
+    "fields": {
+      "slug": "团队标识符（slug）",
+      "slugPlaceholder": "例如 payments-sre",
+      "slugImmutableHint": "仅支持小写字母、数字和连字符，创建后不可修改。",
+      "name": "团队名称",
+      "namePlaceholder": "例如 支付 SRE 团队",
+      "description": "描述",
+      "descriptionPlaceholder": "团队职责与资产归属说明",
+      "owner": "关联资产负责人（可选）",
+      "noOwner": "无关联",
+      "ownerHint": "每位资产负责人最多可与一个活跃团队建立 1:1 关联。"
+    },
+    "members": {
+      "dialogTitle": "团队成员 — {name}",
+      "dialogDescription": "管理团队成员并区分来源（手动添加 / OIDC 同步）。移除成员后，仅由该团队授予的访问范围会立即失效。",
+      "selectUser": "操作员账号",
+      "selectUserPlaceholder": "选择操作员…",
+      "roleLabel": "团队角色",
+      "addAction": "添加成员",
+      "adding": "添加中…",
+      "empty": "该团队暂无成员。",
+      "removeAction": "移除成员",
+      "roles": {
+        "member": "成员",
+        "lead": "负责人（Lead）"
+      },
+      "sources": {
+        "manual": "手动",
+        "oidc": "OIDC"
+      }
+    },
+    "scopes": {
+      "dialogTitle": "RBAC 访问范围 — {name}",
+      "dialogDescription": "配置该团队为受限（scoped）成员授予的环境与资产负责人访问范围。",
+      "logicHint": "单条规则内「环境 AND 负责人」同时生效；多条规则及多个团队之间按「OR」取并集。每条规则至少需指定环境或负责人之一。",
+      "emptyRules": "尚未配置访问范围规则。仅依赖该团队的受限用户默认遵循 fail-closed 原则，不可见任何资源。",
+      "environmentLabel": "环境",
+      "anyEnvironment": "不限环境",
+      "ownerLabel": "资产负责人",
+      "anyOwner": "不限负责人",
+      "addRule": "新增范围规则",
+      "removeRule": "删除规则",
+      "saveAction": "保存范围",
+      "zeroScopesBadge": "0 条范围规则（fail-closed）",
+      "chipEnv": "环境：{name}",
+      "chipOwner": "负责人：{name}"
+    },
+    "validation": {
+      "slugInvalid": "标识符须以小写字母或数字开头，仅允许小写字母、数字和连字符（最多 64 字符）。",
+      "nameRequired": "请输入团队名称（1–120 字符）。",
+      "memberRequired": "请选择要添加的操作员账号。",
+      "scopePairRequired": "每条访问范围规则至少需选择一个环境或一个负责人。"
+    },
+    "feedback": {
+      "created": "已创建团队 {name}。",
+      "updated": "已更新团队 {name}。",
+      "archived": "已归档团队 {name}，该团队不再贡献 RBAC 访问范围。",
+      "scopesUpdated": "已更新 {name} 的 RBAC 访问范围规则。"
+    },
+    "archiveDialog": {
+      "title": "归档该团队？",
+      "description": "软归档团队 {name}。归档后不可编辑，且会立即停止为成员提供 RBAC 访问范围。",
+      "confirm": "确认归档",
+      "archiving": "归档中…"
     }
   }
 }

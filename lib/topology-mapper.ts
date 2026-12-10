@@ -179,18 +179,24 @@ function compareNodesSemantic(a: TopologyNode, b: TopologyNode): number {
     if (roleA !== roleB) return roleA - roleB;
   }
 
-  // Deterministic fallback
-  if (a.name !== b.name) return a.name.localeCompare(b.name);
+  // Deterministic fallback (defensive against redacted restricted stubs)
+  const nameA = a.name ?? "";
+  const nameB = b.name ?? "";
+  if (nameA !== nameB) return nameA.localeCompare(nameB);
   return a.id - b.id;
 }
 
 // --- Generic fallback comparison ---
 function compareNodesGeneric(a: TopologyNode, b: TopologyNode): number {
-  if (a.distance !== b.distance) return a.distance - b.distance;
+  const distA = typeof a.distance === "number" ? a.distance : 0;
+  const distB = typeof b.distance === "number" ? b.distance : 0;
+  if (distA !== distB) return distA - distB;
   const typeOrderA = TYPE_DISPLAY_ORDER[a.resourceType] ?? 99;
   const typeOrderB = TYPE_DISPLAY_ORDER[b.resourceType] ?? 99;
   if (typeOrderA !== typeOrderB) return typeOrderA - typeOrderB;
-  if (a.name !== b.name) return a.name.localeCompare(b.name);
+  const nameA = a.name ?? "";
+  const nameB = b.name ?? "";
+  if (nameA !== nameB) return nameA.localeCompare(nameB);
   return a.id - b.id;
 }
 
@@ -522,7 +528,14 @@ export function mapTopologyToFlow(response: TopologyResponse): {
       position: positions.get(node.id) ?? { x: 0, y: 0 },
       data: {
         ...node,
-        label: node.displayName || node.name,
+        name: node.name ?? "",
+        displayName: node.displayName ?? "",
+        resourceSubtype: node.resourceSubtype ?? "",
+        topologyRole: node.topologyRole ?? "generic",
+        topologyLayer: node.topologyLayer ?? "generic",
+        label: node.restricted
+          ? ""
+          : node.displayName || node.name || `#${node.id}`,
         layerBand: node.topologyLayer ?? null,
       },
     });

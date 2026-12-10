@@ -24,7 +24,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import type { ManagedUser, ManagedUserRole } from "@/types/user-admin";
+import type {
+  ManagedUser,
+  ManagedUserRole,
+  UserAccessMode,
+} from "@/types/user-admin";
 
 export interface CreateUserDialogProps {
   open: boolean;
@@ -35,6 +39,8 @@ export interface CreateUserDialogProps {
   onDisplayNameChange: (value: string) => void;
   role: ManagedUserRole;
   onRoleChange: (value: ManagedUserRole) => void;
+  accessMode: UserAccessMode;
+  onAccessModeChange: (value: UserAccessMode) => void;
   password: string;
   onPasswordChange: (value: string) => void;
   confirmPassword: string;
@@ -53,6 +59,8 @@ export function CreateUserDialog({
   onDisplayNameChange,
   role,
   onRoleChange,
+  accessMode,
+  onAccessModeChange,
   password,
   onPasswordChange,
   confirmPassword,
@@ -62,6 +70,10 @@ export function CreateUserDialog({
   onSubmit,
 }: CreateUserDialogProps) {
   const t = useTranslations("userManagement");
+  const isAdminRole = role === "admin";
+  const effectiveAccessMode: UserAccessMode = isAdminRole
+    ? "global"
+    : accessMode;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -112,7 +124,13 @@ export function CreateUserDialog({
             <select
               id="create-user-role"
               value={role}
-              onChange={(e) => onRoleChange(e.target.value as ManagedUserRole)}
+              onChange={(e) => {
+                const nextRole = e.target.value as ManagedUserRole;
+                onRoleChange(nextRole);
+                if (nextRole === "admin") {
+                  onAccessModeChange("global");
+                }
+              }}
               disabled={submitting}
               className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
             >
@@ -120,6 +138,43 @@ export function CreateUserDialog({
               <option value="viewer">{t("roles.viewer")}</option>
               <option value="admin">{t("roles.admin")}</option>
             </select>
+          </div>
+          <div className="space-y-1.5">
+            <label
+              htmlFor="create-user-access-mode"
+              className="text-sm font-medium text-foreground"
+            >
+              {t("fields.accessMode")}
+            </label>
+            <select
+              id="create-user-access-mode"
+              data-testid="create-user-access-mode"
+              value={effectiveAccessMode}
+              onChange={(e) =>
+                onAccessModeChange(e.target.value as UserAccessMode)
+              }
+              disabled={submitting || isAdminRole}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
+            >
+              <option value="global">{t("accessMode.global")}</option>
+              <option value="scoped">{t("accessMode.scoped")}</option>
+            </select>
+            {isAdminRole ? (
+              <p className="text-xs text-muted-foreground">
+                {t("accessMode.adminLockedHint")}
+              </p>
+            ) : effectiveAccessMode === "scoped" ? (
+              <p
+                data-testid="create-user-scoped-hint"
+                className="text-xs text-amber-700 dark:text-amber-300"
+              >
+                {t("accessMode.scopedFailClosedHint")}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {t("accessMode.globalHint")}
+              </p>
+            )}
           </div>
           <div className="space-y-1.5">
             <label
@@ -191,6 +246,8 @@ export interface EditUserDialogProps {
   onDisplayNameChange: (value: string) => void;
   role: ManagedUserRole;
   onRoleChange: (value: ManagedUserRole) => void;
+  accessMode: UserAccessMode;
+  onAccessModeChange: (value: UserAccessMode) => void;
   isActive: boolean;
   onIsActiveChange: (value: boolean) => void;
   error: string | null;
@@ -206,6 +263,8 @@ export function EditUserDialog({
   onDisplayNameChange,
   role,
   onRoleChange,
+  accessMode,
+  onAccessModeChange,
   isActive,
   onIsActiveChange,
   error,
@@ -213,6 +272,10 @@ export function EditUserDialog({
   onSubmit,
 }: EditUserDialogProps) {
   const t = useTranslations("userManagement");
+  const isAdminRole = role === "admin";
+  const effectiveAccessMode: UserAccessMode = isAdminRole
+    ? "global"
+    : accessMode;
 
   return (
     <Dialog
@@ -256,7 +319,13 @@ export function EditUserDialog({
               <select
                 id="edit-user-role"
                 value={role}
-                onChange={(e) => onRoleChange(e.target.value as ManagedUserRole)}
+                onChange={(e) => {
+                  const nextRole = e.target.value as ManagedUserRole;
+                  onRoleChange(nextRole);
+                  if (nextRole === "admin") {
+                    onAccessModeChange("global");
+                  }
+                }}
                 disabled={submitting || isSelf}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
               >
@@ -264,6 +333,44 @@ export function EditUserDialog({
                 <option value="viewer">{t("roles.viewer")}</option>
                 <option value="admin">{t("roles.admin")}</option>
               </select>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="edit-user-access-mode"
+                className="text-sm font-medium text-foreground"
+              >
+                {t("fields.accessMode")}
+              </label>
+              <select
+                id="edit-user-access-mode"
+                data-testid="edit-user-access-mode"
+                value={effectiveAccessMode}
+                onChange={(e) =>
+                  onAccessModeChange(e.target.value as UserAccessMode)
+                }
+                disabled={submitting || isSelf || isAdminRole}
+                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
+              >
+                <option value="global">{t("accessMode.global")}</option>
+                <option value="scoped">{t("accessMode.scoped")}</option>
+              </select>
+              {isAdminRole ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("accessMode.adminLockedHint")}
+                </p>
+              ) : effectiveAccessMode === "scoped" ? (
+                <p
+                  data-testid="edit-user-scoped-hint"
+                  className="text-xs text-amber-700 dark:text-amber-300"
+                >
+                  {t("accessMode.scopedFailClosedHint")}
+                </p>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {t("accessMode.globalHint")}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">

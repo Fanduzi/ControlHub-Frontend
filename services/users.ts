@@ -45,6 +45,7 @@ export function createManagedUser(
       email: input.email.trim(),
       displayName: input.displayName.trim(),
       role: input.role,
+      ...(input.accessMode !== undefined ? { accessMode: input.accessMode } : {}),
       password: input.password,
     }),
   });
@@ -60,6 +61,9 @@ export function updateManagedUser(
   }
   if (input.role !== undefined) {
     body.role = input.role;
+  }
+  if (input.accessMode !== undefined) {
+    body.accessMode = input.accessMode;
   }
   if (input.isActive !== undefined) {
     body.isActive = input.isActive;

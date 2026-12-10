@@ -1,5 +1,7 @@
 export type ManagedUserRole = "admin" | "editor" | "viewer";
 
+export type UserAccessMode = "global" | "scoped";
+
 export type ManagedUserStatusFilter = "all" | "active" | "disabled";
 
 export type ManagedUser = {
@@ -7,6 +9,7 @@ export type ManagedUser = {
   email: string;
   displayName: string;
   role: ManagedUserRole;
+  accessMode?: UserAccessMode;
   isActive: boolean;
   mfaEnabled?: boolean;
   createdAt: string;
@@ -26,12 +29,14 @@ export type CreateUserRequest = {
   email: string;
   displayName: string;
   role: ManagedUserRole;
+  accessMode?: UserAccessMode;
   password: string;
 };
 
 export type UpdateUserRequest = {
   displayName?: string;
   role?: ManagedUserRole;
+  accessMode?: UserAccessMode;
   isActive?: boolean;
   password?: string;
 };

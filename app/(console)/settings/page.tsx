@@ -14,9 +14,14 @@ import { OwnersSection } from "@/components/settings/owners-section";
 import { QueryApprovalEntry } from "@/components/settings/query-approval-entry";
 import { QueryCredentialEntry } from "@/components/settings/query-credential-entry";
 import { QueryDisclosureEntry } from "@/components/settings/query-disclosure-entry";
+import { SecurityPolicyEntry } from "@/components/settings/security-policy/security-policy-entry";
 import { SystemDiagnosticsSection } from "@/components/settings/system-diagnostics-section";
+import { TeamsEntry } from "@/components/settings/teams/teams-entry";
 import { TeamMembersEntry } from "@/components/settings/team-members-entry";
 import { ThemeToggle } from "@/components/settings/theme-toggle";
+import { WorkbookEnginesEntry } from "@/components/settings/workbook-engines/workbook-engines-entry";
+import { Badge } from "@/components/ui/badge";
+import { ApiError } from "@/services/api-client";
 import {
   listDictionaries,
   listEnvironments,
@@ -62,6 +67,21 @@ export default function SettingsPage() {
   });
 
   if (query.isError) {
+    if (
+      query.error instanceof ApiError &&
+      query.error.code === "mfa_enrollment_required"
+    ) {
+      return (
+        <div className="space-y-6">
+          <PageHeader
+            eyebrow={t("pages.settings.eyebrow")}
+            title={t("pages.settings.title")}
+            description={t("pages.settings.description")}
+          />
+          <AccountSecuritySection />
+        </div>
+      );
+    }
     throw query.error;
   }
   if (query.isPending || !query.data) {
@@ -128,7 +148,10 @@ export default function SettingsPage() {
         description={t("pages.settings.queryCredentials.sectionDescription")}
       >
         <div className="grid gap-3 lg:grid-cols-2">
+          <SecurityPolicyEntry />
           <TeamMembersEntry />
+          <TeamsEntry />
+          <WorkbookEnginesEntry />
           <GovernanceWebhooksEntry />
           <QueryCredentialEntry />
           <QueryDisclosureEntry />
@@ -156,9 +179,25 @@ export default function SettingsPage() {
                   key={environment.id}
                   className="flex items-baseline justify-between gap-2 px-1 py-2 first:pt-0 last:pb-0"
                 >
-                  <span className="text-sm font-medium text-foreground">
-                    {environment.name}
-                  </span>
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-sm font-medium text-foreground">
+                      {environment.name}
+                    </span>
+                    {environment.tier ? (
+                      <Badge
+                        variant={
+                          environment.tier === "production"
+                            ? "destructive"
+                            : "outline"
+                        }
+                        className="text-[10px]"
+                      >
+                        {t.has(`pages.settings.environments.tiers.${environment.tier}`)
+                          ? t(`pages.settings.environments.tiers.${environment.tier}`)
+                          : environment.tier}
+                      </Badge>
+                    ) : null}
+                  </div>
                   <span className="truncate text-xs text-muted-foreground">
                     {environment.slug} · {environment.description}
                   </span>
