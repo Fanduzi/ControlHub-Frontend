@@ -102,7 +102,7 @@ export function buildWorkbookEngineStarterConfig(
         user: "controlhub_ro",
         users: [1],
         keys: {
-          "session:health": "plain",
+          "session:health": "raw_copy_allowed",
         },
         allowSlowlog: true,
       };
@@ -114,8 +114,8 @@ export function buildWorkbookEngineStarterConfig(
         users: [1],
         collections: {
           orders: {
-            _id: "plain",
-            status: "plain",
+            _id: "raw_copy_allowed",
+            status: "raw_copy_allowed",
           },
         },
         allowAggregate: false,
