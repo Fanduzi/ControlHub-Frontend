@@ -30,7 +30,7 @@ jobs:
     env:
       CONTROLHUB_BACKEND_DIR: controlhub-backend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # The backend companion object is pinned in e2e/backend-fixture.env —
       # the single reviewed source of truth shared by all jobs. Never follow
@@ -46,7 +46,7 @@ jobs:
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
 
       - name: Checkout backend (pinned)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Fanduzi/ControlHub-Backend
           ref: ${{ steps.backend-pin.outputs.sha }}
@@ -61,7 +61,7 @@ jobs:
           test "$head" = "${{ steps.backend-pin.outputs.sha }}"
           test "$tree" = "${{ steps.backend-pin.outputs.tree }}"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version-file: '.tool-versions'
           cache: npm
@@ -88,7 +88,7 @@ jobs:
       BACKEND_DIR: controlhub-backend
     steps:
       - name: Checkout frontend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve pinned backend ref
         id: backend-pin
@@ -101,7 +101,7 @@ jobs:
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
 
       - name: Checkout backend (pinned)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Fanduzi/ControlHub-Backend
           ref: ${{ steps.backend-pin.outputs.sha }}
@@ -118,7 +118,7 @@ jobs:
           test "$tree" = "${{ steps.backend-pin.outputs.tree }}"
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.tool-versions'
           cache: npm
@@ -128,7 +128,7 @@ jobs:
           npm run check:runtime
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.BACKEND_DIR }}/go.mod
           cache-dependency-path: ${{ env.BACKEND_DIR }}/go.sum
@@ -140,7 +140,7 @@ jobs:
         run: npm run build
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -173,7 +173,7 @@ jobs:
       BACKEND_DIR: controlhub-backend
     steps:
       - name: Checkout frontend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve pinned backend ref
         id: backend-pin
@@ -186,7 +186,7 @@ jobs:
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
 
       - name: Checkout backend (pinned)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Fanduzi/ControlHub-Backend
           ref: ${{ steps.backend-pin.outputs.sha }}
@@ -203,7 +203,7 @@ jobs:
           test "$tree" = "${{ steps.backend-pin.outputs.tree }}"
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.tool-versions'
           cache: npm
@@ -213,7 +213,7 @@ jobs:
           npm run check:runtime
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.BACKEND_DIR }}/go.mod
           cache-dependency-path: ${{ env.BACKEND_DIR }}/go.sum
@@ -225,7 +225,7 @@ jobs:
         run: npm run build
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -292,7 +292,7 @@ jobs:
       CONTROLHUB_QUERY_CREDENTIAL_LOCAL_QUERY_RO: "query_e2e_ro:ci_password@tcp(127.0.0.1:3306)/query_e2e?parseTime=true&charset=utf8mb4"
     steps:
       - name: Checkout frontend
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       # Same pinned companion object as release-local — one reviewed source
       # (e2e/backend-fixture.env), never a moving branch.
@@ -307,7 +307,7 @@ jobs:
           echo "tree=$tree" >> "$GITHUB_OUTPUT"
 
       - name: Checkout backend (pinned)
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: Fanduzi/ControlHub-Backend
           ref: ${{ steps.backend-pin.outputs.sha }}
@@ -323,7 +323,7 @@ jobs:
           test "$tree" = "${{ steps.backend-pin.outputs.tree }}"
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version-file: '.tool-versions'
           cache: npm
@@ -333,7 +333,7 @@ jobs:
           npm run check:runtime
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version-file: ${{ env.BACKEND_DIR }}/go.mod
           cache-dependency-path: ${{ env.BACKEND_DIR }}/go.sum
@@ -481,7 +481,7 @@ jobs:
           exit 1
 
       - name: Cache Playwright browsers
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ~/.cache/ms-playwright
           key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
@@ -527,7 +527,7 @@ jobs:
 
       - name: Upload E2E artifacts
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: frontend-cross-repo-e2e-artifacts-shard-${{ matrix.shard }}
           path: |
