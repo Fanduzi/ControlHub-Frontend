@@ -121,6 +121,7 @@ export function ResultTable({
     freezeFirst,
   });
   const {
+    canPersistLayout,
     hiddenColumns,
     visibleColumns,
     frozenColumn,
@@ -128,10 +129,13 @@ export function ResultTable({
     toggleableAllNullCount,
     hideAllNullActive,
     hasCustomLayout,
+    hasSavedLayout,
+    isLayoutDirty,
     displayedWidth,
     adjustColumnWidth,
     autoFitColumn,
     autoFitVisibleColumns,
+    saveColumnLayout,
   } = layout;
 
   const filterableColumns = pageViewEnabled
@@ -565,7 +569,10 @@ export function ResultTable({
         hideableAllNullColumns={hideableAllNullColumns}
         toggleableAllNullCount={toggleableAllNullCount}
         hideAllNullActive={hideAllNullActive}
+        canPersistLayout={canPersistLayout}
         hasCustomLayout={hasCustomLayout}
+        hasSavedLayout={hasSavedLayout}
+        isLayoutDirty={isLayoutDirty}
         range={range}
         isMultiCell={isMultiCell}
         selectedCell={selectedCell}
@@ -594,6 +601,7 @@ export function ResultTable({
         onToggleHideAllNull={toggleHideAllNull}
         onHideAllNullColumns={hideAllNullColumns}
         onAutoFitVisibleColumns={autoFitVisibleColumns}
+        onSaveColumnLayout={saveColumnLayout}
         onResetColumnLayout={resetColumnLayout}
         onShowAllColumns={() => {
           layout.showAllColumns();

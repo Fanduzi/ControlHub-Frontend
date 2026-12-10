@@ -45,17 +45,32 @@ export function useResultColumnLayout({
   const canPersistLayout =
     pageViewEnabled && typeof targetId === "number" && Number.isInteger(targetId) && targetId > 0;
 
-  const [initialLayout] = useState(() => {
+  const [initialState] = useState(() => {
     const saved = canPersistLayout ? loadResultColumnLayout(targetId, columnNames) : null;
-    return applyPersistedColumnLayout(columnNames, saved, {
+    const applied = applyPersistedColumnLayout(columnNames, saved, {
       defaultWidth: RESULT_COLUMN_DEFAULT_WIDTH,
       minWidth: RESULT_COLUMN_MIN_WIDTH,
       maxWidth: RESULT_COLUMN_MAX_WIDTH,
     });
+    return {
+      savedSnapshot:
+        saved !== null
+          ? {
+              widths: [...applied.widths] as readonly number[],
+              hiddenColumns: new Set(applied.hiddenColumns) as ReadonlySet<number>,
+            }
+          : null,
+      widths: applied.widths,
+      hiddenColumns: applied.hiddenColumns,
+    };
   });
 
+  const [savedSnapshot, setSavedSnapshot] = useState<{
+    readonly widths: readonly number[];
+    readonly hiddenColumns: ReadonlySet<number>;
+  } | null>(() => initialState.savedSnapshot);
   const [manualHiddenColumns, setManualHiddenColumns] = useState<ReadonlySet<number>>(
-    () => initialLayout.hiddenColumns,
+    () => initialState.hiddenColumns,
   );
   const [hideAllNullActive, setHideAllNullActive] = useState(false);
   const [resultDataRef, setResultDataRef] = useState({ columns, deliveredRows });
@@ -92,22 +107,9 @@ export function useResultColumnLayout({
   const hideableAllNullColumns =
     visibleAllNull.length >= visibleColumns.length ? visibleAllNull.slice(1) : visibleAllNull;
 
-  const [columnWidths, setColumnWidths] = useState<number[]>(() => initialLayout.widths);
+  const [columnWidths, setColumnWidths] = useState<number[]>(() => initialState.widths);
   const columnWidthsRef = useRef(columnWidths);
   columnWidthsRef.current = columnWidths;
-  const manualHiddenRef = useRef(manualHiddenColumns);
-  manualHiddenRef.current = manualHiddenColumns;
-
-  function persistLayout(nextWidths: readonly number[], nextHidden: ReadonlySet<number>) {
-    if (!canPersistLayout) return;
-    saveResultColumnLayout(targetId, columnNames, {
-      widths: nextWidths,
-      hiddenColumns: nextHidden,
-      defaultWidth: RESULT_COLUMN_DEFAULT_WIDTH,
-      minWidth: RESULT_COLUMN_MIN_WIDTH,
-      maxWidth: RESULT_COLUMN_MAX_WIDTH,
-    });
-  }
 
   const frozenMaxWidth =
     visibleColumns.length > 1 && scrollportWidth > 0
@@ -135,7 +137,6 @@ export function useResultColumnLayout({
         : width,
     );
     setColumnWidths(nextWidths);
-    persistLayout(nextWidths, manualHiddenRef.current);
   }
 
   function computeAutoFitWidth(column: number): number {
@@ -158,7 +159,6 @@ export function useResultColumnLayout({
       index === column ? nextWidth : width,
     );
     setColumnWidths(nextWidths);
-    persistLayout(nextWidths, manualHiddenRef.current);
   }
 
   function autoFitVisibleColumns() {
@@ -166,7 +166,6 @@ export function useResultColumnLayout({
       hiddenColumns.has(index) ? width : computeAutoFitWidth(index),
     );
     setColumnWidths(nextWidths);
-    persistLayout(nextWidths, manualHiddenRef.current);
   }
 
   function firstVisibleIndex(hidden: ReadonlySet<number>): number {
@@ -180,8 +179,13 @@ export function useResultColumnLayout({
     firstVisible: number;
   } {
     if (hideAllNullActive && !manualHiddenColumns.has(index) && hiddenColumns.has(index)) {
+      const next = new Set(manualHiddenColumns);
+      for (const nullIndex of toggleableAllNullColumns) {
+        if (nullIndex !== index) next.add(nullIndex);
+      }
+      setManualHiddenColumns(next);
       setHideAllNullActive(false);
-      return { changed: true, firstVisible: firstVisibleIndex(manualHiddenColumns) };
+      return { changed: true, firstVisible: firstVisibleIndex(next) };
     }
     const next = new Set(manualHiddenColumns);
     let newlyHidden: number | undefined;
@@ -193,7 +197,6 @@ export function useResultColumnLayout({
       newlyHidden = index;
     }
     setManualHiddenColumns(next);
-    persistLayout(columnWidthsRef.current, next);
     return { changed: true, hiddenColumn: newlyHidden, firstVisible: firstVisibleIndex(next) };
   }
 
@@ -225,41 +228,86 @@ export function useResultColumnLayout({
     nextHidden: ReadonlySet<number>;
     firstVisible: number;
   } {
-    if (hideableAllNullColumns.length === 0) {
+    if (hideableAllNullColumns.length === 0 || toggleableAllNullColumns.length === 0) {
       return { changed: false, nextHidden: hiddenColumns, firstVisible: firstVisibleIndex(hiddenColumns) };
     }
-    const next = new Set(manualHiddenColumns);
-    for (const index of hideableAllNullColumns) {
-      next.add(index);
+    setHideAllNullActive(true);
+    const nextEffective = new Set(manualHiddenColumns);
+    for (const index of toggleableAllNullColumns) {
+      nextEffective.add(index);
     }
-    setManualHiddenColumns(next);
-    persistLayout(columnWidthsRef.current, next);
-    return { changed: true, nextHidden: next, firstVisible: firstVisibleIndex(next) };
+    return {
+      changed: true,
+      nextHidden: nextEffective,
+      firstVisible: firstVisibleIndex(nextEffective),
+    };
   }
 
   function showAllColumns(): void {
-    const empty = new Set<number>();
-    setManualHiddenColumns(empty);
+    setManualHiddenColumns(new Set());
     setHideAllNullActive(false);
-    persistLayout(columnWidthsRef.current, empty);
+  }
+
+  function saveColumnLayout(): void {
+    if (!canPersistLayout) return;
+    const widthsToSave = [...columnWidthsRef.current];
+    const hiddenToSave = new Set(hiddenColumns);
+    if (hiddenToSave.size >= columns.length) {
+      hiddenToSave.delete(0);
+    }
+    const hasChanges =
+      hiddenToSave.size > 0 ||
+      widthsToSave.some((width) => width !== RESULT_COLUMN_DEFAULT_WIDTH);
+    saveResultColumnLayout(targetId, columnNames, {
+      widths: widthsToSave,
+      hiddenColumns: hiddenToSave,
+      defaultWidth: RESULT_COLUMN_DEFAULT_WIDTH,
+      minWidth: RESULT_COLUMN_MIN_WIDTH,
+      maxWidth: RESULT_COLUMN_MAX_WIDTH,
+    });
+    if (hideAllNullActive) {
+      setManualHiddenColumns(hiddenToSave);
+      setHideAllNullActive(false);
+    }
+    setSavedSnapshot(
+      hasChanges
+        ? { widths: widthsToSave, hiddenColumns: hiddenToSave }
+        : null,
+    );
   }
 
   function resetColumnLayout(): void {
     setColumnWidths(columns.map(() => RESULT_COLUMN_DEFAULT_WIDTH));
     setManualHiddenColumns(new Set());
     setHideAllNullActive(false);
+    setSavedSnapshot(null);
     if (canPersistLayout) {
       clearResultColumnLayout(targetId, columnNames);
     }
   }
 
   const hasCustomLayout =
-    manualHiddenColumns.size > 0 ||
-    hideAllNullActive ||
+    hiddenColumns.size > 0 ||
     columnWidths.some((width) => width !== RESULT_COLUMN_DEFAULT_WIDTH);
+  const hasSavedLayout = savedSnapshot !== null;
+  const isLayoutDirty = useMemo(() => {
+    if (!savedSnapshot) {
+      return hasCustomLayout;
+    }
+    if (savedSnapshot.hiddenColumns.size !== hiddenColumns.size) {
+      return true;
+    }
+    for (const index of hiddenColumns) {
+      if (!savedSnapshot.hiddenColumns.has(index)) {
+        return true;
+      }
+    }
+    return columnWidths.some((width, index) => width !== savedSnapshot.widths[index]);
+  }, [savedSnapshot, hasCustomLayout, hiddenColumns, columnWidths]);
 
   return {
-    initialFirstVisibleCol: firstVisibleIndex(initialLayout.hiddenColumns),
+    initialFirstVisibleCol: firstVisibleIndex(initialState.hiddenColumns),
+    canPersistLayout,
     hiddenColumns,
     visibleColumns,
     frozenColumn,
@@ -267,6 +315,8 @@ export function useResultColumnLayout({
     toggleableAllNullCount: toggleableAllNullColumns.length,
     hideAllNullActive,
     hasCustomLayout,
+    hasSavedLayout,
+    isLayoutDirty,
     displayedWidth,
     adjustColumnWidth,
     autoFitColumn,
@@ -275,6 +325,7 @@ export function useResultColumnLayout({
     toggleHideAllNull,
     hideAllNullColumns,
     showAllColumns,
+    saveColumnLayout,
     resetColumnLayout,
   };
 }

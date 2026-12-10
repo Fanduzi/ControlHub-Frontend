@@ -2054,6 +2054,8 @@
       "transposedRowHeader": "第 {index} 行",
       "hideAllNullColumns": "隐藏全 NULL 列",
       "hideAllNullToggle": "隐藏全空列 ({count})",
+      "saveColumnLayout": "保存列布局",
+      "columnLayoutSaved": "列布局已保存",
       "resetColumnLayout": "重置列布局",
       "densityLabel": "行密度",
       "densityCompact": "紧凑",

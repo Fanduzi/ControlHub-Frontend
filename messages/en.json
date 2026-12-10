@@ -2054,6 +2054,8 @@
       "transposedRowHeader": "Row {index}",
       "hideAllNullColumns": "Hide all-NULL columns",
       "hideAllNullToggle": "Hide all-NULL ({count})",
+      "saveColumnLayout": "Save layout",
+      "columnLayoutSaved": "Layout saved",
       "resetColumnLayout": "Reset layout",
       "densityLabel": "Row density",
       "densityCompact": "Compact",
