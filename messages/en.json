@@ -353,6 +353,16 @@
     "notices": {
       "passwordChanged": "Password updated. Sign in with your new password.",
       "sessionsRevoked": "All active sessions were signed out. Sign in again to continue."
+    },
+    "mfa": {
+      "label": "Authenticator code",
+      "placeholder": "6-digit code",
+      "prompt": "Enter the 6-digit code from your authenticator app.",
+      "codeInvalid": "Enter the 6-digit code from your authenticator app.",
+      "invalidCode": "Invalid or already-used verification code. Enter a fresh 6-digit code.",
+      "verifySubmit": "Verify and sign in",
+      "verifying": "Verifying…",
+      "back": "Use a different account"
     }
   },
   "errors": {
@@ -379,6 +389,7 @@
       "ingestion_preview_stale": "This ingestion preview is stale. Preview again before confirming.",
       "internal_error": "The server could not complete this request.",
       "invalid_credentials": "Invalid email or password.",
+      "invalid_mfa_code": "The verification code is invalid or has already been used. Enter a fresh 6-digit code from your authenticator app.",
       "invalid_payload": "The request payload is invalid.",
       "invalid_request": "The request is invalid.",
       "last_admin_protected": "At least one active administrator account must remain enabled.",
@@ -388,6 +399,7 @@
       "machine_credential_revoked": "This machine credential has been revoked.",
       "machine_scope_denied": "This machine credential lacks the required scope.",
       "malformed_json": "The request body is not valid JSON.",
+      "mfa_required": "Enter the 6-digit verification code from your authenticator app to finish signing in.",
       "not_found": "The requested resource was not found.",
       "owner_not_found": "That owner was not found.",
       "page_out_of_range": "The requested page is outside the result range.",
@@ -809,6 +821,42 @@
         },
         "errors": {
           "incorrectCurrentPassword": "Current password is incorrect."
+        },
+        "mfa": {
+          "title": "Two-factor authentication (TOTP)",
+          "description": "Protect your operator sign-in with an RFC 6238 6-digit authenticator app code.",
+          "statusEnabled": "Enabled",
+          "statusDisabled": "Not enabled",
+          "verifiedAt": "Enabled {timestamp}",
+          "loadError": "Unable to load two-factor authentication status.",
+          "enableAction": "Enable two-factor authentication",
+          "enabling": "Preparing…",
+          "disableAction": "Disable two-factor authentication",
+          "setupTitle": "Set up your authenticator app",
+          "setupDescription": "Add the setup key or URI below to your authenticator app, then enter the 6-digit code to activate two-factor authentication.",
+          "secretLabel": "Manual setup key (Base32)",
+          "otpauthLabel": "Authenticator URI",
+          "accountMeta": "{issuer} · {account}",
+          "copySecret": "Copy key",
+          "copyUri": "Copy URI",
+          "copied": "Copied",
+          "codeLabel": "6-digit verification code",
+          "codePlaceholder": "000000",
+          "verifySubmit": "Verify and enable",
+          "verifying": "Verifying…",
+          "cancelSetup": "Cancel",
+          "disableDialogTitle": "Disable two-factor authentication",
+          "disableDialogDescription": "Confirm your current password and enter a fresh 6-digit code from your authenticator app to turn off two-factor authentication.",
+          "disableSubmit": "Disable two-factor authentication",
+          "disabling": "Disabling…",
+          "validation": {
+            "codeInvalid": "Enter a valid 6-digit code from your authenticator app.",
+            "currentPasswordRequired": "Enter your current password."
+          },
+          "feedback": {
+            "enabled": "Two-factor authentication is now enabled for your account.",
+            "disabled": "Two-factor authentication has been disabled for your account."
+          }
         }
       },
       "teamMembers": {
@@ -838,7 +886,26 @@
         "authAuditSuppressedLabel": "Suppressed untrusted bearer audits",
         "queryEvidenceFailuresLabel": "Query evidence persistence failures",
         "legacyHashCountLabel": "Legacy non-Argon2id hashes",
-        "checkedAt": "Checked {timestamp}"
+        "checkedAt": "Checked {timestamp}",
+        "workbookEngines": {
+          "title": "Workbook engine governance",
+          "description": "Metadata-only runtime posture for governed Redis, MongoDB, and ClickHouse workbook engines.",
+          "engines": {
+            "redis": "Redis",
+            "mongodb": "MongoDB",
+            "clickhouse": "ClickHouse"
+          },
+          "modes": {
+            "disabled": "Disabled",
+            "single": "Single target",
+            "multi": "Multi-target"
+          },
+          "targetCount": "{count} configured targets",
+          "invalidFiles": "{count} invalid config entries",
+          "noTargets": "No active targets configured.",
+          "targetIdPrefix": "Target #{id}",
+          "credentialRefLabel": "Ref: {ref}"
+        }
       },
       "disclosurePolicies": {
         "eyebrow": "Settings",
@@ -2760,6 +2827,9 @@
       "description": "Store and rotate AES-256-GCM encrypted read-only DSNs server-side without restarting ControlHub. Plaintext DSNs are write-only and never returned or displayed again.",
       "addButton": "Store vault secret",
       "refreshButton": "Refresh",
+      "rewrapButton": "Rewrap all secrets",
+      "rewrapping": "Rewrapping…",
+      "mixedKeysBadge": "{count} vault key versions in use",
       "emptyTitle": "No managed vault secrets",
       "emptyDescription": "Store a write-only encrypted DSN for a credential reference, or continue resolving secrets from backend environment variables.",
       "keyIdLabel": "Key {keyId}",
@@ -2790,6 +2860,12 @@
         "confirm": "Delete secret",
         "deleting": "Deleting…"
       },
+      "rewrapDialog": {
+        "title": "Rewrap managed vault secrets",
+        "description": "Re-encrypt any managed vault secrets sealed under legacy keys using the active primary AES-256-GCM master key. Secrets already sealed under the primary key are skipped without exposing plaintext DSNs.",
+        "confirm": "Rewrap secrets",
+        "rewrapping": "Rewrapping…"
+      },
       "validation": {
         "refInvalid": "Enter a valid credential reference (A–Z, 0–9, underscore, max 64 characters).",
         "dsnRequired": "Enter a read-only DSN to encrypt and store."
@@ -2797,7 +2873,8 @@
       "feedback": {
         "stored": "Stored managed vault secret for \"{ref}\".",
         "rotated": "Rotated managed vault secret for \"{ref}\". Cached connection pools were evicted.",
-        "deleted": "Deleted managed vault secret for \"{ref}\"."
+        "deleted": "Deleted managed vault secret for \"{ref}\".",
+        "rewrapped": "Rewrapped {rewrappedCount} of {totalCount} vault secrets under primary key {primaryKeyId} ({skippedCount} skipped)."
       }
     }
   },
@@ -3205,7 +3282,8 @@
       "disabled": "Disabled"
     },
     "badges": {
-      "you": "You"
+      "you": "You",
+      "mfa": "MFA"
     },
     "empty": {
       "title": "No matching team members",
@@ -3215,6 +3293,7 @@
       "addMember": "Add member",
       "edit": "Edit",
       "resetPassword": "Reset password",
+      "resetMfa": "Reset MFA",
       "revokeSessions": "Revoke sessions",
       "cancel": "Cancel",
       "dismiss": "Dismiss"
@@ -3252,6 +3331,12 @@
       "submit": "Revoke sessions",
       "submitting": "Revoking…"
     },
+    "resetMfa": {
+      "title": "Reset two-factor authentication",
+      "description": "Disable two-factor authentication for {email} and revoke all active sessions? They will sign in with password only until they re-enroll.",
+      "submit": "Reset MFA",
+      "submitting": "Resetting…"
+    },
     "selfSafeguard": {
       "useAccountSecurity": "Use Account security on Settings to manage your own password or sessions.",
       "roleAndStatusLocked": "You cannot demote or disable your own administrator account."
@@ -3266,7 +3351,8 @@
       "created": "Created operator account {email}.",
       "updated": "Updated operator account {email}.",
       "passwordReset": "Password reset for {email}. Active sessions were revoked.",
-      "sessionsRevoked": "Revoked all active sessions for {email}."
+      "sessionsRevoked": "Revoked all active sessions for {email}.",
+      "mfaReset": "Reset two-factor authentication and revoked active sessions for {email}."
     }
   },
   "webhookManagement": {

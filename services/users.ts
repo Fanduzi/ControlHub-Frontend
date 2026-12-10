@@ -8,6 +8,10 @@ import type {
   RevokeOwnSessionsRequest,
   SessionMutationResponse,
   UpdateUserRequest,
+  UserMfaTotpDisableRequest,
+  UserMfaTotpEnrollResponse,
+  UserMfaTotpStatus,
+  UserMfaTotpVerifyRequest,
 } from "@/types/user-admin";
 
 export function listManagedUsers(
@@ -98,4 +102,54 @@ export function revokeOwnSessions(
       currentPassword: input.currentPassword,
     }),
   });
+}
+
+export function getOwnMfaTotpStatus(options?: {
+  signal?: AbortSignal;
+}): Promise<UserMfaTotpStatus> {
+  return options?.signal
+    ? apiClient<UserMfaTotpStatus>("/me/mfa/totp", { signal: options.signal })
+    : apiClient<UserMfaTotpStatus>("/me/mfa/totp");
+}
+
+export function enrollOwnMfaTotp(): Promise<UserMfaTotpEnrollResponse> {
+  return apiClient<UserMfaTotpEnrollResponse>("/me/mfa/totp/enroll", {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function verifyOwnMfaTotp(
+  input: UserMfaTotpVerifyRequest,
+): Promise<UserMfaTotpStatus> {
+  return apiClient<UserMfaTotpStatus>("/me/mfa/totp/verify", {
+    method: "POST",
+    body: JSON.stringify({
+      code: input.code.trim(),
+    }),
+  });
+}
+
+export function disableOwnMfaTotp(
+  input: UserMfaTotpDisableRequest,
+): Promise<UserMfaTotpStatus> {
+  return apiClient<UserMfaTotpStatus>("/me/mfa/totp/disable", {
+    method: "POST",
+    body: JSON.stringify({
+      currentPassword: input.currentPassword,
+      code: input.code.trim(),
+    }),
+  });
+}
+
+export function resetManagedUserMfa(
+  userId: number,
+): Promise<SessionMutationResponse> {
+  return apiClient<SessionMutationResponse>(
+    `/admin/users/${userId}/reset-mfa`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
 }

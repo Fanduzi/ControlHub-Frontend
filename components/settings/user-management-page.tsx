@@ -9,6 +9,8 @@ import {
   Pencil,
   Search,
   Shield,
+  ShieldCheck,
+  ShieldOff,
   UserPlus,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -16,28 +18,15 @@ import { useTranslations } from "use-intl";
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
-import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  ConfirmUserActionDialog,
+  CreateUserDialog,
+  EditUserDialog,
+  ResetPasswordDialog,
+} from "@/components/settings/user-management-dialogs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAdminRole } from "@/lib/auth-role";
@@ -47,6 +36,7 @@ import { ApiError } from "@/services/api-client";
 import {
   createManagedUser,
   listManagedUsers,
+  resetManagedUserMfa,
   revokeManagedUserSessions,
   updateManagedUser,
 } from "@/services/users";
@@ -116,6 +106,12 @@ export function UserManagementPage() {
   // Revoke sessions dialog
   const [revokeTarget, setRevokeTarget] = useState<ManagedUser | null>(null);
   const [revokeSubmitting, setRevokeSubmitting] = useState(false);
+
+  // Reset MFA dialog
+  const [resetMfaTarget, setResetMfaTarget] = useState<ManagedUser | null>(
+    null,
+  );
+  const [resetMfaSubmitting, setResetMfaSubmitting] = useState(false);
 
   const usersQuery = useQuery({
     queryKey: ["admin-users", searchQuery.trim(), roleFilter, statusFilter],
@@ -323,6 +319,24 @@ export function UserManagementPage() {
       setBannerError(formatApiError(err));
     } finally {
       setRevokeSubmitting(false);
+    }
+  }
+
+  async function handleConfirmResetMfa() {
+    if (!resetMfaTarget) return;
+    setResetMfaSubmitting(true);
+    try {
+      await resetManagedUserMfa(resetMfaTarget.id);
+      const email = resetMfaTarget.email;
+      setResetMfaTarget(null);
+      setBannerError(null);
+      setFeedback(t("feedback.mfaReset", { email }));
+      await refreshUsers();
+    } catch (err) {
+      setResetMfaTarget(null);
+      setBannerError(formatApiError(err));
+    } finally {
+      setResetMfaSubmitting(false);
     }
   }
 
@@ -560,6 +574,16 @@ export function UserManagementPage() {
                               {t("badges.you")}
                             </Badge>
                           ) : null}
+                          {user.mfaEnabled === true ? (
+                            <Badge
+                              variant="secondary"
+                              data-testid={`managed-user-mfa-badge-${user.id}`}
+                              className="inline-flex items-center gap-1 text-[11px]"
+                            >
+                              <ShieldCheck className="size-3" aria-hidden />
+                              {t("badges.mfa")}
+                            </Badge>
+                          ) : null}
                         </div>
                         <p className="font-mono text-xs text-muted-foreground">
                           {user.email}
@@ -614,6 +638,18 @@ export function UserManagementPage() {
                             <KeyRound className="size-3" aria-hidden />
                             {t("actions.resetPassword")}
                           </Button>
+                          {!self && user.mfaEnabled === true ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              data-testid={`reset-mfa-button-${user.id}`}
+                              onClick={() => setResetMfaTarget(user)}
+                            >
+                              <ShieldOff className="size-3" aria-hidden />
+                              {t("actions.resetMfa")}
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             variant="outline"
@@ -638,8 +674,7 @@ export function UserManagementPage() {
         )}
       </DetailPanel>
 
-      {/* Add Member Dialog */}
-      <Dialog
+      <CreateUserDialog
         open={createOpen}
         onOpenChange={(open) => {
           if (!createSubmitting) {
@@ -647,360 +682,86 @@ export function UserManagementPage() {
             if (!open) resetCreateForm();
           }
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("create.title")}</DialogTitle>
-            <DialogDescription>{t("create.description")}</DialogDescription>
-          </DialogHeader>
-          <form className="space-y-4" onSubmit={handleCreateSubmit} noValidate>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="create-user-email"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.email")}
-              </label>
-              <Input
-                id="create-user-email"
-                type="email"
-                autoComplete="off"
-                value={createEmail}
-                onChange={(e) => setCreateEmail(e.target.value)}
-                disabled={createSubmitting}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="create-user-name"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.displayName")}
-              </label>
-              <Input
-                id="create-user-name"
-                type="text"
-                value={createDisplayName}
-                onChange={(e) => setCreateDisplayName(e.target.value)}
-                disabled={createSubmitting}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="create-user-role"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.role")}
-              </label>
-              <select
-                id="create-user-role"
-                value={createRole}
-                onChange={(e) =>
-                  setCreateRole(e.target.value as ManagedUserRole)
-                }
-                disabled={createSubmitting}
-                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-              >
-                <option value="editor">{t("roles.editor")}</option>
-                <option value="viewer">{t("roles.viewer")}</option>
-                <option value="admin">{t("roles.admin")}</option>
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="create-user-password"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.initialPassword")}
-              </label>
-              <Input
-                id="create-user-password"
-                type="password"
-                autoComplete="new-password"
-                value={createPassword}
-                onChange={(e) => setCreatePassword(e.target.value)}
-                disabled={createSubmitting}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="create-user-confirm"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.confirmPassword")}
-              </label>
-              <Input
-                id="create-user-confirm"
-                type="password"
-                autoComplete="new-password"
-                value={createConfirm}
-                onChange={(e) => setCreateConfirm(e.target.value)}
-                disabled={createSubmitting}
-              />
-            </div>
+        email={createEmail}
+        onEmailChange={setCreateEmail}
+        displayName={createDisplayName}
+        onDisplayNameChange={setCreateDisplayName}
+        role={createRole}
+        onRoleChange={setCreateRole}
+        password={createPassword}
+        onPasswordChange={setCreatePassword}
+        confirmPassword={createConfirm}
+        onConfirmPasswordChange={setCreateConfirm}
+        error={createError}
+        submitting={createSubmitting}
+        onSubmit={handleCreateSubmit}
+      />
 
-            {createError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {createError}
-              </p>
-            ) : null}
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setCreateOpen(false)}
-                disabled={createSubmitting}
-              >
-                {t("actions.cancel")}
-              </Button>
-              <Button type="submit" disabled={createSubmitting}>
-                <StablePendingLabel
-                  pending={createSubmitting}
-                  idle={t("create.submit")}
-                  pendingLabel={t("create.submitting")}
-                />
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Member Dialog */}
-      <Dialog
-        open={editTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !editSubmitting) {
-            setEditTarget(null);
-            setEditError(null);
-          }
+      <EditUserDialog
+        target={editTarget}
+        isSelf={editTarget ? isSelf(editTarget) : false}
+        onClose={() => {
+          setEditTarget(null);
+          setEditError(null);
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("edit.title")}</DialogTitle>
-            <DialogDescription>
-              {editTarget ? editTarget.email : ""}
-            </DialogDescription>
-          </DialogHeader>
-          {editTarget ? (
-            <form className="space-y-4" onSubmit={handleEditSubmit} noValidate>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="edit-user-name"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {t("fields.displayName")}
-                </label>
-                <Input
-                  id="edit-user-name"
-                  type="text"
-                  value={editDisplayName}
-                  onChange={(e) => setEditDisplayName(e.target.value)}
-                  disabled={editSubmitting}
-                />
-              </div>
+        displayName={editDisplayName}
+        onDisplayNameChange={setEditDisplayName}
+        role={editRole}
+        onRoleChange={setEditRole}
+        isActive={editActive}
+        onIsActiveChange={setEditActive}
+        error={editError}
+        submitting={editSubmitting}
+        onSubmit={handleEditSubmit}
+      />
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="edit-user-role"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {t("fields.role")}
-                </label>
-                <select
-                  id="edit-user-role"
-                  value={editRole}
-                  onChange={(e) =>
-                    setEditRole(e.target.value as ManagedUserRole)
-                  }
-                  disabled={editSubmitting || isSelf(editTarget)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
-                >
-                  <option value="editor">{t("roles.editor")}</option>
-                  <option value="viewer">{t("roles.viewer")}</option>
-                  <option value="admin">{t("roles.admin")}</option>
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="edit-user-status"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {t("fields.status")}
-                </label>
-                <select
-                  id="edit-user-status"
-                  value={editActive ? "active" : "disabled"}
-                  onChange={(e) => setEditActive(e.target.value === "active")}
-                  disabled={editSubmitting || isSelf(editTarget)}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground disabled:opacity-60"
-                >
-                  <option value="active">{t("status.active")}</option>
-                  <option value="disabled">{t("status.disabled")}</option>
-                </select>
-              </div>
-
-              {isSelf(editTarget) ? (
-                <p className="text-xs text-muted-foreground">
-                  {t("selfSafeguard.roleAndStatusLocked")}
-                </p>
-              ) : (
-                <p className="text-xs text-muted-foreground">
-                  {t("edit.sessionInvalidationHint")}
-                </p>
-              )}
-
-              {editError ? (
-                <p role="alert" className="text-sm text-destructive">
-                  {editError}
-                </p>
-              ) : null}
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setEditTarget(null)}
-                  disabled={editSubmitting}
-                >
-                  {t("actions.cancel")}
-                </Button>
-                <Button type="submit" disabled={editSubmitting}>
-                  <StablePendingLabel
-                    pending={editSubmitting}
-                    idle={t("edit.submit")}
-                    pendingLabel={t("edit.submitting")}
-                  />
-                </Button>
-              </DialogFooter>
-            </form>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-
-      {/* Reset Password Dialog */}
-      <Dialog
-        open={resetTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !resetSubmitting) {
-            setResetTarget(null);
-            setResetPassword("");
-            setResetConfirm("");
-            setResetError(null);
-          }
+      <ResetPasswordDialog
+        target={resetTarget}
+        onClose={() => {
+          setResetTarget(null);
+          setResetPassword("");
+          setResetConfirm("");
+          setResetError(null);
         }}
-      >
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("resetPassword.title")}</DialogTitle>
-            <DialogDescription>
-              {resetTarget
-                ? t("resetPassword.description", { email: resetTarget.email })
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <form className="space-y-4" onSubmit={handleResetSubmit} noValidate>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="reset-user-password"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.newPassword")}
-              </label>
-              <Input
-                id="reset-user-password"
-                type="password"
-                autoComplete="new-password"
-                value={resetPassword}
-                onChange={(e) => setResetPassword(e.target.value)}
-                disabled={resetSubmitting}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label
-                htmlFor="reset-user-confirm"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.confirmPassword")}
-              </label>
-              <Input
-                id="reset-user-confirm"
-                type="password"
-                autoComplete="new-password"
-                value={resetConfirm}
-                onChange={(e) => setResetConfirm(e.target.value)}
-                disabled={resetSubmitting}
-              />
-            </div>
+        password={resetPassword}
+        onPasswordChange={setResetPassword}
+        confirmPassword={resetConfirm}
+        onConfirmPasswordChange={setResetConfirm}
+        error={resetError}
+        submitting={resetSubmitting}
+        onSubmit={handleResetSubmit}
+      />
 
-            {resetError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {resetError}
-              </p>
-            ) : null}
+      <ConfirmUserActionDialog
+        target={revokeTarget}
+        onClose={() => setRevokeTarget(null)}
+        title={t("revokeSessions.title")}
+        description={
+          revokeTarget
+            ? t("revokeSessions.description", { email: revokeTarget.email })
+            : ""
+        }
+        submitLabel={t("revokeSessions.submit")}
+        submittingLabel={t("revokeSessions.submitting")}
+        submitting={revokeSubmitting}
+        onConfirm={() => void handleConfirmRevoke()}
+      />
 
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setResetTarget(null)}
-                disabled={resetSubmitting}
-              >
-                {t("actions.cancel")}
-              </Button>
-              <Button type="submit" disabled={resetSubmitting}>
-                <StablePendingLabel
-                  pending={resetSubmitting}
-                  idle={t("resetPassword.submit")}
-                  pendingLabel={t("resetPassword.submitting")}
-                />
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* Revoke Sessions Confirmation */}
-      <AlertDialog
-        open={revokeTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !revokeSubmitting) {
-            setRevokeTarget(null);
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("revokeSessions.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {revokeTarget
-                ? t("revokeSessions.description", { email: revokeTarget.email })
-                : ""}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={revokeSubmitting}>
-              {t("actions.cancel")}
-            </AlertDialogCancel>
-            <AlertDialogAction
-              variant="destructive"
-              disabled={revokeSubmitting}
-              onClick={(event) => {
-                event.preventDefault();
-                void handleConfirmRevoke();
-              }}
-            >
-              <StablePendingLabel
-                pending={revokeSubmitting}
-                idle={t("revokeSessions.submit")}
-                pendingLabel={t("revokeSessions.submitting")}
-              />
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmUserActionDialog
+        target={resetMfaTarget}
+        onClose={() => setResetMfaTarget(null)}
+        title={t("resetMfa.title")}
+        description={
+          resetMfaTarget
+            ? t("resetMfa.description", { email: resetMfaTarget.email })
+            : ""
+        }
+        submitLabel={t("resetMfa.submit")}
+        submittingLabel={t("resetMfa.submitting")}
+        submitting={resetMfaSubmitting}
+        confirmTestId="confirm-reset-mfa-button"
+        onConfirm={() => void handleConfirmResetMfa()}
+      />
     </div>
   );
 }

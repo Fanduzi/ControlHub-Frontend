@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-10
+
+### Added
+
+- **Vault master-key rewrap UI (`/settings/query-credentials`)**: Mixed-key indicator badge when managed vault secrets span multiple `keyId`s, one-click **"Rewrap all secrets"** action with confirmation (`POST /api/proxy/admin/query-credential-secrets/rewrap`), summary banner reporting `primaryKeyId` and aggregate counts (`rewrappedCount` / `skippedCount` / `totalCount`), and immediate list refresh with zero plaintext DSN exposure.
+- **Optional RFC 6238 TOTP MFA**:
+  - **Login challenge (`/login`)**: Keeps the default email/password form uncluttered for non-MFA operators and smoothly reveals a focused 6-digit authenticator code step on `401 mfa_required`, with retry feedback on `401 invalid_mfa_code` while preserving entered credentials.
+  - **Self-service enrollment & disable (`/settings` Account Security)**: Live MFA status badge + `verifiedAt`, zero-dependency Base32 manual setup key and `otpauth://` URI copy controls, 6-digit verification (`POST /api/proxy/me/mfa/totp/verify`), and password + TOTP disable flow (`POST /api/proxy/me/mfa/totp/disable`) preserving active operator sessions on validation/credential errors.
+  - **Admin MFA status & reset (`/settings/users`)**: Per-user `MFA` badge and non-self **"Reset MFA"** confirmation flow (`POST /api/proxy/admin/users/{id}/reset-mfa`) that disables TOTP and revokes active sessions.
+- **Multi-target workbook engine diagnostics (`/settings`)**: Admin-only **Workbook engine governance** panel backed by `GET /api/proxy/ops/workbook-engines`, displaying `Redis`, `MongoDB`, and `ClickHouse` modes (`Disabled` / `Single target` / `Multi-target`), invalid-config warnings, and metadata-only target summaries (`targetId`, `environment`, `credentialRef`, `capabilities` chips).
+- **Controlled error-code parity (79/79) & bilingual i18n**: Added `mfa_required` and `invalid_mfa_code` to `lib/controlled-error-codes.ts` and full `en` / `zh-CN` ICU-audited translations.
+
 ### Changed
 
 - **Query Workbench structural decomposition (v0.9.0 Wave 4A)**: Decomposed the four largest Query Workbench monolith components (`> 1,000` lines each) into focused, acyclic modules while preserving all public exports, prop contracts, `data-testid` hooks, ARIA semantics, and user-visible workflows:
@@ -14,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `components/query/query-result-table.tsx` split into `components/query/result-table/` (shared helpers & FK eligibility, result toolbar / page-view filter / selection stats, virtualized grid table & cell renderer, and core `ResultTable` orchestrator).
   - `components/query/query-saved-statements.tsx` split into `components/query/saved-statements/` (saved statement list row, parameter declarations form, and create/edit/delete dialogs).
   - `components/query/query-workbench.tsx` split into `components/query/workbench/` (target discovery/search/URL-sync hook, objects pane persistence/resize hook, context bar, and desktop/mobile objects explorer).
+- **Team Members dialog extraction**: Extracted create, edit, password-reset, and confirmation dialogs from `components/settings/user-management-page.tsx` into `components/settings/user-management-dialogs.tsx` with scrollable `max-h-[90vh]` dialog containers.
 
 ## [0.8.0] - 2026-12-10
 
@@ -85,7 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Governed Multi-Engine Query Workbench (`/query`)**: Read-only execution across MySQL, TiDB, PostgreSQL, ClickHouse, Redis, and MongoDB with schema explorer, native Explain plans, governed result paging, parameterized saved statements, FK related-record navigation, PostgreSQL lock evidence, and OCC-persisted multi-tab worksheets.
 - **Git service catalog & deployment investigations**: Service catalog declarations, topology coverage evidence (distinguishing truncated coverage from confirmed absence), and immutable investigation captures.
 
-[Unreleased]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.5.0...v0.6.0

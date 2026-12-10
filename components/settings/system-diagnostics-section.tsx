@@ -5,6 +5,7 @@ import { Activity, RefreshCw } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
+import { WorkbookEnginesDiagnostics } from "@/components/settings/workbook-engines-diagnostics";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -140,6 +141,10 @@ export function SystemDiagnosticsSection() {
               </p>
             </div>
           </div>
+
+          {data.workbookEngines ? (
+            <WorkbookEnginesDiagnostics diagnostics={data.workbookEngines} />
+          ) : null}
 
           <p className="text-xs text-muted-foreground">
             {t("checkedAt", { timestamp: formatDateTime(data.fetchedAt, locale) })}

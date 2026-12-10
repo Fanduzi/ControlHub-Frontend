@@ -1,7 +1,7 @@
 "use client";
 
-import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { KeyRound, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { KeyRound, Layers, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { EmptyState } from "@/components/blocks/empty-state";
@@ -33,6 +33,7 @@ import { ApiError } from "@/services/api-client";
 import {
   deleteManagedCredentialSecret,
   listManagedCredentialSecrets,
+  rewrapManagedCredentialSecrets,
   upsertManagedCredentialSecret,
 } from "@/services/query-credentials";
 import type { QueryCredentialSecretSummary } from "@/types/query-credential";
@@ -70,6 +71,15 @@ export function ManagedVaultSecretsSection({
   const [deleteTarget, setDeleteTarget] =
     useState<QueryCredentialSecretSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  const [rewrapOpen, setRewrapOpen] = useState(false);
+  const [rewrapping, setRewrapping] = useState(false);
+
+  const distinctKeyIds = useMemo(
+    () => [...new Set(items.map((item) => item.keyId).filter(Boolean))],
+    [items],
+  );
+  const hasMixedKeys = distinctKeyIds.length > 1;
 
   const fetchControllerRef = useRef<AbortController | null>(null);
 
@@ -185,6 +195,35 @@ export function ManagedVaultSecretsSection({
     }
   }
 
+  async function handleConfirmRewrap() {
+    setRewrapping(true);
+    setFeedback(null);
+    setBannerError(null);
+    try {
+      const result = await rewrapManagedCredentialSecrets();
+      setRewrapOpen(false);
+      setFeedback(
+        t("vault.feedback.rewrapped", {
+          primaryKeyId: result.primaryKeyId,
+          rewrappedCount: result.rewrappedCount,
+          skippedCount: result.skippedCount,
+          totalCount: result.totalCount,
+        }),
+      );
+      await loadSecrets();
+      onSecretsChanged();
+    } catch (err) {
+      setRewrapOpen(false);
+      setBannerError(
+        err instanceof ApiError
+          ? controlledErrorCopy(tErrors, err)
+          : tErrors("unavailable"),
+      );
+    } finally {
+      setRewrapping(false);
+    }
+  }
+
   return (
     <section
       aria-labelledby="managed-vault-secrets-title"
@@ -193,7 +232,7 @@ export function ManagedVaultSecretsSection({
     >
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <KeyRound className="size-4 text-primary" aria-hidden />
             <h2
               id="managed-vault-secrets-title"
@@ -201,21 +240,45 @@ export function ManagedVaultSecretsSection({
             >
               {t("vault.title")}
             </h2>
+            {hasMixedKeys ? (
+              <Badge
+                variant="outline"
+                data-testid="vault-mixed-keys-badge"
+                className="border-amber-500/40 bg-amber-500/10 text-[11px] text-amber-700 dark:text-amber-300"
+              >
+                {t("vault.mixedKeysBadge", { count: distinctKeyIds.length })}
+              </Badge>
+            ) : null}
           </div>
           <p className="text-xs text-muted-foreground max-w-2xl">
             {t("vault.description")}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={loading}
+            disabled={loading || rewrapping}
             onClick={() => void loadSecrets()}
           >
             <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
             {t("vault.refreshButton")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid="vault-rewrap-button"
+            disabled={loading || rewrapping}
+            onClick={() => setRewrapOpen(true)}
+          >
+            <Layers className="mr-1.5 size-3.5" aria-hidden />
+            <StablePendingLabel
+              pending={rewrapping}
+              idle={t("vault.rewrapButton")}
+              pendingLabel={t("vault.rewrapping")}
+            />
           </Button>
           <Button type="button" size="sm" onClick={openStoreDialog}>
             <Plus className="mr-1.5 size-3.5" aria-hidden />
@@ -324,7 +387,7 @@ export function ManagedVaultSecretsSection({
           }
         }}
       >
-        <DialogContent className="sm:max-w-lg">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>
               {rotateMode
@@ -416,7 +479,7 @@ export function ManagedVaultSecretsSection({
           }
         }}
       >
-        <AlertDialogContent>
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
           <AlertDialogHeader>
             <AlertDialogTitle>{t("vault.deleteDialog.title")}</AlertDialogTitle>
             <AlertDialogDescription>
@@ -447,6 +510,44 @@ export function ManagedVaultSecretsSection({
                 pending={deleting}
                 idle={t("vault.deleteDialog.confirm")}
                 pendingLabel={t("vault.deleteDialog.deleting")}
+              />
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Master-key rewrap confirmation dialog */}
+      <AlertDialog
+        open={rewrapOpen}
+        onOpenChange={(open) => {
+          if (!rewrapping) {
+            setRewrapOpen(open);
+          }
+        }}
+      >
+        <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("vault.rewrapDialog.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("vault.rewrapDialog.description")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={rewrapping}>
+              {t("vault.dialog.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={rewrapping}
+              data-testid="vault-rewrap-confirm"
+              onClick={(event) => {
+                event.preventDefault();
+                void handleConfirmRewrap();
+              }}
+            >
+              <StablePendingLabel
+                pending={rewrapping}
+                idle={t("vault.rewrapDialog.confirm")}
+                pendingLabel={t("vault.rewrapDialog.rewrapping")}
               />
             </AlertDialogAction>
           </AlertDialogFooter>

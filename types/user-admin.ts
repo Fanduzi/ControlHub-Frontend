@@ -8,6 +8,7 @@ export type ManagedUser = {
   displayName: string;
   role: ManagedUserRole;
   isActive: boolean;
+  mfaEnabled?: boolean;
   createdAt: string;
 };
 
@@ -45,6 +46,29 @@ export type RevokeOwnSessionsRequest = {
 };
 
 export type SessionMutationResponse = {
-  status: "revoked" | "password_changed";
+  status: "revoked" | "password_changed" | "mfa_reset";
   sessionsRevoked: boolean;
+};
+
+export type UserMfaTotpStatus = {
+  enabled: boolean;
+  enrolledAt: string | null;
+  verifiedAt: string | null;
+};
+
+export type UserMfaTotpEnrollResponse = {
+  secret: string;
+  otpauthUrl: string;
+  issuer: string;
+  account: string;
+  enrolledAt: string;
+};
+
+export type UserMfaTotpVerifyRequest = {
+  code: string;
+};
+
+export type UserMfaTotpDisableRequest = {
+  currentPassword: string;
+  code: string;
 };

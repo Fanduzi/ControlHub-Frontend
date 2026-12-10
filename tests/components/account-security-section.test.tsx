@@ -9,6 +9,7 @@ vi.mock("@/services/users", async () => {
     ...actual,
     changeOwnPassword: vi.fn(),
     revokeOwnSessions: vi.fn(),
+    getOwnMfaTotpStatus: vi.fn(),
   };
 });
 
@@ -16,10 +17,15 @@ import { OperatorSessionProvider } from "@/components/providers/operator-session
 import { AccountSecuritySection } from "@/components/settings/account-security-section";
 import enMessages from "@/messages/en.json";
 import { ApiError } from "@/services/api-client";
-import { changeOwnPassword, revokeOwnSessions } from "@/services/users";
+import {
+  changeOwnPassword,
+  getOwnMfaTotpStatus,
+  revokeOwnSessions,
+} from "@/services/users";
 
 const mockChangePassword = vi.mocked(changeOwnPassword);
 const mockRevokeOwnSessions = vi.mocked(revokeOwnSessions);
+const mockGetOwnMfaTotpStatus = vi.mocked(getOwnMfaTotpStatus);
 
 function renderSection() {
   return render(
@@ -43,6 +49,11 @@ describe("AccountSecuritySection", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockGetOwnMfaTotpStatus.mockResolvedValue({
+      enabled: false,
+      enrolledAt: null,
+      verifiedAt: null,
+    });
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     Object.defineProperty(window, "location", {

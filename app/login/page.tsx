@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useRouter } from "@/lib/router";
@@ -40,10 +40,21 @@ export default function LoginPage() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [mfaChallenge, setMfaChallenge] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
+  const totpInputRef = useRef<HTMLInputElement | null>(null);
   const [oidcProvider, setOidcProvider] = useState<{
     enabled: boolean;
     displayName: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (!mfaChallenge) return;
+    const focusTimer = window.setTimeout(() => {
+      totpInputRef.current?.focus();
+    }, 0);
+    return () => window.clearTimeout(focusTimer);
+  }, [mfaChallenge]);
 
   useEffect(() => {
     let active = true;
@@ -105,26 +116,76 @@ export default function LoginPage() {
     },
   });
 
+  function resetMfaStep() {
+    setMfaChallenge(false);
+    setTotpCode("");
+    setError(null);
+    setNotice(null);
+  }
+
   async function onSubmit(values: LoginValues) {
     setError(null);
     setNotice(null);
+
+    const normalizedTotp = totpCode.replace(/\D/g, "").trim();
+    if (mfaChallenge && !/^\d{6}$/.test(normalizedTotp)) {
+      setError(t("mfa.codeInvalid"));
+      totpInputRef.current?.focus();
+      return;
+    }
 
     try {
       // Same-origin BFF login: the server seals the Backend Bearer Credential
       // into an HttpOnly Operator Session cookie. The response body carries
       // presentation identity and role — never a bearer token.
+      const payload: {
+        email: string;
+        password: string;
+        totpCode?: string;
+      } = {
+        email: values.email,
+        password: values.password,
+      };
+      if (mfaChallenge) {
+        payload.totpCode = normalizedTotp;
+      }
+
       const response = await fetch("/api/operator-session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: values.email,
-          password: values.password,
-        }),
+        body: JSON.stringify(payload),
         cache: "no-store",
       });
 
       if (!response.ok) {
+        let errorCode: string | undefined;
+        if (typeof response.json === "function") {
+          try {
+            const parsed = (await response.json()) as { error?: unknown };
+            if (typeof parsed?.error === "string") {
+              errorCode = parsed.error;
+            }
+          } catch {
+            // Non-JSON error body
+          }
+        }
+
         if (response.status === 401) {
+          if (errorCode === "mfa_required") {
+            setMfaChallenge(true);
+            setTotpCode("");
+            setNotice(t("mfa.prompt"));
+            return;
+          }
+          if (errorCode === "invalid_mfa_code") {
+            setMfaChallenge(true);
+            setTotpCode("");
+            setError(t("mfa.invalidCode"));
+            window.setTimeout(() => totpInputRef.current?.focus(), 0);
+            return;
+          }
+          setMfaChallenge(false);
+          setTotpCode("");
           setError(t("errors.invalidCredentials"));
           return;
         }
@@ -222,6 +283,8 @@ export default function LoginPage() {
                 <Input
                   id="email"
                   type="email"
+                  readOnly={mfaChallenge}
+                  className={mfaChallenge ? "bg-muted/40" : undefined}
                   aria-invalid={Boolean(form.formState.errors.email) || undefined}
                   {...form.register("email")}
                 />
@@ -242,6 +305,8 @@ export default function LoginPage() {
                 <Input
                   id="password"
                   type="password"
+                  readOnly={mfaChallenge}
+                  className={mfaChallenge ? "bg-muted/40" : undefined}
                   aria-invalid={Boolean(form.formState.errors.password) || undefined}
                   {...form.register("password")}
                 />
@@ -251,6 +316,35 @@ export default function LoginPage() {
                   </p>
                 ) : null}
               </div>
+
+              {mfaChallenge ? (
+                <div className="ch-arrival space-y-2" data-testid="login-mfa-challenge">
+                  <label
+                    className="text-sm font-medium text-foreground"
+                    htmlFor="totp-code"
+                  >
+                    {t("mfa.label")}
+                  </label>
+                  <Input
+                    ref={totpInputRef}
+                    id="totp-code"
+                    name="totpCode"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={6}
+                    pattern="[0-9]{6}"
+                    placeholder={t("mfa.placeholder")}
+                    data-testid="login-totp-input"
+                    className="font-mono tracking-[0.25em]"
+                    value={totpCode}
+                    onChange={(e) =>
+                      setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6))
+                    }
+                    disabled={form.formState.isSubmitting}
+                  />
+                </div>
+              ) : null}
 
               {notice ? (
                 <p
@@ -275,10 +369,26 @@ export default function LoginPage() {
               >
                 <StablePendingLabel
                   pending={form.formState.isSubmitting}
-                  idle={t("form.submit")}
-                  pendingLabel={t("form.submitting")}
+                  idle={mfaChallenge ? t("mfa.verifySubmit") : t("form.submit")}
+                  pendingLabel={
+                    mfaChallenge ? t("mfa.verifying") : t("form.submitting")
+                  }
                 />
               </Button>
+
+              {mfaChallenge ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="w-full"
+                  data-testid="login-mfa-back"
+                  disabled={form.formState.isSubmitting}
+                  onClick={resetMfaStep}
+                >
+                  {t("mfa.back")}
+                </Button>
+              ) : null}
             </form>
 
             {oidcProvider?.enabled ? (

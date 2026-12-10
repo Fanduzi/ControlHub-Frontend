@@ -8,10 +8,15 @@ import { apiClient } from "@/services/api-client";
 import {
   changeOwnPassword,
   createManagedUser,
+  disableOwnMfaTotp,
+  enrollOwnMfaTotp,
+  getOwnMfaTotpStatus,
   listManagedUsers,
+  resetManagedUserMfa,
   revokeManagedUserSessions,
   revokeOwnSessions,
   updateManagedUser,
+  verifyOwnMfaTotp,
 } from "@/services/users";
 
 const mockApiClient = vi.mocked(apiClient);
@@ -118,6 +123,41 @@ describe("users service", () => {
           method: "PATCH",
           body: JSON.stringify({ role: "viewer" }),
         },
+      ],
+    ]);
+  });
+
+  it("calls self-service TOTP MFA and admin reset-mfa endpoints with trimmed codes and strict payloads", async () => {
+    const controller = new AbortController();
+    await getOwnMfaTotpStatus({ signal: controller.signal });
+    await enrollOwnMfaTotp();
+    await verifyOwnMfaTotp({ code: " 123456 " });
+    await disableOwnMfaTotp({
+      currentPassword: "CurrentPass1!",
+      code: " 654321 ",
+    });
+    await resetManagedUserMfa(22);
+
+    expect(mockApiClient.mock.calls).toEqual([
+      ["/me/mfa/totp", { signal: controller.signal }],
+      ["/me/mfa/totp/enroll", { method: "POST", body: JSON.stringify({}) }],
+      [
+        "/me/mfa/totp/verify",
+        { method: "POST", body: JSON.stringify({ code: "123456" }) },
+      ],
+      [
+        "/me/mfa/totp/disable",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            currentPassword: "CurrentPass1!",
+            code: "654321",
+          }),
+        },
+      ],
+      [
+        "/admin/users/22/reset-mfa",
+        { method: "POST", body: JSON.stringify({}) },
       ],
     ]);
   });

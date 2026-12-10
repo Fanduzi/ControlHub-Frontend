@@ -3,6 +3,7 @@ import type {
   QueryConnectionTestResult,
   QueryCredentialBatchStatusResponse,
   QueryCredentialSecretListResponse,
+  QueryCredentialSecretRewrapResult,
   QueryCredentialSecretSummary,
   QueryCredentialStatusResponse,
   QueryCredentialUpsertRequest,
@@ -181,4 +182,19 @@ export function deleteManagedCredentialSecret(
   return apiClient<void>(`/admin/query-credential-secrets/${ref}`, {
     method: "DELETE",
   });
+}
+
+/**
+ * Re-encrypt any managed credential secrets sealed under legacy vault keys
+ * using the active primary AES-256-GCM master key. Returns aggregate counts
+ * only — never exposes plaintext DSNs or ciphertexts.
+ */
+export function rewrapManagedCredentialSecrets(): Promise<QueryCredentialSecretRewrapResult> {
+  return apiClient<QueryCredentialSecretRewrapResult>(
+    "/admin/query-credential-secrets/rewrap",
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
 }

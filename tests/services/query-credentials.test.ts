@@ -14,6 +14,7 @@ import {
   deleteQueryCredential,
   getQueryCredential,
   listManagedCredentialSecrets,
+  rewrapManagedCredentialSecrets,
   saveQueryCredential,
   testQueryConnection,
   upsertManagedCredentialSecret,
@@ -489,6 +490,22 @@ describe("managed credential secrets vault API", () => {
       { method: "DELETE" },
     );
   });
+
+  it("rewraps managed credential secrets via POST /admin/query-credential-secrets/rewrap", async () => {
+    const summary = {
+      primaryKeyId: "k2",
+      totalCount: 4,
+      rewrappedCount: 3,
+      skippedCount: 1,
+    };
+    mockApiClient.mockResolvedValueOnce(summary);
+
+    await expect(rewrapManagedCredentialSecrets()).resolves.toEqual(summary);
+    expect(mockApiClient).toHaveBeenCalledWith(
+      "/admin/query-credential-secrets/rewrap",
+      { method: "POST", body: JSON.stringify({}) },
+    );
+  });
 });
 
 describe("query-credentials module exports", () => {
@@ -500,6 +517,7 @@ describe("query-credentials module exports", () => {
       "getQueryCredential",
       "getQueryCredentialsBatch",
       "listManagedCredentialSecrets",
+      "rewrapManagedCredentialSecrets",
       "saveQueryCredential",
       "testQueryConnection",
       "upsertManagedCredentialSecret",

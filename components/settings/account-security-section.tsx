@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { AccountMfaSection } from "@/components/settings/account-mfa-section";
 import {
   seedOperatorSession,
   useOperatorSession,
@@ -213,6 +214,8 @@ export function AccountSecuritySection() {
         </div>
       </div>
 
+      <AccountMfaSection />
+
       <Dialog
         open={passwordOpen}
         onOpenChange={(open) => {
@@ -222,7 +225,7 @@ export function AccountSecuritySection() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t("changePassword.dialogTitle")}</DialogTitle>
             <DialogDescription>
@@ -317,7 +320,7 @@ export function AccountSecuritySection() {
           }
         }}
       >
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle>{t("revokeSessions.dialogTitle")}</DialogTitle>
             <DialogDescription>

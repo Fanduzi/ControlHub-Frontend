@@ -99,4 +99,36 @@ describe("controlledErrorCopy", () => {
       }),
     ).toBe("未找到对应的 Webhook 投递记录。");
   });
+
+  it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
+    expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
+    expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(79);
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 401,
+        code: "mfa_required",
+      }),
+    ).toContain("6-digit verification code");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 401,
+        code: "mfa_required",
+      }),
+    ).toContain("6 位动态验证码");
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 400,
+        code: "invalid_mfa_code",
+      }),
+    ).toContain("invalid or has already been used");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 400,
+        code: "invalid_mfa_code",
+      }),
+    ).toContain("无效或已被使用");
+  });
 });
