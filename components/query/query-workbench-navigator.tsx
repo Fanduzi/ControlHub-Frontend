@@ -162,13 +162,13 @@ export function QueryWorkbenchNavigator({
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
         <SheetContent
           side="bottom"
-          className="max-h-[85dvh] overflow-y-auto"
+          className="max-h-[85dvh] max-w-full overflow-x-clip overflow-y-auto"
           initialFocus={mobileSearchInputRef}
         >
           <SheetHeader>
             <SheetTitle>{t("connectionNavigator.title")}</SheetTitle>
           </SheetHeader>
-          <div className="px-4 pb-4">{mobileNavigator}</div>
+          <div className="min-w-0 px-4 pb-4">{mobileNavigator}</div>
         </SheetContent>
       </Sheet>
     </>

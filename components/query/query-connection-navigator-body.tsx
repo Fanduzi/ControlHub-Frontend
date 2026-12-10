@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "use-intl";
-import { Search } from "lucide-react";
+import { Check, Search, TriangleAlert } from "lucide-react";
 import type { RefObject } from "react";
 
 import type { QueryTarget } from "@/types/query-target";
@@ -72,7 +72,7 @@ export function NavigatorBody({
   const t = useTranslations("queryWorkbench");
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-3">
       <div className="space-y-2">
         <div className="relative">
           <Search
@@ -223,12 +223,17 @@ function ActiveStatusBadge({ readiness }: { readiness: QueryTarget["readiness"] 
     <Badge
       variant="secondary"
       className={cn(
-        "text-xs",
+        "gap-1 text-xs",
         isReady
-          ? "border-green-500/30 text-green-700 dark:text-green-300"
-          : "border-amber-500/30 text-amber-700 dark:text-amber-300",
+          ? "border-green-600/35 text-green-800 dark:text-green-300"
+          : "border-amber-600/35 text-amber-800 dark:text-amber-300",
       )}
     >
+      {isReady ? (
+        <Check className="size-3 shrink-0" aria-hidden="true" />
+      ) : (
+        <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
+      )}
       {isReady ? t("connectionNavigator.ready") : t(readinessLabelKey(readiness))}
     </Badge>
   );
@@ -271,7 +276,7 @@ function WorkbenchFilterSelect({
 
   return (
     <Select value={value} onValueChange={(next) => onValueChange(next ?? "")}>
-      <SelectTrigger size="sm" aria-label={ariaLabel} className="min-w-[120px]">
+      <SelectTrigger size="sm" aria-label={ariaLabel} className="min-w-[104px] max-w-full sm:min-w-[120px]">
         <span>{selectedLabel}</span>
       </SelectTrigger>
       <SelectContent>

@@ -1,20 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "@/lib/link";
 import { useLocale, useTranslations } from "use-intl";
 import {
   AlertCircle,
   ArrowLeft,
   CheckCircle2,
-  Clock,
-  Database,
-  Loader2,
   Plus,
   RefreshCw,
-  ShieldAlert,
-  ShieldCheck,
-  XCircle,
 } from "lucide-react";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
@@ -24,280 +18,33 @@ import {
   QueryAccessRequestDialog,
   type QueryAccessTargetOption,
 } from "@/components/query/query-access-request-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { useAdminRole } from "@/lib/auth-role";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
-import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import {
-  approveQueryAccessRequest,
   cancelQueryAccessRequest,
   listQueryAccessRequests,
-  MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH,
-  rejectQueryAccessRequest,
-  revokeQueryAccessRequest,
 } from "@/services/query-access-requests";
 import { getQueryTargets } from "@/services/query-targets";
-import {
-  QUERY_ACCESS_DURATION_OPTIONS,
-  type QueryAccessDurationMinutes,
-  type QueryAccessRequest,
-  type QueryAccessRequestEffectiveStatus,
-} from "@/types/query-access-request";
-
-type ApprovalTab = "queue" | "mine";
-type QueueFilter = "pending" | "active" | "all";
-type DecisionMode = "approve" | "reject" | "revoke";
-
-type ActiveDecision = {
-  readonly mode: DecisionMode;
-  readonly request: QueryAccessRequest;
-};
+import type { QueryAccessRequest } from "@/types/query-access-request";
+import { ApprovalRequestRow } from "./query-approvals/approval-request-row";
+import { DecisionDialogForm } from "./query-approvals/decision-dialog-form";
+import type { ActiveDecision, ApprovalTab, QueueFilter } from "./query-approvals/types";
 
 export type QueryApprovalsPageProps = {
   initialTargets?: readonly QueryAccessTargetOption[];
 };
-
-const SELECT_CLASSNAME =
-  "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm text-foreground outline-none transition-[color,background-color,border-color,box-shadow] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
-
-const STATUS_BADGE_CLASSES: Record<QueryAccessRequestEffectiveStatus, string> = {
-  pending:
-    "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  active:
-    "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  expired: "border-border bg-muted/50 text-muted-foreground",
-  rejected: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-  revoked: "border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300",
-  canceled: "border-border bg-muted/50 text-muted-foreground",
-};
-
-function DecisionDialogForm({
-  decision,
-  onCancel,
-  onCompleted,
-}: {
-  decision: ActiveDecision;
-  onCancel: () => void;
-  onCompleted: (mode: DecisionMode, updated: QueryAccessRequest) => void;
-}) {
-  const t = useTranslations("queryApprovals");
-  const tErrors = useTranslations("errors");
-  const durationFieldId = useId();
-  const noteFieldId = useId();
-
-  const [approvedDurationMinutes, setApprovedDurationMinutes] =
-    useState<QueryAccessDurationMinutes>(
-      decision.request.requestedDurationMinutes,
-    );
-  const [decisionNote, setDecisionNote] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const noteRequired = decision.mode === "reject";
-
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (submitting) return;
-
-    const trimmedNote = decisionNote.trim();
-    if (noteRequired && !trimmedNote) {
-      setErrorMessage(t("decisionDialog.noteRequiredError"));
-      return;
-    }
-
-    setSubmitting(true);
-    setErrorMessage(null);
-    try {
-      let updated: QueryAccessRequest;
-      if (decision.mode === "approve") {
-        updated = await approveQueryAccessRequest(decision.request.id, {
-          approvedDurationMinutes,
-          decisionNote: trimmedNote || undefined,
-        });
-      } else if (decision.mode === "reject") {
-        updated = await rejectQueryAccessRequest(decision.request.id, {
-          decisionNote: trimmedNote,
-        });
-      } else {
-        updated = await revokeQueryAccessRequest(decision.request.id, {
-          decisionNote: trimmedNote || undefined,
-        });
-      }
-      if (!mountedRef.current) return;
-      setSubmitting(false);
-      onCompleted(decision.mode, updated);
-    } catch (error) {
-      if (!mountedRef.current) return;
-      setSubmitting(false);
-      if (error instanceof ApiError) {
-        setErrorMessage(
-          controlledErrorCopy(tErrors, {
-            code: error.code,
-            status: error.status,
-          }),
-        );
-      } else {
-        setErrorMessage(controlledErrorCopy(tErrors, {}));
-      }
-    }
-  };
-
-  const confirmLabel =
-    decision.mode === "approve"
-      ? t("decisionDialog.confirmApprove")
-      : decision.mode === "reject"
-        ? t("decisionDialog.confirmReject")
-        : t("decisionDialog.confirmRevoke");
-
-  const notePlaceholder =
-    decision.mode === "approve"
-      ? t("decisionDialog.notePlaceholderApprove")
-      : decision.mode === "reject"
-        ? t("decisionDialog.notePlaceholderReject")
-        : t("decisionDialog.notePlaceholderRevoke");
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="space-y-1 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
-          <span>{decision.request.targetDisplayName}</span>
-          <Badge variant="outline" className="text-[11px]">
-            {t(`kind.${decision.request.kind}`)}
-          </Badge>
-          {decision.request.databaseName ? (
-            <span className="font-mono text-muted-foreground">
-              {decision.request.databaseName}
-            </span>
-          ) : null}
-        </div>
-        <p className="text-muted-foreground">
-          {t("fields.requester")}: {decision.request.requesterEmail}
-        </p>
-        <p className="break-words text-foreground/90">
-          {t("fields.reason")}: {decision.request.reason}
-        </p>
-      </div>
-
-      {decision.mode === "approve" ? (
-        <div className="space-y-1.5">
-          <label
-            htmlFor={durationFieldId}
-            className="text-xs font-medium text-foreground"
-          >
-            {t("decisionDialog.durationLabel")}
-          </label>
-          <select
-            id={durationFieldId}
-            data-testid="query-approval-duration"
-            value={String(approvedDurationMinutes)}
-            disabled={submitting}
-            onChange={(event) =>
-              setApprovedDurationMinutes(
-                Number(event.target.value) as QueryAccessDurationMinutes,
-              )
-            }
-            className={SELECT_CLASSNAME}
-          >
-            {QUERY_ACCESS_DURATION_OPTIONS.map((minutes) => (
-              <option key={minutes} value={String(minutes)}>
-                {t(`duration.${minutes}`)}
-              </option>
-            ))}
-          </select>
-        </div>
-      ) : null}
-
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor={noteFieldId}
-            className="text-xs font-medium text-foreground"
-          >
-            {noteRequired
-              ? t("decisionDialog.noteLabelRequired")
-              : t("decisionDialog.noteLabelOptional")}
-          </label>
-          <span className="text-xs tabular-nums text-muted-foreground">
-            {Array.from(decisionNote).length}/
-            {MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH}
-          </span>
-        </div>
-        <Textarea
-          id={noteFieldId}
-          data-testid="query-approval-decision-note"
-          value={decisionNote}
-          onChange={(event) => {
-            setDecisionNote(event.target.value);
-            if (errorMessage) setErrorMessage(null);
-          }}
-          placeholder={notePlaceholder}
-          maxLength={MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH}
-          rows={3}
-          disabled={submitting}
-          aria-invalid={errorMessage ? true : undefined}
-        />
-      </div>
-
-      {errorMessage ? (
-        <div
-          role="alert"
-          className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-        >
-          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span>{errorMessage}</span>
-        </div>
-      ) : null}
-
-      <DialogFooter>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onCancel}
-          disabled={submitting}
-        >
-          {t("decisionDialog.cancel")}
-        </Button>
-        <Button
-          type="submit"
-          data-testid="query-approval-confirm"
-          variant={decision.mode === "approve" ? "default" : "destructive"}
-          disabled={submitting || (noteRequired && decisionNote.trim().length === 0)}
-        >
-          {submitting ? (
-            <>
-              <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden />
-              {t("decisionDialog.submitting")}
-            </>
-          ) : (
-            confirmLabel
-          )}
-        </Button>
-      </DialogFooter>
-    </form>
-  );
-}
 
 export function QueryApprovalsPage({
   initialTargets,
@@ -663,7 +410,7 @@ export function QueryApprovalsPage({
           {notice ? (
             <div
               role="status"
-              className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-700 dark:text-emerald-300"
+              className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300"
             >
               <CheckCircle2 className="size-4 shrink-0" aria-hidden />
               <span>{notice}</span>
@@ -726,196 +473,21 @@ export function QueryApprovalsPage({
               />
             ) : (
               <ul className="divide-y divide-border">
-                {items.map((req) => {
-                  const isQueueView = isAdmin && activeTab === "queue";
-                  const canReview =
-                    isQueueView && req.effectiveStatus === "pending";
-                  const canRevoke =
-                    isQueueView && req.effectiveStatus === "active";
-                  const canCancel =
-                    activeTab === "mine" && req.effectiveStatus === "pending";
-
-                  return (
-                    <li
-                      key={req.id}
-                      data-testid={`query-approval-row-${req.id}`}
-                      className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 lg:flex-row lg:items-start lg:justify-between"
-                    >
-                      <div className="min-w-0 flex-1 space-y-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                            <Database
-                              className="size-3.5 shrink-0 text-muted-foreground"
-                              aria-hidden
-                            />
-                            {req.targetDisplayName}
-                          </span>
-                          <Badge variant="outline" className="font-mono text-xs">
-                            {req.targetEngine}
-                          </Badge>
-                          <Badge variant="secondary" className="text-xs">
-                            {t(`kind.${req.kind}`)}
-                          </Badge>
-                          <Badge
-                            variant="outline"
-                            className={cn(
-                              "text-xs",
-                              STATUS_BADGE_CLASSES[req.effectiveStatus],
-                            )}
-                          >
-                            {t(`status.${req.effectiveStatus}`)}
-                          </Badge>
-                          {req.databaseName ? (
-                            <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs text-muted-foreground">
-                              {req.databaseName}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <p className="break-words text-sm text-foreground">
-                          {req.reason}
-                        </p>
-
-                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
-                          <span>
-                            {t("fields.requester")}:{" "}
-                            <span className="font-medium text-foreground">
-                              {req.requesterEmail}
-                            </span>
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Clock className="size-3" aria-hidden />
-                            {t("fields.requestedDuration")}:{" "}
-                            {t(`duration.${req.requestedDurationMinutes}`)}
-                          </span>
-                          {req.approvedDurationMinutes ? (
-                            <span>
-                              {t("fields.approvedDuration")}:{" "}
-                              {t(`duration.${req.approvedDurationMinutes}`)}
-                            </span>
-                          ) : null}
-                          <span suppressHydrationWarning>
-                            {t("fields.createdAt")}:{" "}
-                            {formatDateTime(req.createdAt, locale)}
-                          </span>
-                          {req.expiresAt ? (
-                            <span suppressHydrationWarning>
-                              {t("fields.expiresAt")}:{" "}
-                              {formatDateTime(req.expiresAt, locale)}
-                            </span>
-                          ) : null}
-                          {req.revokedAt ? (
-                            <span suppressHydrationWarning>
-                              {t("fields.revokedAt")}:{" "}
-                              {formatDateTime(req.revokedAt, locale)}
-                            </span>
-                          ) : null}
-                        </div>
-
-                        {req.reviewerEmail || req.decisionNote ? (
-                          <div className="rounded-md border border-border/70 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
-                            {req.reviewerEmail ? (
-                              <span className="mr-3">
-                                {t("fields.reviewer")}:{" "}
-                                <span className="font-medium text-foreground">
-                                  {req.reviewerEmail}
-                                </span>
-                              </span>
-                            ) : null}
-                            {req.decisionNote ? (
-                              <span className="break-words">
-                                {t("fields.decisionNote")}:{" "}
-                                <span className="text-foreground">
-                                  {req.decisionNote}
-                                </span>
-                              </span>
-                            ) : null}
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div className="flex shrink-0 flex-wrap items-center gap-2">
-                        {canReview ? (
-                          <>
-                            <Button
-                              type="button"
-                              size="sm"
-                              data-testid={`query-approval-approve-${req.id}`}
-                              onClick={() => {
-                                setActionError(null);
-                                setActiveDecision({
-                                  mode: "approve",
-                                  request: req,
-                                });
-                              }}
-                            >
-                              <ShieldCheck className="mr-1.5 size-3.5" aria-hidden />
-                              {t("actions.approve")}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              data-testid={`query-approval-reject-${req.id}`}
-                              onClick={() => {
-                                setActionError(null);
-                                setActiveDecision({
-                                  mode: "reject",
-                                  request: req,
-                                });
-                              }}
-                            >
-                              <XCircle className="mr-1.5 size-3.5" aria-hidden />
-                              {t("actions.reject")}
-                            </Button>
-                          </>
-                        ) : null}
-
-                        {canRevoke ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="destructive"
-                            data-testid={`query-approval-revoke-${req.id}`}
-                            onClick={() => {
-                              setActionError(null);
-                              setActiveDecision({
-                                mode: "revoke",
-                                request: req,
-                              });
-                            }}
-                          >
-                            <ShieldAlert className="mr-1.5 size-3.5" aria-hidden />
-                            {t("actions.revoke")}
-                          </Button>
-                        ) : null}
-
-                        {canCancel ? (
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            data-testid={`query-approval-cancel-${req.id}`}
-                            disabled={cancelingId === req.id}
-                            onClick={() => void handleCancelRequest(req)}
-                          >
-                            {cancelingId === req.id ? (
-                              <>
-                                <Loader2
-                                  className="mr-1.5 size-3.5 animate-spin"
-                                  aria-hidden
-                                />
-                                {t("actions.canceling")}
-                              </>
-                            ) : (
-                              t("actions.cancel")
-                            )}
-                          </Button>
-                        ) : null}
-                      </div>
-                    </li>
-                  );
-                })}
+                {items.map((req) => (
+                  <ApprovalRequestRow
+                    key={req.id}
+                    request={req}
+                    isAdmin={isAdmin}
+                    activeTab={activeTab}
+                    locale={locale}
+                    cancelingId={cancelingId}
+                    onStartDecision={(decision) => {
+                      setActionError(null);
+                      setActiveDecision(decision);
+                    }}
+                    onCancelRequest={(request) => void handleCancelRequest(request)}
+                  />
+                ))}
               </ul>
             )}
           </DetailPanel>

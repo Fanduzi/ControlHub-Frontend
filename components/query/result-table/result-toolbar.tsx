@@ -3,7 +3,7 @@
 import type * as React from "react";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { Check, ChevronDown, Download, ListTree, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, Download, ListTree, RotateCcw, Save, TriangleAlert } from "lucide-react";
 
 import { CopyMorphIcon } from "@/components/motion/icon-morph";
 import { Button } from "@/components/ui/button";
@@ -47,6 +47,12 @@ export type ResultTableToolbarProps = {
   visibleColumns: readonly number[];
   hiddenColumns: ReadonlySet<number>;
   hideableAllNullColumns: readonly number[];
+  toggleableAllNullCount: number;
+  hideAllNullActive: boolean;
+  canPersistLayout: boolean;
+  hasCustomLayout: boolean;
+  hasSavedLayout: boolean;
+  isLayoutDirty: boolean;
   range: ResultRange | null;
   isMultiCell: boolean;
   selectedCell: ResultCellPoint | null;
@@ -72,8 +78,11 @@ export type ResultTableToolbarProps = {
   onExport: (format: "csv" | "json") => void;
   onToggleFreezeFirst: () => void;
   onToggleColumn: (index: number) => void;
+  onToggleHideAllNull: () => void;
   onHideAllNullColumns: () => void;
   onAutoFitVisibleColumns: () => void;
+  onSaveColumnLayout: () => void;
+  onResetColumnLayout: () => void;
   onShowAllColumns: () => void;
   onToggleTransposed: () => void;
   onDensityChange: (next: QueryResultDensity) => void;
@@ -87,6 +96,12 @@ export function ResultTableToolbar({
   visibleColumns,
   hiddenColumns,
   hideableAllNullColumns,
+  toggleableAllNullCount,
+  hideAllNullActive,
+  canPersistLayout,
+  hasCustomLayout,
+  hasSavedLayout,
+  isLayoutDirty,
   range,
   isMultiCell,
   selectedCell,
@@ -112,8 +127,11 @@ export function ResultTableToolbar({
   onExport,
   onToggleFreezeFirst,
   onToggleColumn,
+  onToggleHideAllNull,
   onHideAllNullColumns,
   onAutoFitVisibleColumns,
+  onSaveColumnLayout,
+  onResetColumnLayout,
   onShowAllColumns,
   onToggleTransposed,
   onDensityChange,
@@ -252,6 +270,18 @@ export function ResultTableToolbar({
           >
             {t("result.freezeFirstColumn")}
           </Button>
+          {toggleableAllNullCount > 0 && (
+            <Button
+              type="button"
+              size="sm"
+              variant={hideAllNullActive ? "secondary" : "outline"}
+              aria-pressed={hideAllNullActive}
+              data-testid="toggle-hide-all-null"
+              onClick={onToggleHideAllNull}
+            >
+              {t("result.hideAllNullToggle", { count: toggleableAllNullCount })}
+            </Button>
+          )}
           <Popover
             open={columnPickerOpen}
             onOpenChange={(open) => {
@@ -346,6 +376,41 @@ export function ResultTableToolbar({
             </PopoverContent>
           </Popover>
         </>
+      )}
+      {pageViewEnabled && canPersistLayout && isLayoutDirty && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-testid="save-column-layout"
+          onClick={onSaveColumnLayout}
+        >
+          <Save className="size-3.5" aria-hidden="true" />
+          {t("result.saveColumnLayout")}
+        </Button>
+      )}
+      {pageViewEnabled && canPersistLayout && hasSavedLayout && !isLayoutDirty && (
+        <span
+          role="status"
+          aria-live="polite"
+          data-testid="column-layout-saved"
+          className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-600/30 bg-emerald-500/10 px-2 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+        >
+          <Check className="size-3.5 shrink-0" aria-hidden="true" />
+          {t("result.columnLayoutSaved")}
+        </span>
+      )}
+      {pageViewEnabled && (hasCustomLayout || hasSavedLayout) && (
+        <Button
+          type="button"
+          size="sm"
+          variant="ghost"
+          data-testid="reset-column-layout"
+          onClick={onResetColumnLayout}
+        >
+          <RotateCcw className="size-3.5" aria-hidden="true" />
+          {t("result.resetColumnLayout")}
+        </Button>
       )}
       {pageViewEnabled && (
         <>

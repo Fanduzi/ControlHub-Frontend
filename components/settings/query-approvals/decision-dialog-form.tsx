@@ -1,0 +1,238 @@
+"use client";
+
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useTranslations } from "use-intl";
+import { AlertCircle, Loader2 } from "lucide-react";
+
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DialogFooter } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { ApiError } from "@/services/api-client";
+import {
+  approveQueryAccessRequest,
+  MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH,
+  rejectQueryAccessRequest,
+  revokeQueryAccessRequest,
+} from "@/services/query-access-requests";
+import {
+  QUERY_ACCESS_DURATION_OPTIONS,
+  type QueryAccessDurationMinutes,
+  type QueryAccessRequest,
+} from "@/types/query-access-request";
+import { SELECT_CLASSNAME, type ActiveDecision, type DecisionMode } from "./types";
+
+export function DecisionDialogForm({
+  decision,
+  onCancel,
+  onCompleted,
+}: {
+  decision: ActiveDecision;
+  onCancel: () => void;
+  onCompleted: (mode: DecisionMode, updated: QueryAccessRequest) => void;
+}) {
+  const t = useTranslations("queryApprovals");
+  const tErrors = useTranslations("errors");
+  const durationFieldId = useId();
+  const noteFieldId = useId();
+
+  const [approvedDurationMinutes, setApprovedDurationMinutes] =
+    useState<QueryAccessDurationMinutes>(
+      decision.request.requestedDurationMinutes,
+    );
+  const [decisionNote, setDecisionNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const noteRequired = decision.mode === "reject";
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (submitting) return;
+
+    const trimmedNote = decisionNote.trim();
+    if (noteRequired && !trimmedNote) {
+      setErrorMessage(t("decisionDialog.noteRequiredError"));
+      return;
+    }
+
+    setSubmitting(true);
+    setErrorMessage(null);
+    try {
+      let updated: QueryAccessRequest;
+      if (decision.mode === "approve") {
+        updated = await approveQueryAccessRequest(decision.request.id, {
+          approvedDurationMinutes,
+          decisionNote: trimmedNote || undefined,
+        });
+      } else if (decision.mode === "reject") {
+        updated = await rejectQueryAccessRequest(decision.request.id, {
+          decisionNote: trimmedNote,
+        });
+      } else {
+        updated = await revokeQueryAccessRequest(decision.request.id, {
+          decisionNote: trimmedNote || undefined,
+        });
+      }
+      if (!mountedRef.current) return;
+      setSubmitting(false);
+      onCompleted(decision.mode, updated);
+    } catch (error) {
+      if (!mountedRef.current) return;
+      setSubmitting(false);
+      if (error instanceof ApiError) {
+        setErrorMessage(
+          controlledErrorCopy(tErrors, {
+            code: error.code,
+            status: error.status,
+          }),
+        );
+      } else {
+        setErrorMessage(controlledErrorCopy(tErrors, {}));
+      }
+    }
+  };
+
+  const confirmLabel =
+    decision.mode === "approve"
+      ? t("decisionDialog.confirmApprove")
+      : decision.mode === "reject"
+        ? t("decisionDialog.confirmReject")
+        : t("decisionDialog.confirmRevoke");
+
+  const notePlaceholder =
+    decision.mode === "approve"
+      ? t("decisionDialog.notePlaceholderApprove")
+      : decision.mode === "reject"
+        ? t("decisionDialog.notePlaceholderReject")
+        : t("decisionDialog.notePlaceholderRevoke");
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <div className="space-y-1 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-xs">
+        <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
+          <span>{decision.request.targetDisplayName}</span>
+          <Badge variant="outline" className="text-[11px]">
+            {t(`kind.${decision.request.kind}`)}
+          </Badge>
+          {decision.request.databaseName ? (
+            <span className="font-mono text-muted-foreground">
+              {decision.request.databaseName}
+            </span>
+          ) : null}
+        </div>
+        <p className="text-muted-foreground">
+          {t("fields.requester")}: {decision.request.requesterEmail}
+        </p>
+        <p className="break-words text-foreground/90">
+          {t("fields.reason")}: {decision.request.reason}
+        </p>
+      </div>
+
+      {decision.mode === "approve" ? (
+        <div className="space-y-1.5">
+          <label
+            htmlFor={durationFieldId}
+            className="text-xs font-medium text-foreground"
+          >
+            {t("decisionDialog.durationLabel")}
+          </label>
+          <select
+            id={durationFieldId}
+            data-testid="query-approval-duration"
+            value={String(approvedDurationMinutes)}
+            disabled={submitting}
+            onChange={(event) =>
+              setApprovedDurationMinutes(
+                Number(event.target.value) as QueryAccessDurationMinutes,
+              )
+            }
+            className={SELECT_CLASSNAME}
+          >
+            {QUERY_ACCESS_DURATION_OPTIONS.map((minutes) => (
+              <option key={minutes} value={String(minutes)}>
+                {t(`duration.${minutes}`)}
+              </option>
+            ))}
+          </select>
+        </div>
+      ) : null}
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor={noteFieldId}
+            className="text-xs font-medium text-foreground"
+          >
+            {noteRequired
+              ? t("decisionDialog.noteLabelRequired")
+              : t("decisionDialog.noteLabelOptional")}
+          </label>
+          <span className="text-xs tabular-nums text-muted-foreground">
+            {Array.from(decisionNote).length}/
+            {MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH}
+          </span>
+        </div>
+        <Textarea
+          id={noteFieldId}
+          data-testid="query-approval-decision-note"
+          value={decisionNote}
+          onChange={(event) => {
+            setDecisionNote(event.target.value);
+            if (errorMessage) setErrorMessage(null);
+          }}
+          placeholder={notePlaceholder}
+          maxLength={MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH}
+          rows={3}
+          disabled={submitting}
+          aria-invalid={errorMessage ? true : undefined}
+        />
+      </div>
+
+      {errorMessage ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>{errorMessage}</span>
+        </div>
+      ) : null}
+
+      <DialogFooter>
+        <Button
+          type="button"
+          variant="outline"
+          onClick={onCancel}
+          disabled={submitting}
+        >
+          {t("decisionDialog.cancel")}
+        </Button>
+        <Button
+          type="submit"
+          data-testid="query-approval-confirm"
+          variant={decision.mode === "approve" ? "default" : "destructive"}
+          disabled={submitting || (noteRequired && decisionNote.trim().length === 0)}
+        >
+          {submitting ? (
+            <>
+              <Loader2 className="mr-1.5 size-3.5 animate-spin" aria-hidden />
+              {t("decisionDialog.submitting")}
+            </>
+          ) : (
+            confirmLabel
+          )}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

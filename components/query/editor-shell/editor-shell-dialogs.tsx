@@ -28,15 +28,23 @@ export type CloseConfirmDialogState = {
   worksheetId: string;
 } | null;
 
-export function LockedWorksheetPanel({ canRun }: { canRun: boolean }) {
+export function LockedWorksheetPanel({
+  canRun,
+  panelId = "section-panel-worksheet",
+  labelledBy = "section-tab-worksheet",
+}: {
+  canRun: boolean;
+  panelId?: string;
+  labelledBy?: string;
+}) {
   const t = useTranslations("queryWorkbench");
 
   return (
     <div
-      id="section-panel-worksheet"
+      id={panelId}
       role="tabpanel"
-      aria-labelledby="section-tab-worksheet"
-      className="flex flex-col"
+      aria-labelledby={labelledBy}
+      className="flex min-w-0 flex-col"
     >
       <LockedActionBar blockerLabelKey={canRun ? "actions.explain" : "actionState.locked"} />
 
@@ -45,9 +53,9 @@ export function LockedWorksheetPanel({ canRun }: { canRun: boolean }) {
           {t("editor.placeholderHint")}
         </pre>
         <div className="mt-3 flex items-start gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
-          <Lock className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-400" aria-hidden />
+          <Lock className="mt-0.5 size-4 shrink-0 text-amber-800 dark:text-amber-300" aria-hidden />
           <div>
-            <p className="text-sm font-semibold text-amber-700 dark:text-amber-300">
+            <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">
               {t("editor.lockTitle")}
             </p>
             <p className="text-sm text-muted-foreground">{t("editor.lockDescription")}</p>
@@ -131,7 +139,7 @@ export function RetargetConfirmDialog({
                 {retargetNewTarget?.connectionContext.host}
               </p>
               {retargetNewTarget?.connectionContext.environment === "production" && (
-                <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                <p className="mt-1 text-xs font-medium text-amber-800 dark:text-amber-300">
                   {t("retarget.productionWarning")}
                 </p>
               )}

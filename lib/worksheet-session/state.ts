@@ -66,18 +66,57 @@ export function invalidateExplainState(explain: ExplainState): ExplainState {
   };
 }
 
+const GENERATED_NAME_SENTINEL_A = 111111;
+const GENERATED_NAME_SENTINEL_B = 222222;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildLocalizedNameMatcher(
+  worksheetName?: (index: number) => string,
+): RegExp | null {
+  if (!worksheetName) return null;
+  const sampleA = worksheetName(GENERATED_NAME_SENTINEL_A).trim();
+  const sampleB = worksheetName(GENERATED_NAME_SENTINEL_B).trim();
+  const markerA = String(GENERATED_NAME_SENTINEL_A);
+  const markerB = String(GENERATED_NAME_SENTINEL_B);
+  const indexA = sampleA.indexOf(markerA);
+  const indexB = sampleB.indexOf(markerB);
+  if (indexA === -1 || indexA !== indexB) return null;
+  const prefix = sampleA.slice(0, indexA);
+  const suffix = sampleA.slice(indexA + markerA.length);
+  if (sampleB.slice(0, indexB) !== prefix || sampleB.slice(indexB + markerB.length) !== suffix) {
+    return null;
+  }
+  const normalizedPrefix = prefix.trimEnd();
+  const normalizedSuffix = suffix.trimStart();
+  const spaceBefore = prefix.length > normalizedPrefix.length ? "\\s*" : "";
+  const spaceAfter = suffix.length > normalizedSuffix.length ? "\\s*" : "";
+  return new RegExp(
+    `^${escapeRegExp(normalizedPrefix)}${spaceBefore}(\\d+)${spaceAfter}${escapeRegExp(normalizedSuffix)}$`,
+    "i",
+  );
+}
+
 export function maxGeneratedNameSuffix(
   items: readonly { id: string; name: string }[],
+  worksheetName?: (index: number) => string,
 ): number {
+  const customMatcher = buildLocalizedNameMatcher(worksheetName);
   let max = 0;
   for (const item of items) {
     for (const candidate of [item.name, item.id]) {
+      const trimmed = candidate.trim();
       const match =
-        /^(?:Worksheet|工作表)\s*(\d+)$/.exec(candidate) ??
-        /^worksheet-(\d+)-/.exec(candidate);
+        /^(?:Worksheet|工作表)\s*(\d+)$/i.exec(trimmed) ??
+        customMatcher?.exec(trimmed) ??
+        /^worksheet-(\d+)(?:-|$)/i.exec(trimmed);
       if (match) {
         const suffix = Number(match[1]);
-        if (Number.isSafeInteger(suffix)) max = Math.max(max, suffix);
+        if (Number.isSafeInteger(suffix) && suffix > 0) {
+          max = Math.max(max, suffix);
+        }
       }
     }
   }
@@ -203,7 +242,7 @@ export function hydrateWorksheets(options: {
   return {
     worksheets,
     activeWorksheetId,
-    nextIndex: Math.max(worksheets.length, maxGeneratedNameSuffix(items)),
+    nextIndex: Math.max(worksheets.length, maxGeneratedNameSuffix(items, worksheetName)),
   };
 }
 

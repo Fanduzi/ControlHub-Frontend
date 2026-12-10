@@ -229,6 +229,14 @@ export function QueryEditorShell({
     : WORKSHEET_TABS;
   const displayedTab =
     isNativeCommandTarget && activeTab === "savedStatements" ? "worksheet" : activeTab;
+  const activeSectionPanelId =
+    displayedTab === "worksheet"
+      ? "section-panel-worksheet"
+      : displayedTab === "history" && canExecute
+        ? "section-panel-history"
+        : displayedTab === "savedStatements" && worksheetTarget
+          ? "section-panel-savedStatements"
+          : null;
   // Saving the visible draft is independent of server availability and result export.
   const showSqlDraftDownload =
     showSqlFilePicker && displayedTab === "worksheet" && isOrdinarySqlDraft(activeWorksheet);
@@ -396,7 +404,7 @@ export function QueryEditorShell({
   return (
     <section
       aria-label={t("editor.worksheetTab")}
-      className="flex min-w-0 flex-col rounded-xl border border-border bg-card"
+      className="flex min-w-0 max-w-full flex-col rounded-xl border border-border bg-card"
     >
       <WorkspaceStatusBanners
         workspaceConflict={persistence.workspaceConflict}
@@ -443,11 +451,12 @@ export function QueryEditorShell({
         id="worksheet-content"
         role="tabpanel"
         aria-labelledby={`ws-tab-${activeWorksheetId}`}
-        className="flex min-w-0 flex-col"
+        className="flex min-w-0 max-w-full flex-col"
       >
         <WorksheetSectionHeader
           worksheetTabs={worksheetTabs}
           displayedTab={displayedTab}
+          activeSectionPanelId={activeSectionPanelId}
           aiExecutionId={aiExecutionId}
           activeTargetResourceId={activeWorksheet.targetResourceId}
           isRedisTarget={isRedisTarget}
@@ -526,6 +535,7 @@ export function QueryEditorShell({
               id="section-panel-worksheet"
               role="tabpanel"
               aria-labelledby="section-tab-worksheet"
+              className="min-w-0"
             >
               <ReadyWorksheet
                 key={
@@ -616,6 +626,7 @@ export function QueryEditorShell({
             id="section-panel-history"
             role="tabpanel"
             aria-labelledby="section-tab-history"
+            className="min-w-0"
             key={JSON.stringify([
               activeWorksheet.id,
               activeWorksheet.history.boundTargetId,
@@ -667,6 +678,7 @@ export function QueryEditorShell({
             id="section-panel-savedStatements"
             role="tabpanel"
             aria-labelledby="section-tab-savedStatements"
+            className="min-w-0"
           >
             <QuerySavedStatements
               clickHouse={worksheetTarget.connectionContext.engine === "clickhouse"}

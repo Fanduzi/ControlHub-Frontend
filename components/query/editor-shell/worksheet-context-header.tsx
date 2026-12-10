@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "use-intl";
+import { ShieldCheck } from "lucide-react";
 
 import { PersonalQueryHistory } from "@/components/query/personal-query-history";
 import { QueryGovernancePanel } from "@/components/query/query-governance-panel";
@@ -19,6 +20,7 @@ import type { WorksheetTab } from "./helpers";
 export function WorksheetSectionHeader({
   worksheetTabs,
   displayedTab,
+  activeSectionPanelId,
   aiExecutionId,
   activeTargetResourceId,
   isRedisTarget,
@@ -28,6 +30,7 @@ export function WorksheetSectionHeader({
 }: {
   worksheetTabs: readonly { id: WorksheetTab; labelKey: string }[];
   displayedTab: WorksheetTab;
+  activeSectionPanelId?: string | null;
   aiExecutionId?: string;
   activeTargetResourceId: number;
   isRedisTarget: boolean;
@@ -42,6 +45,10 @@ export function WorksheetSectionHeader({
       <div role="tablist" aria-label={t("editor.sectionsTab")} className="flex min-w-0 flex-wrap">
         {worksheetTabs.map((tab, index) => {
           const active = tab.id === displayedTab;
+          const panelId =
+            activeSectionPanelId !== undefined
+              ? activeSectionPanelId
+              : `section-panel-${tab.id}`;
           return (
             <button
               key={tab.id}
@@ -49,7 +56,7 @@ export function WorksheetSectionHeader({
               id={`section-tab-${tab.id}`}
               role="tab"
               aria-selected={active}
-              aria-controls={active ? `section-panel-${tab.id}` : undefined}
+              aria-controls={active && panelId ? panelId : undefined}
               tabIndex={active ? 0 : -1}
               onKeyDown={(e) => {
                 const tabs = worksheetTabs;
@@ -94,8 +101,9 @@ export function WorksheetSectionHeader({
       <div className="hidden min-w-0 flex-wrap items-center gap-2 pr-3 text-xs text-muted-foreground sm:flex">
         <Badge
           variant="outline"
-          className="border-emerald-500/30 text-emerald-700 dark:text-emerald-400"
+          className="gap-1 border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
         >
+          <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
           {t("editor.readonlyBadge")}
         </Badge>
         {!isRedisTarget && (

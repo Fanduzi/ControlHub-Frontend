@@ -7,6 +7,7 @@ import enMessages from "@/messages/en.json";
 import { RelatedRecordsPanel, ResultTable } from "@/components/query/query-result-table";
 import { ReadyWorksheet } from "@/components/query/query-worksheet-panels";
 import { QUERY_RESULT_DENSITY_STORAGE_KEY } from "@/lib/query-editor-preferences";
+import { QUERY_RESULT_COLUMN_LAYOUT_STORAGE_KEY } from "@/lib/query-result-column-layout";
 import { SchemaCatalog } from "@/lib/schema-catalog";
 import type {
   QueryResultCellValue,
@@ -419,6 +420,196 @@ describe("M16 Query Result Grid Ergonomics", () => {
     expect(within(panel).queryByRole("button", { name: "Copy as JSON" })).toBeNull();
     expect(within(panel).queryByRole("button", { name: "Copy as SQL IN" })).toBeNull();
     expect(within(panel).queryByTestId("result-selection-stats")).toBeNull();
+  });
+
+  it("provides a 1-click Hide all-NULL (N) toggle that toggles back on and resets on new page without altering export (#171)", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderIntl(
+      <ResultTable
+        key="page-1"
+        targetId={77}
+        columns={[
+          col("id", "BIGINT"),
+          col("null_a", "VARCHAR"),
+          col("null_b", "VARCHAR"),
+          col("masked_null", "VARCHAR", "masked_no_copy", false),
+          col("label", "VARCHAR"),
+        ]}
+        rows={[
+          [1, null, null, null, "sensitive-secret-value"],
+          [2, null, null, null, "another-secret"],
+        ]}
+        cellTruncated={[
+          [false, false, false, false, false],
+          [false, false, false, false, false],
+        ]}
+        exportEnabled
+        pageViewEnabled
+      />,
+    );
+
+    const toggleBtn = screen.getByTestId("toggle-hide-all-null");
+    expect(toggleBtn).toHaveTextContent("Hide all-NULL (2)");
+    expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
+
+    // 1-click hides both copyable all-NULL columns while keeping masked_null visible.
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("columnheader", { name: "null_a" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "null_b" })).toBeNull();
+    expect(screen.getByRole("columnheader", { name: "masked_null" })).toBeInTheDocument();
+
+    // Toggling all-NULL must not persist into localStorage or store cell values.
+    expect(localStorage.getItem(QUERY_RESULT_COLUMN_LAYOUT_STORAGE_KEY)).toBeNull();
+
+    // 2nd click restores both columns immediately.
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("columnheader", { name: "null_a" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "null_b" })).toBeInTheDocument();
+
+    // Re-enable via popover `hide-all-null-columns` -> stays synced with toolbar toggle and strictly transient.
+    await user.click(screen.getByRole("button", { name: "Visible columns" }));
+    await user.click(screen.getByTestId("hide-all-null-columns"));
+    expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByRole("columnheader", { name: "null_a" })).toBeNull();
+    expect(localStorage.getItem(QUERY_RESULT_COLUMN_LAYOUT_STORAGE_KEY)).toBeNull();
+
+    // Advancing to a new query/page resets cleanly without persisting transient hide.
+    rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <ResultTable
+          key="page-2"
+          targetId={77}
+          columns={[
+            col("id", "BIGINT"),
+            col("null_a", "VARCHAR"),
+            col("null_b", "VARCHAR"),
+            col("masked_null", "VARCHAR", "masked_no_copy", false),
+            col("label", "VARCHAR"),
+          ]}
+          rows={[
+            [3, null, null, null, "page-two-secret"],
+          ]}
+          cellTruncated={[[false, false, false, false, false]]}
+          exportEnabled
+          pageViewEnabled
+        />
+      </IntlProvider>,
+    );
+    expect(screen.getByTestId("toggle-hide-all-null")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByRole("columnheader", { name: "null_a" })).toBeInTheDocument();
+  });
+
+  it("keeps unsaved hides/resizes transient across re-runs and persists only on explicit Save layout (#171)", async () => {
+    const user = userEvent.setup();
+    const columns = [
+      col("id", "BIGINT"),
+      col("email", "VARCHAR"),
+      col("secret", "VARCHAR", "masked_no_copy", false),
+      col("notes", "VARCHAR"),
+    ];
+    const rows = [[1, "alice@secret.internal", "[MASKED]", "private-note-payload"]];
+    const cellTruncated = [[false, false, false, false]];
+
+    const transientRun = renderIntl(
+      <ResultTable
+        key="exec-1"
+        targetId={55}
+        columns={columns}
+        rows={rows}
+        cellTruncated={cellTruncated}
+        exportEnabled={false}
+        pageViewEnabled
+      />,
+    );
+
+    expect(screen.queryByTestId("save-column-layout")).toBeNull();
+    expect(screen.queryByTestId("column-layout-saved")).toBeNull();
+    expect(screen.queryByTestId("reset-column-layout")).toBeNull();
+
+    // Transient resize + hiding masked `secret` and `notes` WITHOUT clicking Save layout.
+    const idHeader = screen.getByRole("columnheader", { name: "id" });
+    await user.click(idHeader);
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    expect(idHeader).toHaveAttribute("aria-description", "Width: 176px");
+
+    await user.click(screen.getByRole("button", { name: "Visible columns" }));
+    await user.click(screen.getByRole("checkbox", { name: "secret" }));
+    await user.click(screen.getByRole("checkbox", { name: "notes" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("columnheader", { name: "secret" })).toBeNull();
+    expect(screen.queryByRole("columnheader", { name: "notes" })).toBeNull();
+    expect(screen.getByTestId("save-column-layout")).toBeEnabled();
+    expect(screen.getByTestId("reset-column-layout")).toBeEnabled();
+    expect(localStorage.getItem(QUERY_RESULT_COLUMN_LAYOUT_STORAGE_KEY)).toBeNull();
+    transientRun.unmount();
+
+    // Next Run / Next page without Save layout resets widths and visibility back to defaults.
+    const savedRun = renderIntl(
+      <ResultTable
+        key="exec-2"
+        targetId={55}
+        columns={columns}
+        rows={rows}
+        cellTruncated={cellTruncated}
+        exportEnabled={false}
+        pageViewEnabled
+      />,
+    );
+    expect(screen.getByRole("columnheader", { name: "id" })).toHaveAttribute("aria-description", "Width: 160px");
+    expect(screen.getByRole("columnheader", { name: "secret" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "notes" })).toBeInTheDocument();
+
+    // Now customize and explicitly click Save layout.
+    await user.click(screen.getByRole("columnheader", { name: "id" }));
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    await user.click(screen.getByRole("button", { name: "Visible columns" }));
+    await user.click(screen.getByRole("checkbox", { name: "notes" }));
+    await user.keyboard("{Escape}");
+    await user.click(screen.getByTestId("save-column-layout"));
+
+    expect(screen.queryByTestId("save-column-layout")).toBeNull();
+    expect(screen.getByTestId("column-layout-saved")).toHaveTextContent("Layout saved");
+
+    // Verify zero cell values or SQL statements are stored in localStorage.
+    const rawStored = localStorage.getItem(QUERY_RESULT_COLUMN_LAYOUT_STORAGE_KEY) ?? "";
+    expect(rawStored).toContain("notes");
+    expect(rawStored).not.toContain("alice@secret.internal");
+    expect(rawStored).not.toContain("private-note-payload");
+    savedRun.unmount();
+
+    // Remount on same targetId + same column set -> restores saved width 176px and hidden `notes`.
+    renderIntl(
+      <ResultTable
+        key="exec-3"
+        targetId={55}
+        columns={columns}
+        rows={[[2, "bob@secret.internal", "[MASKED]", "other-note"]]}
+        cellTruncated={cellTruncated}
+        exportEnabled={false}
+        pageViewEnabled
+      />,
+    );
+    expect(screen.getByRole("columnheader", { name: "id" })).toHaveAttribute("aria-description", "Width: 176px");
+    expect(screen.getByRole("columnheader", { name: "secret" })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: "notes" })).toBeNull();
+    expect(screen.getByTestId("column-layout-saved")).toBeInTheDocument();
+
+    // Further edits mark layout dirty again so Save layout reappears.
+    await user.click(screen.getByRole("columnheader", { name: "id" }));
+    await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+    expect(screen.getByRole("columnheader", { name: "id" })).toHaveAttribute("aria-description", "Width: 192px");
+    expect(screen.getByTestId("save-column-layout")).toBeEnabled();
+
+    // Clicking Reset layout restores default width, unhides `notes`, and deletes saved entry from localStorage.
+    await user.click(screen.getByTestId("reset-column-layout"));
+    expect(screen.getByRole("columnheader", { name: "id" })).toHaveAttribute("aria-description", "Width: 160px");
+    expect(screen.getByRole("columnheader", { name: "notes" })).toBeInTheDocument();
+    expect(screen.queryByTestId("save-column-layout")).toBeNull();
+    expect(screen.queryByTestId("column-layout-saved")).toBeNull();
+    expect(screen.queryByTestId("reset-column-layout")).toBeNull();
+    expect(localStorage.getItem(QUERY_RESULT_COLUMN_LAYOUT_STORAGE_KEY)).toBeNull();
   });
 });
 

@@ -1,7 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Loader2 } from "lucide-react";
+import {
+  Ban,
+  CheckCircle2,
+  Clock,
+  HelpCircle,
+  Loader2,
+  TriangleAlert,
+  XCircle,
+} from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
@@ -67,14 +75,63 @@ type QueryHistoryPanelProps = {
 };
 
 const STATUS_TONE: Record<QueryExecutionStatus | QueryExecutionClaimStatus, string> = {
-  success: "text-emerald-700 dark:text-emerald-400",
-  rejected: "text-amber-700 dark:text-amber-400",
-  failed: "text-rose-700 dark:text-rose-400",
-  timeout: "text-amber-700 dark:text-amber-400",
-  cancelled: "text-muted-foreground",
-  running: "text-sky-700 dark:text-sky-400",
-  unknown: "text-muted-foreground",
+  success:
+    "border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:border-emerald-400/35 dark:text-emerald-300",
+  rejected:
+    "border-amber-600/35 bg-amber-500/10 text-amber-800 dark:border-amber-400/35 dark:text-amber-300",
+  failed:
+    "border-rose-600/35 bg-rose-500/10 text-rose-800 dark:border-rose-400/35 dark:text-rose-300",
+  timeout:
+    "border-amber-600/35 bg-amber-500/10 text-amber-800 dark:border-amber-400/35 dark:text-amber-300",
+  cancelled:
+    "border-border bg-muted/60 text-foreground/80",
+  running:
+    "border-sky-600/35 bg-sky-500/10 text-sky-800 dark:border-sky-400/35 dark:text-sky-300",
+  unknown:
+    "border-border bg-muted/60 text-foreground/80",
 };
+
+function ExecutionStatusIndicator({
+  status,
+  label,
+  isClaim = false,
+}: {
+  status: QueryExecutionStatus | QueryExecutionClaimStatus;
+  label: string;
+  isClaim?: boolean;
+}) {
+  return (
+    <span
+      data-execution-status={status}
+      className={cn(
+        "inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs font-medium",
+        STATUS_TONE[status],
+      )}
+    >
+      {isClaim && status === "running" ? (
+        <span
+          aria-hidden="true"
+          className="size-1.5 rounded-full bg-current animate-pulse motion-reduce:animate-none"
+        />
+      ) : status === "success" ? (
+        <CheckCircle2 className="size-3 shrink-0" aria-hidden="true" />
+      ) : status === "failed" ? (
+        <XCircle className="size-3 shrink-0" aria-hidden="true" />
+      ) : status === "rejected" ? (
+        <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
+      ) : status === "timeout" ? (
+        <Clock className="size-3 shrink-0" aria-hidden="true" />
+      ) : status === "cancelled" ? (
+        <Ban className="size-3 shrink-0" aria-hidden="true" />
+      ) : status === "running" ? (
+        <Loader2 className="size-3 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      ) : (
+        <HelpCircle className="size-3 shrink-0" aria-hidden="true" />
+      )}
+      <span>{label}</span>
+    </span>
+  );
+}
 
 const STATEMENT_WITHHELD = "[statement withheld]";
 
@@ -223,7 +280,12 @@ function HistoryDetailSheet({
             <dt className="font-medium text-muted-foreground">{t("history.detail.engine")}</dt>
             <dd>{execution.engine}</dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.status")}</dt>
-            <dd><span className={cn("font-medium", STATUS_TONE[execution.status])}>{t(`history.status.${execution.status}`)}</span></dd>
+            <dd>
+              <ExecutionStatusIndicator
+                status={execution.status}
+                label={t(`history.status.${execution.status}`)}
+              />
+            </dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.preview")}</dt>
             <dd><code className="break-all font-mono text-xs">{previewCopy(execution.statementPreview)}</code></dd>
             <dt className="font-medium text-muted-foreground">{t("history.detail.rowCount")}</dt>
@@ -233,7 +295,7 @@ function HistoryDetailSheet({
             {(execution.errorCode || execution.errorMessage) && (
               <>
                 <dt className="font-medium text-muted-foreground">{t("history.detail.error")}</dt>
-                <dd className="text-rose-700 dark:text-rose-400">
+                <dd className="text-rose-800 dark:text-rose-300">
                   {errorCopy(execution.errorCode)}
                   {execution.errorCode ? (
                     <code className="ml-2 text-xs text-muted-foreground">{execution.errorCode}</code>
@@ -247,11 +309,11 @@ function HistoryDetailSheet({
         <div className="px-4 pb-4">
           {canRestore && onRestoreStatement ? (
             restoreBlocked ? (
-              <p role="alert" className="ch-arrival mb-2 text-sm text-amber-700 dark:text-amber-300">
+              <p role="alert" className="ch-arrival mb-2 text-sm text-amber-800 dark:text-amber-300">
                 {t("workspace.limitReached")}
               </p>
             ) : restoreError ? (
-              <p role="alert" className="ch-arrival mb-2 text-sm text-rose-700 dark:text-rose-300">
+              <p role="alert" className="ch-arrival mb-2 text-sm text-rose-800 dark:text-rose-300">
                 {restoreError === "query_execution_not_found"
                   ? t("error.query_execution_not_found")
                   : t("history.restoreFailed")}
@@ -520,13 +582,11 @@ export function QueryHistoryPanel({
                     <td className="px-3 py-2 text-sm text-foreground">{record.actor?.displayName || t("history.unknownActor")}</td>
                     <td className="px-3 py-2">
                       <span className="inline-flex items-center gap-1.5">
-                        {isClaim && record.status === "running" ? (
-                          <span
-                            aria-hidden="true"
-                            className="size-1.5 rounded-full bg-primary animate-pulse motion-reduce:animate-none"
-                          />
-                        ) : null}
-                        <span className={cn("font-medium", STATUS_TONE[record.status])}>{t(`history.status.${record.status}`)}</span>
+                        <ExecutionStatusIndicator
+                          status={record.status}
+                          label={t(`history.status.${record.status}`)}
+                          isClaim={isClaim}
+                        />
                       </span>
                       {isClaim ? (
                         <span className="ml-1 rounded border border-border px-1 text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -539,7 +599,7 @@ export function QueryHistoryPanel({
                     <td className="px-3 py-2 tabular-nums text-muted-foreground">{isClaim ? "—" : formatDuration(record.durationMs, locale)}</td>
                     <td className="px-3 py-2">
                       {record.errorCode || record.errorMessage ? (
-                        <span className="text-xs text-rose-700 dark:text-rose-400">
+                        <span className="text-xs text-rose-800 dark:text-rose-300">
                           {errorCopy(record.errorCode)}
                           {record.errorCode ? (
                             <code className="ml-1 text-muted-foreground">{record.errorCode}</code>

@@ -47,7 +47,7 @@ export function ResultCell({
       {truncated ? (
         <Badge
           variant="outline"
-          className="shrink-0 border-amber-500/50 px-1 py-0 text-[10px] font-medium text-amber-700 transition-none dark:text-amber-300"
+          className="shrink-0 border-amber-600/50 bg-amber-500/10 px-1 py-0 text-[10px] font-medium text-amber-800 transition-none dark:text-amber-300"
           title={cellTruncatedLabel}
           aria-label={cellTruncatedLabel}
           data-testid="cell-truncated-badge"

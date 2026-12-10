@@ -237,7 +237,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   }
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-background px-3 sm:h-16 sm:px-4 xl:px-5">
+    <header className="sticky top-0 z-30 flex h-14 min-w-0 max-w-full items-center gap-2 overflow-x-clip border-b border-border bg-background px-3 sm:h-16 sm:px-4 xl:px-5">
       {/* Mobile hamburger */}
       {onMobileMenuOpen && (
         <Button

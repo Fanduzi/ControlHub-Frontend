@@ -111,14 +111,14 @@
   --motion-scale-press: 0.98;
   --motion-scale-press-card: 0.99;
 
-  /* Semantic status tokens (decoupled from user accent --primary) */
-  --status-success: oklch(0.54 0.15 152);
+  /* Semantic status tokens (decoupled from user accent --primary, WCAG AA >= 4.5:1 on light surfaces) */
+  --status-success: oklch(0.45 0.14 152);
   --status-success-subtle: oklch(0.58 0.16 152 / 0.1);
   --status-success-border: oklch(0.58 0.16 152 / 0.28);
-  --status-warning: oklch(0.62 0.16 70);
+  --status-warning: oklch(0.47 0.14 55);
   --status-warning-subtle: oklch(0.7 0.16 72 / 0.12);
   --status-warning-border: oklch(0.7 0.16 72 / 0.3);
-  --status-danger: oklch(0.58 0.2 25);
+  --status-danger: oklch(0.48 0.19 25);
   --status-danger-subtle: oklch(0.58 0.2 25 / 0.1);
   --status-danger-border: oklch(0.58 0.2 25 / 0.3);
 }
@@ -238,7 +238,7 @@
     @apply border-border outline-ring/50;
   }
   html {
-    @apply bg-background overflow-x-hidden;
+    @apply bg-background overflow-x-clip;
   }
   body {
     /* Keep the sticky Topbar bound to viewport scrolling. */

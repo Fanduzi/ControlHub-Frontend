@@ -523,7 +523,7 @@ export function SqlCodeEditorClient({
     <CodeMirror
       value={value}
       height={height === undefined ? "220px" : `${height}px`}
-      className={cn("text-sm", className)}
+      className={cn("min-w-0 max-w-full overflow-hidden text-sm", className)}
       theme={editorThemes[resolvedTheme]}
       extensions={extensions}
       onChange={onChange}

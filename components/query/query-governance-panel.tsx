@@ -87,7 +87,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
         {blocker && (
           <Badge
             variant="outline"
-            className="gap-1.5 border-rose-500/30 text-rose-700 dark:text-rose-300"
+            className="gap-1.5 border-rose-600/35 bg-rose-500/10 text-rose-800 dark:text-rose-300"
           >
             <TriangleAlert className="size-3" aria-hidden />
             <span className="sr-only">{t("governance.blocker")}</span>
@@ -105,7 +105,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
           <Badge
             variant="outline"
             data-testid="governance-active-access-grant"
-            className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300"
+            className="gap-1.5 border-emerald-600/35 bg-emerald-500/10 text-xs text-emerald-800 dark:text-emerald-300"
             suppressHydrationWarning
           >
             <ShieldCheck className="size-3 shrink-0" aria-hidden />
@@ -124,7 +124,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
           <Badge
             variant="outline"
             data-testid="governance-active-export-grant"
-            className="gap-1.5 border-sky-500/30 bg-sky-500/10 text-xs text-sky-700 dark:text-sky-300"
+            className="gap-1.5 border-sky-600/35 bg-sky-500/10 text-xs text-sky-800 dark:text-sky-300"
             suppressHydrationWarning
           >
             <ShieldCheck className="size-3 shrink-0" aria-hidden />
@@ -154,7 +154,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
         {showSubmittedNotice && (
           <span
             role="status"
-            className="inline-flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300"
+            className="inline-flex items-center gap-1.5 text-xs text-emerald-800 dark:text-emerald-300"
           >
             <CheckCircle2 className="size-3 shrink-0" aria-hidden />
             {t("governance.requestSubmitted")}
@@ -193,7 +193,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
                   {target.missingFields.map((field) => (
                     <li
                       key={field}
-                      className="rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300"
+                      className="rounded-md border border-amber-600/35 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-800 dark:text-amber-300"
                     >
                       {missingFieldLabel(t, field)}
                     </li>
@@ -220,7 +220,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
                   {activeAccessGrant && accessExpiresLabel && (
                     <Badge
                       variant="outline"
-                      className="gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-300"
+                      className="gap-1.5 border-emerald-600/35 bg-emerald-500/10 text-xs text-emerald-800 dark:text-emerald-300"
                       suppressHydrationWarning
                     >
                       <ShieldCheck className="size-3 shrink-0" aria-hidden />
@@ -237,7 +237,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
                   {activeExportGrant && exportExpiresLabel && (
                     <Badge
                       variant="outline"
-                      className="gap-1.5 border-sky-500/30 bg-sky-500/10 text-xs text-sky-700 dark:text-sky-300"
+                      className="gap-1.5 border-sky-600/35 bg-sky-500/10 text-xs text-sky-800 dark:text-sky-300"
                       suppressHydrationWarning
                     >
                       <ShieldCheck className="size-3 shrink-0" aria-hidden />
@@ -319,8 +319,8 @@ function PolicyBadges() {
                 variant={policy.tone === "secondary" ? "secondary" : "outline"}
                 className={cn(
                   "text-xs",
-                  policy.tone === "red" && "border-rose-500/30 text-rose-700 dark:text-rose-300",
-                  policy.tone === "amber" && "border-amber-500/30 text-amber-700 dark:text-amber-300",
+                  policy.tone === "red" && "border-rose-600/35 text-rose-800 dark:text-rose-300",
+                  policy.tone === "amber" && "border-amber-600/35 text-amber-800 dark:text-amber-300",
                 )}
               />
             }
