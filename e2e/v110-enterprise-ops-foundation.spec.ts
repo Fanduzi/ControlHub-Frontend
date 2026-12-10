@@ -247,7 +247,9 @@ test.describe("v1.1.0 Enterprise Ops Governance foundation", () => {
       await hookDialog.getByRole("button", { name: "Save webhook" }).click();
       await expect(hookDialog).toBeHidden({ timeout: 15_000 });
 
-      await expect(page.getByText(wecomName)).toBeVisible({ timeout: 15_000 });
+      await expect(
+        page.getByText(wecomName, { exact: true }),
+      ).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText("key=****abcd")).toBeVisible();
       await expect(page.getByText(wecomSecretToken)).toHaveCount(0);
 
