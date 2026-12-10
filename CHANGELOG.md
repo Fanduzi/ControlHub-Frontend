@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-10
+
+### Added
+
+- **Zero-lockout TOTP recovery codes UX (`/settings` Account Security & `/login`)**:
+  - **One-time recovery-code reveal modal**: Automatically opens after TOTP verification (`POST /api/proxy/me/mfa/totp/verify`) and regeneration (`POST /api/proxy/me/mfa/totp/recovery-codes/regenerate`), rendering all 8 one-time monospace codes in a 2-column grid with **"Copy all"**, zero-network client-side **"Download .txt"** (`controlhub-recovery-codes.txt`), single-display warning banner, and an explicit **"I have saved these codes"** acknowledgement guard before dismissal.
+  - **Remaining count & regeneration (`/settings`)**: Displays a live `N / 8 remaining` recovery-codes badge (warning tone when `<= 2`) and a scrollable password + live 6-digit TOTP regeneration dialog with inline `403 invalid_credentials` and `400 invalid_mfa_code` handling that preserves active operator sessions.
+  - **Login recovery-code fallback (`/login`)**: Keeps the default 6-digit authenticator challenge clean while adding a **"Use a recovery code"** / **"Use authenticator app code"** toggle submitting mutually exclusive `recoveryCode` or `totpCode` payloads to `POST /api/operator-session`, with localized retry feedback on invalid/already-used codes.
+- **M16 Query Workbench polish (`/query` & global Command Palette)**:
+  - **Collapsible JSON Tree viewer**: Added `Tree` mode in `QueryResultCellViewer` with expand/collapse all, bounded sibling pagination, in-tree search auto-expansion & match highlighting, and per-node JSONPath (`$.path`) and subtree value copy respecting column disclosure guards.
+  - **1-click Result Column Profile popover**: Instant client-side statistics popover (total/non-null/null/distinct counts, numeric `min`/`max`/`avg`/`sum`, and top-value frequency bars) over delivered result rows without triggering extra network requests or unmasking protected columns.
+  - **`Cmd/Ctrl+K` Query Target Quick-Jump & `Format SQL`**: Enabled query targets surface directly inside the global Command Palette for one-step navigation to `/query?targetId=...`, alongside `Format SQL` worksheet command execution on `/query`.
+
+### Changed
+
+- **Structural decomposition**: Decomposed `lib/worksheet-session.ts` and `components/resources/resource-table.tsx` into focused, acyclic modules keeping every file `< 800` lines, `0` static import cycles, and the strict `7`-file initial JS preload budget (`dist/index.html`).
+- **Frontend CI upgrade**: Upgraded Frontend GitHub Actions workflows to Node 24-native action releases (`actions/checkout@v7`, `actions/setup-node@v7`, `actions/setup-go@v7`, `actions/cache@v6`, `actions/upload-artifact@v7`).
+
 ## [0.9.0] - 2026-12-10
 
 ### Added
@@ -98,7 +116,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Governed Multi-Engine Query Workbench (`/query`)**: Read-only execution across MySQL, TiDB, PostgreSQL, ClickHouse, Redis, and MongoDB with schema explorer, native Explain plans, governed result paging, parameterized saved statements, FK related-record navigation, PostgreSQL lock evidence, and OCC-persisted multi-tab worksheets.
 - **Git service catalog & deployment investigations**: Service catalog declarations, topology coverage evidence (distinguishing truncated coverage from confirmed absence), and immutable investigation captures.
 
-[Unreleased]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.9.0...v1.0.0
 [0.9.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Fanduzi/ControlHub-Frontend/compare/v0.6.0...v0.7.0

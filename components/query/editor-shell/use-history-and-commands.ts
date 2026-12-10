@@ -224,21 +224,31 @@ export function useHistoryAndCommands({
   }, [historyReplaceStatus]);
 
   const lastSeenVersionRef = useRef(targetSelectionVersion);
+  const pendingTargetSwitchRef = useRef<number | null>(null);
   useEffect(() => {
     if (targetSelectionVersion === lastSeenVersionRef.current) {
       return;
     }
     lastSeenVersionRef.current = targetSelectionVersion;
-    if (session.active.targetResourceId === activeTargetResourceId) return;
+    if (session.active.targetResourceId === activeTargetResourceId) {
+      pendingTargetSwitchRef.current = null;
+      return;
+    }
     const canActivateBound = session.list.some(
       (ws) => ws.targetResourceId === activeTargetResourceId,
     );
     if (!canActivateBound && session.list.length >= MAX_WORKSHEETS) {
+      pendingTargetSwitchRef.current = null;
       setWorksheetLimitReached(true);
       return;
     }
     markLocalWorkspaceChanged();
-    if (!session.openForTarget(activeTargetResourceId)) setWorksheetLimitReached(true);
+    if (!session.openForTarget(activeTargetResourceId)) {
+      pendingTargetSwitchRef.current = null;
+      setWorksheetLimitReached(true);
+      return;
+    }
+    pendingTargetSwitchRef.current = activeTargetResourceId;
   }, [
     targetSelectionVersion,
     activeTargetResourceId,
@@ -315,6 +325,16 @@ export function useHistoryAndCommands({
   ]);
 
   useEffect(() => {
+    if (pendingTargetSwitchRef.current !== null) {
+      if (activeWorksheetTargetResourceId === pendingTargetSwitchRef.current) {
+        pendingTargetSwitchRef.current = null;
+        return;
+      }
+      if (activeTargetResourceId === pendingTargetSwitchRef.current) {
+        return;
+      }
+      pendingTargetSwitchRef.current = null;
+    }
     if (activeWorksheetTargetResourceId !== activeTargetResourceId) {
       onActiveTargetChange(activeWorksheetTargetResourceId);
     }

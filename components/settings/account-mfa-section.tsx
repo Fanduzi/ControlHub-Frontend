@@ -1,20 +1,17 @@
 "use client";
 
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
-import { Check, Copy, ShieldCheck, Smartphone } from "lucide-react";
+import { Check, Copy, KeyRound, ShieldCheck, Smartphone } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import {
+  MfaDisableDialog,
+  MfaRecoveryCodesRevealDialog,
+  MfaRegenerateRecoveryCodesDialog,
+} from "@/components/settings/mfa-recovery-codes-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
@@ -23,17 +20,18 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import { ApiError } from "@/services/api-client";
 import {
-  disableOwnMfaTotp,
   enrollOwnMfaTotp,
   getOwnMfaTotpStatus,
   verifyOwnMfaTotp,
 } from "@/services/users";
 import type {
+  UserMfaRecoveryCodesResponse,
   UserMfaTotpEnrollResponse,
   UserMfaTotpStatus,
 } from "@/types/user-admin";
 
 const SIX_DIGIT_CODE_RE = /^\d{6}$/;
+const RECOVERY_CODES_TOTAL = 8;
 
 /**
  * Self-service RFC 6238 TOTP MFA management card embedded inside
@@ -60,12 +58,16 @@ export function AccountMfaSection() {
   const [verifying, setVerifying] = useState(false);
   const [copiedField, setCopiedField] = useState<"secret" | "uri" | null>(null);
 
-  // Disable dialog flow
+  // Disable & recovery-code dialogs
   const [disableOpen, setDisableOpen] = useState(false);
-  const [disablePassword, setDisablePassword] = useState("");
-  const [disableCode, setDisableCode] = useState("");
-  const [disableError, setDisableError] = useState<string | null>(null);
-  const [disabling, setDisabling] = useState(false);
+  const [regenerateOpen, setRegenerateOpen] = useState(false);
+  const [revealCodes, setRevealCodes] = useState<readonly string[] | null>(
+    null,
+  );
+  const [revealSource, setRevealSource] = useState<"enroll" | "regenerate">(
+    "enroll",
+  );
+  const [revealKey, setRevealKey] = useState(0);
 
   const copiedTimerRef = useRef<number | null>(null);
 
@@ -113,12 +115,6 @@ export function AccountMfaSection() {
     };
   }, [t, tErrors]);
 
-  function resetDisableDialog() {
-    setDisablePassword("");
-    setDisableCode("");
-    setDisableError(null);
-  }
-
   async function handleCopy(field: "secret" | "uri", value: string) {
     const ok = await copyToClipboard(value);
     if (!ok) return;
@@ -159,10 +155,23 @@ export function AccountMfaSection() {
     setVerifying(true);
     try {
       const nextStatus = await verifyOwnMfaTotp({ code: normalizedCode });
-      setStatus(nextStatus);
+      setStatus({
+        enabled: nextStatus.enabled,
+        enrolledAt: nextStatus.enrolledAt,
+        verifiedAt: nextStatus.verifiedAt,
+        recoveryCodesRemaining: nextStatus.recoveryCodesRemaining,
+      });
       setEnrollment(null);
       setVerifyCode("");
       setFeedback(t("mfa.feedback.enabled"));
+      if (
+        Array.isArray(nextStatus.recoveryCodes) &&
+        nextStatus.recoveryCodes.length > 0
+      ) {
+        setRevealSource("enroll");
+        setRevealCodes(nextStatus.recoveryCodes);
+        setRevealKey((prev) => prev + 1);
+      }
     } catch (err) {
       setEnrollError(formatApiError(err));
     } finally {
@@ -170,36 +179,36 @@ export function AccountMfaSection() {
     }
   }
 
-  async function handleDisableSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setDisableError(null);
-
-    if (disablePassword.trim().length === 0) {
-      setDisableError(t("mfa.validation.currentPasswordRequired"));
-      return;
-    }
-    const normalizedCode = disableCode.replace(/\D/g, "").trim();
-    if (!SIX_DIGIT_CODE_RE.test(normalizedCode)) {
-      setDisableError(t("mfa.validation.codeInvalid"));
-      return;
-    }
-
-    setDisabling(true);
-    try {
-      const nextStatus = await disableOwnMfaTotp({
-        currentPassword: disablePassword,
-        code: normalizedCode,
-      });
-      setStatus(nextStatus);
-      setDisableOpen(false);
-      resetDisableDialog();
-      setFeedback(t("mfa.feedback.disabled"));
-    } catch (err) {
-      setDisableError(formatApiError(err));
-    } finally {
-      setDisabling(false);
+  function handleRecoveryCodesRegenerated(
+    response: UserMfaRecoveryCodesResponse,
+  ) {
+    setStatus((prev) =>
+      prev
+        ? { ...prev, recoveryCodesRemaining: response.recoveryCodesRemaining }
+        : prev,
+    );
+    setFeedback(t("mfa.feedback.recoveryCodesRegenerated"));
+    if (
+      Array.isArray(response.recoveryCodes) &&
+      response.recoveryCodes.length > 0
+    ) {
+      setRevealSource("regenerate");
+      setRevealCodes(response.recoveryCodes);
+      setRevealKey((prev) => prev + 1);
     }
   }
+
+  function handleMfaDisabled(nextStatus: UserMfaTotpStatus) {
+    setStatus(nextStatus);
+    setFeedback(t("mfa.feedback.disabled"));
+  }
+
+  const recoveryCodesRemaining =
+    !loading &&
+    status?.enabled &&
+    typeof status.recoveryCodesRemaining === "number"
+      ? status.recoveryCodesRemaining
+      : null;
 
   return (
     <div
@@ -221,6 +230,23 @@ export function AccountMfaSection() {
                   : t("mfa.statusDisabled")}
               </Badge>
             ) : null}
+            {recoveryCodesRemaining !== null ? (
+              <Badge
+                variant={recoveryCodesRemaining <= 2 ? "outline" : "secondary"}
+                data-testid="mfa-recovery-codes-remaining-badge"
+                data-tone={recoveryCodesRemaining <= 2 ? "warning" : "normal"}
+                className={
+                  recoveryCodesRemaining <= 2
+                    ? "border-amber-500/60 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+                    : undefined
+                }
+              >
+                {t("mfa.recoveryCodesRemaining", {
+                  remaining: recoveryCodesRemaining,
+                  total: RECOVERY_CODES_TOTAL,
+                })}
+              </Badge>
+            ) : null}
           </div>
           <p className="text-sm text-muted-foreground">
             {t("mfa.description")}
@@ -235,21 +261,35 @@ export function AccountMfaSection() {
         </div>
 
         {!loading && status && !enrollment ? (
-          <div className="shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {status.enabled ? (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                data-testid="mfa-disable-button"
-                onClick={() => {
-                  resetDisableDialog();
-                  setFeedback(null);
-                  setDisableOpen(true);
-                }}
-              >
-                {t("mfa.disableAction")}
-              </Button>
+              <>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="mfa-regenerate-recovery-button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setRegenerateOpen(true);
+                  }}
+                >
+                  <KeyRound className="mr-1.5 size-3.5" aria-hidden />
+                  {t("mfa.regenerateRecoveryAction")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  data-testid="mfa-disable-button"
+                  onClick={() => {
+                    setFeedback(null);
+                    setDisableOpen(true);
+                  }}
+                >
+                  {t("mfa.disableAction")}
+                </Button>
+              </>
             ) : (
               <Button
                 type="button"
@@ -439,99 +479,27 @@ export function AccountMfaSection() {
         </div>
       ) : null}
 
-      <Dialog
+      <MfaDisableDialog
         open={disableOpen}
-        onOpenChange={(open) => {
-          if (!disabling) {
-            setDisableOpen(open);
-            if (!open) resetDisableDialog();
-          }
-        }}
-      >
-        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle>{t("mfa.disableDialogTitle")}</DialogTitle>
-            <DialogDescription>
-              {t("mfa.disableDialogDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="space-y-4"
-            onSubmit={(e) => void handleDisableSubmit(e)}
-            noValidate
-          >
-            <div className="space-y-1.5">
-              <label
-                htmlFor="mfa-disable-password"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.currentPassword")}
-              </label>
-              <Input
-                id="mfa-disable-password"
-                type="password"
-                autoComplete="current-password"
-                value={disablePassword}
-                onChange={(e) => setDisablePassword(e.target.value)}
-                disabled={disabling}
-              />
-            </div>
+        onOpenChange={setDisableOpen}
+        onDisabled={handleMfaDisabled}
+        formatApiError={formatApiError}
+      />
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="mfa-disable-code"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("mfa.codeLabel")}
-              </label>
-              <Input
-                id="mfa-disable-code"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={6}
-                placeholder={t("mfa.codePlaceholder")}
-                data-testid="mfa-disable-code-input"
-                className="font-mono tracking-[0.25em]"
-                value={disableCode}
-                onChange={(e) =>
-                  setDisableCode(e.target.value.replace(/\D/g, "").slice(0, 6))
-                }
-                disabled={disabling}
-              />
-            </div>
+      <MfaRegenerateRecoveryCodesDialog
+        open={regenerateOpen}
+        onOpenChange={setRegenerateOpen}
+        onRegenerated={handleRecoveryCodesRegenerated}
+        formatApiError={formatApiError}
+      />
 
-            {disableError ? (
-              <p role="alert" className="text-sm text-destructive">
-                {disableError}
-              </p>
-            ) : null}
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDisableOpen(false)}
-                disabled={disabling}
-              >
-                {t("actions.cancel")}
-              </Button>
-              <Button
-                type="submit"
-                variant="destructive"
-                data-testid="mfa-disable-confirm"
-                disabled={disabling}
-              >
-                <StablePendingLabel
-                  pending={disabling}
-                  idle={t("mfa.disableSubmit")}
-                  pendingLabel={t("mfa.disabling")}
-                />
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <MfaRecoveryCodesRevealDialog
+        key={revealKey}
+        open={revealCodes !== null}
+        codes={revealCodes ?? []}
+        regenerated={revealSource === "regenerate"}
+        onClose={() => setRevealCodes(null)}
+      />
     </div>
   );
 }

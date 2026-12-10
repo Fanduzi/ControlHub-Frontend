@@ -12,6 +12,7 @@ import {
   enrollOwnMfaTotp,
   getOwnMfaTotpStatus,
   listManagedUsers,
+  regenerateOwnMfaRecoveryCodes,
   resetManagedUserMfa,
   revokeManagedUserSessions,
   revokeOwnSessions,
@@ -136,6 +137,10 @@ describe("users service", () => {
       currentPassword: "CurrentPass1!",
       code: " 654321 ",
     });
+    await regenerateOwnMfaRecoveryCodes({
+      currentPassword: "CurrentPass1!",
+      code: " 246810 ",
+    });
     await resetManagedUserMfa(22);
 
     expect(mockApiClient.mock.calls).toEqual([
@@ -152,6 +157,16 @@ describe("users service", () => {
           body: JSON.stringify({
             currentPassword: "CurrentPass1!",
             code: "654321",
+          }),
+        },
+      ],
+      [
+        "/me/mfa/totp/recovery-codes/regenerate",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            currentPassword: "CurrentPass1!",
+            code: "246810",
           }),
         },
       ],

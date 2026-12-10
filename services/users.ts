@@ -8,10 +8,13 @@ import type {
   RevokeOwnSessionsRequest,
   SessionMutationResponse,
   UpdateUserRequest,
+  UserMfaRecoveryCodesResponse,
   UserMfaTotpDisableRequest,
   UserMfaTotpEnrollResponse,
+  UserMfaTotpRegenerateRecoveryCodesRequest,
   UserMfaTotpStatus,
   UserMfaTotpVerifyRequest,
+  UserMfaTotpVerifyResponse,
 } from "@/types/user-admin";
 
 export function listManagedUsers(
@@ -121,13 +124,28 @@ export function enrollOwnMfaTotp(): Promise<UserMfaTotpEnrollResponse> {
 
 export function verifyOwnMfaTotp(
   input: UserMfaTotpVerifyRequest,
-): Promise<UserMfaTotpStatus> {
-  return apiClient<UserMfaTotpStatus>("/me/mfa/totp/verify", {
+): Promise<UserMfaTotpVerifyResponse> {
+  return apiClient<UserMfaTotpVerifyResponse>("/me/mfa/totp/verify", {
     method: "POST",
     body: JSON.stringify({
       code: input.code.trim(),
     }),
   });
+}
+
+export function regenerateOwnMfaRecoveryCodes(
+  input: UserMfaTotpRegenerateRecoveryCodesRequest,
+): Promise<UserMfaRecoveryCodesResponse> {
+  return apiClient<UserMfaRecoveryCodesResponse>(
+    "/me/mfa/totp/recovery-codes/regenerate",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        currentPassword: input.currentPassword,
+        code: input.code.trim(),
+      }),
+    },
+  );
 }
 
 export function disableOwnMfaTotp(

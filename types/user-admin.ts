@@ -54,6 +54,7 @@ export type UserMfaTotpStatus = {
   enabled: boolean;
   enrolledAt: string | null;
   verifiedAt: string | null;
+  recoveryCodesRemaining?: number;
 };
 
 export type UserMfaTotpEnrollResponse = {
@@ -66,6 +67,20 @@ export type UserMfaTotpEnrollResponse = {
 
 export type UserMfaTotpVerifyRequest = {
   code: string;
+};
+
+export type UserMfaTotpVerifyResponse = UserMfaTotpStatus & {
+  recoveryCodes?: string[];
+};
+
+export type UserMfaTotpRegenerateRecoveryCodesRequest = {
+  currentPassword: string;
+  code: string;
+};
+
+export type UserMfaRecoveryCodesResponse = {
+  recoveryCodes: string[];
+  recoveryCodesRemaining: number;
 };
 
 export type UserMfaTotpDisableRequest = {
