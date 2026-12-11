@@ -30,7 +30,11 @@ Frontend API service modules.
 | `query-disclosure.ts` | Admin disclosure catalog and policy CRUD, with explicit PostgreSQL `schemaName` on policy identities. |
 | `query-credentials.ts` | Credential metadata status/upsert/delete addressed by composite connection key — `?database=` selector for PostgreSQL connections, absent for legacy targets; request body whitelist incl. `defaultSchema` |
 | `users.ts` | Administrator managed-user CRUD (`GET/POST /admin/users`, `PATCH /admin/users/{id}`, `POST /admin/users/{id}/revoke-sessions`) and self-service operator security (`POST /me/password`, `POST /me/sessions/revoke-all`) |
-| `webhooks.ts` | Administrator governance webhook CRUD and synchronous test ping (`GET/POST /admin/webhooks`, `PATCH/DELETE /admin/webhooks/{id}`, `POST /admin/webhooks/{id}/test`) |
+| `webhooks.ts` | Administrator governance webhook CRUD (incl. optional `teamId` routing scope) and synchronous test ping (`GET/POST /admin/webhooks`, `PATCH/DELETE /admin/webhooks/{id}`, `POST /admin/webhooks/{id}/test`) |
+| `alert-integrations.ts` | Administrator inbound alert integration CRUD and one-time secret rotation (`GET/POST /admin/alert-integrations`, `PATCH/DELETE /admin/alert-integrations/{id}`, `POST /admin/alert-integrations/{id}/rotate-secret`) |
+| `incidents.ts` | Scoped Incident Command Center reads/mutations (`/incidents`, `/incidents/{id}`, lifecycle transitions, notes, postmortem, shared investigation linking) and bounded Alert Silences (`/alert-silences`) |
+| `oncall.ts` | Team-scoped civil-time On-Call Schedules, live responder/14-day timeline resolution, non-overlapping UTC overrides (`/oncall/schedules*`), and multi-step Escalation Policies (`/escalation-policies*`) |
+| `blast-radius.ts` | Per-relation Topology Blast Radius reads (`GET /resources/{id}/blast-radius`) and read/admin health probe configurations (`/resources/{id}/probe-config`, `/resource-probe-configs`) |
 | `diagnostics.ts` | Admin system diagnostics fan-out (`/readyz`, `/ops/auth-audit-metrics`, `/ops/query-evidence-metrics`, `/admin/legacy-hash-count`) and bounded audit log download (`GET /api/proxy/audit-events/export`) |
 
 `api-client.ts` routes every fetch (browser and server/RSC) through the

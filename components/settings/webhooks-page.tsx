@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -34,6 +34,7 @@ import { useAdminRole } from "@/lib/auth-role";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
+import { listPublicTeams } from "@/services/teams";
 import {
   createGovernanceWebhook,
   deleteGovernanceWebhook,
@@ -61,6 +62,11 @@ const FALLBACK_SUPPORTED_EVENTS = [
   "security_policy.updated",
   "team.membership_changed",
   "workbook_engine.updated",
+  "incident.triggered",
+  "incident.acknowledged",
+  "incident.mitigated",
+  "incident.resolved",
+  "incident.escalated",
 ] as const;
 
 const FALLBACK_PAYLOAD_FORMATS: readonly GovernanceWebhookPayloadFormat[] = [
@@ -102,6 +108,7 @@ export function GovernanceWebhooksPage() {
   const [signingSecret, setSigningSecret] = useState("");
   const [payloadFormat, setPayloadFormat] =
     useState<GovernanceWebhookPayloadFormat>("controlhub");
+  const [teamId, setTeamId] = useState("");
   const [selectedEvents, setSelectedEvents] = useState<string[]>([]);
   const [isActive, setIsActive] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
@@ -118,6 +125,26 @@ export function GovernanceWebhooksPage() {
     enabled: isAdmin === true,
     retry: false,
   });
+
+  const teamsQuery = useQuery({
+    queryKey: ["governance-webhooks-teams"],
+    queryFn: async () => {
+      try {
+        const res = await listPublicTeams();
+        return res.items;
+      } catch {
+        return [];
+      }
+    },
+    enabled: isAdmin === true,
+    retry: false,
+  });
+
+  const teams = useMemo(() => teamsQuery.data ?? [], [teamsQuery.data]);
+  const teamNameMap = useMemo(
+    () => new Map(teams.map((item) => [item.id, item.name])),
+    [teams],
+  );
 
   const supportedEvents =
     query.data?.supportedEvents && query.data.supportedEvents.length > 0
@@ -146,6 +173,7 @@ export function GovernanceWebhooksPage() {
     setUrl("");
     setSigningSecret("");
     setPayloadFormat("controlhub");
+    setTeamId("");
     setSelectedEvents([supportedEvents[0] ?? "query_access_request.submitted"]);
     setIsActive(true);
     setFormError(null);
@@ -158,6 +186,7 @@ export function GovernanceWebhooksPage() {
     setUrl(webhook.url);
     setSigningSecret("");
     setPayloadFormat(webhook.payloadFormat ?? "controlhub");
+    setTeamId(webhook.teamId ? String(webhook.teamId) : "");
     setSelectedEvents([...webhook.eventTypes]);
     setIsActive(webhook.isActive);
     setFormError(null);
@@ -204,6 +233,7 @@ export function GovernanceWebhooksPage() {
 
     setSubmitting(true);
     try {
+      const parsedTeamId = teamId.trim() ? Number(teamId) : null;
       if (editing) {
         const updated = await updateGovernanceWebhook(editing.id, {
           name: trimmedName,
@@ -214,6 +244,9 @@ export function GovernanceWebhooksPage() {
           eventTypes: selectedEvents,
           payloadFormat,
           isActive,
+          ...(parsedTeamId !== (editing.teamId ?? null)
+            ? { teamId: parsedTeamId }
+            : {}),
         });
         setFeedback(t("feedback.updated", { name: updated.name }));
       } else {
@@ -224,6 +257,7 @@ export function GovernanceWebhooksPage() {
           eventTypes: selectedEvents,
           payloadFormat,
           isActive,
+          ...(parsedTeamId !== null ? { teamId: parsedTeamId } : {}),
         });
         setFeedback(t("feedback.created", { name: created.name }));
       }
@@ -427,6 +461,18 @@ export function GovernanceWebhooksPage() {
                         >
                           {formatLabel(webhook.payloadFormat)}
                         </Badge>
+                        <Badge
+                          variant={webhook.teamId ? "secondary" : "outline"}
+                          data-testid={`webhook-team-badge-${webhook.id}`}
+                        >
+                          {webhook.teamId
+                            ? t("teamScope.team", {
+                                team:
+                                  teamNameMap.get(webhook.teamId) ??
+                                  `#${webhook.teamId}`,
+                              })
+                            : t("teamScope.global")}
+                        </Badge>
                       </div>
                       <p className="truncate font-mono text-xs text-muted-foreground">
                         {webhook.url}
@@ -542,6 +588,9 @@ export function GovernanceWebhooksPage() {
         onSigningSecretChange={setSigningSecret}
         payloadFormat={payloadFormat}
         onPayloadFormatChange={setPayloadFormat}
+        teamId={teamId}
+        onTeamIdChange={setTeamId}
+        teams={teams}
         selectedEvents={selectedEvents}
         onToggleEvent={toggleEvent}
         isActive={isActive}

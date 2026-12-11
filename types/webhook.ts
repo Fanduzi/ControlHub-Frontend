@@ -13,6 +13,7 @@ export interface GovernanceWebhook {
   eventTypes: string[];
   payloadFormat?: GovernanceWebhookPayloadFormat;
   isActive: boolean;
+  teamId?: number | null;
   createdByUserId: number;
   createdAt: string;
   updatedAt: string;
@@ -34,6 +35,7 @@ export interface GovernanceWebhookCreateInput {
   eventTypes: string[];
   payloadFormat?: GovernanceWebhookPayloadFormat;
   isActive?: boolean;
+  teamId?: number | null;
 }
 
 export interface GovernanceWebhookUpdateInput {
@@ -43,6 +45,7 @@ export interface GovernanceWebhookUpdateInput {
   eventTypes?: string[];
   payloadFormat?: GovernanceWebhookPayloadFormat;
   isActive?: boolean;
+  teamId?: number | null;
 }
 
 export interface GovernanceWebhookTestResult {

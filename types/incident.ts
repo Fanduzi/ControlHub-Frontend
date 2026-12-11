@@ -1,0 +1,292 @@
+import type {
+  DeploymentReceipt,
+  PageInfo,
+  TopologyEdge,
+  TopologyNode,
+} from "@/types/resource";
+import type { TeamSummary } from "@/types/team";
+
+export type AlertProvider = "alertmanager" | "grafana" | "cloudmonitor" | "generic";
+
+export type AlertPriority = "P1" | "P2" | "P3" | "P4";
+
+export type AlertIntegration = {
+  id: number;
+  integrationKey: string;
+  name: string;
+  provider: AlertProvider;
+  hmacEnabled: boolean;
+  externalSystem: string | null;
+  allowedEnvironmentId: number | null;
+  allowedOwnerId: number | null;
+  defaultEnvironmentId: number | null;
+  defaultTeamId: number | null;
+  maxPriority: AlertPriority;
+  isActive: boolean;
+  intakePath: string;
+  createdByUserId: number;
+  updatedByUserId: number | null;
+  lastIngestedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type AlertIntegrationWithSecret = {
+  integration: AlertIntegration;
+  secret: string;
+};
+
+export type AlertIntegrationListResponse = {
+  items: AlertIntegration[];
+};
+
+export type AlertIntegrationCreateRequest = {
+  name: string;
+  provider: AlertProvider;
+  hmacEnabled?: boolean;
+  externalSystem?: string | null;
+  allowedEnvironmentId?: number | null;
+  allowedOwnerId?: number | null;
+  defaultEnvironmentId?: number | null;
+  defaultTeamId?: number | null;
+  maxPriority?: AlertPriority;
+  isActive?: boolean;
+};
+
+export type AlertIntegrationUpdateRequest = {
+  name?: string;
+  hmacEnabled?: boolean;
+  externalSystem?: string | null;
+  allowedEnvironmentId?: number | null;
+  allowedOwnerId?: number | null;
+  defaultEnvironmentId?: number | null;
+  defaultTeamId?: number | null;
+  maxPriority?: AlertPriority;
+  isActive?: boolean;
+};
+
+export type AlertSilenceKind = "silence" | "maintenance_window";
+
+export type AlertSilenceSeverity = "critical" | "high" | "warning" | "info";
+
+export type AlertSilence = {
+  id: number;
+  kind: AlertSilenceKind;
+  name: string;
+  reason: string;
+  scopeEnvironmentId: number | null;
+  scopeOwnerId: number | null;
+  teamId: number | null;
+  resourceId: number | null;
+  severity: AlertSilenceSeverity | null;
+  matchers: Record<string, string>;
+  startsAt: string;
+  endsAt: string;
+  createdByUserId: number;
+  approvedByUserId: number | null;
+  expiredByUserId: number | null;
+  expiredAt: string | null;
+  active: boolean;
+  createdAt: string;
+};
+
+export type AlertSilenceListResponse = {
+  items: AlertSilence[];
+};
+
+export type AlertSilenceCreateRequest = {
+  name: string;
+  reason?: string;
+  scopeEnvironmentId?: number | null;
+  scopeOwnerId?: number | null;
+  teamId?: number | null;
+  resourceId?: number | null;
+  severity?: AlertSilenceSeverity | null;
+  matchers?: Record<string, string>;
+  startsAt?: string | null;
+  endsAt: string;
+};
+
+export type IncidentSeverity = "p1" | "p2" | "p3" | "p4";
+
+export type IncidentStatus = "triggered" | "acknowledged" | "mitigated" | "resolved";
+
+export type IncidentSource = "alert" | "manual";
+
+export type Incident = {
+  id: number;
+  incidentKey: string;
+  integrationId: number | null;
+  title: string;
+  summary: string;
+  severity: IncidentSeverity;
+  status: IncidentStatus;
+  source: IncidentSource;
+  ruleKey?: string | null;
+  suppressionKind?: string | null;
+  suppressedById?: number | null;
+  resourceId: number | null;
+  scopeEnvironmentId: number | null;
+  scopeOwnerId: number | null;
+  owningTeamId: number | null;
+  assigneeUserId: number | null;
+  correlationSnapshotVersion: number;
+  postmortemSummary: string | null;
+  postmortemRootCause: string | null;
+  postmortemActionItems: string | null;
+  postmortemUpdatedAt: string | null;
+  triggeredAt: string;
+  acknowledgedAt: string | null;
+  mitigatedAt: string | null;
+  resolvedAt: string | null;
+  createdByUserId: number | null;
+  acknowledgedByUserId: number | null;
+  resolvedByUserId: number | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  environmentName?: string | null;
+  environmentTier?: string | null;
+  owningTeamSlug?: string | null;
+  owningTeamName?: string | null;
+  alertCount: number;
+};
+
+export type IncidentListParams = {
+  status?: IncidentStatus;
+  severity?: IncidentSeverity;
+  teamId?: number;
+  environmentId?: number;
+  resourceId?: number;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type IncidentListResponse = {
+  items: Incident[];
+  pageInfo: PageInfo;
+};
+
+export type IncidentAlertStatus = "firing" | "resolved" | "suppressed";
+
+export type IncidentAlert = {
+  id: number;
+  integrationId: number;
+  fingerprint: string;
+  ruleKey?: string | null;
+  provider: AlertProvider;
+  status: IncidentAlertStatus;
+  severity: AlertSilenceSeverity;
+  title: string;
+  summary: string;
+  labels: Record<string, string>;
+  generatorUrl: string | null;
+  runbookUrl: string | null;
+  resourceId: number | null;
+  scopeEnvironmentId: number | null;
+  scopeOwnerId: number | null;
+  owningTeamId: number | null;
+  incidentId: number | null;
+  suppressionKind?: string | null;
+  suppressedById?: number | null;
+  firedCount: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  resolvedAt: string | null;
+};
+
+export type IncidentTimelineEvent = {
+  id: number;
+  incidentId: number;
+  eventType: string;
+  actorUserId: number | null;
+  actorLabel: string | null;
+  message: string;
+  metadata?: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type IncidentResourceSummary = {
+  id: number;
+  restricted: boolean;
+  name?: string;
+  displayName?: string;
+  resourceType?: string;
+  resourceSubtype?: string;
+  environmentId?: number;
+  environmentName?: string;
+  environmentTier?: string;
+  ownerId?: number;
+  ownerName?: string;
+  healthStatus?: string;
+  lifecycleStatus?: string;
+};
+
+export type IncidentTopologySummary = {
+  rootResourceId: number;
+  nodes: TopologyNode[];
+  edges: TopologyEdge[];
+  truncated: boolean;
+};
+
+export type IncidentInvestigationSummary = {
+  id: number;
+  restricted: boolean;
+  serviceId?: number;
+  environmentId?: number;
+  visibility?: string;
+  authorLabel?: string;
+  conclusion?: string;
+  capturedAt?: string | null;
+};
+
+export type IncidentLink = {
+  id: number;
+  linkType: string;
+  targetId: number;
+  targetVersion: number | null;
+  createdByUserId: number;
+  createdAt: string;
+};
+
+export type IncidentDetail = {
+  incident: Incident;
+  alerts: IncidentAlert[];
+  timeline: IncidentTimelineEvent[];
+  resource: IncidentResourceSummary | null;
+  owningTeam: TeamSummary | null;
+  topologySummary: IncidentTopologySummary | null;
+  deploymentReceipts: DeploymentReceipt[];
+  linkedInvestigation: IncidentInvestigationSummary | null;
+  linkedInvestigations: IncidentInvestigationSummary[];
+  links: IncidentLink[];
+};
+
+export type CreateIncidentRequest = {
+  title: string;
+  summary?: string;
+  severity: IncidentSeverity;
+  resourceId?: number | null;
+  environmentId?: number | null;
+  owningTeamId?: number | null;
+  assigneeUserId?: number | null;
+};
+
+export type IncidentTransitionRequest = {
+  note?: string;
+};
+
+export type IncidentNoteRequest = {
+  message: string;
+};
+
+export type IncidentPostmortemRequest = {
+  summary?: string;
+  rootCause?: string;
+  actionItems?: string;
+};
+
+export type IncidentLinkInvestigationRequest = {
+  investigationRunId: number;
+};

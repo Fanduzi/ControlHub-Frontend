@@ -66,4 +66,23 @@ describe("console navigation", () => {
     expect(isConsoleNavigationItemActive(settings, "/settings/machine-principals")).toBe(false);
     expect(isConsoleNavigationItemActive(settings, "/settings/security")).toBe(true);
   });
+
+  it("registers v1.2.0 company-ops routes (incidents, oncall, admin-only alertIntegrations)", () => {
+    const operations = consoleNavigationGroups.find((g) => g.id === "operations")!;
+    expect(operations.items.map((item) => item.id)).toEqual([
+      "overview",
+      "incidents",
+      "oncall",
+    ]);
+
+    expect(getConsoleSectionId("/incidents")).toBe("incidents");
+    expect(getConsoleSectionId("/incidents/42")).toBe("incidents");
+    expect(getConsoleSectionId("/oncall")).toBe("oncall");
+    expect(getConsoleSectionId("/settings/alert-integrations")).toBe("alertIntegrations");
+
+    const adminGov = getVisibleNavigationGroups(true).find((g) => g.id === "governance")!;
+    expect(adminGov.items.map((i) => i.id)).toContain("alertIntegrations");
+    const nonAdminGov = getVisibleNavigationGroups(false).find((g) => g.id === "governance")!;
+    expect(nonAdminGov.items.map((i) => i.id)).not.toContain("alertIntegrations");
+  });
 });

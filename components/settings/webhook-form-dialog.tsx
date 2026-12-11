@@ -14,6 +14,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import type { TeamSummary } from "@/types/team";
 import type {
   GovernanceWebhook,
   GovernanceWebhookPayloadFormat,
@@ -31,6 +32,9 @@ export type WebhookFormDialogProps = {
   onSigningSecretChange: (value: string) => void;
   payloadFormat: GovernanceWebhookPayloadFormat;
   onPayloadFormatChange: (value: GovernanceWebhookPayloadFormat) => void;
+  teamId: string;
+  onTeamIdChange: (value: string) => void;
+  teams: readonly TeamSummary[];
   selectedEvents: readonly string[];
   onToggleEvent: (eventType: string) => void;
   isActive: boolean;
@@ -56,6 +60,9 @@ export function WebhookFormDialog({
   onSigningSecretChange,
   payloadFormat,
   onPayloadFormatChange,
+  teamId,
+  onTeamIdChange,
+  teams,
   selectedEvents,
   onToggleEvent,
   isActive,
@@ -182,6 +189,33 @@ export function WebhookFormDialog({
                 {t("dialog.wecomSecretHint")}
               </p>
             ) : null}
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="webhook-team-scope"
+              className="text-sm font-medium text-foreground"
+            >
+              {t("dialog.teamScopeLabel")}
+            </label>
+            <select
+              id="webhook-team-scope"
+              data-testid="webhook-team-scope-select"
+              value={teamId}
+              onChange={(e) => onTeamIdChange(e.target.value)}
+              disabled={submitting}
+              className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+            >
+              <option value="">{t("teamScope.global")}</option>
+              {teams.map((team) => (
+                <option key={team.id} value={String(team.id)}>
+                  {team.name}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-muted-foreground">
+              {t("dialog.teamScopeHint")}
+            </p>
           </div>
 
           <div className="space-y-2">

@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(89);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(105);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -174,5 +174,49 @@ describe("controlledErrorCopy", () => {
         code: "webhook_format_changed",
       }),
     ).toContain("payload format has changed");
+  });
+
+  it("maps all 16 v1.2.0 company-ops controlled codes in en and zh-CN", () => {
+    const v120Codes = [
+      "alert_ingest_rate_limited",
+      "alert_integration_key_conflict",
+      "alert_integration_not_found",
+      "alert_silence_not_found",
+      "escalation_policy_conflict",
+      "escalation_policy_in_use",
+      "escalation_policy_not_found",
+      "incident_invalid_transition",
+      "incident_not_found",
+      "oncall_override_conflict",
+      "oncall_override_not_found",
+      "oncall_schedule_conflict",
+      "oncall_schedule_in_use",
+      "oncall_schedule_not_found",
+      "probe_config_not_found",
+      "unsupported_media_type",
+    ] as const;
+
+    for (const code of v120Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "oncall_override_conflict",
+      }),
+    ).toContain("overlaps");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 409,
+        code: "oncall_override_conflict",
+      }),
+    ).toContain("重叠");
   });
 });
