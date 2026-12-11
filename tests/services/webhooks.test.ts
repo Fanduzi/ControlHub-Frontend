@@ -11,6 +11,7 @@ import {
   listGovernanceWebhooks,
   listWebhookDeliveries,
   replayWebhookDelivery,
+  rewrapGovernanceWebhooks,
   testGovernanceWebhook,
   updateGovernanceWebhook,
 } from "@/services/webhooks";
@@ -88,5 +89,21 @@ describe("webhooks service", () => {
         },
       ],
     ]);
+  });
+
+  it("rewraps governance webhook vault secrets via POST /admin/webhooks/rewrap with empty JSON body", async () => {
+    const summary = {
+      primaryKeyId: "vault-v3",
+      totalCount: 4,
+      rewrappedCount: 2,
+      skippedCount: 2,
+    };
+    mockApiClient.mockResolvedValueOnce(summary);
+
+    await expect(rewrapGovernanceWebhooks()).resolves.toEqual(summary);
+    expect(mockApiClient).toHaveBeenCalledWith("/admin/webhooks/rewrap", {
+      method: "POST",
+      body: JSON.stringify({}),
+    });
   });
 });

@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-11
+
+### Added
+
+- **Governance Webhook Vault Rewrap & Path-Secret Redaction UX (`/settings/webhooks`)**:
+  - Added `rewrapGovernanceWebhooks()` API client helper calling `POST /admin/webhooks/rewrap` with a strict `{}` body and returning `{ primaryKeyId, totalCount, rewrappedCount, skippedCount }`.
+  - Added an admin-only **Rewrap Webhook Vault Keys** / **重加密 Webhook 密钥** action with confirmation dialog, localized summary feedback displaying `primaryKeyId`, `rewrappedCount`, `skippedCount`, and `totalCount`, and automatic webhook list invalidation so newly re-redacted display URLs refresh immediately.
+  - Added a Vault AES-256-GCM AAD & path-secret redaction security notice on `/settings/webhooks` (and updated the URL redaction hint in `WebhookFormDialog`) explaining that Slack, Feishu/Lark, Discord, WeCom, and DingTalk webhook secrets (including path-embedded tokens and sensitive query parameters) are sealed per-row and redacted on display.
+  - Added bilingual `en` / `zh-CN` ICU message parity and Vitest coverage across `tests/services/webhooks.test.ts` and `tests/components/webhooks-page.test.tsx`, verified 123/123 controlled error-code parity against ControlHub Backend `v1.3.1`.
+
 ## [1.3.0] - 2026-12-11
 
 ### Added

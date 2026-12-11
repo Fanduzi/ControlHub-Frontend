@@ -3588,6 +3588,9 @@
     "backToSettings": "Back to settings",
     "restrictedTitle": "Administrator access required",
     "restrictedDescription": "Governance webhooks can only be viewed and modified by ControlHub administrators.",
+    "rewrapButton": "Rewrap Webhook Vault Keys",
+    "vaultSecurityTitle": "Vault AES-256-GCM Encryption & Path-Secret Redaction",
+    "vaultSecurityDescription": "Slack, Feishu/Lark, Discord, WeCom, and DingTalk webhook secrets (including path-embedded tokens and sensitive query parameters) are sealed with per-row AES-256-GCM AAD and redacted on display. Run Vault Rewrap after master key rotation to re-encrypt legacy envelopes and refresh redacted URLs.",
     "createButton": "Add webhook",
     "emptyTitle": "No governance webhooks",
     "emptyDescription": "Add an outbound webhook to receive signed notifications for query approvals, killed queries, and user changes.",
@@ -3682,7 +3685,7 @@
       "saving": "Saving…",
       "wecomUrlPlaceholder": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
       "wecomUrlHint": "WeCom group robot URLs are pinned to https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=.... Query secrets are encrypted at rest and redacted on read.",
-      "urlRedactionHint": "Sensitive query parameters in destination URLs are encrypted at rest and redacted on read.",
+      "urlRedactionHint": "Slack, Feishu/Lark, Discord, WeCom, and DingTalk secrets (including path-embedded tokens and sensitive query parameters) are sealed with per-row AES-256-GCM AAD and redacted on display.",
       "wecomSecretHint": "WeCom group robots authenticate via the encrypted webhook key and ignore custom HMAC headers; ControlHub still requires an internal 16+ char signing secret on creation.",
       "teamScopeLabel": "Team routing scope",
       "teamScopeHint": "Bind to a specific team for team-scoped incident routing, or leave Global for workspace-wide delivery."
@@ -3692,6 +3695,12 @@
       "description": "Remove \"{name}\" permanently? Future events will no longer be delivered to this endpoint.",
       "confirm": "Delete webhook",
       "deleting": "Deleting…"
+    },
+    "rewrapDialog": {
+      "title": "Rewrap webhook vault keys?",
+      "description": "Re-encrypts legacy-keyed webhook URLs and signing secrets under the active primary AES-256-GCM vault key, backfills any legacy plaintext URLs, and re-redacts stored display URLs atomically.",
+      "confirm": "Rewrap vault keys",
+      "rewrapping": "Rewrapping…"
     },
     "validation": {
       "nameRequired": "Webhook name is required.",
@@ -3706,7 +3715,8 @@
       "testSucceeded": "Test ping delivered to \"{name}\" (HTTP {code}, {latency}ms).",
       "testFailed": "Test ping to \"{name}\" failed ({code}, {latency}ms).",
       "replaySucceeded": "Replayed delivery #{id} for \"{name}\" (HTTP {code}).",
-      "replayFailed": "Replayed delivery #{id} for \"{name}\" — delivery failed ({detail})."
+      "replayFailed": "Replayed delivery #{id} for \"{name}\" — delivery failed ({detail}).",
+      "rewrapped": "Webhook vault rewrap complete under {keyId}: {rewrapped} rewrapped, {skipped} already current ({total} total)."
     },
     "teamScope": {
       "global": "Global (all teams)",
