@@ -4547,5 +4547,96 @@
       "confirm": "确认移除",
       "deleting": "移除中..."
     }
+  },
+  "ops": {
+    "chart": {
+      "emptyTitle": "暂无趋势数据",
+      "emptyDescription": "在当前时间窗口采集到指标样本后将自动显示。",
+      "bucketHeader": "时间周期",
+      "noValue": "—",
+      "toggleSeries": "切换 {series} 系列显示",
+      "seriesSummary": "{bucket}：{values}"
+    },
+    "calendar": {
+      "title": "变更日历",
+      "window7d": "7 天",
+      "window14d": "14 天",
+      "window30d": "30 天",
+      "windowRangeLabel": "日历时间窗口",
+      "timezoneUtc": "UTC",
+      "timezoneLocal": "本地时区",
+      "timezoneToggleLabel": "显示时区",
+      "today": "今天",
+      "previousWindow": "上一窗口",
+      "nextWindow": "下一窗口",
+      "emptyTitle": "暂无已排期窗口或变更",
+      "emptyDescription": "当前 {days} 天窗口内没有变更冻结、维护窗口或已排期变更。",
+      "itemsInWindow": "窗口内共 {count} 项",
+      "kinds": {
+        "change_freeze": "变更冻结",
+        "maintenance_window": "维护窗口",
+        "change_request": "变更单"
+      },
+      "kindBadges": {
+        "change_freeze": "阻断变更",
+        "maintenance_window": "抑制告警",
+        "change_request": "已排期"
+      },
+      "statuses": {
+        "draft": "草稿",
+        "pending_approval": "待审批",
+        "approved": "已批准",
+        "scheduled": "已排期",
+        "in_progress": "执行中",
+        "completed": "已完成",
+        "rolled_back": "已回滚",
+        "cancelled": "已取消",
+        "rejected": "已拒绝"
+      }
+    },
+    "markdown": {
+      "empty": "暂无 SOP 文档内容。",
+      "copyCode": "复制代码",
+      "copiedCode": "已复制",
+      "codeBlockLabel": "代码块（{language}）",
+      "codeBlockGeneric": "代码块",
+      "blockedLinkTitle": "已拦截不安全的链接协议"
+    },
+    "runbookParams": {
+      "empty": "该 Runbook 无需输入参数。",
+      "requiredBadge": "必填",
+      "optionalBadge": "可选",
+      "selectPlaceholder": "请选择...",
+      "booleanTrue": "已启用",
+      "booleanFalse": "已禁用",
+      "unsetValue": "未设置",
+      "defaultHint": "默认值：{value}",
+      "rangeHint": "范围：{min} – {max}",
+      "minHint": "最小值：{min}",
+      "maxHint": "最大值：{max}",
+      "patternHint": "格式：{pattern}",
+      "types": {
+        "string": "字符串",
+        "integer": "整数",
+        "boolean": "布尔值",
+        "enum": "枚举"
+      },
+      "preview": {
+        "parameter": "参数",
+        "type": "类型",
+        "value": "取值"
+      },
+      "errors": {
+        "required": "此参数为必填项。",
+        "invalid_integer": "请输入有效的整数。",
+        "min": "数值不能小于 {min}。",
+        "max": "数值不能大于 {max}。",
+        "min_length": "长度不能少于 {min} 个字符。",
+        "max_length": "长度不能超过 {max} 个字符。",
+        "pattern": "格式不符合要求（{pattern}）。",
+        "invalid_enum": "请选择允许的枚举值之一。",
+        "invalid_boolean": "必须为布尔值。"
+      }
+    }
   }
 }

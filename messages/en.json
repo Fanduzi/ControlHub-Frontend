@@ -4547,5 +4547,96 @@
       "confirm": "Remove",
       "deleting": "Removing..."
     }
+  },
+  "ops": {
+    "chart": {
+      "emptyTitle": "No trend data available",
+      "emptyDescription": "Data points will appear once samples are recorded for this window.",
+      "bucketHeader": "Period",
+      "noValue": "—",
+      "toggleSeries": "Toggle {series} series",
+      "seriesSummary": "{bucket}: {values}"
+    },
+    "calendar": {
+      "title": "Change calendar",
+      "window7d": "7 days",
+      "window14d": "14 days",
+      "window30d": "30 days",
+      "windowRangeLabel": "Calendar window span",
+      "timezoneUtc": "UTC",
+      "timezoneLocal": "Local",
+      "timezoneToggleLabel": "Display timezone",
+      "today": "Today",
+      "previousWindow": "Previous window",
+      "nextWindow": "Next window",
+      "emptyTitle": "No scheduled windows or changes",
+      "emptyDescription": "No change freezes, maintenance windows, or scheduled changes fall within this {days}-day window.",
+      "itemsInWindow": "{count} items in window",
+      "kinds": {
+        "change_freeze": "Change freeze",
+        "maintenance_window": "Maintenance window",
+        "change_request": "Change"
+      },
+      "kindBadges": {
+        "change_freeze": "Blocking",
+        "maintenance_window": "Suppressing",
+        "change_request": "Scheduled"
+      },
+      "statuses": {
+        "draft": "Draft",
+        "pending_approval": "Pending approval",
+        "approved": "Approved",
+        "scheduled": "Scheduled",
+        "in_progress": "In progress",
+        "completed": "Completed",
+        "rolled_back": "Rolled back",
+        "cancelled": "Cancelled",
+        "rejected": "Rejected"
+      }
+    },
+    "markdown": {
+      "empty": "No SOP documentation provided.",
+      "copyCode": "Copy code",
+      "copiedCode": "Copied",
+      "codeBlockLabel": "Code block ({language})",
+      "codeBlockGeneric": "Code block",
+      "blockedLinkTitle": "Unsafe link scheme blocked"
+    },
+    "runbookParams": {
+      "empty": "This runbook does not require any parameters.",
+      "requiredBadge": "Required",
+      "optionalBadge": "Optional",
+      "selectPlaceholder": "Select an option...",
+      "booleanTrue": "Enabled",
+      "booleanFalse": "Disabled",
+      "unsetValue": "Not set",
+      "defaultHint": "Default: {value}",
+      "rangeHint": "Range: {min} – {max}",
+      "minHint": "Min: {min}",
+      "maxHint": "Max: {max}",
+      "patternHint": "Pattern: {pattern}",
+      "types": {
+        "string": "String",
+        "integer": "Integer",
+        "boolean": "Boolean",
+        "enum": "Enum"
+      },
+      "preview": {
+        "parameter": "Parameter",
+        "type": "Type",
+        "value": "Value"
+      },
+      "errors": {
+        "required": "This parameter is required.",
+        "invalid_integer": "Must be a valid whole integer.",
+        "min": "Must be at least {min}.",
+        "max": "Must be at most {max}.",
+        "min_length": "Must be at least {min} characters.",
+        "max_length": "Must be at most {max} characters.",
+        "pattern": "Value does not match required pattern ({pattern}).",
+        "invalid_enum": "Select one of the allowed options.",
+        "invalid_boolean": "Must be a boolean value."
+      }
+    }
   }
 }
