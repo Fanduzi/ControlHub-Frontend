@@ -431,6 +431,7 @@
       "ci_webhook_rate_limited": "Too many CI/CD webhook requests. Retry later.",
       "client_execution_id_conflict": "A request with this client execution identifier already exists.",
       "collector_state_limit": "This collector has reached its state limit. Reconcile or issue a new principal.",
+      "compliance_export_too_large": "Compliance evidence archive exceeded the 12 MiB export limit. Narrow the date range, select fewer artifacts, or lower the per-artifact row cap and try again.",
       "conflict": "The resource state changed concurrently. Refresh and try again.",
       "disclosure_policy_conflict": "A disclosure policy already exists for this scope.",
       "disclosure_policy_not_found": "That disclosure policy was not found.",
@@ -460,6 +461,7 @@
       "invalid_mfa_code": "The verification code is invalid or has already been used. Enter a fresh 6-digit code from your authenticator app.",
       "invalid_payload": "The request payload is invalid.",
       "invalid_request": "The request is invalid.",
+      "kms_unavailable": "External KMS provider is currently unavailable or failed the wrap/unwrap check. Verify provider connectivity and key permissions before retrying.",
       "last_admin_protected": "At least one active administrator account must remain enabled.",
       "login_rate_limited": "Too many sign-in attempts. Please wait a moment and try again.",
       "machine_credential_expired": "This machine credential has expired.",
@@ -1133,6 +1135,12 @@
         "description": "Configure GitHub Actions, GitLab CI, ArgoCD, and Generic CI webhook intake channels for deployment correlation.",
         "adminAction": "Manage CI/CD integrations",
         "nonAdminCopy": "Only administrators can manage CI/CD webhook integrations."
+      },
+      "compliance": {
+        "title": "Compliance Audit Center",
+        "description": "Inspect live SOC2 & ISO 27001 technical control posture, export deterministic SHA-256 evidence packs, and audit export receipts.",
+        "adminAction": "Open Compliance Center",
+        "nonAdminCopy": "Only administrators can inspect compliance posture and export SHA-256 evidence packs."
       }
     }
   },
@@ -5866,6 +5874,219 @@
       "description": "Re-encrypt all stored CI/CD integration secrets under the active primary Vault key.",
       "confirm": "Rewrap keys",
       "rewrapping": "Rewrapping…"
+    }
+  },
+  "complianceCenter": {
+    "eyebrow": "Governance · SOC2 & ISO 27001",
+    "title": "Compliance Audit Center",
+    "description": "Evaluate factual technical control posture from live database state and export deterministic SHA-256 verifiable evidence archives.",
+    "backToSettings": "Back to Settings",
+    "openSecuritySettings": "Security & KMS settings",
+    "restrictedTitle": "Administrator access required",
+    "restrictedDescription": "Compliance posture evaluation and SHA-256 evidence pack exports are restricted to global administrator operator sessions.",
+    "enrollFirstToManage": "Complete your own TOTP MFA enrollment in Security settings before inspecting compliance posture or exporting evidence packs.",
+    "attestationTitle": "Factual technical evidence — not an external auditor attestation",
+    "attestationDefaultNote": "Point-in-time technical control posture computed from live ControlHub database state. This is factual operational evidence, not an external SOC2 or ISO/IEC 27001 auditor attestation.",
+    "posture": {
+      "title": "SOC2 / ISO 27001 technical control posture",
+      "description": "All 10 technical controls are computed deterministically from live ControlHub state. Zero-denominator controls report Insufficient data instead of fabricated percentages.",
+      "refresh": "Refresh posture",
+      "refreshing": "Refreshing…",
+      "generatedAt": "Evaluated {timestamp}",
+      "windowRange": "Window: {from} – {to}",
+      "windows": {
+        "7d": "7 days",
+        "30d": "30 days",
+        "90d": "90 days"
+      },
+      "summary": {
+        "total": "Controls evaluated",
+        "passed": "Pass",
+        "warned": "Warn",
+        "failed": "Fail",
+        "insufficientData": "Insufficient data",
+        "honestScopeHint": "Factual counts only — no fabricated compliance percentage scores."
+      },
+      "statuses": {
+        "pass": "Pass",
+        "warn": "Warn",
+        "fail": "Fail",
+        "insufficient_data": "Insufficient data"
+      },
+      "controls": {
+        "mfa_policy_and_enrollment": "MFA Policy & Administrator Enrollment",
+        "password_hash_hygiene": "Password Hash Hygiene (Argon2id)",
+        "rbac_and_machine_hygiene": "RBAC Scope & Machine Credential Hygiene",
+        "vault_encryption_hygiene": "Vault & External KMS Encryption Hygiene",
+        "governed_query_access": "Governed Production Query Access & Disclosure",
+        "audit_durability": "Audit Log Durability & Export Integrity",
+        "incident_response_governance": "Incident Response & Postmortem Governance",
+        "service_slo_coverage": "Production Service SLO Coverage",
+        "change_and_runbook_governance": "Change Approval, Freeze & Runbook Governance",
+        "external_integration_hardening": "External Integration Cryptographic & Scope Hardening"
+      },
+      "evidenceHeading": "Factual evidence metrics",
+      "showEvidence": "Show evidence",
+      "hideEvidence": "Hide evidence",
+      "noControlsTitle": "No controls evaluated",
+      "noControlsDescription": "No technical controls were returned for the selected window."
+    },
+    "evidencePack": {
+      "title": "Deterministic SHA-256 evidence pack builder",
+      "description": "Assemble a formula-neutralized, strictly redacted ZIP archive with manifest.json per-file SHA-256 checksums and rootHash. Every export is atomically logged to the ledger before download.",
+      "dateRangeLabel": "Bounded evidence window",
+      "fromLabel": "From (UTC)",
+      "toLabel": "To (UTC)",
+      "preset7d": "Last 7d",
+      "preset30d": "Last 30d",
+      "preset90d": "Last 90d",
+      "windowBoundHint": "Maximum bounded export window is {days} days; archives are capped at 12 MiB.",
+      "maxRowsLabel": "Max rows per artifact",
+      "maxRowsHint": "Between 1 and {maxRows} rows per tabular CSV artifact (default 5,000).",
+      "artifactsLabel": "Included evidence artifacts",
+      "selectAll": "Select all",
+      "selectedCount": "{selected} / {total} selected",
+      "artifacts": {
+        "posture_summary": "Posture summary (JSON)",
+        "audit_events": "Audit events (CSV)",
+        "users_and_rbac": "Users & RBAC (CSV)",
+        "query_access_requests": "Query access requests (CSV)",
+        "query_executions": "Query executions (CSV)",
+        "change_requests": "Change requests (CSV)",
+        "governance_windows": "Governance windows (CSV)",
+        "runbook_executions": "Runbook executions (CSV)",
+        "incidents": "Incidents (CSV)",
+        "service_slos": "Service SLOs (CSV)",
+        "integration_inventory": "Integration inventory (CSV)"
+      },
+      "submit": "Generate & download ZIP",
+      "submitting": "Generating archive…",
+      "validation": {
+        "invalidRange": "Start time must be strictly earlier than end time.",
+        "rangeExceedsMax": "Export date range cannot exceed {days} days.",
+        "futureTo": "End time cannot exceed current UTC time.",
+        "noArtifacts": "Select at least one evidence artifact to export.",
+        "invalidMaxRows": "Max rows per artifact must be an integer between 1 and {maxRows}."
+      },
+      "tooLargeHint": "Reduce the date range, deselect high-volume artifacts such as audit_events or query_executions, or lower the per-artifact row cap.",
+      "receipt": {
+        "title": "Evidence pack downloaded & verified",
+        "exportKeyLabel": "Export key",
+        "filenameLabel": "Archive file",
+        "sizeLabel": "Archive size",
+        "archiveSha256Label": "Archive SHA-256",
+        "manifestSha256Label": "Manifest SHA-256 (root hash)",
+        "copy": "Copy",
+        "copied": "Copied",
+        "downloadedNotice": "Verify offline with sha256sum against the downloaded .zip and manifest.json."
+      }
+    },
+    "ledger": {
+      "title": "Immutable export audit ledger",
+      "description": "Every completed compliance evidence pack export is recorded atomically with its exact SHA-256 archive and manifest digests.",
+      "emptyTitle": "No evidence packs exported yet",
+      "emptyDescription": "Generate a deterministic SHA-256 evidence pack above to create the first ledger entry.",
+      "refresh": "Refresh ledger",
+      "refreshing": "Refreshing…",
+      "columns": {
+        "exportKey": "Export key",
+        "window": "Evidence window",
+        "artifacts": "Artifacts",
+        "rows": "Rows",
+        "size": "Size",
+        "archiveSha256": "Archive SHA-256",
+        "manifestSha256": "Manifest SHA-256",
+        "createdAt": "Exported at"
+      },
+      "artifactsCount": "{count} artifacts",
+      "truncatedBadge": "Truncated",
+      "copy": "Copy",
+      "copied": "Copied",
+      "pageSummary": "Page {page} of {totalPages} ({total} exports)",
+      "previous": "Previous",
+      "next": "Next"
+    }
+  },
+  "kmsSecurity": {
+    "title": "External Envelope KMS & 7-Table Vault Hygiene",
+    "description": "Inspect the active envelope encryption provider, run non-mutating wrap/unwrap self-tests, and rewrap all 7 Vault-sealed secret tables onto the primary key.",
+    "restricted": "External KMS status, self-tests, and unified 7-table Vault rewrap are restricted to global administrators.",
+    "enrollFirstToManage": "Complete your own TOTP MFA enrollment above before inspecting KMS status or rewrapping Vault keys.",
+    "refresh": "Refresh status",
+    "refreshing": "Refreshing…",
+    "providerLabel": "Active KMS provider",
+    "legacyProviderLabel": "Legacy migration provider",
+    "envelopeVersionLabel": "Envelope format",
+    "primaryKeyIdLabel": "Primary key ID",
+    "keyVersionLabel": "Key version",
+    "keyStateLabel": "Key state",
+    "unwrapCacheTtlLabel": "Unwrap cache TTL",
+    "unwrapCacheTtlValue": "{seconds}s",
+    "localLegacyKeysLabel": "Local legacy keys",
+    "healthLabel": "Provider health (non-mutating)",
+    "checkedAt": "Checked {timestamp}",
+    "latencyValue": "{ms} ms",
+    "providers": {
+      "env": "Environment master key (env)",
+      "vault_transit": "HashiCorp Vault Transit (vault_transit)",
+      "aws_kms": "AWS KMS (aws_kms)",
+      "http_kms": "HTTP Envelope KMS (http_kms)"
+    },
+    "healthStates": {
+      "healthy": "Healthy",
+      "unhealthy": "Unhealthy"
+    },
+    "derivedFallbackBadge": "Derived fallback active",
+    "derivedFallbackTitle": "Vault master key is derived from JWT_SECRET",
+    "derivedFallbackWarning": "Configure an external KMS provider (vault_transit, aws_kms, or http_kms) or an explicit CREDENTIAL_VAULT_MASTER_KEY for production key isolation.",
+    "actions": {
+      "runSelfTest": "Run KMS Self-Test",
+      "runningSelfTest": "Running self-test…",
+      "rewrapAll": "Rewrap All 7 Secret Tables",
+      "rewrappingAll": "Rewrapping all tables…"
+    },
+    "selfTestResult": {
+      "passedTitle": "KMS self-test passed",
+      "failedTitle": "KMS self-test failed",
+      "nonMutatingNote": "Non-mutating verification: executed an ephemeral 32-byte random-DEK wrap/unwrap round-trip with zero database secret mutations.",
+      "meta": "Provider: {provider} · Key: {keyId} · Round-trip: {ms} ms · Tested {timestamp}"
+    },
+    "rewrapDialog": {
+      "title": "Rewrap all 7 Vault-sealed secret tables?",
+      "description": "Perform lock-free optimistic CAS re-encryption across all 7 Vault-sealed secret tables onto primary key {keyId} ({envelopeVersion}). Rows already sealed under the active key are skipped safely.",
+      "cancel": "Cancel",
+      "confirm": "Rewrap all 7 tables",
+      "rewrapping": "Rewrapping…"
+    },
+    "rewrapResult": {
+      "title": "Unified 7-table Vault rewrap completed",
+      "summary": "Rewrapped {rewrapped} secret(s), skipped {skipped} already-current secret(s) across {total} total row(s) onto {keyId} ({envelopeVersion}).",
+      "tableCount": "{rewrapped} rewrapped / {skipped} skipped ({total} total)"
+    },
+    "inventory": {
+      "title": "7-Table Encrypted Secret Inventory",
+      "description": "Key-rotation hygiene counts across all 7 Vault-sealed database tables (zero ciphertexts or plaintext values exposed).",
+      "summaryLine": "{total} total secrets · {legacy} on legacy keys",
+      "columns": {
+        "table": "Secret table",
+        "total": "Total",
+        "primary": "Primary key",
+        "legacy": "Legacy key",
+        "status": "Key hygiene"
+      },
+      "statusAllPrimary": "All primary",
+      "statusRewrapNeeded": "Rewrap recommended",
+      "statusEmpty": "No rows",
+      "totalsRowLabel": "All 7 tables total",
+      "tables": {
+        "query_credential_secrets": "Query credential secrets",
+        "governance_webhooks": "Governance webhooks",
+        "user_mfa_totp": "User MFA TOTP secrets",
+        "alert_integrations": "Alert integrations",
+        "runbook_targets": "Runbook targets",
+        "im_callback_configs": "IM callback configs",
+        "ci_integrations": "CI/CD integrations"
+      }
     }
   }
 }

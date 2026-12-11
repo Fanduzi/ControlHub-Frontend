@@ -70,6 +70,9 @@ const ImCallbacksSettingsPage = lazy(
 const CiIntegrationsSettingsPage = lazy(
   () => import("@/app/(console)/settings/ci-integrations/page"),
 );
+const ComplianceSettingsPage = lazy(
+  () => import("@/app/(console)/settings/compliance/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -133,6 +136,10 @@ export function AppRoutes() {
           <Route
             path="/settings/ci-integrations"
             element={<CiIntegrationsSettingsPage />}
+          />
+          <Route
+            path="/settings/compliance"
+            element={<ComplianceSettingsPage />}
           />
         </Route>
         <Route path="*" element={<NotFound />} />

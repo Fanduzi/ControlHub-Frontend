@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { PageHeader } from "@/components/blocks/page-header";
 import { AccountSecuritySection } from "@/components/settings/account-security-section";
+import { SecurityKmsPanel } from "@/components/settings/security-kms-panel";
 import { SecurityPolicySection } from "@/components/settings/security-policy/security-policy-section";
 import Link from "@/lib/link";
 
@@ -36,6 +37,7 @@ export default function SettingsSecurityPage() {
 
       <AccountSecuritySection />
       <SecurityPolicySection />
+      <SecurityKmsPanel />
     </div>
   );
 }

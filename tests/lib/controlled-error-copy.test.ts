@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(140);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(142);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -309,5 +309,48 @@ describe("controlledErrorCopy", () => {
         code: "im_callback_production_forbidden",
       }),
     ).toContain("非生产");
+  });
+
+  it("maps v1.5.0 compliance export and external KMS controlled codes in en and zh-CN", () => {
+    const v150Codes = [
+      "compliance_export_too_large",
+      "kms_unavailable",
+    ] as const;
+
+    for (const code of v150Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 503, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 503, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 413,
+        code: "compliance_export_too_large",
+      }),
+    ).toContain("12 MiB");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 413,
+        code: "compliance_export_too_large",
+      }),
+    ).toContain("12 MiB");
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 503,
+        code: "kms_unavailable",
+      }),
+    ).toContain("KMS");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 503,
+        code: "kms_unavailable",
+      }),
+    ).toContain("KMS");
   });
 });
