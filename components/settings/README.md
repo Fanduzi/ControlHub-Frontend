@@ -26,7 +26,7 @@ Settings-page controls and administrator-gated entry points.
 | `team-members-entry.tsx` | Hydration-safe settings entry card linking administrators to `/settings/users` and showing read-only guidance for non-admins. |
 | `user-management-page.tsx` | Administrator Team Members directory at `/settings/users` supporting search, role/status filtering, account creation, partial updates, password resets, session revocation, and self-action/last-admin safeguards. |
 | `governance-webhooks-entry.tsx` | Hydration-safe settings entry card linking administrators to `/settings/webhooks` and showing read-only guidance for non-admins. |
-| `webhooks-page.tsx` | Lazy-loaded administrator Governance Webhooks view at `/settings/webhooks` supporting create, edit, signing-secret rotation, synchronous `webhook.test` pings, SSRF controlled errors, and deletion without exposing secrets. |
+| `webhooks-page.tsx` | Lazy-loaded administrator Governance Webhooks view at `/settings/webhooks` supporting create, edit, signing-secret rotation, 1-click Vault key rewrap (`POST /admin/webhooks/rewrap`), per-row AES-256-GCM AAD & path-secret redaction notice, synchronous `webhook.test` pings, SSRF controlled errors, and deletion without exposing secrets. |
 | `system-diagnostics-section.tsx` | Admin-only live operational diagnostics panel on `/settings` aggregating `/readyz`, `/ops/auth-audit-metrics`, `/ops/query-evidence-metrics`, and `/admin/legacy-hash-count` (never fires requests for non-admins). |
 | `theme-toggle.tsx` | Selects the console theme. |
 

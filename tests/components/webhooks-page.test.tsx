@@ -30,6 +30,7 @@ vi.mock("@/services/webhooks", async () => {
     testGovernanceWebhook: vi.fn(),
     listWebhookDeliveries: vi.fn(),
     replayWebhookDelivery: vi.fn(),
+    rewrapGovernanceWebhooks: vi.fn(),
   };
 });
 
@@ -37,11 +38,13 @@ import { OperatorSessionProvider } from "@/components/providers/operator-session
 import { GovernanceWebhooksPage } from "@/components/settings/webhooks-page";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
+import { ApiError } from "@/services/api-client";
 import {
   createGovernanceWebhook,
   listGovernanceWebhooks,
   listWebhookDeliveries,
   replayWebhookDelivery,
+  rewrapGovernanceWebhooks,
   updateGovernanceWebhook,
 } from "@/services/webhooks";
 import type { GovernanceWebhook, GovernanceWebhookDelivery } from "@/types/webhook";
@@ -51,8 +54,12 @@ const mockCreateWebhook = vi.mocked(createGovernanceWebhook);
 const mockUpdateWebhook = vi.mocked(updateGovernanceWebhook);
 const mockListDeliveries = vi.mocked(listWebhookDeliveries);
 const mockReplayDelivery = vi.mocked(replayWebhookDelivery);
+const mockRewrapWebhooks = vi.mocked(rewrapGovernanceWebhooks);
 
-function renderWebhooks(locale: "en" | "zh-CN" = "en") {
+function renderWebhooks(
+  locale: "en" | "zh-CN" = "en",
+  role: "admin" | "editor" | "viewer" = "admin",
+) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -64,9 +71,9 @@ function renderWebhooks(locale: "en" | "zh-CN" = "en") {
       >
         <OperatorSessionProvider
           initialIdentity={{
-            email: "admin@example.com",
-            displayName: "Admin",
-            role: "admin",
+            email: `${role}@example.com`,
+            displayName: role === "admin" ? "Admin" : "Editor",
+            role,
           }}
         >
           <GovernanceWebhooksPage />
@@ -253,5 +260,105 @@ describe("GovernanceWebhooksPage v0.8.0 features", () => {
     expect(within(dialog).getByText("凭据密钥轮换")).toBeInTheDocument();
     expect(within(dialog).getByRole("option", { name: "飞书（Feishu）" })).toBeInTheDocument();
     expect(within(dialog).getByRole("option", { name: "钉钉（DingTalk）" })).toBeInTheDocument();
+  });
+});
+
+describe("GovernanceWebhooksPage v1.3.1 vault rewrap & path-secret redaction UX", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListWebhooks.mockResolvedValue({
+      items: [
+        {
+          ...SLACK_HOOK,
+          url: "https://hooks.slack.com/services/T00000000/B00000000/***REDACTED***",
+        },
+      ],
+      supportedEvents: ["credential.rotated"],
+      supportedPayloadFormats: ["controlhub", "slack", "feishu", "dingtalk", "wecom"],
+    });
+  });
+
+  it("renders vault AAD & path-secret redaction note, rewraps webhook vault keys on confirm, refreshes list, and shows counts", async () => {
+    const user = userEvent.setup();
+    mockRewrapWebhooks.mockResolvedValueOnce({
+      primaryKeyId: "vault-k2",
+      totalCount: 3,
+      rewrappedCount: 2,
+      skippedCount: 1,
+    });
+
+    renderWebhooks("en", "admin");
+
+    expect(await screen.findByText("Slack SecOps")).toBeInTheDocument();
+    const note = screen.getByTestId("webhooks-vault-security-note");
+    expect(note).toHaveTextContent(/Slack, Feishu\/Lark, Discord, WeCom, and DingTalk/i);
+    expect(note).toHaveTextContent(/AES-256-GCM AAD/i);
+
+    await user.click(screen.getByTestId("webhooks-rewrap-button"));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(/Rewrap webhook vault keys/i);
+
+    await user.click(within(dialog).getByTestId("webhooks-rewrap-confirm"));
+
+    await waitFor(() => {
+      expect(mockRewrapWebhooks).toHaveBeenCalledTimes(1);
+      expect(mockListWebhooks).toHaveBeenCalledTimes(2);
+    });
+    expect(await screen.findByTestId("webhooks-feedback")).toHaveTextContent(
+      "Webhook vault rewrap complete under vault-k2: 2 rewrapped, 1 already current (3 total).",
+    );
+  });
+
+  it("surfaces localized controlled error banner when webhook vault rewrap fails", async () => {
+    const user = userEvent.setup();
+    mockRewrapWebhooks.mockRejectedValueOnce(
+      new ApiError(403, "admin required", undefined, "forbidden"),
+    );
+
+    renderWebhooks("en", "admin");
+    expect(await screen.findByText("Slack SecOps")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("webhooks-rewrap-button"));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByTestId("webhooks-rewrap-confirm"));
+
+    await waitFor(() => {
+      expect(mockRewrapWebhooks).toHaveBeenCalledTimes(1);
+    });
+    expect(await screen.findByTestId("webhooks-banner-error")).toBeInTheDocument();
+  });
+
+  it("localizes webhook vault rewrap button, security note, and feedback in zh-CN", async () => {
+    const user = userEvent.setup();
+    mockRewrapWebhooks.mockResolvedValueOnce({
+      primaryKeyId: "vault-k2",
+      totalCount: 2,
+      rewrappedCount: 1,
+      skippedCount: 1,
+    });
+
+    renderWebhooks("zh-CN", "admin");
+    expect(await screen.findByText("Slack SecOps")).toBeInTheDocument();
+    expect(screen.getByTestId("webhooks-vault-security-note")).toHaveTextContent(
+      /AES-256-GCM AAD/,
+    );
+
+    const rewrapBtn = screen.getByRole("button", { name: "重加密 Webhook 密钥" });
+    await user.click(rewrapBtn);
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByTestId("webhooks-rewrap-confirm"));
+
+    expect(await screen.findByTestId("webhooks-feedback")).toHaveTextContent(
+      "Webhook Vault 重加密完成（vault-k2）：重加密 1 项，已是最新 1 项（共 2 项）。",
+    );
+  });
+
+  it("never renders vault rewrap action or security note for non-admin editors", () => {
+    renderWebhooks("en", "editor");
+    expect(screen.getByText("Administrator access required")).toBeInTheDocument();
+    expect(screen.queryByTestId("webhooks-rewrap-button")).toBeNull();
+    expect(screen.queryByTestId("webhooks-vault-security-note")).toBeNull();
+    expect(mockListWebhooks).not.toHaveBeenCalled();
+    expect(mockRewrapWebhooks).not.toHaveBeenCalled();
   });
 });

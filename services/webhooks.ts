@@ -1,4 +1,5 @@
 import { apiClient } from "@/services/api-client";
+import type { QueryCredentialSecretRewrapResult } from "@/types/query-credential";
 import type {
   GovernanceWebhook,
   GovernanceWebhookCreateInput,
@@ -94,6 +95,16 @@ export function replayWebhookDelivery(
 ): Promise<GovernanceWebhookDelivery> {
   return apiClient<GovernanceWebhookDelivery>(
     `/admin/webhooks/${id}/deliveries/${deliveryId}/replay`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
+}
+
+export function rewrapGovernanceWebhooks(): Promise<QueryCredentialSecretRewrapResult> {
+  return apiClient<QueryCredentialSecretRewrapResult>(
+    "/admin/webhooks/rewrap",
     {
       method: "POST",
       body: JSON.stringify({}),

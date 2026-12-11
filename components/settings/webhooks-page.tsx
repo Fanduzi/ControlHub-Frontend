@@ -5,10 +5,12 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   History,
+  KeyRound,
   Pencil,
   Plus,
   Send,
   Shield,
+  ShieldCheck,
   Trash2,
   Webhook,
 } from "lucide-react";
@@ -17,6 +19,7 @@ import { useTranslations } from "use-intl";
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -39,6 +42,7 @@ import {
   createGovernanceWebhook,
   deleteGovernanceWebhook,
   listGovernanceWebhooks,
+  rewrapGovernanceWebhooks,
   testGovernanceWebhook,
   updateGovernanceWebhook,
 } from "@/services/webhooks";
@@ -125,6 +129,8 @@ export function GovernanceWebhooksPage() {
     null,
   );
   const [deleting, setDeleting] = useState(false);
+  const [rewrapOpen, setRewrapOpen] = useState(false);
+  const [rewrapping, setRewrapping] = useState(false);
 
   const query = useQuery({
     queryKey: ["governance-webhooks"],
@@ -344,6 +350,34 @@ export function GovernanceWebhooksPage() {
     }
   }
 
+  async function handleRewrapConfirm() {
+    setRewrapping(true);
+    setFeedback(null);
+    setBannerError(null);
+    try {
+      const result = await rewrapGovernanceWebhooks();
+      setRewrapOpen(false);
+      setFeedback(
+        t("feedback.rewrapped", {
+          keyId: result.primaryKeyId,
+          rewrapped: result.rewrappedCount,
+          skipped: result.skippedCount,
+          total: result.totalCount,
+        }),
+      );
+      await queryClient.invalidateQueries({ queryKey: ["governance-webhooks"] });
+    } catch (err) {
+      setRewrapOpen(false);
+      if (err instanceof ApiError) {
+        setBannerError(controlledErrorCopy(tErrors, err));
+      } else {
+        setBannerError(tErrors("unexpected"));
+      }
+    } finally {
+      setRewrapping(false);
+    }
+  }
+
   if (isAdmin === null) {
     return (
       <div className="space-y-4">
@@ -392,7 +426,7 @@ export function GovernanceWebhooksPage() {
         title={t("title")}
         description={t("description")}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Link
               href="/settings"
               className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
@@ -400,6 +434,17 @@ export function GovernanceWebhooksPage() {
               <ArrowLeft className="size-3.5" aria-hidden />
               {t("backToSettings")}
             </Link>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="webhooks-rewrap-button"
+              disabled={rewrapping}
+              onClick={() => setRewrapOpen(true)}
+            >
+              <KeyRound className="mr-1.5 size-3.5" aria-hidden />
+              {t("rewrapButton")}
+            </Button>
             <Button type="button" size="sm" onClick={openCreateDialog}>
               <Plus className="mr-1.5 size-3.5" aria-hidden />
               {t("createButton")}
@@ -408,9 +453,26 @@ export function GovernanceWebhooksPage() {
         }
       />
 
+      <div
+        data-testid="webhooks-vault-security-note"
+        className="flex items-start gap-2.5 rounded-xl border border-primary/30 bg-primary/5 p-3.5 text-xs text-foreground"
+      >
+        <ShieldCheck
+          className="mt-0.5 size-4 shrink-0 text-primary"
+          aria-hidden
+        />
+        <div>
+          <p className="font-semibold">{t("vaultSecurityTitle")}</p>
+          <p className="mt-0.5 text-muted-foreground">
+            {t("vaultSecurityDescription")}
+          </p>
+        </div>
+      </div>
+
       {feedback ? (
         <p
           role="status"
+          data-testid="webhooks-feedback"
           className="rounded-md border border-border bg-muted/40 px-4 py-2.5 text-sm text-foreground"
         >
           {feedback}
@@ -420,6 +482,7 @@ export function GovernanceWebhooksPage() {
       {bannerError ? (
         <p
           role="alert"
+          data-testid="webhooks-banner-error"
           className="rounded-md border border-destructive/30 bg-destructive/5 px-4 py-2.5 text-sm text-destructive"
         >
           {bannerError}
@@ -638,6 +701,41 @@ export function GovernanceWebhooksPage() {
               }}
             >
               {deleting ? t("deleteDialog.deleting") : t("deleteDialog.confirm")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog
+        open={rewrapOpen}
+        onOpenChange={(open) => {
+          if (!rewrapping) setRewrapOpen(open);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("rewrapDialog.title")}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("rewrapDialog.description")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={rewrapping}>
+              {t("dialog.cancel")}
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={rewrapping}
+              data-testid="webhooks-rewrap-confirm"
+              onClick={(e) => {
+                e.preventDefault();
+                void handleRewrapConfirm();
+              }}
+            >
+              <StablePendingLabel
+                pending={rewrapping}
+                idle={t("rewrapDialog.confirm")}
+                pendingLabel={t("rewrapDialog.rewrapping")}
+              />
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

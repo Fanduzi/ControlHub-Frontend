@@ -3588,6 +3588,9 @@
     "backToSettings": "返回设置",
     "restrictedTitle": "需要管理员权限",
     "restrictedDescription": "仅 ControlHub 管理员可查看或配置治理 Webhook。",
+    "rewrapButton": "重加密 Webhook 密钥",
+    "vaultSecurityTitle": "Vault AES-256-GCM 加密与路径密钥脱敏",
+    "vaultSecurityDescription": "Slack、飞书/Lark、Discord、企业微信与钉钉的 Webhook 密钥（含路径内嵌令牌及敏感查询参数）均采用逐行 AES-256-GCM AAD 封装加密，并在展示时自动脱敏。主密钥轮换后可执行重加密，以重新封装旧密钥密文并同步刷新存储 URL 脱敏。",
     "createButton": "新增 Webhook",
     "emptyTitle": "暂无治理 Webhook",
     "emptyDescription": "新增出站 Webhook 以接收查询审批、紧急终止查询与成员变更的签名通知。",
@@ -3682,7 +3685,7 @@
       "saving": "保存中…",
       "wecomUrlPlaceholder": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
       "wecomUrlHint": "企业微信群机器人地址固定校验为 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...，URL 中的密钥参数落库加密并在读取时自动脱敏。",
-      "urlRedactionHint": "目标地址中的敏感查询参数在落库时加密存储，读取接口仅返回脱敏后的 URL。",
+      "urlRedactionHint": "Slack、飞书/Lark、Discord、企业微信与钉钉目标地址中的路径令牌与敏感查询参数均采用逐行 AES-256-GCM AAD 封装加密，读取与展示时自动脱敏。",
       "wecomSecretHint": "企业微信群机器人通过加密 Webhook key 鉴权并会忽略自定义 HMAC 请求头；创建时 ControlHub 仍需填写至少 16 位内部签名密钥。",
       "teamScopeLabel": "团队路由范围",
       "teamScopeHint": "绑定特定团队以接收该团队的事故路由通知，或保持全局接收工作空间事件。"
@@ -3692,6 +3695,12 @@
       "description": "确认永久删除「{name}」？删除后将不再向该地址推送事件。",
       "confirm": "删除 Webhook",
       "deleting": "删除中…"
+    },
+    "rewrapDialog": {
+      "title": "重加密 Webhook Vault 密钥？",
+      "description": "在单次原子事务中使用当前主 AES-256-GCM 密钥重新封装旧密钥加密的 Webhook URL 与签名密钥、补全历史明文密文，并同步刷新展示 URL 脱敏。",
+      "confirm": "立即重加密",
+      "rewrapping": "重加密中…"
     },
     "validation": {
       "nameRequired": "请输入 Webhook 名称。",
@@ -3706,7 +3715,8 @@
       "testSucceeded": "向「{name}」测试推送成功（HTTP {code}，{latency}ms）。",
       "testFailed": "向「{name}」测试推送失败（{code}，{latency}ms）。",
       "replaySucceeded": "已重放「{name}」的投递记录 #{id}（HTTP {code}）。",
-      "replayFailed": "已重放「{name}」的投递记录 #{id}，但投递失败（{detail}）。"
+      "replayFailed": "已重放「{name}」的投递记录 #{id}，但投递失败（{detail}）。",
+      "rewrapped": "Webhook Vault 重加密完成（{keyId}）：重加密 {rewrapped} 项，已是最新 {skipped} 项（共 {total} 项）。"
     },
     "teamScope": {
       "global": "全局（所有团队）",
