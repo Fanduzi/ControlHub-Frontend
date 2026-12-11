@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   History,
   KeyRound,
+  MessageSquareCheck,
   Pencil,
   Plus,
   Send,
@@ -433,6 +434,14 @@ export function GovernanceWebhooksPage() {
             >
               <ArrowLeft className="size-3.5" aria-hidden />
               {t("backToSettings")}
+            </Link>
+            <Link
+              href="/settings/im-callbacks"
+              data-testid="webhooks-im-callbacks-link"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <MessageSquareCheck className="size-3.5" aria-hidden />
+              {t("imCallbacksLink")}
             </Link>
             <Button
               type="button"

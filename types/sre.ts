@@ -3,7 +3,7 @@ import type { PageInfo } from "@/types/resource";
 export type SREWindow = "7d" | "30d" | "90d";
 export type SRETier = "production" | "staging" | "development" | "test";
 
-export type DiscoveryRunSource = "k8s" | "host" | "collector" | "manual";
+export type DiscoveryRunSource = "k8s" | "host" | "cloud" | "collector" | "manual";
 export type DiscoveryRunStatus = "completed" | "partial" | "failed";
 export type DiscoveryScanResult = "complete" | "incomplete" | "failed";
 
@@ -123,4 +123,112 @@ export type SREMetricsParams = {
   teamId?: number;
   environmentId?: number;
   tier?: SRETier;
+};
+
+export type ServiceSLOSLIKind =
+  | "probe_availability"
+  | "incident_availability"
+  | "incident_mttr"
+  | "change_failure_rate";
+
+export type ServiceSLOSeverityFilter = "p1_only" | "p1_p2" | "all";
+
+export type ServiceSLOWindowDays = 7 | 30 | 90;
+
+export type ServiceSLODataStatus = "ok" | "insufficient_data";
+
+export type ServiceSLOBudgetStatus =
+  | "healthy"
+  | "warning"
+  | "critical"
+  | "exhausted"
+  | "insufficient_data";
+
+export type ServiceSLO = {
+  id: number;
+  resourceId: number;
+  resourceName: string;
+  resourceDisplayName: string;
+  environmentId: number;
+  environmentSlug: string;
+  environmentName: string;
+  environmentTier: string;
+  ownerId: number;
+  name: string;
+  description: string;
+  sliKind: ServiceSLOSLIKind;
+  targetValue: number;
+  windowDays: ServiceSLOWindowDays;
+  severityFilter: ServiceSLOSeverityFilter;
+  burnRateFastThreshold: number;
+  burnRateSlowThreshold: number;
+  isActive: boolean;
+  version: number;
+  createdByUserId: number;
+  updatedByUserId: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ServiceSLOEvaluation = {
+  windowStart: string;
+  windowEnd: string;
+  dataStatus: ServiceSLODataStatus;
+  budgetStatus: ServiceSLOBudgetStatus;
+  targetMet: boolean | null;
+  actualPercent: number | null;
+  actualSeconds: number | null;
+  p95Seconds: number | null;
+  attainmentPercent: number | null;
+  budgetRemainingPercent: number | null;
+  burnRate1h: number | null;
+  burnRate6h: number | null;
+  burnRateOverall: number | null;
+  goodCount: number;
+  badCount: number;
+  totalCount: number;
+  unknownCount: number;
+  downtimeSeconds: number | null;
+  observedWindowSeconds: number | null;
+};
+
+export type ServiceSLOWithEvaluation = ServiceSLO & {
+  evaluation: ServiceSLOEvaluation;
+};
+
+export type ServiceSLOListParams = {
+  resourceId?: number;
+  environmentId?: number;
+  sliKind?: ServiceSLOSLIKind;
+  isActive?: boolean;
+  page?: number;
+  pageSize?: number;
+};
+
+export type ServiceSLOListResponse = {
+  items: ServiceSLOWithEvaluation[];
+  pageInfo: PageInfo;
+};
+
+export type ServiceSLOCreateRequest = {
+  resourceId: number;
+  name: string;
+  description?: string;
+  sliKind: ServiceSLOSLIKind;
+  targetValue: number;
+  windowDays: ServiceSLOWindowDays;
+  severityFilter?: ServiceSLOSeverityFilter;
+  burnRateFastThreshold?: number;
+  burnRateSlowThreshold?: number;
+  isActive?: boolean;
+};
+
+export type ServiceSLOPatchRequest = {
+  name?: string;
+  description?: string;
+  targetValue?: number;
+  severityFilter?: ServiceSLOSeverityFilter;
+  burnRateFastThreshold?: number;
+  burnRateSlowThreshold?: number;
+  isActive?: boolean;
 };

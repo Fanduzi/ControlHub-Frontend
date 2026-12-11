@@ -89,8 +89,10 @@ describe("MachinePersonalTokens", () => {
 
     // Fieldset exposes native accessible name via direct-child <legend>
     const scopesGroup = screen.getByRole("group", { name: "Allowed scopes" });
-    expect(within(scopesGroup).getAllByRole("checkbox")).toHaveLength(5);
+    expect(within(scopesGroup).getAllByRole("checkbox")).toHaveLength(7);
     expect(within(scopesGroup).getByRole("checkbox", { name: /governed-select/ })).toBeChecked();
+    expect(within(scopesGroup).getByRole("checkbox", { name: /ops:read/ })).not.toBeChecked();
+    expect(within(scopesGroup).getByRole("checkbox", { name: /postmortem:draft/ })).not.toBeChecked();
 
     // Active preset uses high-contrast monochrome inversion AND a non-color check icon cue
     const queryOnlyPreset = screen.getByRole("button", { name: "Query only" });

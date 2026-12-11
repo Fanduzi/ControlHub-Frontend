@@ -10,6 +10,8 @@ Authenticated Settings overview and direct administration routes.
 | `machine-principals/page.tsx` | Machine-principal lifecycle route. |
 | `query-approvals/page.tsx` | Controlled query access & export approval workflow route (`/settings/query-approvals`). |
 | `query-disclosure-policies/page.tsx` | Query disclosure policy route. |
+| `im-callbacks/page.tsx` | Admin IM Interactive Callbacks & Operator IM Identity bindings route (`/settings/im-callbacks`). |
+| `ci-integrations/page.tsx` | Admin CI/CD Webhook Integrations route (`/settings/ci-integrations`). |
 
 ## Interfaces
 

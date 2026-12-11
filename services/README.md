@@ -32,12 +32,14 @@ Frontend API service modules.
 | `users.ts` | Administrator managed-user CRUD (`GET/POST /admin/users`, `PATCH /admin/users/{id}`, `POST /admin/users/{id}/revoke-sessions`) and self-service operator security (`POST /me/password`, `POST /me/sessions/revoke-all`) |
 | `webhooks.ts` | Administrator governance webhook CRUD (incl. optional `teamId` routing scope), synchronous test ping, delivery listing/replay, and Vault rewrap (`GET/POST /admin/webhooks`, `PATCH/DELETE /admin/webhooks/{id}`, `POST /admin/webhooks/{id}/test`, `POST /admin/webhooks/rewrap`) |
 | `alert-integrations.ts` | Administrator inbound alert integration CRUD and one-time secret rotation (`GET/POST /admin/alert-integrations`, `PATCH/DELETE /admin/alert-integrations/{id}`, `POST /admin/alert-integrations/{id}/rotate-secret`) |
-| `incidents.ts` | Scoped Incident Command Center reads/mutations (`/incidents`, `/incidents/{id}`, lifecycle transitions, notes, postmortem, shared investigation linking) and bounded Alert Silences (`/alert-silences`) |
+| `incidents.ts` | Scoped Incident Command Center reads/mutations (`/incidents`, `/incidents/{id}`, lifecycle transitions, notes, postmortem, personal postmortem draft CRUD + human-only promote, shared investigation linking) and bounded Alert Silences (`/alert-silences`) |
 | `oncall.ts` | Team-scoped civil-time On-Call Schedules, live responder/14-day timeline resolution, non-overlapping UTC overrides (`/oncall/schedules*`), and multi-step Escalation Policies (`/escalation-policies*`) |
 | `blast-radius.ts` | Per-relation Topology Blast Radius reads (`GET /resources/{id}/blast-radius`) and read/admin health probe configurations (`/resources/{id}/probe-config`, `/resource-probe-configs`) |
 | `changes.ts` | Governed Change Requests (`/changes*`, two-person approvals, emergency freeze overrides, outcomes) and scoped Governance Windows (`/governance-windows*`) |
 | `runbooks.ts` | Governed Runbooks/SOPs (`/runbooks*`, versions, publish/archive, dry-run), Runbook Executions (`/runbook-executions*`), and Admin Runbook Target Registry (`/admin/runbook-targets*`, incl. Vault rewrap) |
-| `sre.ts` | Company SRE Operations Dashboard metrics (`/ops/metrics/sre`), UTC daily trends (`/ops/metrics/sre/trends`), and confirmed Auto-Discovery Runs (`/ops/discovery-runs`) |
+| `sre.ts` | Company SRE Operations Dashboard metrics (`/ops/metrics/sre`), UTC daily trends (`/ops/metrics/sre/trends`), Service SLOs CRUD (`/ops/slos*`), and confirmed Auto-Discovery Runs (`/ops/discovery-runs`, incl. `cloud`) |
+| `im-callbacks.ts` | Admin IM Interactive Callbacks CRUD + Vault rewrap (`/admin/im-callbacks*`) and operator IM identity bindings (`/admin/im-identities*`) |
+| `ci-integrations.ts` | Admin CI/CD Webhook Integrations CRUD (one-time `chci_` secret on create) + Vault rewrap (`/admin/ci-integrations*`) |
 | `diagnostics.ts` | Admin system diagnostics fan-out (`/readyz`, `/ops/auth-audit-metrics`, `/ops/query-evidence-metrics`, `/admin/legacy-hash-count`) and bounded audit log download (`GET /api/proxy/audit-events/export`) |
 
 `api-client.ts` routes every fetch (browser and server/RSC) through the

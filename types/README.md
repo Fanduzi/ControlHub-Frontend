@@ -31,7 +31,9 @@ deployment fails closed against an older backend payload.
 | `blast-radius.ts` | Per-relation topology blast-radius response (incl. `restrictedImpactedCount`, impact kinds, edge provenance) and resource health probe config contracts |
 | `change.ts` | Governance window (`change_freeze` / `maintenance_window`) and governed Change Request lifecycle contracts |
 | `runbook.ts` | Admin runbook target (`webhook` / `k8s_api` / `ci_pipeline`), immutable versioned Runbook/SOP, dry-run preview, and anti-TOCTOU pinned execution contracts |
-| `sre.ts` | Company SRE metrics (nullable zero-denominator rates/latencies, `scopeRestricted`), UTC daily trend points, and confirmed Auto-Discovery Run contracts |
+| `sre.ts` | Company SRE metrics (nullable zero-denominator rates/latencies, `scopeRestricted`), UTC daily trend points, Service SLOs & live evaluations, and confirmed Auto-Discovery Run contracts (incl. `cloud`) |
+| `im-callback.ts` | IM interactive callback config and tenant-bound `UserIMIdentity` contracts |
+| `ci-integration.ts` | CI/CD webhook integration and one-time `chci_` create secret contracts |
 
 `audit.ts` defines the append-only audit event contract. Inventory events may
 include server-owned field changes with a domain field name, operation, and

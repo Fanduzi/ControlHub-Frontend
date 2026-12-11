@@ -49,6 +49,20 @@ vi.mock("@/services/sre", () => ({
   getSREMetrics: vi.fn(),
   getSRETrends: vi.fn(),
   listDiscoveryRuns: vi.fn(),
+  listServiceSLOs: vi.fn().mockResolvedValue({
+    items: [],
+    pageInfo: {
+      page: 1,
+      pageSize: 50,
+      totalItems: 0,
+      totalPages: 0,
+      hasNextPage: false,
+      hasPreviousPage: false,
+    },
+  }),
+  createServiceSLO: vi.fn(),
+  updateServiceSLO: vi.fn(),
+  deleteServiceSLO: vi.fn(),
 }));
 
 vi.mock("@/services/incidents", () => ({
@@ -64,6 +78,10 @@ vi.mock("@/services/incidents", () => ({
   listAlertSilences: vi.fn(),
   createAlertSilence: vi.fn(),
   expireAlertSilence: vi.fn(),
+  getPostmortemDraft: vi.fn(),
+  upsertPostmortemDraft: vi.fn(),
+  deletePostmortemDraft: vi.fn(),
+  promotePostmortemDraft: vi.fn(),
 }));
 
 vi.mock("@/services/investigations", () => ({

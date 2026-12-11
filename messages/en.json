@@ -412,16 +412,47 @@
     "unavailable": "The request could not be completed. Try again.",
     "unknownCode": "A controlled failure occurred ({code}).",
     "codes": {
+      "actor_mfa_enrollment_required": "Enroll your own TOTP authenticator first before enabling administrator or workspace-wide MFA enforcement.",
+      "alert_ingest_rate_limited": "Alert intake rate limit exceeded. Wait briefly before retrying.",
+      "alert_integration_key_conflict": "An alert integration with this key already exists.",
+      "alert_integration_not_found": "Alert integration not found.",
+      "alert_silence_not_found": "Alert silence not found or outside your permitted scope.",
       "bulk_resource_mutation_conflict": "These resources changed. Preview again before confirming.",
+      "callback_replayed": "This IM callback request has already been processed (replay rejected).",
+      "change_approval_expired": "This change request approval has expired. Re-approve before starting execution.",
+      "change_freeze_active": "An active change freeze blocks execution. Wait for the freeze to end or request an authorized emergency override.",
+      "change_invalid_transition": "This change request cannot transition from its current state.",
+      "change_not_found": "Change request not found or outside your access scope.",
+      "change_scope_mismatch": "The linked change request does not match the deployed service and environment.",
+      "change_spec_changed": "The change specification changed after approval. Re-review and approve the latest revision.",
+      "ci_correlation_failed": "The CI/CD webhook could not correlate to a unique active service within its allowed scope.",
+      "ci_integration_in_use": "This CI/CD integration has recorded deployment receipts and cannot be deleted; disable it instead.",
+      "ci_integration_not_found": "CI/CD integration not found.",
+      "ci_webhook_rate_limited": "Too many CI/CD webhook requests. Retry later.",
       "client_execution_id_conflict": "A request with this client execution identifier already exists.",
       "collector_state_limit": "This collector has reached its state limit. Reconcile or issue a new principal.",
+      "conflict": "The resource state changed concurrently. Refresh and try again.",
       "disclosure_policy_conflict": "A disclosure policy already exists for this scope.",
       "disclosure_policy_not_found": "That disclosure policy was not found.",
       "dsn_binding_mismatch": "The stored connection binding does not match this request.",
       "environment_not_found": "That environment was not found.",
+      "escalation_policy_conflict": "An escalation policy with this name already exists for the team.",
+      "escalation_policy_in_use": "Escalation policy is referenced by incident escalation history and cannot be deleted.",
+      "escalation_policy_not_found": "Escalation policy not found or outside your permitted scope.",
       "execution_already_exists": "This execution already exists.",
       "forbidden": "You do not have permission to access this data.",
       "forbidden_header": "This request used a disallowed header.",
+      "governance_window_already_cancelled": "This governance window has already been cancelled.",
+      "governance_window_not_found": "Governance window not found or outside your access scope.",
+      "im_actor_forbidden": "The bound ControlHub operator is inactive or lacks permission for this IM approval.",
+      "im_callback_not_found": "IM callback configuration not found.",
+      "im_callback_production_forbidden": "IM interactive approvals are restricted to non-production low/medium risk actions only.",
+      "im_callback_rate_limited": "Too many IM callback requests. Retry later.",
+      "im_identity_conflict": "This IM identity binding already exists for this provider and workspace.",
+      "im_identity_not_bound": "This external IM user is not bound to any verified ControlHub operator.",
+      "im_identity_not_found": "User IM identity binding not found.",
+      "incident_invalid_transition": "This incident status transition is not allowed from the current state.",
+      "incident_not_found": "Incident not found or outside your permitted scope.",
       "ingestion_conflict": "This ingestion conflicts with the current inventory. Review the preview.",
       "ingestion_preview_stale": "This ingestion preview is stale. Preview again before confirming.",
       "internal_error": "The server could not complete this request.",
@@ -436,15 +467,24 @@
       "machine_credential_revoked": "This machine credential has been revoked.",
       "machine_scope_denied": "This machine credential lacks the required scope.",
       "malformed_json": "The request body is not valid JSON.",
+      "mfa_enrollment_required": "Workspace security policy requires you to enroll TOTP two-factor authentication before accessing this feature.",
       "mfa_required": "Enter the 6-digit verification code from your authenticator app to finish signing in.",
+      "mfa_required_by_policy": "Workspace security policy requires two-factor authentication on your account, so TOTP cannot be disabled. Keep your recovery codes safely stored in case you lose device access.",
       "not_found": "The requested resource was not found.",
+      "oncall_override_conflict": "This override overlaps an existing override on the schedule.",
+      "oncall_override_not_found": "On-call override not found or outside your permitted scope.",
+      "oncall_schedule_conflict": "An on-call schedule with this name already exists for the team.",
+      "oncall_schedule_in_use": "On-call schedule is referenced by an escalation policy and cannot be deleted.",
+      "oncall_schedule_not_found": "On-call schedule not found or outside your permitted scope.",
       "owner_not_found": "That owner was not found.",
       "page_out_of_range": "The requested page is outside the result range.",
       "payload_too_large": "The request is too large.",
       "pg_version_unsupported": "This PostgreSQL server version is not supported.",
+      "postmortem_draft_already_promoted": "This personal postmortem draft has already been promoted to the shared postmortem.",
+      "postmortem_draft_not_found": "No personal postmortem draft found for this incident.",
+      "probe_config_not_found": "Health probe configuration not found for this resource.",
       "profile_not_supported": "This resource type does not support that profile field.",
       "query_backend_error": "The query backend could not complete this request.",
-      "query_rate_limited": "Too many runs. Wait a moment and run again.",
       "query_binding_mismatch": "The bound database object changed. Reload and try again.",
       "query_connection_disabled": "This query connection is disabled.",
       "query_connection_not_found": "The query connection was not found.",
@@ -456,6 +496,7 @@
       "query_not_allowed": "This query is not allowed.",
       "query_object_definition_unsupported": "Definition view is not supported for this object.",
       "query_object_not_found": "The schema object was not found.",
+      "query_rate_limited": "Too many runs. Wait a moment and run again.",
       "query_reference_not_witnessable": "The selected reference cannot be verified for navigation.",
       "query_result_disclosure_blocked": "Query blocked by result disclosure policy.",
       "query_schema_not_usable": "This schema cannot be used for queries.",
@@ -465,13 +506,23 @@
       "relation_conflict": "This relation already exists.",
       "relation_not_found": "That relation was not found.",
       "relationship_map_not_supported": "Relationship map is not supported for this target.",
-      "resource_archived": "This resource is archived.",
       "resource_alias_conflict": "This alias already belongs to another resource in this environment.",
+      "resource_archived": "This resource is archived.",
       "resource_conflict": "This resource changed. Reload and try again.",
       "resource_external_identifier_conflict": "This external identifier already belongs to another resource.",
       "resource_name_conflict": "A resource with this name already exists in this environment.",
       "resource_not_found": "That resource was not found.",
       "result_contract_upgrade_required": "The query ran, but results were not delivered because this client lacks the required result contract. Update the console client and run the query again.",
+      "runbook_approval_expired": "This runbook execution approval has expired. Request fresh approval before executing.",
+      "runbook_execution_invalid_state": "This runbook execution cannot perform that action in its current state.",
+      "runbook_execution_not_found": "Runbook execution not found or outside your access scope.",
+      "runbook_not_found": "Runbook not found or outside your access scope.",
+      "runbook_not_published": "Publish a runbook version before requesting execution.",
+      "runbook_slug_conflict": "A runbook with that slug already exists.",
+      "runbook_target_conflict": "A runbook execution target with that name already exists.",
+      "runbook_target_disabled": "The assigned runbook execution target is currently disabled.",
+      "runbook_target_in_use": "This runbook execution target is referenced by existing runbooks or executions and cannot be deleted.",
+      "runbook_target_not_found": "Runbook execution target not found.",
       "saved_statement_not_found": "That saved query was not found.",
       "schema_backend_error": "Could not reach the target database or read its metadata. Check that the database is available and retry.",
       "schema_definition_not_supported": "Table definition is not supported for this target.",
@@ -484,57 +535,23 @@
       "self_action_forbidden": "You cannot perform this administrative action on your own account.",
       "self_approval_forbidden": "You cannot approve or reject your own access request.",
       "service_unavailable": "The service is temporarily unavailable.",
-      "unauthorized": "Authentication failed. Please sign in again.",
-      "unsupported_limit_offset_form": "This pagination form is not supported.",
-      "user_email_conflict": "An operator account with this email address already exists.",
-      "validation_failed": "Validation failed. Check the request and try again.",
-      "webhook_delivery_not_found": "Webhook delivery record not found.",
-      "webhook_not_found": "Governance webhook not found.",
-      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination.",
-      "actor_mfa_enrollment_required": "Enroll your own TOTP authenticator first before enabling administrator or workspace-wide MFA enforcement.",
-      "conflict": "The resource state changed concurrently. Refresh and try again.",
-      "mfa_enrollment_required": "Workspace security policy requires you to enroll TOTP two-factor authentication before accessing this feature.",
-      "mfa_required_by_policy": "Workspace security policy requires two-factor authentication on your account, so TOTP cannot be disabled. Keep your recovery codes safely stored in case you lose device access.",
+      "slo_conflict": "A Service SLO with this name or unique key already exists for this service.",
+      "slo_not_found": "Service SLO not found.",
+      "target_version_changed": "The execution target changed after approval. Re-approve against the latest target version before executing.",
       "team_archived": "This team is archived and can no longer be modified.",
       "team_member_not_found": "Team member was not found.",
       "team_not_found": "Team was not found.",
       "team_owner_conflict": "That inventory owner is already linked to another team.",
       "team_slug_conflict": "A team with this slug already exists.",
-      "webhook_format_changed": "This delivery cannot be replayed because the webhook payload format has changed since it was originally sent.",
-      "alert_ingest_rate_limited": "Alert intake rate limit exceeded. Wait briefly before retrying.",
-      "alert_integration_key_conflict": "An alert integration with this key already exists.",
-      "alert_integration_not_found": "Alert integration not found.",
-      "alert_silence_not_found": "Alert silence not found or outside your permitted scope.",
-      "escalation_policy_conflict": "An escalation policy with this name already exists for the team.",
-      "escalation_policy_in_use": "Escalation policy is referenced by incident escalation history and cannot be deleted.",
-      "escalation_policy_not_found": "Escalation policy not found or outside your permitted scope.",
-      "incident_invalid_transition": "This incident status transition is not allowed from the current state.",
-      "incident_not_found": "Incident not found or outside your permitted scope.",
-      "oncall_override_conflict": "This override overlaps an existing override on the schedule.",
-      "oncall_override_not_found": "On-call override not found or outside your permitted scope.",
-      "oncall_schedule_conflict": "An on-call schedule with this name already exists for the team.",
-      "oncall_schedule_in_use": "On-call schedule is referenced by an escalation policy and cannot be deleted.",
-      "oncall_schedule_not_found": "On-call schedule not found or outside your permitted scope.",
-      "probe_config_not_found": "Health probe configuration not found for this resource.",
+      "unauthorized": "Authentication failed. Please sign in again.",
+      "unsupported_limit_offset_form": "This pagination form is not supported.",
       "unsupported_media_type": "Unsupported media type or compressed content encoding is not accepted.",
-      "change_approval_expired": "This change request approval has expired. Re-approve before starting execution.",
-      "change_freeze_active": "An active change freeze blocks execution. Wait for the freeze to end or request an authorized emergency override.",
-      "change_invalid_transition": "This change request cannot transition from its current state.",
-      "change_not_found": "Change request not found or outside your access scope.",
-      "change_spec_changed": "The change specification changed after approval. Re-review and approve the latest revision.",
-      "governance_window_already_cancelled": "This governance window has already been cancelled.",
-      "governance_window_not_found": "Governance window not found or outside your access scope.",
-      "runbook_approval_expired": "This runbook execution approval has expired. Request fresh approval before executing.",
-      "runbook_execution_invalid_state": "This runbook execution cannot perform that action in its current state.",
-      "runbook_execution_not_found": "Runbook execution not found or outside your access scope.",
-      "runbook_not_found": "Runbook not found or outside your access scope.",
-      "runbook_not_published": "Publish a runbook version before requesting execution.",
-      "runbook_slug_conflict": "A runbook with that slug already exists.",
-      "runbook_target_conflict": "A runbook execution target with that name already exists.",
-      "runbook_target_disabled": "The assigned runbook execution target is currently disabled.",
-      "runbook_target_in_use": "This runbook execution target is referenced by existing runbooks or executions and cannot be deleted.",
-      "runbook_target_not_found": "Runbook execution target not found.",
-      "target_version_changed": "The execution target changed after approval. Re-approve against the latest target version before executing."
+      "user_email_conflict": "An operator account with this email address already exists.",
+      "validation_failed": "Validation failed. Check the request and try again.",
+      "webhook_delivery_not_found": "Webhook delivery record not found.",
+      "webhook_format_changed": "This delivery cannot be replayed because the webhook payload format has changed since it was originally sent.",
+      "webhook_not_found": "Governance webhook not found.",
+      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination."
     }
   },
   "notFound": {
@@ -1104,6 +1121,18 @@
         "description": "Configure inbound Alertmanager, Grafana, CloudMonitor, and generic webhook channels with one-time secrets.",
         "adminAction": "Manage alert integrations",
         "nonAdminCopy": "Managed by administrators. Contact your admin to configure inbound alert channels."
+      },
+      "imCallbacks": {
+        "title": "IM interactive callbacks",
+        "description": "Configure Slack, Feishu, WeCom, and DingTalk non-production approval callbacks and verified operator IM identities.",
+        "adminAction": "Manage IM callbacks",
+        "nonAdminCopy": "Only administrators can manage IM interactive callbacks and identity bindings."
+      },
+      "ciIntegrations": {
+        "title": "CI/CD integrations",
+        "description": "Configure GitHub Actions, GitLab CI, ArgoCD, and Generic CI webhook intake channels for deployment correlation.",
+        "adminAction": "Manage CI/CD integrations",
+        "nonAdminCopy": "Only administrators can manage CI/CD webhook integrations."
       }
     }
   },
@@ -3260,6 +3289,10 @@
       "topology_qa": {
         "blastRadius": "Analyze blast radius & dependencies",
         "spof": "Identify single points of failure"
+      },
+      "incident_triage": {
+        "triage": "Correlate blast radius, recent changes & runbook dry-run",
+        "draftPostmortem": "Analyze evidence & save personal postmortem draft"
       }
     },
     "composer": {
@@ -3721,7 +3754,8 @@
     "teamScope": {
       "global": "Global (all teams)",
       "team": "Team: {team}"
-    }
+    },
+    "imCallbacksLink": "IM interactive callbacks"
   },
   "mfaGate": {
     "bannerTitle": "Two-factor authentication enrollment required",
@@ -4326,6 +4360,37 @@
       "openRunbook": "Open runbook",
       "browseRunbooks": "Browse runbook catalog",
       "openChangeCenter": "Open Change Center"
+    },
+    "postmortemDraft": {
+      "toolbarTitle": "Personal / BYOA postmortem draft",
+      "toolbarDescription": "Private to your account until you explicitly review and promote it to the shared incident postmortem.",
+      "checkButton": "Check draft",
+      "checking": "Checking…",
+      "newDraftButton": "Draft privately",
+      "editDraftButton": "Edit draft",
+      "closeEditorButton": "Close editor",
+      "emptyNotice": "No personal postmortem draft found for your account on this incident.",
+      "promotedStatus": "Your latest personal draft has already been promoted to the shared postmortem.",
+      "promotedAtStatus": "Personal draft promoted to shared postmortem at {time}.",
+      "cancelButton": "Cancel",
+      "saveDraftButton": "Save personal draft",
+      "savingDraft": "Saving…",
+      "fields": {
+        "summaryLabel": "Draft summary",
+        "summaryPlaceholder": "Summarize impact, customer symptoms, and recovery timeline…",
+        "rootCauseLabel": "Draft root cause",
+        "rootCausePlaceholder": "Document technical root cause and contributing factors…",
+        "actionItemsLabel": "Draft follow-up action items",
+        "actionItemsPlaceholder": "List concrete prevention tasks, owners, and deadlines…"
+      },
+      "validation": {
+        "contentRequired": "Enter at least one of summary, root cause, or action items."
+      },
+      "feedback": {
+        "saved": "Personal postmortem draft saved privately.",
+        "promoted": "Personal draft promoted to the shared incident postmortem.",
+        "discarded": "Personal postmortem draft discarded."
+      }
     }
   },
   "oncall": {
@@ -5457,7 +5522,8 @@
         "k8s": "Kubernetes",
         "host": "Host",
         "collector": "Collector",
-        "manual": "Manual"
+        "manual": "Manual",
+        "cloud": "Cloud"
       },
       "statuses": {
         "completed": "Completed",
@@ -5477,6 +5543,329 @@
         "status": "Status",
         "completedAt": "Completed"
       }
+    },
+    "slos": {
+      "title": "Service SLOs & error budgets",
+      "description": "Live service-level objectives computed from health probes, incidents, and changes without synthetic fallbacks.",
+      "createButton": "New SLO",
+      "emptyTitle": "No service SLOs configured",
+      "emptyDescription": "Create an availability, MTTR, or change failure rate SLO for an active service to track its live error budget.",
+      "pausedBadge": "Paused",
+      "filters": {
+        "sliKind": "Filter by SLI kind",
+        "allSliKinds": "All SLI kinds",
+        "status": "Filter by state",
+        "allStates": "All states",
+        "activeOnly": "Active only",
+        "pausedOnly": "Paused only"
+      },
+      "sliKinds": {
+        "probe_availability": "Probe availability",
+        "incident_availability": "Incident availability",
+        "incident_mttr": "Incident MTTR",
+        "change_failure_rate": "Change failure rate"
+      },
+      "severityFilters": {
+        "p1_only": "P1 only",
+        "p1_p2": "P1 & P2",
+        "all": "All severities"
+      },
+      "summary": {
+        "healthy": "{count} healthy",
+        "warning": "{count} warning",
+        "exhausted": "{count} exhausted",
+        "noData": "{count} no data"
+      },
+      "actions": {
+        "editAria": "Edit SLO {name}",
+        "deleteAria": "Delete SLO {name}"
+      },
+      "feedback": {
+        "created": "Created Service SLO \"{name}\".",
+        "updated": "Updated Service SLO \"{name}\".",
+        "deleted": "Deleted Service SLO \"{name}\"."
+      },
+      "validation": {
+        "serviceRequired": "Select an active service CI.",
+        "nameRequired": "SLO name is required.",
+        "targetInvalid": "Enter a valid finite target value.",
+        "targetPercentRange": "Percentage target must be strictly between 0 and 100 (e.g. 99.9).",
+        "targetSecondsRange": "MTTR target must be between 1 and 604800 seconds.",
+        "burnRateInvalid": "Burn rate thresholds must be between 0 and 100 with fast >= slow."
+      },
+      "dialog": {
+        "createTitle": "Create Service SLO",
+        "editTitle": "Edit Service SLO",
+        "createDescription": "Bind a rolling availability, MTTR, or change failure rate objective to an active service CI.",
+        "editDescription": "Update objective target, severity scope, burn-rate thresholds, or active status.",
+        "serviceLabel": "Service CI",
+        "selectServicePlaceholder": "Select a service…",
+        "immutableHint": "Bound service, SLI kind, and rolling window cannot be changed after creation.",
+        "nameLabel": "Objective name",
+        "namePlaceholder": "Checkout API 99.9% availability",
+        "descriptionLabel": "Description (optional)",
+        "descriptionPlaceholder": "HTTP health probe availability across production pods.",
+        "sliKindLabel": "SLI kind",
+        "windowLabel": "Rolling window",
+        "windowOption": "{days} days",
+        "targetPercentLabel": "Target (%)",
+        "targetPercentHint": "Strictly between 0 and 100 (e.g. 99.9 for availability, 5 for max CFR).",
+        "targetSecondsLabel": "Target MTTR (seconds)",
+        "targetSecondsHint": "Median recovery objective in seconds (1 – 604800).",
+        "severityFilterLabel": "Incident severity filter",
+        "burnFastLabel": "Fast burn threshold (1h)",
+        "burnSlowLabel": "Slow burn threshold (6h)",
+        "activeLabel": "Active objective",
+        "cancel": "Cancel",
+        "createSubmit": "Create SLO",
+        "saveChanges": "Save changes",
+        "saving": "Saving…"
+      },
+      "deleteDialog": {
+        "title": "Delete Service SLO?",
+        "description": "Remove \"{name}\"? Historical probes and incidents are unaffected.",
+        "confirm": "Delete SLO",
+        "deleting": "Deleting…"
+      }
+    }
+  },
+  "imCallbacks": {
+    "eyebrow": "Governance & integrations",
+    "title": "IM interactive callbacks",
+    "description": "Receive cryptographically verified Slack, Feishu, WeCom, and DingTalk approval callbacks for non-production workflows.",
+    "backToSettings": "Back to settings",
+    "restrictedTitle": "Administrator access required",
+    "restrictedDescription": "Only administrators can configure IM interactive callbacks or operator IM identity bindings.",
+    "rewrapButton": "Rewrap Vault keys",
+    "createButton": "New IM callback",
+    "nonProdNoticeTitle": "Non-production security boundary (ADR-7)",
+    "nonProdNoticeDescription": "IM interactive callbacks are strictly limited to non-production (staging, development, test) low/medium risk approvals. Production approvals, high-risk changes, and self-approvals are fail-closed rejected, and every external IM user must match an admin-verified tenant-bound identity below.",
+    "listTitle": "Callback channels",
+    "listDescription": "Secrets are sealed per-row with Vault AES-256-GCM AAD and are never returned after saving.",
+    "emptyTitle": "No IM callback channels configured",
+    "emptyDescription": "Add a Slack, Feishu, WeCom, or DingTalk callback channel to verify inbound non-production approval actions.",
+    "status": {
+      "active": "Active",
+      "paused": "Paused"
+    },
+    "badges": {
+      "signingSecretSealed": "Signing secret sealed",
+      "verificationTokenSealed": "Verification token sealed"
+    },
+    "meta": {
+      "tenant": "Tenant / Workspace ID",
+      "lastReceived": "Last received",
+      "never": "Never"
+    },
+    "actions": {
+      "copyUrl": "Copy callback URL",
+      "copied": "Copied",
+      "enable": "Enable",
+      "disable": "Disable",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "validation": {
+      "nameRequired": "Channel name is required.",
+      "tenantRequired": "Expected tenant / workspace ID is required.",
+      "signingSecretRequired": "Signing secret is required when creating a callback channel."
+    },
+    "feedback": {
+      "created": "Created IM callback channel \"{name}\".",
+      "updated": "Updated IM callback channel \"{name}\".",
+      "enabled": "Enabled IM callback channel \"{name}\".",
+      "disabled": "Paused IM callback channel \"{name}\".",
+      "deleted": "Deleted IM callback channel \"{name}\".",
+      "rewrapped": "Vault rewrap complete (primary key {keyId}): {rewrapped} rewrapped, {skipped} skipped ({total} total)."
+    },
+    "dialog": {
+      "createTitle": "Add IM callback channel",
+      "editTitle": "Edit IM callback channel",
+      "createDescription": "Register an enterprise IM workspace for non-production interactive approval callbacks.",
+      "editDescription": "Update tenant binding, channel status, or rotate write-only signing secrets.",
+      "nameLabel": "Channel name",
+      "namePlaceholder": "Staging SRE Approvals (Slack)",
+      "providerLabel": "IM provider",
+      "tenantLabel": "Expected tenant / workspace ID",
+      "tenantPlaceholder": "T0123456789",
+      "signingSecretLabel": "Signing secret (write-only)",
+      "signingSecretPlaceholder": "Enter provider signing secret",
+      "signingSecretEditPlaceholder": "Leave blank to keep existing sealed secret",
+      "signingSecretHint": "Sealed in Vault immediately and never displayed again.",
+      "verificationTokenLabel": "Verification token / AES key (optional)",
+      "verificationTokenPlaceholder": "Optional for Feishu / WeCom verification",
+      "verificationTokenEditPlaceholder": "Leave blank to keep existing sealed token",
+      "verificationTokenHint": "Optional secondary verification token or callback AES key.",
+      "clearVerificationToken": "Clear stored verification token",
+      "activeLabel": "Active callback channel",
+      "cancel": "Cancel",
+      "createSubmit": "Create channel",
+      "saveChanges": "Save changes",
+      "saving": "Saving…"
+    },
+    "deleteDialog": {
+      "title": "Delete IM callback channel?",
+      "description": "Remove \"{name}\"? Subsequent callbacks sent to its URL will be rejected.",
+      "confirm": "Delete channel",
+      "deleting": "Deleting…"
+    },
+    "rewrapDialog": {
+      "title": "Rewrap IM callback Vault keys?",
+      "description": "Re-encrypt all stored IM callback signing secrets and verification tokens under the active primary Vault key.",
+      "confirm": "Rewrap keys",
+      "rewrapping": "Rewrapping…"
+    },
+    "identities": {
+      "title": "Verified operator IM identities",
+      "description": "Bind ControlHub operators to explicit tenant-scoped external IM user IDs so inbound callbacks enforce live RBAC and two-person separation.",
+      "filterProvider": "Filter bindings by IM provider",
+      "allProviders": "All IM providers",
+      "createButton": "Bind IM identity",
+      "emptyTitle": "No IM identity bindings configured",
+      "emptyDescription": "Bind at least one operator to their external IM user ID before accepting interactive approvals.",
+      "deleteAction": "Remove identity binding",
+      "columns": {
+        "operator": "ControlHub operator",
+        "providerIdentity": "Provider & handle",
+        "tenant": "Tenant / Workspace ID",
+        "externalUserId": "External user ID",
+        "boundAt": "Verified at",
+        "actions": "Actions"
+      },
+      "validation": {
+        "userRequired": "Select a ControlHub operator.",
+        "tenantRequired": "External tenant / workspace ID is required.",
+        "externalUserRequired": "External IM user ID is required."
+      },
+      "feedback": {
+        "created": "Bound external IM identity \"{externalUserId}\".",
+        "deleted": "Removed external IM identity \"{externalUserId}\"."
+      },
+      "dialog": {
+        "title": "Bind operator IM identity",
+        "description": "Verify and link a ControlHub user to their tenant-scoped enterprise IM user identifier.",
+        "userLabel": "ControlHub operator",
+        "userPlaceholder": "Select an operator…",
+        "providerLabel": "IM provider",
+        "tenantLabel": "External tenant / workspace ID",
+        "tenantPlaceholder": "T0123456789",
+        "externalUserLabel": "External IM user ID",
+        "externalUserPlaceholder": "U0123456789 / ou_xxxx",
+        "displayHandleLabel": "Display handle (optional)",
+        "displayHandlePlaceholder": "@oncall-alice",
+        "cancel": "Cancel",
+        "submit": "Bind identity",
+        "saving": "Binding…"
+      },
+      "deleteDialog": {
+        "title": "Remove IM identity binding?",
+        "description": "Unbind external IM user \"{externalUserId}\"? They will no longer be able to submit IM approval callbacks.",
+        "confirm": "Remove binding",
+        "deleting": "Removing…"
+      }
+    }
+  },
+  "ciIntegrations": {
+    "eyebrow": "Governance & integrations",
+    "title": "CI/CD webhook integrations",
+    "description": "Ingest authenticated deployment receipts from GitHub Actions, GitLab CI, ArgoCD, and Generic pipelines with environment containment.",
+    "backToSettings": "Back to settings",
+    "restrictedTitle": "Administrator access required",
+    "restrictedDescription": "Only administrators can configure CI/CD webhook integrations.",
+    "rewrapButton": "Rewrap Vault keys",
+    "createButton": "New CI integration",
+    "securityNoteTitle": "One-time chci_ webhook secret & Vault sealing (ADR-8)",
+    "securityNoteDescription": "Each integration generates a one-time chci_ secret shown strictly upon creation, stored as SHA-256 + Vault AES-256-GCM ciphertext, and never echoed again. Receipts enforce environment containment, optional HTTPS source URL prefixes, and never bypass Change Center approvals or freezes.",
+    "listTitle": "Configured CI/CD channels",
+    "listDescription": "Copy the public webhook intake path into your CI pipeline and authenticate using the one-time chci_ secret.",
+    "emptyTitle": "No CI/CD integrations configured",
+    "emptyDescription": "Create a GitHub Actions, GitLab CI, ArgoCD, or Generic integration to record deployment receipts automatically.",
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
+    "badges": {
+      "autoIncident": "Auto-incident on failure"
+    },
+    "meta": {
+      "allowedEnv": "Allowed environment",
+      "defaultEnv": "Default environment",
+      "defaultTeam": "Default team",
+      "sourcePrefix": "Source URL prefix",
+      "lastReceived": "Last ingested",
+      "never": "Never"
+    },
+    "actions": {
+      "copyUrl": "Copy intake URL",
+      "copied": "Copied",
+      "enable": "Enable",
+      "disable": "Disable",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "validation": {
+      "nameRequired": "Integration name is required."
+    },
+    "feedback": {
+      "created": "Created CI/CD integration \"{name}\". Copy the one-time secret before closing.",
+      "updated": "Updated CI/CD integration \"{name}\".",
+      "enabled": "Enabled CI/CD integration \"{name}\".",
+      "disabled": "Disabled CI/CD integration \"{name}\".",
+      "deleted": "Deleted CI/CD integration \"{name}\".",
+      "rewrapped": "Vault rewrap complete (primary key {keyId}): {rewrapped} rewrapped, {skipped} skipped ({total} total)."
+    },
+    "dialog": {
+      "createTitle": "Create CI/CD integration",
+      "editTitle": "Edit CI/CD integration",
+      "createDescription": "Provision a dedicated webhook intake URL and one-time chci_ secret for your CI/CD provider.",
+      "editDescription": "Update environment containment, source URL allowlist, failure incident behavior, or status.",
+      "nameLabel": "Integration name",
+      "namePlaceholder": "GitHub Actions — Checkout Prod",
+      "providerLabel": "CI/CD provider",
+      "allowedEnvLabel": "Allowed environment (containment)",
+      "defaultEnvLabel": "Default environment",
+      "defaultTeamLabel": "Default team (for auto-incidents)",
+      "anyOption": "Any environment",
+      "noneOption": "None",
+      "sourcePrefixLabel": "Allowed source URL prefix (optional)",
+      "sourcePrefixPlaceholder": "https://github.com/acme/",
+      "autoIncidentLabel": "Auto-create incident on failed deployment",
+      "autoIncidentHint": "When enabled, failed deployment receipts open an incident linked to the correlated service.",
+      "activeLabel": "Enabled integration",
+      "cancel": "Cancel",
+      "createSubmit": "Create integration",
+      "saveChanges": "Save changes",
+      "saving": "Saving…"
+    },
+    "secretDialog": {
+      "title": "Copy your one-time CI webhook secret",
+      "description": "Store the intake URL and chci_ secret for \"{name}\" in your CI/CD secret manager now.",
+      "onceWarning": "This plaintext chci_ secret is shown ONLY once upon creation and will never be returned again after reload or dismissal.",
+      "intakeUrlLabel": "Webhook intake URL",
+      "secretLabel": "One-time CI secret",
+      "copy": "Copy",
+      "copied": "Copied",
+      "authHintTitle": "Provider authentication header",
+      "providerHints": {
+        "github_actions": "Configure this secret in GitHub Webhooks to sign requests with X-Hub-Signature-256 (sha256=HMAC-SHA256).",
+        "gitlab_ci": "Send this secret in the X-Gitlab-Token HTTP header on GitLab webhook deliveries.",
+        "argocd": "Send this secret in the Authorization: Bearer <secret> header from ArgoCD notifications.",
+        "generic": "Send X-ControlHub-Timestamp (Unix seconds) and X-ControlHub-Signature-256 (sha256=HMAC(secret, timestamp.body))."
+      },
+      "acknowledgeCheckbox": "I have copied and securely stored this one-time chci_ secret.",
+      "doneButton": "Done"
+    },
+    "deleteDialog": {
+      "title": "Delete CI/CD integration?",
+      "description": "Delete \"{name}\"? Integrations with historical deployment receipts cannot be deleted and should be disabled instead.",
+      "confirm": "Delete integration",
+      "deleting": "Deleting…"
+    },
+    "rewrapDialog": {
+      "title": "Rewrap CI/CD integration Vault keys?",
+      "description": "Re-encrypt all stored CI/CD integration secrets under the active primary Vault key.",
+      "confirm": "Rewrap keys",
+      "rewrapping": "Rewrapping…"
     }
   }
 }

@@ -303,3 +303,32 @@ export type IncidentPostmortemRequest = {
 export type IncidentLinkInvestigationRequest = {
   investigationRunId: number;
 };
+
+export type PostmortemDraftStatus = "draft" | "promoted";
+
+export type PostmortemDraft = {
+  id: number;
+  incidentId: number;
+  ownerUserId: number;
+  summary: string;
+  rootCause: string;
+  actionItems: string;
+  evidence?: unknown;
+  actorMachinePrincipalId: number | null;
+  status: PostmortemDraftStatus;
+  promotedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type PostmortemDraftUpsertRequest = {
+  summary?: string;
+  rootCause?: string;
+  actionItems?: string;
+  evidence?: unknown;
+};
+
+export type PostmortemDraftPromoteResponse = {
+  incident: Incident;
+  draft: PostmortemDraft;
+};

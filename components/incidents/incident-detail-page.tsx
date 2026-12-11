@@ -18,6 +18,8 @@ import NotFound from "@/app/not-found";
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { PageHeader } from "@/components/blocks/page-header";
 import { StatusBadge } from "@/components/blocks/status-badge";
+import { useByoaCopilotActions } from "@/components/byoa/byoa-copilot-provider";
+import { IncidentAgentHandoffCard } from "@/components/ops/incident-agent-handoff-card";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { BlastRadiusSheet } from "@/components/resources/blast-radius-sheet";
 import { Badge } from "@/components/ui/badge";
@@ -41,7 +43,7 @@ import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
 import { localizeResourceType } from "@/lib/resource-summary";
 import { getIncident } from "@/services/incidents";
-import type { Incident } from "@/types/incident";
+import type { Incident, IncidentDetail } from "@/types/incident";
 import {
   AlertSeverityBadge,
   AlertStatusBadge,
@@ -52,6 +54,7 @@ import {
   type IncidentTransitionAction,
 } from "./incident-badges";
 import { IncidentInvestigationsCard } from "./incident-investigations-card";
+import { IncidentPostmortemDraftSection } from "./incident-postmortem-draft-section";
 import { IncidentPostmortemPanel } from "./incident-postmortem-panel";
 import { IncidentRunbooksChangesCard } from "./incident-runbooks-changes-card";
 import { IncidentTimelinePanel } from "./incident-timeline-panel";
@@ -64,6 +67,7 @@ export function IncidentDetailView() {
   const { id = "" } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const session = useOperatorSession();
+  const { openWithContext } = useByoaCopilotActions();
 
   const isPositiveInt = /^[1-9]\d*$/.test(id);
   const incidentId = isPositiveInt ? Number(id) : NaN;
@@ -417,13 +421,66 @@ export function IncidentDetailView() {
           canMutate={canMutate}
           onNoteAdded={() => void refreshDetail()}
         />
-        <IncidentPostmortemPanel
-          key={`${incident.id}:${incident.postmortemUpdatedAt ?? "none"}`}
-          incident={incident}
-          canMutate={canMutate}
-          onSaved={() => void refreshDetail()}
-        />
+        <div className="space-y-4">
+          <IncidentPostmortemDraftSection
+            incident={incident}
+            canMutate={canMutate}
+            onPromoted={async (updatedIncident) => {
+              queryClient.setQueryData<IncidentDetail | null>(
+                ["incident-detail", incidentId],
+                (prev) => (prev ? { ...prev, incident: updatedIncident } : prev),
+              );
+              await refreshDetail();
+            }}
+          />
+          <IncidentPostmortemPanel
+            key={`${incident.id}:${incident.postmortemUpdatedAt ?? "none"}`}
+            incident={incident}
+            canMutate={canMutate}
+            onSaved={() => void refreshDetail()}
+          />
+        </div>
       </div>
+
+      <IncidentAgentHandoffCard
+        incidentId={incident.id}
+        incidentKey={incident.incidentKey}
+        title={incident.title}
+        severity={incident.severity}
+        serviceName={
+          resource && !resource.restricted ? resource.name : undefined
+        }
+        environmentName={
+          incident.environmentName ??
+          (resource && !resource.restricted
+            ? resource.environmentName
+            : undefined)
+        }
+        environmentId={
+          incident.scopeEnvironmentId ??
+          (resource && !resource.restricted
+            ? resource.environmentId
+            : undefined)
+        }
+        blastRadiusCount={
+          detail.topologySummary
+            ? Math.max(0, detail.topologySummary.nodes.length - 1)
+            : undefined
+        }
+        suggestedRunbookSlugs={(detail.suggestedRunbooks ?? []).map(
+          (rb) => rb.slug,
+        )}
+        origin={
+          typeof window !== "undefined" ? window.location.origin : undefined
+        }
+        onOpenBridgeDrawer={(envelope, promptSnippet) =>
+          openWithContext({
+            action: "incident_triage",
+            envelope,
+            initialPrompt: promptSnippet,
+          })
+        }
+      />
 
       <p className="text-sm">
         <Link
