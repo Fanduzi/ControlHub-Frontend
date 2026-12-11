@@ -4703,6 +4703,119 @@
         "invalid_enum": "请选择允许的枚举值之一。",
         "invalid_boolean": "必须为布尔值。"
       }
+    },
+    "slo": {
+      "budgetLeft": "剩余预算",
+      "currentSli": "当前 SLI",
+      "targetSli": "目标值",
+      "noData": "暂无数据",
+      "noDataHint": "当前时间窗口暂无采集样本。",
+      "windowDays": "{days} 天窗口",
+      "gaugeAriaLabel": "{name}：状态 {status}，当前 {current}，目标 {target}，剩余预算 {budget}",
+      "gaugeNoDataAriaLabel": "{name}：暂无数据，目标 {target}",
+      "statuses": {
+        "healthy": "健康",
+        "warning": "告警",
+        "exhausted": "预算耗尽",
+        "no_data": "暂无数据"
+      },
+      "burnRate": {
+        "groupLabel": "错误预算消耗速率",
+        "window1h": "1h",
+        "window6h": "6h",
+        "noValue": "—",
+        "aria1h": "1 小时消耗速率：{value}（{severity}）",
+        "aria6h": "6 小时消耗速率：{value}（{severity}）",
+        "aria1hNoData": "1 小时消耗速率：暂无数据",
+        "aria6hNoData": "6 小时消耗速率：暂无数据",
+        "severities": {
+          "normal": "正常",
+          "warning": "偏高",
+          "critical": "严重",
+          "no_data": "暂无数据"
+        }
+      }
+    },
+    "incidentHandoff": {
+      "title": "BYOA SRE 智能协查交接",
+      "subtitle": "通过 controlhub-mcp 向本地智能体传递受控的只读事故上下文。",
+      "guardrailBadge": "仅限只读协查与个人草稿 — 审批与执行严格留在控制台",
+      "serviceLabel": "服务",
+      "environmentLabel": "环境",
+      "blastRadiusLabel": "影响面",
+      "blastRadiusCount": "影响 {count} 项",
+      "suggestedRunbooksLabel": "建议编排（仅支持 Dry-Run）",
+      "promptSnippetLabel": "推荐 controlhub-mcp 只读协查提示词",
+      "inspectEnvelope": "查看 JSON 上下文信封",
+      "hideEnvelope": "隐藏 JSON 上下文信封",
+      "copyPack": "复制协查交接包",
+      "copyJson": "复制 JSON",
+      "copied": "已复制",
+      "copyFailed": "复制失败",
+      "copiedAnnouncement": "已将事故协查上下文复制到剪贴板。",
+      "copyFailedAnnouncement": "复制事故协查上下文失败。",
+      "openBridgeDrawer": "打开智能体抽屉"
+    },
+    "postmortemDraft": {
+      "title": "个人复盘草稿",
+      "privateBadge": "仅本人可见",
+      "viaMachinePrincipal": "由个人智能体起草",
+      "viaMachinePrincipalNamed": "由 {principal} 起草",
+      "updatedAt": "更新于 {time}",
+      "changedSummary": "共 {total} 项中有 {changed} 项变更",
+      "noChangesSummary": "与当前共享复盘内容一致",
+      "showComparison": "展开对比",
+      "hideComparison": "收起对比",
+      "sharedColumn": "当前共享复盘",
+      "draftColumn": "个人复盘草稿",
+      "emptyValue": "暂无内容",
+      "humanActionNotice": "需要人工复核：采纳后将替换团队共享的事故复盘内容。",
+      "promoteButton": "采纳为共享复盘",
+      "promoting": "采纳中...",
+      "discardButton": "丢弃草稿",
+      "discarding": "丢弃中...",
+      "sections": {
+        "summary": "故障摘要",
+        "rootCause": "根因分析",
+        "actionItems": "改进措施"
+      },
+      "diffStatus": {
+        "added": "新增",
+        "modified": "已修改",
+        "removed": "已清空",
+        "unchanged": "无变更"
+      }
+    },
+    "providers": {
+      "imAria": "IM 渠道：{label}",
+      "imIdentityAria": "IM 渠道：{label}（{identity}）",
+      "ciAria": "CI/CD 平台：{label}",
+      "cloudAria": "发现来源：{label}",
+      "verifiedLabel": "已认证",
+      "im": {
+        "slack": "Slack",
+        "feishu": "飞书",
+        "wecom": "企业微信",
+        "dingtalk": "钉钉"
+      },
+      "ci": {
+        "github_actions": "GitHub Actions",
+        "gitlab_ci": "GitLab CI",
+        "argocd": "ArgoCD",
+        "generic": "通用 CI"
+      },
+      "discovery": {
+        "k8s": "Kubernetes",
+        "host": "主机",
+        "cloud": "云平台",
+        "collector": "采集器",
+        "manual": "手工导入"
+      },
+      "cloudVendors": {
+        "aws": "AWS",
+        "aliyun": "阿里云",
+        "tencent": "腾讯云"
+      }
     }
   },
   "changes": {

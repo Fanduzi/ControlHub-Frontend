@@ -4703,6 +4703,119 @@
         "invalid_enum": "Select one of the allowed options.",
         "invalid_boolean": "Must be a boolean value."
       }
+    },
+    "slo": {
+      "budgetLeft": "Budget left",
+      "currentSli": "Current SLI",
+      "targetSli": "Target",
+      "noData": "No data",
+      "noDataHint": "No samples recorded in this window.",
+      "windowDays": "{days}d window",
+      "gaugeAriaLabel": "{name}: status {status}, current {current} vs target {target}, remaining budget {budget}",
+      "gaugeNoDataAriaLabel": "{name}: no data available, target {target}",
+      "statuses": {
+        "healthy": "Healthy",
+        "warning": "Warning",
+        "exhausted": "Exhausted",
+        "no_data": "No data"
+      },
+      "burnRate": {
+        "groupLabel": "Error budget burn rates",
+        "window1h": "1h",
+        "window6h": "6h",
+        "noValue": "—",
+        "aria1h": "1-hour burn rate: {value} ({severity})",
+        "aria6h": "6-hour burn rate: {value} ({severity})",
+        "aria1hNoData": "1-hour burn rate: no data",
+        "aria6hNoData": "6-hour burn rate: no data",
+        "severities": {
+          "normal": "Normal",
+          "warning": "Elevated",
+          "critical": "Critical",
+          "no_data": "No data"
+        }
+      }
+    },
+    "incidentHandoff": {
+      "title": "BYOA SRE Handoff",
+      "subtitle": "Share scoped read-only incident context with your local agent via controlhub-mcp.",
+      "guardrailBadge": "Read-only & private draft only — approvals stay in Console",
+      "serviceLabel": "Service",
+      "environmentLabel": "Environment",
+      "blastRadiusLabel": "Blast radius",
+      "blastRadiusCount": "{count} impacted",
+      "suggestedRunbooksLabel": "Suggested runbooks (dry-run only)",
+      "promptSnippetLabel": "Recommended controlhub-mcp read-only prompt",
+      "inspectEnvelope": "Inspect JSON envelope",
+      "hideEnvelope": "Hide JSON envelope",
+      "copyPack": "Copy handoff pack",
+      "copyJson": "Copy JSON",
+      "copied": "Copied",
+      "copyFailed": "Copy failed",
+      "copiedAnnouncement": "Copied incident handoff context to clipboard.",
+      "copyFailedAnnouncement": "Failed to copy incident handoff context.",
+      "openBridgeDrawer": "Open Agent Drawer"
+    },
+    "postmortemDraft": {
+      "title": "Private Postmortem Draft",
+      "privateBadge": "Private",
+      "viaMachinePrincipal": "Drafted via personal agent",
+      "viaMachinePrincipalNamed": "Drafted via {principal}",
+      "updatedAt": "Updated {time}",
+      "changedSummary": "{changed} of {total} sections changed",
+      "noChangesSummary": "Matches current shared postmortem",
+      "showComparison": "Compare changes",
+      "hideComparison": "Hide comparison",
+      "sharedColumn": "Current shared postmortem",
+      "draftColumn": "Your private draft",
+      "emptyValue": "Empty",
+      "humanActionNotice": "Human review required: promoting replaces the shared incident postmortem for all responders.",
+      "promoteButton": "Promote to Shared Postmortem",
+      "promoting": "Promoting...",
+      "discardButton": "Discard Draft",
+      "discarding": "Discarding...",
+      "sections": {
+        "summary": "Summary",
+        "rootCause": "Root cause",
+        "actionItems": "Action items"
+      },
+      "diffStatus": {
+        "added": "Added",
+        "modified": "Modified",
+        "removed": "Cleared",
+        "unchanged": "Unchanged"
+      }
+    },
+    "providers": {
+      "imAria": "IM provider: {label}",
+      "imIdentityAria": "IM provider: {label} ({identity})",
+      "ciAria": "CI/CD provider: {label}",
+      "cloudAria": "Discovery source: {label}",
+      "verifiedLabel": "Verified",
+      "im": {
+        "slack": "Slack",
+        "feishu": "Feishu",
+        "wecom": "WeCom",
+        "dingtalk": "DingTalk"
+      },
+      "ci": {
+        "github_actions": "GitHub Actions",
+        "gitlab_ci": "GitLab CI",
+        "argocd": "ArgoCD",
+        "generic": "Generic CI"
+      },
+      "discovery": {
+        "k8s": "Kubernetes",
+        "host": "Host",
+        "cloud": "Cloud",
+        "collector": "Collector",
+        "manual": "Manual"
+      },
+      "cloudVendors": {
+        "aws": "AWS",
+        "aliyun": "Aliyun",
+        "tencent": "Tencent Cloud"
+      }
     }
   },
   "changes": {
