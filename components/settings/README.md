@@ -29,6 +29,8 @@ Settings-page controls and administrator-gated entry points.
 | `webhooks-page.tsx` | Lazy-loaded administrator Governance Webhooks view at `/settings/webhooks` supporting create, edit, signing-secret rotation, 1-click Vault key rewrap (`POST /admin/webhooks/rewrap`), per-row AES-256-GCM AAD & path-secret redaction notice, synchronous `webhook.test` pings, SSRF controlled errors, and deletion without exposing secrets. |
 | `im-callbacks/` | Admin IM Interactive Callbacks (`/settings/im-callbacks`) with `ADR-7` non-production security boundary notice, Slack/Feishu/WeCom/DingTalk channel CRUD, Vault rewrap, and tenant-bound `user_im_identities` bindings CRUD. |
 | `ci-integrations/` | Admin CI/CD Webhook Integrations (`/settings/ci-integrations`) for GitHub Actions, GitLab CI, ArgoCD, and Generic pipelines with environment/source-URL scoping, Vault rewrap, and one-time `chci_` secret reveal dialog. |
+| `compliance/` | Admin-only SOC2 / ISO 27001 Compliance Audit Center (`/settings/compliance`) with honest 10-control posture matrix, deterministic SHA-256 ZIP evidence pack builder (`<= 90d`), and immutable export audit ledger. |
+| `security-kms-panel.tsx` | Admin-only External Envelope KMS status, 7-table encrypted secret inventory, non-mutating wrap/unwrap self-test, and unified 7-table Vault rewrap panel mounted on `/settings/security`. |
 | `system-diagnostics-section.tsx` | Admin-only live operational diagnostics panel on `/settings` aggregating `/readyz`, `/ops/auth-audit-metrics`, `/ops/query-evidence-metrics`, and `/admin/legacy-hash-count` (never fires requests for non-admins). |
 | `theme-toggle.tsx` | Selects the console theme. |
 

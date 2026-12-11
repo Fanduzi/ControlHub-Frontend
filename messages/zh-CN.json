@@ -431,6 +431,7 @@
       "ci_webhook_rate_limited": "CI/CD Webhook 请求过于频繁，请稍后重试。",
       "client_execution_id_conflict": "使用该客户端执行标识的请求已存在。",
       "collector_state_limit": "该采集器已达到状态上限。请先对账或签发新主体。",
+      "compliance_export_too_large": "合规证据包归档大小超过 12 MiB 上限。请缩短时间范围、减少导出产物或降低单产物行数上限后重试。",
       "conflict": "对象状态发生并发变更，请刷新后重试。",
       "disclosure_policy_conflict": "该范围已存在披露策略。",
       "disclosure_policy_not_found": "未找到该披露策略。",
@@ -460,6 +461,7 @@
       "invalid_mfa_code": "动态验证码无效或已被使用，请输入验证器应用生成的最新 6 位数字验证码。",
       "invalid_payload": "请求内容无效。",
       "invalid_request": "请求无效。",
+      "kms_unavailable": "外部 KMS 提供商当前不可用，或密钥封装/解封装校验失败。请检查提供商连通性与密钥权限后重试。",
       "last_admin_protected": "必须至少保留一个启用的管理员账号。",
       "login_rate_limited": "登录尝试次数过多，请稍后再试。",
       "machine_credential_expired": "该机器凭证已过期。",
@@ -1133,6 +1135,12 @@
         "description": "配置 GitHub Actions、GitLab CI、ArgoCD 及通用 CI Webhook 接入通道，自动关联发布记录与变更单。",
         "adminAction": "管理 CI/CD 集成",
         "nonAdminCopy": "仅管理员可管理 CI/CD Webhook 集成。"
+      },
+      "compliance": {
+        "title": "合规审计中心",
+        "description": "查看实时 SOC2 与 ISO 27001 技术控制项态势，导出确定性 SHA-256 证据包，并核查不可篡改导出台账。",
+        "adminAction": "进入合规审计中心",
+        "nonAdminCopy": "仅管理员可查看合规控制态势并导出 SHA-256 证据包。"
       }
     }
   },
@@ -5866,6 +5874,219 @@
       "description": "使用当前活跃的 Vault 主密钥重新加密所有已存储的 CI/CD 集成密钥。",
       "confirm": "确认重加密",
       "rewrapping": "重加密中…"
+    }
+  },
+  "complianceCenter": {
+    "eyebrow": "治理 · SOC2 与 ISO 27001",
+    "title": "合规审计中心",
+    "description": "基于实时数据库事实评估技术控制项态势，并导出支持离线校验的确定性 SHA-256 合规证据包。",
+    "backToSettings": "返回设置",
+    "openSecuritySettings": "安全与 KMS 设置",
+    "restrictedTitle": "需要管理员权限",
+    "restrictedDescription": "合规控制态势评估与 SHA-256 证据包导出仅限全局管理员操作员会话访问。",
+    "enrollFirstToManage": "请先在安全设置中为当前账号完成 TOTP 双因素认证绑定，再查看合规态势或导出证据包。",
+    "attestationTitle": "实时技术控制事实证据——非外部审计机构认证",
+    "attestationDefaultNote": "基于当前 ControlHub 实时数据库状态计算的技术控制态势。本页面仅提供客观运维事实证据，不构成外部 SOC2 或 ISO/IEC 27001 审计鉴证报告。",
+    "posture": {
+      "title": "SOC2 / ISO 27001 技术控制项态势",
+      "description": "全部 10 项技术控制均由实时 ControlHub 数据确定性计算。分母为零的控制项如实报告“数据不足”，绝不伪造百分比得分。",
+      "refresh": "刷新态势",
+      "refreshing": "刷新中…",
+      "generatedAt": "评估时间：{timestamp}",
+      "windowRange": "评估窗口：{from} – {to}",
+      "windows": {
+        "7d": "近 7 天",
+        "30d": "近 30 天",
+        "90d": "近 90 天"
+      },
+      "summary": {
+        "total": "已评估控制项",
+        "passed": "通过",
+        "warned": "告警",
+        "failed": "失败",
+        "insufficientData": "数据不足",
+        "honestScopeHint": "仅展示真实整数计数，不伪造合规百分比。"
+      },
+      "statuses": {
+        "pass": "通过",
+        "warn": "告警",
+        "fail": "失败",
+        "insufficient_data": "数据不足"
+      },
+      "controls": {
+        "mfa_policy_and_enrollment": "MFA 策略与管理员绑定覆盖",
+        "password_hash_hygiene": "口令哈希安全规范（Argon2id）",
+        "rbac_and_machine_hygiene": "RBAC 权限范围与机器凭据治理",
+        "vault_encryption_hygiene": "Vault 与外部 KMS 加密密钥卫生",
+        "governed_query_access": "生产查询受控访问与脱敏披露",
+        "audit_durability": "审计日志持久化与导出完整性",
+        "incident_response_governance": "事故响应与复盘治理",
+        "service_slo_coverage": "生产服务 SLO 覆盖率",
+        "change_and_runbook_governance": "变更审批、封网与受控 Runbook 治理",
+        "external_integration_hardening": "外部集成签名与范围加固"
+      },
+      "evidenceHeading": "事实证据指标",
+      "showEvidence": "展开证据",
+      "hideEvidence": "收起证据",
+      "noControlsTitle": "暂无控制项评估结果",
+      "noControlsDescription": "所选时间窗口内未返回技术控制项结果。"
+    },
+    "evidencePack": {
+      "title": "确定性 SHA-256 证据包构建器",
+      "description": "生成防公式注入、严格脱敏的 ZIP 证据包，内置 manifest.json 逐文件 SHA-256 校验和与 rootHash。每次导出在返回文件前均原子写入审计台账。",
+      "dateRangeLabel": "有界导出时间范围",
+      "fromLabel": "起始时间（UTC）",
+      "toLabel": "截止时间（UTC）",
+      "preset7d": "近 7 天",
+      "preset30d": "近 30 天",
+      "preset90d": "近 90 天",
+      "windowBoundHint": "单次导出时间跨度不超过 {days} 天，归档大小上限为 12 MiB。",
+      "maxRowsLabel": "单产物最大行数",
+      "maxRowsHint": "每个 CSV 表格产物允许 1 至 {maxRows} 行（默认 5,000 行）。",
+      "artifactsLabel": "包含的证据产物",
+      "selectAll": "全选",
+      "selectedCount": "已选 {selected} / {total} 项",
+      "artifacts": {
+        "posture_summary": "控制态势摘要（JSON）",
+        "audit_events": "审计事件日志（CSV）",
+        "users_and_rbac": "用户与 RBAC 权限（CSV）",
+        "query_access_requests": "查询访问审批单（CSV）",
+        "query_executions": "查询执行记录（CSV）",
+        "change_requests": "变更单记录（CSV）",
+        "governance_windows": "封网与维护窗口（CSV）",
+        "runbook_executions": "Runbook 执行记录（CSV）",
+        "incidents": "事故记录（CSV）",
+        "service_slos": "服务 SLO 定义（CSV）",
+        "integration_inventory": "外部集成清单（CSV）"
+      },
+      "submit": "生成并下载 ZIP 证据包",
+      "submitting": "正在生成归档…",
+      "validation": {
+        "invalidRange": "起始时间必须早于截止时间。",
+        "rangeExceedsMax": "导出时间跨度不能超过 {days} 天。",
+        "futureTo": "截止时间不能晚于当前 UTC 时间。",
+        "noArtifacts": "请至少选择一项证据产物进行导出。",
+        "invalidMaxRows": "单产物最大行数必须为 1 至 {maxRows} 之间的整数。"
+      },
+      "tooLargeHint": "请缩短时间范围、取消勾选 audit_events 或 query_executions 等高容量产物，或调低单产物最大行数。",
+      "receipt": {
+        "title": "证据包已下载并完成摘要校验",
+        "exportKeyLabel": "导出编号",
+        "filenameLabel": "归档文件名",
+        "sizeLabel": "归档大小",
+        "archiveSha256Label": "归档文件 SHA-256",
+        "manifestSha256Label": "清单 SHA-256（根哈希）",
+        "copy": "复制",
+        "copied": "已复制",
+        "downloadedNotice": "可使用 sha256sum 离线校验下载的 .zip 文件与 manifest.json 完整性。"
+      }
+    },
+    "ledger": {
+      "title": "不可篡改导出审计台账",
+      "description": "每次成功完成的合规证据包导出均会原子记录其精确的归档与清单 SHA-256 摘要。",
+      "emptyTitle": "尚无合规证据包导出记录",
+      "emptyDescription": "使用上方构建器生成确定性 SHA-256 证据包后，将自动记入本台账。",
+      "refresh": "刷新台账",
+      "refreshing": "刷新中…",
+      "columns": {
+        "exportKey": "导出编号",
+        "window": "证据窗口",
+        "artifacts": "产物",
+        "rows": "行数",
+        "size": "大小",
+        "archiveSha256": "归档 SHA-256",
+        "manifestSha256": "清单 SHA-256",
+        "createdAt": "导出时间"
+      },
+      "artifactsCount": "{count} 项产物",
+      "truncatedBadge": "已截断",
+      "copy": "复制",
+      "copied": "已复制",
+      "pageSummary": "第 {page} / {totalPages} 页（共 {total} 条导出记录）",
+      "previous": "上一页",
+      "next": "下一页"
+    }
+  },
+  "kmsSecurity": {
+    "title": "外部信封 KMS 与 7 张密钥表重加密",
+    "description": "查看当前信封加密 KMS 提供商状态、执行无变更密钥封装自检，并一键重加密全部 7 张 Vault 密钥表至主密钥。",
+    "restricted": "外部 KMS 状态检查、自检测试及 7 表统一 Vault 重加密仅限全局管理员操作。",
+    "enrollFirstToManage": "请先在上方为当前账号完成 TOTP 双因素认证绑定，再管理 KMS 或执行 Vault 密钥重加密。",
+    "refresh": "刷新状态",
+    "refreshing": "刷新中…",
+    "providerLabel": "当前 KMS 提供商",
+    "legacyProviderLabel": "迁移中旧提供商",
+    "envelopeVersionLabel": "信封格式版本",
+    "primaryKeyIdLabel": "主密钥标识（Key ID）",
+    "keyVersionLabel": "密钥版本",
+    "keyStateLabel": "密钥状态",
+    "unwrapCacheTtlLabel": "解封装缓存 TTL",
+    "unwrapCacheTtlValue": "{seconds} 秒",
+    "localLegacyKeysLabel": "本地旧密钥数量",
+    "healthLabel": "提供商健康状态（无变更探测）",
+    "checkedAt": "检查时间：{timestamp}",
+    "latencyValue": "{ms} ms",
+    "providers": {
+      "env": "环境变量主密钥（env）",
+      "vault_transit": "HashiCorp Vault Transit（vault_transit）",
+      "aws_kms": "AWS KMS（aws_kms）",
+      "http_kms": "HTTP 信封 KMS（http_kms）"
+    },
+    "healthStates": {
+      "healthy": "健康",
+      "unhealthy": "异常"
+    },
+    "derivedFallbackBadge": "当前使用派生回退密钥",
+    "derivedFallbackTitle": "Vault 主密钥当前由 JWT_SECRET 派生",
+    "derivedFallbackWarning": "生产环境请配置外部 KMS 提供商（vault_transit、aws_kms 或 http_kms）或显式设置 CREDENTIAL_VAULT_MASTER_KEY 以实现密钥隔离。",
+    "actions": {
+      "runSelfTest": "运行 KMS 自检",
+      "runningSelfTest": "正在执行自检…",
+      "rewrapAll": "重加密全部 7 张密钥表",
+      "rewrappingAll": "正在重加密 7 张表…"
+    },
+    "selfTestResult": {
+      "passedTitle": "KMS 自检通过",
+      "failedTitle": "KMS 自检失败",
+      "nonMutatingNote": "无变更保障：已使用临时 32 字节随机 DEK 完成一次封装/解封装往返校验，未修改任何数据库密文行。",
+      "meta": "提供商：{provider} · 密钥：{keyId} · 往返延迟：{ms} ms · 测试时间：{timestamp}"
+    },
+    "rewrapDialog": {
+      "title": "确认重加密全部 7 张 Vault 密钥表？",
+      "description": "将采用无锁乐观 CAS 机制，把全部 7 张 Vault 密封密钥表重新加密至主密钥 {keyId}（{envelopeVersion}）。已使用当前主密钥加密的行将被安全跳过。",
+      "cancel": "取消",
+      "confirm": "确认重加密全部 7 表",
+      "rewrapping": "重加密中…"
+    },
+    "rewrapResult": {
+      "title": "全部 7 张密钥表 Vault 重加密已完成",
+      "summary": "共处理 {total} 条记录：成功重加密 {rewrapped} 条，安全跳过已最新记录 {skipped} 条，目标主密钥 {keyId}（{envelopeVersion}）。",
+      "tableCount": "重加密 {rewrapped} / 跳过 {skipped}（共 {total}）"
+    },
+    "inventory": {
+      "title": "7 张加密密钥表清单",
+      "description": "展示全部 7 张 Vault 密封数据库表的密钥轮换分布（绝不暴露任何密文或明文内容）。",
+      "summaryLine": "共 {total} 条密钥记录 · {legacy} 条仍使用旧密钥",
+      "columns": {
+        "table": "密钥数据表",
+        "total": "总数",
+        "primary": "当前主密钥",
+        "legacy": "旧密钥",
+        "status": "密钥状态"
+      },
+      "statusAllPrimary": "均为当前主密钥",
+      "statusRewrapNeeded": "建议执行重加密",
+      "statusEmpty": "无记录",
+      "totalsRowLabel": "全部 7 张表合计",
+      "tables": {
+        "query_credential_secrets": "查询凭据密钥",
+        "governance_webhooks": "治理 Webhook 密钥",
+        "user_mfa_totp": "用户 MFA TOTP 密钥",
+        "alert_integrations": "告警集成密钥",
+        "runbook_targets": "Runbook 目标密钥",
+        "im_callback_configs": "IM 回调配置密钥",
+        "ci_integrations": "CI/CD 集成密钥"
+      }
     }
   }
 }

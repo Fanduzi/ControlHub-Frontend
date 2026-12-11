@@ -12,6 +12,7 @@ Authenticated Settings overview and direct administration routes.
 | `query-disclosure-policies/page.tsx` | Query disclosure policy route. |
 | `im-callbacks/page.tsx` | Admin IM Interactive Callbacks & Operator IM Identity bindings route (`/settings/im-callbacks`). |
 | `ci-integrations/page.tsx` | Admin CI/CD Webhook Integrations route (`/settings/ci-integrations`). |
+| `compliance/page.tsx` | Admin SOC2 / ISO 27001 Compliance Audit Center route (`/settings/compliance`). |
 
 ## Interfaces
 

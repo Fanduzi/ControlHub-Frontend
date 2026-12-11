@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-12
+
+### Added
+
+- **SOC2 / ISO 27001 Enterprise Compliance Audit Center (`/settings/compliance`)**:
+  - Added lazy-loaded admin-only Compliance Audit Center at `/settings/compliance` (linked from `/settings` via `ComplianceEntry`, preserving the strict `7`-file initial JS preload budget) backed by `GET /admin/compliance/posture`, `GET /admin/compliance/evidence-packs`, and `POST /admin/compliance/evidence-packs`.
+  - Built **Honest Control Posture Matrix** (`components/settings/compliance/compliance-posture-matrix.tsx`) displaying all 10 live SQL SOC2/ISO 27001 technical controls with `7d`/`30d`/`90d` rolling windows, explicit `pass` / `warn` / `fail` / `insufficient_data` badges, `CC6`/`CC7`/`CC8`/`A.5`/`A.8`/`A.12` framework tags, factual integer summary counts (zero fabricated compliance percentages), attestation disclaimer banner, and expandable factual evidence metrics.
+  - Built **Deterministic SHA-256 Evidence Pack Builder & Immutable Export Audit Ledger** (`components/settings/compliance/compliance-evidence-pack-panel.tsx`) with bounded `<= 90d` date range selection, 11-artifact selector, `maxRowsPerArtifact` control (`1..10000`), safe Blob ZIP download with `URL.revokeObjectURL` cleanup, verified `archiveSha256` / `manifestSha256` receipt & clipboard copy actions, clear `413 compliance_export_too_large` handling, and automatic ledger refresh upon export.
+- **External Envelope KMS Status, Self-Test & Unified 7-Table Vault Rewrap (`/settings/security`)**:
+  - Extended `/settings/security` with `components/settings/security-kms-panel.tsx` displaying active envelope KMS provider (`env`, `vault_transit`, `aws_kms`, `http_kms`), envelope version (`cv1`/`ev1`), logical `primaryKeyId`, `derivedFallback` warning banner/badge, `unwrapCacheTtlSeconds`, and non-mutating provider health indicator from `GET /admin/security/kms-status`.
+  - Added the **7-Table Encrypted Secret Inventory** table reporting `{table, totalCount, primaryCount, legacyCount}` across all 7 Vault-sealed secret tables (`query_credential_secrets`, `governance_webhooks`, `user_mfa_totp`, `alert_integrations`, `runbook_targets`, `im_callback_configs`, `ci_integrations`) without exposing secrets or ciphertexts.
+  - Added **Run KMS Self-Test** (`POST /admin/security/kms-test`) reporting pass/fail, round-trip latency, non-mutating DEK verification assurance, and `503 kms_unavailable` handling, plus **Rewrap All 7 Secret Tables** (`POST /admin/security/vault/rewrap`) with confirmation dialog, per-table rewrap summary, and instant status refresh.
+- **Controlled Error Codes, Bilingual Parity & Automated Verification**:
+  - Synced v1.5.0 controlled error codes (`compliance_export_too_large`, `kms_unavailable`) into `lib/controlled-error-codes.ts` (142/142 OpenAPI parity) with 100% bilingual `en` / `zh-CN` ICU parity, added Vitest suites (`tests/services/v150-compliance-kms.test.ts`, `tests/components/v150-compliance-kms.test.tsx`), and added real-Chromium Playwright E2E (`e2e/v150-compliance-kms.spec.ts`).
+
 ## [1.4.0] - 2026-12-12
 
 ### Added
