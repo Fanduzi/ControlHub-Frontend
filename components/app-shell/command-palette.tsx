@@ -6,16 +6,12 @@ import { useTheme } from "next-themes";
 import { useTranslations } from "use-intl";
 
 import {
-  Activity,
   AlignLeft,
   Database,
-  FileSearch,
   History,
-  LayoutDashboard,
   Moon,
   Plus,
   ServerCog,
-  Settings,
   Sun,
 } from "lucide-react";
 
@@ -34,7 +30,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { useAdminRole } from "@/lib/auth-role";
-import { consoleNavigation } from "@/lib/navigation";
+import { getVisibleNavigationGroups } from "@/lib/navigation";
 import { sortTargetsForPicker } from "@/lib/query-target-display";
 import { localizeResourceType } from "@/lib/resource-summary";
 import { getQueryTargets } from "@/services/query-targets";
@@ -46,15 +42,6 @@ import type { Resource } from "@/types/resource";
 type CommandPaletteProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-};
-
-const NAV_ICONS: Record<string, typeof LayoutDashboard> = {
-  overview: LayoutDashboard,
-  resources: ServerCog,
-  databases: Database,
-  investigations: FileSearch,
-  audits: Activity,
-  settings: Settings,
 };
 
 const ENGINE_DISPLAY_LABELS: Record<string, string> = {
@@ -93,6 +80,10 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const onQueryPage = pathname === "/query";
   const { setTheme, theme } = useTheme();
   const isAdmin = useAdminRole();
+  const visibleNavigationGroups = useMemo(
+    () => getVisibleNavigationGroups(isAdmin),
+    [isAdmin],
+  );
   const { environments } = useEnvironment();
   const [query, setQuery] = useState("");
   const [resources, setResources] = useState<Resource[]>([]);
@@ -250,12 +241,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             </CommandEmpty>
           )}
 
-          {!isSearching && (
-            <CommandGroup heading={t("navigation._label")}>
-              {consoleNavigation
-                .filter((item) => isAdmin === true || !item.adminOnly)
-                .map((item) => {
-                  const Icon = NAV_ICONS[item.id] ?? LayoutDashboard;
+          {!isSearching &&
+            visibleNavigationGroups.map((group) => (
+              <CommandGroup key={group.id} heading={t(group.labelKey)}>
+                {group.items.map((item) => {
+                  const Icon = item.icon;
                   return (
                     <CommandItem
                       key={item.id}
@@ -267,8 +257,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     </CommandItem>
                   );
                 })}
-            </CommandGroup>
-          )}
+              </CommandGroup>
+            ))}
 
           {visibleQueryTargets.length > 0 && (
             <CommandGroup heading={t("queryWorkbench.commands.queryTargetsGroup")}>

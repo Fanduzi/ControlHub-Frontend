@@ -16,8 +16,11 @@ presenting a logged-out UI while the HttpOnly Operator Session cookie survives.
 A successful sign-out hard-navigates to the same-origin `/login` via
 `window.location.replace`, clearing the console URL from browser history.
 
-The command palette keeps page navigation, workspace, and theme commands in its
-empty-query state. A nonblank query searches the unified inventory through the
+The command palette renders domain-grouped page navigation from the shared
+`consoleNavigationGroups` registry in `lib/navigation.ts` (alongside workspace
+and theme commands) in its empty-query state, matching the Sidebar's typed
+domain groups (`operations`, `inventory`, `workbench`, `governance`) and
+`adminOnly` visibility rules. A nonblank query searches the unified inventory through the
 resources service with `pageSize=10`, then shows the localized resource type,
 environment name from the shared EnvironmentProvider and health context before opening `/resources/{id}`. Debounce,
 generation checks, and failure fallback prevent stale or failed searches from
