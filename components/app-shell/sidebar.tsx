@@ -7,7 +7,10 @@ import { PanelLeftClose, PanelLeft } from "lucide-react";
 
 import { useEnvironment } from "@/components/providers/environment-provider";
 import { useAdminRole } from "@/lib/auth-role";
-import { consoleNavigation } from "@/lib/navigation";
+import {
+  getConsoleSectionId,
+  getVisibleNavigationGroups,
+} from "@/lib/navigation";
 import { cn } from "@/lib/utils";
 import {
   Tooltip,
@@ -36,6 +39,9 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
     validatedEnvironmentSlug ??
     environments.find((environment) => environment.id === currentEnvironmentId)?.slug;
 
+  const visibleGroups = getVisibleNavigationGroups(isAdmin);
+  const activeSectionId = getConsoleSectionId(pathname);
+
   return (
     <aside
       data-collapsed={collapsed ? "true" : "false"}
@@ -62,81 +68,94 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
         )}
       </div>
 
-      <nav className={cn("flex-1 px-3 py-4", collapsed && "px-1")}>
-        <ul className="flex flex-col gap-1">
-          {consoleNavigation
-            .filter((item) => isAdmin === true || !item.adminOnly)
-            .map((item) => {
-            const active =
-              pathname === item.href || pathname.startsWith(`${item.href}/`);
-            const Icon = item.icon;
-            const title = t(`navigation.${item.id}.title`);
-            const description = t(`navigation.${item.id}.description`);
-
-            const href = item.supportsEnvironment
-              ? (() => {
-                  if (environmentSlug) {
-                    const params = new URLSearchParams({
-                      environment: environmentSlug,
-                    });
-
-                    return `${item.href}?${params.toString()}`;
-                  }
-
-                  return item.href;
-                })()
-              : item.href;
-
-            const linkContent = (
-              <Link
-                href={href}
-                aria-label={title}
-                aria-current={active ? "page" : undefined}
-                onClick={onNavigate}
-                className={cn(
-                  "ch-interactive flex rounded-md border",
-                  collapsed
-                    ? "items-center justify-center p-2"
-                    : "items-start gap-3 px-3 py-2.5",
-                  active
-                    ? "border-sidebar-primary/20 bg-sidebar-primary/10 text-sidebar-foreground"
-                    : "border-transparent text-muted-foreground hover:border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-foreground",
-                )}
-              >
-                <Icon
-                  className={cn(
-                    "size-4 shrink-0 text-primary",
-                    !collapsed && "mt-0.5",
-                  )}
+      <nav className={cn("flex-1 overflow-y-auto px-3 py-4", collapsed && "px-1")}>
+        <div className={cn("flex flex-col", collapsed ? "gap-2" : "gap-4")}>
+          {visibleGroups.map((group, groupIndex) => (
+            <div key={group.id} data-nav-group={group.id}>
+              {!collapsed ? (
+                <p className="mb-1.5 px-3 font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/80">
+                  {t(group.labelKey)}
+                </p>
+              ) : groupIndex > 0 ? (
+                <div
+                  aria-hidden="true"
+                  className="mx-2 mb-2 border-t border-sidebar-border/70"
                 />
-                {!collapsed && (
-                  <span className="min-w-0 overflow-hidden">
-                    <span className="block truncate text-sm font-medium">
-                      {title}
-                    </span>
-                    <span className="mt-0.5 block truncate text-xs leading-5 text-muted-foreground">
-                      {description}
-                    </span>
-                  </span>
-                )}
-              </Link>
-            );
+              ) : null}
+              <ul className="flex flex-col gap-1">
+                {group.items.map((item) => {
+                  const active = activeSectionId === item.id;
+                  const Icon = item.icon;
+                  const title = t(`navigation.${item.id}.title`);
+                  const description = t(`navigation.${item.id}.description`);
 
-            return (
-              <li key={item.href}>
-                <Tooltip disabled={!collapsed}>
-                  <TooltipTrigger render={linkContent} />
-                  <TooltipContent side="right" className="font-medium">
-                    {title}
-                    <span className="ml-2 text-xs font-normal text-background/80">
-                      {description}
-                    </span>
-                  </TooltipContent>
-                </Tooltip>
-              </li>
-            );
-          })}
-        </ul>
+                  const href = item.supportsEnvironment
+                    ? (() => {
+                        if (environmentSlug) {
+                          const params = new URLSearchParams({
+                            environment: environmentSlug,
+                          });
+
+                          return `${item.href}?${params.toString()}`;
+                        }
+
+                        return item.href;
+                      })()
+                    : item.href;
+
+                  const linkContent = (
+                    <Link
+                      href={href}
+                      aria-label={title}
+                      aria-current={active ? "page" : undefined}
+                      onClick={onNavigate}
+                      className={cn(
+                        "ch-interactive flex rounded-md border",
+                        collapsed
+                          ? "items-center justify-center p-2"
+                          : "items-start gap-3 px-3 py-2.5",
+                        active
+                          ? "border-sidebar-primary/20 bg-sidebar-primary/10 text-sidebar-foreground"
+                          : "border-transparent text-muted-foreground hover:border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-foreground",
+                      )}
+                    >
+                      <Icon
+                        className={cn(
+                          "size-4 shrink-0 text-primary",
+                          !collapsed && "mt-0.5",
+                        )}
+                      />
+                      {!collapsed && (
+                        <span className="min-w-0 overflow-hidden">
+                          <span className="block truncate text-sm font-medium">
+                            {title}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs leading-5 text-muted-foreground">
+                            {description}
+                          </span>
+                        </span>
+                      )}
+                    </Link>
+                  );
+
+                  return (
+                    <li key={item.href}>
+                      <Tooltip disabled={!collapsed}>
+                        <TooltipTrigger render={linkContent} />
+                        <TooltipContent side="right" className="font-medium">
+                          {title}
+                          <span className="ml-2 text-xs font-normal text-background/80">
+                            {description}
+                          </span>
+                        </TooltipContent>
+                      </Tooltip>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+        </div>
       </nav>
 
       <div

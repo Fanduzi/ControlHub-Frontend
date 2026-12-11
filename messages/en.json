@@ -208,6 +208,12 @@
   "resourceSummaries": {},
   "navigation": {
     "_label": "Navigation",
+    "groups": {
+      "operations": "Operations",
+      "inventory": "Inventory & Topology",
+      "workbench": "Data Workbench",
+      "governance": "Governance & Settings"
+    },
     "overview": {
       "title": "Overview",
       "description": "Operational posture and attention queue"

@@ -36,7 +36,7 @@ import {
 } from "@/components/ui/select";
 import { useEnvironment } from "@/components/providers/environment-provider";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
-import { consoleNavigation, getConsoleSectionId } from "@/lib/navigation";
+import { getConsoleNavigationItem } from "@/lib/navigation";
 import { useAdminRole } from "@/lib/auth-role";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
@@ -139,11 +139,11 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [paletteOpen]);
-  const sectionId = getConsoleSectionId(pathname);
+  const section = getConsoleNavigationItem(pathname);
+  const sectionId = section?.id;
   const sectionTitle = sectionId
     ? t(`navigation.${sectionId}.title`)
     : t("common.brand");
-  const section = consoleNavigation.find((item) => item.id === sectionId);
   const operatorName = operator?.displayName || operator?.email || "—";
   const operatorRole = operator?.role || "—";
   const supportsEnvironment = section?.supportsEnvironment || pathname === "/settings/query-disclosure-policies";

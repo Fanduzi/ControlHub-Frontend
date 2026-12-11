@@ -208,6 +208,12 @@
   "resourceSummaries": {},
   "navigation": {
     "_label": "导航",
+    "groups": {
+      "operations": "运行运维",
+      "inventory": "资产与拓扑",
+      "workbench": "数据工作台",
+      "governance": "治理与设置"
+    },
     "overview": {
       "title": "概览",
       "description": "运行态势与关注队列"

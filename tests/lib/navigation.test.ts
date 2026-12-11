@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { consoleNavigation, getConsoleSectionId } from "@/lib/navigation";
+import {
+  consoleNavigation,
+  consoleNavigationGroups,
+  getConsoleNavigationItem,
+  getConsoleSectionId,
+  getVisibleNavigationGroups,
+  isConsoleNavigationItemActive,
+  type ConsoleNavigationGroup,
+} from "@/lib/navigation";
 
 describe("console navigation", () => {
   it("offers saved investigations to every operator between query and audits", () => {
@@ -13,8 +21,49 @@ describe("console navigation", () => {
     expect(investigations?.adminOnly).toBeUndefined();
   });
 
+  it("organizes entries into typed domain groups that flatten to consoleNavigation in order", () => {
+    expect(consoleNavigationGroups.map((group) => group.id)).toEqual([
+      "operations",
+      "inventory",
+      "workbench",
+      "governance",
+    ]);
+    expect(consoleNavigationGroups.flatMap((group) => group.items)).toEqual(
+      consoleNavigation,
+    );
+  });
+
+  it("filters adminOnly items and omits empty groups when deriving visible navigation groups", () => {
+    const nonAdminGroups = getVisibleNavigationGroups(false);
+    const governance = nonAdminGroups.find((group) => group.id === "governance");
+    expect(governance?.items.map((item) => item.id)).toEqual([
+      "machinePrincipals",
+      "settings",
+    ]);
+
+    const adminOnlyGroup: ConsoleNavigationGroup = {
+      id: "governance",
+      labelKey: "navigation.groups.governance",
+      items: [consoleNavigation.find((item) => item.id === "audits")!],
+    };
+    expect(getVisibleNavigationGroups(false, [adminOnlyGroup])).toEqual([]);
+    expect(getVisibleNavigationGroups(true, [adminOnlyGroup])).toHaveLength(1);
+  });
+
   it("keeps nested investigation routes on the investigations section", () => {
     expect(getConsoleSectionId("/investigations")).toBe("investigations");
     expect(getConsoleSectionId("/investigations/34")).toBe("investigations");
+  });
+
+  it("prefers the most specific nested route match so sibling settings entries do not double-highlight", () => {
+    expect(getConsoleSectionId("/settings/machine-principals")).toBe("machinePrincipals");
+    expect(getConsoleSectionId("/settings/security")).toBe("settings");
+    expect(getConsoleNavigationItem("/query-other")).toBeUndefined();
+
+    const machinePrincipals = consoleNavigation.find((item) => item.id === "machinePrincipals")!;
+    const settings = consoleNavigation.find((item) => item.id === "settings")!;
+    expect(isConsoleNavigationItemActive(machinePrincipals, "/settings/machine-principals")).toBe(true);
+    expect(isConsoleNavigationItemActive(settings, "/settings/machine-principals")).toBe(false);
+    expect(isConsoleNavigationItemActive(settings, "/settings/security")).toBe(true);
   });
 });

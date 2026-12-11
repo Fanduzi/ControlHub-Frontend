@@ -337,4 +337,43 @@ describe("Sidebar", () => {
     const resourcesLink = screen.getByRole("link", { name: "Resources" });
     expect(resourcesLink).toHaveAttribute("href", "/resources");
   });
+
+  it("renders localized domain group headings when expanded and hides them when collapsed", () => {
+    const { rerender } = render(
+      <IntlProvider locale="en" messages={messages}>
+        <Sidebar pathname="/resources" collapsed={false} />
+      </IntlProvider>,
+    );
+
+    expect(screen.getByText("Operations")).toBeInTheDocument();
+    expect(screen.getByText("Inventory & Topology")).toBeInTheDocument();
+    expect(screen.getByText("Data Workbench")).toBeInTheDocument();
+    expect(screen.getByText("Governance & Settings")).toBeInTheDocument();
+
+    rerender(
+      <IntlProvider locale="en" messages={messages}>
+        <Sidebar pathname="/resources" collapsed />
+      </IntlProvider>,
+    );
+
+    expect(screen.queryByText("Operations")).toBeNull();
+    expect(screen.queryByText("Inventory & Topology")).toBeNull();
+  });
+
+  it("highlights only Machine principals and not Settings on /settings/machine-principals", () => {
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <Sidebar pathname="/settings/machine-principals" />
+      </IntlProvider>,
+    );
+
+    expect(screen.getByRole("link", { name: "Machine principals" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("link", { name: "Settings" })).not.toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+  });
 });

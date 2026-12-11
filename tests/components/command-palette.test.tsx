@@ -95,10 +95,14 @@ describe("CommandPalette", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("shows the create-resource command for administrators", () => {
+  it("shows the create-resource command and domain navigation groups for administrators", () => {
     renderPalette();
 
     expect(screen.getByText("New resource")).toBeInTheDocument();
+    expect(screen.getByText("Operations")).toBeInTheDocument();
+    expect(screen.getByText("Inventory & Topology")).toBeInTheDocument();
+    expect(screen.getByText("Data Workbench")).toBeInTheDocument();
+    expect(screen.getByText("Governance & Settings")).toBeInTheDocument();
     expect(screen.getByText("Overview")).toBeInTheDocument();
   });
 

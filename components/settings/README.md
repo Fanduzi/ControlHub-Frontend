@@ -21,7 +21,8 @@ Settings-page controls and administrator-gated entry points.
 | `query-credentials/` | Cohesive sub-modules for `QueryCredentialSettings`: `helpers.ts` (fetch units, page size, tone/policy helpers), `coverage-and-filters.tsx` (summary cards, filters, bulk bar, pagination), `bulk-dialogs.tsx` (bulk apply/remove dialogs and results), `operations-table.tsx` (desktop rows and mobile cards), and `credential-detail-panel.tsx` (per-target credential form and connection test). |
 | `query-disclosure-entry.tsx` | Links administrators to disclosure policies. |
 | `query-disclosure-catalog.tsx` | Browses the saved MySQL database or PostgreSQL default schema, shows policy status and supplies an exact scope to the existing edit dialog. |
-| `query-disclosure-settings.tsx` | Manages disclosure policies with scoped or all-environment target search and pagination. |
+| `query-disclosure-settings.tsx` | Manages disclosure policies with scoped or all-environment target search and pagination (delegates UI pieces to `query-disclosure/`). |
+| `query-disclosure/` | Cohesive sub-modules for `QueryDisclosureSettings`: `types.ts` (form defaults and mode options), `target-selector.tsx` (searchable paginated target picker), `policy-table.tsx` (policy table and mode badge), and `policy-dialogs.tsx` (create/edit and delete confirmation dialogs). |
 | `team-members-entry.tsx` | Hydration-safe settings entry card linking administrators to `/settings/users` and showing read-only guidance for non-admins. |
 | `user-management-page.tsx` | Administrator Team Members directory at `/settings/users` supporting search, role/status filtering, account creation, partial updates, password resets, session revocation, and self-action/last-admin safeguards. |
 | `governance-webhooks-entry.tsx` | Hydration-safe settings entry card linking administrators to `/settings/webhooks` and showing read-only guidance for non-admins. |
