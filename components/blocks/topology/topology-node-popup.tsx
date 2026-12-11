@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, type RefObject } from "react";
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useTranslations } from "use-intl";
-import { ExternalLink, Lock, X } from "lucide-react";
+import { ExternalLink, Lock, Radar, X } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
@@ -23,6 +23,7 @@ type TopologyNodePopupProps = {
   onByoaTriggered?: () => void;
   onCloseComplete?: () => void;
   onNavigate: (path: string) => void;
+  onInspectBlastRadius?: (resourceId: number, label: string) => void;
   getRoleLabel: (role: string) => string | null;
   getTypeLabel: (resourceType: string) => string;
   buildAgentContext?: () => AgentContextEnvelopeV1;
@@ -39,6 +40,7 @@ export function TopologyNodePopup({
   onByoaTriggered,
   onCloseComplete,
   onNavigate,
+  onInspectBlastRadius,
   getRoleLabel,
   getTypeLabel,
   buildAgentContext,
@@ -233,6 +235,24 @@ export function TopologyNodePopup({
               <ExternalLink className="size-3" />
               {t("topology.viewDetails")}
             </Button>
+            {onInspectBlastRadius ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="gap-1.5"
+                disabled={!open}
+                data-testid="topology-node-blast-radius-button"
+                onClick={() => {
+                  if (!open) return;
+                  onClose();
+                  onInspectBlastRadius(data.id, resolvedTitle);
+                }}
+              >
+                <Radar className="size-3" />
+                {t("blastRadius.openButton")}
+              </Button>
+            ) : null}
             {buildAgentContext ? (
               <>
                 <CopyAgentContextButton

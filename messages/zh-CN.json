@@ -253,6 +253,18 @@
     "settings": {
       "title": "设置",
       "description": "基础字典、用户与角色"
+    },
+    "incidents": {
+      "title": "事故中心",
+      "description": "告警响应、CMDB 关联、时间线与复盘管理"
+    },
+    "oncall": {
+      "title": "值班排班",
+      "description": "时区轮值排班、临时顶班与多级升级策略"
+    },
+    "alertIntegrations": {
+      "title": "告警集成",
+      "description": "入站告警 Webhook 接入与通道密钥管理"
     }
   },
   "shell": {
@@ -476,7 +488,23 @@
       "team_not_found": "未找到对应的团队。",
       "team_owner_conflict": "该资产负责人已绑定到其他团队。",
       "team_slug_conflict": "该团队标识符（slug）已被使用。",
-      "webhook_format_changed": "该 Webhook 的报文格式已在投递后发生变更，无法重放旧格式的历史投递记录。"
+      "webhook_format_changed": "该 Webhook 的报文格式已在投递后发生变更，无法重放旧格式的历史投递记录。",
+      "alert_ingest_rate_limited": "告警接入频率已达上限，请稍后重试。",
+      "alert_integration_key_conflict": "告警集成标识冲突，已存在相同集成。",
+      "alert_integration_not_found": "未找到对应的告警集成。",
+      "alert_silence_not_found": "未找到对应的告警静默规则，或超出您的权限范围。",
+      "escalation_policy_conflict": "该团队下已存在同名升级策略。",
+      "escalation_policy_in_use": "该升级策略已被事故升级记录引用，无法删除。",
+      "escalation_policy_not_found": "未找到对应的升级策略，或超出您的权限范围。",
+      "incident_invalid_transition": "当前事故状态不允许执行此流转操作。",
+      "incident_not_found": "未找到对应的事故，或超出您的权限范围。",
+      "oncall_override_conflict": "该顶班时间窗口与现有顶班记录存在重叠。",
+      "oncall_override_not_found": "未找到对应的顶班记录，或超出您的权限范围。",
+      "oncall_schedule_conflict": "该团队下已存在同名值班排班。",
+      "oncall_schedule_in_use": "该值班排班正被升级策略引用，无法删除。",
+      "oncall_schedule_not_found": "未找到对应的值班排班，或超出您的权限范围。",
+      "probe_config_not_found": "该资源尚未配置健康探测规则。",
+      "unsupported_media_type": "不支持的媒体类型或压缩内容编码。"
     }
   },
   "notFound": {
@@ -1040,6 +1068,12 @@
         "description": "在数据库中集中管理 ClickHouse、Redis 与 MongoDB 工作簿目标配置，并与托管凭据库联动。",
         "adminAction": "管理工作簿引擎目标",
         "nonAdminCopy": "由管理员维护。如需配置多引擎工作簿目标，请联系管理员。"
+      },
+      "alertIntegrations": {
+        "title": "告警集成",
+        "description": "配置 Alertmanager、Grafana、CloudMonitor 与通用入站告警通道及一次性接入密钥。",
+        "adminAction": "管理告警集成",
+        "nonAdminCopy": "由管理员管理。如需配置入站告警通道，请联系管理员。"
       }
     }
   },
@@ -3569,7 +3603,12 @@
       "webhook_test": "测试推送",
       "security_policy_updated": "安全策略变更",
       "team_membership_changed": "团队成员变更",
-      "workbook_engine_updated": "工作簿引擎配置变更"
+      "workbook_engine_updated": "工作簿引擎配置变更",
+      "incident_triggered": "事故已触发",
+      "incident_acknowledged": "事故已认领",
+      "incident_mitigated": "事故已缓解",
+      "incident_resolved": "事故已解决",
+      "incident_escalated": "事故已升级"
     },
     "deliveries": {
       "title": "投递历史",
@@ -3607,7 +3646,9 @@
       "wecomUrlPlaceholder": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
       "wecomUrlHint": "企业微信群机器人地址固定校验为 https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...，URL 中的密钥参数落库加密并在读取时自动脱敏。",
       "urlRedactionHint": "目标地址中的敏感查询参数在落库时加密存储，读取接口仅返回脱敏后的 URL。",
-      "wecomSecretHint": "企业微信群机器人通过加密 Webhook key 鉴权并会忽略自定义 HMAC 请求头；创建时 ControlHub 仍需填写至少 16 位内部签名密钥。"
+      "wecomSecretHint": "企业微信群机器人通过加密 Webhook key 鉴权并会忽略自定义 HMAC 请求头；创建时 ControlHub 仍需填写至少 16 位内部签名密钥。",
+      "teamScopeLabel": "团队路由范围",
+      "teamScopeHint": "绑定特定团队以接收该团队的事故路由通知，或保持全局接收工作空间事件。"
     },
     "deleteDialog": {
       "title": "删除 Webhook",
@@ -3629,6 +3670,10 @@
       "testFailed": "向「{name}」测试推送失败（{code}，{latency}ms）。",
       "replaySucceeded": "已重放「{name}」的投递记录 #{id}（HTTP {code}）。",
       "replayFailed": "已重放「{name}」的投递记录 #{id}，但投递失败（{detail}）。"
+    },
+    "teamScope": {
+      "global": "全局（所有团队）",
+      "team": "团队：{team}"
     }
   },
   "mfaGate": {
@@ -3870,6 +3915,637 @@
       "description": "软归档团队 {name}。归档后不可编辑，且会立即停止为成员提供 RBAC 访问范围。",
       "confirm": "确认归档",
       "archiving": "归档中…"
+    }
+  },
+  "alertIntegrations": {
+    "eyebrow": "治理 · 入站告警",
+    "title": "告警集成",
+    "description": "管理 Alertmanager、Grafana、CloudMonitor 与通用入站告警通道及按通道隔离的接入密钥。",
+    "backToSettings": "返回设置",
+    "restrictedTitle": "需要管理员权限",
+    "restrictedDescription": "仅管理员可以管理入站告警集成与轮换接入密钥。",
+    "createButton": "新增集成",
+    "listTitle": "已配置通道",
+    "listDescription": "每个集成均分配服务端生成的独立接收地址与 256 位一次性 chai_ 密钥。",
+    "emptyTitle": "暂无告警集成",
+    "emptyDescription": "创建第一个入站告警集成，将监控告警自动关联到 CMDB 资源与事故流程。",
+    "providers": {
+      "alertmanager": "Alertmanager",
+      "grafana": "Grafana",
+      "cloudmonitor": "云监控 (CloudMonitor)",
+      "generic": "通用 Webhook"
+    },
+    "status": {
+      "enabled": "已启用",
+      "disabled": "已停用"
+    },
+    "badges": {
+      "maxPriority": "最高 {priority}"
+    },
+    "meta": {
+      "allowedEnv": "允许环境",
+      "defaultEnv": "默认环境",
+      "defaultTeam": "默认团队",
+      "lastReceived": "最近接收",
+      "never": "从未接收"
+    },
+    "actions": {
+      "enable": "启用",
+      "disable": "停用",
+      "rotateSecret": "轮换密钥",
+      "edit": "编辑",
+      "delete": "删除"
+    },
+    "validation": {
+      "nameRequired": "请填写集成名称。"
+    },
+    "feedback": {
+      "created": "已创建告警集成「{name}」，请立即保存一次性密钥。",
+      "updated": "已更新告警集成「{name}」。",
+      "enabled": "已启用告警集成「{name}」。",
+      "disabled": "已停用告警集成「{name}」。",
+      "rotated": "已轮换「{name}」的密钥，请及时更新上游告警发送方。",
+      "deleted": "已删除告警集成「{name}」。"
+    },
+    "dialog": {
+      "createTitle": "创建告警集成",
+      "editTitle": "编辑告警集成",
+      "description": "配置入站告警的适配器类型、环境收敛范围与默认归属团队。",
+      "nameLabel": "名称",
+      "namePlaceholder": "生产环境 Alertmanager",
+      "providerLabel": "告警源类型",
+      "maxPriorityLabel": "事故最高优先级上限",
+      "externalSystemLabel": "外部系统标识（可选）",
+      "externalSystemPlaceholder": "prometheus",
+      "allowedEnvLabel": "允许关联环境",
+      "defaultEnvLabel": "默认环境",
+      "allowedOwnerLabel": "允许关联负责人",
+      "defaultTeamLabel": "默认归属团队",
+      "anyOption": "不限",
+      "noneOption": "无",
+      "hmacLabel": "启用 HMAC-SHA256 签名校验",
+      "activeLabel": "启用集成",
+      "cancel": "取消",
+      "save": "保存集成",
+      "saving": "保存中..."
+    },
+    "secretDialog": {
+      "createdTitle": "告警集成接入密钥",
+      "rotatedTitle": "已轮换告警集成密钥",
+      "description": "「{name}」的接入凭据。",
+      "onceWarning": "该 chai_ 密钥仅展示一次且无法再次找回。请在关闭弹窗前将其安全配置到告警发送端。",
+      "intakeUrlLabel": "告警接收地址 (Intake URL)",
+      "secretLabel": "一次性密钥 (Bearer / HMAC)",
+      "copy": "复制",
+      "copied": "已复制",
+      "authHeaderHint": "在 POST 请求头中携带 Bearer 令牌：",
+      "hmacHint": "已开启 HMAC 校验：需同时传递 X-ControlHub-Timestamp 与 X-ControlHub-Signature-256（基于 timestamp + '.' + rawBody 的 HMAC-SHA256）。",
+      "acknowledgeCheckbox": "我已复制并妥善保存接收地址和一次性密钥。",
+      "doneButton": "完成"
+    },
+    "rotateDialog": {
+      "title": "确认轮换集成密钥？",
+      "description": "轮换「{name}」的密钥后，旧的 chai_ 密钥将立即失效。",
+      "confirm": "确认轮换",
+      "rotating": "轮换中..."
+    },
+    "deleteDialog": {
+      "title": "确认删除告警集成？",
+      "description": "确定删除「{name}」？已有历史告警记录的集成不可删除，请改为停用。",
+      "confirm": "删除",
+      "deleting": "删除中..."
+    }
+  },
+  "incidents": {
+    "eyebrow": "运维响应 · 事故中心",
+    "title": "事故指挥中心",
+    "description": "集中响应触发中的告警事故，自动关联 CMDB 资源与近期发布记录，推进生命周期流转并沉淀复盘。",
+    "createButton": "新建事故",
+    "restrictedResource": "受限资源",
+    "emptyTitle": "暂无事故记录",
+    "emptyDescription": "当前筛选条件下没有可见事故。入站告警或手动创建的事故将显示在此处。",
+    "tabs": {
+      "ariaLabel": "事故工作区切换",
+      "incidents": "事故列表",
+      "silences": "告警静默"
+    },
+    "kpis": {
+      "triggered": "待响应",
+      "acknowledged": "已认领",
+      "mitigated": "已缓解",
+      "criticalOpen": "未关闭 P1 / P2"
+    },
+    "status": {
+      "triggered": "已触发",
+      "acknowledged": "已认领",
+      "mitigated": "已缓解",
+      "resolved": "已解决"
+    },
+    "alertStatus": {
+      "firing": "告警中",
+      "resolved": "已恢复",
+      "suppressed": "已抑制"
+    },
+    "alertSeverity": {
+      "critical": "严重",
+      "high": "高危",
+      "warning": "警告",
+      "info": "提示"
+    },
+    "filters": {
+      "searchPlaceholder": "搜索事故编号或标题...",
+      "statusLabel": "按状态筛选",
+      "allStatuses": "全部状态",
+      "severityLabel": "按优先级筛选",
+      "allSeverities": "全部优先级",
+      "teamLabel": "按团队筛选",
+      "allTeams": "全部团队",
+      "environmentLabel": "按环境筛选",
+      "allEnvironments": "全部环境",
+      "refresh": "刷新"
+    },
+    "columns": {
+      "key": "编号",
+      "priority": "优先级",
+      "status": "状态",
+      "title": "事故标题",
+      "resource": "关联 CI",
+      "team": "归属团队",
+      "alerts": "告警数",
+      "updated": "更新时间",
+      "actions": "快捷操作"
+    },
+    "actions": {
+      "acknowledge": "认领",
+      "mitigate": "缓解",
+      "resolve": "解决",
+      "reopen": "重新打开"
+    },
+    "feedback": {
+      "created": "已创建事故 {key}。",
+      "acknowledge": "已认领事故 {key}。",
+      "mitigate": "已将事故 {key} 标记为缓解。",
+      "resolve": "已解决事故 {key}。",
+      "reopen": "已重新打开事故 {key}。"
+    },
+    "createDialog": {
+      "title": "手动创建事故",
+      "description": "创建可追踪的运维事故并向归属团队发送事故触发通知。",
+      "titleLabel": "标题",
+      "titlePlaceholder": "生产环境订单库延迟飙升",
+      "titleRequired": "请填写事故标题。",
+      "severityLabel": "优先级",
+      "teamLabel": "归属团队",
+      "unassignedOption": "未分配",
+      "environmentLabel": "环境",
+      "resourceLabel": "关联资源（可选）",
+      "noneOption": "无",
+      "summaryLabel": "事故摘要",
+      "summaryPlaceholder": "初始现象、业务影响与排查上下文...",
+      "cancel": "取消",
+      "submit": "创建事故",
+      "submitting": "创建中..."
+    },
+    "transitionDialog": {
+      "titles": {
+        "acknowledge": "认领事故",
+        "mitigate": "标记事故已缓解",
+        "resolve": "解决事故",
+        "reopen": "重新打开事故"
+      },
+      "description": "{key} — {title}",
+      "p1p2PostmortemPrompt": "高优先级事故（P1/P2）：建议在解决前补充初步复盘摘要，以便团队沉淀根因与改进项。",
+      "postmortemPlaceholder": "简要记录根因与恢复方案（可选）...",
+      "noteLabel": "时间线备注（可选）",
+      "notePlaceholder": "补充本次状态流转的说明...",
+      "cancel": "取消",
+      "submitting": "提交中...",
+      "confirm": {
+        "acknowledge": "确认认领",
+        "mitigate": "确认缓解",
+        "resolve": "确认解决",
+        "reopen": "确认重开"
+      }
+    },
+    "silences": {
+      "title": "告警静默规则",
+      "description": "在有限维护窗口内抑制匹配的入站告警（最长 7 天）。",
+      "includeExpired": "显示已过期规则",
+      "createButton": "新建静默",
+      "emptyTitle": "暂无生效中的告警静默",
+      "emptyDescription": "创建按范围或全局生效的静默规则，在计划变更期间抑制预期告警。",
+      "status": {
+        "active": "生效中",
+        "expired": "已过期"
+      },
+      "scope": {
+        "global": "全局范围",
+        "environment": "环境",
+        "team": "团队",
+        "resource": "资源"
+      },
+      "window": "{start} → {end}",
+      "actions": {
+        "expire": "立即失效"
+      },
+      "validation": {
+        "nameRequired": "请填写静默规则名称。",
+        "filterRequired": "请至少选择一个生效范围过滤条件（环境、团队、资源或告警级别）。",
+        "durationMax": "静默时长必须在 1 小时至 7 天之间。"
+      },
+      "feedback": {
+        "created": "已创建告警静默「{name}」。",
+        "expired": "已终止告警静默「{name}」。"
+      },
+      "dialog": {
+        "title": "创建告警静默",
+        "description": "所有静默窗口均限制在 7 天以内并完整记录审计日志。",
+        "nameLabel": "名称",
+        "namePlaceholder": "主库计划内切换维护窗口",
+        "durationLabel": "持续时长（<= 7 天）",
+        "durations": {
+          "h1": "1 小时",
+          "h4": "4 小时",
+          "h24": "24 小时",
+          "h168": "7 天（上限）"
+        },
+        "severityLabel": "告警级别过滤",
+        "anyOption": "不限",
+        "reasonLabel": "原因说明",
+        "reasonPlaceholder": "变更单号或维护背景说明...",
+        "cancel": "取消",
+        "submit": "创建静默",
+        "submitting": "创建中..."
+      }
+    },
+    "detail": {
+      "triggeredAt": "触发时间：{time}",
+      "backToList": "返回事故列表",
+      "correlatedCi": {
+        "title": "关联配置项 (CI)",
+        "description": "与该事故直接关联的核心 CMDB 资源。",
+        "uncorrelated": "该事故暂未关联具体的 CMDB 资源。",
+        "restrictedDescription": "该关联资源超出您当前的访问范围（AccessScope），详细信息已脱敏隐藏。",
+        "inspectBlastRadius": "查看影响面",
+        "topologyNeighbors": "1 跳拓扑快照：{nodes} 个节点，{edges} 条依赖边。"
+      },
+      "deployments": {
+        "title": "近 24 小时发布回执",
+        "description": "近 24 小时内关联服务在各环境记录的部署变更。",
+        "empty": "近 24 小时内暂无关联的发布记录。",
+        "commitLink": "提交记录"
+      },
+      "alerts": {
+        "title": "关联告警",
+        "description": "聚合归入此事故的入站监控告警。",
+        "empty": "暂无关联的入站告警（手动创建的事故）。",
+        "runbook": "排障手册",
+        "columns": {
+          "status": "状态",
+          "provider": "来源",
+          "severity": "级别",
+          "title": "告警标题",
+          "firedCount": "触发次数",
+          "lastSeen": "最近触发"
+        }
+      }
+    },
+    "investigations": {
+      "title": "关联的共享排查记录",
+      "description": "绑定共享服务排查运行，或一键跳转查询工作台深入诊断。",
+      "empty": "暂未关联共享排查记录。",
+      "restricted": "受限排查记录 (#{id})",
+      "runLabel": "排查记录 #{id}",
+      "openInvestigation": "查看排查",
+      "selectLabel": "选择共享排查记录",
+      "selectPlaceholder": "选择要关联的共享排查记录...",
+      "linkButton": "关联排查",
+      "linking": "关联中...",
+      "openQueryWorkbench": "打开查询工作台",
+      "browseInvestigations": "浏览全部排查记录"
+    },
+    "timeline": {
+      "title": "时间线与操作笔记",
+      "description": "按时间顺序展示事故状态流转、关联告警与值班排查记录。",
+      "addNoteLabel": "添加操作笔记",
+      "addNotePlaceholder": "记录排查结论、止损措施或交接说明...",
+      "addNoteButton": "添加笔记",
+      "addingNote": "提交中...",
+      "noteRequired": "笔记内容不能为空。",
+      "empty": "暂无时间线事件。",
+      "eventTypes": {
+        "triggered": "触发事故",
+        "acknowledged": "已认领",
+        "mitigated": "已缓解",
+        "resolved": "已解决",
+        "reopened": "重新打开",
+        "note": "操作笔记",
+        "alert_attached": "关联告警",
+        "alert_resolved": "告警恢复",
+        "postmortem_updated": "更新复盘",
+        "investigation_linked": "关联排查",
+        "escalated": "触发升级"
+      }
+    },
+    "postmortem": {
+      "title": "事后复盘",
+      "description": "记录事故影响摘要、根因分析与后续改进项。",
+      "lastUpdated": "最近保存于 {time}",
+      "summaryLabel": "摘要与影响面",
+      "summaryPlaceholder": "描述事故经过、受影响业务范围及恢复耗时...",
+      "rootCauseLabel": "根因分析",
+      "rootCausePlaceholder": "说明直接技术根因与诱发因素...",
+      "actionItemsLabel": "后续改进项",
+      "actionItemsPlaceholder": "列出预防措施、监控补齐与责任人...",
+      "saveButton": "保存复盘",
+      "saving": "保存中...",
+      "saved": "复盘已保存。"
+    }
+  },
+  "oncall": {
+    "eyebrow": "运维响应 · 值班与升级",
+    "title": "值班排班与升级策略",
+    "description": "管理防夏令时漂移的本地时区轮值排班、临时顶班覆盖与多级团队事故升级策略。",
+    "teamFilterLabel": "按团队筛选",
+    "allTeamsOption": "全部团队",
+    "tabs": {
+      "ariaLabel": "值班模块切换",
+      "schedules": "值班排班",
+      "policies": "升级策略"
+    },
+    "schedules": {
+      "createButton": "新建排班",
+      "emptyTitle": "暂无值班排班",
+      "emptyDescription": "为团队创建绑定明确 IANA 时区的轮值排班，确保事故自动路由至当前值班人。",
+      "status": {
+        "active": "启用中",
+        "inactive": "已停用"
+      },
+      "handoffMeta": "交班时间 {time} · 每班 {days} 天",
+      "rotationMembersCount": "{count} 名轮值成员",
+      "currentTitle": "当前值班人",
+      "noCurrentResponder": "当前时段暂无有效值班响应人。",
+      "userFallback": "用户 #{id}",
+      "source": {
+        "rotation": "主轮值",
+        "override": "临时顶班"
+      },
+      "handoffWindow": "下次交班 {end} ({tz})",
+      "timelineTitle": "未来 14 天排班预览",
+      "emptyTimeline": "未来 14 天内暂无排班覆盖时段。",
+      "overridesTitle": "已配置的临时顶班",
+      "actions": {
+        "addOverride": "添加顶班",
+        "edit": "编辑",
+        "delete": "删除",
+        "removeOverride": "移除"
+      },
+      "feedback": {
+        "created": "已创建值班排班「{name}」。",
+        "updated": "已更新值班排班「{name}」。",
+        "deleted": "已删除值班排班「{name}」。",
+        "overrideCreated": "已添加临时顶班。"
+      },
+      "deleteDialog": {
+        "title": "确认删除值班排班？",
+        "description": "确定删除「{name}」？正被升级策略引用的排班无法删除。",
+        "confirm": "删除",
+        "deleting": "删除中..."
+      }
+    },
+    "scheduleDialog": {
+      "createTitle": "创建值班排班",
+      "editTitle": "编辑值班排班",
+      "description": "交班边界按显式 IANA 时区计算；修改轮值成员将在下一次交班时生效以保留历史记录。",
+      "teamLabel": "所属团队",
+      "selectTeamPlaceholder": "选择团队...",
+      "nameLabel": "排班名称",
+      "namePlaceholder": "核心 SRE 主值班",
+      "timezoneLabel": "IANA 时区",
+      "customTimezoneOption": "自定义 IANA 时区...",
+      "customTimezoneLabel": "自定义时区标识",
+      "startDateLabel": "轮值起始日期",
+      "handoffLabel": "交班时刻 (HH:MM)",
+      "shiftLengthLabel": "单班天数",
+      "membersLabel": "轮值成员顺序",
+      "addMemberSelectLabel": "选择团队成员",
+      "addMemberPlaceholder": "选择要加入轮值的团队成员...",
+      "manualUserIdPlaceholder": "输入该团队活跃成员的用户 ID",
+      "addMemberButton": "添加",
+      "noMembersYet": "请至少添加一名活跃团队成员。",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "removeMember": "移除成员",
+      "activeLabel": "启用该排班",
+      "cancel": "取消",
+      "save": "保存排班",
+      "saving": "保存中...",
+      "validation": {
+        "teamRequired": "请选择所属团队。",
+        "nameRequired": "请填写排班名称。",
+        "timezoneRequired": "必须指定明确的 IANA 时区（禁止使用 Local）。",
+        "handoffFormat": "交班时刻格式必须为 HH:MM（00:00-23:59）。",
+        "shiftLengthRange": "单班天数必须在 1 至 365 之间。",
+        "membersRequired": "请至少添加一名轮值成员。"
+      }
+    },
+    "overrideDialog": {
+      "title": "添加临时顶班",
+      "description": "为「{name}」创建半开区间 UTC 顶班时段。",
+      "userLabel": "顶班响应人",
+      "selectUserPlaceholder": "选择响应人...",
+      "startsAtLabel": "开始时间 (UTC)",
+      "endsAtLabel": "结束时间 (UTC)",
+      "reasonLabel": "顶班原因（可选）",
+      "reasonPlaceholder": "请假代班或计划变更支援...",
+      "cancel": "取消",
+      "submit": "创建顶班",
+      "submitting": "保存中...",
+      "validation": {
+        "userRequired": "请选择顶班响应人。",
+        "windowInvalid": "结束时间必须晚于开始时间。"
+      }
+    },
+    "policies": {
+      "createButton": "新建策略",
+      "emptyTitle": "暂无升级策略",
+      "emptyDescription": "配置多级升级策略，在事故超时未认领时自动升级通知备选值班人或团队通道。",
+      "badges": {
+        "default": "默认策略"
+      },
+      "status": {
+        "active": "启用中",
+        "inactive": "已停用"
+      },
+      "repeatMeta": "循环次数：{count}",
+      "fallbackMeta": "兜底 Webhook #{id}",
+      "stepOrder": "第 {order} 级",
+      "targetTypes": {
+        "oncall_schedule": "值班排班",
+        "user": "指定成员",
+        "team_webhook": "团队 Webhook"
+      },
+      "userTarget": "用户 #{id}",
+      "webhookTarget": "Webhook #{id}",
+      "anyTeamWebhook": "团队全部 Webhook",
+      "actions": {
+        "edit": "编辑",
+        "delete": "删除"
+      },
+      "feedback": {
+        "created": "已创建升级策略「{name}」。",
+        "updated": "已更新升级策略「{name}」。",
+        "deleted": "已删除升级策略「{name}」。"
+      },
+      "deleteDialog": {
+        "title": "确认删除升级策略？",
+        "description": "确定删除「{name}」？已被历史升级记录引用的策略无法删除。",
+        "confirm": "删除",
+        "deleting": "删除中..."
+      }
+    },
+    "policyDialog": {
+      "createTitle": "创建升级策略",
+      "editTitle": "编辑升级策略",
+      "description": "配置多级升级延迟、通知目标与可选兜底 Webhook。",
+      "teamLabel": "所属团队",
+      "selectTeamPlaceholder": "选择团队...",
+      "nameLabel": "策略名称",
+      "namePlaceholder": "支付团队默认升级策略",
+      "repeatCountLabel": "循环次数 (0-10)",
+      "fallbackWebhookLabel": "兜底 Webhook（可选）",
+      "noneOption": "无",
+      "isDefaultLabel": "设为团队默认升级策略",
+      "activeLabel": "启用策略",
+      "stepsLabel": "升级步骤",
+      "addStepButton": "添加步骤",
+      "stepDelayLabel": "延迟(分钟)",
+      "stepTargetTypeLabel": "目标类型",
+      "stepTargetLabel": "通知目标",
+      "selectSchedulePlaceholder": "选择值班排班...",
+      "selectUserPlaceholder": "选择成员...",
+      "anyTeamWebhookOption": "团队全部 Webhook",
+      "optionalWebhookIdPlaceholder": "可选 Webhook ID",
+      "targetIdPlaceholder": "目标 ID",
+      "targetTypes": {
+        "oncall_schedule": "值班排班",
+        "user": "指定成员",
+        "team_webhook": "团队 Webhook"
+      },
+      "moveUp": "上移步骤",
+      "moveDown": "下移步骤",
+      "removeStep": "删除步骤",
+      "cancel": "取消",
+      "save": "保存策略",
+      "saving": "保存中...",
+      "validation": {
+        "teamRequired": "请选择所属团队。",
+        "nameRequired": "请填写策略名称。",
+        "repeatRange": "循环次数必须在 0 至 10 之间。",
+        "stepsRequired": "请至少配置一个升级步骤。",
+        "delayRange": "步骤延迟必须在 0 至 1440 分钟之间。",
+        "targetRequired": "第 {step} 步需要选择有效的通知目标。"
+      }
+    }
+  },
+  "blastRadius": {
+    "openButton": "影响面分析",
+    "sheetTitle": "拓扑爆炸半径分析",
+    "sheetTitleWithResource": "影响面分析 · {resource}",
+    "sheetDescription": "基于关系语义（硬依赖、容灾、降级、风险）沿 CMDB 拓扑传播计算受影响服务与团队，并严格遵循 AccessScope 边界。",
+    "depthLabel": "遍历深度",
+    "depthOption": "{depth} 跳",
+    "impactFilterLabel": "按影响类型筛选",
+    "allImpactKinds": "全部影响类型",
+    "hopFilterLabel": "按跳数筛选",
+    "allHops": "全部跳数",
+    "hopLabel": "第 {hop} 跳",
+    "refresh": "刷新",
+    "noneTier": "无",
+    "restrictedBanner": "至少有 {count} 个位于您访问范围之外的受限资源可能受到影响。",
+    "restrictedBannerHint": "影响面计算已在您的 AccessScope 边界安全中止，不会泄露受限资源的名称或属性。",
+    "graphTruncatedNotice": "拓扑遍历已触及安全节点/边数上限，结果已被截断。",
+    "emptyTitle": "未发现受影响的关联资源",
+    "emptyDescription": "在当前深度与筛选条件下未检测到受影响节点。",
+    "metrics": {
+      "impactedServices": "受影响服务",
+      "impactedTeams": "受影响团队",
+      "highestTier": "最高受影响环境等级",
+      "visibleNodes": "可见受影响节点"
+    },
+    "impactKinds": {
+      "root": "根节点",
+      "hard": "强中断",
+      "failover": "容灾切换",
+      "degraded": "性能降级",
+      "risk": "风险传导"
+    },
+    "provenance": {
+      "manual": "人工维护",
+      "git_catalog_sync": "Git 目录同步"
+    },
+    "age": {
+      "seconds": "{count} 秒前建立",
+      "minutes": "{count} 分钟前建立",
+      "hours": "{count} 小时前建立",
+      "days": "{count} 天前建立"
+    },
+    "columns": {
+      "hop": "跳数",
+      "impact": "影响类型",
+      "resource": "资源",
+      "tier": "环境等级",
+      "provenance": "依赖来源与时长"
+    }
+  },
+  "probeConfig": {
+    "title": "健康探测配置",
+    "description": "管理员托管的多协议只读健康探测配置，探测目标始终取自该资源的 CMDB 配置主机。",
+    "unconfigured": "该资源尚未配置自定义健康探测规则。",
+    "adminOnlyHint": "仅管理员可修改健康探测配置。",
+    "status": {
+      "enabled": "已启用",
+      "disabled": "已停用"
+    },
+    "actions": {
+      "configure": "配置探测",
+      "edit": "编辑探测",
+      "remove": "移除"
+    },
+    "fields": {
+      "protocol": "探测协议",
+      "port": "端口",
+      "defaultPort": "沿用资源默认端口",
+      "portPlaceholder": "可选 (1-65535)",
+      "path": "HTTP 路径",
+      "expectedStatus": "期望状态码",
+      "tlsServerName": "TLS SNI 主机名",
+      "enabledLabel": "启用主动健康探测",
+      "updatedAt": "最近更新：{time}"
+    },
+    "validation": {
+      "port": "端口必须为 1 至 65535 之间的整数。",
+      "path": "路径必须以 '/' 开头（不能以 '//' 开头）且不能包含空格、'@'、'#' 或 '\\'。",
+      "expectedStatus": "期望 HTTP 状态码必须在 100 至 599 之间。",
+      "tlsServerName": "TLS SNI 主机名必须是合法的 DNS 域名。"
+    },
+    "feedback": {
+      "saved": "探测配置已保存并写入审计日志。",
+      "deleted": "探测配置已移除并写入审计日志。"
+    },
+    "dialog": {
+      "createTitle": "配置健康探测",
+      "editTitle": "编辑健康探测",
+      "description": "探测目标主机严格来源于该资源的 CMDB 配置，所有变更均会原子记录审计日志。",
+      "cancel": "取消",
+      "save": "保存配置",
+      "saving": "保存中..."
+    },
+    "deleteDialog": {
+      "title": "确认移除健康探测配置？",
+      "description": "移除该资源的自定义健康探测规则？该操作将记录在审计日志中。",
+      "confirm": "确认移除",
+      "deleting": "移除中..."
     }
   }
 }

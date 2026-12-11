@@ -7,6 +7,7 @@ import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
 import { AccountSecuritySection } from "@/components/settings/account-security-section";
+import { AlertIntegrationsEntry } from "@/components/settings/alert-integrations/alert-integrations-entry";
 import { GovernanceWebhooksEntry } from "@/components/settings/governance-webhooks-entry";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import { MachinePrincipalEntry } from "@/components/settings/machine-principal-entry";
@@ -152,6 +153,7 @@ export default function SettingsPage() {
           <TeamMembersEntry />
           <TeamsEntry />
           <WorkbookEnginesEntry />
+          <AlertIntegrationsEntry />
           <GovernanceWebhooksEntry />
           <QueryCredentialEntry />
           <QueryDisclosureEntry />

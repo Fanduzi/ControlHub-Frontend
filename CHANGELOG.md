@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-11
+
+### Added
+
+- **Company-Ops Navigation & Routes (`/incidents`, `/incidents/:id`, `/oncall`, `/settings/alert-integrations`)**:
+  - Registered **Incidents** (`/incidents`) and **On-Call** (`/oncall`) in the `operations` navigation group and admin-only **Alert Integrations** (`/settings/alert-integrations`) in the `governance` group inside `lib/navigation.ts`, propagating automatically to both Sidebar and Command Palette with longest-prefix active highlighting for `/incidents/:id`.
+  - Updated **Governance Webhooks (`/settings/webhooks`)** with optional team routing scope (`Global` vs team-bound `teamId`) and bilingual subscriptions for `incident.triggered`, `incident.acknowledged`, `incident.mitigated`, `incident.resolved`, and `incident.escalated`.
+- **Incident Command Center (`/incidents` & `/incidents/:id`)**:
+  - Operational KPI strip (Triggered, Acknowledged, Mitigated, Open P1/P2), status/priority/team/environment/search filters, paginated incident table with correlated CI links or explicit AccessScope-redacted `{id, restricted: true}` stubs, manual incident creation dialog, and 1-click lifecycle actions (`Acknowledge`, `Mitigate`, `Resolve` with P1/P2 postmortem prompt, `Reopen`).
+  - Integrated **Alert Silences** tab for listing, creating (`<= 7d` bounded maintenance windows with environment/team/resource/severity scoping), and immediately expiring silences.
+  - Incident detail view featuring Correlated CI with 1-click **Inspect Blast Radius** sheet, **Recent 24h Deployment Receipts**, **Linked Alerts** table with safe `http(s)` runbook links, **Linked Shared Investigations** picker + Query Workbench handoff, chronological **Timeline & Operator Notes**, and persistent **Postmortem Editor** (`PUT /incidents/{id}/postmortem`).
+- **On-Call Schedules & Escalation Policies (`/oncall`)**:
+  - Civil-time team rotation cards displaying **Currently On Call** responder (`Primary rotation` vs `Override`) with next handoff in the schedule's explicit IANA timezone, **14-Day Rotation Preview** segments, create/edit rotation builder, and quick **Shift Override** modal surfacing `409 oncall_override_conflict` cleanly.
+  - **Escalation Policies** tab with `Default`/active status, repeat count, fallback webhook metadata, and dynamic multi-step target builder (`oncall_schedule`, `user`, `team_webhook`).
+- **Alert Integrations Admin UI (`/settings/alert-integrations`)**:
+  - Admin-only management console for `Alertmanager`, `Grafana`, `CloudMonitor`, and `Generic` inbound alert channels with containment scopes, `maxPriority`, `hmacEnabled`, enable/disable toggle, secret rotation, and a single-display **One-Time Secret Reveal Modal** presenting copyable intake URL + `chai_` secret behind an explicit acknowledgement guard.
+- **Topology Blast Radius Panel & Admin Health Probe Config Card**:
+  - Reusable **Blast Radius** drawer accessible from Resource Detail, Topology selected node popup, and Incident Detail calling `GET /resources/{id}/blast-radius?depth=1..8`, showing impacted services/teams, highest affected tier, explicit `restrictedImpactedCount` redaction banner, restricted boundary stubs, impact kind badges (`hard`, `failover`, `degraded`, `risk`), and edge provenance (`manual` vs `git_catalog_sync`) + dependency age.
+  - Compact **Health Probe Configuration** card on Resource Detail (`GET`/`PUT`/`DELETE /resources/{id}/probe-config`) supporting `tcp`/`http`/`https`/`dns`/`tls` protocols with admin-only audited editing and strict path/port/SNI validation.
+- **Parity, Real-Chromium E2E & Backend Pin**:
+  - Added all 16 v1.2.0 backend controlled error codes (105/105 parity) with full bilingual `en` / `zh-CN` ICU parity, added `e2e/v120-ops-incidents-oncall-blastradius.spec.ts`, and pinned `e2e/backend-fixture.env` to ControlHub-Backend `e19393f4ac67278f8aa54055a2e79e1ff06f88cb`.
+
 ## [1.1.0] - 2026-12-10
 
 ### Added

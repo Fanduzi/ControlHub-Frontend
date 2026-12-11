@@ -21,8 +21,10 @@ import { DatabaseSupportingDetails } from "@/components/resources/database-suppo
 import { DeploymentInvestigationPanel } from "@/components/resources/deployment-investigation-panel";
 import { HealthEvidence } from "@/components/resources/health-evidence";
 import { ResourceArchiveButton } from "@/components/resources/resource-archive-button";
+import { ResourceBlastRadiusButton } from "@/components/resources/resource-blast-radius-button";
 import { ResourceCompletenessPanel } from "@/components/resources/resource-completeness-panel";
 import { ResourceDetailEditButton } from "@/components/resources/resource-detail-edit-button";
+import { ResourceProbeConfigCard } from "@/components/resources/resource-probe-config-card";
 import { ResourcesBreadcrumbLink } from "@/components/resources/resources-breadcrumb-link";
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
@@ -231,6 +233,11 @@ export default function ResourceDetailPage() {
         description={summary}
         actions={
           <>
+            <ResourceBlastRadiusButton
+              resourceId={resource.id}
+              resourceLabel={resource.displayName}
+              initialOpen={searchParams.get("blastRadius") === "1"}
+            />
             <ResourceArchiveButton resource={resource} />
             <ResourceDetailEditButton resource={resource} />
             {resource.isArchived && (
@@ -426,6 +433,12 @@ export default function ResourceDetailPage() {
           </dl>
         </DetailPanel>
       )}
+
+      <ResourceProbeConfigCard
+        resourceId={resource.id}
+        environmentId={resource.environmentId}
+        isArchived={resource.isArchived}
+      />
 
       {completeness && (
         <ResourceCompletenessPanel completeness={completeness} />

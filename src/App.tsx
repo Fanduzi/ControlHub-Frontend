@@ -10,6 +10,11 @@ import { AppNavigationProvider } from "@/lib/router";
 const LoginPage = lazy(() => import("@/app/login/page"));
 const NotFound = lazy(() => import("@/app/not-found"));
 const OverviewPage = lazy(() => import("@/app/(console)/overview/page"));
+const IncidentsPage = lazy(() => import("@/app/(console)/incidents/page"));
+const IncidentDetailPage = lazy(
+  () => import("@/app/(console)/incidents/[id]/page"),
+);
+const OncallPage = lazy(() => import("@/app/(console)/oncall/page"));
 const CmdbPage = lazy(() => import("@/app/(console)/cmdb/page"));
 const DatabasesPage = lazy(() => import("@/app/(console)/databases/page"));
 const ResourcesPage = lazy(() => import("@/app/(console)/resources/page"));
@@ -51,6 +56,9 @@ const UsersPage = lazy(() => import("@/app/(console)/settings/users/page"));
 const WebhooksPage = lazy(
   () => import("@/app/(console)/settings/webhooks/page"),
 );
+const AlertIntegrationsPage = lazy(
+  () => import("@/app/(console)/settings/alert-integrations/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -60,6 +68,9 @@ export function AppRoutes() {
         <Route element={<ConsoleLayout />}>
           <Route path="/" element={<Navigate to="/overview" replace />} />
           <Route path="/overview" element={<OverviewPage />} />
+          <Route path="/incidents" element={<IncidentsPage />} />
+          <Route path="/incidents/:id" element={<IncidentDetailPage />} />
+          <Route path="/oncall" element={<OncallPage />} />
           <Route path="/cmdb" element={<CmdbPage />} />
           <Route path="/databases" element={<DatabasesPage />} />
           <Route path="/resources" element={<ResourcesPage />} />
@@ -97,6 +108,10 @@ export function AppRoutes() {
           />
           <Route path="/settings/users" element={<UsersPage />} />
           <Route path="/settings/webhooks" element={<WebhooksPage />} />
+          <Route
+            path="/settings/alert-integrations"
+            element={<AlertIntegrationsPage />}
+          />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

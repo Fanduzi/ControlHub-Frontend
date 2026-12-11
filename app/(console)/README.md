@@ -38,4 +38,12 @@ EnvironmentProvider environment. Root and topology controls remain client URL
 state, so omitting or rejecting a root loads the scoped candidate graph.
 
 `settings/README.md` documents the Settings overview and direct administrator
-routes.
+routes (including `/settings/alert-integrations` for inbound alert channels).
+
+`/incidents` and `/incidents/:id` host the Incident Command Center (KPI strip,
+scoped filters, manual creation, alert silences, lifecycle transitions,
+correlated CI + Blast Radius drawer, 24h deployment receipts, linked alerts,
+shared investigation linking, timeline notes, and postmortem editing).
+
+`/oncall` hosts civil-time On-Call Schedules (current responder, 14-day IANA
+timezone timeline preview, shift overrides) and multi-step Escalation Policies.

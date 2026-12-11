@@ -26,6 +26,9 @@ deployment fails closed against an older backend payload.
 | `query-saved-statement.ts` | Saved statement records, parameter definitions, and execute contract incl. the PostgreSQL `database`/`schema` scope fields |
 | `query-disclosure.ts` | Column policy scope and a bounded live catalog projection for administrator setup. |
 | `query-credential.ts` | Credential metadata status/upsert contracts incl. the composite `database`/`defaultSchema` identity fields for PostgreSQL connections |
+| `incident.ts` | Inbound alert integration, bounded alert silence, incident list/detail, restricted CI/investigation stubs, timeline, and postmortem contracts |
+| `oncall.ts` | Civil-time on-call schedule, current responder, timeline segment, shift override, and multi-step escalation policy contracts |
+| `blast-radius.ts` | Per-relation topology blast-radius response (incl. `restrictedImpactedCount`, impact kinds, edge provenance) and resource health probe config contracts |
 
 `audit.ts` defines the append-only audit event contract. Inventory events may
 include server-owned field changes with a domain field name, operation, and

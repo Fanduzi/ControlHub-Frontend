@@ -11,6 +11,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 import { useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
+import { BlastRadiusSheet } from "@/components/resources/blast-radius-sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useLatchedValue } from "@/hooks/use-latched-value";
 import { buildTopologyContext } from "@/lib/agent-context";
@@ -174,6 +175,10 @@ function TopologyPanelInner({
     Boolean(activeNodePopup),
   );
   const [problemsExpanded, setProblemsExpanded] = useState(true);
+  const [blastRadiusTarget, setBlastRadiusTarget] = useState<{
+    id: number;
+    label: string;
+  } | null>(null);
 
   useEffect(() => {
     if (dialogExpanded) byoaHandoffRef.current = false;
@@ -596,6 +601,10 @@ function TopologyPanelInner({
           onByoaTriggered={closeForByoa}
           onCloseComplete={clearLatchedNodePopup}
           onNavigate={(path) => router.push(path)}
+          onInspectBlastRadius={(id, label) => {
+            if (dialogExpanded) setExpandedValue(false);
+            setBlastRadiusTarget({ id, label });
+          }}
           getRoleLabel={getRoleLabel}
           getTypeLabel={getTypeLabel}
           buildAgentContext={
@@ -607,6 +616,14 @@ function TopologyPanelInner({
           agentContextDisabled={!isTopologySnapshotReady || !activeNodePopup}
         />
       )}
+      <BlastRadiusSheet
+        open={blastRadiusTarget !== null}
+        onOpenChange={(nextOpen) => {
+          if (!nextOpen) setBlastRadiusTarget(null);
+        }}
+        resourceId={blastRadiusTarget?.id ?? null}
+        resourceLabel={blastRadiusTarget?.label}
+      />
     </div>
   );
 }

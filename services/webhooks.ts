@@ -27,6 +27,7 @@ export function createGovernanceWebhook(
         ? { payloadFormat: input.payloadFormat }
         : {}),
       ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+      ...(input.teamId !== undefined ? { teamId: input.teamId } : {}),
     }),
   });
 }
@@ -53,6 +54,9 @@ export function updateGovernanceWebhook(
   }
   if (input.isActive !== undefined) {
     body.isActive = input.isActive;
+  }
+  if (input.teamId !== undefined) {
+    body.teamId = input.teamId;
   }
   return apiClient<GovernanceWebhook>(`/admin/webhooks/${id}`, {
     method: "PATCH",

@@ -1,11 +1,14 @@
 import {
   Activity,
+  BellRing,
+  CalendarClock,
   Database,
   FileSearch,
   LayoutDashboard,
   Network,
   Settings,
   ServerCog,
+  Siren,
   SquareTerminal,
   KeyRound,
   type LucideIcon,
@@ -13,7 +16,7 @@ import {
 
 /**
  * Typed domain groups for the console navigation shell (sidebar + command
- * palette). Future company-ops surfaces (e.g. `/incidents`, `/oncall`,
+ * palette). Company-ops surfaces (`/incidents`, `/oncall`,
  * `/settings/alert-integrations`) register directly into `consoleNavigationGroups`
  * without touching shell plumbing.
  */
@@ -25,17 +28,20 @@ export type ConsoleNavigationGroupId =
 
 export type ConsoleSectionId =
   | "overview"
+  | "incidents"
+  | "oncall"
   | "resources"
   | "databases"
   | "topology"
   | "query"
   | "investigations"
   | "audits"
+  | "alertIntegrations"
   | "machinePrincipals"
   | "settings";
 
 /**
- * Console navigation entry. `adminOnly` items (audits) are hidden for
+ * Console navigation entry. `adminOnly` items (audits, alertIntegrations) are hidden for
  * non-admin operators — presentation mirrors the server-owned access
  * matrix, which remains the authorization authority.
  */
@@ -65,6 +71,20 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/overview",
         icon: LayoutDashboard,
         supportsEnvironment: true,
+      },
+      {
+        id: "incidents",
+        group: "operations",
+        href: "/incidents",
+        icon: Siren,
+        supportsEnvironment: true,
+      },
+      {
+        id: "oncall",
+        group: "operations",
+        href: "/oncall",
+        icon: CalendarClock,
+        supportsEnvironment: false,
       },
     ],
   },
@@ -125,6 +145,14 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/audits",
         icon: Activity,
         supportsEnvironment: true,
+        adminOnly: true,
+      },
+      {
+        id: "alertIntegrations",
+        group: "governance",
+        href: "/settings/alert-integrations",
+        icon: BellRing,
+        supportsEnvironment: false,
         adminOnly: true,
       },
       {

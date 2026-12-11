@@ -253,6 +253,18 @@
     "settings": {
       "title": "Settings",
       "description": "Reference dictionaries, users, and roles"
+    },
+    "incidents": {
+      "title": "Incidents",
+      "description": "Alert triage, correlation, timeline, and postmortems"
+    },
+    "oncall": {
+      "title": "On-Call",
+      "description": "Civil-time rotations, overrides, and escalation policies"
+    },
+    "alertIntegrations": {
+      "title": "Alert Integrations",
+      "description": "Inbound alert webhooks and per-channel secrets"
     }
   },
   "shell": {
@@ -476,7 +488,23 @@
       "team_not_found": "Team was not found.",
       "team_owner_conflict": "That inventory owner is already linked to another team.",
       "team_slug_conflict": "A team with this slug already exists.",
-      "webhook_format_changed": "This delivery cannot be replayed because the webhook payload format has changed since it was originally sent."
+      "webhook_format_changed": "This delivery cannot be replayed because the webhook payload format has changed since it was originally sent.",
+      "alert_ingest_rate_limited": "Alert intake rate limit exceeded. Wait briefly before retrying.",
+      "alert_integration_key_conflict": "An alert integration with this key already exists.",
+      "alert_integration_not_found": "Alert integration not found.",
+      "alert_silence_not_found": "Alert silence not found or outside your permitted scope.",
+      "escalation_policy_conflict": "An escalation policy with this name already exists for the team.",
+      "escalation_policy_in_use": "Escalation policy is referenced by incident escalation history and cannot be deleted.",
+      "escalation_policy_not_found": "Escalation policy not found or outside your permitted scope.",
+      "incident_invalid_transition": "This incident status transition is not allowed from the current state.",
+      "incident_not_found": "Incident not found or outside your permitted scope.",
+      "oncall_override_conflict": "This override overlaps an existing override on the schedule.",
+      "oncall_override_not_found": "On-call override not found or outside your permitted scope.",
+      "oncall_schedule_conflict": "An on-call schedule with this name already exists for the team.",
+      "oncall_schedule_in_use": "On-call schedule is referenced by an escalation policy and cannot be deleted.",
+      "oncall_schedule_not_found": "On-call schedule not found or outside your permitted scope.",
+      "probe_config_not_found": "Health probe configuration not found for this resource.",
+      "unsupported_media_type": "Unsupported media type or compressed content encoding is not accepted."
     }
   },
   "notFound": {
@@ -1040,6 +1068,12 @@
         "description": "Configure DB-managed ClickHouse, Redis, and MongoDB workbook targets linked to Managed Vault credentials.",
         "adminAction": "Manage workbook engines",
         "nonAdminCopy": "Managed by administrators. Contact your admin to configure multi-engine workbook targets."
+      },
+      "alertIntegrations": {
+        "title": "Alert integrations",
+        "description": "Configure inbound Alertmanager, Grafana, CloudMonitor, and generic webhook channels with one-time secrets.",
+        "adminAction": "Manage alert integrations",
+        "nonAdminCopy": "Managed by administrators. Contact your admin to configure inbound alert channels."
       }
     }
   },
@@ -3569,7 +3603,12 @@
       "webhook_test": "Test ping",
       "security_policy_updated": "Security policy updated",
       "team_membership_changed": "Team membership changed",
-      "workbook_engine_updated": "Workbook engine config updated"
+      "workbook_engine_updated": "Workbook engine config updated",
+      "incident_triggered": "Incident triggered",
+      "incident_acknowledged": "Incident acknowledged",
+      "incident_mitigated": "Incident mitigated",
+      "incident_resolved": "Incident resolved",
+      "incident_escalated": "Incident escalated"
     },
     "deliveries": {
       "title": "Delivery history",
@@ -3607,7 +3646,9 @@
       "wecomUrlPlaceholder": "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=...",
       "wecomUrlHint": "WeCom group robot URLs are pinned to https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=.... Query secrets are encrypted at rest and redacted on read.",
       "urlRedactionHint": "Sensitive query parameters in destination URLs are encrypted at rest and redacted on read.",
-      "wecomSecretHint": "WeCom group robots authenticate via the encrypted webhook key and ignore custom HMAC headers; ControlHub still requires an internal 16+ char signing secret on creation."
+      "wecomSecretHint": "WeCom group robots authenticate via the encrypted webhook key and ignore custom HMAC headers; ControlHub still requires an internal 16+ char signing secret on creation.",
+      "teamScopeLabel": "Team routing scope",
+      "teamScopeHint": "Bind to a specific team for team-scoped incident routing, or leave Global for workspace-wide delivery."
     },
     "deleteDialog": {
       "title": "Delete webhook",
@@ -3629,6 +3670,10 @@
       "testFailed": "Test ping to \"{name}\" failed ({code}, {latency}ms).",
       "replaySucceeded": "Replayed delivery #{id} for \"{name}\" (HTTP {code}).",
       "replayFailed": "Replayed delivery #{id} for \"{name}\" — delivery failed ({detail})."
+    },
+    "teamScope": {
+      "global": "Global (all teams)",
+      "team": "Team: {team}"
     }
   },
   "mfaGate": {
@@ -3870,6 +3915,637 @@
       "description": "Soft-archive {name}. Archived teams can no longer be edited and immediately stop contributing RBAC scopes.",
       "confirm": "Archive team",
       "archiving": "Archiving…"
+    }
+  },
+  "alertIntegrations": {
+    "eyebrow": "Governance · Inbound Alerts",
+    "title": "Alert integrations",
+    "description": "Manage secret-authenticated inbound alert channels for Alertmanager, Grafana, CloudMonitor, and generic webhooks.",
+    "backToSettings": "Back to settings",
+    "restrictedTitle": "Administrator access required",
+    "restrictedDescription": "Only administrators can manage inbound alert integrations and rotate intake secrets.",
+    "createButton": "Add integration",
+    "listTitle": "Configured channels",
+    "listDescription": "Each integration receives a server-generated intake URL and a 256-bit one-time chai_ secret.",
+    "emptyTitle": "No alert integrations configured",
+    "emptyDescription": "Create your first inbound alert integration to correlate monitoring alerts with CMDB resources.",
+    "providers": {
+      "alertmanager": "Alertmanager",
+      "grafana": "Grafana",
+      "cloudmonitor": "CloudMonitor",
+      "generic": "Generic"
+    },
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
+    "badges": {
+      "maxPriority": "Max {priority}"
+    },
+    "meta": {
+      "allowedEnv": "Allowed env",
+      "defaultEnv": "Default env",
+      "defaultTeam": "Default team",
+      "lastReceived": "Last received",
+      "never": "Never"
+    },
+    "actions": {
+      "enable": "Enable",
+      "disable": "Disable",
+      "rotateSecret": "Rotate secret",
+      "edit": "Edit",
+      "delete": "Delete"
+    },
+    "validation": {
+      "nameRequired": "Integration name is required."
+    },
+    "feedback": {
+      "created": "Created alert integration \"{name}\". Save the one-time secret now.",
+      "updated": "Updated alert integration \"{name}\".",
+      "enabled": "Enabled alert integration \"{name}\".",
+      "disabled": "Disabled alert integration \"{name}\".",
+      "rotated": "Rotated secret for \"{name}\". Update your upstream alert sender.",
+      "deleted": "Deleted alert integration \"{name}\"."
+    },
+    "dialog": {
+      "createTitle": "Create alert integration",
+      "editTitle": "Edit alert integration",
+      "description": "Configure provider normalization, containment scope, and default routing for inbound alerts.",
+      "nameLabel": "Name",
+      "namePlaceholder": "Production Alertmanager",
+      "providerLabel": "Provider",
+      "maxPriorityLabel": "Maximum incident priority",
+      "externalSystemLabel": "External system tag (optional)",
+      "externalSystemPlaceholder": "prometheus",
+      "allowedEnvLabel": "Allowed environment scope",
+      "defaultEnvLabel": "Default environment",
+      "allowedOwnerLabel": "Allowed owner scope",
+      "defaultTeamLabel": "Default owning team",
+      "anyOption": "Any",
+      "noneOption": "None",
+      "hmacLabel": "Require HMAC-SHA256 signature verification",
+      "activeLabel": "Enabled",
+      "cancel": "Cancel",
+      "save": "Save integration",
+      "saving": "Saving..."
+    },
+    "secretDialog": {
+      "createdTitle": "Alert integration secret",
+      "rotatedTitle": "Rotated alert integration secret",
+      "description": "Credentials for \"{name}\".",
+      "onceWarning": "This chai_ secret is shown once only and cannot be retrieved again. Store it securely in your alert sender before closing.",
+      "intakeUrlLabel": "Intake URL",
+      "secretLabel": "One-time secret (Bearer / HMAC)",
+      "copy": "Copy",
+      "copied": "Copied",
+      "authHeaderHint": "Send as Bearer token on POST requests:",
+      "hmacHint": "HMAC is enabled: also send X-ControlHub-Timestamp and X-ControlHub-Signature-256 (HMAC-SHA256 over timestamp + '.' + rawBody).",
+      "acknowledgeCheckbox": "I have copied and safely stored the intake URL and one-time secret.",
+      "doneButton": "Done"
+    },
+    "rotateDialog": {
+      "title": "Rotate integration secret?",
+      "description": "Rotating the secret for \"{name}\" immediately invalidates the previous chai_ token.",
+      "confirm": "Rotate secret",
+      "rotating": "Rotating..."
+    },
+    "deleteDialog": {
+      "title": "Delete alert integration?",
+      "description": "Delete \"{name}\"? Integrations with recorded alert history cannot be deleted and should be disabled instead.",
+      "confirm": "Delete",
+      "deleting": "Deleting..."
+    }
+  },
+  "incidents": {
+    "eyebrow": "Operations · Incident Response",
+    "title": "Incident command center",
+    "description": "Track firing alerts, correlate CMDB resources and recent deployments, coordinate lifecycle actions, and record postmortems.",
+    "createButton": "Create incident",
+    "restrictedResource": "Restricted resource",
+    "emptyTitle": "No incidents found",
+    "emptyDescription": "No visible incidents match the current filters. Inbound alerts or manual escalations will appear here.",
+    "tabs": {
+      "ariaLabel": "Incident workspace sections",
+      "incidents": "Incidents",
+      "silences": "Alert silences"
+    },
+    "kpis": {
+      "triggered": "Triggered",
+      "acknowledged": "Acknowledged",
+      "mitigated": "Mitigated",
+      "criticalOpen": "Open P1 / P2"
+    },
+    "status": {
+      "triggered": "Triggered",
+      "acknowledged": "Acknowledged",
+      "mitigated": "Mitigated",
+      "resolved": "Resolved"
+    },
+    "alertStatus": {
+      "firing": "Firing",
+      "resolved": "Resolved",
+      "suppressed": "Suppressed"
+    },
+    "alertSeverity": {
+      "critical": "Critical",
+      "high": "High",
+      "warning": "Warning",
+      "info": "Info"
+    },
+    "filters": {
+      "searchPlaceholder": "Search incident key or title...",
+      "statusLabel": "Filter by status",
+      "allStatuses": "All statuses",
+      "severityLabel": "Filter by priority",
+      "allSeverities": "All priorities",
+      "teamLabel": "Filter by team",
+      "allTeams": "All teams",
+      "environmentLabel": "Filter by environment",
+      "allEnvironments": "All environments",
+      "refresh": "Refresh"
+    },
+    "columns": {
+      "key": "Key",
+      "priority": "Priority",
+      "status": "Status",
+      "title": "Incident",
+      "resource": "Correlated CI",
+      "team": "Team",
+      "alerts": "Alerts",
+      "updated": "Updated",
+      "actions": "Actions"
+    },
+    "actions": {
+      "acknowledge": "Acknowledge",
+      "mitigate": "Mitigate",
+      "resolve": "Resolve",
+      "reopen": "Reopen"
+    },
+    "feedback": {
+      "created": "Created incident {key}.",
+      "acknowledge": "Acknowledged incident {key}.",
+      "mitigate": "Marked incident {key} as mitigated.",
+      "resolve": "Resolved incident {key}.",
+      "reopen": "Reopened incident {key}."
+    },
+    "createDialog": {
+      "title": "Create manual incident",
+      "description": "Open a tracked incident and emit incident.triggered notifications for the owning team.",
+      "titleLabel": "Title",
+      "titlePlaceholder": "Checkout DB latency spike in production",
+      "titleRequired": "Incident title is required.",
+      "severityLabel": "Priority",
+      "teamLabel": "Owning team",
+      "unassignedOption": "Unassigned",
+      "environmentLabel": "Environment",
+      "resourceLabel": "Correlated resource (optional)",
+      "noneOption": "None",
+      "summaryLabel": "Summary",
+      "summaryPlaceholder": "Initial symptoms, customer impact, and triage context...",
+      "cancel": "Cancel",
+      "submit": "Create incident",
+      "submitting": "Creating..."
+    },
+    "transitionDialog": {
+      "titles": {
+        "acknowledge": "Acknowledge incident",
+        "mitigate": "Mark incident mitigated",
+        "resolve": "Resolve incident",
+        "reopen": "Reopen incident"
+      },
+      "description": "{key} — {title}",
+      "p1p2PostmortemPrompt": "High-severity incident (P1/P2): record an initial postmortem summary before resolving so action items are captured.",
+      "postmortemPlaceholder": "Brief root cause and resolution summary (optional)...",
+      "noteLabel": "Timeline note (optional)",
+      "notePlaceholder": "Add context for the incident timeline...",
+      "cancel": "Cancel",
+      "submitting": "Updating...",
+      "confirm": {
+        "acknowledge": "Acknowledge",
+        "mitigate": "Mark mitigated",
+        "resolve": "Resolve incident",
+        "reopen": "Reopen"
+      }
+    },
+    "silences": {
+      "title": "Alert silences",
+      "description": "Suppress matching inbound alerts for a bounded maintenance window (maximum 7 days).",
+      "includeExpired": "Include expired silences",
+      "createButton": "Create silence",
+      "emptyTitle": "No active alert silences",
+      "emptyDescription": "Create a scoped or global alert silence to suppress expected alerts during planned work.",
+      "status": {
+        "active": "Active",
+        "expired": "Expired"
+      },
+      "scope": {
+        "global": "Global scope",
+        "environment": "Environment",
+        "team": "Team",
+        "resource": "Resource"
+      },
+      "window": "{start} → {end}",
+      "actions": {
+        "expire": "Expire now"
+      },
+      "validation": {
+        "nameRequired": "Silence name is required.",
+        "filterRequired": "Select at least one targeting filter (environment, team, resource, or severity).",
+        "durationMax": "Silence duration must be between 1 hour and 7 days."
+      },
+      "feedback": {
+        "created": "Created alert silence \"{name}\".",
+        "expired": "Expired alert silence \"{name}\"."
+      },
+      "dialog": {
+        "title": "Create alert silence",
+        "description": "All silences are time-bounded to at most 7 days and recorded in the audit log.",
+        "nameLabel": "Name",
+        "namePlaceholder": "Planned primary failover maintenance",
+        "durationLabel": "Duration (<= 7d)",
+        "durations": {
+          "h1": "1 hour",
+          "h4": "4 hours",
+          "h24": "24 hours",
+          "h168": "7 days (maximum)"
+        },
+        "severityLabel": "Alert severity filter",
+        "anyOption": "Any",
+        "reasonLabel": "Reason",
+        "reasonPlaceholder": "Change ticket or maintenance justification...",
+        "cancel": "Cancel",
+        "submit": "Create silence",
+        "submitting": "Creating..."
+      }
+    },
+    "detail": {
+      "triggeredAt": "Triggered at {time}",
+      "backToList": "Back to incidents",
+      "correlatedCi": {
+        "title": "Correlated CI",
+        "description": "Primary CMDB resource associated with this incident.",
+        "uncorrelated": "No CMDB resource is correlated with this incident.",
+        "restrictedDescription": "This correlated resource is outside your current AccessScope. Its details are redacted.",
+        "inspectBlastRadius": "Inspect blast radius",
+        "topologyNeighbors": "1-hop topology snapshot: {nodes} nodes, {edges} edges."
+      },
+      "deployments": {
+        "title": "Recent 24h deployment receipts",
+        "description": "Correlated service deployments recorded across environments in the last 24 hours.",
+        "empty": "No deployment receipts correlated within the last 24 hours.",
+        "commitLink": "Commit"
+      },
+      "alerts": {
+        "title": "Linked alerts",
+        "description": "Inbound alerts grouped into this incident.",
+        "empty": "No inbound alerts linked (manual incident).",
+        "runbook": "Runbook",
+        "columns": {
+          "status": "Status",
+          "provider": "Provider",
+          "severity": "Severity",
+          "title": "Alert",
+          "firedCount": "Fired",
+          "lastSeen": "Last seen"
+        }
+      }
+    },
+    "investigations": {
+      "title": "Linked shared investigations",
+      "description": "Attach shared service investigation runs or jump directly to the Query Workbench.",
+      "empty": "No shared investigations linked to this incident yet.",
+      "restricted": "Restricted investigation run (#{id})",
+      "runLabel": "Investigation #{id}",
+      "openInvestigation": "Open run",
+      "selectLabel": "Select shared investigation",
+      "selectPlaceholder": "Select a shared investigation to link...",
+      "linkButton": "Link investigation",
+      "linking": "Linking...",
+      "openQueryWorkbench": "Open Query Workbench",
+      "browseInvestigations": "Browse all investigations"
+    },
+    "timeline": {
+      "title": "Timeline & operator notes",
+      "description": "Chronological lifecycle events, alerts, and operator notes.",
+      "addNoteLabel": "Add operator note",
+      "addNotePlaceholder": "Record observations, mitigation steps, or handoff notes...",
+      "addNoteButton": "Post note",
+      "addingNote": "Posting...",
+      "noteRequired": "Note message cannot be empty.",
+      "empty": "No timeline events recorded yet.",
+      "eventTypes": {
+        "triggered": "Triggered",
+        "acknowledged": "Acknowledged",
+        "mitigated": "Mitigated",
+        "resolved": "Resolved",
+        "reopened": "Reopened",
+        "note": "Operator note",
+        "alert_attached": "Alert attached",
+        "alert_resolved": "Alert resolved",
+        "postmortem_updated": "Postmortem updated",
+        "investigation_linked": "Investigation linked",
+        "escalated": "Escalated"
+      }
+    },
+    "postmortem": {
+      "title": "Postmortem",
+      "description": "Capture incident summary, root cause analysis, and follow-up action items.",
+      "lastUpdated": "Last saved {time}",
+      "summaryLabel": "Summary & impact",
+      "summaryPlaceholder": "What happened, customer/service impact, and timeline summary...",
+      "rootCauseLabel": "Root cause",
+      "rootCausePlaceholder": "Primary technical root cause and contributing factors...",
+      "actionItemsLabel": "Action items",
+      "actionItemsPlaceholder": "Preventive fixes, alerts, and owners...",
+      "saveButton": "Save postmortem",
+      "saving": "Saving...",
+      "saved": "Postmortem saved."
+    }
+  },
+  "oncall": {
+    "eyebrow": "Operations · On-Call & Escalation",
+    "title": "On-call schedules & escalation",
+    "description": "Manage DST-safe civil-time rotations, temporary shift overrides, and multi-tier team escalation policies.",
+    "teamFilterLabel": "Filter by team",
+    "allTeamsOption": "All teams",
+    "tabs": {
+      "ariaLabel": "On-call sections",
+      "schedules": "On-call schedules",
+      "policies": "Escalation policies"
+    },
+    "schedules": {
+      "createButton": "New schedule",
+      "emptyTitle": "No on-call schedules",
+      "emptyDescription": "Create a civil-time team rotation with an explicit IANA timezone to route incidents cleanly.",
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive"
+      },
+      "handoffMeta": "Handoff {time} · {days}d shift",
+      "rotationMembersCount": "{count} rotation members",
+      "currentTitle": "Currently on call",
+      "noCurrentResponder": "No active responder resolved for this schedule.",
+      "userFallback": "User #{id}",
+      "source": {
+        "rotation": "Primary rotation",
+        "override": "Override"
+      },
+      "handoffWindow": "Next handoff {end} ({tz})",
+      "timelineTitle": "14-day rotation preview",
+      "emptyTimeline": "No coverage segments projected in the next 14 days.",
+      "overridesTitle": "Configured shift overrides",
+      "actions": {
+        "addOverride": "Add override",
+        "edit": "Edit",
+        "delete": "Delete",
+        "removeOverride": "Remove"
+      },
+      "feedback": {
+        "created": "Created on-call schedule \"{name}\".",
+        "updated": "Updated on-call schedule \"{name}\".",
+        "deleted": "Deleted on-call schedule \"{name}\".",
+        "overrideCreated": "Created shift override."
+      },
+      "deleteDialog": {
+        "title": "Delete on-call schedule?",
+        "description": "Delete \"{name}\"? Schedules referenced by an active escalation policy cannot be deleted.",
+        "confirm": "Delete",
+        "deleting": "Deleting..."
+      }
+    },
+    "scheduleDialog": {
+      "createTitle": "Create on-call schedule",
+      "editTitle": "Edit on-call schedule",
+      "description": "Civil-time handoffs use an explicit IANA timezone; rotation edits take effect at the next handoff.",
+      "teamLabel": "Team",
+      "selectTeamPlaceholder": "Select team...",
+      "nameLabel": "Schedule name",
+      "namePlaceholder": "Core SRE Primary",
+      "timezoneLabel": "IANA timezone",
+      "customTimezoneOption": "Custom IANA timezone...",
+      "customTimezoneLabel": "Custom IANA identifier",
+      "startDateLabel": "Rotation start date",
+      "handoffLabel": "Handoff time (HH:MM)",
+      "shiftLengthLabel": "Shift length (days)",
+      "membersLabel": "Ordered rotation members",
+      "addMemberSelectLabel": "Select team member",
+      "addMemberPlaceholder": "Select a team member to add...",
+      "manualUserIdPlaceholder": "Enter active team member user ID",
+      "addMemberButton": "Add",
+      "noMembersYet": "Add at least one active team member to build the rotation.",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "removeMember": "Remove member",
+      "activeLabel": "Schedule active",
+      "cancel": "Cancel",
+      "save": "Save schedule",
+      "saving": "Saving...",
+      "validation": {
+        "teamRequired": "Please select a team.",
+        "nameRequired": "Schedule name is required.",
+        "timezoneRequired": "An explicit IANA timezone is required (Local is forbidden).",
+        "handoffFormat": "Handoff time must be formatted as HH:MM (00:00-23:59).",
+        "shiftLengthRange": "Shift length must be between 1 and 365 days.",
+        "membersRequired": "Add at least one team member to the rotation."
+      }
+    },
+    "overrideDialog": {
+      "title": "Add shift override",
+      "description": "Create a temporary UTC override window on \"{name}\".",
+      "userLabel": "Covering responder",
+      "selectUserPlaceholder": "Select responder...",
+      "startsAtLabel": "Starts at (UTC)",
+      "endsAtLabel": "Ends at (UTC)",
+      "reasonLabel": "Reason (optional)",
+      "reasonPlaceholder": "Covering planned PTO or maintenance...",
+      "cancel": "Cancel",
+      "submit": "Create override",
+      "submitting": "Saving...",
+      "validation": {
+        "userRequired": "Please select a covering responder.",
+        "windowInvalid": "End time must be after start time."
+      }
+    },
+    "policies": {
+      "createButton": "New policy",
+      "emptyTitle": "No escalation policies",
+      "emptyDescription": "Create a multi-step escalation policy so unacknowledged incidents page backup responders automatically.",
+      "badges": {
+        "default": "Default"
+      },
+      "status": {
+        "active": "Active",
+        "inactive": "Inactive"
+      },
+      "repeatMeta": "Repeat count: {count}",
+      "fallbackMeta": "Fallback webhook #{id}",
+      "stepOrder": "Step {order}",
+      "targetTypes": {
+        "oncall_schedule": "On-call schedule",
+        "user": "User",
+        "team_webhook": "Team webhook"
+      },
+      "userTarget": "User #{id}",
+      "webhookTarget": "Webhook #{id}",
+      "anyTeamWebhook": "All team webhooks",
+      "actions": {
+        "edit": "Edit",
+        "delete": "Delete"
+      },
+      "feedback": {
+        "created": "Created escalation policy \"{name}\".",
+        "updated": "Updated escalation policy \"{name}\".",
+        "deleted": "Deleted escalation policy \"{name}\"."
+      },
+      "deleteDialog": {
+        "title": "Delete escalation policy?",
+        "description": "Delete \"{name}\"? Policies referenced by incident escalation history cannot be deleted.",
+        "confirm": "Delete",
+        "deleting": "Deleting..."
+      }
+    },
+    "policyDialog": {
+      "createTitle": "Create escalation policy",
+      "editTitle": "Edit escalation policy",
+      "description": "Define ordered escalation tiers with delay intervals and optional fallback webhook delivery.",
+      "teamLabel": "Team",
+      "selectTeamPlaceholder": "Select team...",
+      "nameLabel": "Policy name",
+      "namePlaceholder": "Payments Default Escalation",
+      "repeatCountLabel": "Repeat count (0-10)",
+      "fallbackWebhookLabel": "Fallback webhook (optional)",
+      "noneOption": "None",
+      "isDefaultLabel": "Set as team default policy",
+      "activeLabel": "Policy active",
+      "stepsLabel": "Escalation steps",
+      "addStepButton": "Add step",
+      "stepDelayLabel": "Delay (min)",
+      "stepTargetTypeLabel": "Target type",
+      "stepTargetLabel": "Target",
+      "selectSchedulePlaceholder": "Select schedule...",
+      "selectUserPlaceholder": "Select user...",
+      "anyTeamWebhookOption": "All team webhooks",
+      "optionalWebhookIdPlaceholder": "Optional webhook ID",
+      "targetIdPlaceholder": "Target ID",
+      "targetTypes": {
+        "oncall_schedule": "On-call schedule",
+        "user": "User",
+        "team_webhook": "Team webhook"
+      },
+      "moveUp": "Move step up",
+      "moveDown": "Move step down",
+      "removeStep": "Remove step",
+      "cancel": "Cancel",
+      "save": "Save policy",
+      "saving": "Saving...",
+      "validation": {
+        "teamRequired": "Please select a team.",
+        "nameRequired": "Policy name is required.",
+        "repeatRange": "Repeat count must be between 0 and 10.",
+        "stepsRequired": "Add at least one escalation step.",
+        "delayRange": "Step delay must be between 0 and 1440 minutes.",
+        "targetRequired": "Step {step} requires a valid target selection."
+      }
+    }
+  },
+  "blastRadius": {
+    "openButton": "Blast radius",
+    "sheetTitle": "Topology blast radius",
+    "sheetTitleWithResource": "Blast radius · {resource}",
+    "sheetDescription": "Per-relation-type impact propagation across CMDB dependencies, scoped to your live AccessScope.",
+    "depthLabel": "Traversal depth",
+    "depthOption": "{depth} hops",
+    "impactFilterLabel": "Filter by impact kind",
+    "allImpactKinds": "All impact kinds",
+    "hopFilterLabel": "Filter by hop",
+    "allHops": "All hops",
+    "hopLabel": "Hop {hop}",
+    "refresh": "Refresh",
+    "noneTier": "None",
+    "restrictedBanner": "At least {count} additional restricted resources outside your scope may be impacted.",
+    "restrictedBannerHint": "Traversal halted at your AccessScope boundary without exposing hidden resource metadata.",
+    "graphTruncatedNotice": "Graph traversal reached the safety node/edge limit and was truncated.",
+    "emptyTitle": "No impacted downstream resources",
+    "emptyDescription": "No impacted resources were found for the selected depth and impact filters.",
+    "metrics": {
+      "impactedServices": "Impacted services",
+      "impactedTeams": "Impacted teams",
+      "highestTier": "Highest affected tier",
+      "visibleNodes": "Visible impacted nodes"
+    },
+    "impactKinds": {
+      "root": "Root",
+      "hard": "Hard outage",
+      "failover": "Failover",
+      "degraded": "Degraded",
+      "risk": "Risk"
+    },
+    "provenance": {
+      "manual": "Manual",
+      "git_catalog_sync": "Git catalog"
+    },
+    "age": {
+      "seconds": "{count}s old",
+      "minutes": "{count}m old",
+      "hours": "{count}h old",
+      "days": "{count}d old"
+    },
+    "columns": {
+      "hop": "Hop",
+      "impact": "Impact kind",
+      "resource": "Resource",
+      "tier": "Tier",
+      "provenance": "Edge provenance & age"
+    }
+  },
+  "probeConfig": {
+    "title": "Health probe configuration",
+    "description": "Admin-governed read-only multi-protocol health probe targeting this CI's CMDB profile host.",
+    "unconfigured": "No custom health probe is configured for this resource.",
+    "adminOnlyHint": "Only administrators can modify health probe configuration.",
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Disabled"
+    },
+    "actions": {
+      "configure": "Configure probe",
+      "edit": "Edit probe",
+      "remove": "Remove"
+    },
+    "fields": {
+      "protocol": "Protocol",
+      "port": "Port",
+      "defaultPort": "Profile default",
+      "portPlaceholder": "Optional (1-65535)",
+      "path": "HTTP path",
+      "expectedStatus": "Expected status",
+      "tlsServerName": "TLS SNI hostname",
+      "enabledLabel": "Enable active health probing",
+      "updatedAt": "Last updated {time}"
+    },
+    "validation": {
+      "port": "Port must be an integer between 1 and 65535.",
+      "path": "Path must start with '/' (not '//') and contain no spaces, '@', '#', or '\\'.",
+      "expectedStatus": "Expected HTTP status must be between 100 and 599.",
+      "tlsServerName": "TLS server name must be a valid DNS hostname."
+    },
+    "feedback": {
+      "saved": "Probe configuration saved and recorded in the audit log.",
+      "deleted": "Probe configuration removed and recorded in the audit log."
+    },
+    "dialog": {
+      "createTitle": "Configure health probe",
+      "editTitle": "Edit health probe",
+      "description": "Target host is always derived from the resource's own CMDB profile. Changes are atomically audited.",
+      "cancel": "Cancel",
+      "save": "Save probe",
+      "saving": "Saving..."
+    },
+    "deleteDialog": {
+      "title": "Remove health probe configuration?",
+      "description": "Remove the custom probe configuration for this resource? This action is recorded in the audit log.",
+      "confirm": "Remove",
+      "deleting": "Removing..."
     }
   }
 }
