@@ -8,7 +8,9 @@ import { PageHeader } from "@/components/blocks/page-header";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
 import { AccountSecuritySection } from "@/components/settings/account-security-section";
 import { AlertIntegrationsEntry } from "@/components/settings/alert-integrations/alert-integrations-entry";
+import { CiIntegrationsEntry } from "@/components/settings/ci-integrations/ci-integrations-entry";
 import { GovernanceWebhooksEntry } from "@/components/settings/governance-webhooks-entry";
+import { ImCallbacksEntry } from "@/components/settings/im-callbacks/im-callbacks-entry";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import { MachinePrincipalEntry } from "@/components/settings/machine-principal-entry";
 import { OwnersSection } from "@/components/settings/owners-section";
@@ -155,6 +157,8 @@ export default function SettingsPage() {
           <WorkbookEnginesEntry />
           <AlertIntegrationsEntry />
           <GovernanceWebhooksEntry />
+          <ImCallbacksEntry />
+          <CiIntegrationsEntry />
           <QueryCredentialEntry />
           <QueryDisclosureEntry />
           <QueryApprovalEntry />

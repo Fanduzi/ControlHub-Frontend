@@ -8,6 +8,10 @@ import { useLocale, useTranslations } from "use-intl";
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PaginationControls } from "@/components/blocks/pagination-controls";
+import {
+  CloudProviderBadge,
+  type CloudVendor,
+} from "@/components/ops/integration-provider-badges";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -34,9 +38,18 @@ import type {
 const SOURCES: readonly DiscoveryRunSource[] = [
   "k8s",
   "host",
+  "cloud",
   "collector",
   "manual",
 ];
+
+function detectCloudVendor(principalName: string): CloudVendor | null {
+  const lower = principalName.toLowerCase();
+  if (lower.includes("aws")) return "aws";
+  if (lower.includes("aliyun") || lower.includes("alibaba")) return "aliyun";
+  if (lower.includes("tencent")) return "tencent";
+  return null;
+}
 
 const STATUSES: readonly DiscoveryRunStatus[] = [
   "completed",
@@ -202,9 +215,15 @@ export function DiscoveryRunsPanel({ environmentId }: DiscoveryRunsPanelProps) {
                         <span className="font-medium text-foreground text-xs">
                           {run.principalName}
                         </span>
-                        <Badge variant="secondary" className="font-mono text-[10px]">
-                          {t(`sources.${run.source}`)}
-                        </Badge>
+                        <CloudProviderBadge
+                          source={run.source}
+                          vendor={
+                            run.source === "cloud"
+                              ? detectCloudVendor(run.principalName)
+                              : null
+                          }
+                          testId={`discovery-run-source-badge-${run.id}`}
+                        />
                       </div>
                       <p className="mt-0.5 font-mono text-[10px] text-muted-foreground">
                         {run.batchScanId}

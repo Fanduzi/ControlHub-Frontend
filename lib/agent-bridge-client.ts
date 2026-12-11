@@ -5,7 +5,11 @@ export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
 const RPC_TIMEOUT_MS = 15_000;
 const SESSION_TURN_TIMEOUT_MS = 45_000;
 
-export type BridgeAction = "query_assist" | "investigation_draft" | "topology_qa";
+export type BridgeAction =
+  | "query_assist"
+  | "investigation_draft"
+  | "topology_qa"
+  | "incident_triage";
 
 // Mirrors MCPToolsForAction in the bridge backend.
 export const BRIDGE_ACTION_ALLOWED_MCP_TOOLS: Record<BridgeAction, readonly string[]> = {
@@ -16,8 +20,17 @@ export const BRIDGE_ACTION_ALLOWED_MCP_TOOLS: Record<BridgeAction, readonly stri
     "get_deployment_investigation", "list_investigations", "get_investigation", "save_investigation_draft",
   ],
   topology_qa: [
-    "list_resources", "get_resource_profile", "traverse_topology", "get_service_investigation",
-    "get_deployment_investigation", "list_investigations", "get_investigation",
+    "list_resources", "get_resource_profile", "traverse_topology", "get_blast_radius",
+    "get_service_investigation", "get_deployment_investigation", "list_investigations", "get_investigation",
+  ],
+  incident_triage: [
+    "list_resources", "get_resource_profile", "traverse_topology", "get_blast_radius",
+    "list_incidents", "get_incident", "list_changes", "get_change",
+    "list_governance_windows", "list_runbooks", "get_runbook", "dry_run_runbook",
+    "get_sre_metrics", "list_service_slos", "list_discovery_runs",
+    "get_service_investigation", "get_deployment_investigation",
+    "list_investigations", "get_investigation",
+    "get_postmortem_draft", "save_postmortem_draft",
   ],
 };
 

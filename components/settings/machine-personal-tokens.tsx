@@ -40,6 +40,12 @@ const PERSONAL_FULL_COPILOT_SCOPES: readonly PersonalMachineScope[] = [
   "relations:read",
   "investigations:read",
 ];
+const PERSONAL_SRE_TRIAGE_SCOPES: readonly PersonalMachineScope[] = [
+  "inventory:read",
+  "relations:read",
+  "investigations:read",
+  "ops:read",
+];
 
 type SecretCopyTarget = "secret" | "env" | "json";
 type GuideCopyTarget = "codex" | "env" | "json";
@@ -64,6 +70,10 @@ function personalScopeDescription(
       return copy.scopeDescInvestigationsRead;
     case "investigations:draft":
       return copy.scopeDescInvestigationsDraft;
+    case "ops:read":
+      return copy.scopeDescOpsRead;
+    case "postmortem:draft":
+      return copy.scopeDescPostmortemDraft;
   }
 }
 
@@ -159,6 +169,10 @@ export function MachinePersonalTokens() {
   const isFullCopilotPreset =
     selectedScopes.length === PERSONAL_FULL_COPILOT_SCOPES.length &&
     PERSONAL_FULL_COPILOT_SCOPES.every((scope) => selectedScopes.includes(scope));
+
+  const isSreTriagePreset =
+    selectedScopes.length === PERSONAL_SRE_TRIAGE_SCOPES.length &&
+    PERSONAL_SRE_TRIAGE_SCOPES.every((scope) => selectedScopes.includes(scope));
 
   function togglePersonalScope(scope: PersonalMachineScope) {
     setSelectedScopes((current) => {
@@ -471,6 +485,21 @@ export function MachinePersonalTokens() {
             >
               {isFullCopilotPreset ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
               {copy.personalPresetFullCopilot}
+            </button>
+            <button
+              type="button"
+              aria-pressed={isSreTriagePreset}
+              data-testid="personal-preset-sre-triage"
+              onClick={() => setSelectedScopes([...PERSONAL_SRE_TRIAGE_SCOPES])}
+              className={cn(
+                "ch-interactive inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isSreTriagePreset
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border bg-background text-foreground hover:bg-muted",
+              )}
+            >
+              {isSreTriagePreset ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
+              {copy.personalPresetSreTriage}
             </button>
           </div>
 

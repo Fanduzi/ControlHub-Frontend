@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-12
+
+### Added
+
+- **SRE Dashboard Service SLOs & Cloud Discovery Filter (`/sre-dashboard`)**:
+  - Wired full Service SLOs CRUD & live evaluation (`/ops/slos`, `/ops/slos/{id}`) into `components/sre/service-slos-panel.tsx` and `components/sre/service-slo-form-dialog.tsx`, rendering zero-dependency `SloBudgetGauge` and `SloBurnRateStrip` cards with summary counts, SLI kind & active filters, and viewer read-only enforcement.
+  - Preserved the zero-fake contract strictly: zero-denominator (`null`) SLIs and budgets render honestly as `No data` / `暂无数据` without fabricating `100%`.
+  - Added `cloud` to Auto-Discovery Runs source filters (`all`/`k8s`/`host`/`cloud`/`collector`/`manual`) and replaced plain source badges with `CloudProviderBadge` (supporting `aws`, `aliyun`, and `tencent` vendor detection on cloud collector runs).
+- **Incident BYOA SRE Agent Handoff & Personal Postmortem Draft Promote (`/incidents/:id`)**:
+  - Integrated `IncidentAgentHandoffCard` on `/incidents/:id`, generating Zero-Trust sanitized `controlhub.agent-context/v1` (`kind: "incident"`) envelopes with copy/inspect JSON preview, `controlhub-mcp` SRE tool prompts, and direct BYOA Copilot drawer handoff (`action: "incident_triage"`).
+  - Integrated `IncidentPostmortemDraftSection` + `PostmortemDraftCompareBanner` wired to `GET/PUT/DELETE /incidents/{id}/postmortem-draft` and human-only `POST /incidents/{id}/postmortem-draft/promote` with instant shared-postmortem refresh upon promotion, discard confirmation, zero unsolicited 404 requests on initial incident load, and viewer read-only restrictions.
+- **Admin IM Interactive Callbacks & Verified Operator IM Identities (`/settings/im-callbacks`)**:
+  - Added lazy-loaded admin console at `/settings/im-callbacks` (linked from `/settings` and `/settings/webhooks`) with prominent **Non-Production Security Boundary (`ADR-7`)** notice, Slack/Feishu/WeCom/DingTalk callback channel CRUD (`ImProviderBadge`), write-only Vault-sealed signing secret / optional verification token handling, copyable callback URLs, 1-click **Rewrap Vault Keys** (`POST /admin/im-callbacks/rewrap`), and tenant-bound `user_im_identities` binding CRUD (`/admin/im-identities`).
+- **Admin CI/CD Webhook Integrations (`/settings/ci-integrations`)**:
+  - Added lazy-loaded admin console at `/settings/ci-integrations` (linked from `/settings`) for `github_actions`, `gitlab_ci`, `argocd`, and `generic` pipelines (`CiProviderBadge`), environment containment (`allowedEnvironmentId` / `defaultEnvironmentId`), default team, `allowedSourceUrlPrefix`, `autoCreateIncidentOnFailure`, copyable `/api/v1/ci-webhooks/{integrationKey}` intake URLs, **Rewrap Vault Keys** (`POST /admin/ci-integrations/rewrap`), and a strict **One-Time `chci_` Secret Reveal Dialog** shown only upon creation and never echoed after reload.
+- **Personal BYOA SRE Token Scopes (`/settings/machine-principals`)**:
+  - Added `ops:read` and explicit opt-in `postmortem:draft` scopes (plus an **SRE Triage (read-only)** preset) exclusively to personal AI tokens, keeping administrator service principals strictly excluded per `ADR-1`.
+- **Controlled Error Codes, Bilingual Parity, Real-Chromium E2E & Backend Pin**:
+  - Synced all 17 new v1.4.0 backend controlled error codes (140/140 parity) with 100% bilingual `en` / `zh-CN` ICU completeness, added Vitest coverage (`tests/services/v140-sre-im-ci.test.ts`, `tests/components/v140-sre-byoa-im-ci.test.tsx`), added real-Chromium Playwright E2E (`e2e/v140-slo-byoa-im-ci-cloud.spec.ts`), and pinned `e2e/backend-fixture.env` to ControlHub-Backend `b908d0dcfa8f4bf5349f05b8ed85522767b2c767`.
+
 ## [1.3.1] - 2026-12-11
 
 ### Added

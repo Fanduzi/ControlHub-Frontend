@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(123);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(140);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -264,5 +264,50 @@ describe("controlledErrorCopy", () => {
         code: "change_freeze_active",
       }),
     ).toContain("封网");
+  });
+
+  it("maps all 17 v1.4.0 SLO, BYOA postmortem draft, IM callback & CI integration controlled codes in en and zh-CN", () => {
+    const v140Codes = [
+      "callback_replayed",
+      "change_scope_mismatch",
+      "ci_correlation_failed",
+      "ci_integration_in_use",
+      "ci_integration_not_found",
+      "ci_webhook_rate_limited",
+      "im_actor_forbidden",
+      "im_callback_not_found",
+      "im_callback_production_forbidden",
+      "im_callback_rate_limited",
+      "im_identity_conflict",
+      "im_identity_not_bound",
+      "im_identity_not_found",
+      "postmortem_draft_already_promoted",
+      "postmortem_draft_not_found",
+      "slo_conflict",
+      "slo_not_found",
+    ] as const;
+
+    for (const code of v140Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 403,
+        code: "im_callback_production_forbidden",
+      }),
+    ).toContain("non-production");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 403,
+        code: "im_callback_production_forbidden",
+      }),
+    ).toContain("非生产");
   });
 });

@@ -64,6 +64,12 @@ const WebhooksPage = lazy(
 const AlertIntegrationsPage = lazy(
   () => import("@/app/(console)/settings/alert-integrations/page"),
 );
+const ImCallbacksSettingsPage = lazy(
+  () => import("@/app/(console)/settings/im-callbacks/page"),
+);
+const CiIntegrationsSettingsPage = lazy(
+  () => import("@/app/(console)/settings/ci-integrations/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -119,6 +125,14 @@ export function AppRoutes() {
           <Route
             path="/settings/alert-integrations"
             element={<AlertIntegrationsPage />}
+          />
+          <Route
+            path="/settings/im-callbacks"
+            element={<ImCallbacksSettingsPage />}
+          />
+          <Route
+            path="/settings/ci-integrations"
+            element={<CiIntegrationsSettingsPage />}
           />
         </Route>
         <Route path="*" element={<NotFound />} />

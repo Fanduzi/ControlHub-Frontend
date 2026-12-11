@@ -14,7 +14,8 @@ export type AgentContextKind =
   | "query_execution"
   | "service_investigation"
   | "saved_investigation"
-  | "topology";
+  | "topology"
+  | "incident";
 
 export interface AgentContextEnvironment {
   id?: number | null;

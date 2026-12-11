@@ -20,6 +20,7 @@ const QUICK_PROMPT_KEYS: Record<BridgeAction, readonly string[]> = {
   query_assist: ["explain", "diagnose", "draftSql"],
   investigation_draft: ["correlate", "dependencies"],
   topology_qa: ["blastRadius", "spof"],
+  incident_triage: ["triage", "draftPostmortem"],
 };
 
 export function ByoaCopilotDrawer() {

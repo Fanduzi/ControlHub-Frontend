@@ -412,16 +412,47 @@
     "unavailable": "请求未能完成，请重试。",
     "unknownCode": "发生受控失败（{code}）。",
     "codes": {
+      "actor_mfa_enrollment_required": "启用管理员或全员 MFA 强制策略前，请先为当前管理员账号完成 TOTP 双因素认证绑定。",
+      "alert_ingest_rate_limited": "告警接入频率已达上限，请稍后重试。",
+      "alert_integration_key_conflict": "告警集成标识冲突，已存在相同集成。",
+      "alert_integration_not_found": "未找到对应的告警集成。",
+      "alert_silence_not_found": "未找到对应的告警静默规则，或超出您的权限范围。",
       "bulk_resource_mutation_conflict": "这些资源已变化。请重新预览后再确认。",
+      "callback_replayed": "该 IM 回调请求已处理过（已拦截重放请求）。",
+      "change_approval_expired": "该变更审批已过期，请在开始执行前重新审批。",
+      "change_freeze_active": "当前存在生效中的变更封网窗口，无法启动执行。请等待封网结束或由有权限的管理员执行紧急豁免。",
+      "change_invalid_transition": "当前变更单状态不支持执行该流转操作。",
+      "change_not_found": "未找到对应的变更单，或该变更单超出当前访问范围。",
+      "change_scope_mismatch": "关联的变更单与实际发布的服务或环境范围不匹配。",
+      "change_spec_changed": "变更内容在审批后发生了变化，请重新审核并审批最新版本。",
+      "ci_correlation_failed": "CI/CD Webhook 无法在允许范围内唯一关联到处于活跃状态的服务 CI。",
+      "ci_integration_in_use": "该 CI/CD 集成已关联历史发布记录，无法删除；请改为禁用。",
+      "ci_integration_not_found": "未找到对应的 CI/CD 集成配置。",
+      "ci_webhook_rate_limited": "CI/CD Webhook 请求过于频繁，请稍后重试。",
       "client_execution_id_conflict": "使用该客户端执行标识的请求已存在。",
       "collector_state_limit": "该采集器已达到状态上限。请先对账或签发新主体。",
+      "conflict": "对象状态发生并发变更，请刷新后重试。",
       "disclosure_policy_conflict": "该范围已存在披露策略。",
       "disclosure_policy_not_found": "未找到该披露策略。",
       "dsn_binding_mismatch": "已存储的连接绑定与该请求不匹配。",
       "environment_not_found": "未找到该环境。",
+      "escalation_policy_conflict": "该团队下已存在同名升级策略。",
+      "escalation_policy_in_use": "该升级策略已被事故升级记录引用，无法删除。",
+      "escalation_policy_not_found": "未找到对应的升级策略，或超出您的权限范围。",
       "execution_already_exists": "该执行记录已存在。",
       "forbidden": "你没有权限访问这些数据。",
       "forbidden_header": "该请求使用了不允许的请求头。",
+      "governance_window_already_cancelled": "该治理窗口已被取消。",
+      "governance_window_not_found": "未找到对应的治理窗口，或该窗口超出当前访问范围。",
+      "im_actor_forbidden": "绑定的 ControlHub 操作员已停用或无权执行此 IM 审批动作。",
+      "im_callback_not_found": "未找到对应的 IM 交互回调配置。",
+      "im_callback_production_forbidden": "IM 交互审批仅允许用于非生产环境的低/中风险操作，生产环境审批已默认拒绝。",
+      "im_callback_rate_limited": "IM 回调请求过于频繁，请稍后重试。",
+      "im_identity_conflict": "该平台与租户下的 IM 身份绑定已存在。",
+      "im_identity_not_bound": "该外部 IM 用户尚未绑定到经管理员验证的 ControlHub 操作员。",
+      "im_identity_not_found": "未找到对应的用户 IM 身份绑定。",
+      "incident_invalid_transition": "当前事故状态不允许执行此流转操作。",
+      "incident_not_found": "未找到对应的事故，或超出您的权限范围。",
       "ingestion_conflict": "此次导入与当前库存冲突。请查看预览。",
       "ingestion_preview_stale": "导入预览已过期。请重新预览后再确认。",
       "internal_error": "服务器无法完成该请求。",
@@ -436,15 +467,24 @@
       "machine_credential_revoked": "该机器凭证已吊销。",
       "machine_scope_denied": "该机器凭证缺少所需范围。",
       "malformed_json": "请求体不是有效 JSON。",
+      "mfa_enrollment_required": "根据工作区安全策略，请先完成 TOTP 双因素认证绑定后再继续访问。",
       "mfa_required": "请输入验证器应用生成的 6 位动态验证码以完成登录。",
+      "mfa_required_by_policy": "当前工作区安全策略强制要求您的账号启用双因素认证，无法关闭 TOTP。如设备遗失，请妥善使用恢复码登录。",
       "not_found": "未找到请求的资源。",
+      "oncall_override_conflict": "该顶班时间窗口与现有顶班记录存在重叠。",
+      "oncall_override_not_found": "未找到对应的顶班记录，或超出您的权限范围。",
+      "oncall_schedule_conflict": "该团队下已存在同名值班排班。",
+      "oncall_schedule_in_use": "该值班排班正被升级策略引用，无法删除。",
+      "oncall_schedule_not_found": "未找到对应的值班排班，或超出您的权限范围。",
       "owner_not_found": "未找到该负责人。",
       "page_out_of_range": "请求的页码超出结果范围。",
       "payload_too_large": "请求过大。",
       "pg_version_unsupported": "不支持该 PostgreSQL 服务器版本。",
+      "postmortem_draft_already_promoted": "该个人复盘草稿已采纳并发布至事故共享复盘。",
+      "postmortem_draft_not_found": "当前事故尚未保存个人复盘草稿。",
+      "probe_config_not_found": "该资源尚未配置健康探测规则。",
       "profile_not_supported": "该资源类型不支持这个画像字段。",
       "query_backend_error": "查询后端无法完成该请求。",
-      "query_rate_limited": "运行过于频繁，请稍后再试。",
       "query_binding_mismatch": "绑定的数据库对象已变更，请刷新后重试。",
       "query_connection_disabled": "该查询连接已停用。",
       "query_connection_not_found": "未找到该查询连接。",
@@ -456,6 +496,7 @@
       "query_not_allowed": "不允许执行该查询。",
       "query_object_definition_unsupported": "该对象不支持查看定义。",
       "query_object_not_found": "未找到该模式对象。",
+      "query_rate_limited": "运行过于频繁，请稍后再试。",
       "query_reference_not_witnessable": "无法验证所选引用以进行导航。",
       "query_result_disclosure_blocked": "查询被结果披露策略阻止。",
       "query_schema_not_usable": "该模式不可用于查询。",
@@ -465,13 +506,23 @@
       "relation_conflict": "该关系已存在。",
       "relation_not_found": "未找到该关系。",
       "relationship_map_not_supported": "该目标不支持关系图。",
-      "resource_archived": "该资源已归档。",
       "resource_alias_conflict": "该别名已属于此环境中的另一资源。",
+      "resource_archived": "该资源已归档。",
       "resource_conflict": "该资源已变化。请刷新后重试。",
       "resource_external_identifier_conflict": "该外部标识已属于另一资源。",
       "resource_name_conflict": "此环境中已存在同名资源。",
       "resource_not_found": "未找到该资源。",
       "result_contract_upgrade_required": "查询已执行，但由于客户端缺少所需的结果合同，结果未交付。请更新控制台客户端后重新运行查询。",
+      "runbook_approval_expired": "该受控编排执行审批已过期，请重新审批后再执行。",
+      "runbook_execution_invalid_state": "当前编排执行状态不支持执行该操作。",
+      "runbook_execution_not_found": "未找到对应的编排执行记录，或超出当前访问范围。",
+      "runbook_not_found": "未找到对应的受控编排，或超出当前访问范围。",
+      "runbook_not_published": "请先发布该受控编排版本，再发起执行请求。",
+      "runbook_slug_conflict": "已存在相同标识（slug）的受控编排。",
+      "runbook_target_conflict": "已存在同名的受控执行目标。",
+      "runbook_target_disabled": "绑定的受控执行目标当前已被停用。",
+      "runbook_target_in_use": "该执行目标正被现有编排或执行记录引用，无法删除。",
+      "runbook_target_not_found": "未找到对应的受控执行目标。",
       "saved_statement_not_found": "未找到该已保存查询。",
       "schema_backend_error": "无法连接目标数据库或读取元数据失败，请确认数据库可用后重试。",
       "schema_definition_not_supported": "该目标不支持表定义。",
@@ -484,57 +535,23 @@
       "self_action_forbidden": "不能对自己的账号执行该管理操作。",
       "self_approval_forbidden": "不能审批或驳回自己提交的访问申请。",
       "service_unavailable": "服务暂时不可用。",
-      "unauthorized": "认证失败。请重新登录。",
-      "unsupported_limit_offset_form": "不支持该分页写法。",
-      "user_email_conflict": "该邮箱已被注册。",
-      "validation_failed": "校验失败。请检查请求后重试。",
-      "webhook_delivery_not_found": "未找到对应的 Webhook 投递记录。",
-      "webhook_not_found": "未找到对应的治理 Webhook。",
-      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。",
-      "actor_mfa_enrollment_required": "启用管理员或全员 MFA 强制策略前，请先为当前管理员账号完成 TOTP 双因素认证绑定。",
-      "conflict": "对象状态发生并发变更，请刷新后重试。",
-      "mfa_enrollment_required": "根据工作区安全策略，请先完成 TOTP 双因素认证绑定后再继续访问。",
-      "mfa_required_by_policy": "当前工作区安全策略强制要求您的账号启用双因素认证，无法关闭 TOTP。如设备遗失，请妥善使用恢复码登录。",
+      "slo_conflict": "该服务下已存在同名或冲突的服务 SLO。",
+      "slo_not_found": "未找到对应的服务 SLO。",
+      "target_version_changed": "执行目标配置在审批后已变更，请针对最新目标版本重新审批后再执行。",
       "team_archived": "该团队已归档，无法继续修改。",
       "team_member_not_found": "未找到对应的团队成员。",
       "team_not_found": "未找到对应的团队。",
       "team_owner_conflict": "该资产负责人已绑定到其他团队。",
       "team_slug_conflict": "该团队标识符（slug）已被使用。",
-      "webhook_format_changed": "该 Webhook 的报文格式已在投递后发生变更，无法重放旧格式的历史投递记录。",
-      "alert_ingest_rate_limited": "告警接入频率已达上限，请稍后重试。",
-      "alert_integration_key_conflict": "告警集成标识冲突，已存在相同集成。",
-      "alert_integration_not_found": "未找到对应的告警集成。",
-      "alert_silence_not_found": "未找到对应的告警静默规则，或超出您的权限范围。",
-      "escalation_policy_conflict": "该团队下已存在同名升级策略。",
-      "escalation_policy_in_use": "该升级策略已被事故升级记录引用，无法删除。",
-      "escalation_policy_not_found": "未找到对应的升级策略，或超出您的权限范围。",
-      "incident_invalid_transition": "当前事故状态不允许执行此流转操作。",
-      "incident_not_found": "未找到对应的事故，或超出您的权限范围。",
-      "oncall_override_conflict": "该顶班时间窗口与现有顶班记录存在重叠。",
-      "oncall_override_not_found": "未找到对应的顶班记录，或超出您的权限范围。",
-      "oncall_schedule_conflict": "该团队下已存在同名值班排班。",
-      "oncall_schedule_in_use": "该值班排班正被升级策略引用，无法删除。",
-      "oncall_schedule_not_found": "未找到对应的值班排班，或超出您的权限范围。",
-      "probe_config_not_found": "该资源尚未配置健康探测规则。",
+      "unauthorized": "认证失败。请重新登录。",
+      "unsupported_limit_offset_form": "不支持该分页写法。",
       "unsupported_media_type": "不支持的媒体类型或压缩内容编码。",
-      "change_approval_expired": "该变更审批已过期，请在开始执行前重新审批。",
-      "change_freeze_active": "当前存在生效中的变更封网窗口，无法启动执行。请等待封网结束或由有权限的管理员执行紧急豁免。",
-      "change_invalid_transition": "当前变更单状态不支持执行该流转操作。",
-      "change_not_found": "未找到对应的变更单，或该变更单超出当前访问范围。",
-      "change_spec_changed": "变更内容在审批后发生了变化，请重新审核并审批最新版本。",
-      "governance_window_already_cancelled": "该治理窗口已被取消。",
-      "governance_window_not_found": "未找到对应的治理窗口，或该窗口超出当前访问范围。",
-      "runbook_approval_expired": "该受控编排执行审批已过期，请重新审批后再执行。",
-      "runbook_execution_invalid_state": "当前编排执行状态不支持执行该操作。",
-      "runbook_execution_not_found": "未找到对应的编排执行记录，或超出当前访问范围。",
-      "runbook_not_found": "未找到对应的受控编排，或超出当前访问范围。",
-      "runbook_not_published": "请先发布该受控编排版本，再发起执行请求。",
-      "runbook_slug_conflict": "已存在相同标识（slug）的受控编排。",
-      "runbook_target_conflict": "已存在同名的受控执行目标。",
-      "runbook_target_disabled": "绑定的受控执行目标当前已被停用。",
-      "runbook_target_in_use": "该执行目标正被现有编排或执行记录引用，无法删除。",
-      "runbook_target_not_found": "未找到对应的受控执行目标。",
-      "target_version_changed": "执行目标配置在审批后已变更，请针对最新目标版本重新审批后再执行。"
+      "user_email_conflict": "该邮箱已被注册。",
+      "validation_failed": "校验失败。请检查请求后重试。",
+      "webhook_delivery_not_found": "未找到对应的 Webhook 投递记录。",
+      "webhook_format_changed": "该 Webhook 的报文格式已在投递后发生变更，无法重放旧格式的历史投递记录。",
+      "webhook_not_found": "未找到对应的治理 Webhook。",
+      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。"
     }
   },
   "notFound": {
@@ -1104,6 +1121,18 @@
         "description": "配置 Alertmanager、Grafana、CloudMonitor 与通用入站告警通道及一次性接入密钥。",
         "adminAction": "管理告警集成",
         "nonAdminCopy": "由管理员管理。如需配置入站告警通道，请联系管理员。"
+      },
+      "imCallbacks": {
+        "title": "IM 交互审批回调",
+        "description": "配置 Slack、飞书、企业微信、钉钉的非生产环境交互审批回调，并维护经验证的操作员 IM 身份绑定。",
+        "adminAction": "管理 IM 回调",
+        "nonAdminCopy": "仅管理员可管理 IM 交互审批回调与身份绑定。"
+      },
+      "ciIntegrations": {
+        "title": "CI/CD 集成",
+        "description": "配置 GitHub Actions、GitLab CI、ArgoCD 及通用 CI Webhook 接入通道，自动关联发布记录与变更单。",
+        "adminAction": "管理 CI/CD 集成",
+        "nonAdminCopy": "仅管理员可管理 CI/CD Webhook 集成。"
       }
     }
   },
@@ -3260,6 +3289,10 @@
       "topology_qa": {
         "blastRadius": "分析爆炸半径与上下游依赖",
         "spof": "识别单点故障与风险节点"
+      },
+      "incident_triage": {
+        "triage": "关联影响面、近期变更并预演建议编排",
+        "draftPostmortem": "汇总故障证据并保存个人复盘草稿"
       }
     },
     "composer": {
@@ -3721,7 +3754,8 @@
     "teamScope": {
       "global": "全局（所有团队）",
       "team": "团队：{team}"
-    }
+    },
+    "imCallbacksLink": "IM 交互回调"
   },
   "mfaGate": {
     "bannerTitle": "需要完成双因素认证绑定",
@@ -4326,6 +4360,37 @@
       "openRunbook": "查看编排",
       "browseRunbooks": "浏览受控编排目录",
       "openChangeCenter": "前往变更中心"
+    },
+    "postmortemDraft": {
+      "toolbarTitle": "个人 / BYOA 复盘草稿",
+      "toolbarDescription": "草稿仅对本人可见，需由人类操作员核对差异后显式采纳为事故共享复盘。",
+      "checkButton": "检查草稿",
+      "checking": "检查中…",
+      "newDraftButton": "编写个人草稿",
+      "editDraftButton": "编辑草稿",
+      "closeEditorButton": "收起编辑器",
+      "emptyNotice": "当前事故下暂未找到你的个人复盘草稿。",
+      "promotedStatus": "你最近的个人复盘草稿已采纳为共享复盘。",
+      "promotedAtStatus": "个人复盘草稿已于 {time} 采纳并发布至共享复盘。",
+      "cancelButton": "取消",
+      "saveDraftButton": "保存个人草稿",
+      "savingDraft": "保存中…",
+      "fields": {
+        "summaryLabel": "草稿摘要",
+        "summaryPlaceholder": "概述故障影响范围、现象与恢复时间线…",
+        "rootCauseLabel": "草稿根因分析",
+        "rootCausePlaceholder": "记录技术根因及触发条件…",
+        "actionItemsLabel": "草稿后续改进项",
+        "actionItemsPlaceholder": "列出具体的防复发措施、负责人与截止日期…"
+      },
+      "validation": {
+        "contentRequired": "摘要、根因分析与改进项至少填写一项。"
+      },
+      "feedback": {
+        "saved": "已私密保存个人复盘草稿。",
+        "promoted": "已将个人草稿采纳并发布至事故共享复盘。",
+        "discarded": "已丢弃个人复盘草稿。"
+      }
     }
   },
   "oncall": {
@@ -5457,7 +5522,8 @@
         "k8s": "Kubernetes",
         "host": "主机",
         "collector": "采集器",
-        "manual": "手工导入"
+        "manual": "手工导入",
+        "cloud": "云平台"
       },
       "statuses": {
         "completed": "已完成",
@@ -5477,6 +5543,329 @@
         "status": "状态",
         "completedAt": "完成时间"
       }
+    },
+    "slos": {
+      "title": "服务 SLO 与错误预算",
+      "description": "基于健康探测、事故与变更数据实时计算服务级别目标，无样本时如实展示“暂无数据”。",
+      "createButton": "新建 SLO",
+      "emptyTitle": "尚未配置服务 SLO",
+      "emptyDescription": "为活跃服务创建可用性、MTTR 或变更失败率 SLO，以持续追踪实时错误预算。",
+      "pausedBadge": "已暂停",
+      "filters": {
+        "sliKind": "按 SLI 类型筛选",
+        "allSliKinds": "全部 SLI 类型",
+        "status": "按状态筛选",
+        "allStates": "全部状态",
+        "activeOnly": "仅启用",
+        "pausedOnly": "仅暂停"
+      },
+      "sliKinds": {
+        "probe_availability": "探测可用性",
+        "incident_availability": "事故可用性",
+        "incident_mttr": "事故 MTTR",
+        "change_failure_rate": "变更失败率"
+      },
+      "severityFilters": {
+        "p1_only": "仅 P1",
+        "p1_p2": "P1 与 P2",
+        "all": "全部等级"
+      },
+      "summary": {
+        "healthy": "健康 {count}",
+        "warning": "告警 {count}",
+        "exhausted": "耗尽 {count}",
+        "noData": "暂无数据 {count}"
+      },
+      "actions": {
+        "editAria": "编辑 SLO {name}",
+        "deleteAria": "删除 SLO {name}"
+      },
+      "feedback": {
+        "created": "已创建服务 SLO“{name}”。",
+        "updated": "已更新服务 SLO“{name}”。",
+        "deleted": "已删除服务 SLO“{name}”。"
+      },
+      "validation": {
+        "serviceRequired": "请选择一个活跃服务 CI。",
+        "nameRequired": "请输入 SLO 名称。",
+        "targetInvalid": "请输入有效的目标数值。",
+        "targetPercentRange": "百分比目标必须严格大于 0 且小于 100（如 99.9）。",
+        "targetSecondsRange": "MTTR 目标必须在 1 至 604800 秒之间。",
+        "burnRateInvalid": "消耗速率阈值必须在 0 至 100 之间，且快烧阈值不小于慢烧阈值。"
+      },
+      "dialog": {
+        "createTitle": "新建服务 SLO",
+        "editTitle": "编辑服务 SLO",
+        "createDescription": "为活跃服务 CI 绑定滚动窗口可用性、MTTR 或变更失败率目标。",
+        "editDescription": "更新目标值、事故等级筛选、消耗速率阈值或启用状态。",
+        "serviceLabel": "关联服务 CI",
+        "selectServicePlaceholder": "请选择服务…",
+        "immutableHint": "创建后不可更改关联服务、SLI 类型与滚动窗口。",
+        "nameLabel": "目标名称",
+        "namePlaceholder": "结算 API 99.9% 可用性",
+        "descriptionLabel": "说明（可选）",
+        "descriptionPlaceholder": "统计生产环境 HTTP 健康探测可用性。",
+        "sliKindLabel": "SLI 类型",
+        "windowLabel": "滚动窗口",
+        "windowOption": "{days} 天",
+        "targetPercentLabel": "目标值（%）",
+        "targetPercentHint": "严格介于 0 到 100 之间（如可用性 99.9，变更失败率上限 5）。",
+        "targetSecondsLabel": "目标 MTTR（秒）",
+        "targetSecondsHint": "恢复中位数目标秒数（1 – 604800）。",
+        "severityFilterLabel": "事故等级范围",
+        "burnFastLabel": "快烧阈值（1 小时）",
+        "burnSlowLabel": "慢烧阈值（6 小时）",
+        "activeLabel": "启用该 SLO",
+        "cancel": "取消",
+        "createSubmit": "创建 SLO",
+        "saveChanges": "保存更改",
+        "saving": "保存中…"
+      },
+      "deleteDialog": {
+        "title": "删除服务 SLO？",
+        "description": "确认删除“{name}”？历史探测记录与事故数据不受影响。",
+        "confirm": "确认删除",
+        "deleting": "删除中…"
+      }
+    }
+  },
+  "imCallbacks": {
+    "eyebrow": "治理与集成",
+    "title": "IM 交互审批回调",
+    "description": "接入经加密签名验证的 Slack、飞书、企业微信与钉钉交互回调，用于非生产环境审批流。",
+    "backToSettings": "返回设置",
+    "restrictedTitle": "需要管理员权限",
+    "restrictedDescription": "仅管理员可配置 IM 交互审批回调或维护操作员 IM 身份绑定。",
+    "rewrapButton": "重加密 Vault 密钥",
+    "createButton": "新建 IM 回调",
+    "nonProdNoticeTitle": "非生产安全边界（ADR-7）",
+    "nonProdNoticeDescription": "IM 交互回调严格限定于非生产环境（staging、development、test）的低/中风险审批。生产环境审批、高风险变更与自审批均默认拒绝，且所有外部 IM 用户必须先在下方完成管理员验证的租户级身份绑定。",
+    "listTitle": "回调通道",
+    "listDescription": "所有密钥均通过 Vault AES-256-GCM AAD 按行加密存储，保存后永不回显明文。",
+    "emptyTitle": "尚未配置 IM 回调通道",
+    "emptyDescription": "添加 Slack、飞书、企业微信或钉钉回调通道以校验入站非生产审批请求。",
+    "status": {
+      "active": "已启用",
+      "paused": "已暂停"
+    },
+    "badges": {
+      "signingSecretSealed": "签名密钥已加密",
+      "verificationTokenSealed": "校验令牌已加密"
+    },
+    "meta": {
+      "tenant": "租户 / 工作区 ID",
+      "lastReceived": "最近接收",
+      "never": "从未接收"
+    },
+    "actions": {
+      "copyUrl": "复制回调地址",
+      "copied": "已复制",
+      "enable": "启用",
+      "disable": "停用",
+      "edit": "编辑",
+      "delete": "删除"
+    },
+    "validation": {
+      "nameRequired": "请输入通道名称。",
+      "tenantRequired": "请输入预期租户 / 工作区 ID。",
+      "signingSecretRequired": "创建回调通道时必须填写签名密钥。"
+    },
+    "feedback": {
+      "created": "已创建 IM 回调通道“{name}”。",
+      "updated": "已更新 IM 回调通道“{name}”。",
+      "enabled": "已启用 IM 回调通道“{name}”。",
+      "disabled": "已停用 IM 回调通道“{name}”。",
+      "deleted": "已删除 IM 回调通道“{name}”。",
+      "rewrapped": "Vault 密钥重加密完成（主密钥 {keyId}）：已重加密 {rewrapped} 条，跳过 {skipped} 条（共 {total} 条）。"
+    },
+    "dialog": {
+      "createTitle": "新建 IM 回调通道",
+      "editTitle": "编辑 IM 回调通道",
+      "createDescription": "注册企业 IM 工作区以接收非生产环境交互式审批回调。",
+      "editDescription": "更新租户绑定、启用状态，或轮换只写签名密钥。",
+      "nameLabel": "通道名称",
+      "namePlaceholder": "预发环境 SRE 审批（Slack）",
+      "providerLabel": "IM 平台",
+      "tenantLabel": "预期租户 / 工作区 ID",
+      "tenantPlaceholder": "T0123456789",
+      "signingSecretLabel": "签名密钥（只写）",
+      "signingSecretPlaceholder": "输入 IM 平台签名密钥",
+      "signingSecretEditPlaceholder": "留空则保留现有加密密钥",
+      "signingSecretHint": "保存后立即进入 Vault 加密托管，永不再显示明文。",
+      "verificationTokenLabel": "校验令牌 / AES 密钥（可选）",
+      "verificationTokenPlaceholder": "飞书 / 企业微信可选校验令牌",
+      "verificationTokenEditPlaceholder": "留空则保留现有加密令牌",
+      "verificationTokenHint": "用于飞书或企业微信的可选二次校验令牌或回调加密密钥。",
+      "clearVerificationToken": "清除已存储的校验令牌",
+      "activeLabel": "启用回调通道",
+      "cancel": "取消",
+      "createSubmit": "创建通道",
+      "saveChanges": "保存更改",
+      "saving": "保存中…"
+    },
+    "deleteDialog": {
+      "title": "删除 IM 回调通道？",
+      "description": "确认删除“{name}”？后续发往该地址的回调将被拒绝。",
+      "confirm": "确认删除",
+      "deleting": "删除中…"
+    },
+    "rewrapDialog": {
+      "title": "重加密 IM 回调 Vault 密钥？",
+      "description": "使用当前活跃的 Vault 主密钥重新加密所有已存储的 IM 回调签名密钥与校验令牌。",
+      "confirm": "确认重加密",
+      "rewrapping": "重加密中…"
+    },
+    "identities": {
+      "title": "经验证的操作员 IM 身份绑定",
+      "description": "将 ControlHub 操作员与显式租户作用域的外部 IM 用户 ID 绑定，确保入站回调严格执行实时 RBAC 与双人审批分离。",
+      "filterProvider": "按 IM 平台筛选绑定",
+      "allProviders": "全部 IM 平台",
+      "createButton": "绑定 IM 身份",
+      "emptyTitle": "尚未配置 IM 身份绑定",
+      "emptyDescription": "接收交互审批回调前，请至少绑定一位操作员的外部 IM 用户 ID。",
+      "deleteAction": "解除身份绑定",
+      "columns": {
+        "operator": "ControlHub 操作员",
+        "providerIdentity": "平台与显示名",
+        "tenant": "租户 / 工作区 ID",
+        "externalUserId": "外部用户 ID",
+        "boundAt": "绑定时间",
+        "actions": "操作"
+      },
+      "validation": {
+        "userRequired": "请选择 ControlHub 操作员。",
+        "tenantRequired": "请输入外部租户 / 工作区 ID。",
+        "externalUserRequired": "请输入外部 IM 用户 ID。"
+      },
+      "feedback": {
+        "created": "已绑定外部 IM 身份“{externalUserId}”。",
+        "deleted": "已解除外部 IM 身份“{externalUserId}”。"
+      },
+      "dialog": {
+        "title": "绑定操作员 IM 身份",
+        "description": "验证并将 ControlHub 操作员关联到其租户绑定的企业 IM 用户标识。",
+        "userLabel": "ControlHub 操作员",
+        "userPlaceholder": "请选择操作员…",
+        "providerLabel": "IM 平台",
+        "tenantLabel": "外部租户 / 工作区 ID",
+        "tenantPlaceholder": "T0123456789",
+        "externalUserLabel": "外部 IM 用户 ID",
+        "externalUserPlaceholder": "U0123456789 / ou_xxxx",
+        "displayHandleLabel": "显示别名（可选）",
+        "displayHandlePlaceholder": "@oncall-alice",
+        "cancel": "取消",
+        "submit": "确认绑定",
+        "saving": "绑定中…"
+      },
+      "deleteDialog": {
+        "title": "解除 IM 身份绑定？",
+        "description": "确认解除外部 IM 用户“{externalUserId}”的绑定？解除后该用户将无法通过 IM 审批。",
+        "confirm": "确认解除",
+        "deleting": "解除中…"
+      }
+    }
+  },
+  "ciIntegrations": {
+    "eyebrow": "治理与集成",
+    "title": "CI/CD Webhook 集成",
+    "description": "接入经过鉴权的 GitHub Actions、GitLab CI、ArgoCD 与通用流水线发布回执，严格执行环境边界控制。",
+    "backToSettings": "返回设置",
+    "restrictedTitle": "需要管理员权限",
+    "restrictedDescription": "仅管理员可配置 CI/CD Webhook 集成。",
+    "rewrapButton": "重加密 Vault 密钥",
+    "createButton": "新建 CI 集成",
+    "securityNoteTitle": "一次性 chci_ 密钥与 Vault 加密托管（ADR-8）",
+    "securityNoteDescription": "每个集成仅在创建时返回一次 chci_ 明文密钥，服务端以 SHA-256 摘要与 Vault AES-256-GCM 密文存储，刷新或关闭后永不再回显。发布回执严格校验环境限制与 HTTPS 来源前缀，绝不绕过变更审批或封网限制。",
+    "listTitle": "已配置的 CI/CD 通道",
+    "listDescription": "将下方公网接入地址配置到流水线中，并使用一次性 chci_ 密钥完成鉴权。",
+    "emptyTitle": "尚未配置 CI/CD 集成",
+    "emptyDescription": "创建 GitHub Actions、GitLab CI、ArgoCD 或通用 CI 集成以自动记录服务发布回执。",
+    "status": {
+      "enabled": "已启用",
+      "disabled": "已禁用"
+    },
+    "badges": {
+      "autoIncident": "发布失败自动建事故"
+    },
+    "meta": {
+      "allowedEnv": "允许环境",
+      "defaultEnv": "默认环境",
+      "defaultTeam": "默认归属团队",
+      "sourcePrefix": "允许来源 URL 前缀",
+      "lastReceived": "最近接收",
+      "never": "从未接收"
+    },
+    "actions": {
+      "copyUrl": "复制接入地址",
+      "copied": "已复制",
+      "enable": "启用",
+      "disable": "停用",
+      "edit": "编辑",
+      "delete": "删除"
+    },
+    "validation": {
+      "nameRequired": "请输入集成名称。"
+    },
+    "feedback": {
+      "created": "已创建 CI/CD 集成“{name}”。请在关闭前复制一次性密钥。",
+      "updated": "已更新 CI/CD 集成“{name}”。",
+      "enabled": "已启用 CI/CD 集成“{name}”。",
+      "disabled": "已禁用 CI/CD 集成“{name}”。",
+      "deleted": "已删除 CI/CD 集成“{name}”。",
+      "rewrapped": "Vault 密钥重加密完成（主密钥 {keyId}）：已重加密 {rewrapped} 条，跳过 {skipped} 条（共 {total} 条）。"
+    },
+    "dialog": {
+      "createTitle": "新建 CI/CD 集成",
+      "editTitle": "编辑 CI/CD 集成",
+      "createDescription": "为流水线平台分配独立 Webhook 接入地址与一次性 chci_ 密钥。",
+      "editDescription": "更新环境隔离范围、来源 URL 前缀、失败建事故策略或启用状态。",
+      "nameLabel": "集成名称",
+      "namePlaceholder": "GitHub Actions — 结算服务生产发布",
+      "providerLabel": "CI/CD 平台",
+      "allowedEnvLabel": "允许环境（安全边界）",
+      "defaultEnvLabel": "默认环境",
+      "defaultTeamLabel": "默认团队（用于自动建事故）",
+      "anyOption": "任意环境",
+      "noneOption": "无",
+      "sourcePrefixLabel": "允许来源 URL 前缀（可选）",
+      "sourcePrefixPlaceholder": "https://github.com/acme/",
+      "autoIncidentLabel": "发布失败时自动创建事故",
+      "autoIncidentHint": "启用后，流水线回报失败发布时将自动创建并关联对应服务的事故单。",
+      "activeLabel": "启用该集成",
+      "cancel": "取消",
+      "createSubmit": "创建集成",
+      "saveChanges": "保存更改",
+      "saving": "保存中…"
+    },
+    "secretDialog": {
+      "title": "请立即复制一次性 CI 密钥",
+      "description": "请将“{name}”的接入地址与 chci_ 密钥保存到 CI/CD 密钥库中。",
+      "onceWarning": "此 chci_ 明文密钥仅在创建时显示一次，刷新页面或关闭对话框后将无法再次查看。",
+      "intakeUrlLabel": "Webhook 接入地址",
+      "secretLabel": "一次性 CI 密钥",
+      "copy": "复制",
+      "copied": "已复制",
+      "authHintTitle": "平台鉴权请求头说明",
+      "providerHints": {
+        "github_actions": "在 GitHub Webhook Secret 中配置此密钥，使用 X-Hub-Signature-256（sha256=HMAC-SHA256）验签。",
+        "gitlab_ci": "在 GitLab Webhook 中通过 X-Gitlab-Token 请求头传递此密钥。",
+        "argocd": "在 ArgoCD Notifications 中通过 Authorization: Bearer <密钥> 请求头传递此密钥。",
+        "generic": "发送 X-ControlHub-Timestamp（Unix 秒）与 X-ControlHub-Signature-256（sha256=HMAC(密钥, timestamp.body)）。"
+      },
+      "acknowledgeCheckbox": "我已复制并安全保存此一次性 chci_ 密钥。",
+      "doneButton": "完成"
+    },
+    "deleteDialog": {
+      "title": "删除 CI/CD 集成？",
+      "description": "确认删除“{name}”？已关联历史发布记录的集成无法删除，请改为禁用。",
+      "confirm": "确认删除",
+      "deleting": "删除中…"
+    },
+    "rewrapDialog": {
+      "title": "重加密 CI/CD 集成 Vault 密钥？",
+      "description": "使用当前活跃的 Vault 主密钥重新加密所有已存储的 CI/CD 集成密钥。",
+      "confirm": "确认重加密",
+      "rewrapping": "重加密中…"
     }
   }
 }

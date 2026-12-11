@@ -26,6 +26,7 @@ import { getSREMetrics, getSRETrends } from "@/services/sre";
 import { listPublicTeams } from "@/services/teams";
 import type { SRETier, SREWindow } from "@/types/sre";
 import { DiscoveryRunsPanel } from "./discovery-runs-panel";
+import { ServiceSlosPanel } from "./service-slos-panel";
 
 const WINDOWS: readonly SREWindow[] = ["7d", "30d", "90d"];
 const TIERS: readonly SRETier[] = [
@@ -198,6 +199,7 @@ export function SreDashboardPage() {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["sre-metrics"] }),
       queryClient.invalidateQueries({ queryKey: ["sre-trends"] }),
+      queryClient.invalidateQueries({ queryKey: ["sre-slos"] }),
       queryClient.invalidateQueries({ queryKey: ["sre-discovery-runs"] }),
     ]);
   }
@@ -500,6 +502,11 @@ export function SreDashboardPage() {
           />
         </div>
       )}
+
+      <ServiceSlosPanel
+        environmentId={envFilter ? Number(envFilter) : undefined}
+        environments={environments}
+      />
 
       <DiscoveryRunsPanel
         environmentId={envFilter ? Number(envFilter) : undefined}

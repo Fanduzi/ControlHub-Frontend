@@ -10,6 +10,9 @@ import type {
   IncidentListResponse,
   IncidentPostmortemRequest,
   IncidentTimelineEvent,
+  PostmortemDraft,
+  PostmortemDraftPromoteResponse,
+  PostmortemDraftUpsertRequest,
 } from "@/types/incident";
 
 export function listIncidents(
@@ -177,4 +180,59 @@ export function expireAlertSilence(id: number): Promise<void> {
   return apiClient<void>(`/alert-silences/${id}`, {
     method: "DELETE",
   });
+}
+
+export async function getPostmortemDraft(
+  incidentId: number,
+  options?: { signal?: AbortSignal },
+): Promise<PostmortemDraft | null> {
+  try {
+    return await (options?.signal
+      ? apiClient<PostmortemDraft>(`/incidents/${incidentId}/postmortem-draft`, {
+          signal: options.signal,
+        })
+      : apiClient<PostmortemDraft>(`/incidents/${incidentId}/postmortem-draft`));
+  } catch (error) {
+    if (
+      error instanceof ApiError &&
+      error.status === 404 &&
+      error.code === "postmortem_draft_not_found"
+    ) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+export function upsertPostmortemDraft(
+  incidentId: number,
+  input: PostmortemDraftUpsertRequest,
+): Promise<PostmortemDraft> {
+  const body: PostmortemDraftUpsertRequest = {};
+  if (input.summary !== undefined) body.summary = input.summary;
+  if (input.rootCause !== undefined) body.rootCause = input.rootCause;
+  if (input.actionItems !== undefined) body.actionItems = input.actionItems;
+  if (input.evidence !== undefined) body.evidence = input.evidence;
+  return apiClient<PostmortemDraft>(`/incidents/${incidentId}/postmortem-draft`, {
+    method: "PUT",
+    body: JSON.stringify(body),
+  });
+}
+
+export function deletePostmortemDraft(incidentId: number): Promise<void> {
+  return apiClient<void>(`/incidents/${incidentId}/postmortem-draft`, {
+    method: "DELETE",
+  });
+}
+
+export function promotePostmortemDraft(
+  incidentId: number,
+): Promise<PostmortemDraftPromoteResponse> {
+  return apiClient<PostmortemDraftPromoteResponse>(
+    `/incidents/${incidentId}/postmortem-draft/promote`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+    },
+  );
 }
