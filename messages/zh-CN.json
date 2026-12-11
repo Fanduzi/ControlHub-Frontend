@@ -265,6 +265,18 @@
     "alertIntegrations": {
       "title": "告警集成",
       "description": "入站告警 Webhook 接入与通道密钥管理"
+    },
+    "changes": {
+      "title": "变更中心",
+      "description": "变更单、双人审批、变更日历与封网窗口"
+    },
+    "runbooks": {
+      "title": "受控编排",
+      "description": "受控 SOP、预演检查、受控目标与审批执行"
+    },
+    "sreDashboard": {
+      "title": "SRE 运营大盘",
+      "description": "企业级 MTTA、MTTR、变更可靠性与自动发现流水"
     }
   },
   "shell": {
@@ -504,7 +516,25 @@
       "oncall_schedule_in_use": "该值班排班正被升级策略引用，无法删除。",
       "oncall_schedule_not_found": "未找到对应的值班排班，或超出您的权限范围。",
       "probe_config_not_found": "该资源尚未配置健康探测规则。",
-      "unsupported_media_type": "不支持的媒体类型或压缩内容编码。"
+      "unsupported_media_type": "不支持的媒体类型或压缩内容编码。",
+      "change_approval_expired": "该变更审批已过期，请在开始执行前重新审批。",
+      "change_freeze_active": "当前存在生效中的变更封网窗口，无法启动执行。请等待封网结束或由有权限的管理员执行紧急豁免。",
+      "change_invalid_transition": "当前变更单状态不支持执行该流转操作。",
+      "change_not_found": "未找到对应的变更单，或该变更单超出当前访问范围。",
+      "change_spec_changed": "变更内容在审批后发生了变化，请重新审核并审批最新版本。",
+      "governance_window_already_cancelled": "该治理窗口已被取消。",
+      "governance_window_not_found": "未找到对应的治理窗口，或该窗口超出当前访问范围。",
+      "runbook_approval_expired": "该受控编排执行审批已过期，请重新审批后再执行。",
+      "runbook_execution_invalid_state": "当前编排执行状态不支持执行该操作。",
+      "runbook_execution_not_found": "未找到对应的编排执行记录，或超出当前访问范围。",
+      "runbook_not_found": "未找到对应的受控编排，或超出当前访问范围。",
+      "runbook_not_published": "请先发布该受控编排版本，再发起执行请求。",
+      "runbook_slug_conflict": "已存在相同标识（slug）的受控编排。",
+      "runbook_target_conflict": "已存在同名的受控执行目标。",
+      "runbook_target_disabled": "绑定的受控执行目标当前已被停用。",
+      "runbook_target_in_use": "该执行目标正被现有编排或执行记录引用，无法删除。",
+      "runbook_target_not_found": "未找到对应的受控执行目标。",
+      "target_version_changed": "执行目标配置在审批后已变更，请针对最新目标版本重新审批后再执行。"
     }
   },
   "notFound": {
@@ -3608,7 +3638,14 @@
       "incident_acknowledged": "事故已认领",
       "incident_mitigated": "事故已缓解",
       "incident_resolved": "事故已解决",
-      "incident_escalated": "事故已升级"
+      "incident_escalated": "事故已升级",
+      "change_approved": "变更单已审批",
+      "change_started": "变更单开始执行",
+      "change_completed": "变更单已完成",
+      "change_freeze_override": "变更封网紧急豁免",
+      "runbook_executed": "受控编排已执行",
+      "governance_window_created": "治理窗口已创建",
+      "governance_window_cancelled": "治理窗口已取消"
     },
     "deliveries": {
       "title": "投递历史",
@@ -4260,6 +4297,25 @@
       "saveButton": "保存复盘",
       "saving": "保存中...",
       "saved": "复盘已保存。"
+    },
+    "suggestedRunbooks": {
+      "title": "推荐 SOP 与关联运维记录",
+      "description": "按告警规则或资源类型自动匹配的已发布受控编排，以及关联的变更单与编排记录。",
+      "suggestedSectionTitle": "推荐 SOP 与受控编排",
+      "suggestedEmpty": "暂无匹配当前事故告警规则或资源类型的已发布受控编排。",
+      "approvalRequired": "需审批",
+      "matchedBy": "匹配依据：{reason}",
+      "inspectDryRun": "查看 / 预演",
+      "linkedOpsSectionTitle": "关联变更与编排",
+      "linkedOpsEmpty": "当前事故暂未关联变更单或受控编排记录。",
+      "linkTypes": {
+        "change": "变更单",
+        "runbook": "受控编排"
+      },
+      "openChange": "查看变更单",
+      "openRunbook": "查看编排",
+      "browseRunbooks": "浏览受控编排目录",
+      "openChangeCenter": "前往变更中心"
     }
   },
   "oncall": {
@@ -4636,6 +4692,667 @@
         "pattern": "格式不符合要求（{pattern}）。",
         "invalid_enum": "请选择允许的枚举值之一。",
         "invalid_boolean": "必须为布尔值。"
+      }
+    }
+  },
+  "changes": {
+    "eyebrow": "企业运维",
+    "title": "变更中心",
+    "description": "统一管理受控变更单、双人分离审批、变更日历与变更封网窗口。",
+    "newChangeButton": "新建变更单",
+    "refresh": "刷新",
+    "inspect": "查看详情",
+    "manageWindows": "管理治理窗口",
+    "emptyTitle": "暂无变更单",
+    "emptyDescription": "创建变更草稿或调整筛选条件以查看变更记录。",
+    "tabs": {
+      "ariaLabel": "变更中心视图",
+      "requests": "变更单",
+      "calendar": "变更日历",
+      "windows": "封网与维护窗口"
+    },
+    "kpis": {
+      "pendingApproval": "待审批",
+      "approvedScheduled": "已审批 / 待执行",
+      "executing": "执行中",
+      "activeFreezes": "生效中的封网窗口"
+    },
+    "filters": {
+      "searchPlaceholder": "搜索变更编号、标题或说明...",
+      "status": "状态筛选",
+      "allStatuses": "全部状态",
+      "riskLevel": "风险等级筛选",
+      "allRisks": "全部风险等级",
+      "team": "团队筛选",
+      "allTeams": "全部团队",
+      "environment": "环境筛选",
+      "allEnvironments": "全部环境"
+    },
+    "columns": {
+      "change": "变更单",
+      "type": "类型",
+      "risk": "风险等级",
+      "status": "状态",
+      "scope": "范围",
+      "plannedWindow": "计划时间",
+      "actions": "操作"
+    },
+    "statuses": {
+      "draft": "草稿",
+      "pending_approval": "待审批",
+      "approved": "已审批",
+      "executing": "执行中",
+      "completed": "已完成",
+      "failed": "执行失败",
+      "rolled_back": "已回滚",
+      "rejected": "已驳回",
+      "cancelled": "已取消"
+    },
+    "riskLevels": {
+      "low": "低风险",
+      "medium": "中风险",
+      "high": "高风险",
+      "critical": "极高风险"
+    },
+    "types": {
+      "deployment": "应用发布",
+      "config": "配置变更",
+      "database_ddl": "数据库 DDL",
+      "infrastructure": "基础设施",
+      "runbook": "受控编排",
+      "other": "其他"
+    },
+    "feedback": {
+      "created": "已创建变更草稿 {key}。",
+      "updated": "已更新变更草稿 {key}。"
+    },
+    "form": {
+      "createTitle": "新建变更单",
+      "createDescription": "创建包含影响范围、风险等级、计划窗口和回滚方案的受控变更单。",
+      "editTitle": "编辑草稿 {key}",
+      "editDescription": "在提交双人审批前更新变更单内容。",
+      "fields": {
+        "title": "标题",
+        "changeType": "变更类型",
+        "riskLevel": "风险等级",
+        "description": "变更描述与实施计划",
+        "environment": "环境",
+        "team": "负责团队",
+        "resource": "目标 CI / 资源",
+        "linkedIncidentId": "关联事故 ID（可选）",
+        "plannedStartUtc": "计划开始时间 (UTC)",
+        "plannedEndUtc": "计划结束时间 (UTC)",
+        "rollbackPlan": "回滚方案"
+      },
+      "placeholders": {
+        "title": "例如：调整 checkout-api 数据库连接池上限",
+        "description": "说明变更范围、验证步骤与业务影响...",
+        "linkedIncidentId": "例如：42",
+        "rollbackPlan": "健康检查异常时的安全回滚步骤..."
+      },
+      "options": {
+        "unscoped": "全局 / 不限环境",
+        "noTeam": "不绑定团队",
+        "noResource": "不绑定具体资源"
+      },
+      "validation": {
+        "titleRequired": "请填写变更标题。",
+        "descriptionRequired": "请填写变更描述。",
+        "invalidSchedule": "请提供有效的 UTC 计划时间。",
+        "endAfterStart": "计划结束时间必须晚于开始时间。"
+      },
+      "cancel": "取消",
+      "createDraft": "创建草稿",
+      "saveChanges": "保存草稿",
+      "saving": "保存中..."
+    },
+    "detail": {
+      "loadingTitle": "变更单详情",
+      "loadingDescription": "正在加载变更单详情...",
+      "notFound": "未找到对应变更单。",
+      "actionsTitle": "生命周期操作",
+      "twoPersonNotice": "遵循双人职责分离原则：审批人不能与申请人相同。",
+      "freezeOverrideApplied": "已记录管理员紧急封网豁免",
+      "freezeBlockedGuidance": "当前存在生效中的变更封网窗口。非申请人的授权管理员可填写紧急理由执行单次封网豁免。",
+      "fields": {
+        "plannedWindow": "计划窗口",
+        "requester": "申请人",
+        "approved": "审批人",
+        "approvalExpires": "审批有效期至",
+        "linkedIncident": "关联事故",
+        "resource": "关联资源",
+        "rollbackPlan": "回滚方案",
+        "rejectionReason": "驳回原因",
+        "outcomeSummary": "执行结果摘要",
+        "approvalTtlHours": "审批有效期（小时）",
+        "completeOutcome": "完成结果",
+        "cancelReason": "取消原因"
+      },
+      "placeholders": {
+        "rejectionReason": "驳回原因（可选）...",
+        "freezeOverrideReason": "请填写紧急豁免理由（不少于 10 个字符）...",
+        "outcomeSummary": "验证结论或回滚说明...",
+        "cancelReason": "取消原因（可选）..."
+      },
+      "outcomes": {
+        "completed": "执行成功",
+        "failed": "执行失败",
+        "rolled_back": "已回滚"
+      },
+      "actions": {
+        "editDraft": "编辑草稿",
+        "submit": "提交审批",
+        "submitting": "提交中...",
+        "approve": "批准变更",
+        "approving": "审批中...",
+        "reject": "驳回",
+        "rejecting": "驳回中...",
+        "emergencyFreezeOverride": "紧急封网豁免（管理员且非申请人）",
+        "start": "开始执行",
+        "starting": "启动中...",
+        "complete": "记录完成结果",
+        "completing": "提交中...",
+        "cancel": "取消变更",
+        "cancelling": "取消中..."
+      },
+      "feedback": {
+        "submitted": "已提交 {key} 等待审批。",
+        "approved": "已批准变更 {key}。",
+        "rejected": "已驳回变更 {key}。",
+        "started": "已开始执行变更 {key}。",
+        "completed": "已记录变更 {key} 的完成结果。",
+        "cancelled": "已取消变更 {key}。"
+      }
+    },
+    "windows": {
+      "title": "变更封网与维护窗口",
+      "description": "在封网期间拦截高风险变更，或规划受控的维护窗口。",
+      "createButton": "新建窗口",
+      "cancelWindow": "取消窗口",
+      "cancelling": "取消中...",
+      "globalScope": "全局范围",
+      "emptyTitle": "暂无治理窗口",
+      "emptyDescription": "创建变更封网或维护窗口以约束运维窗口期。",
+      "kinds": {
+        "change_freeze": "变更封网",
+        "maintenance_window": "维护窗口"
+      },
+      "states": {
+        "active": "生效中",
+        "scheduled": "已计划",
+        "ended": "已结束",
+        "cancelled": "已取消"
+      },
+      "flags": {
+        "blockChanges": "拦截变更",
+        "suppressAlerts": "抑制告警",
+        "overrideAllowed": "允许紧急豁免"
+      },
+      "filters": {
+        "kind": "窗口类型筛选",
+        "allKinds": "全部类型",
+        "environment": "环境筛选",
+        "allEnvironments": "全部环境",
+        "team": "团队筛选",
+        "allTeams": "全部团队",
+        "activeOnly": "仅看生效中"
+      },
+      "columns": {
+        "window": "窗口名称",
+        "kind": "类型",
+        "scope": "范围",
+        "policy": "治理策略",
+        "schedule": "起止时间",
+        "state": "状态",
+        "actions": "操作"
+      },
+      "feedback": {
+        "created": "已创建治理窗口“{name}”。",
+        "cancelled": "已取消治理窗口“{name}”。"
+      },
+      "validation": {
+        "nameRequired": "请填写窗口名称。",
+        "invalidRange": "结束时间必须晚于开始时间。"
+      },
+      "dialog": {
+        "title": "新建治理窗口",
+        "description": "配置受控的变更封网（拦截变更与写操作编排，绝不抑制告警）或维护窗口。",
+        "kind": "窗口类型",
+        "freezeInvariant": "变更封网约束：始终强制 blockChanges=true 且 suppressAlerts=false（保持告警值守通畅，最长 90 天）。",
+        "allowEmergencyOverride": "允许授权管理员执行单次紧急豁免",
+        "name": "窗口名称",
+        "namePlaceholder": "例如：节假日生产封网",
+        "environment": "环境",
+        "team": "团队",
+        "anyTeam": "不限团队",
+        "resource": "资源",
+        "anyResource": "不限资源",
+        "windowUtc": "UTC 起止时间",
+        "startsAtUtc": "开始时间 (UTC)",
+        "endsAtUtc": "结束时间 (UTC)",
+        "reason": "原因说明",
+        "reasonPlaceholder": "说明设立该治理窗口的原因...",
+        "cancel": "取消",
+        "submit": "创建窗口",
+        "submitting": "创建中..."
+      }
+    }
+  },
+  "runbooks": {
+    "eyebrow": "受控自动化",
+    "title": "受控编排与 SOP",
+    "description": "编写不可变版本 SOP，通过预演评估爆炸半径与封网拦截，并对受控目标发起类型化审批执行。",
+    "createButton": "新建编排",
+    "refresh": "刷新",
+    "inspect": "查看详情",
+    "globalBadge": "全局",
+    "emptyTitle": "暂无受控编排",
+    "emptyDescription": "创建受控 SOP 或类型化编排，或调整筛选条件。",
+    "tabs": {
+      "ariaLabel": "受控编排视图",
+      "catalog": "编排与 SOP 目录",
+      "executions": "执行记录",
+      "targets": "受控目标注册表"
+    },
+    "filters": {
+      "searchPlaceholder": "搜索 slug、名称或说明...",
+      "status": "状态筛选",
+      "allStatuses": "全部状态",
+      "actionKind": "动作类型筛选",
+      "allActionKinds": "全部动作类型",
+      "resourceType": "资源类型筛选",
+      "resourceTypePlaceholder": "资源类型..."
+    },
+    "columns": {
+      "runbook": "编排",
+      "action": "动作类型",
+      "status": "状态",
+      "version": "已发布 / 最新",
+      "scope": "作用域",
+      "actions": "操作"
+    },
+    "statuses": {
+      "draft": "草稿",
+      "published": "已发布",
+      "archived": "已归档"
+    },
+    "actionKinds": {
+      "sop_only": "仅 SOP 文档",
+      "webhook_call": "Webhook 调用",
+      "k8s_rollout_restart": "K8s 滚动重启",
+      "k8s_scale_deployment": "K8s 副本扩缩容",
+      "k8s_cordon_node": "K8s 节点隔离",
+      "k8s_uncordon_node": "K8s 解除隔离",
+      "ci_dispatch": "CI 流水线触发"
+    },
+    "executionStatuses": {
+      "pending_approval": "待审批",
+      "approved": "已审批",
+      "running": "执行中",
+      "succeeded": "执行成功",
+      "failed": "执行失败",
+      "rejected": "已驳回",
+      "cancelled": "已取消",
+      "unknown": "状态未知"
+    },
+    "feedback": {
+      "created": "已创建受控编排“{name}”。",
+      "executionCreated": "已发起受控执行 {key}。"
+    },
+    "paramEditor": {
+      "title": "类型化参数定义",
+      "addParameter": "添加参数",
+      "empty": "尚未定义参数。可添加类型化参数用于预演与执行校验。",
+      "name": "参数名",
+      "namePlaceholder": "例如：replicas",
+      "format": "校验格式",
+      "required": "必填",
+      "removeParameter": "移除参数",
+      "description": "参数说明",
+      "descriptionPlaceholder": "参数使用说明...",
+      "defaultValue": "默认值",
+      "defaultPlaceholder": "默认值（可选）",
+      "minInt": "最小整数",
+      "minPlaceholder": "最小值",
+      "maxInt": "最大整数",
+      "maxPlaceholder": "最大值",
+      "enumValues": "允许枚举值",
+      "enumPlaceholder": "逗号分隔（例如：canary, full）"
+    },
+    "create": {
+      "title": "新建受控编排 / SOP",
+      "description": "创建不可变版本 v1，并配置类型化参数校验规则。",
+      "fields": {
+        "slug": "唯一标识 (slug)",
+        "name": "编排名称",
+        "description": "说明",
+        "actionKind": "动作类型",
+        "target": "受控执行目标",
+        "environment": "环境作用域",
+        "team": "负责团队",
+        "ruleKey": "告警 ruleKey（可选）",
+        "resourceType": "资源类型（可选）",
+        "requiresApproval": "需要双人审批",
+        "isGlobal": "全局编排（仅管理员）",
+        "sopMarkdown": "SOP Markdown 文档"
+      },
+      "placeholders": {
+        "slug": "例如：staging-cache-flush",
+        "name": "例如：预发缓存清理",
+        "description": "适用场景与安全操作指引...",
+        "selectTarget": "选择受控执行目标...",
+        "targetId": "目标 ID",
+        "ruleKey": "例如：high_latency",
+        "resourceType": "例如：service",
+        "sopMarkdown": "# 标准操作流程 (SOP)\n\n1. 核对当前错误预算与依赖状态。\n2. 执行前先运行 Dry-Run 预演。"
+      },
+      "options": {
+        "anyEnvironment": "不限定环境",
+        "anyTeam": "不限定团队"
+      },
+      "validation": {
+        "requiredFields": "请填写唯一标识、名称与 SOP Markdown 文档。",
+        "targetRequired": "该动作类型必须绑定兼容的受控执行目标。"
+      },
+      "cancel": "取消",
+      "submit": "创建编排",
+      "submitting": "创建中..."
+    },
+    "detail": {
+      "loadingTitle": "受控编排详情",
+      "loadingDescription": "正在加载不可变版本列表...",
+      "notFound": "未找到对应的受控编排。",
+      "versionLabel": "版本：",
+      "publishedTag": "已发布",
+      "newVersionTitle": "编写新不可变版本",
+      "sopSectionTitle": "标准操作手册（只读安全 Markdown）",
+      "actions": {
+        "newVersion": "新建版本",
+        "publish": "发布版本",
+        "publishing": "发布中...",
+        "archive": "归档",
+        "cancel": "取消",
+        "saveVersion": "保存新版本",
+        "savingVersion": "保存中..."
+      },
+      "feedback": {
+        "versionCreated": "已为“{name}”创建不可变版本 v{version}。",
+        "published": "已发布“{name}”v{version}。",
+        "archived": "已归档受控编排“{name}”。"
+      },
+      "dryRun": {
+        "title": "Dry-Run 预演与发起执行",
+        "description": "零外部副作用校验参数、评估爆炸半径并检测生效中的变更封网。",
+        "approvalRequired": "需双人审批",
+        "directEligible": "支持直接执行",
+        "resourceLabel": "目标资源（可选）",
+        "noResource": "不绑定具体资源",
+        "environmentLabel": "执行环境（可选）",
+        "defaultEnvironment": "使用编排默认范围",
+        "linkedIncidentLabel": "关联事故 ID",
+        "linkedChangeLabel": "关联变更单 ID",
+        "optionalId": "可选数字 ID",
+        "previewButton": "预演检查 (Dry-Run)",
+        "previewing": "预演中...",
+        "requestExecutionButton": "发起执行请求",
+        "requestingExecution": "提交中...",
+        "resultTitle": "Dry-Run 预演结果（v{version}）",
+        "productionMfaRequired": "需要生产 MFA",
+        "blockedByFreezeTitle": "当前受生效中的变更封网拦截",
+        "hiddenBlockingFreezes": "另有 {count} 个超出当前可见范围的封网窗口正在生效",
+        "blastRadiusTitle": "爆炸半径影响摘要",
+        "productionImpact": "涉及生产资源",
+        "blastRadiusCounts": "硬依赖：{hard} · 降级影响：{degraded} · 风险传导：{risk} · 影响环境：{envs} · 影响团队：{teams}",
+        "actionPreviewLabel": "解析后的动作预览（敏感凭据已脱敏）"
+      }
+    },
+    "executions": {
+      "title": "受控编排执行记录",
+      "description": "每次执行均严格锁定编排版本、目标版本与参数 SHA-256，防止审批后漂移。",
+      "statusFilterLabel": "执行状态筛选",
+      "allStatuses": "全部状态",
+      "refresh": "刷新",
+      "inspect": "查看详情",
+      "emptyTitle": "暂无编排执行记录",
+      "emptyDescription": "从已发布的受控编排中预演并发起执行请求。",
+      "statuses": {
+        "pending_approval": "待审批",
+        "approved": "已审批",
+        "running": "执行中",
+        "succeeded": "执行成功",
+        "failed": "执行失败",
+        "rejected": "已驳回",
+        "cancelled": "已取消",
+        "unknown": "状态未知"
+      },
+      "columns": {
+        "execution": "执行编号",
+        "runbook": "受控编排",
+        "status": "状态",
+        "httpStatus": "HTTP 状态",
+        "createdAt": "创建时间",
+        "actions": "操作"
+      },
+      "actions": {
+        "approve": "批准执行",
+        "approving": "审批中...",
+        "reject": "驳回",
+        "emergencyFreezeOverride": "紧急封网豁免（管理员且非申请人）",
+        "execute": "派发执行",
+        "executing": "执行中...",
+        "cancel": "取消执行"
+      },
+      "feedback": {
+        "approved": "已批准执行 {key}。",
+        "rejected": "已驳回执行 {key}。",
+        "executed": "已派发执行 {key}。",
+        "cancelled": "已取消执行 {key}。"
+      },
+      "detail": {
+        "loading": "执行记录",
+        "loadingDescription": "正在加载执行详情...",
+        "notFound": "未找到对应的编排执行记录。",
+        "pinnedTitle": "防 TOCTOU 锁定执行信封",
+        "runbookVersion": "锁定编排版本",
+        "targetVersion": "锁定目标版本",
+        "paramsSha": "参数 SHA-256",
+        "requester": "申请人",
+        "httpStatus": "HTTP 状态码",
+        "linkedIncident": "事故 #{id}",
+        "linkedChange": "变更 #{id}",
+        "paramsTitle": "已校验参数",
+        "twoPersonNotice": "遵循双人职责分离原则：审批人必须与申请人不同。",
+        "approvalTtlHours": "审批有效期（小时）",
+        "rejectReason": "驳回原因",
+        "rejectPlaceholder": "驳回原因（可选）...",
+        "freezeBlockedGuidance": "当前存在生效中的变更封网窗口。非申请人的授权管理员可填写理由执行单次紧急豁免。",
+        "freezeOverridePlaceholder": "请填写紧急豁免理由（不少于 10 个字符）...",
+        "outputTitle": "脱敏输出日志",
+        "noOutput": "暂无输出日志。"
+      }
+    },
+    "targets": {
+      "zeroSshTitle": "零裸 SSH / 仅支持受控目标",
+      "zeroSshDescription": "ControlHub 仅允许通过类型化 Webhook、Kubernetes API 与 CI Pipeline 适配器执行，凭据采用 Vault AES-256-GCM 封装并附带单调递增版本号防止漂移。",
+      "title": "管理员受控目标注册表",
+      "description": "集中管理受控执行端点、环境作用域、只写 Vault 密钥与主密钥轮换重加密。",
+      "rewrapButton": "重加密目标密钥 (Vault Rewrap)",
+      "createButton": "注册受控目标",
+      "globalScopeBadge": "全局（按生产高危控制）",
+      "globalScopeOption": "全局 / 不限环境（默认按生产安全边界控制）",
+      "secretSealed": "Vault 已封装",
+      "noSecret": "无密钥",
+      "enabled": "已启用",
+      "disabled": "已停用",
+      "edit": "编辑",
+      "delete": "删除",
+      "emptyTitle": "尚未注册受控执行目标",
+      "emptyDescription": "注册受控 Webhook、Kubernetes API 或 CI 流水线目标以启用类型化编排执行。",
+      "types": {
+        "webhook": "Webhook",
+        "k8s_api": "Kubernetes API",
+        "ci_pipeline": "CI 流水线"
+      },
+      "authModes": {
+        "none": "无鉴权",
+        "bearer": "Bearer Token",
+        "hmac_sha256": "HMAC-SHA256 签名"
+      },
+      "columns": {
+        "target": "目标名称",
+        "type": "类型",
+        "environment": "环境作用域",
+        "version": "版本",
+        "vault": "凭据状态",
+        "status": "状态",
+        "actions": "操作"
+      },
+      "validation": {
+        "nameRequired": "请填写目标名称。"
+      },
+      "feedback": {
+        "created": "已注册受控目标“{name}”。",
+        "updated": "已更新受控目标“{name}”（当前版本 v{version}）。",
+        "deleted": "已删除受控目标“{name}”。",
+        "rewrapped": "Vault 主密钥重加密完成（{keyId}）：重加密 {rewrapped} 项，已是最新 {skipped} 项（共 {total} 项）。"
+      },
+      "dialog": {
+        "createTitle": "注册受控执行目标",
+        "editTitle": "编辑受控执行目标",
+        "description": "认证密钥采用只写 Vault 加密，绝不会明文回显。修改配置会自动递增目标版本号。",
+        "name": "目标名称",
+        "targetType": "目标类型",
+        "scopeEnvironment": "环境作用域",
+        "timeoutSeconds": "超时时间（1-15 秒）",
+        "targetDescription": "说明",
+        "webhookUrl": "Webhook URL",
+        "webhookMethod": "HTTP 方法",
+        "webhookAuthMode": "鉴权方式",
+        "k8sServerUrl": "Kubernetes API 地址",
+        "k8sAllowedNamespaces": "允许的命名空间（逗号分隔）",
+        "k8sCaCertPem": "固定 CA 证书 PEM",
+        "ciProvider": "CI 平台",
+        "ciBaseUrl": "CI API 基础地址",
+        "ciOwner": "仓库所有者",
+        "ciRepo": "仓库名称",
+        "ciProjectId": "GitLab 项目 ID",
+        "ciWorkflows": "允许的 Workflow（逗号分隔）",
+        "ciRefs": "允许的 Git Ref（逗号分隔）",
+        "authSecret": "认证密钥（只写）",
+        "authSecretPlaceholder": "可选 Token 或 HMAC 签名密钥...",
+        "authSecretEditPlaceholder": "留空以保留现有已封装密钥",
+        "authSecretWriteOnlyHint": "只写存储：采用 AES-256-GCM 加密，任何接口均不返回明文。",
+        "clearSecret": "清除现有已封装密钥",
+        "enabled": "启用该目标",
+        "cancel": "取消",
+        "create": "注册目标",
+        "save": "保存目标",
+        "saving": "保存中..."
+      },
+      "deleteDialog": {
+        "title": "确认删除受控目标？",
+        "description": "确认删除目标“{name}”？若仍被现有编排或执行记录引用将无法删除。",
+        "confirm": "删除目标",
+        "deleting": "删除中..."
+      },
+      "rewrapDialog": {
+        "title": "重加密受控目标 Vault 密钥？",
+        "description": "使用当前主 AES-256-GCM 密钥重新封装所有旧密钥加密的目标凭据，不会递增目标版本号。",
+        "confirm": "立即重加密",
+        "rewrapping": "重加密中..."
+      }
+    }
+  },
+  "sreDashboard": {
+    "eyebrow": "可靠性运营",
+    "title": "SRE 运营大盘",
+    "description": "按实时权限范围聚合的企业级 MTTA/MTTR、变更失败率、受控编排成功率与自动发现执行流水。",
+    "scopedViewBadge": "受限作用域视图",
+    "refresh": "刷新",
+    "windows": {
+      "7d": "7 天",
+      "30d": "30 天",
+      "90d": "90 天"
+    },
+    "filters": {
+      "windowLabel": "指标滚动窗口",
+      "team": "团队筛选",
+      "allTeams": "全部团队",
+      "environment": "环境筛选",
+      "allEnvironments": "全部环境",
+      "tier": "环境分级筛选",
+      "allTiers": "全部分级"
+    },
+    "kpis": {
+      "mtta": "MTTA（中位数）",
+      "mttr": "MTTR（中位数）",
+      "p95Caption": "P95：{p95}",
+      "changeFailureRate": "变更失败率",
+      "changesCaption": "成功 {completed} · 失败/回滚 {failed}（共 {total}）",
+      "runbookSuccessRate": "受控编排成功率",
+      "runbooksCaption": "成功 {succeeded} · 失败 {failed}（共 {total}）",
+      "ciCompleteness": "CI 完整度",
+      "fleetAssetsCaption": "活跃资源 {active} · 已配置探测 {probes}",
+      "fleetHealth": "健康资源数",
+      "fleetHealthCaption": "告警 {warning} · 严重 {critical} · 未知 {unknown}",
+      "openIncidents": "未关闭事故",
+      "incidentsCaption": "P1：{p1} · P2：{p2} · 复盘完成率：{postmortem}",
+      "activeWindows": "生效中的变更封网",
+      "windowsCaption": "封网 {freezes} · 维护窗口 {maintenance}"
+    },
+    "charts": {
+      "incidentsTitle": "事故触发与解决趋势",
+      "incidentsDescription": "所选滚动窗口内按 UTC 日统计的事故新增与解决数量。",
+      "mttrTitle": "每日中位 MTTR",
+      "mttrDescription": "按 UTC 日统计的已解决事故中位恢复时长（无解决样本的日期留白）。",
+      "deliveryTitle": "变更、发布与受控编排趋势",
+      "deliveryDescription": "按 UTC 日统计的变更交付与受控编排执行量。",
+      "series": {
+        "incidentsOpened": "新增事故",
+        "incidentsResolved": "已解决事故",
+        "dailyMttr": "中位 MTTR",
+        "changesCompleted": "成功变更",
+        "changesFailed": "失败变更",
+        "deployments": "发布次数",
+        "runbookExecutions": "编排执行"
+      }
+    },
+    "discoveryRuns": {
+      "title": "自动发现流水",
+      "description": "按当前访问范围过滤的 Kubernetes、主机、采集器与手工资产发现批次记录。",
+      "refresh": "刷新",
+      "emptyTitle": "暂无自动发现记录",
+      "emptyDescription": "已确认的采集器上报或手工导入发现批次将在此展示。",
+      "countsSummary": "发现:{discovered} 新增+{created} 更新~{updated} 省略:{omitted} 跳过:{skipped}",
+      "filters": {
+        "source": "来源筛选",
+        "allSources": "全部来源",
+        "status": "状态筛选",
+        "allStatuses": "全部状态"
+      },
+      "sources": {
+        "k8s": "Kubernetes",
+        "host": "主机",
+        "collector": "采集器",
+        "manual": "手工导入"
+      },
+      "statuses": {
+        "completed": "已完成",
+        "partial": "部分完成",
+        "failed": "失败"
+      },
+      "scanResults": {
+        "complete": "完整扫描",
+        "incomplete": "不完整扫描",
+        "failed": "扫描失败"
+      },
+      "columns": {
+        "collector": "采集主体 / 来源",
+        "environment": "环境",
+        "scanResult": "扫描结果",
+        "counts": "资产统计",
+        "status": "状态",
+        "completedAt": "完成时间"
       }
     }
   }

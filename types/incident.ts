@@ -250,6 +250,18 @@ export type IncidentLink = {
   createdAt: string;
 };
 
+export type IncidentSuggestedRunbook = {
+  id: number;
+  slug: string;
+  name: string;
+  actionKind: string;
+  requiresApproval: boolean;
+  publishedVersion: number;
+  matchReason: string;
+  ruleKey?: string | null;
+  resourceType?: string | null;
+};
+
 export type IncidentDetail = {
   incident: Incident;
   alerts: IncidentAlert[];
@@ -261,6 +273,7 @@ export type IncidentDetail = {
   linkedInvestigation: IncidentInvestigationSummary | null;
   linkedInvestigations: IncidentInvestigationSummary[];
   links: IncidentLink[];
+  suggestedRunbooks?: IncidentSuggestedRunbook[];
 };
 
 export type CreateIncidentRequest = {

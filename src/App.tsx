@@ -15,6 +15,11 @@ const IncidentDetailPage = lazy(
   () => import("@/app/(console)/incidents/[id]/page"),
 );
 const OncallPage = lazy(() => import("@/app/(console)/oncall/page"));
+const ChangesPage = lazy(() => import("@/app/(console)/changes/page"));
+const RunbooksPage = lazy(() => import("@/app/(console)/runbooks/page"));
+const SreDashboardPage = lazy(
+  () => import("@/app/(console)/sre-dashboard/page"),
+);
 const CmdbPage = lazy(() => import("@/app/(console)/cmdb/page"));
 const DatabasesPage = lazy(() => import("@/app/(console)/databases/page"));
 const ResourcesPage = lazy(() => import("@/app/(console)/resources/page"));
@@ -71,6 +76,9 @@ export function AppRoutes() {
           <Route path="/incidents" element={<IncidentsPage />} />
           <Route path="/incidents/:id" element={<IncidentDetailPage />} />
           <Route path="/oncall" element={<OncallPage />} />
+          <Route path="/changes" element={<ChangesPage />} />
+          <Route path="/runbooks" element={<RunbooksPage />} />
+          <Route path="/sre-dashboard" element={<SreDashboardPage />} />
           <Route path="/cmdb" element={<CmdbPage />} />
           <Route path="/databases" element={<DatabasesPage />} />
           <Route path="/resources" element={<ResourcesPage />} />

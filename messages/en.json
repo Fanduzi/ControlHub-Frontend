@@ -265,6 +265,18 @@
     "alertIntegrations": {
       "title": "Alert Integrations",
       "description": "Inbound alert webhooks and per-channel secrets"
+    },
+    "changes": {
+      "title": "Changes",
+      "description": "Change requests, two-person approvals, calendar, and freezes"
+    },
+    "runbooks": {
+      "title": "Runbooks",
+      "description": "Governed SOPs, dry-run previews, and typed executions"
+    },
+    "sreDashboard": {
+      "title": "SRE Dashboard",
+      "description": "Company-level MTTA, MTTR, change reliability, and discovery runs"
     }
   },
   "shell": {
@@ -504,7 +516,25 @@
       "oncall_schedule_in_use": "On-call schedule is referenced by an escalation policy and cannot be deleted.",
       "oncall_schedule_not_found": "On-call schedule not found or outside your permitted scope.",
       "probe_config_not_found": "Health probe configuration not found for this resource.",
-      "unsupported_media_type": "Unsupported media type or compressed content encoding is not accepted."
+      "unsupported_media_type": "Unsupported media type or compressed content encoding is not accepted.",
+      "change_approval_expired": "This change request approval has expired. Re-approve before starting execution.",
+      "change_freeze_active": "An active change freeze blocks execution. Wait for the freeze to end or request an authorized emergency override.",
+      "change_invalid_transition": "This change request cannot transition from its current state.",
+      "change_not_found": "Change request not found or outside your access scope.",
+      "change_spec_changed": "The change specification changed after approval. Re-review and approve the latest revision.",
+      "governance_window_already_cancelled": "This governance window has already been cancelled.",
+      "governance_window_not_found": "Governance window not found or outside your access scope.",
+      "runbook_approval_expired": "This runbook execution approval has expired. Request fresh approval before executing.",
+      "runbook_execution_invalid_state": "This runbook execution cannot perform that action in its current state.",
+      "runbook_execution_not_found": "Runbook execution not found or outside your access scope.",
+      "runbook_not_found": "Runbook not found or outside your access scope.",
+      "runbook_not_published": "Publish a runbook version before requesting execution.",
+      "runbook_slug_conflict": "A runbook with that slug already exists.",
+      "runbook_target_conflict": "A runbook execution target with that name already exists.",
+      "runbook_target_disabled": "The assigned runbook execution target is currently disabled.",
+      "runbook_target_in_use": "This runbook execution target is referenced by existing runbooks or executions and cannot be deleted.",
+      "runbook_target_not_found": "Runbook execution target not found.",
+      "target_version_changed": "The execution target changed after approval. Re-approve against the latest target version before executing."
     }
   },
   "notFound": {
@@ -3608,7 +3638,14 @@
       "incident_acknowledged": "Incident acknowledged",
       "incident_mitigated": "Incident mitigated",
       "incident_resolved": "Incident resolved",
-      "incident_escalated": "Incident escalated"
+      "incident_escalated": "Incident escalated",
+      "change_approved": "Change request approved",
+      "change_started": "Change request started",
+      "change_completed": "Change request completed",
+      "change_freeze_override": "Change freeze emergency override",
+      "runbook_executed": "Runbook execution dispatched",
+      "governance_window_created": "Governance window created",
+      "governance_window_cancelled": "Governance window cancelled"
     },
     "deliveries": {
       "title": "Delivery history",
@@ -4260,6 +4297,25 @@
       "saveButton": "Save postmortem",
       "saving": "Saving...",
       "saved": "Postmortem saved."
+    },
+    "suggestedRunbooks": {
+      "title": "Suggested SOPs & linked ops",
+      "description": "Published runbooks matched by alert rule or resource type, plus linked changes and runbook actions.",
+      "suggestedSectionTitle": "Suggested SOPs & runbooks",
+      "suggestedEmpty": "No published runbooks match this incident's alert rule or resource type yet.",
+      "approvalRequired": "Approval required",
+      "matchedBy": "matched via {reason}",
+      "inspectDryRun": "Inspect / Dry-Run",
+      "linkedOpsSectionTitle": "Linked changes & runbooks",
+      "linkedOpsEmpty": "No change requests or runbook executions linked to this incident yet.",
+      "linkTypes": {
+        "change": "Change",
+        "runbook": "Runbook"
+      },
+      "openChange": "Open change",
+      "openRunbook": "Open runbook",
+      "browseRunbooks": "Browse runbook catalog",
+      "openChangeCenter": "Open Change Center"
     }
   },
   "oncall": {
@@ -4636,6 +4692,667 @@
         "pattern": "Value does not match required pattern ({pattern}).",
         "invalid_enum": "Select one of the allowed options.",
         "invalid_boolean": "Must be a boolean value."
+      }
+    }
+  },
+  "changes": {
+    "eyebrow": "Company operations",
+    "title": "Change Center",
+    "description": "Coordinate governed change requests, two-person approvals, change calendars, and change freeze windows.",
+    "newChangeButton": "New change",
+    "refresh": "Refresh",
+    "inspect": "Inspect",
+    "manageWindows": "Manage windows",
+    "emptyTitle": "No change requests found",
+    "emptyDescription": "Create a draft change request or adjust the active filters to inspect changes.",
+    "tabs": {
+      "ariaLabel": "Change Center views",
+      "requests": "Change Requests",
+      "calendar": "Change Calendar",
+      "windows": "Freeze & Maintenance Windows"
+    },
+    "kpis": {
+      "pendingApproval": "Pending approval",
+      "approvedScheduled": "Approved / Scheduled",
+      "executing": "Executing",
+      "activeFreezes": "Active change freezes"
+    },
+    "filters": {
+      "searchPlaceholder": "Search change key, title, or description...",
+      "status": "Status filter",
+      "allStatuses": "All statuses",
+      "riskLevel": "Risk level filter",
+      "allRisks": "All risk levels",
+      "team": "Team filter",
+      "allTeams": "All teams",
+      "environment": "Environment filter",
+      "allEnvironments": "All environments"
+    },
+    "columns": {
+      "change": "Change",
+      "type": "Type",
+      "risk": "Risk",
+      "status": "Status",
+      "scope": "Scope",
+      "plannedWindow": "Planned window",
+      "actions": "Actions"
+    },
+    "statuses": {
+      "draft": "Draft",
+      "pending_approval": "Pending approval",
+      "approved": "Approved",
+      "executing": "Executing",
+      "completed": "Completed",
+      "failed": "Failed",
+      "rolled_back": "Rolled back",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled"
+    },
+    "riskLevels": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "critical": "Critical"
+    },
+    "types": {
+      "deployment": "Deployment",
+      "config": "Config change",
+      "database_ddl": "Database DDL",
+      "infrastructure": "Infrastructure",
+      "runbook": "Runbook",
+      "other": "Other"
+    },
+    "feedback": {
+      "created": "Created draft change request {key}.",
+      "updated": "Updated draft change request {key}."
+    },
+    "form": {
+      "createTitle": "New change request",
+      "createDescription": "Draft a governed change with scope, risk level, schedule, and rollback plan.",
+      "editTitle": "Edit draft {key}",
+      "editDescription": "Update draft specifications before submitting for two-person approval.",
+      "fields": {
+        "title": "Title",
+        "changeType": "Change type",
+        "riskLevel": "Risk level",
+        "description": "Description & implementation plan",
+        "environment": "Environment",
+        "team": "Owning team",
+        "resource": "Target CI / Resource",
+        "linkedIncidentId": "Linked Incident ID (optional)",
+        "plannedStartUtc": "Planned start (UTC)",
+        "plannedEndUtc": "Planned end (UTC)",
+        "rollbackPlan": "Rollback plan"
+      },
+      "placeholders": {
+        "title": "e.g. Upgrade checkout-api connection pool limits",
+        "description": "Describe scope, verification steps, and customer impact...",
+        "linkedIncidentId": "e.g. 42",
+        "rollbackPlan": "Steps to safely revert if health checks degrade..."
+      },
+      "options": {
+        "unscoped": "Global / Unscoped",
+        "noTeam": "No team binding",
+        "noResource": "No specific resource"
+      },
+      "validation": {
+        "titleRequired": "Change title is required.",
+        "descriptionRequired": "Change description is required.",
+        "invalidSchedule": "Provide valid UTC timestamps for the planned window.",
+        "endAfterStart": "Planned end time must be after the planned start time."
+      },
+      "cancel": "Cancel",
+      "createDraft": "Create draft",
+      "saveChanges": "Save draft",
+      "saving": "Saving..."
+    },
+    "detail": {
+      "loadingTitle": "Change request",
+      "loadingDescription": "Loading change details...",
+      "notFound": "Change request not found.",
+      "actionsTitle": "Lifecycle actions",
+      "twoPersonNotice": "Two-person separation of duties applies: the approver must be different from the requester.",
+      "freezeOverrideApplied": "Admin emergency freeze override recorded",
+      "freezeBlockedGuidance": "Execution is blocked by an active change freeze. An authorized administrator who is not the requester can apply a single-change emergency override with justification.",
+      "fields": {
+        "plannedWindow": "Planned window",
+        "requester": "Requester",
+        "approved": "Approved",
+        "approvalExpires": "Approval expires",
+        "linkedIncident": "Linked incident",
+        "resource": "Resource",
+        "rollbackPlan": "Rollback plan",
+        "rejectionReason": "Rejection reason",
+        "outcomeSummary": "Outcome summary",
+        "approvalTtlHours": "Approval TTL (hours)",
+        "completeOutcome": "Completion outcome",
+        "cancelReason": "Cancellation reason"
+      },
+      "placeholders": {
+        "rejectionReason": "Reason for rejection (optional)...",
+        "freezeOverrideReason": "Mandatory emergency justification (at least 10 characters)...",
+        "outcomeSummary": "Verification summary or rollback notes...",
+        "cancelReason": "Reason for cancellation (optional)..."
+      },
+      "outcomes": {
+        "completed": "Completed successfully",
+        "failed": "Failed",
+        "rolled_back": "Rolled back"
+      },
+      "actions": {
+        "editDraft": "Edit draft",
+        "submit": "Submit for approval",
+        "submitting": "Submitting...",
+        "approve": "Approve change",
+        "approving": "Approving...",
+        "reject": "Reject",
+        "rejecting": "Rejecting...",
+        "emergencyFreezeOverride": "Emergency freeze override (admin, non-requester)",
+        "start": "Start execution",
+        "starting": "Starting...",
+        "complete": "Record completion",
+        "completing": "Recording...",
+        "cancel": "Cancel change",
+        "cancelling": "Cancelling..."
+      },
+      "feedback": {
+        "submitted": "Submitted {key} for approval.",
+        "approved": "Approved {key}.",
+        "rejected": "Rejected {key}.",
+        "started": "Started execution of {key}.",
+        "completed": "Recorded completion outcome for {key}.",
+        "cancelled": "Cancelled {key}."
+      }
+    },
+    "windows": {
+      "title": "Change freezes & maintenance windows",
+      "description": "Block risky changes during release freezes or schedule scoped maintenance windows.",
+      "createButton": "New window",
+      "cancelWindow": "Cancel window",
+      "cancelling": "Cancelling...",
+      "globalScope": "Global scope",
+      "emptyTitle": "No governance windows found",
+      "emptyDescription": "Create a change freeze or maintenance window to govern operational windows.",
+      "kinds": {
+        "change_freeze": "Change freeze",
+        "maintenance_window": "Maintenance window"
+      },
+      "states": {
+        "active": "Active",
+        "scheduled": "Scheduled",
+        "ended": "Ended",
+        "cancelled": "Cancelled"
+      },
+      "flags": {
+        "blockChanges": "Blocks changes",
+        "suppressAlerts": "Suppresses alerts",
+        "overrideAllowed": "Override allowed"
+      },
+      "filters": {
+        "kind": "Window kind filter",
+        "allKinds": "All window kinds",
+        "environment": "Environment filter",
+        "allEnvironments": "All environments",
+        "team": "Team filter",
+        "allTeams": "All teams",
+        "activeOnly": "Active only"
+      },
+      "columns": {
+        "window": "Window",
+        "kind": "Kind",
+        "scope": "Scope",
+        "policy": "Enforcement",
+        "schedule": "Schedule",
+        "state": "State",
+        "actions": "Actions"
+      },
+      "feedback": {
+        "created": "Created governance window \"{name}\".",
+        "cancelled": "Cancelled governance window \"{name}\"."
+      },
+      "validation": {
+        "nameRequired": "Window name is required.",
+        "invalidRange": "End time must be after start time."
+      },
+      "dialog": {
+        "title": "Create governance window",
+        "description": "Define a scoped change freeze (blocks changes & mutating runbooks, never suppresses alerts) or maintenance window.",
+        "kind": "Window kind",
+        "freezeInvariant": "Change freeze invariant: always sets blockChanges=true and suppressAlerts=false (alert paging stays active, max 90 days).",
+        "allowEmergencyOverride": "Allow authorized admin emergency override",
+        "name": "Window name",
+        "namePlaceholder": "e.g. Holiday Production Freeze",
+        "environment": "Environment",
+        "team": "Team",
+        "anyTeam": "Any team",
+        "resource": "Resource",
+        "anyResource": "Any resource",
+        "windowUtc": "UTC schedule window",
+        "startsAtUtc": "Starts at (UTC)",
+        "endsAtUtc": "Ends at (UTC)",
+        "reason": "Reason",
+        "reasonPlaceholder": "Explain why this window is scheduled...",
+        "cancel": "Cancel",
+        "submit": "Create window",
+        "submitting": "Creating..."
+      }
+    }
+  },
+  "runbooks": {
+    "eyebrow": "Governed automation",
+    "title": "Runbooks & SOPs",
+    "description": "Author versioned SOPs, preview Blast Radius and change freezes with dry-run, and dispatch typed executions against governed targets.",
+    "createButton": "New runbook",
+    "refresh": "Refresh",
+    "inspect": "Inspect",
+    "globalBadge": "Global",
+    "emptyTitle": "No runbooks found",
+    "emptyDescription": "Create a governed SOP or typed runbook, or adjust the active filters.",
+    "tabs": {
+      "ariaLabel": "Runbooks views",
+      "catalog": "Runbook & SOP Catalog",
+      "executions": "Executions",
+      "targets": "Target Registry"
+    },
+    "filters": {
+      "searchPlaceholder": "Search slug, name, or description...",
+      "status": "Status filter",
+      "allStatuses": "All statuses",
+      "actionKind": "Action kind filter",
+      "allActionKinds": "All action kinds",
+      "resourceType": "Resource type filter",
+      "resourceTypePlaceholder": "resourceType..."
+    },
+    "columns": {
+      "runbook": "Runbook",
+      "action": "Action",
+      "status": "Status",
+      "version": "Published / Latest",
+      "scope": "Scope",
+      "actions": "Actions"
+    },
+    "statuses": {
+      "draft": "Draft",
+      "published": "Published",
+      "archived": "Archived"
+    },
+    "actionKinds": {
+      "sop_only": "SOP only",
+      "webhook_call": "Webhook call",
+      "k8s_rollout_restart": "K8s rollout restart",
+      "k8s_scale_deployment": "K8s scale deployment",
+      "k8s_cordon_node": "K8s cordon node",
+      "k8s_uncordon_node": "K8s uncordon node",
+      "ci_dispatch": "CI dispatch"
+    },
+    "executionStatuses": {
+      "pending_approval": "Pending approval",
+      "approved": "Approved",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "rejected": "Rejected",
+      "cancelled": "Cancelled",
+      "unknown": "Unknown"
+    },
+    "feedback": {
+      "created": "Created runbook \"{name}\".",
+      "executionCreated": "Created governed execution {key}."
+    },
+    "paramEditor": {
+      "title": "Typed parameters schema",
+      "addParameter": "Add parameter",
+      "empty": "No parameters defined. Add typed parameters to validate dry-runs and executions.",
+      "name": "Parameter name",
+      "namePlaceholder": "e.g. replicas",
+      "format": "Validator format",
+      "required": "Required",
+      "removeParameter": "Remove parameter",
+      "description": "Description",
+      "descriptionPlaceholder": "Parameter guidance...",
+      "defaultValue": "Default value",
+      "defaultPlaceholder": "Default (optional)",
+      "minInt": "Minimum integer",
+      "minPlaceholder": "Min integer",
+      "maxInt": "Maximum integer",
+      "maxPlaceholder": "Max integer",
+      "enumValues": "Allowed enum values",
+      "enumPlaceholder": "Comma-separated values (e.g. canary, full)"
+    },
+    "create": {
+      "title": "Create governed runbook / SOP",
+      "description": "Creates version 1 as an immutable snapshot with typed parameter validation.",
+      "fields": {
+        "slug": "Slug",
+        "name": "Name",
+        "description": "Description",
+        "actionKind": "Action kind",
+        "target": "Execution target",
+        "environment": "Scope environment",
+        "team": "Owning team",
+        "ruleKey": "Alert ruleKey (optional)",
+        "resourceType": "Resource type (optional)",
+        "requiresApproval": "Require two-person approval",
+        "isGlobal": "Global runbook (admin only)",
+        "sopMarkdown": "SOP Markdown"
+      },
+      "placeholders": {
+        "slug": "e.g. staging-cache-flush",
+        "name": "e.g. Flush Staging Cache",
+        "description": "Operational purpose and safe-use guidance...",
+        "selectTarget": "Select governed target...",
+        "targetId": "Target ID",
+        "ruleKey": "e.g. high_latency",
+        "resourceType": "e.g. service",
+        "sopMarkdown": "# Standard Operating Procedure\n\n1. Verify current error budget.\n2. Run Dry-Run preview before execution."
+      },
+      "options": {
+        "anyEnvironment": "No environment lock",
+        "anyTeam": "No team lock"
+      },
+      "validation": {
+        "requiredFields": "Slug, name, and SOP Markdown are required.",
+        "targetRequired": "Select a compatible execution target for this action kind."
+      },
+      "cancel": "Cancel",
+      "submit": "Create runbook",
+      "submitting": "Creating..."
+    },
+    "detail": {
+      "loadingTitle": "Runbook",
+      "loadingDescription": "Loading immutable versions...",
+      "notFound": "Runbook not found.",
+      "versionLabel": "Version:",
+      "publishedTag": "published",
+      "newVersionTitle": "Author new immutable version",
+      "sopSectionTitle": "Standard Operating Procedure (read-only safe Markdown)",
+      "actions": {
+        "newVersion": "New version",
+        "publish": "Publish",
+        "publishing": "Publishing...",
+        "archive": "Archive",
+        "cancel": "Cancel",
+        "saveVersion": "Save version",
+        "savingVersion": "Saving..."
+      },
+      "feedback": {
+        "versionCreated": "Created version v{version} for \"{name}\".",
+        "published": "Published \"{name}\" v{version}.",
+        "archived": "Archived runbook \"{name}\"."
+      },
+      "dryRun": {
+        "title": "Dry-Run preview & execution",
+        "description": "Evaluate parameters, Blast Radius, and active change freezes with zero external side effects.",
+        "approvalRequired": "Two-person approval",
+        "directEligible": "Direct execution eligible",
+        "resourceLabel": "Target resource (optional)",
+        "noResource": "No specific resource",
+        "environmentLabel": "Scope environment (optional)",
+        "defaultEnvironment": "Default runbook scope",
+        "linkedIncidentLabel": "Linked Incident ID",
+        "linkedChangeLabel": "Linked Change ID",
+        "optionalId": "Optional numeric ID",
+        "previewButton": "Preview (Dry-Run)",
+        "previewing": "Previewing...",
+        "requestExecutionButton": "Request execution",
+        "requestingExecution": "Requesting...",
+        "resultTitle": "Dry-Run Preview (v{version})",
+        "productionMfaRequired": "Production MFA required",
+        "blockedByFreezeTitle": "Blocked by active change freeze",
+        "hiddenBlockingFreezes": "+ {count} additional blocking freeze(s) outside your visible scope",
+        "blastRadiusTitle": "Blast Radius summary",
+        "productionImpact": "Production impact",
+        "blastRadiusCounts": "Hard: {hard} · Degraded: {degraded} · Risk: {risk} · Environments: {envs} · Teams: {teams}",
+        "actionPreviewLabel": "Resolved action preview (secrets redacted)"
+      }
+    },
+    "executions": {
+      "title": "Governed runbook executions",
+      "description": "Audit-pinned executions bound to exact runbook version, target version, and canonical parameter SHA-256.",
+      "statusFilterLabel": "Execution status filter",
+      "allStatuses": "All statuses",
+      "refresh": "Refresh",
+      "inspect": "Inspect",
+      "emptyTitle": "No runbook executions yet",
+      "emptyDescription": "Preview and request an execution from any published runbook.",
+      "statuses": {
+        "pending_approval": "Pending approval",
+        "approved": "Approved",
+        "running": "Running",
+        "succeeded": "Succeeded",
+        "failed": "Failed",
+        "rejected": "Rejected",
+        "cancelled": "Cancelled",
+        "unknown": "Unknown"
+      },
+      "columns": {
+        "execution": "Execution",
+        "runbook": "Runbook",
+        "status": "Status",
+        "httpStatus": "HTTP",
+        "createdAt": "Created",
+        "actions": "Actions"
+      },
+      "actions": {
+        "approve": "Approve execution",
+        "approving": "Approving...",
+        "reject": "Reject",
+        "emergencyFreezeOverride": "Emergency freeze override (admin, non-requester)",
+        "execute": "Dispatch execution",
+        "executing": "Executing...",
+        "cancel": "Cancel execution"
+      },
+      "feedback": {
+        "approved": "Approved execution {key}.",
+        "rejected": "Rejected execution {key}.",
+        "executed": "Dispatched execution {key}.",
+        "cancelled": "Cancelled execution {key}."
+      },
+      "detail": {
+        "loading": "Execution",
+        "loadingDescription": "Loading execution detail...",
+        "notFound": "Runbook execution not found.",
+        "pinnedTitle": "Anti-TOCTOU pinned execution envelope",
+        "runbookVersion": "Runbook version",
+        "targetVersion": "Target version",
+        "paramsSha": "Params SHA-256",
+        "requester": "Requester",
+        "httpStatus": "HTTP status",
+        "linkedIncident": "Incident #{id}",
+        "linkedChange": "Change #{id}",
+        "paramsTitle": "Validated parameters",
+        "twoPersonNotice": "Two-person separation of duties applies: approver must differ from requester.",
+        "approvalTtlHours": "Approval TTL (hours)",
+        "rejectReason": "Rejection reason",
+        "rejectPlaceholder": "Reason for rejection (optional)...",
+        "freezeBlockedGuidance": "An active change freeze blocks dispatch. Authorized non-requester admins may apply a single-execution emergency override.",
+        "freezeOverridePlaceholder": "Mandatory emergency justification (at least 10 characters)...",
+        "outputTitle": "Bounded redacted output log",
+        "noOutput": "No output recorded yet."
+      }
+    },
+    "targets": {
+      "zeroSshTitle": "Zero Raw SSH / Governed Targets Only",
+      "zeroSshDescription": "ControlHub dispatches only typed Webhook, Kubernetes API, and CI Pipeline adapters with Vault AES-256-GCM sealed credentials and monotonic anti-TOCTOU target versions.",
+      "title": "Admin runbook target registry",
+      "description": "Manage governed execution endpoints, environment bindings, write-only Vault secrets, and master-key rewraps.",
+      "rewrapButton": "Rewrap target vault secrets",
+      "createButton": "New target",
+      "globalScopeBadge": "Global (Prod-impacting)",
+      "globalScopeOption": "Global / Unscoped (fail-closed prod-impacting)",
+      "secretSealed": "Vault sealed",
+      "noSecret": "No secret",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "edit": "Edit",
+      "delete": "Delete",
+      "emptyTitle": "No runbook targets configured",
+      "emptyDescription": "Register a governed webhook, Kubernetes API, or CI pipeline target to enable typed runbook actions.",
+      "types": {
+        "webhook": "Webhook",
+        "k8s_api": "Kubernetes API",
+        "ci_pipeline": "CI Pipeline"
+      },
+      "authModes": {
+        "none": "None",
+        "bearer": "Bearer token",
+        "hmac_sha256": "HMAC-SHA256 signature"
+      },
+      "columns": {
+        "target": "Target",
+        "type": "Type",
+        "environment": "Environment scope",
+        "version": "Version",
+        "vault": "Secret",
+        "status": "Status",
+        "actions": "Actions"
+      },
+      "validation": {
+        "nameRequired": "Target name is required."
+      },
+      "feedback": {
+        "created": "Registered governed target \"{name}\".",
+        "updated": "Updated target \"{name}\" (now v{version}).",
+        "deleted": "Deleted target \"{name}\".",
+        "rewrapped": "Vault rewrap complete under {keyId}: {rewrapped} rewrapped, {skipped} already current ({total} total)."
+      },
+      "dialog": {
+        "createTitle": "Register governed target",
+        "editTitle": "Update governed target",
+        "description": "Secrets are sealed write-only in Vault and never displayed back. Updating a target increments its version.",
+        "name": "Target name",
+        "targetType": "Target type",
+        "scopeEnvironment": "Environment scope",
+        "timeoutSeconds": "Timeout (1-15s)",
+        "targetDescription": "Description",
+        "webhookUrl": "Webhook URL",
+        "webhookMethod": "HTTP method",
+        "webhookAuthMode": "Authentication mode",
+        "k8sServerUrl": "Kubernetes API server URL",
+        "k8sAllowedNamespaces": "Allowed namespaces (comma-separated)",
+        "k8sCaCertPem": "Pinned CA certificate PEM",
+        "ciProvider": "CI provider",
+        "ciBaseUrl": "CI API base URL",
+        "ciOwner": "Repository owner",
+        "ciRepo": "Repository name",
+        "ciProjectId": "GitLab project ID",
+        "ciWorkflows": "Allowed workflows (comma-separated)",
+        "ciRefs": "Allowed Git refs (comma-separated)",
+        "authSecret": "Auth secret (write-only)",
+        "authSecretPlaceholder": "Optional token or HMAC signing secret...",
+        "authSecretEditPlaceholder": "Leave blank to keep existing sealed secret",
+        "authSecretWriteOnlyHint": "Write-only: sealed with AES-256-GCM and never returned by any API.",
+        "clearSecret": "Clear existing sealed secret",
+        "enabled": "Target enabled",
+        "cancel": "Cancel",
+        "create": "Register target",
+        "save": "Save target",
+        "saving": "Saving..."
+      },
+      "deleteDialog": {
+        "title": "Delete runbook target?",
+        "description": "Delete target \"{name}\"? Targets referenced by existing runbooks or executions cannot be deleted.",
+        "confirm": "Delete target",
+        "deleting": "Deleting..."
+      },
+      "rewrapDialog": {
+        "title": "Rewrap runbook target vault secrets?",
+        "description": "Re-encrypts any legacy-keyed target secrets under the active primary AES-256-GCM vault key without incrementing target versions.",
+        "confirm": "Rewrap secrets",
+        "rewrapping": "Rewrapping..."
+      }
+    }
+  },
+  "sreDashboard": {
+    "eyebrow": "Operational reliability",
+    "title": "SRE Operations Dashboard",
+    "description": "Scoped MTTA/MTTR reliability metrics, change failure rate, runbook automation posture, and automated infrastructure discovery runs.",
+    "scopedViewBadge": "Scoped View",
+    "refresh": "Refresh",
+    "windows": {
+      "7d": "7d",
+      "30d": "30d",
+      "90d": "90d"
+    },
+    "filters": {
+      "windowLabel": "Metrics rolling window",
+      "team": "Team filter",
+      "allTeams": "All teams",
+      "environment": "Environment filter",
+      "allEnvironments": "All environments",
+      "tier": "Environment tier filter",
+      "allTiers": "All tiers"
+    },
+    "kpis": {
+      "mtta": "MTTA (Median)",
+      "mttr": "MTTR (Median)",
+      "p95Caption": "P95: {p95}",
+      "changeFailureRate": "Change Failure Rate",
+      "changesCaption": "{completed} completed · {failed} failed/rolled back ({total} total)",
+      "runbookSuccessRate": "Runbook Success Rate",
+      "runbooksCaption": "{succeeded} succeeded · {failed} failed ({total} total)",
+      "ciCompleteness": "CI Completeness",
+      "fleetAssetsCaption": "{active} active assets · {probes} probes configured",
+      "fleetHealth": "Healthy Fleet Assets",
+      "fleetHealthCaption": "Warning: {warning} · Critical: {critical} · Unknown: {unknown}",
+      "openIncidents": "Open Incidents",
+      "incidentsCaption": "P1: {p1} · P2: {p2} · Postmortems: {postmortem}",
+      "activeWindows": "Active Change Freezes",
+      "windowsCaption": "Freezes: {freezes} · Maintenance: {maintenance}"
+    },
+    "charts": {
+      "incidentsTitle": "Incidents opened vs resolved",
+      "incidentsDescription": "Daily UTC incident intake and resolution volume across the selected rolling window.",
+      "mttrTitle": "Daily median MTTR",
+      "mttrDescription": "Daily UTC median time-to-resolve for resolved incidents (gaps denote days with zero resolutions).",
+      "deliveryTitle": "Changes, deployments & runbooks",
+      "deliveryDescription": "Daily UTC delivery and governed automation volume.",
+      "series": {
+        "incidentsOpened": "Opened",
+        "incidentsResolved": "Resolved",
+        "dailyMttr": "Median MTTR",
+        "changesCompleted": "Changes completed",
+        "changesFailed": "Changes failed",
+        "deployments": "Deployments",
+        "runbookExecutions": "Runbook executions"
+      }
+    },
+    "discoveryRuns": {
+      "title": "Auto-Discovery Runs",
+      "description": "Confirmed Kubernetes, host, collector, and manual inventory discovery batches filtered by your live access scope.",
+      "refresh": "Refresh",
+      "emptyTitle": "No discovery runs recorded",
+      "emptyDescription": "Confirmed collector or manual ingestion runs will appear here.",
+      "countsSummary": "disc:{discovered} +{created} ~{updated} omit:{omitted} skip:{skipped}",
+      "filters": {
+        "source": "Discovery source filter",
+        "allSources": "All sources",
+        "status": "Discovery status filter",
+        "allStatuses": "All statuses"
+      },
+      "sources": {
+        "k8s": "Kubernetes",
+        "host": "Host",
+        "collector": "Collector",
+        "manual": "Manual"
+      },
+      "statuses": {
+        "completed": "Completed",
+        "partial": "Partial",
+        "failed": "Failed"
+      },
+      "scanResults": {
+        "complete": "Complete",
+        "incomplete": "Incomplete",
+        "failed": "Failed"
+      },
+      "columns": {
+        "collector": "Collector / Principal",
+        "environment": "Environment",
+        "scanResult": "Scan result",
+        "counts": "Inventory counts",
+        "status": "Status",
+        "completedAt": "Completed"
       }
     }
   }

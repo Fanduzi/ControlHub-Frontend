@@ -67,6 +67,13 @@ const FALLBACK_SUPPORTED_EVENTS = [
   "incident.mitigated",
   "incident.resolved",
   "incident.escalated",
+  "change.approved",
+  "change.started",
+  "change.completed",
+  "change.freeze_override",
+  "runbook.executed",
+  "governance_window.created",
+  "governance_window.cancelled",
 ] as const;
 
 const FALLBACK_PAYLOAD_FORMATS: readonly GovernanceWebhookPayloadFormat[] = [
