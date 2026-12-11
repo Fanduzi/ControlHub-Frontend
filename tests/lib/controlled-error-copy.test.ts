@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(105);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(123);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -218,5 +218,51 @@ describe("controlledErrorCopy", () => {
         code: "oncall_override_conflict",
       }),
     ).toContain("重叠");
+  });
+
+  it("maps all 18 v1.3.0 change, governance window & runbook controlled codes in en and zh-CN", () => {
+    const v130Codes = [
+      "change_approval_expired",
+      "change_freeze_active",
+      "change_invalid_transition",
+      "change_not_found",
+      "change_spec_changed",
+      "governance_window_already_cancelled",
+      "governance_window_not_found",
+      "runbook_approval_expired",
+      "runbook_execution_invalid_state",
+      "runbook_execution_not_found",
+      "runbook_not_found",
+      "runbook_not_published",
+      "runbook_slug_conflict",
+      "runbook_target_conflict",
+      "runbook_target_disabled",
+      "runbook_target_in_use",
+      "runbook_target_not_found",
+      "target_version_changed",
+    ] as const;
+
+    for (const code of v130Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "change_freeze_active",
+      }),
+    ).toContain("change freeze");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 409,
+        code: "change_freeze_active",
+      }),
+    ).toContain("封网");
   });
 });

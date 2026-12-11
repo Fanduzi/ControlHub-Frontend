@@ -7,6 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-11
+
+### Added
+
+- **Company-Ops Navigation & Lazy Routes (`/changes`, `/runbooks`, `/sre-dashboard`)**:
+  - Registered **Changes** (`/changes`), **Runbooks** (`/runbooks`), and **SRE Dashboard** (`/sre-dashboard`) directly into `consoleNavigationGroups` (`operations` group) in `lib/navigation.ts`, propagating automatically to both Sidebar and Command Palette while lazy-loading all 3 route pages in `src/App.tsx` and preserving the strict `7`-file initial JS preload budget (`INITIAL_JS_COUNT = 7`).
+  - Added bilingual webhook subscription labels on `/settings/webhooks` for `change.approved`, `change.started`, `change.completed`, `change.freeze_override`, `runbook.executed`, `governance_window.created`, and `governance_window.cancelled`.
+- **Change Center (`/changes`)**:
+  - Built 3 cohesive views under `components/changes/`: **Change Requests** (KPI strip for Pending Approval / Approved & Scheduled / Executing / Active Freezes, scoped filter bar, Create/Edit Draft dialog, and Detail Sheet with two-person separation-of-duties approval, rejection, start with optional Admin Emergency Freeze Override + mandatory justification on active freezes, outcome completion, cancellation, and linked Incident navigation), **Change Calendar** powered by `ChangeCalendarGrid` across `7d`/`14d`/`30d` windows, and **Freeze & Maintenance Windows** (`change_freeze` enforcing `blockChanges=true, suppressAlerts=false` vs scoped `maintenance_window`, plus 1-click cancellation).
+- **Governed Runbook / SOP Catalog & Execution (`/runbooks`)**:
+  - Built 3 cohesive views under `components/runbooks/`: **Runbook & SOP Catalog** (`sop_only`, `webhook_call`, `k8s_rollout_restart`, `k8s_scale_deployment`, `k8s_cordon_node`, `k8s_uncordon_node`, `ci_dispatch`), immutable version history with zero-`dangerouslySetInnerHTML` `SafeMarkdownSop` viewer, new-version authoring & publish/archive controls, and **Dry-Run & Execute Panel** powered by `RunbookParamForm` displaying redacted action previews, Blast Radius summaries, `blockedByFreeze` / `activeBlockingFreezes` / `hiddenBlockingFreezeCount` warnings, and approval/MFA policy indicators.
+  - **Executions** history (`RBX-...`) and detail drawer pinning `(runbookVersion, targetVersion, paramsSha256)` with two-person Approve / Reject / Cancel / Execute (with Admin Emergency Freeze Override) and bounded redacted output logs.
+  - **Admin Target Registry** (`/admin/runbook-targets`) for governed `webhook`, `k8s_api`, and `ci_pipeline` targets with environment scoping, monotonic version tracking, write-only Vault-sealed secrets, explicit **"Zero Raw SSH / Governed Targets Only"** governance notice, and 1-click **Rewrap Target Vault Secrets** (`POST /admin/runbook-targets/rewrap`).
+- **Incident Detail Suggested SOPs & Linked Changes/Runbooks (`/incidents/:id`)**:
+  - Added `IncidentRunbooksChangesCard` surfacing `IncidentDetail.suggestedRunbooks` matched by `ruleKey` / `resourceType` with 1-click **Inspect / Dry-Run** deep links (`/runbooks?runbookId=...&incidentId=...`) alongside `change` and `runbook` entries from `IncidentDetail.links`.
+- **Company SRE Operations Dashboard (`/sre-dashboard`)**:
+  - Built `/sre-dashboard` under `components/sre/` with closed rolling window switching (`7d` / `30d` / `90d`), team/environment/tier filters, explicit **Scoped View** badge when `scopeRestricted === true`, 8 `SreMetricCard` KPIs (rendering `"—"` cleanly on `null` denominators for MTTA, MTTR, Change Failure Rate, Runbook Success Rate, and CI Completeness), `SreTrendChart` visualizations for Incidents Opened vs Resolved, Daily Median MTTR, and Changes/Deployments/Runbooks, plus paginated **Auto-Discovery Runs** (`GET /ops/discovery-runs`).
+- **Wave 3 Reusable Company-Ops Primitives (`components/ops/`)**:
+  - Included zero-dependency `SreTrendChart`, `SreMetricCard`, `sre-formatters.ts`, `ChangeCalendarGrid`, pure-AST `SafeMarkdownSop`, and declarative `RunbookParamForm`.
+- **Parity, Real-Chromium E2E & Backend Pin**:
+  - Added all 18 v1.3.0 backend controlled error codes (123/123 parity) with 100% bilingual `en` / `zh-CN` ICU parity, added Vitest coverage (`tests/components/v130-changes-runbooks-sre.test.tsx`) and real-Chromium Playwright E2E (`e2e/v130-changes-runbooks-sre-dashboard.spec.ts`), and pinned `e2e/backend-fixture.env` to ControlHub-Backend `e8156d281ebe3fa4440b18aa576f08c4b12f534e`.
+
 ## [1.2.0] - 2026-12-11
 
 ### Added

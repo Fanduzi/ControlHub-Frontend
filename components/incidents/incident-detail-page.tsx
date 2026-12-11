@@ -53,6 +53,7 @@ import {
 } from "./incident-badges";
 import { IncidentInvestigationsCard } from "./incident-investigations-card";
 import { IncidentPostmortemPanel } from "./incident-postmortem-panel";
+import { IncidentRunbooksChangesCard } from "./incident-runbooks-changes-card";
 import { IncidentTimelinePanel } from "./incident-timeline-panel";
 import { IncidentTransitionDialog } from "./incident-transition-dialog";
 
@@ -394,13 +395,20 @@ export function IncidentDetailView() {
         )}
       </DetailPanel>
 
-      <IncidentInvestigationsCard
-        incidentId={incident.id}
-        resourceId={resource && !resource.restricted ? resource.id : null}
-        linkedInvestigations={detail.linkedInvestigations}
-        canMutate={canMutate}
-        onLinked={() => void refreshDetail()}
-      />
+      <div className="grid gap-4 xl:grid-cols-2">
+        <IncidentRunbooksChangesCard
+          incidentId={incident.id}
+          suggestedRunbooks={detail.suggestedRunbooks ?? []}
+          links={detail.links}
+        />
+        <IncidentInvestigationsCard
+          incidentId={incident.id}
+          resourceId={resource && !resource.restricted ? resource.id : null}
+          linkedInvestigations={detail.linkedInvestigations}
+          canMutate={canMutate}
+          onLinked={() => void refreshDetail()}
+        />
+      </div>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <IncidentTimelinePanel

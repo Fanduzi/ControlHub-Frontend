@@ -1,0 +1,196 @@
+import type { PageInfo } from "@/types/resource";
+
+export type GovernanceWindowKind = "maintenance_window" | "change_freeze";
+
+export type GovernanceWindow = {
+  id: number;
+  windowKind: GovernanceWindowKind;
+  name: string;
+  reason: string;
+  suppressAlerts: boolean;
+  blockChanges: boolean;
+  allowEmergencyOverride: boolean;
+  scopeEnvironmentId: number | null;
+  scopeOwnerId: number | null;
+  teamId: number | null;
+  resourceId: number | null;
+  startsAt: string;
+  endsAt: string;
+  createdByUserId: number;
+  cancelledByUserId: number | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  environmentName?: string | null;
+  environmentTier?: string | null;
+  teamName?: string | null;
+};
+
+export type GovernanceWindowListResponse = {
+  items: GovernanceWindow[];
+};
+
+export type GovernanceWindowSummary = {
+  id: number;
+  windowKind: GovernanceWindowKind;
+  name: string;
+  reason: string;
+  allowEmergencyOverride: boolean;
+  startsAt: string;
+  endsAt: string;
+};
+
+export type GovernanceWindowListParams = {
+  windowKind?: GovernanceWindowKind;
+  activeOnly?: boolean;
+  environmentId?: number;
+  teamId?: number;
+  resourceId?: number;
+};
+
+export type GovernanceWindowCreateRequest = {
+  windowKind: GovernanceWindowKind;
+  name: string;
+  reason?: string;
+  suppressAlerts?: boolean;
+  blockChanges?: boolean;
+  allowEmergencyOverride?: boolean;
+  scopeEnvironmentId?: number | null;
+  scopeOwnerId?: number | null;
+  teamId?: number | null;
+  resourceId?: number | null;
+  startsAt: string;
+  endsAt: string;
+};
+
+export type GovernanceWindowCancelRequest = {
+  reason?: string;
+};
+
+export type ChangeType =
+  | "deployment"
+  | "config"
+  | "database_ddl"
+  | "infrastructure"
+  | "runbook"
+  | "other";
+
+export type ChangeRiskLevel = "low" | "medium" | "high" | "critical";
+
+export type ChangeRequestStatus =
+  | "draft"
+  | "pending_approval"
+  | "approved"
+  | "executing"
+  | "completed"
+  | "failed"
+  | "rolled_back"
+  | "rejected"
+  | "cancelled";
+
+export type ChangeCompleteOutcome = "completed" | "failed" | "rolled_back";
+
+export type ChangeRequest = {
+  id: number;
+  changeKey: string;
+  title: string;
+  description: string;
+  changeType: ChangeType;
+  riskLevel: ChangeRiskLevel;
+  status: ChangeRequestStatus;
+  resourceId: number | null;
+  scopeEnvironmentId: number | null;
+  scopeOwnerId: number | null;
+  owningTeamId: number | null;
+  plannedStartAt: string | null;
+  plannedEndAt: string | null;
+  rollbackPlan: string | null;
+  specSha256: string;
+  requesterUserId: number;
+  approvedByUserId: number | null;
+  approvedAt: string | null;
+  approvalExpiresAt: string | null;
+  rejectedByUserId: number | null;
+  rejectionReason: string | null;
+  freezeOverride: boolean;
+  freezeOverrideWindowId: number | null;
+  freezeOverrideByUserId: number | null;
+  freezeOverrideReason: string | null;
+  freezeOverrideAt: string | null;
+  linkedIncidentId: number | null;
+  startedAt: string | null;
+  completedAt: string | null;
+  outcomeSummary: string | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+  environmentName?: string | null;
+  environmentTier?: string | null;
+  owningTeamSlug?: string | null;
+  owningTeamName?: string | null;
+};
+
+export type ChangeRequestListParams = {
+  status?: ChangeRequestStatus;
+  riskLevel?: ChangeRiskLevel;
+  changeType?: ChangeType;
+  teamId?: number;
+  environmentId?: number;
+  resourceId?: number;
+  incidentId?: number;
+  q?: string;
+  page?: number;
+  pageSize?: number;
+};
+
+export type ChangeRequestListResponse = {
+  items: ChangeRequest[];
+  pageInfo: PageInfo;
+};
+
+export type ChangeRequestCreateRequest = {
+  title: string;
+  description: string;
+  changeType: ChangeType;
+  riskLevel: ChangeRiskLevel;
+  resourceId?: number | null;
+  scopeEnvironmentId?: number | null;
+  scopeOwnerId?: number | null;
+  owningTeamId?: number | null;
+  plannedStartAt?: string | null;
+  plannedEndAt?: string | null;
+  rollbackPlan?: string | null;
+  linkedIncidentId?: number | null;
+};
+
+export type ChangeRequestPatchRequest = {
+  title?: string;
+  description?: string;
+  changeType?: ChangeType;
+  riskLevel?: ChangeRiskLevel;
+  plannedStartAt?: string | null;
+  plannedEndAt?: string | null;
+  rollbackPlan?: string | null;
+};
+
+export type ChangeRequestApproveRequest = {
+  approvalTtlHours?: number;
+};
+
+export type ChangeRequestRejectRequest = {
+  reason?: string;
+};
+
+export type ChangeRequestStartRequest = {
+  freezeOverride?: boolean;
+  freezeOverrideReason?: string;
+};
+
+export type ChangeRequestCompleteRequest = {
+  outcome: ChangeCompleteOutcome;
+  outcomeSummary?: string;
+};
+
+export type ChangeRequestCancelRequest = {
+  reason?: string;
+};

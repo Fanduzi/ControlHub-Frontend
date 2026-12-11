@@ -47,3 +47,16 @@ shared investigation linking, timeline notes, and postmortem editing).
 
 `/oncall` hosts civil-time On-Call Schedules (current responder, 14-day IANA
 timezone timeline preview, shift overrides) and multi-step Escalation Policies.
+
+`/changes` hosts the Change Center (Change Requests with two-person approvals
+and Admin Emergency Freeze Overrides, Change Calendar via `ChangeCalendarGrid`,
+and Change Freeze / Maintenance Windows).
+
+`/runbooks` hosts the Governed Runbook / SOP Catalog (`SafeMarkdownSop`,
+`RunbookParamForm` dry-run previews with Blast Radius & freeze banners),
+Executions (`RBX-...` pinned history/actions), and the admin-only Target
+Registry (Zero Raw SSH, Vault secret rewrap).
+
+`/sre-dashboard` hosts the Company SRE Operations Dashboard (`7d`/`30d`/`90d`
+MTTA/MTTR, Change Failure Rate, Runbook Success Rate, CI Completeness, SVG
+trend charts, Scoped View badge, and Auto-Discovery Runs).

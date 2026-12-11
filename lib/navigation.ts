@@ -1,9 +1,12 @@
 import {
   Activity,
   BellRing,
+  BookOpenCheck,
   CalendarClock,
   Database,
   FileSearch,
+  Gauge,
+  GitPullRequestArrow,
   LayoutDashboard,
   Network,
   Settings,
@@ -30,6 +33,9 @@ export type ConsoleSectionId =
   | "overview"
   | "incidents"
   | "oncall"
+  | "changes"
+  | "runbooks"
+  | "sreDashboard"
   | "resources"
   | "databases"
   | "topology"
@@ -84,6 +90,27 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         group: "operations",
         href: "/oncall",
         icon: CalendarClock,
+        supportsEnvironment: false,
+      },
+      {
+        id: "changes",
+        group: "operations",
+        href: "/changes",
+        icon: GitPullRequestArrow,
+        supportsEnvironment: true,
+      },
+      {
+        id: "runbooks",
+        group: "operations",
+        href: "/runbooks",
+        icon: BookOpenCheck,
+        supportsEnvironment: true,
+      },
+      {
+        id: "sreDashboard",
+        group: "operations",
+        href: "/sre-dashboard",
+        icon: Gauge,
         supportsEnvironment: false,
       },
     ],

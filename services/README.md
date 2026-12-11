@@ -35,6 +35,9 @@ Frontend API service modules.
 | `incidents.ts` | Scoped Incident Command Center reads/mutations (`/incidents`, `/incidents/{id}`, lifecycle transitions, notes, postmortem, shared investigation linking) and bounded Alert Silences (`/alert-silences`) |
 | `oncall.ts` | Team-scoped civil-time On-Call Schedules, live responder/14-day timeline resolution, non-overlapping UTC overrides (`/oncall/schedules*`), and multi-step Escalation Policies (`/escalation-policies*`) |
 | `blast-radius.ts` | Per-relation Topology Blast Radius reads (`GET /resources/{id}/blast-radius`) and read/admin health probe configurations (`/resources/{id}/probe-config`, `/resource-probe-configs`) |
+| `changes.ts` | Governed Change Requests (`/changes*`, two-person approvals, emergency freeze overrides, outcomes) and scoped Governance Windows (`/governance-windows*`) |
+| `runbooks.ts` | Governed Runbooks/SOPs (`/runbooks*`, versions, publish/archive, dry-run), Runbook Executions (`/runbook-executions*`), and Admin Runbook Target Registry (`/admin/runbook-targets*`, incl. Vault rewrap) |
+| `sre.ts` | Company SRE Operations Dashboard metrics (`/ops/metrics/sre`), UTC daily trends (`/ops/metrics/sre/trends`), and confirmed Auto-Discovery Runs (`/ops/discovery-runs`) |
 | `diagnostics.ts` | Admin system diagnostics fan-out (`/readyz`, `/ops/auth-audit-metrics`, `/ops/query-evidence-metrics`, `/admin/legacy-hash-count`) and bounded audit log download (`GET /api/proxy/audit-events/export`) |
 
 `api-client.ts` routes every fetch (browser and server/RSC) through the
