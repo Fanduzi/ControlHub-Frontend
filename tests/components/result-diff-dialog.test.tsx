@@ -1,10 +1,12 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "use-intl";
 import { describe, expect, it, vi } from "vitest";
 
+import { useResultDiffState } from "@/components/query/editor-shell/use-result-diff-state";
 import { ResultDiffDialog } from "@/components/query/result-table/result-diff-dialog";
 import type { ResultDiffSnapshot } from "@/lib/query-result-diff";
+import { WorksheetSession, useWorksheetSessionVersion } from "@/lib/worksheet-session";
 import enMessages from "@/messages/en.json";
 import type { QueryResultColumn } from "@/types/query-execution";
 
@@ -128,5 +130,23 @@ describe("ResultDiffDialog", () => {
     expect(localSet).not.toHaveBeenCalled();
 
     localSet.mockRestore();
+  });
+
+  it("handles 80 rapid worksheet statement edits without triggering React #185 nested update loops", () => {
+    const session = new WorksheetSession({ initialTargetId: 7 });
+    function Harness() {
+      useWorksheetSessionVersion(session);
+      const diff = useResultDiffState(session.list, session.active);
+      return <div data-testid="harness-sql">{session.active.statement}:{String(Boolean(diff))}</div>;
+    }
+
+    render(<Harness />);
+    const sql = "SELECT id, status, total_cents FROM orders WHERE status = 'paid' ORDER BY id DESC LIMIT 20;";
+    act(() => {
+      for (let i = 1; i <= sql.length; i++) {
+        session.editStatement(sql.slice(0, i));
+      }
+    });
+    expect(screen.getByTestId("harness-sql")).toHaveTextContent(`${sql}:false`);
   });
 });

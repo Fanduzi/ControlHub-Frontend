@@ -264,6 +264,8 @@ export function TeamSnippetsDrawer({
       setDrawerError(null);
       setFeedback(null);
       setLoading(false);
+      setDeleteTarget(null);
+      setDeleting(false);
     }
   }, [open]);
 
@@ -344,7 +346,7 @@ export function TeamSnippetsDrawer({
           : tErrors("unexpected"),
       );
     } finally {
-      if (mountedRef.current) {
+      if (mountedRef.current && openCycleRef.current === startedCycle) {
         setDeleting(false);
       }
     }

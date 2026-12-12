@@ -43,19 +43,21 @@ export function useResultDiffState(
   const activeTargetId = activeWorksheet.targetResourceId;
   const activeWorksheetId = activeWorksheet.id;
 
+  const openWorksheetIdsKey = worksheets.map((ws) => ws.id).join("\0");
   const openWorksheetIds = useMemo(
-    () => new Set(worksheets.map((ws) => ws.id)),
-    [worksheets],
+    () => new Set(openWorksheetIdsKey ? openWorksheetIdsKey.split("\0") : []),
+    [openWorksheetIdsKey],
   );
 
   useEffect(() => {
-    setPinnedEntry((current) => {
-      if (!current) return null;
-      if (current.targetId !== activeTargetId) return null;
-      if (!openWorksheetIds.has(current.sourceWorksheetId)) return null;
-      return current;
-    });
-  }, [activeTargetId, openWorksheetIds]);
+    if (!pinnedEntry) return;
+    if (
+      pinnedEntry.targetId !== activeTargetId ||
+      !openWorksheetIds.has(pinnedEntry.sourceWorksheetId)
+    ) {
+      setPinnedEntry(null);
+    }
+  }, [pinnedEntry, activeTargetId, openWorksheetIds]);
 
   useEffect(() => {
     return () => {

@@ -577,6 +577,7 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
     let viewerEmail = "";
     let viewerPassword = "";
     let adminToken: string | null = null;
+    let workspaceTouched = false;
     let primaryError: unknown = null;
 
     try {
@@ -633,6 +634,7 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
         await checkBackendHealth();
         adminToken = await getAuthToken("admin");
         const editorToken = await getAuthToken("editor");
+        workspaceTouched = true;
         await resetQueryWorkspace(adminToken);
 
         const envs = await apiFetch<{
@@ -1054,13 +1056,18 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
             }),
           );
         }
-        await runCleanup("reset admin query workspace", () =>
-          resetQueryWorkspace(token),
-        );
+        if (workspaceTouched) {
+          await runCleanup("reset admin query workspace", () =>
+            resetQueryWorkspace(token),
+          );
+        }
       }
 
-      if (cleanupErrors.length > 0 && primaryError === null) {
-        throw new Error(`E2E cleanup failed:\n${cleanupErrors.join("\n")}`);
+      if (cleanupErrors.length > 0) {
+        if (primaryError === null) {
+          throw new Error(`E2E cleanup failed:\n${cleanupErrors.join("\n")}`);
+        }
+        console.error(`E2E cleanup also failed after primary error:\n${cleanupErrors.join("\n")}`);
       }
     }
   });
