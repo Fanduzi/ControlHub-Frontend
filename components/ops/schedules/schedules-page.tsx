@@ -53,6 +53,8 @@ function isProdOrUnboundedScope(
 ): boolean {
   if (job.isGlobal || job.scopeEnvironmentId === null) return true;
   const tier = job.environmentTier ?? envTierById.get(job.scopeEnvironmentId);
+  // Fail closed when tier is not yet known (e.g., while environments are loading).
+  if (!tier) return true;
   return tier === "production";
 }
 

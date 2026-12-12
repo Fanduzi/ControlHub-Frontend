@@ -539,7 +539,9 @@ export function ExpiryRadarPage() {
                           {formatCountdown(item)}
                         </p>
                         <p className="font-mono text-[11px] text-muted-foreground">
-                          {formatDateTime(item.expiresAt, locale)}
+                          {Number.isFinite(Date.parse(item.expiresAt))
+                            ? formatDateTime(item.expiresAt, locale)
+                            : t("countdown.unknown")}
                         </p>
                       </div>
                     </TableCell>

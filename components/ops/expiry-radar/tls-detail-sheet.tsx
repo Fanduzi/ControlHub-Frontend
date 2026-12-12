@@ -175,7 +175,9 @@ export function TlsDetailSheet({ item, onClose }: TlsDetailSheetProps) {
                   {t("tlsDrawer.fields.notBefore")}
                 </dt>
                 <dd className="mt-1 font-mono text-foreground">
-                  {tls.notBefore ? formatDateTime(tls.notBefore, locale) : "—"}
+                  {tls.notBefore && Number.isFinite(Date.parse(tls.notBefore))
+                    ? formatDateTime(tls.notBefore, locale)
+                    : "—"}
                 </dd>
               </div>
               <div className="rounded-lg border border-border bg-card p-3">
@@ -183,7 +185,9 @@ export function TlsDetailSheet({ item, onClose }: TlsDetailSheetProps) {
                   {t("tlsDrawer.fields.expiresAt")}
                 </dt>
                 <dd className="mt-1 font-mono text-foreground">
-                  {formatDateTime(item.expiresAt, locale)}
+                  {Number.isFinite(Date.parse(item.expiresAt))
+                    ? formatDateTime(item.expiresAt, locale)
+                    : t("countdown.unknown")}
                 </dd>
               </div>
               <div className="rounded-lg border border-border bg-card p-3">
@@ -199,7 +203,9 @@ export function TlsDetailSheet({ item, onClose }: TlsDetailSheetProps) {
                   {t("tlsDrawer.fields.scannedAt")}
                 </dt>
                 <dd className="mt-1 font-mono text-foreground">
-                  {formatDateTime(tls.scannedAt, locale)}
+                  {Number.isFinite(Date.parse(tls.scannedAt))
+                    ? formatDateTime(tls.scannedAt, locale)
+                    : "—"}
                 </dd>
               </div>
               <div className="rounded-lg border border-border bg-card p-3 sm:col-span-2">

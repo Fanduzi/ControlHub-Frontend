@@ -165,7 +165,7 @@ export function ManageComponentsSheet({
   }
 
   async function invalidateStatusQueries() {
-    queryClient.removeQueries({ queryKey: ["status-overview"] });
+    void queryClient.resetQueries({ queryKey: ["status-overview"] });
     await queryClient.invalidateQueries({
       queryKey: ["admin-status-page-components"],
     });

@@ -54,7 +54,9 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
     let createdComponentId: number | null = null;
     let createdScheduleId: number | null = null;
     let createdIncidentId: number | null = null;
+    let createdIncidentPublishedUpdateId: number | null = null;
     let createdWorkspaceIncidentId: number | null = null;
+    let wsAdminPublishedUpdateId: number | null = null;
     let createdViewerId: number | null = null;
 
     try {
@@ -351,6 +353,7 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
       const updRespObj = await postUpdResp;
       expect(updRespObj.status()).toBe(201);
       const createdUpd = (await updRespObj.json()) as { id: number };
+      createdIncidentPublishedUpdateId = createdUpd.id;
 
       await expect(
         page.getByTestId(`incident-status-update-row-${createdUpd.id}`),
@@ -464,6 +467,7 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
           }),
         },
       );
+      wsAdminPublishedUpdateId = wsAdminPublished.id;
 
       const editorContext = await page.context().browser()!.newContext({
         baseURL: origin,
@@ -484,6 +488,11 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
         await editorPage.goto(`/incidents/${createdWorkspaceIncidentId}`);
         await expect(
           editorPage.getByTestId("incident-status-updates-workspace-draft-notice"),
+        ).toBeVisible({ timeout: 15_000 });
+        await expect(
+          editorPage.getByTestId(
+            `incident-status-update-row-${wsAdminPublished.id}`,
+          ),
         ).toBeVisible({ timeout: 15_000 });
         await expect(
           editorPage.getByTestId(
@@ -534,6 +543,7 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
           body: JSON.stringify({ isPublished: false }),
         },
       );
+      wsAdminPublishedUpdateId = null;
 
       // 8. Admin retracts stakeholder update -> await loaded GET /status/overview before asserting absence
       await page.goto(`/incidents/${createdIncidentId}`);
@@ -550,6 +560,7 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
         .getByTestId(`incident-status-update-toggle-${createdUpd.id}`)
         .click();
       expect((await retractResp).status()).toBe(200);
+      createdIncidentPublishedUpdateId = null;
       await expect(
         page.getByTestId(`incident-status-update-pub-badge-${createdUpd.id}`),
       ).toHaveText("Draft / Retracted");
@@ -637,6 +648,36 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
             method: "DELETE",
             token: adminToken,
           }),
+        );
+      }
+      if (
+        createdIncidentId !== null &&
+        createdIncidentPublishedUpdateId !== null
+      ) {
+        await runCleanup("retract service incident status update", () =>
+          apiFetch(
+            `/incidents/${createdIncidentId}/status-updates/${createdIncidentPublishedUpdateId}`,
+            {
+              method: "PATCH",
+              token: adminToken,
+              body: JSON.stringify({ isPublished: false }),
+            },
+          ),
+        );
+      }
+      if (
+        createdWorkspaceIncidentId !== null &&
+        wsAdminPublishedUpdateId !== null
+      ) {
+        await runCleanup("retract workspace incident status update", () =>
+          apiFetch(
+            `/incidents/${createdWorkspaceIncidentId}/status-updates/${wsAdminPublishedUpdateId}`,
+            {
+              method: "PATCH",
+              token: adminToken,
+              body: JSON.stringify({ isPublished: false }),
+            },
+          ),
         );
       }
       if (createdIncidentId !== null) {

@@ -39,6 +39,7 @@ import {
   STATUS_UPDATE_IMPACTS,
   STATUS_UPDATE_PHASES,
   type IncidentStatusUpdate,
+  type IncidentStatusUpdatePatchRequest,
   type StatusUpdateImpactLevel,
   type StatusUpdatePhase,
 } from "@/types/status-page";
@@ -157,7 +158,7 @@ export function IncidentStatusUpdatesPanel({
   }
 
   function openEditDialog(update: IncidentStatusUpdate) {
-    if (!canEditRow(update)) return;
+    if (!canEditRow(update) || togglingId !== null || submitting) return;
     setEditing(update);
     setStatusPhase(update.statusPhase);
     setImpactLevel(update.impactLevel);
@@ -170,9 +171,9 @@ export function IncidentStatusUpdatesPanel({
   }
 
   async function invalidateAll() {
-    // Remove cached /status/overview so returning via SPA navigation never flashes
-    // stale retracted notices while the fresh overview GET is still in flight.
-    queryClient.removeQueries({ queryKey: ["status-overview"] });
+    // Reset /status/overview so both inactive caches and any already-mounted
+    // /status view immediately clear retracted text and refetch fresh data.
+    void queryClient.resetQueries({ queryKey: ["status-overview"] });
     await queryClient.invalidateQueries({
       queryKey: ["incident-status-updates", incidentId],
     });
@@ -209,29 +210,53 @@ export function IncidentStatusUpdatesPanel({
       return;
     }
 
+    if (editing) {
+      // Send only changed fields so text-only edits can never overwrite
+      // visibility (e.g., accidentally republishing a retracted draft).
+      const patch: IncidentStatusUpdatePatchRequest = {};
+      if (statusPhase !== editing.statusPhase) patch.statusPhase = statusPhase;
+      if (impactLevel !== editing.impactLevel) patch.impactLevel = impactLevel;
+      if (trimmedHeadline !== editing.headline) patch.headline = trimmedHeadline;
+      if (trimmedMessage !== editing.message) patch.message = trimmedMessage;
+      if (canPublish && effectivePublish !== editing.isPublished) {
+        patch.isPublished = effectivePublish;
+      }
+
+      if (Object.keys(patch).length === 0) {
+        setDialogOpen(false);
+        return;
+      }
+
+      setSubmitting(true);
+      try {
+        await updateIncidentStatusUpdate(incidentId, editing.id, patch);
+        setFeedback(t("feedback.updated"));
+        setDialogOpen(false);
+        await invalidateAll();
+      } catch (err) {
+        setFormError(
+          err instanceof ApiError
+            ? controlledErrorCopy(tErrors, err)
+            : tErrors("unexpected"),
+        );
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     setSubmitting(true);
     try {
-      if (editing) {
-        await updateIncidentStatusUpdate(incidentId, editing.id, {
-          statusPhase,
-          impactLevel,
-          headline: trimmedHeadline,
-          message: trimmedMessage,
-          isPublished: effectivePublish,
-        });
-        setFeedback(t("feedback.updated"));
-      } else {
-        await createIncidentStatusUpdate(incidentId, {
-          statusPhase,
-          impactLevel,
-          headline: trimmedHeadline,
-          message: trimmedMessage,
-          isPublished: effectivePublish,
-        });
-        setFeedback(
-          effectivePublish ? t("feedback.published") : t("feedback.draftSaved"),
-        );
-      }
+      await createIncidentStatusUpdate(incidentId, {
+        statusPhase,
+        impactLevel,
+        headline: trimmedHeadline,
+        message: trimmedMessage,
+        isPublished: effectivePublish,
+      });
+      setFeedback(
+        effectivePublish ? t("feedback.published") : t("feedback.draftSaved"),
+      );
       setDialogOpen(false);
       await invalidateAll();
     } catch (err) {
@@ -383,7 +408,7 @@ export function IncidentStatusUpdatesPanel({
                             variant="outline"
                             size="sm"
                             data-testid={`incident-status-update-toggle-${upd.id}`}
-                            disabled={togglingId === upd.id}
+                            disabled={togglingId !== null || submitting}
                             onClick={() => void handleTogglePublish(upd)}
                           >
                             {upd.isPublished ? (
@@ -406,6 +431,7 @@ export function IncidentStatusUpdatesPanel({
                             size="sm"
                             aria-label={t("actions.edit")}
                             data-testid={`incident-status-update-edit-${upd.id}`}
+                            disabled={togglingId !== null || submitting}
                             onClick={() => openEditDialog(upd)}
                           >
                             <Pencil className="size-3.5" aria-hidden />

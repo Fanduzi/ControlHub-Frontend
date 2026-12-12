@@ -73,6 +73,7 @@ export type ScheduleRunsSheetProps = {
 
 export function ScheduleRunsSheet({ job, onClose }: ScheduleRunsSheetProps) {
   const t = useTranslations("schedules");
+  const tActionKinds = useTranslations("runbooks.actionKinds");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
@@ -96,10 +97,13 @@ export function ScheduleRunsSheet({ job, onClose }: ScheduleRunsSheetProps) {
     return t.has(k) ? t(k) : formatFallbackSummaryKey(key);
   }
 
-  function localizeSummaryValue(value: unknown): string {
+  function localizeSummaryValue(key: string, value: unknown): string {
     if (value === null || value === undefined) return "—";
     if (typeof value === "boolean") {
       return value ? t("booleanValues.yes") : t("booleanValues.no");
+    }
+    if (key === "actionKind" && typeof value === "string") {
+      return tActionKinds.has(value) ? tActionKinds(value) : value;
     }
     if (typeof value === "number" || typeof value === "string") {
       return String(value);
@@ -256,7 +260,7 @@ export function ScheduleRunsSheet({ job, onClose }: ScheduleRunsSheetProps) {
                             {localizeSummaryKey(key)}:
                           </span>
                           <span className="font-mono font-medium tabular-nums">
-                            {localizeSummaryValue(val)}
+                            {localizeSummaryValue(key, val)}
                           </span>
                         </span>
                       ))}

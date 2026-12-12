@@ -121,7 +121,11 @@ import { listPublicTeams } from "@/services/teams";
 import type { IncidentDetail } from "@/types/incident";
 import type { Resource } from "@/types/resource";
 import type { ScheduledJob } from "@/types/schedules";
-import type { StatusOverviewResponse, StatusPageComponent } from "@/types/status-page";
+import type {
+  IncidentStatusUpdate,
+  StatusOverviewResponse,
+  StatusPageComponent,
+} from "@/types/status-page";
 
 const mockListJobs = vi.mocked(listScheduledJobs);
 const mockCreateJob = vi.mocked(createScheduledJob);
@@ -1138,7 +1142,12 @@ describe("v1.6.0 Wave 3 review regression tests (P1-1..P1-7 & P2-8..P2-12)", () 
           startedAt: "2026-12-12T12:00:00Z",
           completedAt: "2026-12-12T12:01:30Z",
           durationMs: 90000,
-          summaryJson: { discovered: 5, probed: 4, valid: true },
+          summaryJson: {
+            discovered: 5,
+            probed: 4,
+            valid: true,
+            actionKind: "k8s_rollout_restart",
+          },
           errorCode: "scheduler_lease_expired",
           errorSummary: "Previous replica failed to finish before lease TTL.",
         },
@@ -1146,7 +1155,15 @@ describe("v1.6.0 Wave 3 review regression tests (P1-1..P1-7 & P2-8..P2-12)", () 
       pageInfo: { page: 1, pageSize: 20, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
     });
 
-    for (const [locale, messages, expectedTimeline, expectedTls, expectedRunErr, expectedSummaryKey] of [
+    for (const [
+      locale,
+      messages,
+      expectedTimeline,
+      expectedTls,
+      expectedRunErr,
+      expectedSummaryKey,
+      expectedActionKind,
+    ] of [
       [
         "en",
         enMessages,
@@ -1154,6 +1171,7 @@ describe("v1.6.0 Wave 3 review regression tests (P1-1..P1-7 & P2-8..P2-12)", () 
         "Certificate has expired",
         "Scheduler lease expired",
         "Discovered:",
+        "K8s rollout restart",
       ],
       [
         "zh-CN",
@@ -1162,6 +1180,7 @@ describe("v1.6.0 Wave 3 review regression tests (P1-1..P1-7 & P2-8..P2-12)", () 
         "证书已过期",
         "调度租约已过期",
         "发现目标:",
+        "K8s 滚动重启",
       ],
     ] as const) {
       const view = render(
@@ -1229,7 +1248,391 @@ describe("v1.6.0 Wave 3 review regression tests (P1-1..P1-7 & P2-8..P2-12)", () 
       expect(screen.getByTestId("schedule-run-row-77")).toHaveTextContent(
         expectedSummaryKey,
       );
+      expect(screen.getByTestId("schedule-run-row-77")).toHaveTextContent(
+        expectedActionKind,
+      );
+      expect(screen.getByTestId("schedule-run-row-77")).not.toHaveTextContent(
+        "k8s_rollout_restart",
+      );
       view.unmount();
     }
+  });
+
+  it("Blocker #1: resetQueries clears retracted headline immediately when Back navigates to /status before retract PATCH resolves", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 60_000 } },
+    });
+
+    const staleOverview: StatusOverviewResponse = {
+      overallStatus: "degraded",
+      generatedAt: "2026-12-12T12:00:00Z",
+      groups: [],
+      activeIncidents: [
+        {
+          incidentId: 101,
+          incidentKey: "INC-101",
+          status: "triggered",
+          severity: "p2",
+          currentPhase: "investigating",
+          currentImpact: "minor",
+          headline: "Retracted Race Notice",
+          latestUpdateAt: "2026-12-12T12:00:00Z",
+          affectedComponentIds: [],
+          updates: [
+            {
+              id: 902,
+              statusPhase: "investigating",
+              impactLevel: "minor",
+              headline: "Retracted Race Notice",
+              message: "Visible before retract settles",
+              createdAt: "2026-12-12T12:00:00Z",
+              updatedAt: "2026-12-12T12:00:00Z",
+            },
+          ],
+        },
+      ],
+      recentIncidents: [],
+      maintenanceWindows: [],
+    };
+    qc.setQueryData(["status-overview"], staleOverview);
+
+    mockListUpdates.mockResolvedValue({
+      items: [
+        {
+          id: 902,
+          incidentId: 101,
+          statusPhase: "investigating",
+          impactLevel: "minor",
+          headline: "Retracted Race Notice",
+          message: "Visible before retract settles",
+          isPublished: true,
+          authorUserId: 1,
+          authorDisplayName: "Admin",
+          updatedByUserId: null,
+          createdAt: "2026-12-12T12:00:00Z",
+          updatedAt: "2026-12-12T12:00:00Z",
+        },
+      ],
+    });
+
+    let resolveRetract!: (val: IncidentStatusUpdate) => void;
+    mockPatchUpdate.mockReturnValueOnce(
+      new Promise<IncidentStatusUpdate>((resolve) => {
+        resolveRetract = resolve;
+      }),
+    );
+
+    const incView = render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <OperatorSessionProvider
+            initialIdentity={{ email: "admin@example.com", displayName: "Admin", role: "admin" }}
+          >
+            <IncidentStatusUpdatesPanel
+              incidentId={101}
+              incidentResourceId={42}
+              canMutate
+              isAdmin
+            />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // Click Retract, then IMMEDIATELY click Back to /status before PATCH resolves
+    await user.click(await screen.findByTestId("incident-status-update-toggle-902"));
+    incView.unmount();
+
+    let resolveRefetch!: (resp: StatusOverviewResponse) => void;
+    mockGetStatusOverview.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRefetch = resolve;
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <OperatorSessionProvider
+            initialIdentity={{ email: "admin@example.com", displayName: "Admin", role: "admin" }}
+          >
+            <StatusOverviewPage />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // Before PATCH completes, fresh cached data was visible on /status
+    expect(screen.getAllByText("Retracted Race Notice").length).toBeGreaterThan(0);
+
+    // Now PATCH resolves -> resetQueries must IMMEDIATELY clear retracted headline and trigger fresh GET!
+    await act(async () => {
+      resolveRetract({
+        id: 902,
+        incidentId: 101,
+        statusPhase: "investigating",
+        impactLevel: "minor",
+        headline: "Retracted Race Notice",
+        message: "Visible before retract settles",
+        isPublished: false,
+        authorUserId: 1,
+        authorDisplayName: "Admin",
+        updatedByUserId: 1,
+        createdAt: "2026-12-12T12:00:00Z",
+        updatedAt: "2026-12-12T12:01:00Z",
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.queryAllByText("Retracted Race Notice")).toHaveLength(0);
+    });
+    expect(mockGetStatusOverview).toHaveBeenCalledTimes(1);
+
+    resolveRefetch({
+      overallStatus: "operational",
+      generatedAt: "2026-12-12T12:02:00Z",
+      groups: [],
+      activeIncidents: [],
+      recentIncidents: [],
+      maintenanceWindows: [],
+    });
+
+    expect(await screen.findByTestId("status-overall-banner")).toHaveAttribute(
+      "data-status",
+      "operational",
+    );
+    expect(screen.queryByText("Retracted Race Notice")).toBeNull();
+  });
+
+  it("Blocker #2: disables Edit while retract is pending and omits unchanged isPublished on text-only PATCH", async () => {
+    const user = userEvent.setup();
+    const initialRow = {
+      id: 903,
+      incidentId: 101,
+      statusPhase: "investigating" as const,
+      impactLevel: "minor" as const,
+      headline: "Original Headline",
+      message: "Original message",
+      isPublished: true,
+      authorUserId: 1,
+      authorDisplayName: "Admin",
+      updatedByUserId: null,
+      createdAt: "2026-12-12T12:00:00Z",
+      updatedAt: "2026-12-12T12:00:00Z",
+    };
+
+    mockListUpdates
+      .mockResolvedValueOnce({ items: [initialRow] })
+      .mockResolvedValue({ items: [{ ...initialRow, isPublished: false }] });
+
+    let resolveToggle!: (val: IncidentStatusUpdate) => void;
+    mockPatchUpdate.mockReturnValueOnce(
+      new Promise<IncidentStatusUpdate>((resolve) => {
+        resolveToggle = resolve;
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <OperatorSessionProvider
+            initialIdentity={{ email: "admin@example.com", displayName: "Admin", role: "admin" }}
+          >
+            <IncidentStatusUpdatesPanel
+              incidentId={101}
+              incidentResourceId={42}
+              canMutate
+              isAdmin
+            />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const toggleBtn = await screen.findByTestId("incident-status-update-toggle-903");
+    const editBtn = screen.getByTestId("incident-status-update-edit-903");
+    expect(editBtn).not.toBeDisabled();
+
+    // Trigger Retract -> Edit button must immediately disable while PATCH is pending
+    await user.click(toggleBtn);
+    expect(toggleBtn).toBeDisabled();
+    expect(editBtn).toBeDisabled();
+
+    await act(async () => {
+      resolveToggle({ ...initialRow, isPublished: false });
+    });
+
+    // Wait for list refetch to reflect Draft / Retracted and re-enable Edit
+    await waitFor(() => {
+      expect(screen.getByTestId("incident-status-update-pub-badge-903")).toHaveTextContent(
+        "Draft / Retracted",
+      );
+      expect(screen.getByTestId("incident-status-update-edit-903")).not.toBeDisabled();
+    });
+
+    // Open Edit, change ONLY message, save -> PATCH must OMIT isPublished!
+    mockPatchUpdate.mockResolvedValueOnce({
+      ...initialRow,
+      isPublished: false,
+      message: "Clarified internal draft text",
+    });
+
+    await user.click(screen.getByTestId("incident-status-update-edit-903"));
+    const dialog = await screen.findByTestId("incident-status-update-dialog");
+    const msgInput = within(dialog).getByTestId("status-update-message-input");
+    await user.clear(msgInput);
+    await user.type(msgInput, "Clarified internal draft text");
+    await user.click(within(dialog).getByTestId("status-update-submit"));
+
+    await waitFor(() => {
+      expect(mockPatchUpdate).toHaveBeenCalledTimes(2);
+    });
+    const textPatchBody = mockPatchUpdate.mock.calls[1][2] as Record<string, unknown>;
+    expect(textPatchBody).toEqual({ message: "Clarified internal draft text" });
+    expect("isPublished" in textPatchBody).toBe(false);
+  });
+
+  it("P1-7 mounted guard: renders invalid timestamps safely without throwing RangeError on ExpiryRadarPage and TlsDetailSheet", async () => {
+    const badItem = {
+      itemKind: "tls_cert" as const,
+      itemId: 99,
+      displayName: "bad-date.example.com",
+      resourceId: 99,
+      resourceType: "service" as const,
+      environmentId: 1,
+      environmentSlug: "prod",
+      environmentTier: "production",
+      ownerName: "SRE",
+      bucket: "expired" as const,
+      expiresAt: "not-a-date",
+      daysRemaining: 0,
+      hoursRemaining: 0,
+      tls: {
+        targetHost: "bad-date.example.com",
+        port: 443,
+        serverName: "bad-date.example.com",
+        subjectCn: "bad-date.example.com",
+        issuerCn: "Test CA",
+        serialHex: "01",
+        fingerprintSha256: "c".repeat(64),
+        tlsVersion: "TLS 1.3",
+        notBefore: "not-a-date",
+        chainVerified: true,
+        scanStatus: "ok" as const,
+        lastError: null,
+        scannedAt: "not-a-date",
+      },
+    };
+
+    mockListRadar.mockResolvedValue({
+      summary: {
+        total: 1,
+        expired: 1,
+        critical: 0,
+        warning: 0,
+        healthy: 0,
+        tlsCerts: 1,
+        machineCredentials: 0,
+        queryAccessGrants: 0,
+      },
+      items: [badItem],
+      pageInfo: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <OperatorSessionProvider
+            initialIdentity={{ email: "admin@example.com", displayName: "Admin", role: "admin" }}
+          >
+            <ExpiryRadarPage />
+            <TlsDetailSheet item={badItem} onClose={vi.fn()} />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const row = await screen.findByTestId("expiry-row-tls_cert-99");
+    expect(row).toHaveTextContent("Unknown");
+    expect(row).not.toHaveTextContent("NaN");
+    expect(screen.getByTestId("expiry-tls-detail-sheet")).toHaveTextContent("Unknown");
+  });
+
+  it("P2-8 fail-closed: hides editor schedule row actions when environmentTier is omitted until environments resolve", async () => {
+    const jobWithoutTier = makeJob({
+      id: 31,
+      name: "Omitted Tier Job",
+      scopeEnvironmentId: 2,
+      environmentName: undefined,
+      environmentTier: undefined,
+    });
+    mockListJobs.mockResolvedValue({
+      items: [jobWithoutTier],
+      pageInfo: {
+        page: 1,
+        pageSize: 100,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+
+    let resolveEnvs!: (val: Awaited<ReturnType<typeof listEnvironments>>) => void;
+    mockListEnvs.mockReturnValueOnce(
+      new Promise<Awaited<ReturnType<typeof listEnvironments>>>((resolve) => {
+        resolveEnvs = resolve;
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <OperatorSessionProvider
+            initialIdentity={{ email: "ed@example.com", displayName: "Editor", role: "editor" }}
+          >
+            <SchedulesPage />
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // Row rendered, but environments still pending -> fail closed (hide edit/trigger/delete!)
+    expect(await screen.findByTestId("schedule-row-31")).toBeInTheDocument();
+    expect(screen.queryByTestId("schedule-edit-button-31")).toBeNull();
+    expect(screen.queryByTestId("schedule-trigger-button-31")).toBeNull();
+
+    // Once environments resolve with id=2 -> tier="staging", actions unlock
+    await act(async () => {
+      resolveEnvs([
+        {
+          id: 1,
+          slug: "prod",
+          name: "Production",
+          tier: "production",
+          description: "",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+        {
+          id: 2,
+          slug: "staging",
+          name: "Staging",
+          tier: "staging",
+          description: "",
+          createdAt: "2026-01-01T00:00:00Z",
+        },
+      ]);
+    });
+
+    expect(await screen.findByTestId("schedule-edit-button-31")).toBeInTheDocument();
+    expect(screen.getByTestId("schedule-trigger-button-31")).toBeInTheDocument();
   });
 });
