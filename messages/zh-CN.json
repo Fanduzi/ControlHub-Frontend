@@ -277,6 +277,18 @@
     "sreDashboard": {
       "title": "SRE 运营大盘",
       "description": "企业级 MTTA、MTTR、变更可靠性与自动发现流水"
+    },
+    "status": {
+      "title": "服务状态页",
+      "description": "零信任企业服务状态、30天 SLO、人工编审通报与维护窗口"
+    },
+    "schedules": {
+      "title": "定时任务",
+      "description": "内置高可用调度器：主动健康探测、TLS 巡检、到期扫描与预演"
+    },
+    "expiryRadar": {
+      "title": "到期雷达",
+      "description": "统一追踪 TLS 证书、机器凭据与临时查询授权的到期风险"
     }
   },
   "shell": {
@@ -526,6 +538,9 @@
       "runbook_target_in_use": "该执行目标正被现有编排或执行记录引用，无法删除。",
       "runbook_target_not_found": "未找到对应的受控执行目标。",
       "saved_statement_not_found": "未找到该已保存查询。",
+      "scheduled_job_already_running": "该定时任务正在运行或处于 15 秒手动触发冷却期内，请稍后再试。",
+      "scheduled_job_conflict": "定时任务存在名称冲突、工作空间配额上限、版本并发冲突或已暂停状态，请刷新后重试。",
+      "scheduled_job_not_found": "未找到对应的定时任务，或超出当前访问范围。",
       "schema_backend_error": "无法连接目标数据库或读取元数据失败，请确认数据库可用后重试。",
       "schema_definition_not_supported": "该目标不支持表定义。",
       "schema_not_allowed": "不允许该模式请求。",
@@ -539,6 +554,9 @@
       "service_unavailable": "服务暂时不可用。",
       "slo_conflict": "该服务下已存在同名或冲突的服务 SLO。",
       "slo_not_found": "未找到对应的服务 SLO。",
+      "status_component_conflict": "该服务 CI 已注册为状态页组件，或已达到工作空间组件上限。",
+      "status_component_not_found": "未找到对应的状态页组件。",
+      "status_update_not_found": "未找到该事故对应的对外状态通报。",
       "target_version_changed": "执行目标配置在审批后已变更，请针对最新目标版本重新审批后再执行。",
       "team_archived": "该团队已归档，无法继续修改。",
       "team_member_not_found": "未找到对应的团队成员。",
@@ -3689,7 +3707,9 @@
       "change_freeze_override": "变更封网紧急豁免",
       "runbook_executed": "受控编排已执行",
       "governance_window_created": "治理窗口已创建",
-      "governance_window_cancelled": "治理窗口已取消"
+      "governance_window_cancelled": "治理窗口已取消",
+      "expiry_warning": "到期雷达预警",
+      "expiry_critical": "到期雷达严重告警"
     },
     "deliveries": {
       "title": "投递历史",
@@ -4333,7 +4353,9 @@
         "alert_resolved": "告警恢复",
         "postmortem_updated": "更新复盘",
         "investigation_linked": "关联排查",
-        "escalated": "触发升级"
+        "escalated": "触发升级",
+        "status_update_posted": "发布对外通报",
+        "status_update_updated": "更新对外通报"
       }
     },
     "postmortem": {
@@ -4659,6 +4681,9 @@
       "path": "HTTP 路径",
       "expectedStatus": "期望状态码",
       "tlsServerName": "TLS SNI 主机名",
+      "targetHost": "探测目标主机",
+      "targetHostPlaceholder": "例如 api.example.com 或 10.20.1.15",
+      "targetHostHint": "仅允许纯主机名或 IP 地址（禁止包含 http:// 协议、端口或路径），仅适用于服务、数据库集群与控制面组件。",
       "enabledLabel": "启用主动健康探测",
       "updatedAt": "最近更新：{time}"
     },
@@ -4666,7 +4691,8 @@
       "port": "端口必须为 1 至 65535 之间的整数。",
       "path": "路径必须以 '/' 开头（不能以 '//' 开头）且不能包含空格、'@'、'#' 或 '\\'。",
       "expectedStatus": "期望 HTTP 状态码必须在 100 至 599 之间。",
-      "tlsServerName": "TLS SNI 主机名必须是合法的 DNS 域名。"
+      "tlsServerName": "TLS SNI 主机名必须是合法的 DNS 域名。",
+      "targetHost": "探测目标主机必须为纯域名或 IP 地址，禁止包含协议、端口、路径或空白字符。"
     },
     "feedback": {
       "saved": "探测配置已保存并写入审计日志。",
@@ -6087,6 +6113,564 @@
         "im_callback_configs": "IM 回调配置密钥",
         "ci_integrations": "CI/CD 集成密钥"
       }
+    }
+  },
+  "schedules": {
+    "eyebrow": "内置高可用调度器",
+    "title": "定时运维任务",
+    "description": "基于多副本 SKIP LOCKED 租约的内置后台调度器，覆盖主动健康探测、TLS 证书巡检、到期雷达扫描与无副作用编排预演。",
+    "viewerReadOnlyNotice": "只读视图：只读用户可查看定时任务与执行历史，但无法创建、编辑、启停、删除或手动触发任务。",
+    "lastRunNever": "尚未运行",
+    "actions": {
+      "refresh": "刷新",
+      "create": "新建定时任务",
+      "runs": "运行记录",
+      "triggerNow": "立即触发",
+      "pause": "暂停任务",
+      "enable": "启用任务",
+      "edit": "编辑任务",
+      "delete": "删除任务"
+    },
+    "summary": {
+      "total": "任务总数",
+      "enabled": "已启用",
+      "running": "运行中",
+      "lastFailed": "最近失败 / 租约过期"
+    },
+    "filters": {
+      "kindLabel": "任务类型",
+      "allKinds": "全部类型",
+      "statusLabel": "状态",
+      "allStatuses": "全部状态"
+    },
+    "kinds": {
+      "active_health_probe": "主动健康探测",
+      "tls_cert_scan": "TLS 证书巡检",
+      "expiry_radar_sweep": "到期雷达扫描",
+      "runbook_dry_run": "编排预演检查"
+    },
+    "kindDescriptions": {
+      "active_health_probe": "在 SSRF 防护下对作用域内资产执行多协议主动健康探测并写入小时级 SLO 统计桶。",
+      "tls_cert_scan": "通过仅握手 TLS 连接提取 X.509 证书链与到期元数据（不发送业务流量）。",
+      "expiry_radar_sweep": "仅限全局管理员的到期扫描任务，自动投递去重到期告警并可选创建生产 TLS 事故。",
+      "runbook_dry_run": "对已发布的受控编排执行严格只读预演校验，不发起外部调用或变更。"
+    },
+    "statuses": {
+      "enabled": "已启用",
+      "paused": "已暂停",
+      "running": "运行中"
+    },
+    "runStatuses": {
+      "running": "运行中",
+      "succeeded": "成功",
+      "failed": "失败",
+      "lease_expired": "租约过期"
+    },
+    "triggerSources": {
+      "schedule": "定时调度",
+      "manual": "手动触发"
+    },
+    "scope": {
+      "global": "全局（管理员）",
+      "envId": "环境 #{id}",
+      "teamId": "团队 #{id}",
+      "ownerId": "负责人 #{id}"
+    },
+    "columns": {
+      "job": "任务名称",
+      "schedule": "Cron 与时区",
+      "scope": "作用域",
+      "state": "状态",
+      "nextRun": "下次执行",
+      "lastRun": "最近执行",
+      "actions": "操作"
+    },
+    "presets": {
+      "every5m": "每 5 分钟",
+      "every15m": "每 15 分钟",
+      "hourly": "每小时",
+      "daily9": "每日 09:00"
+    },
+    "fields": {
+      "name": "任务名称",
+      "namePlaceholder": "例如：生产服务健康探测",
+      "description": "描述说明",
+      "descriptionPlaceholder": "可选运维备注",
+      "jobKind": "任务类型",
+      "cronExpr": "5 段标准 Cron",
+      "cronMin1mHint": "5 段格式（分 时 日 月 周），最小调度周期为 1 分钟。",
+      "cronMin5mHint": "5 段格式（分 时 日 月 周），最小调度周期为 5 分钟。",
+      "timezone": "IANA 时区",
+      "customTimezone": "自定义 IANA 时区...",
+      "scopeTitle": "执行作用域",
+      "isGlobal": "工作空间全局作用域（仅限管理员）",
+      "nonAdminScopeNote": "非管理员编辑者必须至少绑定一个权限范围内的环境、团队或负责人。",
+      "globalScopeHint": "全局任务将覆盖整个工作空间，且仅允许管理员配置与执行。",
+      "environment": "环境",
+      "team": "团队",
+      "owner": "负责人",
+      "anyScope": "不限 / 未指定",
+      "selectNonProdEnvironment": "请选择非生产环境...",
+      "configTitle": "任务参数配置",
+      "enabledLabel": "创建后立即启用"
+    },
+    "config": {
+      "timeoutSeconds": "单目标超时（1-15 秒）",
+      "maxTargets": "单次最大目标数（1-200）",
+      "includeDefaultTargets": "同时探测未显式配置探测规则的默认数据库/域名目标",
+      "horizonDays": "扫描预警窗口（1-90 天）",
+      "autoCreateProdTlsIncidents": "生产环境 TLS 证书临近过期或过期时自动创建/升级 P2/P3 事故",
+      "runbook": "已发布编排",
+      "selectRunbook": "选择一个已发布编排...",
+      "searchRunbooksPlaceholder": "按名称、标识或 ID 筛选已发布编排...",
+      "loadingRunbooks": "正在加载已发布编排...",
+      "runbookIdOption": "编排 #{id}",
+      "runbookIdPlaceholder": "已发布编排 ID",
+      "runbookVersion": "固定版本号（可选）",
+      "resourceId": "目标资源 ID（可选）",
+      "optionalPlaceholder": "可选",
+      "paramsJson": "预演参数 JSON（可选）"
+    },
+    "dialog": {
+      "createTitle": "新建定时任务",
+      "editTitle": "编辑定时任务",
+      "description": "受控白名单定时任务由高可用 SKIP LOCKED 租约调度，并写入原子审计日志。",
+      "immutableHint": "任务类型与执行作用域在创建后不可修改。",
+      "cancel": "取消",
+      "create": "创建任务",
+      "save": "保存修改",
+      "saving": "保存中..."
+    },
+    "deleteDialog": {
+      "title": "确认删除定时任务？",
+      "description": "确认删除定时任务“{name}”及其历史运行记录？该操作将记录至审计日志。",
+      "confirm": "确认删除",
+      "deleting": "删除中..."
+    },
+    "runs": {
+      "title": "最近运行记录",
+      "description": "展示最近 30 天内的任务执行历史、执行副本标识、耗时及脱敏统计汇总。",
+      "emptyTitle": "暂无运行记录",
+      "emptyDescription": "等待下一次定时调度或点击“立即触发”后将在此展示执行记录。",
+      "errorFallback": "任务执行返回异常。",
+      "fields": {
+        "startedAt": "开始时间",
+        "completedAt": "完成时间",
+        "replica": "执行副本"
+      }
+    },
+    "validation": {
+      "nameRequired": "请填写任务名称。",
+      "cronFiveFields": "Cron 表达式必须严格包含 5 个以空格分隔的字段。",
+      "timezoneInvalid": "请输入合法的 IANA 时区名称（禁止使用 \"Local\"）。",
+      "scopeRequired": "非全局任务必须至少绑定一个环境、团队或负责人作用域。",
+      "editorNonProdEnvRequired": "编辑者必须选择一个权限范围内的非生产环境。",
+      "timeoutSeconds": "单目标超时必须为 1 至 15 之间的整数秒。",
+      "maxTargets": "单次最大目标数必须为 1 至 200 之间的整数。",
+      "horizonDays": "扫描预警窗口必须为 1 至 90 之间的整数天。",
+      "runbookRequired": "请选择一个已发布的编排用于预演检查。",
+      "positiveInteger": "可选数字字段必须为正整数。",
+      "paramsJsonObject": "编排预演参数必须为合法的 JSON 对象。"
+    },
+    "feedback": {
+      "created": "定时任务“{name}”已创建。",
+      "updated": "定时任务“{name}”已更新。",
+      "enabled": "定时任务“{name}”已启用。",
+      "paused": "定时任务“{name}”已暂停。",
+      "triggered": "已将“{name}”加入立即执行队列。",
+      "deleted": "定时任务“{name}”已删除。"
+    },
+    "empty": {
+      "title": "暂无定时任务",
+      "description": "创建首个内置定时任务，自动执行健康探测、TLS 证书巡检或到期雷达扫描。",
+      "viewerDescription": "当前权限范围与筛选条件下暂无定时任务。"
+    },
+    "pagination": {
+      "summary": "第 {page} / {totalPages} 页（共 {total} 条）",
+      "previous": "上一页",
+      "next": "下一页"
+    },
+    "booleanValues": {
+      "yes": "是",
+      "no": "否"
+    },
+    "runErrorCodes": {
+      "scheduler_lease_expired": "调度租约已过期",
+      "scheduler_scope_error": "执行作用域解析失败",
+      "scheduler_unconfigured": "调度后端未就绪",
+      "scheduler_execution_timeout": "任务执行超时",
+      "unsupported_job_kind": "不支持的任务类型",
+      "invalid_job_config": "任务配置无效",
+      "probe_discovery_failed": "主动探测目标发现失败",
+      "probe_persistence_failed": "健康探测结果落库失败",
+      "tls_discovery_failed": "TLS 巡检目标发现失败",
+      "tls_persistence_failed": "TLS 证书快照落库失败",
+      "expiry_sweep_failed": "到期雷达扫描失败",
+      "runbook_not_found": "指定编排不存在或超出作用域",
+      "runbook_not_published": "指定编排尚未发布",
+      "runbook_dry_run_failed": "编排预演失败"
+    },
+    "runSummaryKeys": {
+      "discovered": "发现目标",
+      "probed": "已探测",
+      "healthy": "健康",
+      "warning": "告警",
+      "critical": "严重",
+      "skipped": "已跳过",
+      "errors": "错误",
+      "scanned": "已巡检",
+      "verified": "证书链有效",
+      "unverified": "证书链无效",
+      "expired": "已过期",
+      "expiringSoon": "即将到期",
+      "evaluated": "已评估",
+      "alertsDispatched": "已派发告警",
+      "alertsDeduplicated": "已去重告警",
+      "incidentsCreated": "已创建事故",
+      "incidentsUpgraded": "已升级事故",
+      "runbookId": "编排 ID",
+      "runbookVersion": "编排版本",
+      "actionKind": "动作类型",
+      "requiresApproval": "需要审批",
+      "activeFreezeCount": "生效封网数",
+      "blastRadiusCount": "影响面节点数",
+      "valid": "校验通过"
+    }
+  },
+  "expiryRadar": {
+    "eyebrow": "统一到期风险治理",
+    "title": "到期雷达",
+    "description": "按紧急程度统一追踪即将过期的 TLS 证书、机器凭据与已审批的临时查询授权。",
+    "actions": {
+      "refresh": "刷新",
+      "inspectTls": "查看证书"
+    },
+    "scopeNotice": {
+      "admin": "管理员视图：展示扫描窗口内全部 TLS 证书、服务/个人机器凭据及已审批临时查询授权，绝不暴露任何密钥、哈希或私钥内容。",
+      "nonAdmin": "作用域隔离视图：仅展示您访问范围内的 TLS 证书、您本人的有效个人机器凭据，以及您本人权限范围内的已审批临时查询授权。"
+    },
+    "summary": {
+      "expired": "已过期",
+      "critical": "严重预警",
+      "criticalHint": "7 天内到期",
+      "warning": "临近到期",
+      "warningHint": "14/30 天或 1 小时内授权",
+      "healthy": "健康",
+      "byKind": "类型分布"
+    },
+    "filters": {
+      "kindLabel": "资产类型",
+      "allKinds": "全部类型",
+      "bucketLabel": "紧急程度",
+      "allBuckets": "全部级别",
+      "environmentLabel": "环境",
+      "allEnvironments": "全部环境",
+      "horizonLabel": "预警窗口",
+      "horizonDays": "未来 {days} 天"
+    },
+    "kinds": {
+      "tls_cert": "TLS 证书",
+      "machine_credential": "机器凭据",
+      "query_access_grant": "临时查询授权"
+    },
+    "buckets": {
+      "expired": "已过期",
+      "1d": "1 天内",
+      "7d": "7 天内",
+      "14d": "14 天内",
+      "30d": "30 天内",
+      "expiring_1h": "1 小时内",
+      "healthy": "健康"
+    },
+    "countdown": {
+      "expiredJustNow": "已过期 < 1 分钟",
+      "expiredMinutes": "已过期 {minutes} 分钟",
+      "expiredDays": "已过期 {days} 天",
+      "expiredHours": "已过期 {hours} 小时",
+      "inUnderMinute": "剩余 < 1 分钟",
+      "inMinutes": "剩余 {minutes} 分钟",
+      "inHours": "剩余 {hours} 小时",
+      "inDays": "剩余 {days} 天",
+      "unknown": "未知"
+    },
+    "tlsErrors": {
+      "cert_expired": "证书已过期",
+      "cert_not_yet_valid": "证书尚未生效",
+      "hostname_mismatch": "证书主机名与 TLS SNI 不匹配",
+      "untrusted_ca": "证书由不受信任的 CA 签发",
+      "chain_error": "证书链校验失败"
+    },
+    "tlsStatus": {
+      "verified": "证书链已验证",
+      "unverified": "证书链未通过验证",
+      "scanError": "巡检异常"
+    },
+    "tlsScanStatuses": {
+      "ok": "正常",
+      "error": "异常"
+    },
+    "credentialKinds": {
+      "personal": "个人令牌",
+      "service": "服务主体"
+    },
+    "credentialScopeCount": "{count} 项权限",
+    "grantKinds": {
+      "target_access": "目标访问授权",
+      "export_exception": "导出豁免授权"
+    },
+    "columns": {
+      "urgency": "紧急度",
+      "kind": "类型",
+      "asset": "资产名称",
+      "environment": "环境",
+      "expiry": "到期时间",
+      "details": "验证状态 / 元数据"
+    },
+    "empty": {
+      "title": "当前无到期风险项",
+      "filteredDescription": "当前类型、紧急度或环境筛选条件下没有匹配的资产。",
+      "horizonDescription": "未来 {days} 天内没有可见的 TLS 证书、机器凭据或临时查询授权即将过期。"
+    },
+    "tlsDrawer": {
+      "title": "TLS 证书元数据详情",
+      "description": "由内置 TLS 巡检器通过纯握手采集的公开 X.509 证书元数据。",
+      "lastError": "验证 / 巡检详情：{error}",
+      "copy": "复制",
+      "copied": "已复制",
+      "zeroSecretNotice": "仅存储公开 X.509 握手元数据，绝不采集或保存任何私钥或原始 PEM 材料。",
+      "unverifiedGuidance": "证书链未能通过系统根证书或 SNI 主机名校验，请及时续签或补齐中间证书链。",
+      "fields": {
+        "subjectCn": "主题 CN",
+        "issuerCn": "签发者 CN",
+        "endpoint": "目标主机与端口",
+        "serverName": "TLS SNI 主机名",
+        "tlsVersion": "TLS 版本",
+        "scanStatus": "巡检状态",
+        "notBefore": "生效时间",
+        "expiresAt": "到期时间",
+        "serialHex": "序列号（Hex）",
+        "scannedAt": "最近巡检",
+        "fingerprintSha256": "SHA-256 指纹"
+      }
+    },
+    "pagination": {
+      "summary": "第 {page} / {totalPages} 页（共 {total} 条）",
+      "previous": "上一页",
+      "next": "下一页"
+    },
+    "booleanValues": {
+      "yes": "是",
+      "no": "否"
+    },
+    "runErrorCodes": {
+      "scheduler_lease_expired": "调度租约已过期",
+      "scheduler_scope_error": "执行作用域解析失败",
+      "scheduler_unconfigured": "调度后端未就绪",
+      "scheduler_execution_timeout": "任务执行超时",
+      "unsupported_job_kind": "不支持的任务类型",
+      "invalid_job_config": "任务配置无效",
+      "probe_discovery_failed": "主动探测目标发现失败",
+      "probe_persistence_failed": "健康探测结果落库失败",
+      "tls_discovery_failed": "TLS 巡检目标发现失败",
+      "tls_persistence_failed": "TLS 证书快照落库失败",
+      "expiry_sweep_failed": "到期雷达扫描失败",
+      "runbook_not_found": "指定编排不存在或超出作用域",
+      "runbook_not_published": "指定编排尚未发布",
+      "runbook_dry_run_failed": "编排预演失败"
+    },
+    "runSummaryKeys": {
+      "discovered": "发现目标",
+      "probed": "已探测",
+      "healthy": "健康",
+      "warning": "告警",
+      "critical": "严重",
+      "skipped": "已跳过",
+      "errors": "错误",
+      "scanned": "已巡检",
+      "verified": "证书链有效",
+      "unverified": "证书链无效",
+      "expired": "已过期",
+      "expiringSoon": "即将到期",
+      "evaluated": "已评估",
+      "alertsDispatched": "已派发告警",
+      "alertsDeduplicated": "已去重告警",
+      "incidentsCreated": "已创建事故",
+      "incidentsUpgraded": "已升级事故",
+      "runbookId": "编排 ID",
+      "runbookVersion": "编排版本",
+      "actionKind": "动作类型",
+      "requiresApproval": "需要审批",
+      "activeFreezeCount": "生效封网数",
+      "blastRadiusCount": "影响面节点数",
+      "valid": "校验通过"
+    }
+  },
+  "statusPage": {
+    "eyebrow": "零信任企业服务状态",
+    "title": "企业服务状态页",
+    "description": "面向全员认证会话的统一服务状态视图，仅展示管理员人工编审发布的服务组件与纯文本状态通报。",
+    "generatedAt": "最近刷新：{time}",
+    "actions": {
+      "refresh": "刷新",
+      "manageComponents": "管理组件"
+    },
+    "overall": {
+      "operational": "所有已发布服务运行正常",
+      "maintenance": "计划内维护进行中",
+      "degraded": "部分服务性能降级",
+      "partial_outage": "部分服务中断",
+      "major_outage": "核心服务严重中断"
+    },
+    "statuses": {
+      "operational": "运行正常",
+      "maintenance": "维护中",
+      "degraded": "性能降级",
+      "partial_outage": "部分中断",
+      "major_outage": "严重中断"
+    },
+    "phases": {
+      "investigating": "排查中",
+      "identified": "已定位",
+      "monitoring": "恢复观察中",
+      "resolved": "已解决"
+    },
+    "impacts": {
+      "none": "无影响",
+      "minor": "轻微影响",
+      "major": "重大影响",
+      "critical": "严重中断"
+    },
+    "components": {
+      "emptyTitle": "尚未发布状态页服务",
+      "emptyDescription": "管理员尚未向企业服务状态页发布任何编审后的服务组件。",
+      "emptyAdminDescription": "请点击“管理组件”将活跃的服务 CI 按需纳入状态页展示。"
+    },
+    "slo": {
+      "label30d": "30 天可用性",
+      "insufficientData": "数据不足",
+      "target": "目标 {target}"
+    },
+    "incidents": {
+      "activeTitle": "进行中的对外事故通报",
+      "activeDescription": "针对进行中事故的人工编审纯文本进展通报。",
+      "recentTitle": "近 7 天已解决事故",
+      "recentDescription": "最近 7 天内已解决事故的对外编审进展。",
+      "recentEmpty": "近 7 天内无对外发布的已解决事故。",
+      "affectedComponents": "受影响组件"
+    },
+    "maintenance": {
+      "title": "计划维护窗口（未来 14 天）",
+      "description": "正在进行或即将开始的已批准维护窗口（仅限已发布服务）。",
+      "empty": "当前无正在进行或即将开始的计划维护窗口。",
+      "statuses": {
+        "in_progress": "进行中",
+        "scheduled": "计划中"
+      }
+    },
+    "manage": {
+      "title": "管理状态页组件",
+      "description": "按需选择活跃 CMDB 服务 CI 并配置对外友好名称，未发布的服务绝不会出现在 /status 中。",
+      "globalAdminOnly": "管理企业服务状态页组件需要不受范围限制的全局管理员会话。",
+      "countLabel": "共 {count} 个组件",
+      "addComponent": "添加组件",
+      "createTitle": "注册状态页服务组件",
+      "editTitle": "编辑状态页组件",
+      "cancel": "取消",
+      "createSubmit": "添加组件",
+      "saveChanges": "保存修改",
+      "saving": "保存中...",
+      "published": "已发布",
+      "hidden": "已隐藏",
+      "publish": "发布组件",
+      "unpublish": "隐藏组件",
+      "edit": "编辑组件",
+      "delete": "移除组件",
+      "emptyTitle": "尚未配置状态页组件",
+      "emptyDescription": "添加一个活跃服务 CI 以开始发布人工编审后的服务运行状态。",
+      "fields": {
+        "serviceCi": "活跃服务 CI",
+        "selectService": "请选择一个服务 CI...",
+        "loadingServices": "正在加载服务 CI...",
+        "serviceCount": "共 {count} 个服务",
+        "searchServicesPlaceholder": "按名称或 ID 搜索服务...",
+        "alreadyRegistered": "已注册",
+        "boundService": "已绑定服务 CI：{name} ({env})",
+        "displayName": "对外展示名称",
+        "displayNamePlaceholder": "例如：结算 API",
+        "displayNameCuratedHint": "请手动填写面向利益相关者的名称（不会自动复制内部 CMDB 名称）。",
+        "componentGroup": "组件分组",
+        "description": "纯文本描述",
+        "descriptionPlaceholder": "可选的对外安全简介（禁止 HTML）",
+        "displayOrder": "排序权重",
+        "isPublished": "立即发布到 /status"
+      },
+      "validation": {
+        "serviceRequired": "请选择一个活跃服务 CI。",
+        "displayName": "展示名称长度需在 1 至 120 个字符之间。",
+        "plainTextOnly": "状态页字段必须为纯文本，禁止包含 '<' 或 '>' 尖括号。",
+        "displayOrder": "排序权重必须为 -100000 至 100000 之间的整数。"
+      },
+      "feedback": {
+        "created": "已将组件“{name}”添加至状态页。",
+        "updated": "组件“{name}”已更新。",
+        "published": "组件“{name}”已发布至 /status。",
+        "unpublished": "组件“{name}”已从 /status 隐藏。",
+        "deleted": "组件“{name}”已移除。"
+      },
+      "deleteDialog": {
+        "title": "确认移除状态页组件？",
+        "description": "从企业状态页移除“{name}”？底层的 CMDB 服务资产不会被修改或删除。",
+        "confirm": "确认移除",
+        "deleting": "移除中..."
+      }
+    }
+  },
+  "incidentStatusUpdates": {
+    "title": "对外状态通报",
+    "description": "面向 /status 撰写人工编审后的纯文本进展通报，绝不泄露原始告警、内部时间线或复盘内容。",
+    "curatedBoundaryHint": "仅“已发布”的通报会出现在 /status，原始事故标题与内部备注不会被展示。",
+    "viewerReadOnly": "只读角色不可编辑",
+    "workspaceWideAdminOnly": "未关联具体服务 CI 的工作空间级事故仅允许全局管理员发布、修改已发布通报或撤回；编辑者仅可保存未发布草稿。",
+    "published": "已在 /status 发布",
+    "draftRetracted": "草稿 / 已撤回",
+    "empty": "该事故尚未撰写任何对外状态通报。",
+    "actions": {
+      "create": "发布通报",
+      "createDraft": "新建草稿",
+      "edit": "编辑通报",
+      "retract": "撤回",
+      "publish": "发布"
+    },
+    "fields": {
+      "statusPhase": "处置阶段",
+      "impactLevel": "影响级别",
+      "headline": "对外标题",
+      "headlinePlaceholder": "例如：结算接口延迟升高，正在排查中",
+      "message": "对外进展详情",
+      "messagePlaceholder": "使用纯文本说明当前业务影响与缓解措施...",
+      "plainTextHint": "仅支持纯文本，禁止包含 HTML 尖括号 '<' 或 '>'。",
+      "isPublishedLabel": "立即发布到 /status"
+    },
+    "dialog": {
+      "createTitle": "发布对外状态通报",
+      "editTitle": "编辑对外状态通报",
+      "description": "所有对外通报的发布、修改与撤回都会原子写入事故时间线和审计日志。",
+      "cancel": "取消",
+      "submit": "保存通报",
+      "save": "保存修改",
+      "saving": "保存中..."
+    },
+    "validation": {
+      "headline": "对外标题长度需在 1 至 160 个字符之间。",
+      "message": "对外进展详情长度需在 1 至 2000 个字符之间。",
+      "plainTextOnly": "对外通报必须为纯文本，禁止包含 '<' 或 '>' 尖括号。"
+    },
+    "feedback": {
+      "published": "对外通报已发布至 /status。",
+      "draftSaved": "对外通报已保存为草稿（不会显示在 /status）。",
+      "updated": "对外通报已更新。",
+      "retracted": "对外通报已从 /status 撤回。",
+      "republished": "对外通报已重新发布至 /status。"
     }
   }
 }

@@ -74,6 +74,7 @@ export type ResourceProbeConfig = {
   path?: string | null;
   expectedStatus?: number | null;
   tlsServerName?: string | null;
+  targetHost?: string | null;
   enabled: boolean;
   updatedBy?: number | null;
   createdAt: string;
@@ -90,5 +91,6 @@ export type ResourceProbeConfigUpsertRequest = {
   path?: string | null;
   expectedStatus?: number | null;
   tlsServerName?: string | null;
+  targetHost?: string | null;
   enabled?: boolean;
 };

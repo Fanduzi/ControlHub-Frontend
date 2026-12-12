@@ -57,6 +57,7 @@ import { IncidentInvestigationsCard } from "./incident-investigations-card";
 import { IncidentPostmortemDraftSection } from "./incident-postmortem-draft-section";
 import { IncidentPostmortemPanel } from "./incident-postmortem-panel";
 import { IncidentRunbooksChangesCard } from "./incident-runbooks-changes-card";
+import { IncidentStatusUpdatesPanel } from "./incident-status-updates-panel";
 import { IncidentTimelinePanel } from "./incident-timeline-panel";
 import { IncidentTransitionDialog } from "./incident-transition-dialog";
 
@@ -72,7 +73,9 @@ export function IncidentDetailView() {
   const isPositiveInt = /^[1-9]\d*$/.test(id);
   const incidentId = isPositiveInt ? Number(id) : NaN;
   const validId = isPositiveInt && Number.isSafeInteger(incidentId);
-  const canMutate = session.identity?.role !== "viewer";
+  const resolvedRole = session.loading ? null : (session.identity?.role ?? null);
+  const canMutate = resolvedRole === "admin" || resolvedRole === "editor";
+  const isAdmin = resolvedRole === "admin";
 
   const [transitionTarget, setTransitionTarget] = useState<{
     incident: Incident;
@@ -413,6 +416,15 @@ export function IncidentDetailView() {
           onLinked={() => void refreshDetail()}
         />
       </div>
+
+      <IncidentStatusUpdatesPanel
+        key={incident.id}
+        incidentId={incident.id}
+        incidentResourceId={incident.resourceId}
+        canMutate={canMutate}
+        isAdmin={isAdmin}
+        onChanged={() => void refreshDetail()}
+      />
 
       <div className="grid gap-4 xl:grid-cols-2">
         <IncidentTimelinePanel

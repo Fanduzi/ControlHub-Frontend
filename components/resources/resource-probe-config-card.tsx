@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Pencil, Plus, Shield, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -40,6 +40,7 @@ import {
   upsertResourceProbeConfig,
 } from "@/services/blast-radius";
 import type { ProbeProtocol } from "@/types/blast-radius";
+import type { ResourceType } from "@/types/resource";
 
 const PROBE_PROTOCOLS: readonly ProbeProtocol[] = [
   "tcp",
@@ -48,6 +49,71 @@ const PROBE_PROTOCOLS: readonly ProbeProtocol[] = [
   "dns",
   "tls",
 ];
+
+const TARGET_HOST_RESOURCE_TYPES: ReadonlySet<ResourceType> = new Set([
+  "service",
+  "database_cluster",
+  "control_plane_component",
+]);
+
+function isValidIPv4(value: string): boolean {
+  const parts = value.split(".");
+  if (parts.length !== 4) return false;
+  return parts.every((part) => {
+    if (!/^(?:0|[1-9]\d{0,2})$/.test(part)) return false;
+    const n = Number(part);
+    return n >= 0 && n <= 255;
+  });
+}
+
+function isValidIPv6(value: string): boolean {
+  if (!value.includes(":") || value.split(":").length < 3) return false;
+  if (!/^[0-9a-fA-F:]+$/.test(value)) return false;
+  if (value.includes(":::")) return false;
+  const doubleColons = value.split("::").length - 1;
+  if (doubleColons > 1) return false;
+  const groups = value.split(":").filter(Boolean);
+  if (doubleColons === 0 && groups.length !== 8) return false;
+  if (doubleColons === 1 && groups.length >= 8) return false;
+  return groups.every((group) => /^[0-9a-fA-F]{1,4}$/.test(group));
+}
+
+function validateProbeTargetHost(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  if (trimmed.length > 255) return false;
+  for (let i = 0; i < trimmed.length; i++) {
+    const code = trimmed.charCodeAt(i);
+    const ch = trimmed[i];
+    if (
+      code <= 0x20 ||
+      code === 0x7f ||
+      ch === "/" ||
+      ch === "\\" ||
+      ch === "@" ||
+      ch === "?" ||
+      ch === "#" ||
+      ch === "%"
+    ) {
+      return false;
+    }
+  }
+  if (isValidIPv4(trimmed) || isValidIPv6(trimmed)) {
+    return true;
+  }
+  if (trimmed.includes(":")) {
+    return false;
+  }
+  if (!validateTlsServerName(trimmed)) {
+    return false;
+  }
+  const labels = trimmed.toLowerCase().split(".");
+  const lastLabel = labels[labels.length - 1] ?? "";
+  if (/^\d+$/.test(lastLabel) || /^0x[0-9a-f]+$/.test(trimmed.toLowerCase())) {
+    return false;
+  }
+  return true;
+}
 
 function validateProbePath(path: string): boolean {
   if (!path) return true;
@@ -86,12 +152,14 @@ function validateTlsServerName(name: string): boolean {
 
 export type ResourceProbeConfigCardProps = {
   resourceId: number;
+  resourceType?: ResourceType;
   environmentId?: number;
   isArchived?: boolean;
 };
 
 export function ResourceProbeConfigCard({
   resourceId,
+  resourceType,
   environmentId,
   isArchived = false,
 }: ResourceProbeConfigCardProps) {
@@ -109,11 +177,26 @@ export function ResourceProbeConfigCard({
   const [path, setPath] = useState("");
   const [expectedStatus, setExpectedStatus] = useState("");
   const [tlsServerName, setTlsServerName] = useState("");
+  const [targetHost, setTargetHost] = useState("");
   const [enabled, setEnabled] = useState(true);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDialogOpen(false);
+    setDeleteOpen(false);
+    setFormError(null);
+    setFeedback(null);
+  }, [resourceId]);
+
+  useEffect(() => {
+    if (isAdmin !== true) {
+      setDialogOpen(false);
+      setDeleteOpen(false);
+    }
+  }, [isAdmin]);
 
   const query = useQuery({
     queryKey: ["resource-probe-config", resourceId, environmentId ?? null],
@@ -133,6 +216,10 @@ export function ResourceProbeConfigCard({
   const config = query.data ?? null;
   const isHttp = protocol === "http" || protocol === "https";
   const isTls = protocol === "https" || protocol === "tls";
+  const effectiveResourceType = resourceType ?? config?.resourceType;
+  const supportsTargetHost =
+    effectiveResourceType !== undefined &&
+    TARGET_HOST_RESOURCE_TYPES.has(effectiveResourceType);
 
   function openEditor() {
     if (config) {
@@ -143,6 +230,7 @@ export function ResourceProbeConfigCard({
         config.expectedStatus != null ? String(config.expectedStatus) : "",
       );
       setTlsServerName(config.tlsServerName ?? "");
+      setTargetHost(config.targetHost ?? "");
       setEnabled(config.enabled);
     } else {
       setProtocol("http");
@@ -150,6 +238,7 @@ export function ResourceProbeConfigCard({
       setPath("/healthz");
       setExpectedStatus("200");
       setTlsServerName("");
+      setTargetHost("");
       setEnabled(true);
     }
     setFormError(null);
@@ -159,6 +248,7 @@ export function ResourceProbeConfigCard({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isAdmin !== true || isArchived) return;
     setFormError(null);
 
     let parsedPort: number | null = null;
@@ -193,6 +283,12 @@ export function ResourceProbeConfigCard({
       return;
     }
 
+    const trimmedTargetHost = supportsTargetHost ? targetHost.trim() : "";
+    if (trimmedTargetHost && !validateProbeTargetHost(trimmedTargetHost)) {
+      setFormError(t("validation.targetHost"));
+      return;
+    }
+
     setSubmitting(true);
     try {
       await upsertResourceProbeConfig(resourceId, {
@@ -201,6 +297,9 @@ export function ResourceProbeConfigCard({
         path: trimmedPath || null,
         expectedStatus: parsedStatus,
         tlsServerName: trimmedSni || null,
+        ...(supportsTargetHost
+          ? { targetHost: trimmedTargetHost || null }
+          : {}),
         enabled,
       });
       setDialogOpen(false);
@@ -220,6 +319,7 @@ export function ResourceProbeConfigCard({
   }
 
   async function handleDelete() {
+    if (isAdmin !== true || isArchived) return;
     setDeleting(true);
     try {
       await deleteResourceProbeConfig(resourceId);
@@ -335,6 +435,19 @@ export function ResourceProbeConfigCard({
                   {config.tlsServerName ?? "—"}
                 </dd>
               </div>
+              {supportsTargetHost || config.targetHost ? (
+                <div className="rounded-md border border-border bg-background px-3 py-2 sm:col-span-2 lg:col-span-4">
+                  <dt className="text-muted-foreground">
+                    {t("fields.targetHost")}
+                  </dt>
+                  <dd
+                    data-testid="probe-config-target-host-value"
+                    className="mt-0.5 truncate font-mono font-medium text-foreground"
+                  >
+                    {config.targetHost ?? "—"}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
             <p className="text-xs text-muted-foreground">
               {t("fields.updatedAt", {
@@ -478,6 +591,28 @@ export function ResourceProbeConfigCard({
                   placeholder="api.internal.example.com"
                   disabled={submitting}
                 />
+              </div>
+            ) : null}
+
+            {supportsTargetHost ? (
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="probe-target-host"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {t("fields.targetHost")}
+                </label>
+                <Input
+                  id="probe-target-host"
+                  data-testid="probe-target-host-input"
+                  value={targetHost}
+                  onChange={(e) => setTargetHost(e.target.value)}
+                  placeholder={t("fields.targetHostPlaceholder")}
+                  disabled={submitting}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {t("fields.targetHostHint")}
+                </p>
               </div>
             ) : null}
 

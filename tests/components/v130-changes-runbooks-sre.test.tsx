@@ -45,6 +45,12 @@ vi.mock("@/services/runbooks", () => ({
   rewrapRunbookTargets: vi.fn(),
 }));
 
+vi.mock("@/services/status-page", () => ({
+  listIncidentStatusUpdates: vi.fn().mockResolvedValue({ items: [] }),
+  createIncidentStatusUpdate: vi.fn(),
+  updateIncidentStatusUpdate: vi.fn(),
+}));
+
 vi.mock("@/services/sre", () => ({
   getSREMetrics: vi.fn(),
   getSRETrends: vi.fn(),

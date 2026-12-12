@@ -25,6 +25,12 @@ vi.mock("@/services/investigations", () => ({
   listInvestigations: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock("@/services/status-page", () => ({
+  listIncidentStatusUpdates: vi.fn().mockResolvedValue({ items: [] }),
+  createIncidentStatusUpdate: vi.fn(),
+  updateIncidentStatusUpdate: vi.fn(),
+}));
+
 vi.mock("@/services/settings", () => ({
   listEnvironments: vi.fn().mockResolvedValue([
     { id: 1, name: "Production", slug: "prod", tier: "production", description: "", createdAt: "" },

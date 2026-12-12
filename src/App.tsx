@@ -10,6 +10,7 @@ import { AppNavigationProvider } from "@/lib/router";
 const LoginPage = lazy(() => import("@/app/login/page"));
 const NotFound = lazy(() => import("@/app/not-found"));
 const OverviewPage = lazy(() => import("@/app/(console)/overview/page"));
+const StatusPage = lazy(() => import("@/app/(console)/status/page"));
 const IncidentsPage = lazy(() => import("@/app/(console)/incidents/page"));
 const IncidentDetailPage = lazy(
   () => import("@/app/(console)/incidents/[id]/page"),
@@ -17,6 +18,10 @@ const IncidentDetailPage = lazy(
 const OncallPage = lazy(() => import("@/app/(console)/oncall/page"));
 const ChangesPage = lazy(() => import("@/app/(console)/changes/page"));
 const RunbooksPage = lazy(() => import("@/app/(console)/runbooks/page"));
+const SchedulesPage = lazy(() => import("@/app/(console)/schedules/page"));
+const ExpiryRadarPage = lazy(
+  () => import("@/app/(console)/expiry-radar/page"),
+);
 const SreDashboardPage = lazy(
   () => import("@/app/(console)/sre-dashboard/page"),
 );
@@ -82,11 +87,14 @@ export function AppRoutes() {
         <Route element={<ConsoleLayout />}>
           <Route path="/" element={<Navigate to="/overview" replace />} />
           <Route path="/overview" element={<OverviewPage />} />
+          <Route path="/status" element={<StatusPage />} />
           <Route path="/incidents" element={<IncidentsPage />} />
           <Route path="/incidents/:id" element={<IncidentDetailPage />} />
           <Route path="/oncall" element={<OncallPage />} />
           <Route path="/changes" element={<ChangesPage />} />
           <Route path="/runbooks" element={<RunbooksPage />} />
+          <Route path="/schedules" element={<SchedulesPage />} />
+          <Route path="/expiry-radar" element={<ExpiryRadarPage />} />
           <Route path="/sre-dashboard" element={<SreDashboardPage />} />
           <Route path="/cmdb" element={<CmdbPage />} />
           <Route path="/databases" element={<DatabasesPage />} />

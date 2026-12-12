@@ -67,22 +67,28 @@ describe("console navigation", () => {
     expect(isConsoleNavigationItemActive(settings, "/settings/security")).toBe(true);
   });
 
-  it("registers v1.2.0 and v1.3.0 company-ops routes (incidents, oncall, changes, runbooks, sreDashboard, admin-only alertIntegrations)", () => {
+  it("registers v1.2.0, v1.3.0, and v1.6.0 company-ops routes (status, incidents, oncall, changes, runbooks, schedules, expiryRadar, sreDashboard, admin-only alertIntegrations)", () => {
     const operations = consoleNavigationGroups.find((g) => g.id === "operations")!;
     expect(operations.items.map((item) => item.id)).toEqual([
       "overview",
+      "status",
       "incidents",
       "oncall",
       "changes",
       "runbooks",
+      "schedules",
+      "expiryRadar",
       "sreDashboard",
     ]);
 
+    expect(getConsoleSectionId("/status")).toBe("status");
     expect(getConsoleSectionId("/incidents")).toBe("incidents");
     expect(getConsoleSectionId("/incidents/42")).toBe("incidents");
     expect(getConsoleSectionId("/oncall")).toBe("oncall");
     expect(getConsoleSectionId("/changes")).toBe("changes");
     expect(getConsoleSectionId("/runbooks")).toBe("runbooks");
+    expect(getConsoleSectionId("/schedules")).toBe("schedules");
+    expect(getConsoleSectionId("/expiry-radar")).toBe("expiryRadar");
     expect(getConsoleSectionId("/sre-dashboard")).toBe("sreDashboard");
     expect(getConsoleSectionId("/settings/alert-integrations")).toBe("alertIntegrations");
 

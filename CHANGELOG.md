@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-12
+
+### Added
+
+- **Lazy Operations Navigation & Bundle Budget (`/status`, `/schedules`, `/expiry-radar`)**:
+  - Registered **Service Status** (`/status`), **Schedules** (`/schedules`), and **Expiry Radar** (`/expiry-radar`) into `consoleNavigationGroups` (`operations` group) in `lib/navigation.ts` and lazily loaded all 3 pages in `src/App.tsx` with zero static shell imports and zero new npm dependencies (preserving `INITIAL_JS_COUNT <= 7`).
+- **Built-In HA Scheduler Surface (`/schedules`)**:
+  - Added `/schedules` (`components/ops/schedules/`) backed by `/ops/schedules`, `/ops/schedules/{id}`, `/ops/schedules/{id}/trigger`, and `/ops/schedules/{id}/runs`.
+  - Built Create/Edit dialog with 5-field cron presets (`*/5 * * * *`, `*/15 * * * *`, `0 * * * *`, `0 9 * * *`, custom 5-field), IANA timezone selector (forbidding `"Local"`), per-kind typed configuration forms (`active_health_probe`, `tls_cert_scan`, `expiry_radar_sweep` admin-only, `runbook_dry_run`), optimistic `version` fencing, enable/pause toggle, manual **Trigger Now** (handling `409 scheduled_job_already_running`), delete confirmation, and a **Recent Runs Drawer** displaying trigger source, status (`running` / `succeeded` / `failed` / `lease_expired`), duration, counts-only summary, and safe error summaries; strictly read-only for `viewer` and admin-gated for global/`expiry_radar_sweep` jobs.
+- **Unified Expiry Radar Surface (`/expiry-radar`)**:
+  - Added `/expiry-radar` (`components/ops/expiry-radar/`) backed by `GET /ops/expiry-radar` with server-backed urgency KPI cards, filters (`itemKind`, `bucket`, `environmentId`, `horizonDays`, pagination), dynamic countdowns + exact expiry timestamps, honest scope visibility banner, and a zero-secret **TLS Certificate Detail Drawer** (`subjectCn`, `issuerCn`, `tlsVersion`, `chainVerified`, `lastError`, `fingerprintSha256`, `scannedAt`).
+- **Zero-Trust Company Service Status Page & Curated Stakeholder Incident Updates (`/status`, `/incidents/:id`)**:
+  - Added `/status` (`components/ops/status-page/`) backed by authenticated `GET /status/overview` featuring an overall operational status banner, grouped published service components with honest 30-day SLO availability indicators (rendering explicit `Insufficient Data` when `actualPercent === null`, never fabricating `100%`), active & recent 7-day curated plain-text stakeholder incidents (zero `dangerouslySetInnerHTML`), active & upcoming 14-day maintenance schedule, and an unrestricted global admin **"Manage Components" Drawer** (`/admin/status-page/components*`, handling `409 status_component_conflict`).
+  - Integrated `IncidentStatusUpdatesPanel` (`components/incidents/incident-status-updates-panel.tsx`) into `/incidents/:id` backed by `GET/POST/PATCH /incidents/{id}/status-updates` so editors and admins can publish, draft, edit, and retract (`isPublished: false`) stakeholder updates while keeping `viewer` strictly read-only.
+- **Resource Probe Config `targetHost` Support (`/resources/:id`)**:
+  - Extended `ResourceProbeConfigCard` and `services/blast-radius.ts` to expose validated optional `targetHost` (hostname or IP literal only — no scheme, port, or path) strictly for `service`, `database_cluster`, and `control_plane_component` CIs.
+- **Controlled Error Codes, Webhook Event Labels, Bilingual Parity & Automated Verification**:
+  - Synced all 6 new v1.6.0 controlled error codes (`scheduled_job_already_running`, `scheduled_job_conflict`, `scheduled_job_not_found`, `status_component_conflict`, `status_component_not_found`, `status_update_not_found` — 148/148 OpenAPI parity) and `expiry.warning`/`expiry.critical` webhook event labels with 100% bilingual `en` / `zh-CN` ICU parity, Vitest service/component suites, and real-Chromium Playwright E2E (`e2e/v160-scheduler-radar-status.spec.ts`).
+
 ## [1.5.1] - 2026-12-12
 
 ### Changed

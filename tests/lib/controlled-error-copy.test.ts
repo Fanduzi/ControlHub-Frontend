@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(142);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(148);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -352,5 +352,39 @@ describe("controlledErrorCopy", () => {
         code: "kms_unavailable",
       }),
     ).toContain("KMS");
+  });
+
+  it("maps all 6 v1.6.0 scheduler and status page controlled codes in en and zh-CN", () => {
+    const v160Codes = [
+      "scheduled_job_already_running",
+      "scheduled_job_conflict",
+      "scheduled_job_not_found",
+      "status_component_conflict",
+      "status_component_not_found",
+      "status_update_not_found",
+    ] as const;
+
+    for (const code of v160Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "scheduled_job_already_running",
+      }),
+    ).toContain("15-second");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 409,
+        code: "scheduled_job_already_running",
+      }),
+    ).toContain("15 秒");
   });
 });
