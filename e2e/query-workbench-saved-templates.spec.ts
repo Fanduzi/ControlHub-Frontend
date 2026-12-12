@@ -1740,7 +1740,7 @@ test.describe("Saved statements shared template affordance (Issue #5)", () => {
     await page.getByLabel("minimum_id value").fill("99");
     await expect(page.getByLabel("minimum_id value")).toHaveValue("99");
 
-    await page.locator('[data-slot="dropdown-menu-trigger"]').click();
+    await page.locator('header [data-slot="dropdown-menu-trigger"]').click();
     await page.getByRole("menuitem", { name: /sign out/i }).click();
     await expect(page).toHaveURL(/\/login/, { timeout: 10_000 });
     // Logout clears the Operator Session cookie before navigation finishes.
