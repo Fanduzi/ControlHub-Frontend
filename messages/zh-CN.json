@@ -4353,7 +4353,9 @@
         "alert_resolved": "告警恢复",
         "postmortem_updated": "更新复盘",
         "investigation_linked": "关联排查",
-        "escalated": "触发升级"
+        "escalated": "触发升级",
+        "status_update_posted": "发布对外通报",
+        "status_update_updated": "更新对外通报"
       }
     },
     "postmortem": {
@@ -6208,6 +6210,7 @@
       "team": "团队",
       "owner": "负责人",
       "anyScope": "不限 / 未指定",
+      "selectNonProdEnvironment": "请选择非生产环境...",
       "configTitle": "任务参数配置",
       "enabledLabel": "创建后立即启用"
     },
@@ -6219,6 +6222,9 @@
       "autoCreateProdTlsIncidents": "生产环境 TLS 证书临近过期或过期时自动创建/升级 P2/P3 事故",
       "runbook": "已发布编排",
       "selectRunbook": "选择一个已发布编排...",
+      "searchRunbooksPlaceholder": "按名称、标识或 ID 筛选已发布编排...",
+      "loadingRunbooks": "正在加载已发布编排...",
+      "runbookIdOption": "编排 #{id}",
       "runbookIdPlaceholder": "已发布编排 ID",
       "runbookVersion": "固定版本号（可选）",
       "resourceId": "目标资源 ID（可选）",
@@ -6258,6 +6264,7 @@
       "cronFiveFields": "Cron 表达式必须严格包含 5 个以空格分隔的字段。",
       "timezoneInvalid": "请输入合法的 IANA 时区名称（禁止使用 \"Local\"）。",
       "scopeRequired": "非全局任务必须至少绑定一个环境、团队或负责人作用域。",
+      "editorNonProdEnvRequired": "编辑者必须选择一个权限范围内的非生产环境。",
       "timeoutSeconds": "单目标超时必须为 1 至 15 之间的整数秒。",
       "maxTargets": "单次最大目标数必须为 1 至 200 之间的整数。",
       "horizonDays": "扫描预警窗口必须为 1 至 90 之间的整数天。",
@@ -6282,6 +6289,52 @@
       "summary": "第 {page} / {totalPages} 页（共 {total} 条）",
       "previous": "上一页",
       "next": "下一页"
+    },
+    "booleanValues": {
+      "yes": "是",
+      "no": "否"
+    },
+    "runErrorCodes": {
+      "scheduler_lease_expired": "调度租约已过期",
+      "scheduler_scope_error": "执行作用域解析失败",
+      "scheduler_unconfigured": "调度后端未就绪",
+      "scheduler_execution_timeout": "任务执行超时",
+      "unsupported_job_kind": "不支持的任务类型",
+      "invalid_job_config": "任务配置无效",
+      "probe_discovery_failed": "主动探测目标发现失败",
+      "probe_persistence_failed": "健康探测结果落库失败",
+      "tls_discovery_failed": "TLS 巡检目标发现失败",
+      "tls_persistence_failed": "TLS 证书快照落库失败",
+      "expiry_sweep_failed": "到期雷达扫描失败",
+      "runbook_not_found": "指定编排不存在或超出作用域",
+      "runbook_not_published": "指定编排尚未发布",
+      "runbook_dry_run_failed": "编排预演失败"
+    },
+    "runSummaryKeys": {
+      "discovered": "发现目标",
+      "probed": "已探测",
+      "healthy": "健康",
+      "warning": "告警",
+      "critical": "严重",
+      "skipped": "已跳过",
+      "errors": "错误",
+      "scanned": "已巡检",
+      "verified": "证书链有效",
+      "unverified": "证书链无效",
+      "expired": "已过期",
+      "expiringSoon": "即将到期",
+      "evaluated": "已评估",
+      "alertsDispatched": "已派发告警",
+      "alertsDeduplicated": "已去重告警",
+      "incidentsCreated": "已创建事故",
+      "incidentsUpgraded": "已升级事故",
+      "runbookId": "编排 ID",
+      "runbookVersion": "编排版本",
+      "actionKind": "动作类型",
+      "requiresApproval": "需要审批",
+      "activeFreezeCount": "生效封网数",
+      "blastRadiusCount": "影响面节点数",
+      "valid": "校验通过"
     }
   },
   "expiryRadar": {
@@ -6330,10 +6383,22 @@
       "healthy": "健康"
     },
     "countdown": {
+      "expiredJustNow": "已过期 < 1 分钟",
+      "expiredMinutes": "已过期 {minutes} 分钟",
       "expiredDays": "已过期 {days} 天",
       "expiredHours": "已过期 {hours} 小时",
+      "inUnderMinute": "剩余 < 1 分钟",
+      "inMinutes": "剩余 {minutes} 分钟",
       "inHours": "剩余 {hours} 小时",
-      "inDays": "剩余 {days} 天"
+      "inDays": "剩余 {days} 天",
+      "unknown": "未知"
+    },
+    "tlsErrors": {
+      "cert_expired": "证书已过期",
+      "cert_not_yet_valid": "证书尚未生效",
+      "hostname_mismatch": "证书主机名与 TLS SNI 不匹配",
+      "untrusted_ca": "证书由不受信任的 CA 签发",
+      "chain_error": "证书链校验失败"
     },
     "tlsStatus": {
       "verified": "证书链已验证",
@@ -6392,6 +6457,52 @@
       "summary": "第 {page} / {totalPages} 页（共 {total} 条）",
       "previous": "上一页",
       "next": "下一页"
+    },
+    "booleanValues": {
+      "yes": "是",
+      "no": "否"
+    },
+    "runErrorCodes": {
+      "scheduler_lease_expired": "调度租约已过期",
+      "scheduler_scope_error": "执行作用域解析失败",
+      "scheduler_unconfigured": "调度后端未就绪",
+      "scheduler_execution_timeout": "任务执行超时",
+      "unsupported_job_kind": "不支持的任务类型",
+      "invalid_job_config": "任务配置无效",
+      "probe_discovery_failed": "主动探测目标发现失败",
+      "probe_persistence_failed": "健康探测结果落库失败",
+      "tls_discovery_failed": "TLS 巡检目标发现失败",
+      "tls_persistence_failed": "TLS 证书快照落库失败",
+      "expiry_sweep_failed": "到期雷达扫描失败",
+      "runbook_not_found": "指定编排不存在或超出作用域",
+      "runbook_not_published": "指定编排尚未发布",
+      "runbook_dry_run_failed": "编排预演失败"
+    },
+    "runSummaryKeys": {
+      "discovered": "发现目标",
+      "probed": "已探测",
+      "healthy": "健康",
+      "warning": "告警",
+      "critical": "严重",
+      "skipped": "已跳过",
+      "errors": "错误",
+      "scanned": "已巡检",
+      "verified": "证书链有效",
+      "unverified": "证书链无效",
+      "expired": "已过期",
+      "expiringSoon": "即将到期",
+      "evaluated": "已评估",
+      "alertsDispatched": "已派发告警",
+      "alertsDeduplicated": "已去重告警",
+      "incidentsCreated": "已创建事故",
+      "incidentsUpgraded": "已升级事故",
+      "runbookId": "编排 ID",
+      "runbookVersion": "编排版本",
+      "actionKind": "动作类型",
+      "requiresApproval": "需要审批",
+      "activeFreezeCount": "生效封网数",
+      "blastRadiusCount": "影响面节点数",
+      "valid": "校验通过"
     }
   },
   "statusPage": {
@@ -6479,10 +6590,14 @@
       "fields": {
         "serviceCi": "活跃服务 CI",
         "selectService": "请选择一个服务 CI...",
+        "loadingServices": "正在加载服务 CI...",
+        "serviceCount": "共 {count} 个服务",
+        "searchServicesPlaceholder": "按名称或 ID 搜索服务...",
         "alreadyRegistered": "已注册",
         "boundService": "已绑定服务 CI：{name} ({env})",
         "displayName": "对外展示名称",
         "displayNamePlaceholder": "例如：结算 API",
+        "displayNameCuratedHint": "请手动填写面向利益相关者的名称（不会自动复制内部 CMDB 名称）。",
         "componentGroup": "组件分组",
         "description": "纯文本描述",
         "descriptionPlaceholder": "可选的对外安全简介（禁止 HTML）",
@@ -6515,11 +6630,13 @@
     "description": "面向 /status 撰写人工编审后的纯文本进展通报，绝不泄露原始告警、内部时间线或复盘内容。",
     "curatedBoundaryHint": "仅“已发布”的通报会出现在 /status，原始事故标题与内部备注不会被展示。",
     "viewerReadOnly": "只读角色不可编辑",
+    "workspaceWideAdminOnly": "未关联具体服务 CI 的工作空间级事故仅允许全局管理员发布、修改已发布通报或撤回；编辑者仅可保存未发布草稿。",
     "published": "已在 /status 发布",
     "draftRetracted": "草稿 / 已撤回",
     "empty": "该事故尚未撰写任何对外状态通报。",
     "actions": {
       "create": "发布通报",
+      "createDraft": "新建草稿",
       "edit": "编辑通报",
       "retract": "撤回",
       "publish": "发布"

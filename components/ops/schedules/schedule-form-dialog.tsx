@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
 
@@ -20,6 +20,7 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError } from "@/services/api-client";
 import { listRunbooks } from "@/services/runbooks";
 import { createScheduledJob, updateScheduledJob } from "@/services/schedules";
+import type { Runbook } from "@/types/runbook";
 import type { Environment, Owner } from "@/types/settings";
 import {
   SCHEDULED_JOB_KINDS,
@@ -54,6 +55,27 @@ export const COMMON_IANA_TIMEZONES = [
   "America/Los_Angeles",
   "Australia/Sydney",
 ] as const;
+
+const MAX_RUNBOOK_PAGES = 10;
+
+async function fetchAllPublishedRunbooks(
+  signal?: AbortSignal,
+): Promise<Runbook[]> {
+  const first = await listRunbooks(
+    { status: "published", page: 1, pageSize: 100 },
+    { signal },
+  );
+  const all = [...first.items];
+  const totalPages = Math.min(first.pageInfo.totalPages, MAX_RUNBOOK_PAGES);
+  for (let page = 2; page <= totalPages; page += 1) {
+    const next = await listRunbooks(
+      { status: "published", page, pageSize: 100 },
+      { signal },
+    );
+    all.push(...next.items);
+  }
+  return all;
+}
 
 export type ScheduleFormDialogProps = {
   open: boolean;
@@ -95,6 +117,11 @@ export function ScheduleFormDialog({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
+  // Track initialization per open session / edited ID so late-arriving
+  // reference arrays never reset a user's in-progress draft (P2-9).
+  const initializedKeyRef = useRef<string | null>(null);
+  const envTouchedRef = useRef(false);
+
   const availableKinds = useMemo(
     () =>
       isAdmin
@@ -103,28 +130,34 @@ export function ScheduleFormDialog({
     [isAdmin],
   );
 
+  // Non-admin editors can only schedule non-production environments (P2-8).
+  const selectableEnvironments = useMemo(
+    () =>
+      isAdmin
+        ? environments
+        : environments.filter((env) => env.tier !== "production"),
+    [environments, isAdmin],
+  );
+
   const runbooksQuery = useQuery({
     queryKey: ["schedules-published-runbooks"],
     enabled: open && jobKind === "runbook_dry_run",
-    queryFn: ({ signal }) =>
-      listRunbooks({ status: "published", pageSize: 100 }, { signal }).catch(
-        () => ({
-          items: [],
-          pageInfo: {
-            page: 1,
-            pageSize: 100,
-            totalItems: 0,
-            totalPages: 1,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          },
-        }),
-      ),
+    queryFn: ({ signal }) => fetchAllPublishedRunbooks(signal),
+    retry: false,
   });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      initializedKeyRef.current = null;
+      envTouchedRef.current = false;
+      return;
+    }
+    const nextKey = editing ? `edit:${editing.id}` : "create";
+    if (initializedKeyRef.current === nextKey) return;
+    initializedKeyRef.current = nextKey;
+    envTouchedRef.current = false;
     setFormError(null);
+
     if (editing) {
       setName(editing.name);
       setDescription(editing.description ?? "");
@@ -152,22 +185,29 @@ export function ScheduleFormDialog({
       setCustomTimezone("");
       setEnabled(true);
       setIsGlobal(false);
-      setScopeEnvironmentId(environments[0] ? String(environments[0].id) : "");
+      setScopeEnvironmentId(
+        selectableEnvironments[0] ? String(selectableEnvironments[0].id) : "",
+      );
       setOwningTeamId("");
       setScopeOwnerId("");
       setKindConfig(INITIAL_KIND_CONFIG);
     }
-  }, [open, editing, environments]);
+  }, [open, editing, selectableEnvironments]);
 
-  function handleKindChange(nextKind: ScheduledJobKind) {
-    setJobKind(nextKind);
-    if (nextKind === "expiry_radar_sweep") {
-      setIsGlobal(true);
-      setScopeEnvironmentId("");
-      setOwningTeamId("");
-      setScopeOwnerId("");
+  // Fill only an untouched default environment when references finish loading
+  // after the dialog has already opened, never wiping other fields (P2-9).
+  useEffect(() => {
+    if (!open || editing) return;
+    if (envTouchedRef.current) return;
+    if (scopeEnvironmentId !== "") return;
+    if (selectableEnvironments.length > 0) {
+      setScopeEnvironmentId(String(selectableEnvironments[0].id));
     }
-  }
+  }, [open, editing, scopeEnvironmentId, selectableEnvironments]);
+
+  // Derive forced sweep scope without mutating prior non-sweep choices (P1-6).
+  const isSweepKind = jobKind === "expiry_radar_sweep";
+  const effectiveIsGlobal = isSweepKind ? true : isAdmin && isGlobal;
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -199,10 +239,16 @@ export function ScheduleFormDialog({
     }
 
     if (!editing) {
-      const effectiveGlobal =
-        jobKind === "expiry_radar_sweep" ? true : isAdmin && isGlobal;
-      if (
-        !effectiveGlobal &&
+      if (!isAdmin) {
+        const selectedEnv = selectableEnvironments.find(
+          (env) => String(env.id) === scopeEnvironmentId,
+        );
+        if (!selectedEnv) {
+          setFormError(t("validation.editorNonProdEnvRequired"));
+          return;
+        }
+      } else if (
+        !effectiveIsGlobal &&
         !scopeEnvironmentId &&
         !owningTeamId &&
         !scopeOwnerId
@@ -220,14 +266,14 @@ export function ScheduleFormDialog({
           cronExpr: trimmedCron,
           timezone: resolvedTz,
           enabled,
-          isGlobal: effectiveGlobal,
-          ...(!effectiveGlobal && scopeEnvironmentId
+          isGlobal: effectiveIsGlobal,
+          ...(!effectiveIsGlobal && scopeEnvironmentId
             ? { scopeEnvironmentId: Number(scopeEnvironmentId) }
             : {}),
-          ...(!effectiveGlobal && owningTeamId
+          ...(!effectiveIsGlobal && owningTeamId
             ? { owningTeamId: Number(owningTeamId) }
             : {}),
-          ...(!effectiveGlobal && scopeOwnerId
+          ...(!effectiveIsGlobal && scopeOwnerId
             ? { scopeOwnerId: Number(scopeOwnerId) }
             : {}),
           configJson: cfgResult.config,
@@ -270,8 +316,11 @@ export function ScheduleFormDialog({
     }
   }
 
-  const effectiveIsGlobal =
-    jobKind === "expiry_radar_sweep" || (isAdmin && isGlobal);
+  const runbooksErrorMessage = runbooksQuery.isError
+    ? runbooksQuery.error instanceof ApiError
+      ? controlledErrorCopy(tErrors, runbooksQuery.error)
+      : tErrors("unexpected")
+    : null;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -346,7 +395,7 @@ export function ScheduleFormDialog({
                   data-testid="schedule-kind-select"
                   value={jobKind}
                   onChange={(e) =>
-                    handleKindChange(e.target.value as ScheduledJobKind)
+                    setJobKind(e.target.value as ScheduledJobKind)
                   }
                   disabled={submitting}
                   className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
@@ -448,15 +497,8 @@ export function ScheduleFormDialog({
                       type="checkbox"
                       data-testid="schedule-is-global-checkbox"
                       checked={effectiveIsGlobal}
-                      disabled={submitting || jobKind === "expiry_radar_sweep"}
-                      onChange={(e) => {
-                        setIsGlobal(e.target.checked);
-                        if (e.target.checked) {
-                          setScopeEnvironmentId("");
-                          setOwningTeamId("");
-                          setScopeOwnerId("");
-                        }
-                      }}
+                      disabled={submitting || isSweepKind}
+                      onChange={(e) => setIsGlobal(e.target.checked)}
                     />
                     <span>{t("fields.isGlobal")}</span>
                   </label>
@@ -480,12 +522,19 @@ export function ScheduleFormDialog({
                       id="schedule-scope-env"
                       data-testid="schedule-scope-env-select"
                       value={scopeEnvironmentId}
-                      onChange={(e) => setScopeEnvironmentId(e.target.value)}
+                      onChange={(e) => {
+                        envTouchedRef.current = true;
+                        setScopeEnvironmentId(e.target.value);
+                      }}
                       disabled={submitting}
                       className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
                     >
-                      <option value="">{t("fields.anyScope")}</option>
-                      {environments.map((env) => (
+                      <option value="">
+                        {isAdmin
+                          ? t("fields.anyScope")
+                          : t("fields.selectNonProdEnvironment")}
+                      </option>
+                      {selectableEnvironments.map((env) => (
                         <option key={env.id} value={String(env.id)}>
                           {env.name}
                         </option>
@@ -555,7 +604,10 @@ export function ScheduleFormDialog({
             onChange={(patch) =>
               setKindConfig((prev) => ({ ...prev, ...patch }))
             }
-            publishedRunbooks={runbooksQuery.data?.items ?? []}
+            publishedRunbooks={runbooksQuery.data ?? []}
+            runbooksLoading={runbooksQuery.isPending}
+            runbooksError={runbooksErrorMessage}
+            onRetryRunbooks={() => void runbooksQuery.refetch()}
             disabled={submitting}
           />
 

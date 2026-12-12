@@ -4353,7 +4353,9 @@
         "alert_resolved": "Alert resolved",
         "postmortem_updated": "Postmortem updated",
         "investigation_linked": "Investigation linked",
-        "escalated": "Escalated"
+        "escalated": "Escalated",
+        "status_update_posted": "Stakeholder update posted",
+        "status_update_updated": "Stakeholder update updated"
       }
     },
     "postmortem": {
@@ -6208,6 +6210,7 @@
       "team": "Team",
       "owner": "Owner",
       "anyScope": "Any / unset",
+      "selectNonProdEnvironment": "Select a non-production environment...",
       "configTitle": "Job configuration",
       "enabledLabel": "Enable schedule immediately"
     },
@@ -6219,6 +6222,9 @@
       "autoCreateProdTlsIncidents": "Automatically open/upgrade P2/P3 incidents for expiring production TLS certificates",
       "runbook": "Published runbook",
       "selectRunbook": "Select a published runbook...",
+      "searchRunbooksPlaceholder": "Filter published runbooks by name, slug, or ID...",
+      "loadingRunbooks": "Loading published runbooks...",
+      "runbookIdOption": "Runbook #{id}",
       "runbookIdPlaceholder": "Published runbook ID",
       "runbookVersion": "Pinned version (optional)",
       "resourceId": "Target resource ID (optional)",
@@ -6258,6 +6264,7 @@
       "cronFiveFields": "Cron expression must contain exactly 5 space-separated fields.",
       "timezoneInvalid": "Provide a valid IANA timezone (\"Local\" is forbidden).",
       "scopeRequired": "Non-global jobs require at least one scope binding (environment, team, or owner).",
+      "editorNonProdEnvRequired": "Editors must select an eligible non-production environment.",
       "timeoutSeconds": "Timeout must be an integer between 1 and 15 seconds.",
       "maxTargets": "Max targets must be an integer between 1 and 200.",
       "horizonDays": "Horizon must be an integer between 1 and 90 days.",
@@ -6282,6 +6289,52 @@
       "summary": "Page {page} of {totalPages} ({total} total)",
       "previous": "Previous",
       "next": "Next"
+    },
+    "booleanValues": {
+      "yes": "Yes",
+      "no": "No"
+    },
+    "runErrorCodes": {
+      "scheduler_lease_expired": "Scheduler lease expired",
+      "scheduler_scope_error": "Execution scope resolution failed",
+      "scheduler_unconfigured": "Scheduler backend unconfigured",
+      "scheduler_execution_timeout": "Execution timed out",
+      "unsupported_job_kind": "Unsupported job kind",
+      "invalid_job_config": "Invalid job configuration",
+      "probe_discovery_failed": "Active probe target discovery failed",
+      "probe_persistence_failed": "Health probe persistence failed",
+      "tls_discovery_failed": "TLS target discovery failed",
+      "tls_persistence_failed": "TLS certificate persistence failed",
+      "expiry_sweep_failed": "Expiry radar sweep failed",
+      "runbook_not_found": "Pinned runbook not found or out of scope",
+      "runbook_not_published": "Pinned runbook is not published",
+      "runbook_dry_run_failed": "Runbook dry-run failed"
+    },
+    "runSummaryKeys": {
+      "discovered": "Discovered",
+      "probed": "Probed",
+      "healthy": "Healthy",
+      "warning": "Warning",
+      "critical": "Critical",
+      "skipped": "Skipped",
+      "errors": "Errors",
+      "scanned": "Scanned",
+      "verified": "Verified",
+      "unverified": "Unverified",
+      "expired": "Expired",
+      "expiringSoon": "Expiring soon",
+      "evaluated": "Evaluated",
+      "alertsDispatched": "Alerts dispatched",
+      "alertsDeduplicated": "Alerts deduplicated",
+      "incidentsCreated": "Incidents created",
+      "incidentsUpgraded": "Incidents upgraded",
+      "runbookId": "Runbook ID",
+      "runbookVersion": "Runbook version",
+      "actionKind": "Action kind",
+      "requiresApproval": "Requires approval",
+      "activeFreezeCount": "Active freezes",
+      "blastRadiusCount": "Blast radius items",
+      "valid": "Valid"
     }
   },
   "expiryRadar": {
@@ -6330,10 +6383,22 @@
       "healthy": "Healthy"
     },
     "countdown": {
+      "expiredJustNow": "Expired < 1m ago",
+      "expiredMinutes": "Expired {minutes}m ago",
       "expiredDays": "Expired {days}d ago",
       "expiredHours": "Expired {hours}h ago",
+      "inUnderMinute": "In < 1m",
+      "inMinutes": "In {minutes}m",
       "inHours": "In {hours}h",
-      "inDays": "In {days}d"
+      "inDays": "In {days}d",
+      "unknown": "Unknown"
+    },
+    "tlsErrors": {
+      "cert_expired": "Certificate has expired",
+      "cert_not_yet_valid": "Certificate is not yet valid",
+      "hostname_mismatch": "Certificate hostname does not match TLS SNI",
+      "untrusted_ca": "Certificate signed by an untrusted authority",
+      "chain_error": "Certificate chain verification failed"
     },
     "tlsStatus": {
       "verified": "Chain verified",
@@ -6392,6 +6457,52 @@
       "summary": "Page {page} of {totalPages} ({total} total)",
       "previous": "Previous",
       "next": "Next"
+    },
+    "booleanValues": {
+      "yes": "Yes",
+      "no": "No"
+    },
+    "runErrorCodes": {
+      "scheduler_lease_expired": "Scheduler lease expired",
+      "scheduler_scope_error": "Execution scope resolution failed",
+      "scheduler_unconfigured": "Scheduler backend unconfigured",
+      "scheduler_execution_timeout": "Execution timed out",
+      "unsupported_job_kind": "Unsupported job kind",
+      "invalid_job_config": "Invalid job configuration",
+      "probe_discovery_failed": "Active probe target discovery failed",
+      "probe_persistence_failed": "Health probe persistence failed",
+      "tls_discovery_failed": "TLS target discovery failed",
+      "tls_persistence_failed": "TLS certificate persistence failed",
+      "expiry_sweep_failed": "Expiry radar sweep failed",
+      "runbook_not_found": "Pinned runbook not found or out of scope",
+      "runbook_not_published": "Pinned runbook is not published",
+      "runbook_dry_run_failed": "Runbook dry-run failed"
+    },
+    "runSummaryKeys": {
+      "discovered": "Discovered",
+      "probed": "Probed",
+      "healthy": "Healthy",
+      "warning": "Warning",
+      "critical": "Critical",
+      "skipped": "Skipped",
+      "errors": "Errors",
+      "scanned": "Scanned",
+      "verified": "Verified",
+      "unverified": "Unverified",
+      "expired": "Expired",
+      "expiringSoon": "Expiring soon",
+      "evaluated": "Evaluated",
+      "alertsDispatched": "Alerts dispatched",
+      "alertsDeduplicated": "Alerts deduplicated",
+      "incidentsCreated": "Incidents created",
+      "incidentsUpgraded": "Incidents upgraded",
+      "runbookId": "Runbook ID",
+      "runbookVersion": "Runbook version",
+      "actionKind": "Action kind",
+      "requiresApproval": "Requires approval",
+      "activeFreezeCount": "Active freezes",
+      "blastRadiusCount": "Blast radius items",
+      "valid": "Valid"
     }
   },
   "statusPage": {
@@ -6479,10 +6590,14 @@
       "fields": {
         "serviceCi": "Active service CI",
         "selectService": "Select a service CI...",
+        "loadingServices": "Loading service CIs...",
+        "serviceCount": "{count} services",
+        "searchServicesPlaceholder": "Search services by name or ID...",
         "alreadyRegistered": "already registered",
         "boundService": "Bound service CI: {name} ({env})",
         "displayName": "Stakeholder display name",
         "displayNamePlaceholder": "e.g. Checkout API",
+        "displayNameCuratedHint": "Enter a deliberate stakeholder-facing label (internal CMDB names are never auto-copied).",
         "componentGroup": "Component group",
         "description": "Plain-text description",
         "descriptionPlaceholder": "Optional stakeholder-safe summary (no HTML)",
@@ -6515,11 +6630,13 @@
     "description": "Author curated plain-text updates published on /status without exposing raw alerts, postmortems, or internal notes.",
     "curatedBoundaryHint": "Only published updates appear on /status. Raw incident titles and internal timeline notes are never exposed.",
     "viewerReadOnly": "Read-only for viewers",
+    "workspaceWideAdminOnly": "Workspace-wide incidents (uncorrelated to a service CI) can only be published, edited after publication, or retracted by an unrestricted global administrator. Editors may save unpublished drafts.",
     "published": "Published on /status",
     "draftRetracted": "Draft / Retracted",
     "empty": "No stakeholder status updates authored for this incident yet.",
     "actions": {
       "create": "Post update",
+      "createDraft": "New draft",
       "edit": "Edit update",
       "retract": "Retract",
       "publish": "Publish"

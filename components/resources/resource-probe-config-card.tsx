@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, Pencil, Plus, Shield, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -184,6 +184,20 @@ export function ResourceProbeConfigCard({
   const [deleting, setDeleting] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
 
+  useEffect(() => {
+    setDialogOpen(false);
+    setDeleteOpen(false);
+    setFormError(null);
+    setFeedback(null);
+  }, [resourceId]);
+
+  useEffect(() => {
+    if (isAdmin !== true) {
+      setDialogOpen(false);
+      setDeleteOpen(false);
+    }
+  }, [isAdmin]);
+
   const query = useQuery({
     queryKey: ["resource-probe-config", resourceId, environmentId ?? null],
     enabled: !isArchived,
@@ -234,6 +248,7 @@ export function ResourceProbeConfigCard({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isAdmin !== true || isArchived) return;
     setFormError(null);
 
     let parsedPort: number | null = null;
@@ -304,6 +319,7 @@ export function ResourceProbeConfigCard({
   }
 
   async function handleDelete() {
+    if (isAdmin !== true || isArchived) return;
     setDeleting(true);
     try {
       await deleteResourceProbeConfig(resourceId);

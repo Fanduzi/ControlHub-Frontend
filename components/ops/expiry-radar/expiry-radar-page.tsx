@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -46,6 +46,49 @@ import {
 import { TlsDetailSheet } from "./tls-detail-sheet";
 
 const HORIZON_OPTIONS = [7, 14, 30, 60, 90] as const;
+const LIVE_CLOCK_TICK_MS = 30_000;
+const RADAR_REFETCH_INTERVAL_MS = 60_000;
+
+export function formatExpiryCountdown(
+  expiresAt: string,
+  nowMs: number,
+  t: (key: string, values?: Record<string, number>) => string,
+): string {
+  const targetMs = Date.parse(expiresAt);
+  if (!Number.isFinite(targetMs) || !Number.isFinite(nowMs)) {
+    return t("countdown.unknown");
+  }
+  const diffMs = targetMs - nowMs;
+  const isPast = diffMs <= 0;
+  const absMs = Math.abs(diffMs);
+
+  if (absMs < 60_000) {
+    return isPast
+      ? t("countdown.expiredJustNow")
+      : t("countdown.inUnderMinute");
+  }
+  if (absMs < 3_600_000) {
+    const minutes = Math.round(absMs / 60_000);
+    if (minutes < 60) {
+      return isPast
+        ? t("countdown.expiredMinutes", { minutes })
+        : t("countdown.inMinutes", { minutes });
+    }
+    return isPast
+      ? t("countdown.expiredHours", { hours: 1 })
+      : t("countdown.inHours", { hours: 1 });
+  }
+  if (absMs < 86_400_000) {
+    const hours = Math.floor(absMs / 3_600_000);
+    return isPast
+      ? t("countdown.expiredHours", { hours })
+      : t("countdown.inHours", { hours });
+  }
+  const days = Math.floor(absMs / 86_400_000);
+  return isPast
+    ? t("countdown.expiredDays", { days })
+    : t("countdown.inDays", { days });
+}
 
 function bucketBadgeClass(bucket: ExpiryBucket): string {
   switch (bucket) {
@@ -92,6 +135,14 @@ export function ExpiryRadarPage() {
   const pageSize = 20;
   const [selectedTlsItem, setSelectedTlsItem] =
     useState<ExpiryRadarItem | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, LIVE_CLOCK_TICK_MS);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const envQuery = useQuery({
     queryKey: ["expiry-radar-envs"],
@@ -113,26 +164,23 @@ export function ExpiryRadarPage() {
   const radarQuery = useQuery({
     queryKey: ["expiry-radar", queryParams],
     queryFn: ({ signal }) => listExpiryRadar(queryParams, { signal }),
+    refetchInterval: RADAR_REFETCH_INTERVAL_MS,
   });
 
   const summary = radarQuery.data?.summary;
   const items = radarQuery.data?.items ?? [];
   const pageInfo = radarQuery.data?.pageInfo;
 
+  useEffect(() => {
+    if (!pageInfo) return;
+    const maxPage = Math.max(1, pageInfo.totalPages);
+    if (page > maxPage) {
+      setPage(maxPage);
+    }
+  }, [page, pageInfo]);
+
   function formatCountdown(item: ExpiryRadarItem): string {
-    if (item.bucket === "expired" || item.hoursRemaining < 0) {
-      const absDays = Math.abs(item.daysRemaining);
-      if (absDays >= 1) {
-        return t("countdown.expiredDays", { days: absDays });
-      }
-      return t("countdown.expiredHours", {
-        hours: Math.max(1, Math.abs(item.hoursRemaining)),
-      });
-    }
-    if (item.hoursRemaining < 48) {
-      return t("countdown.inHours", { hours: Math.max(0, item.hoursRemaining) });
-    }
-    return t("countdown.inDays", { days: item.daysRemaining });
+    return formatExpiryCountdown(item.expiresAt, nowMs, t);
   }
 
   return (

@@ -54,6 +54,7 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
     let createdComponentId: number | null = null;
     let createdScheduleId: number | null = null;
     let createdIncidentId: number | null = null;
+    let createdWorkspaceIncidentId: number | null = null;
     let createdViewerId: number | null = null;
 
     try {
@@ -286,6 +287,9 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
       await manageSheet
         .getByTestId("status-component-description-input")
         .fill("Stakeholder-safe checkout pipeline");
+      await manageSheet
+        .getByTestId("status-component-published-checkbox")
+        .check();
 
       const createCompResp = page.waitForResponse(
         (res) =>
@@ -430,7 +434,108 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
         await viewerContext.close();
       }
 
-      // 7. Admin retracts stakeholder update -> immediately disappears from /status
+      // 7. Editor on workspace-wide incident (resourceId == null): draft-only enforcement
+      const wsIncident = await apiFetch<{ id: number; incidentKey: string }>(
+        "/incidents",
+        {
+          method: "POST",
+          token: adminToken,
+          body: JSON.stringify({
+            title: `Workspace Wide Notice ${suffix}`,
+            summary: "Uncorrelated workspace incident",
+            severity: "p3",
+            environmentId: targetEnv.id,
+          }),
+        },
+      );
+      createdWorkspaceIncidentId = wsIncident.id;
+
+      const wsAdminPublished = await apiFetch<{ id: number }>(
+        `/incidents/${createdWorkspaceIncidentId}/status-updates`,
+        {
+          method: "POST",
+          token: adminToken,
+          body: JSON.stringify({
+            statusPhase: "monitoring",
+            impactLevel: "minor",
+            headline: `Workspace Admin Published ${suffix}`,
+            message: "Published workspace-wide update owned by global admin.",
+            isPublished: true,
+          }),
+        },
+      );
+
+      const editorContext = await page.context().browser()!.newContext({
+        baseURL: origin,
+      });
+      const editorPage = await editorContext.newPage();
+      const editorConsole = collectConsoleMessages(editorPage);
+      const editorNetwork = collectNetworkErrors(editorPage);
+      try {
+        await editorContext.addCookies([
+          {
+            name: "controlhub.locale",
+            value: "en",
+            domain: "localhost",
+            path: "/",
+          },
+        ]);
+        await loginViaUI(editorPage, "editor");
+        await editorPage.goto(`/incidents/${createdWorkspaceIncidentId}`);
+        await expect(
+          editorPage.getByTestId("incident-status-updates-workspace-draft-notice"),
+        ).toBeVisible({ timeout: 15_000 });
+        await expect(
+          editorPage.getByTestId(
+            `incident-status-update-edit-${wsAdminPublished.id}`,
+          ),
+        ).toHaveCount(0);
+        await expect(
+          editorPage.getByTestId(
+            `incident-status-update-toggle-${wsAdminPublished.id}`,
+          ),
+        ).toHaveCount(0);
+        await editorPage
+          .getByTestId("incident-status-update-create-button")
+          .click();
+        const wsDialog = editorPage.getByTestId("incident-status-update-dialog");
+        await expect(
+          wsDialog.getByTestId("status-update-published-checkbox"),
+        ).toBeDisabled();
+        await expect(
+          wsDialog.getByTestId("status-update-published-checkbox"),
+        ).not.toBeChecked();
+        await wsDialog
+          .getByTestId("status-update-headline-input")
+          .fill(`Editor Draft Only ${suffix}`);
+        await wsDialog
+          .getByTestId("status-update-message-input")
+          .fill("Unpublished workspace draft by editor.");
+        const draftResp = editorPage.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            res
+              .url()
+              .endsWith(
+                `/api/proxy/incidents/${createdWorkspaceIncidentId}/status-updates`,
+              ),
+        );
+        await wsDialog.getByTestId("status-update-submit").click();
+        expect((await draftResp).status()).toBe(201);
+        assertClean(editorConsole, editorNetwork);
+      } finally {
+        await editorContext.close();
+      }
+      await apiFetch(
+        `/incidents/${createdWorkspaceIncidentId}/status-updates/${wsAdminPublished.id}`,
+        {
+          method: "PATCH",
+          token: adminToken,
+          body: JSON.stringify({ isPublished: false }),
+        },
+      );
+
+      // 8. Admin retracts stakeholder update -> await loaded GET /status/overview before asserting absence
       await page.goto(`/incidents/${createdIncidentId}`);
       const retractResp = page.waitForResponse(
         (res) =>
@@ -449,13 +554,22 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
         page.getByTestId(`incident-status-update-pub-badge-${createdUpd.id}`),
       ).toHaveText("Draft / Retracted");
 
+      const statusOverviewReload = page.waitForResponse(
+        (res) =>
+          res.request().method() === "GET" &&
+          res.url().endsWith("/api/proxy/status/overview"),
+      );
       await page.goto("/status");
-      await expect(page.getByTestId("status-overview-page")).toBeVisible({
+      expect((await statusOverviewReload).status()).toBe(200);
+      await expect(page.getByTestId("status-overall-banner")).toBeVisible({
         timeout: 15_000,
       });
       await expect(
         page.getByTestId("status-overview-page"),
       ).not.toContainText(curatedHeadline);
+      await expect(
+        page.getByTestId("status-overview-page"),
+      ).not.toContainText(`Editor Draft Only ${suffix}`);
 
       // 8. Admin deletes the scheduled job via UI
       await page.goto("/schedules");
@@ -498,39 +612,72 @@ test.describe("v1.6.0 Built-In HA Scheduler, Expiry Radar, Company Service Statu
 
       assertClean(consoleMessages, networkErrors);
     } finally {
+      const cleanupErrors: string[] = [];
+      const runCleanup = async (label: string, fn: () => Promise<unknown>) => {
+        try {
+          await fn();
+        } catch (err) {
+          cleanupErrors.push(
+            `${label}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      };
+
       if (createdScheduleId !== null) {
-        await apiFetch(`/ops/schedules/${createdScheduleId}`, {
-          method: "DELETE",
-          token: adminToken,
-        }).catch(() => {});
+        await runCleanup("delete schedule", () =>
+          apiFetch(`/ops/schedules/${createdScheduleId}`, {
+            method: "DELETE",
+            token: adminToken,
+          }),
+        );
       }
       if (createdComponentId !== null) {
-        await apiFetch(`/admin/status-page/components/${createdComponentId}`, {
-          method: "DELETE",
-          token: adminToken,
-        }).catch(() => {});
+        await runCleanup("delete status component", () =>
+          apiFetch(`/admin/status-page/components/${createdComponentId}`, {
+            method: "DELETE",
+            token: adminToken,
+          }),
+        );
       }
       if (createdIncidentId !== null) {
-        await apiFetch(`/incidents/${createdIncidentId}/resolve`, {
-          method: "POST",
-          token: adminToken,
-          body: JSON.stringify({ message: "e2e cleanup" }),
-        }).catch(() => {});
+        await runCleanup("resolve service incident", () =>
+          apiFetch(`/incidents/${createdIncidentId}/resolve`, {
+            method: "POST",
+            token: adminToken,
+            body: JSON.stringify({ note: "e2e cleanup" }),
+          }),
+        );
+      }
+      if (createdWorkspaceIncidentId !== null) {
+        await runCleanup("resolve workspace incident", () =>
+          apiFetch(`/incidents/${createdWorkspaceIncidentId}/resolve`, {
+            method: "POST",
+            token: adminToken,
+            body: JSON.stringify({ note: "e2e cleanup" }),
+          }),
+        );
       }
       if (createdSvcId !== null) {
-        await apiFetch(`/resources/${createdSvcId}/probe-config`, {
-          method: "DELETE",
-          token: adminToken,
-        }).catch(() => {});
-        await archiveTestResource(adminToken, createdSvcId).catch(() => {});
+        await runCleanup("delete probe config", () =>
+          apiFetch(`/resources/${createdSvcId}/probe-config`, {
+            method: "DELETE",
+            token: adminToken,
+          }),
+        );
+        await runCleanup("archive service CI", () =>
+          archiveTestResource(adminToken, createdSvcId!),
+        );
       }
       if (createdViewerId !== null) {
-        await apiFetch(`/admin/users/${createdViewerId}`, {
-          method: "PATCH",
-          token: adminToken,
-          body: JSON.stringify({ isActive: false }),
-        }).catch(() => {});
+        await runCleanup("deactivate viewer user", () =>
+          apiFetch(`/admin/users/${createdViewerId}`, {
+            method: "PATCH",
+            token: adminToken,
+            body: JSON.stringify({ isActive: false }),
+          }),
+        );
       }
+      expect(cleanupErrors, "E2E teardown errors").toEqual([]);
     }
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Eye, EyeOff, Megaphone, Pencil, Plus, Shield } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -12,6 +12,7 @@ import {
   impactLevelBadgeClass,
   statusPhaseBadgeClass,
 } from "@/components/ops/status-page/status-helpers";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,13 +45,17 @@ import {
 
 export type IncidentStatusUpdatesPanelProps = {
   incidentId: number;
+  incidentResourceId?: number | null;
   canMutate: boolean;
+  isAdmin?: boolean;
   onChanged?: () => void;
 };
 
 export function IncidentStatusUpdatesPanel({
   incidentId,
+  incidentResourceId,
   canMutate,
+  isAdmin,
   onChanged,
 }: IncidentStatusUpdatesPanelProps) {
   const t = useTranslations("incidentStatusUpdates");
@@ -59,6 +64,27 @@ export function IncidentStatusUpdatesPanel({
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const queryClient = useQueryClient();
+  const session = useOperatorSession();
+
+  const resolvedRole = session.provided
+    ? session.loading
+      ? null
+      : (session.identity?.role ?? null)
+    : null;
+  const identityResolved = !session.provided || !session.loading;
+  const effectiveCanMutate = session.provided
+    ? canMutate &&
+      !session.loading &&
+      (resolvedRole === "admin" || resolvedRole === "editor")
+    : canMutate;
+  const effectiveIsAdmin = session.provided
+    ? !session.loading &&
+      resolvedRole === "admin" &&
+      (isAdmin ?? true)
+    : Boolean(isAdmin);
+
+  const isWorkspaceWide = incidentResourceId === null;
+  const canPublish = effectiveCanMutate && (!isWorkspaceWide || effectiveIsAdmin);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<IncidentStatusUpdate | null>(null);
@@ -74,6 +100,24 @@ export function IncidentStatusUpdatesPanel({
   const [submitting, setSubmitting] = useState(false);
   const [togglingId, setTogglingId] = useState<number | null>(null);
 
+  // Close & reset form immediately if target incident changes or write permissions revoke
+  useEffect(() => {
+    setDialogOpen(false);
+    setEditing(null);
+    setHeadline("");
+    setMessage("");
+    setFormError(null);
+    setFeedback(null);
+  }, [incidentId]);
+
+  useEffect(() => {
+    if (!effectiveCanMutate) {
+      setDialogOpen(false);
+      setEditing(null);
+      setFormError(null);
+    }
+  }, [effectiveCanMutate]);
+
   const query = useQuery({
     queryKey: ["incident-status-updates", incidentId],
     queryFn: ({ signal }) => listIncidentStatusUpdates(incidentId, { signal }),
@@ -82,43 +126,69 @@ export function IncidentStatusUpdatesPanel({
 
   const updates = query.data?.items ?? [];
 
+  function canEditRow(update: IncidentStatusUpdate): boolean {
+    if (!effectiveCanMutate) return false;
+    if (isWorkspaceWide && update.isPublished && !effectiveIsAdmin) {
+      return false;
+    }
+    return true;
+  }
+
+  function canToggleRow(update: IncidentStatusUpdate): boolean {
+    if (!effectiveCanMutate) return false;
+    if (isWorkspaceWide && !effectiveIsAdmin) {
+      // Backend requires unrestricted global admin to publish or retract workspace-wide updates
+      return false;
+    }
+    return Boolean(update);
+  }
+
   function openCreateDialog() {
+    if (!effectiveCanMutate) return;
     setEditing(null);
     setStatusPhase("investigating");
     setImpactLevel("minor");
     setHeadline("");
     setMessage("");
-    setIsPublished(true);
+    setIsPublished(canPublish);
     setFormError(null);
     setFeedback(null);
     setDialogOpen(true);
   }
 
   function openEditDialog(update: IncidentStatusUpdate) {
+    if (!canEditRow(update)) return;
     setEditing(update);
     setStatusPhase(update.statusPhase);
     setImpactLevel(update.impactLevel);
     setHeadline(update.headline);
     setMessage(update.message);
-    setIsPublished(update.isPublished);
+    setIsPublished(canPublish ? update.isPublished : false);
     setFormError(null);
     setFeedback(null);
     setDialogOpen(true);
   }
 
   async function invalidateAll() {
-    await Promise.all([
-      queryClient.invalidateQueries({
-        queryKey: ["incident-status-updates", incidentId],
-      }),
-      queryClient.invalidateQueries({ queryKey: ["status-overview"] }),
-    ]);
+    // Remove cached /status/overview so returning via SPA navigation never flashes
+    // stale retracted notices while the fresh overview GET is still in flight.
+    queryClient.removeQueries({ queryKey: ["status-overview"] });
+    await queryClient.invalidateQueries({
+      queryKey: ["incident-status-updates", incidentId],
+    });
     onChanged?.();
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!effectiveCanMutate) return;
     setFormError(null);
+
+    const effectivePublish = canPublish ? isPublished : false;
+    if (editing && !canEditRow(editing)) {
+      setFormError(t("workspaceWideAdminOnly"));
+      return;
+    }
 
     const trimmedHeadline = headline.trim();
     const trimmedMessage = message.trim();
@@ -147,7 +217,7 @@ export function IncidentStatusUpdatesPanel({
           impactLevel,
           headline: trimmedHeadline,
           message: trimmedMessage,
-          isPublished,
+          isPublished: effectivePublish,
         });
         setFeedback(t("feedback.updated"));
       } else {
@@ -156,10 +226,10 @@ export function IncidentStatusUpdatesPanel({
           impactLevel,
           headline: trimmedHeadline,
           message: trimmedMessage,
-          isPublished,
+          isPublished: effectivePublish,
         });
         setFeedback(
-          isPublished ? t("feedback.published") : t("feedback.draftSaved"),
+          effectivePublish ? t("feedback.published") : t("feedback.draftSaved"),
         );
       }
       setDialogOpen(false);
@@ -176,6 +246,7 @@ export function IncidentStatusUpdatesPanel({
   }
 
   async function handleTogglePublish(update: IncidentStatusUpdate) {
+    if (!canToggleRow(update)) return;
     setFeedback(null);
     setTogglingId(update.id);
     try {
@@ -201,16 +272,13 @@ export function IncidentStatusUpdatesPanel({
 
   return (
     <DetailPanel title={t("title")} description={t("description")}>
-      <div
-        className="space-y-3"
-        data-testid="incident-status-updates-panel"
-      >
+      <div className="space-y-3" data-testid="incident-status-updates-panel">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
             <Megaphone className="size-3.5 shrink-0" aria-hidden />
             <span>{t("curatedBoundaryHint")}</span>
           </p>
-          {canMutate ? (
+          {effectiveCanMutate ? (
             <Button
               type="button"
               size="sm"
@@ -219,9 +287,9 @@ export function IncidentStatusUpdatesPanel({
               onClick={openCreateDialog}
             >
               <Plus className="mr-1.5 size-3.5" aria-hidden />
-              {t("actions.create")}
+              {canPublish ? t("actions.create") : t("actions.createDraft")}
             </Button>
-          ) : (
+          ) : identityResolved ? (
             <span
               data-testid="incident-status-updates-viewer-hint"
               className="inline-flex items-center gap-1 text-xs text-muted-foreground"
@@ -229,8 +297,18 @@ export function IncidentStatusUpdatesPanel({
               <Shield className="size-3.5" aria-hidden />
               {t("viewerReadOnly")}
             </span>
-          )}
+          ) : null}
         </div>
+
+        {effectiveCanMutate && isWorkspaceWide && !effectiveIsAdmin ? (
+          <p
+            data-testid="incident-status-updates-workspace-draft-notice"
+            className="flex items-center gap-1.5 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+          >
+            <Shield className="size-3.5 shrink-0" aria-hidden />
+            <span>{t("workspaceWideAdminOnly")}</span>
+          </p>
+        ) : null}
 
         {feedback ? (
           <p
@@ -258,246 +336,262 @@ export function IncidentStatusUpdatesPanel({
             {t("empty")}
           </p>
         ) : (
-          <ul
-            className="space-y-3"
-            data-testid="incident-status-updates-list"
-          >
-            {updates.map((upd) => (
-              <li
-                key={upd.id}
-                data-testid={`incident-status-update-row-${upd.id}`}
-                className="space-y-2 rounded-lg border border-border bg-background p-3.5"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        variant="outline"
-                        className={statusPhaseBadgeClass(upd.statusPhase)}
-                      >
-                        {tStatus(`phases.${upd.statusPhase}`)}
-                      </Badge>
-                      <Badge
-                        variant="outline"
-                        className={impactLevelBadgeClass(upd.impactLevel)}
-                      >
-                        {tStatus(`impacts.${upd.impactLevel}`)}
-                      </Badge>
-                      <Badge
-                        variant={upd.isPublished ? "secondary" : "outline"}
-                        data-testid={`incident-status-update-pub-badge-${upd.id}`}
-                      >
-                        {upd.isPublished ? t("published") : t("draftRetracted")}
-                      </Badge>
+          <ul className="space-y-3" data-testid="incident-status-updates-list">
+            {updates.map((upd) => {
+              const rowCanEdit = canEditRow(upd);
+              const rowCanToggle = canToggleRow(upd);
+              return (
+                <li
+                  key={upd.id}
+                  data-testid={`incident-status-update-row-${upd.id}`}
+                  className="space-y-2 rounded-lg border border-border bg-background p-3.5"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge
+                          variant="outline"
+                          className={statusPhaseBadgeClass(upd.statusPhase)}
+                        >
+                          {tStatus(`phases.${upd.statusPhase}`)}
+                        </Badge>
+                        <Badge
+                          variant="outline"
+                          className={impactLevelBadgeClass(upd.impactLevel)}
+                        >
+                          {tStatus(`impacts.${upd.impactLevel}`)}
+                        </Badge>
+                        <Badge
+                          variant={upd.isPublished ? "secondary" : "outline"}
+                          data-testid={`incident-status-update-pub-badge-${upd.id}`}
+                        >
+                          {upd.isPublished
+                            ? t("published")
+                            : t("draftRetracted")}
+                        </Badge>
+                      </div>
+                      <p className="font-medium text-foreground">
+                        {upd.headline}
+                      </p>
                     </div>
-                    <p className="font-medium text-foreground">
-                      {upd.headline}
-                    </p>
+
+                    {rowCanEdit || rowCanToggle ? (
+                      <div className="flex items-center gap-1">
+                        {rowCanToggle ? (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid={`incident-status-update-toggle-${upd.id}`}
+                            disabled={togglingId === upd.id}
+                            onClick={() => void handleTogglePublish(upd)}
+                          >
+                            {upd.isPublished ? (
+                              <>
+                                <EyeOff className="mr-1 size-3.5" aria-hidden />
+                                {t("actions.retract")}
+                              </>
+                            ) : (
+                              <>
+                                <Eye className="mr-1 size-3.5" aria-hidden />
+                                {t("actions.publish")}
+                              </>
+                            )}
+                          </Button>
+                        ) : null}
+                        {rowCanEdit ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t("actions.edit")}
+                            data-testid={`incident-status-update-edit-${upd.id}`}
+                            onClick={() => openEditDialog(upd)}
+                          >
+                            <Pencil className="size-3.5" aria-hidden />
+                          </Button>
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
 
-                  {canMutate ? (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-testid={`incident-status-update-toggle-${upd.id}`}
-                        disabled={togglingId === upd.id}
-                        onClick={() => void handleTogglePublish(upd)}
-                      >
-                        {upd.isPublished ? (
-                          <>
-                            <EyeOff className="mr-1 size-3.5" aria-hidden />
-                            {t("actions.retract")}
-                          </>
-                        ) : (
-                          <>
-                            <Eye className="mr-1 size-3.5" aria-hidden />
-                            {t("actions.publish")}
-                          </>
-                        )}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        aria-label={t("actions.edit")}
-                        data-testid={`incident-status-update-edit-${upd.id}`}
-                        onClick={() => openEditDialog(upd)}
-                      >
-                        <Pencil className="size-3.5" aria-hidden />
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
+                  <p className="whitespace-pre-wrap text-sm text-muted-foreground">
+                    {upd.message}
+                  </p>
 
-                <p className="whitespace-pre-wrap text-sm text-muted-foreground">
-                  {upd.message}
-                </p>
-
-                <p className="text-xs text-muted-foreground">
-                  {[
-                    upd.authorDisplayName,
-                    formatDateTime(upd.createdAt, locale),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
-              </li>
-            ))}
+                  <p className="text-xs text-muted-foreground">
+                    {[
+                      upd.authorDisplayName,
+                      formatDateTime(upd.createdAt, locale),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                </li>
+              );
+            })}
           </ul>
         )}
       </div>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent
-          data-testid="incident-status-update-dialog"
-          className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
-        >
-          <DialogHeader>
-            <DialogTitle>
-              {editing ? t("dialog.editTitle") : t("dialog.createTitle")}
-            </DialogTitle>
-            <DialogDescription>{t("dialog.description")}</DialogDescription>
-          </DialogHeader>
+      {effectiveCanMutate ? (
+        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+          <DialogContent
+            data-testid="incident-status-update-dialog"
+            className="max-h-[90vh] overflow-y-auto sm:max-w-lg"
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {editing ? t("dialog.editTitle") : t("dialog.createTitle")}
+              </DialogTitle>
+              <DialogDescription>{t("dialog.description")}</DialogDescription>
+            </DialogHeader>
 
-          <form className="space-y-3" onSubmit={(e) => void handleSubmit(e)}>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <form className="space-y-3" onSubmit={(e) => void handleSubmit(e)}>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="status-update-phase"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    {t("fields.statusPhase")}
+                  </label>
+                  <select
+                    id="status-update-phase"
+                    data-testid="status-update-phase-select"
+                    value={statusPhase}
+                    onChange={(e) =>
+                      setStatusPhase(e.target.value as StatusUpdatePhase)
+                    }
+                    disabled={submitting}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                  >
+                    {STATUS_UPDATE_PHASES.map((phase) => (
+                      <option key={phase} value={phase}>
+                        {tStatus(`phases.${phase}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="status-update-impact"
+                    className="text-sm font-medium text-foreground"
+                  >
+                    {t("fields.impactLevel")}
+                  </label>
+                  <select
+                    id="status-update-impact"
+                    data-testid="status-update-impact-select"
+                    value={impactLevel}
+                    onChange={(e) =>
+                      setImpactLevel(e.target.value as StatusUpdateImpactLevel)
+                    }
+                    disabled={submitting}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
+                  >
+                    {STATUS_UPDATE_IMPACTS.map((impact) => (
+                      <option key={impact} value={impact}>
+                        {tStatus(`impacts.${impact}`)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div className="space-y-1.5">
                 <label
-                  htmlFor="status-update-phase"
+                  htmlFor="status-update-headline"
                   className="text-sm font-medium text-foreground"
                 >
-                  {t("fields.statusPhase")}
+                  {t("fields.headline")}
                 </label>
-                <select
-                  id="status-update-phase"
-                  data-testid="status-update-phase-select"
-                  value={statusPhase}
-                  onChange={(e) =>
-                    setStatusPhase(e.target.value as StatusUpdatePhase)
-                  }
+                <Input
+                  id="status-update-headline"
+                  data-testid="status-update-headline-input"
+                  value={headline}
+                  onChange={(e) => setHeadline(e.target.value)}
+                  maxLength={160}
+                  placeholder={t("fields.headlinePlaceholder")}
                   disabled={submitting}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                >
-                  {STATUS_UPDATE_PHASES.map((phase) => (
-                    <option key={phase} value={phase}>
-                      {tStatus(`phases.${phase}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="status-update-impact"
-                  className="text-sm font-medium text-foreground"
-                >
-                  {t("fields.impactLevel")}
-                </label>
-                <select
-                  id="status-update-impact"
-                  data-testid="status-update-impact-select"
-                  value={impactLevel}
-                  onChange={(e) =>
-                    setImpactLevel(e.target.value as StatusUpdateImpactLevel)
-                  }
-                  disabled={submitting}
-                  className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
-                >
-                  {STATUS_UPDATE_IMPACTS.map((impact) => (
-                    <option key={impact} value={impact}>
-                      {tStatus(`impacts.${impact}`)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="status-update-headline"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.headline")}
-              </label>
-              <Input
-                id="status-update-headline"
-                data-testid="status-update-headline-input"
-                value={headline}
-                onChange={(e) => setHeadline(e.target.value)}
-                maxLength={160}
-                placeholder={t("fields.headlinePlaceholder")}
-                disabled={submitting}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label
-                htmlFor="status-update-message"
-                className="text-sm font-medium text-foreground"
-              >
-                {t("fields.message")}
-              </label>
-              <Textarea
-                id="status-update-message"
-                data-testid="status-update-message-input"
-                rows={4}
-                maxLength={2000}
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                placeholder={t("fields.messagePlaceholder")}
-                disabled={submitting}
-              />
-              <p className="text-xs text-muted-foreground">
-                {t("fields.plainTextHint")}
-              </p>
-            </div>
-
-            <label className="flex items-center gap-2 text-sm text-foreground">
-              <input
-                type="checkbox"
-                data-testid="status-update-published-checkbox"
-                checked={isPublished}
-                onChange={(e) => setIsPublished(e.target.checked)}
-                disabled={submitting}
-              />
-              <span>{t("fields.isPublishedLabel")}</span>
-            </label>
-
-            {formError ? (
-              <p
-                role="alert"
-                data-testid="status-update-form-error"
-                className="text-sm text-destructive"
-              >
-                {formError}
-              </p>
-            ) : null}
-
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setDialogOpen(false)}
-                disabled={submitting}
-              >
-                {t("dialog.cancel")}
-              </Button>
-              <Button
-                type="submit"
-                disabled={submitting}
-                data-testid="status-update-submit"
-              >
-                <StablePendingLabel
-                  pending={submitting}
-                  idle={editing ? t("dialog.save") : t("dialog.submit")}
-                  pendingLabel={t("dialog.saving")}
                 />
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="status-update-message"
+                  className="text-sm font-medium text-foreground"
+                >
+                  {t("fields.message")}
+                </label>
+                <Textarea
+                  id="status-update-message"
+                  data-testid="status-update-message-input"
+                  rows={4}
+                  maxLength={2000}
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  placeholder={t("fields.messagePlaceholder")}
+                  disabled={submitting}
+                />
+                <p className="text-xs text-muted-foreground">
+                  {t("fields.plainTextHint")}
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <label className="flex items-center gap-2 text-sm text-foreground">
+                  <input
+                    type="checkbox"
+                    data-testid="status-update-published-checkbox"
+                    checked={canPublish ? isPublished : false}
+                    onChange={(e) => setIsPublished(e.target.checked)}
+                    disabled={submitting || !canPublish}
+                  />
+                  <span>{t("fields.isPublishedLabel")}</span>
+                </label>
+                {!canPublish ? (
+                  <p className="text-xs text-muted-foreground">
+                    {t("workspaceWideAdminOnly")}
+                  </p>
+                ) : null}
+              </div>
+
+              {formError ? (
+                <p
+                  role="alert"
+                  data-testid="status-update-form-error"
+                  className="text-sm text-destructive"
+                >
+                  {formError}
+                </p>
+              ) : null}
+
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setDialogOpen(false)}
+                  disabled={submitting}
+                >
+                  {t("dialog.cancel")}
+                </Button>
+                <Button
+                  type="submit"
+                  disabled={submitting}
+                  data-testid="status-update-submit"
+                >
+                  <StablePendingLabel
+                    pending={submitting}
+                    idle={editing ? t("dialog.save") : t("dialog.submit")}
+                    pendingLabel={t("dialog.saving")}
+                  />
+                </Button>
+              </DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      ) : null}
     </DetailPanel>
   );
 }

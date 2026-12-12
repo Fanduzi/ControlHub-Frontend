@@ -480,7 +480,7 @@ describe("v1.6.0 Scheduler, Expiry Radar, Status Page, Stakeholder Updates & Pro
       "Let's Encrypt R3",
     );
     expect(within(tlsSheet).getByTestId("expiry-tls-last-error")).toHaveTextContent(
-      "cert_expired",
+      "Certificate has expired",
     );
     expect(within(tlsSheet).getByTestId("expiry-tls-fingerprint")).toHaveTextContent(
       "a".repeat(64),
@@ -525,6 +525,10 @@ describe("v1.6.0 Scheduler, Expiry Radar, Status Page, Stakeholder Updates & Pro
       within(sheet).getByTestId("status-component-resource-select"),
       "42",
     );
+    await user.type(
+      within(sheet).getByTestId("status-component-display-name-input"),
+      "Checkout API",
+    );
     await user.click(within(sheet).getByTestId("status-component-submit"));
     expect(
       await within(sheet).findByTestId("status-component-form-error"),
@@ -553,7 +557,42 @@ describe("v1.6.0 Scheduler, Expiry Radar, Status Page, Stakeholder Updates & Pro
           },
         ],
       })
-      .mockResolvedValueOnce({ items: [] });
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 901,
+            incidentId: 101,
+            statusPhase: "investigating",
+            impactLevel: "major",
+            headline: "Checkout API degraded",
+            message: "Mitigation in progress.",
+            isPublished: false,
+            authorUserId: 2,
+            authorDisplayName: "SRE Editor",
+            updatedByUserId: 2,
+            createdAt: "2026-12-12T12:00:00Z",
+            updatedAt: "2026-12-12T12:01:00Z",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 901,
+            incidentId: 101,
+            statusPhase: "investigating",
+            impactLevel: "major",
+            headline: "Checkout API degraded",
+            message: "Mitigation in progress.",
+            isPublished: true,
+            authorUserId: 2,
+            authorDisplayName: "SRE Editor",
+            updatedByUserId: null,
+            createdAt: "2026-12-12T12:00:00Z",
+            updatedAt: "2026-12-12T12:00:00Z",
+          },
+        ],
+      });
 
     mockCreateUpdate.mockResolvedValueOnce({
       id: 901,
@@ -627,13 +666,29 @@ describe("v1.6.0 Scheduler, Expiry Radar, Status Page, Stakeholder Updates & Pro
     });
     editorRender.unmount();
 
-    // Viewer is read-only
-    wrap(<IncidentStatusUpdatesPanel incidentId={101} canMutate={false} />, "viewer");
+    // Viewer is read-only and sees loaded rows without mutation controls
+    wrap(
+      <IncidentStatusUpdatesPanel
+        incidentId={101}
+        incidentResourceId={42}
+        canMutate={false}
+      />,
+      "viewer",
+    );
     expect(
-      await screen.findByTestId("incident-status-updates-viewer-hint"),
+      await screen.findByTestId("incident-status-update-row-901"),
+    ).toHaveTextContent("Checkout API degraded");
+    expect(
+      screen.getByTestId("incident-status-updates-viewer-hint"),
     ).toBeInTheDocument();
     expect(
       screen.queryByTestId("incident-status-update-create-button"),
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("incident-status-update-toggle-901"),
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("incident-status-update-edit-901"),
     ).toBeNull();
   });
 

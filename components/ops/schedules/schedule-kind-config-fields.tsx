@@ -1,7 +1,10 @@
 "use client";
 
+import { useMemo, useState } from "react";
+import { RefreshCw } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import type { Runbook } from "@/types/runbook";
@@ -168,6 +171,9 @@ export type ScheduleKindConfigFieldsProps = {
   values: ScheduleKindConfigValues;
   onChange: (patch: Partial<ScheduleKindConfigValues>) => void;
   publishedRunbooks: readonly Runbook[];
+  runbooksLoading?: boolean;
+  runbooksError?: string | null;
+  onRetryRunbooks?: () => void;
   disabled: boolean;
 };
 
@@ -176,9 +182,33 @@ export function ScheduleKindConfigFields({
   values,
   onChange,
   publishedRunbooks,
+  runbooksLoading = false,
+  runbooksError = null,
+  onRetryRunbooks,
   disabled,
 }: ScheduleKindConfigFieldsProps) {
   const t = useTranslations("schedules");
+  const [runbookSearch, setRunbookSearch] = useState("");
+
+  const filteredRunbooks = useMemo(() => {
+    const q = runbookSearch.trim().toLowerCase();
+    if (!q) return publishedRunbooks;
+    return publishedRunbooks.filter((rb) => {
+      if (String(rb.id) === values.runbookId) return true;
+      return (
+        rb.name.toLowerCase().includes(q) ||
+        rb.slug.toLowerCase().includes(q) ||
+        String(rb.id) === q
+      );
+    });
+  }, [publishedRunbooks, runbookSearch, values.runbookId]);
+
+  const hasSelectedRunbookInList = useMemo(
+    () =>
+      !values.runbookId ||
+      filteredRunbooks.some((rb) => String(rb.id) === values.runbookId),
+    [filteredRunbooks, values.runbookId],
+  );
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
@@ -280,24 +310,63 @@ export function ScheduleKindConfigFields({
 
       {jobKind === "runbook_dry_run" ? (
         <div className="space-y-3">
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             <label
               htmlFor="schedule-runbook-id"
               className="text-xs font-medium text-muted-foreground"
             >
               {t("config.runbook")}
             </label>
+
+            {runbooksError ? (
+              <div
+                role="alert"
+                data-testid="schedule-runbooks-error"
+                className="flex items-center justify-between gap-2 rounded-md border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                <span>{runbooksError}</span>
+                {onRetryRunbooks ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-6 px-2 text-xs"
+                    onClick={onRetryRunbooks}
+                  >
+                    <RefreshCw className="mr-1 size-3" aria-hidden />
+                    {t("actions.refresh")}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
+
+            {publishedRunbooks.length > 10 ? (
+              <Input
+                data-testid="schedule-runbook-search"
+                value={runbookSearch}
+                onChange={(e) => setRunbookSearch(e.target.value)}
+                placeholder={t("config.searchRunbooksPlaceholder")}
+                disabled={disabled || runbooksLoading}
+                className="h-8 text-xs"
+              />
+            ) : null}
+
             {publishedRunbooks.length > 0 ? (
               <select
                 id="schedule-runbook-id"
                 data-testid="schedule-runbook-select"
                 value={values.runbookId}
                 onChange={(e) => onChange({ runbookId: e.target.value })}
-                disabled={disabled}
+                disabled={disabled || runbooksLoading}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
               >
                 <option value="">{t("config.selectRunbook")}</option>
-                {publishedRunbooks.map((rb) => (
+                {!hasSelectedRunbookInList && values.runbookId ? (
+                  <option value={values.runbookId}>
+                    {t("config.runbookIdOption", { id: values.runbookId })}
+                  </option>
+                ) : null}
+                {filteredRunbooks.map((rb) => (
                   <option key={rb.id} value={String(rb.id)}>
                     {rb.name} (#{rb.id})
                   </option>
@@ -311,7 +380,11 @@ export function ScheduleKindConfigFields({
                 min={1}
                 value={values.runbookId}
                 onChange={(e) => onChange({ runbookId: e.target.value })}
-                placeholder={t("config.runbookIdPlaceholder")}
+                placeholder={
+                  runbooksLoading
+                    ? t("config.loadingRunbooks")
+                    : t("config.runbookIdPlaceholder")
+                }
                 disabled={disabled}
               />
             )}

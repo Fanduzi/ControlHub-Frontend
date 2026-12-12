@@ -62,17 +62,8 @@ function RunStatusIcon({ status }: { status: ScheduledJobRunStatus }) {
   }
 }
 
-function formatSummaryKey(key: string): string {
+function formatFallbackSummaryKey(key: string): string {
   return formatLabel(key.replace(/([a-z0-9])([A-Z])/g, "$1 $2"));
-}
-
-function formatSummaryValue(value: unknown): string {
-  if (value === null || value === undefined) return "—";
-  if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "number" || typeof value === "string") {
-    return String(value);
-  }
-  return JSON.stringify(value);
 }
 
 export type ScheduleRunsSheetProps = {
@@ -99,6 +90,27 @@ export function ScheduleRunsSheet({ job, onClose }: ScheduleRunsSheetProps) {
 
   const runs = query.data?.items ?? [];
   const pageInfo = query.data?.pageInfo;
+
+  function localizeSummaryKey(key: string): string {
+    const k = `runSummaryKeys.${key}`;
+    return t.has(k) ? t(k) : formatFallbackSummaryKey(key);
+  }
+
+  function localizeSummaryValue(value: unknown): string {
+    if (value === null || value === undefined) return "—";
+    if (typeof value === "boolean") {
+      return value ? t("booleanValues.yes") : t("booleanValues.no");
+    }
+    if (typeof value === "number" || typeof value === "string") {
+      return String(value);
+    }
+    return JSON.stringify(value);
+  }
+
+  function localizeErrorCode(code: string): string {
+    const k = `runErrorCodes.${code}`;
+    return t.has(k) ? t(k) : code;
+  }
 
   return (
     <Sheet
@@ -241,10 +253,10 @@ export function ScheduleRunsSheet({ job, onClose }: ScheduleRunsSheetProps) {
                           className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-0.5 text-[11px] text-foreground"
                         >
                           <span className="text-muted-foreground">
-                            {formatSummaryKey(key)}:
+                            {localizeSummaryKey(key)}:
                           </span>
                           <span className="font-mono font-medium tabular-nums">
-                            {formatSummaryValue(val)}
+                            {localizeSummaryValue(val)}
                           </span>
                         </span>
                       ))}
@@ -254,11 +266,12 @@ export function ScheduleRunsSheet({ job, onClose }: ScheduleRunsSheetProps) {
                   {run.errorSummary || run.errorCode ? (
                     <div
                       role="alert"
+                      data-testid={`schedule-run-error-${run.id}`}
                       className="rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive"
                     >
                       {run.errorCode ? (
-                        <span className="mr-2 font-mono font-semibold">
-                          [{run.errorCode}]
+                        <span className="mr-2 font-semibold">
+                          [{localizeErrorCode(run.errorCode)}]
                         </span>
                       ) : null}
                       <span>{run.errorSummary ?? t("runs.errorFallback")}</span>

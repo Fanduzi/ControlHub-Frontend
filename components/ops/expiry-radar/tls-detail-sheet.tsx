@@ -100,9 +100,13 @@ export function TlsDetailSheet({ item, onClose }: TlsDetailSheetProps) {
                 {tls.lastError ? (
                   <p
                     data-testid="expiry-tls-last-error"
-                    className="font-mono text-xs"
+                    className="text-xs"
                   >
-                    {t("tlsDrawer.lastError", { error: tls.lastError })}
+                    {t("tlsDrawer.lastError", {
+                      error: t.has(`tlsErrors.${tls.lastError}`)
+                        ? t(`tlsErrors.${tls.lastError}`)
+                        : tls.lastError,
+                    })}
                   </p>
                 ) : null}
               </div>

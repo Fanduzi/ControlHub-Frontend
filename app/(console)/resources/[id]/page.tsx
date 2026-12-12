@@ -435,6 +435,7 @@ export default function ResourceDetailPage() {
       )}
 
       <ResourceProbeConfigCard
+        key={resource.id}
         resourceId={resource.id}
         resourceType={resource.resourceType}
         environmentId={resource.environmentId}

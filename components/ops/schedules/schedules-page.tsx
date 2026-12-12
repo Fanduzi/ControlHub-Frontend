@@ -1,20 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Clock,
-  Globe,
-  History,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  RefreshCw,
-  Shield,
-  Trash2,
-  Zap,
-} from "lucide-react";
+import { Plus, RefreshCw, Shield } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { EmptyState } from "@/components/blocks/empty-state";
@@ -30,20 +18,17 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
-  TableCell,
   TableHead,
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
-import { formatDateTime } from "@/lib/format";
 import { ApiError } from "@/services/api-client";
 import {
   deleteScheduledJob,
@@ -59,23 +44,16 @@ import {
   type ScheduledJobKind,
 } from "@/types/schedules";
 import { ScheduleFormDialog } from "./schedule-form-dialog";
-import {
-  formatRunDurationMs,
-  runStatusBadgeClass,
-  ScheduleRunsSheet,
-} from "./schedule-runs-sheet";
+import { ScheduleRunsSheet } from "./schedule-runs-sheet";
+import { ScheduleTableRow } from "./schedule-table-row";
 
-function jobKindBadgeClass(kind: ScheduledJobKind): string {
-  switch (kind) {
-    case "active_health_probe":
-      return "border-sky-500/35 bg-sky-500/10 text-sky-700 dark:text-sky-300";
-    case "tls_cert_scan":
-      return "border-violet-500/35 bg-violet-500/10 text-violet-700 dark:text-violet-300";
-    case "expiry_radar_sweep":
-      return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
-    case "runbook_dry_run":
-      return "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
-  }
+function isProdOrUnboundedScope(
+  job: ScheduledJob,
+  envTierById: ReadonlyMap<number, string>,
+): boolean {
+  if (job.isGlobal || job.scopeEnvironmentId === null) return true;
+  const tier = job.environmentTier ?? envTierById.get(job.scopeEnvironmentId);
+  return tier === "production";
 }
 
 export function SchedulesPage() {
@@ -86,14 +64,16 @@ export function SchedulesPage() {
   const session = useOperatorSession();
   const queryClient = useQueryClient();
 
-  const role = session.identity?.role ?? null;
+  const role = session.loading ? null : (session.identity?.role ?? null);
   const isAdmin = role === "admin";
-  const canMutate = role !== null && role !== "viewer";
+  const canMutate = role === "admin" || role === "editor";
 
   const [kindFilter, setKindFilter] = useState<"" | ScheduledJobKind>("");
   const [enabledFilter, setEnabledFilter] = useState<"" | "true" | "false">("");
   const [page, setPage] = useState(1);
-  const pageSize = 20;
+  // Workspace hard cap is 100 scheduled jobs; fetching 100 ensures accurate
+  // Enabled/Running/Failed KPI totals across all matching jobs (P2-10).
+  const pageSize = 100;
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<ScheduledJob | null>(null);
@@ -116,6 +96,34 @@ export function SchedulesPage() {
     },
   });
 
+  const environments = useMemo(
+    () => refsQuery.data?.environments ?? [],
+    [refsQuery.data?.environments],
+  );
+  const teams = useMemo(
+    () => refsQuery.data?.teams ?? [],
+    [refsQuery.data?.teams],
+  );
+  const owners = useMemo(
+    () => refsQuery.data?.owners ?? [],
+    [refsQuery.data?.owners],
+  );
+  const envTierById = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const env of environments) {
+      if (env.tier) map.set(env.id, env.tier);
+    }
+    return map;
+  }, [environments]);
+
+  const filterKinds = useMemo(
+    () =>
+      isAdmin
+        ? SCHEDULED_JOB_KINDS
+        : SCHEDULED_JOB_KINDS.filter((k) => k !== "expiry_radar_sweep"),
+    [isAdmin],
+  );
+
   const queryParams = useMemo(
     () => ({
       ...(kindFilter ? { jobKind: kindFilter } : {}),
@@ -131,8 +139,20 @@ export function SchedulesPage() {
     queryFn: ({ signal }) => listScheduledJobs(queryParams, { signal }),
   });
 
-  const jobs = useMemo(() => jobsQuery.data?.items ?? [], [jobsQuery.data?.items]);
+  const jobs = useMemo(
+    () => jobsQuery.data?.items ?? [],
+    [jobsQuery.data?.items],
+  );
   const pageInfo = jobsQuery.data?.pageInfo;
+
+  // Clamp page back to totalPages if deletions or filter changes shrink results (P2-10).
+  useEffect(() => {
+    if (!pageInfo) return;
+    const maxPage = Math.max(1, pageInfo.totalPages);
+    if (page > maxPage) {
+      setPage(maxPage);
+    }
+  }, [page, pageInfo]);
 
   const summary = useMemo(() => {
     let enabledCount = 0;
@@ -365,7 +385,7 @@ export function SchedulesPage() {
             className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
           >
             <option value="">{t("filters.allKinds")}</option>
-            {SCHEDULED_JOB_KINDS.map((kind) => (
+            {filterKinds.map((kind) => (
               <option key={kind} value={kind}>
                 {t(`kinds.${kind}`)}
               </option>
@@ -438,229 +458,37 @@ export function SchedulesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {jobs.map((job) => {
-                  const isBusy = busyJobId === job.id;
-                  const canEditJob = canMutate && (!job.isGlobal || isAdmin);
-                  return (
-                    <TableRow
-                      key={job.id}
-                      data-testid={`schedule-row-${job.id}`}
-                    >
-                      <TableCell className="max-w-xs">
-                        <div className="space-y-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-medium text-foreground">
-                              {job.name}
-                            </span>
-                            <Badge
-                              variant="outline"
-                              className={jobKindBadgeClass(job.jobKind)}
-                            >
-                              {t(`kinds.${job.jobKind}`)}
-                            </Badge>
-                          </div>
-                          {job.description ? (
-                            <p className="line-clamp-1 text-xs text-muted-foreground">
-                              {job.description}
-                            </p>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <div className="space-y-0.5">
-                          <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
-                            {job.cronExpr}
-                          </code>
-                          <p className="font-mono text-[11px] text-muted-foreground">
-                            {job.timezone}
-                          </p>
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        {job.isGlobal ? (
-                          <Badge
-                            variant="outline"
-                            className="inline-flex items-center gap-1 border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
-                          >
-                            <Globe className="size-3" aria-hidden />
-                            {t("scope.global")}
-                          </Badge>
-                        ) : (
-                          <div className="flex flex-wrap gap-1 text-xs">
-                            {job.environmentName ? (
-                              <Badge variant="outline">
-                                {job.environmentName}
-                              </Badge>
-                            ) : job.scopeEnvironmentId ? (
-                              <Badge variant="outline">
-                                {t("scope.envId", {
-                                  id: job.scopeEnvironmentId,
-                                })}
-                              </Badge>
-                            ) : null}
-                            {job.teamName ? (
-                              <Badge variant="secondary">{job.teamName}</Badge>
-                            ) : job.owningTeamId ? (
-                              <Badge variant="secondary">
-                                {t("scope.teamId", { id: job.owningTeamId })}
-                              </Badge>
-                            ) : null}
-                            {job.scopeOwnerId ? (
-                              <Badge variant="outline">
-                                {t("scope.ownerId", { id: job.scopeOwnerId })}
-                              </Badge>
-                            ) : null}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Badge
-                            variant={job.enabled ? "secondary" : "outline"}
-                            data-testid={`schedule-enabled-badge-${job.id}`}
-                          >
-                            {job.enabled
-                              ? t("statuses.enabled")
-                              : t("statuses.paused")}
-                          </Badge>
-                          {job.status === "running" ? (
-                            <Badge
-                              variant="outline"
-                              className="border-primary/40 bg-primary/10 text-primary"
-                            >
-                              {t("statuses.running")}
-                            </Badge>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap font-mono text-xs text-muted-foreground">
-                        {job.enabled
-                          ? formatDateTime(job.nextRunAt, locale)
-                          : "—"}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        {job.lastRunStatus ? (
-                          <div className="space-y-0.5">
-                            <div className="flex items-center gap-1.5">
-                              <Badge
-                                variant="outline"
-                                className={runStatusBadgeClass(
-                                  job.lastRunStatus,
-                                )}
-                              >
-                                {t(`runStatuses.${job.lastRunStatus}`)}
-                              </Badge>
-                              <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
-                                {formatRunDurationMs(job.lastRunDurationMs)}
-                              </span>
-                            </div>
-                            {job.lastRunAt ? (
-                              <p className="font-mono text-[11px] text-muted-foreground">
-                                {formatDateTime(job.lastRunAt, locale)}
-                              </p>
-                            ) : null}
-                          </div>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-                            <Clock className="size-3" aria-hidden />
-                            {t("lastRunNever")}
-                          </span>
-                        )}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap text-right">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            data-testid={`schedule-runs-button-${job.id}`}
-                            onClick={() => setRunsTarget(job)}
-                          >
-                            <History className="mr-1 size-3.5" aria-hidden />
-                            {t("actions.runs")}
-                          </Button>
-                          {canEditJob ? (
-                            <>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                data-testid={`schedule-trigger-button-${job.id}`}
-                                disabled={
-                                  isBusy ||
-                                  !job.enabled ||
-                                  job.status === "running"
-                                }
-                                onClick={() => void handleTriggerNow(job)}
-                              >
-                                <Zap className="mr-1 size-3.5" aria-hidden />
-                                {t("actions.triggerNow")}
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={
-                                  job.enabled
-                                    ? t("actions.pause")
-                                    : t("actions.enable")
-                                }
-                                data-testid={`schedule-toggle-button-${job.id}`}
-                                disabled={isBusy}
-                                onClick={() => void handleToggleEnabled(job)}
-                              >
-                                {job.enabled ? (
-                                  <Pause className="size-3.5" aria-hidden />
-                                ) : (
-                                  <Play className="size-3.5" aria-hidden />
-                                )}
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={t("actions.edit")}
-                                data-testid={`schedule-edit-button-${job.id}`}
-                                disabled={isBusy}
-                                onClick={() => {
-                                  setEditingJob(job);
-                                  setFormOpen(true);
-                                }}
-                              >
-                                <Pencil className="size-3.5" aria-hidden />
-                              </Button>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                aria-label={t("actions.delete")}
-                                data-testid={`schedule-delete-button-${job.id}`}
-                                disabled={isBusy}
-                                onClick={() => setDeleteTarget(job)}
-                              >
-                                <Trash2
-                                  className="size-3.5 text-destructive"
-                                  aria-hidden
-                                />
-                              </Button>
-                            </>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                {jobs.map((job) => (
+                  <ScheduleTableRow
+                    key={job.id}
+                    job={job}
+                    locale={locale}
+                    isBusy={busyJobId === job.id}
+                    canEditJob={
+                      canMutate &&
+                      (isAdmin || !isProdOrUnboundedScope(job, envTierById))
+                    }
+                    onViewRuns={setRunsTarget}
+                    onTriggerNow={(j) => void handleTriggerNow(j)}
+                    onToggleEnabled={(j) => void handleToggleEnabled(j)}
+                    onEdit={(j) => {
+                      setEditingJob(j);
+                      setFormOpen(true);
+                    }}
+                    onDelete={setDeleteTarget}
+                  />
+                ))}
               </TableBody>
             </Table>
           </div>
         )}
 
-        {pageInfo && pageInfo.totalPages > 1 ? (
+        {pageInfo && (pageInfo.totalPages > 1 || page > 1) ? (
           <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
             <span>
               {t("pagination.summary", {
                 page: pageInfo.page,
-                totalPages: pageInfo.totalPages,
+                totalPages: Math.max(1, pageInfo.totalPages),
                 total: pageInfo.totalItems,
               })}
             </span>
@@ -669,7 +497,8 @@ export function SchedulesPage() {
                 type="button"
                 variant="outline"
                 size="sm"
-                disabled={!pageInfo.hasPreviousPage}
+                data-testid="schedules-pagination-prev"
+                disabled={!pageInfo.hasPreviousPage && page <= 1}
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
               >
                 {t("pagination.previous")}
@@ -678,6 +507,7 @@ export function SchedulesPage() {
                 type="button"
                 variant="outline"
                 size="sm"
+                data-testid="schedules-pagination-next"
                 disabled={!pageInfo.hasNextPage}
                 onClick={() => setPage((p) => p + 1)}
               >
@@ -693,9 +523,9 @@ export function SchedulesPage() {
         onOpenChange={setFormOpen}
         editing={editingJob}
         isAdmin={isAdmin}
-        environments={refsQuery.data?.environments ?? []}
-        teams={refsQuery.data?.teams ?? []}
-        owners={refsQuery.data?.owners ?? []}
+        environments={environments}
+        teams={teams}
+        owners={owners}
         onSaved={(saved, isEdit) => {
           setBannerError(null);
           setFeedback(
