@@ -8,6 +8,11 @@ import {
   QueryResultTransposedView,
   RESULT_DENSITY_CELL_CLASSES,
 } from "@/components/query/query-result-transposed-view";
+import type {
+  ComparableCellOption,
+  PinnedCellSnapshot,
+} from "@/components/query/cell-inspector-toolbar";
+import type { ResultDiffContext } from "./result-diff-dialog";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   getResultDensity,
@@ -70,6 +75,7 @@ export function ResultTable({
   onRelatedRecordsIneligible,
   exportEnabled,
   pageViewEnabled = false,
+  resultDiffContext,
 }: {
   targetId?: number;
   columns: QueryExecuteResponse["columns"];
@@ -80,6 +86,7 @@ export function ResultTable({
   onRelatedRecordsIneligible?: () => void;
   exportEnabled: boolean;
   pageViewEnabled?: boolean;
+  resultDiffContext?: ResultDiffContext;
 }) {
   const t = useTranslations("queryWorkbench");
   const nullMarkerLabel = t("result.nullMarker");
@@ -255,13 +262,19 @@ export function ResultTable({
     name: string;
   } | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [pinnedCell, setPinnedCell] = useState<PinnedCellSnapshot | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<ResultCopyFeedback | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Clear the feedback timer on unmount. Selection state resets automatically
   // via the key={executionId} prop on ResultTable which forces a remount.
   useEffect(() => {
+    setPinnedCell(null);
+  }, [targetId]);
+
+  useEffect(() => {
     return () => {
+      setPinnedCell(null);
       if (feedbackTimerRef.current) {
         clearTimeout(feedbackTimerRef.current);
       }
@@ -538,15 +551,44 @@ export function ResultTable({
 
   const viewerValue = selectedCell ? rows[selectedCell.row]?.[selectedCell.col] : undefined;
   const viewerColumn = selectedCell ? columns[selectedCell.col] : undefined;
-  const viewableCell =
-    selectedCell &&
-    viewerColumn &&
-    isColumnCopyable(viewerColumn) &&
-    cellTruncated[selectedCell.row]?.[selectedCell.col] === false &&
-    typeof viewerValue === "string" &&
-    viewerValue.length > 0
-      ? { name: viewerColumn.name, value: viewerValue, copyAllowed: isColumnCopyable(viewerColumn) }
-      : null;
+  const viewableCell = useMemo(
+    () =>
+      selectedCell &&
+      viewerColumn &&
+      isColumnCopyable(viewerColumn) &&
+      cellTruncated[selectedCell.row]?.[selectedCell.col] === false &&
+      typeof viewerValue === "string" &&
+      viewerValue.length > 0
+        ? {
+            name: viewerColumn.name,
+            value: viewerValue,
+            copyAllowed: isColumnCopyable(viewerColumn),
+            truncated: false,
+          }
+        : null,
+    [selectedCell, viewerColumn, cellTruncated, viewerValue],
+  );
+
+  const comparableCells = useMemo<ComparableCellOption[]>(() => {
+    if (!viewableCell || !selectedCell) return [];
+    const options: ComparableCellOption[] = [];
+    for (let r = 0; r < rows.length && options.length < 40; r++) {
+      for (let c = 0; c < columns.length && options.length < 40; c++) {
+        if (r === selectedCell.row && c === selectedCell.col) continue;
+        if (hiddenColumns.has(c) || !isColumnCopyable(columns[c])) continue;
+        if (cellTruncated[r]?.[c] !== false) continue;
+        const val = rows[r]?.[c];
+        if (typeof val !== "string" || val.length === 0) continue;
+        options.push({
+          id: `${r}:${c}`,
+          label: `R${r + 1} · ${columns[c]!.name}`,
+          name: `${columns[c]!.name} (R${r + 1})`,
+          value: val,
+        });
+      }
+    }
+    return options;
+  }, [viewableCell, selectedCell, rows, columns, hiddenColumns, cellTruncated]);
 
   const profileColumnIndex =
     selectedHeader?.colIndex ??
@@ -585,6 +627,11 @@ export function ResultTable({
         copyButtonAriaLabel={copyButtonLabel()}
         copyFeedback={copyFeedback}
         viewableCell={viewableCell}
+        pinnedCell={pinnedCell}
+        comparableCells={comparableCells}
+        onPinCell={setPinnedCell}
+        onClearPinnedCell={() => setPinnedCell(null)}
+        resultDiffContext={resultDiffContext}
         exportEnabled={exportEnabled}
         pageExportable={pageExportable}
         pageViewEnabled={pageViewEnabled}

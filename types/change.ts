@@ -1,3 +1,4 @@
+import type { ChangeSQLPrecheckSummary } from "@/types/change-sql-precheck";
 import type { PageInfo } from "@/types/resource";
 
 export type GovernanceWindowKind = "maintenance_window" | "change_freeze";
@@ -106,6 +107,8 @@ export type ChangeRequest = {
   plannedEndAt: string | null;
   rollbackPlan: string | null;
   specSha256: string;
+  approvedSqlPrecheckId?: number | null;
+  latestSqlPrecheck?: ChangeSQLPrecheckSummary | null;
   requesterUserId: number;
   approvedByUserId: number | null;
   approvedAt: string | null;
@@ -175,6 +178,8 @@ export type ChangeRequestPatchRequest = {
 
 export type ChangeRequestApproveRequest = {
   approvalTtlHours?: number;
+  acknowledgeCriticalSql?: boolean;
+  criticalPrecheckId?: number;
 };
 
 export type ChangeRequestRejectRequest = {

@@ -49,13 +49,16 @@ import {
 import { useEditorResize } from "./editor-shell/use-editor-resize";
 import { useEditorSchemaMetadata } from "./editor-shell/use-editor-schema-metadata";
 import { useHistoryAndCommands } from "./editor-shell/use-history-and-commands";
+import { useResultDiffState } from "./editor-shell/use-result-diff-state";
 import { useSqlFileAndCopilot } from "./editor-shell/use-sql-file-and-copilot";
 import { useWorksheetExecution } from "./editor-shell/use-worksheet-execution";
+import { useWorksheetTabOperations } from "./editor-shell/use-worksheet-tab-operations";
 import { useWorkspacePersistence } from "./editor-shell/use-workspace-persistence";
 import {
   TargetContextControls,
   WorksheetSectionHeader,
 } from "./editor-shell/worksheet-context-header";
+import { CloseManyWorksheetsConfirmDialog } from "./editor-shell/worksheet-tab-actions";
 import { WorksheetTabBar, WorkspaceStatusBanners } from "./editor-shell/worksheet-tab-bar";
 
 type QueryEditorShellProps = {
@@ -241,6 +244,12 @@ export function QueryEditorShell({
   const showSqlDraftDownload =
     showSqlFilePicker && displayedTab === "worksheet" && isOrdinarySqlDraft(activeWorksheet);
 
+  useEffect(() => {
+    if (displayedTab !== "worksheet") {
+      editorViewRef.current = null;
+    }
+  }, [displayedTab]);
+
   const editorResize = useEditorResize();
   const metadata = useEditorSchemaMetadata({
     session,
@@ -346,6 +355,22 @@ export function QueryEditorShell({
 
   const onFormatCommandRef = useRef<(() => void) | null>(null);
 
+  const tabOps = useWorksheetTabOperations({
+    session,
+    targetsById,
+    editorViewRef,
+    markLocalWorkspaceChanged: persistence.markLocalWorkspaceChanged,
+    setWorksheetLimitReached,
+    setActiveTab,
+    setRenamingWorksheetId,
+    onAddWorksheet: addWorksheet,
+    onFocusActiveTabAfterClose: () => {
+      focusActiveTabAfterCloseRef.current = true;
+    },
+  });
+
+  const resultDiffContext = useResultDiffState(worksheets, activeWorksheet);
+
   const historyCommands = useHistoryAndCommands({
     session,
     targetsByIdRef,
@@ -364,6 +389,10 @@ export function QueryEditorShell({
     setWorksheetLimitReached,
     setActiveTab,
     onAddWorksheet: addWorksheet,
+    onDuplicateWorksheet: tabOps.duplicateActiveWorksheet,
+    onPreviousWorksheet: tabOps.activatePreviousWorksheet,
+    onNextWorksheet: tabOps.activateNextWorksheet,
+    onOpenTeamSnippets: () => tabOps.setTeamSnippetsOpen(true),
     onFormatWorksheet: () => onFormatCommandRef.current?.(),
   });
 
@@ -432,11 +461,19 @@ export function QueryEditorShell({
         sqlFileInputRef={sqlFile.sqlFileInputRef}
         showSqlDraftDownload={showSqlDraftDownload}
         worksheetTarget={worksheetTarget}
+        targetsById={targetsById}
         worksheetEngine={worksheetEngine}
         isSqlInsertTarget={isSqlInsertTarget}
         resolvedSchema={metadata.resolvedSchema}
+        teamSnippetsOpen={tabOps.teamSnippetsOpen}
+        onTeamSnippetsOpenChange={tabOps.setTeamSnippetsOpen}
+        onInsertTeamSnippet={tabOps.insertSnippetAtCursor}
+        onOpenTeamSnippetInNewTab={tabOps.openSnippetInNewTab}
         onActivateWorksheet={activateWorksheet}
         onAddWorksheet={addWorksheet}
+        onDuplicateWorksheet={tabOps.duplicateActiveWorksheet}
+        onCloseOtherTabs={tabOps.requestCloseOtherTabs}
+        onCloseTabsToRight={tabOps.requestCloseTabsToRight}
         onCloseWorksheet={closeWorksheet}
         onStartRename={startRename}
         onRenameValueChange={setRenameValue}
@@ -616,6 +653,7 @@ export function QueryEditorShell({
                 onNextPage={execution.handleNextPage}
                 onPreviousPage={execution.handlePreviousPage}
                 onPageSizeChange={execution.handlePageSizeChange}
+                resultDiffContext={resultDiffContext}
               />
             </div>
           ) : (
@@ -719,6 +757,12 @@ export function QueryEditorShell({
         closeConfirmDialog={closeConfirmDialog}
         onClose={() => setCloseConfirmDialog(null)}
         onConfirm={executeCloseWorksheet}
+      />
+
+      <CloseManyWorksheetsConfirmDialog
+        state={tabOps.closeManyDialog}
+        onClose={() => tabOps.setCloseManyDialog(null)}
+        onConfirm={tabOps.executeCloseMany}
       />
     </section>
   );

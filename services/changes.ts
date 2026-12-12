@@ -210,6 +210,16 @@ export function approveChange(
   ) {
     body.approvalTtlHours = input.approvalTtlHours;
   }
+  if (input.acknowledgeCriticalSql === true) {
+    body.acknowledgeCriticalSql = true;
+    if (
+      typeof input.criticalPrecheckId === "number" &&
+      Number.isInteger(input.criticalPrecheckId) &&
+      input.criticalPrecheckId > 0
+    ) {
+      body.criticalPrecheckId = input.criticalPrecheckId;
+    }
+  }
   return apiClient<ChangeRequest>(`/changes/${id}/approve`, {
     method: "POST",
     body: JSON.stringify(body),

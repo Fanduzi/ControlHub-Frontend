@@ -162,7 +162,16 @@ describe("M16 Query Workbench High-Frequency Polish", () => {
 
     it("toggles Tree mode, expands/collapses nodes, auto-expands search matches, and copies path & scalar value", async () => {
       const user = userEvent.setup();
-      renderIntl(<QueryResultCellViewer cell={{ name: "payload", value: sampleJson }} />);
+      renderIntl(
+        <QueryResultCellViewer
+          cell={{
+            name: "payload",
+            value: sampleJson,
+            copyAllowed: true,
+            truncated: false,
+          }}
+        />,
+      );
 
       await user.click(screen.getByRole("button", { name: "View value" }));
       // Default mode remains Formatted JSON so existing expectations stay intact.
@@ -210,7 +219,14 @@ describe("M16 Query Workbench High-Frequency Polish", () => {
       const bigArray = JSON.stringify(Array.from({ length: 215 }, (_, index) => `row-${index}`));
 
       const { unmount } = renderIntl(
-        <QueryResultCellViewer cell={{ name: "list", value: bigArray }} />,
+        <QueryResultCellViewer
+          cell={{
+            name: "list",
+            value: bigArray,
+            copyAllowed: true,
+            truncated: false,
+          }}
+        />,
       );
       await user.click(screen.getByRole("button", { name: "View value" }));
       await user.click(screen.getByTestId("result-cell-mode-tree"));
@@ -243,7 +259,16 @@ describe("M16 Query Workbench High-Frequency Polish", () => {
 
     it("omits Tree mode for plain JSON primitives and non-JSON strings", async () => {
       const user = userEvent.setup();
-      renderIntl(<QueryResultCellViewer cell={{ name: "scalar", value: "42" }} />);
+      renderIntl(
+        <QueryResultCellViewer
+          cell={{
+            name: "scalar",
+            value: "42",
+            copyAllowed: true,
+            truncated: false,
+          }}
+        />,
+      );
 
       await user.click(screen.getByRole("button", { name: "View value" }));
       expect(screen.queryByTestId("result-cell-mode-tree")).toBeNull();

@@ -11,6 +11,7 @@ import {
   RelatedRecordsPanel,
   WorksheetBatchPanel,
 } from "@/components/query/query-result-table";
+import type { ResultDiffContext } from "@/components/query/result-table/result-diff-dialog";
 import { SqlCodeEditor } from "@/components/query/sql-code-editor";
 import { Button } from "@/components/ui/button";
 import {
@@ -119,6 +120,7 @@ export function ReadyWorksheet({
   onPreviousPage,
   onPageSizeChange,
   exportEnabled,
+  resultDiffContext,
 }: {
   worksheetId: string;
   statement: string;
@@ -144,7 +146,7 @@ export function ReadyWorksheet({
   onExplain: () => void;
   onCloseExplain: () => void;
   onFormat?: () => void;
-  onEditorView?: (view: EditorView) => void;
+  onEditorView?: (view: EditorView | null) => void;
   formatError: string | null;
   engine?: string;
   clickHouseNamespace?: SchemaNamespace;
@@ -176,6 +178,7 @@ export function ReadyWorksheet({
   onPreviousPage: () => void;
   onPageSizeChange: (value: number) => void;
   exportEnabled: boolean;
+  resultDiffContext?: ResultDiffContext;
 }) {
   const t = useTranslations("queryWorkbench");
   const { namespace, columnFetcher } = useWorksheetSchemaAdapter(
@@ -494,6 +497,7 @@ export function ReadyWorksheet({
               <ExecuteResult
                 result={result}
                 exportEnabled={exportEnabled}
+                resultDiffContext={resultDiffContext}
                 navigationCapability={
                   previewProvenance && !isExecuting
                     ? {

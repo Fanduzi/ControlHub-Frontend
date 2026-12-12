@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(148);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(153);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -386,5 +386,38 @@ describe("controlledErrorCopy", () => {
         code: "scheduled_job_already_running",
       }),
     ).toContain("15 秒");
+  });
+
+  it("maps all 5 v1.7.0 SQL change precheck and team snippet controlled codes in en and zh-CN", () => {
+    const v170Codes = [
+      "change_sql_critical_ack_required",
+      "sql_precheck_not_found",
+      "sql_precheck_target_unsupported",
+      "team_snippet_conflict",
+      "team_snippet_not_found",
+    ] as const;
+
+    for (const code of v170Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "change_sql_critical_ack_required",
+      }),
+    ).toContain("administrator");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 409,
+        code: "change_sql_critical_ack_required",
+      }),
+    ).toContain("管理员");
   });
 });

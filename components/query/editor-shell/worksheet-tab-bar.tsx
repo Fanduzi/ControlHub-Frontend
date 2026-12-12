@@ -6,13 +6,20 @@ import { useTranslations } from "use-intl";
 import { Download, FileUp, Loader2 } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
+import { TeamSnippetsDrawer } from "@/components/query/team-snippets/team-snippets-drawer";
 import { Button } from "@/components/ui/button";
 import { buildQueryErrorContext } from "@/lib/agent-context";
 import { cn } from "@/lib/utils";
 import type { Worksheet } from "@/lib/worksheet-session";
 import { canDownloadWorksheetSql } from "@/lib/worksheet-sql-file";
 import type { QueryTarget } from "@/types/query-target";
+import type { TeamSQLSnippet } from "@/types/team-sql-snippet";
 import { sqlFileScope, type SqlFileNotice } from "./helpers";
+import {
+  hasMultipleWorksheetTargets,
+  WorksheetTabActionsMenu,
+  WorksheetTargetPill,
+} from "./worksheet-tab-actions";
 
 export function WorkspaceStatusBanners({
   workspaceConflict,
@@ -88,11 +95,19 @@ export function WorksheetTabBar({
   sqlFileInputRef,
   showSqlDraftDownload,
   worksheetTarget,
+  targetsById,
   worksheetEngine,
   isSqlInsertTarget,
   resolvedSchema,
+  teamSnippetsOpen,
+  onTeamSnippetsOpenChange,
+  onInsertTeamSnippet,
+  onOpenTeamSnippetInNewTab,
   onActivateWorksheet,
   onAddWorksheet,
+  onDuplicateWorksheet,
+  onCloseOtherTabs,
+  onCloseTabsToRight,
   onCloseWorksheet,
   onStartRename,
   onRenameValueChange,
@@ -113,11 +128,19 @@ export function WorksheetTabBar({
   sqlFileInputRef: RefObject<HTMLInputElement | null>;
   showSqlDraftDownload: boolean;
   worksheetTarget: QueryTarget | null;
+  targetsById: ReadonlyMap<number, QueryTarget>;
   worksheetEngine: string | undefined;
   isSqlInsertTarget: boolean;
   resolvedSchema: string | null;
+  teamSnippetsOpen: boolean;
+  onTeamSnippetsOpenChange: (open: boolean) => void;
+  onInsertTeamSnippet: (snippet: TeamSQLSnippet) => boolean;
+  onOpenTeamSnippetInNewTab: (snippet: TeamSQLSnippet) => boolean;
   onActivateWorksheet: (id: string) => void;
   onAddWorksheet: () => void;
+  onDuplicateWorksheet: () => void;
+  onCloseOtherTabs: () => void;
+  onCloseTabsToRight: () => void;
   onCloseWorksheet: (id: string) => void;
   onStartRename: (id: string, name: string) => void;
   onRenameValueChange: (value: string) => void;
@@ -129,6 +152,7 @@ export function WorksheetTabBar({
 }) {
   const t = useTranslations("queryWorkbench");
   const sqlFileHintId = useId();
+  const showTargetPills = hasMultipleWorksheetTargets(worksheets);
 
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1 border-b border-border bg-muted/30 px-2 py-1">
@@ -137,7 +161,11 @@ export function WorksheetTabBar({
         role="tablist"
         aria-label={t("editor.worksheetTab")}
       >
-        {worksheets.map((ws) => (
+        {worksheets.map((ws) => {
+          const wsTarget = showTargetPills
+            ? targetsById.get(ws.targetResourceId)
+            : undefined;
+          return (
           <button
             key={ws.id}
             type="button"
@@ -145,6 +173,11 @@ export function WorksheetTabBar({
             role="tab"
             aria-selected={ws.id === activeWorksheetId}
             aria-controls={ws.id === activeWorksheetId ? "worksheet-content" : undefined}
+            aria-description={
+              wsTarget
+                ? `${wsTarget.connectionContext.engine} · ${wsTarget.displayName}`
+                : undefined
+            }
             tabIndex={ws.id === activeWorksheetId ? 0 : -1}
             className={cn(
               "cursor-pointer rounded-t-md border px-3 py-1.5 text-sm transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)]",
@@ -199,6 +232,9 @@ export function WorksheetTabBar({
             }}
           >
             {ws.name}
+            {showTargetPills ? (
+              <WorksheetTargetPill worksheet={ws} targetsById={targetsById} />
+            ) : null}
             {ws.isDirty && (
               <span
                 role="img"
@@ -218,7 +254,8 @@ export function WorksheetTabBar({
               </span>
             )}
           </button>
-        ))}
+          );
+        })}
       </div>
       <button
         type="button"
@@ -228,6 +265,24 @@ export function WorksheetTabBar({
       >
         +
       </button>
+      <WorksheetTabActionsMenu
+        worksheets={worksheets}
+        activeWorksheetId={activeWorksheetId}
+        onDuplicateActive={onDuplicateWorksheet}
+        onCloseOtherTabs={onCloseOtherTabs}
+        onCloseTabsToRight={onCloseTabsToRight}
+      />
+      {showSqlFilePicker && (
+        <TeamSnippetsDrawer
+          open={teamSnippetsOpen}
+          onOpenChange={onTeamSnippetsOpenChange}
+          activeEngine={worksheetEngine}
+          activeStatement={activeWorksheet.statement}
+          canInsertSql={isSqlInsertTarget}
+          onInsertAtCursor={onInsertTeamSnippet}
+          onOpenInNewTab={onOpenTeamSnippetInNewTab}
+        />
+      )}
       {showSqlFilePicker && (
         <>
           <span id={sqlFileHintId} className="sr-only">
