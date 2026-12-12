@@ -34,6 +34,12 @@ vi.mock("@/services/investigations", () => ({
   listInvestigations: vi.fn().mockResolvedValue([]),
 }));
 
+vi.mock("@/services/status-page", () => ({
+  listIncidentStatusUpdates: vi.fn().mockResolvedValue({ items: [] }),
+  createIncidentStatusUpdate: vi.fn(),
+  updateIncidentStatusUpdate: vi.fn(),
+}));
+
 vi.mock("@/services/im-callbacks", () => ({
   listIMCallbacks: vi.fn(),
   createIMCallback: vi.fn(),

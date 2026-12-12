@@ -277,6 +277,18 @@
     "sreDashboard": {
       "title": "SRE Dashboard",
       "description": "Company-level MTTA, MTTR, change reliability, and discovery runs"
+    },
+    "status": {
+      "title": "Service Status",
+      "description": "Zero-trust company service status, 30d SLOs, curated updates, and maintenance"
+    },
+    "schedules": {
+      "title": "Schedules",
+      "description": "Built-in HA scheduler for probes, TLS scans, expiry sweeps, and runbook dry-runs"
+    },
+    "expiryRadar": {
+      "title": "Expiry Radar",
+      "description": "Unified TLS certificate, machine credential, and JIT query grant expirations"
     }
   },
   "shell": {
@@ -526,6 +538,9 @@
       "runbook_target_in_use": "This runbook execution target is referenced by existing runbooks or executions and cannot be deleted.",
       "runbook_target_not_found": "Runbook execution target not found.",
       "saved_statement_not_found": "That saved query was not found.",
+      "scheduled_job_already_running": "This scheduled job is already running or within its 15-second manual trigger cooldown. Wait briefly before triggering again.",
+      "scheduled_job_conflict": "This scheduled job conflicts with an existing job name, workspace cap, version, or disabled state. Refresh and try again.",
+      "scheduled_job_not_found": "Scheduled job not found or outside your permitted access scope.",
       "schema_backend_error": "Could not reach the target database or read its metadata. Check that the database is available and retry.",
       "schema_definition_not_supported": "Table definition is not supported for this target.",
       "schema_not_allowed": "This schema request is not allowed.",
@@ -539,6 +554,9 @@
       "service_unavailable": "The service is temporarily unavailable.",
       "slo_conflict": "A Service SLO with this name or unique key already exists for this service.",
       "slo_not_found": "Service SLO not found.",
+      "status_component_conflict": "This service CI is already registered as a status page component or the workspace component cap was reached.",
+      "status_component_not_found": "Status page component not found.",
+      "status_update_not_found": "Stakeholder status update not found for this incident.",
       "target_version_changed": "The execution target changed after approval. Re-approve against the latest target version before executing.",
       "team_archived": "This team is archived and can no longer be modified.",
       "team_member_not_found": "Team member was not found.",
@@ -3689,7 +3707,9 @@
       "change_freeze_override": "Change freeze emergency override",
       "runbook_executed": "Runbook execution dispatched",
       "governance_window_created": "Governance window created",
-      "governance_window_cancelled": "Governance window cancelled"
+      "governance_window_cancelled": "Governance window cancelled",
+      "expiry_warning": "Expiry radar warning",
+      "expiry_critical": "Expiry radar critical alert"
     },
     "deliveries": {
       "title": "Delivery history",
@@ -4659,6 +4679,9 @@
       "path": "HTTP path",
       "expectedStatus": "Expected status",
       "tlsServerName": "TLS SNI hostname",
+      "targetHost": "Probe target host",
+      "targetHostPlaceholder": "e.g. api.example.com or 10.20.1.15",
+      "targetHostHint": "Hostname or IP address only (no http:// scheme, port, or path). Allowed only for service, database cluster, and control plane CIs.",
       "enabledLabel": "Enable active health probing",
       "updatedAt": "Last updated {time}"
     },
@@ -4666,7 +4689,8 @@
       "port": "Port must be an integer between 1 and 65535.",
       "path": "Path must start with '/' (not '//') and contain no spaces, '@', '#', or '\\'.",
       "expectedStatus": "Expected HTTP status must be between 100 and 599.",
-      "tlsServerName": "TLS server name must be a valid DNS hostname."
+      "tlsServerName": "TLS server name must be a valid DNS hostname.",
+      "targetHost": "Target host must be a bare hostname or IP literal without scheme, port, path, or whitespace."
     },
     "feedback": {
       "saved": "Probe configuration saved and recorded in the audit log.",
@@ -6087,6 +6111,449 @@
         "im_callback_configs": "IM callback configs",
         "ci_integrations": "CI/CD integrations"
       }
+    }
+  },
+  "schedules": {
+    "eyebrow": "Built-In HA Scheduler",
+    "title": "Scheduled Operations Jobs",
+    "description": "Multi-replica SKIP LOCKED background jobs for active health probes, TLS certificate scans, expiry radar sweeps, and side-effect-free runbook dry-runs.",
+    "viewerReadOnlyNotice": "Read-only view: viewers can inspect scheduled jobs and recent runs but cannot create, modify, pause, delete, or trigger jobs.",
+    "lastRunNever": "Not yet run",
+    "actions": {
+      "refresh": "Refresh",
+      "create": "New schedule",
+      "runs": "Runs",
+      "triggerNow": "Trigger now",
+      "pause": "Pause schedule",
+      "enable": "Enable schedule",
+      "edit": "Edit schedule",
+      "delete": "Delete schedule"
+    },
+    "summary": {
+      "total": "Total jobs",
+      "enabled": "Enabled",
+      "running": "Running now",
+      "lastFailed": "Last run failed / expired"
+    },
+    "filters": {
+      "kindLabel": "Job kind",
+      "allKinds": "All job kinds",
+      "statusLabel": "State",
+      "allStatuses": "All states"
+    },
+    "kinds": {
+      "active_health_probe": "Active Health Probe",
+      "tls_cert_scan": "TLS Cert Scan",
+      "expiry_radar_sweep": "Expiry Radar Sweep",
+      "runbook_dry_run": "Runbook Dry-Run"
+    },
+    "kindDescriptions": {
+      "active_health_probe": "Runs SSRF-guarded multi-protocol active probes across in-scope CIs and populates hourly SLO buckets.",
+      "tls_cert_scan": "Inspects X.509 certificate chains and expiry metadata over handshake-only TLS connections.",
+      "expiry_radar_sweep": "Global admin-only sweep that dispatches deduplicated expiry alerts and optional production TLS incidents.",
+      "runbook_dry_run": "Executes read-only preflight validation on a published runbook with zero outbound calls or mutations."
+    },
+    "statuses": {
+      "enabled": "Enabled",
+      "paused": "Paused",
+      "running": "Running"
+    },
+    "runStatuses": {
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "lease_expired": "Lease Expired"
+    },
+    "triggerSources": {
+      "schedule": "Scheduled",
+      "manual": "Manual"
+    },
+    "scope": {
+      "global": "Global (Admin)",
+      "envId": "Env #{id}",
+      "teamId": "Team #{id}",
+      "ownerId": "Owner #{id}"
+    },
+    "columns": {
+      "job": "Job",
+      "schedule": "Cron & timezone",
+      "scope": "Scope",
+      "state": "State",
+      "nextRun": "Next run",
+      "lastRun": "Last run",
+      "actions": "Actions"
+    },
+    "presets": {
+      "every5m": "Every 5m",
+      "every15m": "Every 15m",
+      "hourly": "Hourly",
+      "daily9": "Daily 09:00"
+    },
+    "fields": {
+      "name": "Job name",
+      "namePlaceholder": "e.g. Prod Service Health Probes",
+      "description": "Description",
+      "descriptionPlaceholder": "Optional operational notes",
+      "jobKind": "Job kind",
+      "cronExpr": "5-field POSIX cron",
+      "cronMin1mHint": "5 fields (min hour dom month dow). Minimum cadence: 1 minute.",
+      "cronMin5mHint": "5 fields (min hour dom month dow). Minimum cadence: 5 minutes.",
+      "timezone": "IANA timezone",
+      "customTimezone": "Custom IANA timezone...",
+      "scopeTitle": "Execution scope",
+      "isGlobal": "Global workspace scope (admin only)",
+      "nonAdminScopeNote": "Scoped editors must bind at least one in-scope environment, team, or owner.",
+      "globalScopeHint": "Global jobs evaluate across the entire workspace and require administrator approval.",
+      "environment": "Environment",
+      "team": "Team",
+      "owner": "Owner",
+      "anyScope": "Any / unset",
+      "configTitle": "Job configuration",
+      "enabledLabel": "Enable schedule immediately"
+    },
+    "config": {
+      "timeoutSeconds": "Per-target timeout (1-15s)",
+      "maxTargets": "Max targets per run (1-200)",
+      "includeDefaultTargets": "Also probe default DB/domain targets without explicit probe configs",
+      "horizonDays": "Alerting horizon (1-90 days)",
+      "autoCreateProdTlsIncidents": "Automatically open/upgrade P2/P3 incidents for expiring production TLS certificates",
+      "runbook": "Published runbook",
+      "selectRunbook": "Select a published runbook...",
+      "runbookIdPlaceholder": "Published runbook ID",
+      "runbookVersion": "Pinned version (optional)",
+      "resourceId": "Target resource ID (optional)",
+      "optionalPlaceholder": "Optional",
+      "paramsJson": "Dry-run parameters JSON (optional)"
+    },
+    "dialog": {
+      "createTitle": "Create scheduled job",
+      "editTitle": "Edit scheduled job",
+      "description": "Closed allowlist jobs run under HA SKIP LOCKED leases with atomic audit trails.",
+      "immutableHint": "Job kind and execution scope cannot be changed after creation.",
+      "cancel": "Cancel",
+      "create": "Create schedule",
+      "save": "Save changes",
+      "saving": "Saving..."
+    },
+    "deleteDialog": {
+      "title": "Delete scheduled job?",
+      "description": "Delete \"{name}\" and its execution history? This action is recorded in the audit log.",
+      "confirm": "Delete job",
+      "deleting": "Deleting..."
+    },
+    "runs": {
+      "title": "Recent execution runs",
+      "description": "Bounded 30-day execution history showing replica ownership, duration, and sanitized counts.",
+      "emptyTitle": "No runs recorded yet",
+      "emptyDescription": "Runs will appear here after the next cron tick or a manual trigger.",
+      "errorFallback": "Execution reported an error.",
+      "fields": {
+        "startedAt": "Started",
+        "completedAt": "Completed",
+        "replica": "Replica"
+      }
+    },
+    "validation": {
+      "nameRequired": "Job name is required.",
+      "cronFiveFields": "Cron expression must contain exactly 5 space-separated fields.",
+      "timezoneInvalid": "Provide a valid IANA timezone (\"Local\" is forbidden).",
+      "scopeRequired": "Non-global jobs require at least one scope binding (environment, team, or owner).",
+      "timeoutSeconds": "Timeout must be an integer between 1 and 15 seconds.",
+      "maxTargets": "Max targets must be an integer between 1 and 200.",
+      "horizonDays": "Horizon must be an integer between 1 and 90 days.",
+      "runbookRequired": "Select a published runbook for dry-run verification.",
+      "positiveInteger": "Optional numeric fields must be positive integers.",
+      "paramsJsonObject": "Runbook parameters must be a valid JSON object."
+    },
+    "feedback": {
+      "created": "Scheduled job \"{name}\" created.",
+      "updated": "Scheduled job \"{name}\" updated.",
+      "enabled": "Scheduled job \"{name}\" enabled.",
+      "paused": "Scheduled job \"{name}\" paused.",
+      "triggered": "Manual run queued for \"{name}\".",
+      "deleted": "Scheduled job \"{name}\" deleted."
+    },
+    "empty": {
+      "title": "No scheduled jobs found",
+      "description": "Create your first built-in scheduled job to automate health probes, TLS scans, or expiry sweeps.",
+      "viewerDescription": "No scheduled jobs match the current filters inside your access scope."
+    },
+    "pagination": {
+      "summary": "Page {page} of {totalPages} ({total} total)",
+      "previous": "Previous",
+      "next": "Next"
+    }
+  },
+  "expiryRadar": {
+    "eyebrow": "Unified Expiration Governance",
+    "title": "Expiry Radar",
+    "description": "Track expiring TLS certificates, active machine credentials, and approved JIT query access grants in one urgency-sorted view.",
+    "actions": {
+      "refresh": "Refresh",
+      "inspectTls": "Inspect TLS"
+    },
+    "scopeNotice": {
+      "admin": "Administrator view: displays all in-horizon TLS certificates, service & personal machine credentials, and approved JIT query grants. Zero tokens, hashes, or private keys are ever exposed.",
+      "nonAdmin": "Scope-isolated view: displays TLS certificates within your access scope, your own active personal machine credentials only, and your own in-scope approved JIT query grants."
+    },
+    "summary": {
+      "expired": "Expired",
+      "critical": "Critical",
+      "criticalHint": "Expiring within 7 days",
+      "warning": "Warning",
+      "warningHint": "14d / 30d or <= 1h grant",
+      "healthy": "Healthy",
+      "byKind": "Visible breakdown"
+    },
+    "filters": {
+      "kindLabel": "Asset kind",
+      "allKinds": "All asset kinds",
+      "bucketLabel": "Urgency bucket",
+      "allBuckets": "All buckets",
+      "environmentLabel": "Environment",
+      "allEnvironments": "All environments",
+      "horizonLabel": "Horizon",
+      "horizonDays": "Next {days} days"
+    },
+    "kinds": {
+      "tls_cert": "TLS Certificate",
+      "machine_credential": "Machine Credential",
+      "query_access_grant": "Query Access Grant"
+    },
+    "buckets": {
+      "expired": "Expired",
+      "1d": "<= 1 day",
+      "7d": "<= 7 days",
+      "14d": "<= 14 days",
+      "30d": "<= 30 days",
+      "expiring_1h": "<= 1 hour",
+      "healthy": "Healthy"
+    },
+    "countdown": {
+      "expiredDays": "Expired {days}d ago",
+      "expiredHours": "Expired {hours}h ago",
+      "inHours": "In {hours}h",
+      "inDays": "In {days}d"
+    },
+    "tlsStatus": {
+      "verified": "Chain verified",
+      "unverified": "Chain unverified",
+      "scanError": "Scan error"
+    },
+    "tlsScanStatuses": {
+      "ok": "OK",
+      "error": "Error"
+    },
+    "credentialKinds": {
+      "personal": "Personal token",
+      "service": "Service principal"
+    },
+    "credentialScopeCount": "{count} scopes",
+    "grantKinds": {
+      "target_access": "Target access",
+      "export_exception": "Export exception"
+    },
+    "columns": {
+      "urgency": "Urgency",
+      "kind": "Kind",
+      "asset": "Asset",
+      "environment": "Environment",
+      "expiry": "Expires",
+      "details": "Verification / metadata"
+    },
+    "empty": {
+      "title": "No expiring assets in view",
+      "filteredDescription": "No assets match the selected kind, urgency bucket, or environment filters.",
+      "horizonDescription": "No visible TLS certificates, credentials, or query grants expire within the next {days} days."
+    },
+    "tlsDrawer": {
+      "title": "TLS Certificate Metadata",
+      "description": "Public X.509 handshake inspection details captured by the built-in TLS scanner.",
+      "lastError": "Verification / scan detail: {error}",
+      "copy": "Copy",
+      "copied": "Copied",
+      "zeroSecretNotice": "Public X.509 handshake metadata only — private keys and raw PEM material are never collected or stored.",
+      "unverifiedGuidance": "Certificate chain verification failed against system roots or SNI hostname. Renew or fix the presented intermediate chain.",
+      "fields": {
+        "subjectCn": "Subject CN",
+        "issuerCn": "Issuer CN",
+        "endpoint": "Target host & port",
+        "serverName": "TLS SNI server name",
+        "tlsVersion": "TLS version",
+        "scanStatus": "Scan status",
+        "notBefore": "Valid from",
+        "expiresAt": "Valid until",
+        "serialHex": "Serial (hex)",
+        "scannedAt": "Last scanned",
+        "fingerprintSha256": "SHA-256 fingerprint"
+      }
+    },
+    "pagination": {
+      "summary": "Page {page} of {totalPages} ({total} total)",
+      "previous": "Previous",
+      "next": "Next"
+    }
+  },
+  "statusPage": {
+    "eyebrow": "Zero-Trust Service Status",
+    "title": "Company Service Status",
+    "description": "Authenticated company-wide status view backed strictly by admin-curated services and plain-text stakeholder updates.",
+    "generatedAt": "Last refreshed {time}",
+    "actions": {
+      "refresh": "Refresh",
+      "manageComponents": "Manage components"
+    },
+    "overall": {
+      "operational": "All published systems operational",
+      "maintenance": "Scheduled maintenance in progress",
+      "degraded": "Degraded service performance",
+      "partial_outage": "Partial service outage",
+      "major_outage": "Major service outage"
+    },
+    "statuses": {
+      "operational": "Operational",
+      "maintenance": "Maintenance",
+      "degraded": "Degraded",
+      "partial_outage": "Partial Outage",
+      "major_outage": "Major Outage"
+    },
+    "phases": {
+      "investigating": "Investigating",
+      "identified": "Identified",
+      "monitoring": "Monitoring",
+      "resolved": "Resolved"
+    },
+    "impacts": {
+      "none": "No impact",
+      "minor": "Minor impact",
+      "major": "Major impact",
+      "critical": "Critical impact"
+    },
+    "components": {
+      "emptyTitle": "No published services yet",
+      "emptyDescription": "Administrators have not published any curated services to the company status page yet.",
+      "emptyAdminDescription": "Use \"Manage components\" to opt in active service CIs with stakeholder-friendly names."
+    },
+    "slo": {
+      "label30d": "30d availability",
+      "insufficientData": "Insufficient data",
+      "target": "Target {target}"
+    },
+    "incidents": {
+      "activeTitle": "Active stakeholder incidents",
+      "activeDescription": "Curated plain-text status updates for ongoing incidents.",
+      "recentTitle": "Recent resolved incidents (7 days)",
+      "recentDescription": "Stakeholder updates from incidents resolved in the last 7 days.",
+      "recentEmpty": "No stakeholder-published incidents resolved in the last 7 days.",
+      "affectedComponents": "Affected components"
+    },
+    "maintenance": {
+      "title": "Scheduled maintenance (14 days)",
+      "description": "Active and upcoming approved maintenance windows affecting published services.",
+      "empty": "No active or upcoming maintenance windows scheduled.",
+      "statuses": {
+        "in_progress": "In Progress",
+        "scheduled": "Scheduled"
+      }
+    },
+    "manage": {
+      "title": "Manage Status Page Components",
+      "description": "Opt in active CMDB service CIs with curated stakeholder names. Unpublished services never appear on /status.",
+      "globalAdminOnly": "Managing company status page components requires an unrestricted global administrator session.",
+      "countLabel": "{count} curated components",
+      "addComponent": "Add component",
+      "createTitle": "Register service component",
+      "editTitle": "Edit status component",
+      "cancel": "Cancel",
+      "createSubmit": "Add component",
+      "saveChanges": "Save changes",
+      "saving": "Saving...",
+      "published": "Published",
+      "hidden": "Hidden",
+      "publish": "Publish component",
+      "unpublish": "Hide component",
+      "edit": "Edit component",
+      "delete": "Remove component",
+      "emptyTitle": "No status components configured",
+      "emptyDescription": "Add an active service CI to begin publishing curated operational status.",
+      "fields": {
+        "serviceCi": "Active service CI",
+        "selectService": "Select a service CI...",
+        "alreadyRegistered": "already registered",
+        "boundService": "Bound service CI: {name} ({env})",
+        "displayName": "Stakeholder display name",
+        "displayNamePlaceholder": "e.g. Checkout API",
+        "componentGroup": "Component group",
+        "description": "Plain-text description",
+        "descriptionPlaceholder": "Optional stakeholder-safe summary (no HTML)",
+        "displayOrder": "Display order",
+        "isPublished": "Publish on /status immediately"
+      },
+      "validation": {
+        "serviceRequired": "Select an active service CI.",
+        "displayName": "Display name must be between 1 and 120 characters.",
+        "plainTextOnly": "Status page fields must be plain text without '<' or '>' angle brackets.",
+        "displayOrder": "Display order must be an integer between -100000 and 100000."
+      },
+      "feedback": {
+        "created": "Component \"{name}\" added to the status page.",
+        "updated": "Component \"{name}\" updated.",
+        "published": "Component \"{name}\" published to /status.",
+        "unpublished": "Component \"{name}\" hidden from /status.",
+        "deleted": "Component \"{name}\" removed."
+      },
+      "deleteDialog": {
+        "title": "Remove status page component?",
+        "description": "Remove \"{name}\" from the company status page? The underlying CMDB service CI is not affected.",
+        "confirm": "Remove component",
+        "deleting": "Removing..."
+      }
+    }
+  },
+  "incidentStatusUpdates": {
+    "title": "Stakeholder status updates",
+    "description": "Author curated plain-text updates published on /status without exposing raw alerts, postmortems, or internal notes.",
+    "curatedBoundaryHint": "Only published updates appear on /status. Raw incident titles and internal timeline notes are never exposed.",
+    "viewerReadOnly": "Read-only for viewers",
+    "published": "Published on /status",
+    "draftRetracted": "Draft / Retracted",
+    "empty": "No stakeholder status updates authored for this incident yet.",
+    "actions": {
+      "create": "Post update",
+      "edit": "Edit update",
+      "retract": "Retract",
+      "publish": "Publish"
+    },
+    "fields": {
+      "statusPhase": "Status phase",
+      "impactLevel": "Impact level",
+      "headline": "Stakeholder headline",
+      "headlinePlaceholder": "e.g. Elevated checkout latency under investigation",
+      "message": "Stakeholder message",
+      "messagePlaceholder": "Plain-text update explaining customer impact and current mitigation...",
+      "plainTextHint": "Plain text only (no HTML angle brackets '<' or '>').",
+      "isPublishedLabel": "Publish immediately on /status"
+    },
+    "dialog": {
+      "createTitle": "Post stakeholder status update",
+      "editTitle": "Edit stakeholder status update",
+      "description": "Updates are recorded atomically in both the incident timeline and audit log.",
+      "cancel": "Cancel",
+      "submit": "Save update",
+      "save": "Save changes",
+      "saving": "Saving..."
+    },
+    "validation": {
+      "headline": "Headline must be between 1 and 160 characters.",
+      "message": "Message must be between 1 and 2000 characters.",
+      "plainTextOnly": "Stakeholder updates must be plain text without '<' or '>' angle brackets."
+    },
+    "feedback": {
+      "published": "Stakeholder update published to /status.",
+      "draftSaved": "Stakeholder update saved as draft (hidden from /status).",
+      "updated": "Stakeholder update updated.",
+      "retracted": "Stakeholder update retracted from /status.",
+      "republished": "Stakeholder update republished to /status."
     }
   }
 }

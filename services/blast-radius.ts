@@ -76,6 +76,13 @@ export function upsertResourceProbeConfig(
         tlsServerName: input.tlsServerName?.trim()
           ? input.tlsServerName.trim()
           : null,
+        ...(input.targetHost !== undefined
+          ? {
+              targetHost: input.targetHost?.trim()
+                ? input.targetHost.trim()
+                : null,
+            }
+          : {}),
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
       }),
     },

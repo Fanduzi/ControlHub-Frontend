@@ -57,6 +57,7 @@ import { IncidentInvestigationsCard } from "./incident-investigations-card";
 import { IncidentPostmortemDraftSection } from "./incident-postmortem-draft-section";
 import { IncidentPostmortemPanel } from "./incident-postmortem-panel";
 import { IncidentRunbooksChangesCard } from "./incident-runbooks-changes-card";
+import { IncidentStatusUpdatesPanel } from "./incident-status-updates-panel";
 import { IncidentTimelinePanel } from "./incident-timeline-panel";
 import { IncidentTransitionDialog } from "./incident-transition-dialog";
 
@@ -413,6 +414,12 @@ export function IncidentDetailView() {
           onLinked={() => void refreshDetail()}
         />
       </div>
+
+      <IncidentStatusUpdatesPanel
+        incidentId={incident.id}
+        canMutate={canMutate}
+        onChanged={() => void refreshDetail()}
+      />
 
       <div className="grid gap-4 xl:grid-cols-2">
         <IncidentTimelinePanel

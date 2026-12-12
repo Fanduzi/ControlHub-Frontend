@@ -3,12 +3,15 @@ import {
   BellRing,
   BookOpenCheck,
   CalendarClock,
+  Clock,
   Database,
   FileSearch,
   Gauge,
   GitPullRequestArrow,
+  HeartPulse,
   LayoutDashboard,
   Network,
+  Radar,
   Settings,
   ServerCog,
   Siren,
@@ -31,10 +34,13 @@ export type ConsoleNavigationGroupId =
 
 export type ConsoleSectionId =
   | "overview"
+  | "status"
   | "incidents"
   | "oncall"
   | "changes"
   | "runbooks"
+  | "schedules"
+  | "expiryRadar"
   | "sreDashboard"
   | "resources"
   | "databases"
@@ -79,6 +85,13 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         supportsEnvironment: true,
       },
       {
+        id: "status",
+        group: "operations",
+        href: "/status",
+        icon: HeartPulse,
+        supportsEnvironment: false,
+      },
+      {
         id: "incidents",
         group: "operations",
         href: "/incidents",
@@ -105,6 +118,20 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/runbooks",
         icon: BookOpenCheck,
         supportsEnvironment: true,
+      },
+      {
+        id: "schedules",
+        group: "operations",
+        href: "/schedules",
+        icon: Clock,
+        supportsEnvironment: false,
+      },
+      {
+        id: "expiryRadar",
+        group: "operations",
+        href: "/expiry-radar",
+        icon: Radar,
+        supportsEnvironment: false,
       },
       {
         id: "sreDashboard",

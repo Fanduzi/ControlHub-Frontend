@@ -436,6 +436,7 @@ export default function ResourceDetailPage() {
 
       <ResourceProbeConfigCard
         resourceId={resource.id}
+        resourceType={resource.resourceType}
         environmentId={resource.environmentId}
         isArchived={resource.isArchived}
       />

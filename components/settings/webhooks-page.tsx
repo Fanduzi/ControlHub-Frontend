@@ -79,6 +79,8 @@ const FALLBACK_SUPPORTED_EVENTS = [
   "runbook.executed",
   "governance_window.created",
   "governance_window.cancelled",
+  "expiry.warning",
+  "expiry.critical",
 ] as const;
 
 const FALLBACK_PAYLOAD_FORMATS: readonly GovernanceWebhookPayloadFormat[] = [

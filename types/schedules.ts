@@ -1,0 +1,152 @@
+import type { PageInfo } from "@/types/resource";
+
+export type ScheduledJobKind =
+  | "active_health_probe"
+  | "tls_cert_scan"
+  | "expiry_radar_sweep"
+  | "runbook_dry_run";
+
+export const SCHEDULED_JOB_KINDS: readonly ScheduledJobKind[] = [
+  "active_health_probe",
+  "tls_cert_scan",
+  "expiry_radar_sweep",
+  "runbook_dry_run",
+];
+
+export type ScheduledJobStatus = "idle" | "running";
+
+export type ScheduledJobRunStatus =
+  | "running"
+  | "succeeded"
+  | "failed"
+  | "lease_expired";
+
+export type ScheduledJobTriggerSource = "schedule" | "manual";
+
+export type ActiveHealthProbeJobConfig = {
+  includeDefaultTargets: boolean;
+  timeoutSeconds: number;
+  maxTargets: number;
+};
+
+export type TLSCertScanJobConfig = {
+  timeoutSeconds: number;
+  maxTargets: number;
+};
+
+export type ExpiryRadarSweepJobConfig = {
+  horizonDays: number;
+  autoCreateProdTlsIncidents: boolean;
+};
+
+export type RunbookDryRunJobConfig = {
+  runbookId: number;
+  version?: number;
+  resourceId?: number;
+  params?: Record<string, unknown>;
+};
+
+export type ScheduledJobConfigJson =
+  | ActiveHealthProbeJobConfig
+  | TLSCertScanJobConfig
+  | ExpiryRadarSweepJobConfig
+  | RunbookDryRunJobConfig
+  | Record<string, unknown>;
+
+export type ScheduledJob = {
+  id: number;
+  name: string;
+  description: string;
+  jobKind: ScheduledJobKind;
+  cronExpr: string;
+  timezone: string;
+  enabled: boolean;
+  isGlobal: boolean;
+  scopeEnvironmentId: number | null;
+  scopeOwnerId: number | null;
+  owningTeamId: number | null;
+  environmentName?: string;
+  environmentTier?: string;
+  teamName?: string;
+  configJson: Record<string, unknown>;
+  status: ScheduledJobStatus;
+  nextRunAt: string;
+  lastRunId: number | null;
+  lastRunAt: string | null;
+  lastRunStatus: ScheduledJobRunStatus | null;
+  lastRunDurationMs: number | null;
+  lastError: string | null;
+  version: number;
+  createdByUserId: number;
+  updatedByUserId: number | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ScheduledJobListQuery = {
+  jobKind?: ScheduledJobKind;
+  enabled?: boolean;
+  page?: number;
+  pageSize?: number;
+};
+
+export type ScheduledJobListResponse = {
+  items: ScheduledJob[];
+  pageInfo: PageInfo;
+};
+
+export type ScheduledJobCreateRequest = {
+  name: string;
+  description?: string;
+  jobKind: ScheduledJobKind;
+  cronExpr: string;
+  timezone?: string;
+  enabled?: boolean;
+  isGlobal?: boolean;
+  scopeEnvironmentId?: number;
+  scopeOwnerId?: number;
+  owningTeamId?: number;
+  configJson?: ScheduledJobConfigJson;
+};
+
+export type ScheduledJobPatchRequest = {
+  version: number;
+  name?: string;
+  description?: string;
+  cronExpr?: string;
+  timezone?: string;
+  enabled?: boolean;
+  configJson?: ScheduledJobConfigJson;
+};
+
+export type ScheduledJobRun = {
+  id: number;
+  jobId: number;
+  jobKind: ScheduledJobKind;
+  triggerSource: ScheduledJobTriggerSource;
+  triggeredByUserId: number | null;
+  replicaId: string;
+  status: ScheduledJobRunStatus;
+  startedAt: string;
+  completedAt: string | null;
+  durationMs: number | null;
+  summaryJson: Record<string, unknown> | null;
+  errorCode: string | null;
+  errorSummary: string | null;
+};
+
+export type ScheduledJobRunListQuery = {
+  page?: number;
+  pageSize?: number;
+};
+
+export type ScheduledJobRunListResponse = {
+  items: ScheduledJobRun[];
+  pageInfo: PageInfo;
+};
+
+export type ScheduledJobTriggerResponse = {
+  jobId: number;
+  queued: boolean;
+  claimableAt: string;
+};
