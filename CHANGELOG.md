@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-12
+
+### Changed
+
+- Pinned paired ControlHub Backend fixture (`e2e/backend-fixture.env`) to `v1.5.1` (`82813103671a5da4248b1bc9d88f63cd6e997f49`, tree `adfdeb4872f06fbf1df4981a177ec7adfe591e9d`) for the Zero-K8s `deploy/compose/` + `deploy/systemd/` + `controlhub init` turnkey deployment kit and `v1.5.0` audit P2 telemetry/sanitizer/Helm hardenings (142/142 controlled error codes verified).
+
 ## [1.5.0] - 2026-12-12
 
 ### Added
