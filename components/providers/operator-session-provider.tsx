@@ -52,11 +52,22 @@ export function parseOperatorIdentity(
   body: unknown,
 ): OperatorSessionIdentity | null {
   if (!body || typeof body !== "object") return null;
-  const { email, displayName, role, features } = body as Record<
-    string,
-    unknown
-  >;
+  const record = body as Record<string, unknown>;
+  const { email, displayName, role, features, accessMode } = record;
   if (typeof role !== "string" || role.length === 0) return null;
+  const rawUserId = record.userId ?? record.id;
+  const userId =
+    typeof rawUserId === "number" &&
+    Number.isInteger(rawUserId) &&
+    rawUserId > 0
+      ? rawUserId
+      : undefined;
+  const hasAccessMode = "accessMode" in record && accessMode !== undefined;
+  const parsedAccessMode = hasAccessMode
+    ? typeof accessMode === "string"
+      ? accessMode
+      : "scoped"
+    : undefined;
   const parsedFeatures: OperatorSessionFeatures | undefined =
     features && typeof features === "object"
       ? {
@@ -70,11 +81,13 @@ export function parseOperatorIdentity(
         }
       : undefined;
   return {
+    ...(userId !== undefined ? { userId } : {}),
     ...(typeof email === "string" && email.length > 0 ? { email } : {}),
     ...(typeof displayName === "string" && displayName.length > 0
       ? { displayName }
       : {}),
     role,
+    ...(parsedAccessMode !== undefined ? { accessMode: parsedAccessMode } : {}),
     ...(parsedFeatures ? { features: parsedFeatures } : {}),
   };
 }

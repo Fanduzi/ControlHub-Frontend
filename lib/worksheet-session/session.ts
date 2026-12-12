@@ -308,6 +308,63 @@ export class WorksheetSession {
     this.notify();
   }
 
+  closeMany(ids: readonly string[]): void {
+    if (ids.length === 0 || this.worksheets.length <= 1) return;
+    const targetSet = new Set(ids);
+    const surviving = this.worksheets.filter((ws) => !targetSet.has(ws.id));
+    if (surviving.length === 0) return;
+    for (const ws of this.worksheets) {
+      if (targetSet.has(ws.id)) {
+        this.runtime.discardBatch(ws.id);
+        this.runtime.abortInflight(ws.id);
+      }
+    }
+    if (targetSet.has(this.activeWorksheetId)) {
+      this.activeWorksheetId = surviving[surviving.length - 1]!.id;
+    }
+    this.worksheets = surviving;
+    this.notify();
+  }
+
+  duplicate(id: string): Worksheet | null {
+    if (this.worksheets.length >= MAX_WORKSHEETS) return null;
+    const sourceIndex = this.worksheets.findIndex((ws) => ws.id === id);
+    if (sourceIndex === -1) return null;
+    const source = this.worksheets[sourceIndex]!;
+    const base = this.newWorksheet(source.targetResourceId);
+    if (!base) return null;
+
+    let copyName = `${source.name} (copy)`;
+    let suffix = 2;
+    while (this.hasWorksheetName(copyName)) {
+      copyName = `${source.name} (copy ${suffix})`;
+      suffix += 1;
+    }
+
+    const duplicated: Worksheet = {
+      ...base.worksheet,
+      name: copyName,
+      statement: source.statement,
+      activeDatabase: source.activeDatabase,
+      activeSchema: source.activeSchema,
+      maxRows: source.maxRows,
+      pageSize: source.pageSize,
+      isDirty:
+        source.isDirty ||
+        source.statement.trim() !== this.defaultStatementFor(source.targetResourceId),
+      ...(this.isPostgres(source.targetResourceId) && source.activeDatabase !== null
+        ? { history: createHistoryState(source.targetResourceId, source.activeDatabase) }
+        : {}),
+    };
+
+    this.nextIndex = base.index;
+    const nextList = [...this.worksheets];
+    nextList.splice(sourceIndex + 1, 0, duplicated);
+    this.worksheets = nextList;
+    this.activate(duplicated.id);
+    return duplicated;
+  }
+
   rename(id: string, newName: string): void {
     const trimmed = newName.trim();
     if (trimmed.length === 0) return;

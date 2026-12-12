@@ -17,6 +17,9 @@ const IncidentDetailPage = lazy(
 );
 const OncallPage = lazy(() => import("@/app/(console)/oncall/page"));
 const ChangesPage = lazy(() => import("@/app/(console)/changes/page"));
+const ChangeDetailPage = lazy(
+  () => import("@/app/(console)/changes/[id]/page"),
+);
 const RunbooksPage = lazy(() => import("@/app/(console)/runbooks/page"));
 const SchedulesPage = lazy(() => import("@/app/(console)/schedules/page"));
 const ExpiryRadarPage = lazy(
@@ -92,6 +95,7 @@ export function AppRoutes() {
           <Route path="/incidents/:id" element={<IncidentDetailPage />} />
           <Route path="/oncall" element={<OncallPage />} />
           <Route path="/changes" element={<ChangesPage />} />
+          <Route path="/changes/:id" element={<ChangeDetailPage />} />
           <Route path="/runbooks" element={<RunbooksPage />} />
           <Route path="/schedules" element={<SchedulesPage />} />
           <Route path="/expiry-radar" element={<ExpiryRadarPage />} />

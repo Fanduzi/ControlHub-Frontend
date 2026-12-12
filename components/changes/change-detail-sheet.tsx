@@ -10,11 +10,11 @@ import {
   Play,
   Send,
   ShieldAlert,
-  XCircle,
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -47,6 +47,8 @@ import {
   ChangeStatusBadge,
   ChangeTypeBadge,
 } from "./change-badges";
+import { ChangeApproveControls } from "./change-approve-controls";
+import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
 
 export type ChangeDetailSheetProps = {
   changeId: number | null;
@@ -71,11 +73,11 @@ export function ChangeDetailSheet({
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const session = useOperatorSession();
+  const currentUserId = session.identity?.userId;
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [approvalTtlHours, setApprovalTtlHours] = useState("24");
-  const [rejectReason, setRejectReason] = useState("");
   const [freezeOverride, setFreezeOverride] = useState(false);
   const [freezeOverrideReason, setFreezeOverrideReason] = useState("");
   const [freezeBlockedHint, setFreezeBlockedHint] = useState(false);
@@ -86,14 +88,12 @@ export function ChangeDetailSheet({
 
   useEffect(() => {
     setActionError(null);
-    setRejectReason("");
     setFreezeOverride(false);
     setFreezeOverrideReason("");
     setFreezeBlockedHint(false);
     setCompleteOutcome("completed");
     setOutcomeSummary("");
     setCancelReason("");
-    setApprovalTtlHours("24");
   }, [changeId, open]);
 
   const query = useQuery({
@@ -143,6 +143,17 @@ export function ChangeDetailSheet({
             </span>
             {change ? <ChangeStatusBadge status={change.status} /> : null}
             {change ? <ChangeRiskBadge riskLevel={change.riskLevel} /> : null}
+            {change ? (
+              <Link
+                href={`/changes/${change.id}`}
+                data-testid="change-open-full-page-link"
+                onClick={() => onOpenChange(false)}
+                className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
+              >
+                {t("openFullWorkspace")}
+                <ExternalLink className="size-3" aria-hidden />
+              </Link>
+            ) : null}
           </SheetTitle>
           <SheetDescription>
             {change ? change.title : t("loadingDescription")}
@@ -197,6 +208,14 @@ export function ChangeDetailSheet({
                       </span>
                       #{change.approvedByUserId} ·{" "}
                       {formatDateTime(change.approvedAt, locale)}
+                    </div>
+                  ) : null}
+                  {change.approvedSqlPrecheckId ? (
+                    <div>
+                      <span className="font-medium text-foreground">
+                        {t("approvedSqlPrecheckLabel")}:{" "}
+                      </span>
+                      #{change.approvedSqlPrecheckId}
                     </div>
                   ) : null}
                   {change.approvalExpiresAt ? (
@@ -337,93 +356,27 @@ export function ChangeDetailSheet({
                   ) : null}
 
                   {change.status === "pending_approval" ? (
-                    <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
-                      <p className="text-xs text-muted-foreground">
-                        {t("twoPersonNotice")}
-                      </p>
-                      <div className="flex flex-wrap items-end gap-2">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="change-approval-ttl"
-                            className="text-[11px] font-medium text-muted-foreground"
-                          >
-                            {t("fields.approvalTtlHours")}
-                          </label>
-                          <Input
-                            id="change-approval-ttl"
-                            type="number"
-                            min={1}
-                            max={168}
-                            value={approvalTtlHours}
-                            onChange={(e) => setApprovalTtlHours(e.target.value)}
-                            className="h-8 w-28"
-                            disabled={busyAction !== null}
-                          />
-                        </div>
-                        <Button
-                          type="button"
-                          size="sm"
-                          data-testid="change-action-approve"
-                          disabled={busyAction !== null}
-                          onClick={() => {
-                            const ttl = Number.parseInt(approvalTtlHours, 10);
-                            void runAction(
-                              "approve",
-                              () =>
-                                approveChange(change.id, {
-                                  ...(Number.isInteger(ttl) && ttl >= 1 && ttl <= 168
-                                    ? { approvalTtlHours: ttl }
-                                    : {}),
-                                }),
-                              "approved",
-                            );
-                          }}
-                        >
-                          <CheckCircle2 className="mr-1.5 size-3.5" aria-hidden />
-                          <StablePendingLabel
-                            pending={busyAction === "approve"}
-                            idle={t("actions.approve")}
-                            pendingLabel={t("actions.approving")}
-                          />
-                        </Button>
-                      </div>
-
-                      <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
-                        <Input
-                          aria-label={t("fields.rejectionReason")}
-                          data-testid="change-reject-reason-input"
-                          value={rejectReason}
-                          onChange={(e) => setRejectReason(e.target.value)}
-                          placeholder={t("placeholders.rejectionReason")}
-                          className="h-8 min-w-[200px] flex-1"
-                          disabled={busyAction !== null}
-                        />
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          data-testid="change-action-reject"
-                          disabled={busyAction !== null}
-                          onClick={() =>
-                            void runAction(
-                              "reject",
-                              () =>
-                                rejectChange(change.id, {
-                                  reason: rejectReason.trim() || undefined,
-                                }),
-                              "rejected",
-                            )
-                          }
-                        >
-                          <XCircle className="mr-1.5 size-3.5" aria-hidden />
-                          <StablePendingLabel
-                            pending={busyAction === "reject"}
-                            idle={t("actions.reject")}
-                            pendingLabel={t("actions.rejecting")}
-                          />
-                        </Button>
-                      </div>
-                    </div>
+                    <ChangeApproveControls
+                      key={`${change.id}-${change.latestSqlPrecheck?.id ?? "none"}`}
+                      change={change}
+                      isAdmin={isAdmin}
+                      currentUserId={currentUserId}
+                      busyAction={busyAction}
+                      onApprove={(input) =>
+                        void runAction(
+                          "approve",
+                          () => approveChange(change.id, input),
+                          "approved",
+                        )
+                      }
+                      onReject={(reason) =>
+                        void runAction(
+                          "reject",
+                          () => rejectChange(change.id, { reason }),
+                          "rejected",
+                        )
+                      }
+                    />
                   ) : null}
 
                   {change.status === "approved" ? (
@@ -606,6 +559,15 @@ export function ChangeDetailSheet({
                   ) : null}
                 </div>
               ) : null}
+
+              <ChangeSqlPrecheckPanel
+                key={change.id}
+                change={change}
+                canMutate={canMutate}
+                onPrecheckAttached={() => {
+                  void query.refetch();
+                }}
+              />
             </>
           )}
         </div>

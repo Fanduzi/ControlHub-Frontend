@@ -7,6 +7,10 @@ import { useTranslations } from "use-intl";
 
 import {
   AlignLeft,
+  ArrowLeft,
+  ArrowRight,
+  BookMarked,
+  CopyPlus,
   Database,
   History,
   Moon,
@@ -190,9 +194,48 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const worksheetCommands = useMemo(
     () =>
       [
-        { id: "new", icon: Plus, label: t("queryWorkbench.commands.newWorksheet") },
-        { id: "history", icon: History, label: t("queryWorkbench.commands.openHistory") },
-        { id: "format", icon: AlignLeft, label: t("queryWorkbench.commands.formatSql") },
+        {
+          id: "new",
+          icon: Plus,
+          label: t("queryWorkbench.commands.newWorksheet"),
+          shortcut: "Alt+Shift+N",
+        },
+        {
+          id: "duplicate",
+          icon: CopyPlus,
+          label: t("queryWorkbench.commands.duplicateWorksheet"),
+          shortcut: "Alt+Shift+D",
+        },
+        {
+          id: "prevTab",
+          icon: ArrowLeft,
+          label: t("queryWorkbench.commands.previousWorksheet"),
+          shortcut: "Alt+Shift+[",
+        },
+        {
+          id: "nextTab",
+          icon: ArrowRight,
+          label: t("queryWorkbench.commands.nextWorksheet"),
+          shortcut: "Alt+Shift+]",
+        },
+        {
+          id: "teamSnippets",
+          icon: BookMarked,
+          label: t("queryWorkbench.commands.openTeamSnippets"),
+          shortcut: undefined,
+        },
+        {
+          id: "history",
+          icon: History,
+          label: t("queryWorkbench.commands.openHistory"),
+          shortcut: undefined,
+        },
+        {
+          id: "format",
+          icon: AlignLeft,
+          label: t("queryWorkbench.commands.formatSql"),
+          shortcut: undefined,
+        },
       ] as const,
     [t],
   );
@@ -321,7 +364,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
           {visibleWorksheetCommands.length > 0 && (
             <CommandGroup heading={t("queryWorkbench.commands.group")}>
-              {visibleWorksheetCommands.map(({ id, icon: Icon, label }) => (
+              {visibleWorksheetCommands.map(({ id, icon: Icon, label, shortcut }) => (
                 <CommandItem
                   key={id}
                   value={`query-${id}-worksheet`}
@@ -334,7 +377,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   }
                 >
                   <Icon className="size-4" />
-                  {label}
+                  <span>{label}</span>
+                  {shortcut ? <CommandShortcut>{shortcut}</CommandShortcut> : null}
                 </CommandItem>
               ))}
             </CommandGroup>

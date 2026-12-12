@@ -16,6 +16,7 @@ import {
   type NavigationCapability,
 } from "./result-table/result-helpers";
 import { ResultTable } from "./result-table/result-table";
+import type { ResultDiffContext } from "./result-table/result-diff-dialog";
 
 export {
   downloadTextFile,
@@ -104,12 +105,14 @@ export function ExecuteResult({
   relatedRecordsTriggerRef,
   onRelatedRecordsIneligible,
   exportEnabled,
+  resultDiffContext,
 }: {
   result: QueryExecuteResponse;
   navigationCapability?: NavigationCapability;
   relatedRecordsTriggerRef?: React.RefObject<HTMLButtonElement | null>;
   onRelatedRecordsIneligible?: () => void;
   exportEnabled: boolean;
+  resultDiffContext?: ResultDiffContext;
 }) {
   const t = useTranslations("queryWorkbench");
 
@@ -174,6 +177,7 @@ export function ExecuteResult({
         onRelatedRecordsIneligible={onRelatedRecordsIneligible}
         exportEnabled={exportEnabled}
         pageViewEnabled
+        resultDiffContext={resultDiffContext}
       />
     </div>
   );

@@ -8,6 +8,8 @@ import {
   QueryResultTransposedView,
   RESULT_DENSITY_CELL_CLASSES,
 } from "@/components/query/query-result-transposed-view";
+import type { PinnedCellSnapshot } from "@/components/query/cell-inspector-toolbar";
+import type { ResultDiffContext } from "./result-diff-dialog";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   getResultDensity,
@@ -70,6 +72,7 @@ export function ResultTable({
   onRelatedRecordsIneligible,
   exportEnabled,
   pageViewEnabled = false,
+  resultDiffContext,
 }: {
   targetId?: number;
   columns: QueryExecuteResponse["columns"];
@@ -80,6 +83,7 @@ export function ResultTable({
   onRelatedRecordsIneligible?: () => void;
   exportEnabled: boolean;
   pageViewEnabled?: boolean;
+  resultDiffContext?: ResultDiffContext;
 }) {
   const t = useTranslations("queryWorkbench");
   const nullMarkerLabel = t("result.nullMarker");
@@ -255,6 +259,7 @@ export function ResultTable({
     name: string;
   } | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [pinnedCell, setPinnedCell] = useState<PinnedCellSnapshot | null>(null);
   const [copyFeedback, setCopyFeedback] = useState<ResultCopyFeedback | null>(null);
   const feedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -585,6 +590,10 @@ export function ResultTable({
         copyButtonAriaLabel={copyButtonLabel()}
         copyFeedback={copyFeedback}
         viewableCell={viewableCell}
+        pinnedCell={pinnedCell}
+        onPinCell={setPinnedCell}
+        onClearPinnedCell={() => setPinnedCell(null)}
+        resultDiffContext={resultDiffContext}
         exportEnabled={exportEnabled}
         pageExportable={pageExportable}
         pageViewEnabled={pageViewEnabled}

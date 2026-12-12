@@ -16,7 +16,12 @@ import {
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { QueryResultCellViewer } from "@/components/query/query-result-cell-viewer";
+import type { PinnedCellSnapshot } from "@/components/query/cell-inspector-toolbar";
 import { ColumnProfilePopover } from "./column-profile-popover";
+import {
+  ResultDiffControls,
+  type ResultDiffContext,
+} from "./result-diff-dialog";
 import {
   normalizeResultDensity,
   setResultDensity,
@@ -64,7 +69,11 @@ export type ResultTableToolbarProps = {
   sqlInText: string | null;
   copyButtonAriaLabel: string;
   copyFeedback: ResultCopyFeedback | null;
-  viewableCell: { name: string; value: string; copyAllowed?: boolean } | null;
+  viewableCell: { name: string; value: string; copyAllowed?: boolean; truncated?: boolean } | null;
+  pinnedCell?: PinnedCellSnapshot | null;
+  onPinCell?: (snapshot: PinnedCellSnapshot) => void;
+  onClearPinnedCell?: () => void;
+  resultDiffContext?: ResultDiffContext;
   exportEnabled: boolean;
   pageExportable: boolean;
   pageViewEnabled: boolean;
@@ -114,6 +123,10 @@ export function ResultTableToolbar({
   copyButtonAriaLabel,
   copyFeedback,
   viewableCell,
+  pinnedCell,
+  onPinCell,
+  onClearPinnedCell,
+  resultDiffContext,
   exportEnabled,
   pageExportable,
   pageViewEnabled,
@@ -218,7 +231,13 @@ export function ResultTableToolbar({
       <QueryResultCellViewer
         key={viewableCell && selectedCell ? `${selectedCell.row}:${selectedCell.col}` : "unavailable"}
         cell={viewableCell}
+        pinnedCell={pinnedCell}
+        onPinCell={onPinCell}
+        onClearPinnedCell={onClearPinnedCell}
       />
+      {pageViewEnabled && resultDiffContext ? (
+        <ResultDiffControls context={resultDiffContext} />
+      ) : null}
       {pageViewEnabled && (
         <ColumnProfilePopover
           column={profileColumnIndex !== null ? (columns[profileColumnIndex] ?? null) : null}

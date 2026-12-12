@@ -32,6 +32,10 @@ export function useHistoryAndCommands({
   setWorksheetLimitReached,
   setActiveTab,
   onAddWorksheet,
+  onDuplicateWorksheet,
+  onPreviousWorksheet,
+  onNextWorksheet,
+  onOpenTeamSnippets,
   onFormatWorksheet,
 }: {
   session: WorksheetSession;
@@ -51,6 +55,10 @@ export function useHistoryAndCommands({
   setWorksheetLimitReached: (value: boolean) => void;
   setActiveTab: (tab: WorksheetTab) => void;
   onAddWorksheet: () => void;
+  onDuplicateWorksheet?: () => void;
+  onPreviousWorksheet?: () => void;
+  onNextWorksheet?: () => void;
+  onOpenTeamSnippets?: () => void;
   onFormatWorksheet?: () => void;
 }) {
   const [historyRestoreError, setHistoryRestoreError] = useState<string | null>(null);
@@ -160,9 +168,18 @@ export function useHistoryAndCommands({
   const pendingEditorFocusRef = useRef(false);
   const historyPanelRef = useRef<HTMLDivElement>(null);
   const [historyFocusRequest, setHistoryFocusRequest] = useState(0);
-  const worksheetCommandRef = useRef<(command: "new" | "history" | "format") => void>(
-    () => undefined,
-  );
+  const worksheetCommandRef = useRef<
+    (
+      command:
+        | "new"
+        | "duplicate"
+        | "prevTab"
+        | "nextTab"
+        | "teamSnippets"
+        | "history"
+        | "format",
+    ) => void
+  >(() => undefined);
 
   useEffect(() => {
     worksheetCommandRef.current = (command) => {
@@ -173,6 +190,22 @@ export function useHistoryAndCommands({
         // tab is showing; otherwise the command appears to do nothing.
         setActiveTab("worksheet");
         if (before < MAX_WORKSHEETS) pendingEditorFocusRef.current = true;
+        return;
+      }
+      if (command === "duplicate") {
+        onDuplicateWorksheet?.();
+        return;
+      }
+      if (command === "prevTab") {
+        onPreviousWorksheet?.();
+        return;
+      }
+      if (command === "nextTab") {
+        onNextWorksheet?.();
+        return;
+      }
+      if (command === "teamSnippets") {
+        onOpenTeamSnippets?.();
         return;
       }
       if (command === "format") {
@@ -187,7 +220,15 @@ export function useHistoryAndCommands({
   useEffect(() => {
     function handleCommand(event: Event) {
       const command = (event as CustomEvent<{ command?: string }>).detail?.command;
-      if (command === "new" || command === "history" || command === "format") {
+      if (
+        command === "new" ||
+        command === "duplicate" ||
+        command === "prevTab" ||
+        command === "nextTab" ||
+        command === "teamSnippets" ||
+        command === "history" ||
+        command === "format"
+      ) {
         worksheetCommandRef.current(command);
       }
     }
