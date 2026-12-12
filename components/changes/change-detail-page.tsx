@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -87,8 +87,11 @@ export function ChangeDetailView() {
     useState<ChangeCompleteOutcome>("completed");
   const [outcomeSummary, setOutcomeSummary] = useState("");
   const [cancelReason, setCancelReason] = useState("");
+  const actionCycleRef = useRef(0);
 
   useEffect(() => {
+    actionCycleRef.current += 1;
+    setBusyAction(null);
     setActionError(null);
     setFeedback(null);
     setEditOpen(false);
@@ -99,6 +102,12 @@ export function ChangeDetailView() {
     setOutcomeSummary("");
     setCancelReason("");
   }, [changeId]);
+
+  useEffect(() => {
+    return () => {
+      actionCycleRef.current += 1;
+    };
+  }, []);
 
   const query = useQuery({
     queryKey: ["change-detail", changeId],
@@ -141,23 +150,39 @@ export function ChangeDetailView() {
   const change = query.data;
 
   async function runAction(
+    targetChangeId: number,
     actionKey: string,
     fn: () => Promise<ChangeRequest>,
     feedbackKey: string,
   ) {
+    const cycle = ++actionCycleRef.current;
     setActionError(null);
+    setFeedback(null);
     setBusyAction(actionKey);
     try {
       const updated = await fn();
-      setFreezeBlockedHint(false);
-      setFeedback(t(`feedback.${feedbackKey}`, { key: updated.changeKey }));
       await Promise.all([
         queryClient.invalidateQueries({
-          queryKey: ["change-detail", change.id],
+          queryKey: ["change-detail", targetChangeId],
         }),
         queryClient.invalidateQueries({ queryKey: ["changes"] }),
       ]);
+      if (cycle !== actionCycleRef.current) return;
+      setFreezeBlockedHint(false);
+      setFeedback(t(`feedback.${feedbackKey}`, { key: updated.changeKey }));
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.code === "change_sql_critical_ack_required"
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: ["change-detail", targetChangeId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["change-sql-prechecks", targetChangeId],
+        });
+      }
+      if (cycle !== actionCycleRef.current) return;
       if (err instanceof ApiError) {
         if (err.code === "change_freeze_active") {
           setFreezeBlockedHint(true);
@@ -167,7 +192,9 @@ export function ChangeDetailView() {
         setActionError(tErrors("unexpected"));
       }
     } finally {
-      setBusyAction(null);
+      if (cycle === actionCycleRef.current) {
+        setBusyAction(null);
+      }
     }
   }
 
@@ -349,6 +376,7 @@ export function ChangeDetailView() {
                     disabled={busyAction !== null}
                     onClick={() =>
                       void runAction(
+                        change.id,
                         "submit",
                         () => submitChange(change.id),
                         "submitted",
@@ -374,6 +402,7 @@ export function ChangeDetailView() {
                   busyAction={busyAction}
                   onApprove={(input) =>
                     void runAction(
+                      change.id,
                       "approve",
                       () => approveChange(change.id, input),
                       "approved",
@@ -381,6 +410,7 @@ export function ChangeDetailView() {
                   }
                   onReject={(reason) =>
                     void runAction(
+                      change.id,
                       "reject",
                       () => rejectChange(change.id, { reason }),
                       "rejected",
@@ -437,6 +467,7 @@ export function ChangeDetailView() {
                     }
                     onClick={() =>
                       void runAction(
+                        change.id,
                         "start",
                         () =>
                           startChange(change.id, {
@@ -491,6 +522,7 @@ export function ChangeDetailView() {
                       disabled={busyAction !== null}
                       onClick={() =>
                         void runAction(
+                          change.id,
                           "complete",
                           () =>
                             completeChange(change.id, {
@@ -522,8 +554,7 @@ export function ChangeDetailView() {
 
               {change.status === "draft" ||
               change.status === "pending_approval" ||
-              change.status === "approved" ||
-              change.status === "executing" ? (
+              change.status === "approved" ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <Input
                     aria-label={t("fields.cancelReason")}
@@ -541,6 +572,7 @@ export function ChangeDetailView() {
                     disabled={busyAction !== null}
                     onClick={() =>
                       void runAction(
+                        change.id,
                         "cancel",
                         () =>
                           cancelChange(change.id, {

@@ -2379,7 +2379,9 @@
       "diffNoDifferences": "在可对比列中未发现差异。",
       "diffRowHeader": "行",
       "diffLeftLabel": "基线",
-      "diffRightLabel": "当前"
+      "diffRightLabel": "当前",
+      "cellCompareSelectLabel": "与其他单元格对比",
+      "cellCompareSelectPlaceholder": "选择当前页其他可复制单元格…"
     },
     "error": {
       "title": "查询未能执行",
@@ -2938,7 +2940,7 @@
         "tagsLabel": "标签（0–8 个小写标识）",
         "tagInputPlaceholder": "输入标签（如 diagnostics）后按回车",
         "addTag": "添加",
-        "tagInvalidError": "标签须符合 ^[a-z0-9][a-z0-9_-]{0,31}$ 且最多 8 个。",
+        "tagInvalidError": "标签须为 1-32 位小写字母、数字、连字符或下划线，且以字母或数字开头（最多 8 个）。",
         "statementLabel": "只读 SELECT SQL",
         "statementPlaceholder": "SELECT ...",
         "statementHint": "必须是单条只读 SELECT 语句；写操作与 DDL 会被服务端 AST 校验拒绝。",
@@ -2949,8 +2951,12 @@
         "saveCreate": "创建片段",
         "saveUpdate": "保存修改",
         "saving": "保存中…",
-        "cancel": "取消"
-      }
+        "cancel": "取消",
+        "removeTagAria": "移除标签 {tag}"
+      },
+      "insertBlockedWorkspace": "无法插入片段：插入后的草稿超出工作区存储上限。",
+      "openTabBlockedLimit": "无法在新标签打开片段：已达到工作表数量或工作区容量上限。",
+      "tagFilterInvalid": "标签筛选须为 1-32 位小写字母、数字、连字符或下划线，且以字母或数字开头。"
     }
   },
   "queryCredentialSettings": {
@@ -5308,7 +5314,12 @@
           "DML_UNBOUNDED_BATCH": "无批处理上限的 DML 操作",
           "LIVE_TARGET_TABLE_MISSING": "目标库中缺少引用表",
           "SELECT_STAR_OR_MISSING_LIMIT": "存在 SELECT * 或缺少 LIMIT"
-        }
+        },
+        "historyLoading": "正在加载预检历史…",
+        "historyError": "加载预检历史失败。",
+        "historyPageStatus": "第 {page} / {totalPages} 页（共 {total} 条）",
+        "prevPage": "上一页",
+        "nextPage": "下一页"
       }
     },
     "windows": {

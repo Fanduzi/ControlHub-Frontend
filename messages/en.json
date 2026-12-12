@@ -2379,7 +2379,9 @@
       "diffNoDifferences": "No differences detected among comparable columns.",
       "diffRowHeader": "Row",
       "diffLeftLabel": "Baseline",
-      "diffRightLabel": "Current"
+      "diffRightLabel": "Current",
+      "cellCompareSelectLabel": "Compare against another cell",
+      "cellCompareSelectPlaceholder": "Select a copyable cell from this page..."
     },
     "error": {
       "title": "Query could not run",
@@ -2938,7 +2940,7 @@
         "tagsLabel": "Tags (0–8 lowercase slugs)",
         "tagInputPlaceholder": "Add tag (e.g. diagnostics) and press Enter",
         "addTag": "Add",
-        "tagInvalidError": "Tags must match ^[a-z0-9][a-z0-9_-]{0,31}$ (maximum 8 tags).",
+        "tagInvalidError": "Tags must use 1-32 lowercase letters, digits, hyphens, or underscores, starting with a letter or digit (maximum 8 tags).",
         "statementLabel": "Read-Only SELECT SQL",
         "statementPlaceholder": "SELECT ...",
         "statementHint": "Must be a single read-only SELECT statement; writes and DDL are rejected by server AST validation.",
@@ -2949,8 +2951,12 @@
         "saveCreate": "Create Snippet",
         "saveUpdate": "Save Changes",
         "saving": "Saving...",
-        "cancel": "Cancel"
-      }
+        "cancel": "Cancel",
+        "removeTagAria": "Remove tag {tag}"
+      },
+      "insertBlockedWorkspace": "Cannot insert snippet: the resulting draft exceeds the workspace storage limit.",
+      "openTabBlockedLimit": "Cannot open snippet in a new tab: maximum worksheet count or workspace storage limit reached.",
+      "tagFilterInvalid": "Tag filter must use 1-32 lowercase letters, digits, hyphens, or underscores, starting with a letter or digit."
     }
   },
   "queryCredentialSettings": {
@@ -5308,7 +5314,12 @@
           "DML_UNBOUNDED_BATCH": "Unbounded DML batch size",
           "LIVE_TARGET_TABLE_MISSING": "Referenced table missing on target",
           "SELECT_STAR_OR_MISSING_LIMIT": "SELECT * or missing LIMIT"
-        }
+        },
+        "historyLoading": "Loading precheck history...",
+        "historyError": "Failed to load precheck history.",
+        "historyPageStatus": "Page {page} / {totalPages} ({total} total)",
+        "prevPage": "Previous",
+        "nextPage": "Next"
       }
     },
     "windows": {

@@ -13,7 +13,9 @@ export type WorksheetTabShortcutHandlers = {
 function isEditableFormControl(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   const tag = target.tagName;
-  return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (target.isContentEditable) return true;
+  return Boolean(target.closest('[contenteditable="true"], .cm-content'));
 }
 
 function hasBlockingModalOpen(): boolean {

@@ -10,6 +10,7 @@ import {
   collectNetworkErrors,
   takeExpectedConsoleStatusError,
   takeExpectedNetworkError,
+  type ConsoleMessage,
 } from "./harness/console-guards";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -17,7 +18,7 @@ test.use({ trace: "off", screenshot: "off", video: "off" });
 const USE_MOCK = process.env.V170_E2E_MOCK === "1";
 
 type MockState = {
-  role: "admin" | "viewer";
+  role: "admin" | "editor" | "viewer";
   userId: number;
   change: {
     id: number;
@@ -64,6 +65,48 @@ type MockState = {
   executeCount: number;
 };
 
+function spliceExpectedNetworkError(
+  errors: string[],
+  expected: { method: string; url: string; status: number },
+): void {
+  const remaining = takeExpectedNetworkError(errors, expected);
+  errors.splice(0, errors.length, ...remaining);
+}
+
+function spliceExpectedConsoleError(
+  messages: ConsoleMessage[],
+  status: number,
+): void {
+  const remaining = takeExpectedConsoleStatusError(messages, status);
+  messages.splice(0, messages.length, ...remaining);
+}
+
+async function resetQueryWorkspace(token: string): Promise<void> {
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const workspace = await apiFetch<{ worksheets: unknown[]; version: number }>(
+      "/query-workspace",
+      { token },
+    );
+    if (workspace.worksheets.length === 0) return;
+    try {
+      await apiFetch("/query-workspace", {
+        method: "PUT",
+        token,
+        body: JSON.stringify({
+          expectedVersion: workspace.version,
+          worksheets: [],
+        }),
+      });
+      return;
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      if (!message.includes("query_workspace_conflict") || attempt === 4) {
+        throw err;
+      }
+    }
+  }
+}
+
 async function installV170MockRoutes(page: Page, state: MockState) {
   await page.route("**/api/operator-session", async (route: Route) => {
     await route.fulfill({
@@ -72,7 +115,12 @@ async function installV170MockRoutes(page: Page, state: MockState) {
       body: JSON.stringify({
         userId: state.userId,
         email: `${state.role}@controlhub.invalid`,
-        displayName: state.role === "admin" ? "Mock Global Admin" : "Mock Viewer",
+        displayName:
+          state.role === "admin"
+            ? "Mock Global Admin"
+            : state.role === "editor"
+              ? "Mock Editor"
+              : "Mock Viewer",
         role: state.role,
         accessMode: "global",
         features: { deploymentInvestigation: false },
@@ -192,7 +240,10 @@ async function installV170MockRoutes(page: Page, state: MockState) {
       });
     }
     if (path.startsWith("/query-targets/7/schema/databases")) {
-      return json(200, { items: ["app_staging"], defaultDatabase: "app_staging" });
+      return json(200, {
+        items: ["app_staging"],
+        defaultDatabase: "app_staging",
+      });
     }
     if (path.startsWith("/query-targets/7/schema/objects")) {
       return json(200, { items: [] });
@@ -269,7 +320,8 @@ async function installV170MockRoutes(page: Page, state: MockState) {
     }
     if (path === "/changes/sql-lint" && method === "POST") {
       const body = req.postDataJSON() as { engine: string; sql: string };
-      const critical = /DELETE\s+FROM/i.test(body.sql) && !/WHERE/i.test(body.sql);
+      const critical =
+        /DELETE\s+FROM/i.test(body.sql) && !/WHERE/i.test(body.sql);
       return json(200, {
         engine: body.engine,
         sqlSha256: "e".repeat(64),
@@ -291,7 +343,10 @@ async function installV170MockRoutes(page: Page, state: MockState) {
           : [],
       });
     }
-    if (path === `/changes/${state.change.id}/sql-prechecks` && method === "GET") {
+    if (
+      path === `/changes/${state.change.id}/sql-prechecks` &&
+      method === "GET"
+    ) {
       return json(200, {
         items: state.prechecks,
         pageInfo: {
@@ -304,8 +359,15 @@ async function installV170MockRoutes(page: Page, state: MockState) {
         },
       });
     }
-    if (path === `/changes/${state.change.id}/sql-prechecks` && method === "POST") {
-      const body = req.postDataJSON() as { engine: string; sql: string; targetResourceId?: number };
+    if (
+      path === `/changes/${state.change.id}/sql-prechecks` &&
+      method === "POST"
+    ) {
+      const body = req.postDataJSON() as {
+        engine: string;
+        sql: string;
+        targetResourceId?: number;
+      };
       const id = 100 + state.prechecks.length + 1;
       const record = {
         id,
@@ -359,7 +421,7 @@ async function installV170MockRoutes(page: Page, state: MockState) {
               ],
             }
           : null,
-        createdByUserId: 10,
+        createdByUserId: state.userId,
         createdAt: "2026-12-12T08:00:00Z",
       };
       state.prechecks.unshift(record);
@@ -383,19 +445,35 @@ async function installV170MockRoutes(page: Page, state: MockState) {
       return json(200, state.change);
     }
     if (path === `/changes/${state.change.id}/approve` && method === "POST") {
+      const latest = state.change.latestSqlPrecheck as {
+        id?: number;
+        createdByUserId?: number;
+      } | null;
+      // Enforce real Backend Separation of Duties in mock mode too
+      if (
+        state.change.requesterUserId === state.userId ||
+        latest?.createdByUserId === state.userId
+      ) {
+        return json(403, {
+          error: "self_approval_forbidden",
+          message: "self approval is forbidden",
+        });
+      }
+      if (state.role !== "admin") {
+        return json(403, { error: "forbidden", message: "admin required" });
+      }
       const body = req.postDataJSON() as {
         acknowledgeCriticalSql?: boolean;
         criticalPrecheckId?: number;
       };
-      const latestId = (state.change.latestSqlPrecheck as { id?: number } | null)?.id;
-      if (!body.acknowledgeCriticalSql || body.criticalPrecheckId !== latestId) {
+      if (!body.acknowledgeCriticalSql || body.criticalPrecheckId !== latest?.id) {
         return json(409, {
           error: "change_sql_critical_ack_required",
           message: "ack required",
         });
       }
       state.change.status = "approved";
-      state.change.approvedSqlPrecheckId = latestId ?? null;
+      state.change.approvedSqlPrecheckId = latest?.id ?? null;
       state.change.approvedByUserId = state.userId;
       state.change.approvedAt = "2026-12-12T08:05:00Z";
       return json(200, state.change);
@@ -426,7 +504,7 @@ async function installV170MockRoutes(page: Page, state: MockState) {
       };
       if (!/^\s*SELECT\b/i.test(body.statement)) {
         return json(400, {
-          error: "query_not_allowed",
+          error: "validation_failed",
           message: "only read-only SELECT allowed",
         });
       }
@@ -452,17 +530,33 @@ async function installV170MockRoutes(page: Page, state: MockState) {
       state.snippets.unshift(created);
       return json(201, created);
     }
+    if (path.startsWith("/query/team-snippets/") && method === "DELETE") {
+      const id = Number(path.split("/").pop());
+      state.snippets = state.snippets.filter((item) => item.id !== id);
+      return route.fulfill({ status: 204 });
+    }
 
     return json(200, { items: [] });
   });
 }
 
 test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgrades", () => {
-  test("verifies /changes/:id SQL lint + critical approval ack, Team Snippets CRUD & viewer read-only, multi-tab ergonomics, Cell Inspector, Result Diff masking exclusion, and zh-CN parity", async ({
+  test("verifies SoD /changes/:id critical SQL approval, Team Snippets CRUD & viewer read-only, multi-tab ergonomics, Cell Inspector, Result Diff masking exclusion, and zh-CN parity", async ({
+    browser,
     page,
   }) => {
     const consoleMessages = collectConsoleMessages(page);
-    let networkErrors = collectNetworkErrors(page);
+    const networkErrors = collectNetworkErrors(page);
+
+    let executePostRequests = 0;
+    page.on("request", (req) => {
+      if (
+        req.method() === "POST" &&
+        /\/query-targets\/\d+\/execute$/.test(new URL(req.url()).pathname)
+      ) {
+        executePostRequests += 1;
+      }
+    });
 
     await page.context().addCookies([
       {
@@ -475,14 +569,18 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
 
     const suffix = randomUUID().replaceAll("-", "").slice(0, 8);
     let changeId = 42;
+    let attachedPrecheckId = 101;
+    let createdSnippetId: number | null = null;
     let mockState: MockState | null = null;
     let createdViewerId: number | null = null;
+    let viewerEmail = "";
+    let viewerPassword = "";
     let adminToken: string | null = null;
 
     if (USE_MOCK) {
       mockState = {
-        role: "admin",
-        userId: 99,
+        role: "editor",
+        userId: 10,
         change: {
           id: 42,
           changeKey: `CHG-V170-${suffix}`,
@@ -532,6 +630,8 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
       await checkBackendHealth();
       adminToken = await getAuthToken("admin");
       const editorToken = await getAuthToken("editor");
+      await resetQueryWorkspace(adminToken);
+
       const envs = await apiFetch<{
         items: Array<{ id: number; tier: string }>;
       }>("/environments", { token: adminToken });
@@ -555,7 +655,8 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
       });
       changeId = createdChange.id;
 
-      const viewerEmail = `v170-viewer-${suffix}@controlhub.invalid`;
+      viewerEmail = `v170-viewer-${suffix}@controlhub.invalid`;
+      viewerPassword = `ViewerPass-${suffix}!9`;
       const viewerRes = await apiFetch<{ id: number }>("/admin/users", {
         method: "POST",
         token: adminToken,
@@ -563,47 +664,142 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
           email: viewerEmail,
           displayName: `V170 Viewer ${suffix}`,
           role: "viewer",
-          password: `ViewerPass-${suffix}!9`,
+          password: viewerPassword,
         }),
       });
       createdViewerId = viewerRes.id;
+
+      // Editor authors, lints, attaches critical precheck, and submits (Separation of Duties)
+      const editorContext = await browser.newContext();
+      try {
+        await editorContext.addCookies([
+          {
+            name: "controlhub.locale",
+            value: "en",
+            domain: "localhost",
+            path: "/",
+          },
+        ]);
+        const editorPage = await editorContext.newPage();
+        const editorConsole = collectConsoleMessages(editorPage);
+        const editorNet = collectNetworkErrors(editorPage);
+
+        await loginViaUI(editorPage, "editor");
+        await editorPage.goto(`/changes/${changeId}`);
+        await expect(editorPage.getByTestId("change-detail-page")).toBeVisible({
+          timeout: 15_000,
+        });
+
+        await editorPage
+          .getByTestId("sql-precheck-sql-input")
+          .fill("DELETE FROM orders;");
+        await editorPage.getByTestId("sql-precheck-lint-button").click();
+        await expect(
+          editorPage.getByTestId("sql-precheck-preview-result"),
+        ).toBeVisible();
+        await expect(
+          editorPage.getByTestId("sql-precheck-findings"),
+        ).toContainText("DML_MISSING_WHERE");
+
+        const attachResponsePromise = editorPage.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            res.url().endsWith(`/api/proxy/changes/${changeId}/sql-prechecks`),
+        );
+        await editorPage.getByTestId("sql-precheck-attach-button").click();
+        const attachRes = await attachResponsePromise;
+        expect(attachRes.status()).toBe(201);
+        const attachedBody = (await attachRes.json()) as { id: number };
+        attachedPrecheckId = attachedBody.id;
+
+        await expect(
+          editorPage.getByTestId("sql-precheck-feedback"),
+        ).toBeVisible();
+        await editorPage.getByTestId("change-action-submit").click();
+        await expect(
+          editorPage.getByTestId("sql-precheck-pending-notice"),
+        ).toBeVisible();
+
+        assertClean(editorConsole, editorNet);
+      } finally {
+        await editorContext.close();
+      }
 
       await loginViaUI(page, "admin");
     }
 
     try {
-      // 1. Deep-link directly to lazy /changes/:id route
+      // 1. In mock mode, editor attaches critical precheck & submits first, then switches to admin
+      if (USE_MOCK && mockState) {
+        await page.goto(`/changes/${changeId}`);
+        await expect(page.getByTestId("change-detail-page")).toBeVisible({
+          timeout: 15_000,
+        });
+        await expect(page.getByTestId("change-back-link")).toBeVisible();
+
+        await page
+          .getByTestId("sql-precheck-sql-input")
+          .fill("DELETE FROM orders;");
+        await page.getByTestId("sql-precheck-lint-button").click();
+        await expect(
+          page.getByTestId("sql-precheck-preview-result"),
+        ).toBeVisible();
+        await expect(page.getByTestId("sql-precheck-findings")).toContainText(
+          "DML_MISSING_WHERE",
+        );
+
+        const attachResPromise = page.waitForResponse(
+          (res) =>
+            res.request().method() === "POST" &&
+            res.url().endsWith(`/api/proxy/changes/${changeId}/sql-prechecks`),
+        );
+        await page.getByTestId("sql-precheck-attach-button").click();
+        const attachRes = await attachResPromise;
+        expect(attachRes.status()).toBe(201);
+        attachedPrecheckId = ((await attachRes.json()) as { id: number }).id;
+
+        await page.getByTestId("change-action-submit").click();
+        await expect(
+          page.getByTestId("sql-precheck-pending-notice"),
+        ).toBeVisible();
+        // Editor cannot self-approve their own critical precheck
+        await expect(
+          page.getByTestId("change-sod-precheck-author-notice"),
+        ).toBeVisible();
+        await expect(page.getByTestId("change-action-approve")).toBeDisabled();
+
+        // Switch actor to independent Global Admin
+        mockState.role = "admin";
+        mockState.userId = 99;
+      }
+
+      // Admin visits /changes/:id, verifies critical SQL ack gate, and approves
       await page.goto(`/changes/${changeId}`);
       await expect(page.getByTestId("change-detail-page")).toBeVisible({
         timeout: 15_000,
       });
       await expect(page.getByTestId("change-back-link")).toBeVisible();
-
-      // Lint Preview -> critical DML_MISSING_WHERE finding
-      await page
-        .getByTestId("sql-precheck-sql-input")
-        .fill("DELETE FROM orders;");
-      await page.getByTestId("sql-precheck-lint-button").click();
-      await expect(page.getByTestId("sql-precheck-preview-result")).toBeVisible();
-      await expect(page.getByTestId("sql-precheck-findings")).toContainText(
-        "DML_MISSING_WHERE",
-      );
-
-      // Attach immutable precheck
-      await page.getByTestId("sql-precheck-attach-button").click();
-      await expect(page.getByTestId("sql-precheck-feedback")).toBeVisible();
-      await expect(page.getByTestId("sql-precheck-active-record")).toBeVisible();
-
-      // Submit draft -> pending_approval
-      await page.getByTestId("change-action-submit").click();
       await expect(page.getByTestId("sql-precheck-pending-notice")).toBeVisible();
 
-      // Critical SQL approval gate: Approve disabled until admin checks ack box
       const approveBtn = page.getByTestId("change-action-approve");
       await expect(approveBtn).toBeDisabled();
       await page.getByTestId("change-critical-sql-ack-checkbox").check();
       await expect(approveBtn).toBeEnabled();
+
+      const approveResPromise = page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          res.url().endsWith(`/api/proxy/changes/${changeId}/approve`),
+      );
       await approveBtn.click();
+      const approveRes = await approveResPromise;
+      expect(approveRes.status()).toBe(200);
+      const approvedBody = (await approveRes.json()) as {
+        status: string;
+        approvedSqlPrecheckId: number | null;
+      };
+      expect(approvedBody.status).toBe("approved");
+      expect(approvedBody.approvedSqlPrecheckId).toBe(attachedPrecheckId);
       await expect(page.getByTestId("change-detail-feedback")).toBeVisible();
 
       // 2. Query Workbench: Team SQL Snippets, Multi-Tab, Cell Inspector, Result Diff
@@ -612,15 +808,20 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
         timeout: 15_000,
       });
 
+      const worksheetTabs = page
+        .getByRole("tablist", { name: "Worksheet", exact: true })
+        .getByRole("tab");
+      await expect(worksheetTabs.first()).toBeVisible({ timeout: 15_000 });
+      const tabsBeforeDuplicate = await worksheetTabs.count();
+
       // Open Team SQL Snippets Drawer
       await page.getByTestId("team-snippets-trigger").click();
       await expect(page.getByTestId("team-snippets-drawer")).toBeVisible();
 
-      // Reject write SQL cleanly (400 query_not_allowed)
+      // Reject write SQL cleanly (400 validation_failed)
+      const snippetName = `Orders Check ${suffix}`;
       await page.getByTestId("team-snippet-new-button").click();
-      await page
-        .getByTestId("team-snippet-name-input")
-        .fill(`Orders Check ${suffix}`);
+      await page.getByTestId("team-snippet-name-input").fill(snippetName);
       await page.getByTestId("team-snippet-global-toggle").check();
       await page
         .getByTestId("team-snippet-statement-input")
@@ -632,43 +833,57 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
         "/api/proxy/query/team-snippets",
         page.url(),
       ).href;
-      networkErrors = takeExpectedNetworkError(networkErrors, {
+      spliceExpectedNetworkError(networkErrors, {
         method: "POST",
         url: snippetPostUrl,
         status: 400,
       });
-      const trimmedConsole = takeExpectedConsoleStatusError(consoleMessages, 400);
-      consoleMessages.length = 0;
-      consoleMessages.push(...trimmedConsole);
+      spliceExpectedConsoleError(consoleMessages, 400);
 
-      // Save valid read-only SELECT snippet
+      // Save valid read-only SELECT snippet and capture its ID
+      const createSnippetResPromise = page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          res.url().endsWith("/api/proxy/query/team-snippets") &&
+          res.status() === 201,
+      );
       await page
         .getByTestId("team-snippet-statement-input")
-        .fill("SELECT id, payload, email FROM orders LIMIT 10;");
+        .fill("SELECT 1 AS ok;");
       await page.getByTestId("team-snippet-submit-button").click();
-      await expect(page.getByTestId("team-snippets-list")).toContainText(
-        `Orders Check ${suffix}`,
-      );
+      const createdSnippetRes = await createSnippetResPromise;
+      createdSnippetId = ((await createdSnippetRes.json()) as { id: number }).id;
 
-      // Insert at cursor (NEVER auto-executes)
-      const countBeforeInsert = mockState?.executeCount ?? 0;
-      await page.locator('[data-testid^="team-snippet-insert-"]').first().click();
+      await expect(
+        page.getByTestId(`team-snippet-card-${createdSnippetId}`),
+      ).toContainText(snippetName);
+
+      // Insert at cursor & Open in New Tab strictly NEVER auto-execute
+      const execBeforeSnippetActions = executePostRequests;
+      await page.getByTestId(`team-snippet-insert-${createdSnippetId}`).click();
       await expect(page.getByTestId("team-snippets-feedback")).toContainText(
         "not executed",
       );
-      if (mockState) {
-        expect(mockState.executeCount).toBe(countBeforeInsert);
-      }
+      expect(executePostRequests).toBe(execBeforeSnippetActions);
 
-      // Close drawer
+      await page
+        .getByTestId(`team-snippet-open-tab-${createdSnippetId}`)
+        .click();
+      await expect(page.getByTestId("team-snippets-feedback")).toContainText(
+        "not executed",
+      );
+      expect(executePostRequests).toBe(execBeforeSnippetActions);
+
+      // Close drawer & assert relative tab growth (+1 from Open in New Tab)
       await page.keyboard.press("Escape");
+      await expect(worksheetTabs).toHaveCount(tabsBeforeDuplicate + 1);
 
-      // Multi-tab Duplicate & Close Tabs to the Right
+      // Multi-tab Duplicate -> relative growth (+2 total)
       await page.getByTestId("worksheet-tab-actions-trigger").click();
       await page.getByTestId("worksheet-action-duplicate").click();
-      await expect(page.getByRole("tab")).toHaveCount(5); // 2 worksheet tabs + 3 section tabs
+      await expect(worksheetTabs).toHaveCount(tabsBeforeDuplicate + 2);
 
-      if (USE_MOCK) {
+      if (USE_MOCK && mockState) {
         // Execute twice to verify Cell Inspector upgrades & Side-by-Side Result Diff masking exclusion
         await page.getByRole("button", { name: "Run", exact: true }).click();
         await expect(page.getByTestId("result-pin-snapshot")).toBeVisible();
@@ -680,7 +895,9 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
         });
         await jsonCell.click();
         await page.getByRole("button", { name: "View value" }).click();
-        await expect(page.getByTestId("result-cell-hint-json_object")).toBeVisible();
+        await expect(
+          page.getByTestId("result-cell-hint-json_object"),
+        ).toBeVisible();
         await page.getByTestId("result-cell-toggle-line-numbers").click();
         await expect(page.getByTestId("result-cell-line-gutter")).toBeVisible();
         await page.keyboard.press("Escape");
@@ -696,9 +913,9 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
         await expect(diffDialog.getByTestId("result-diff-table")).toContainText(
           "Excluded (masked/truncated)",
         );
-        await expect(diffDialog.getByTestId("result-diff-table")).not.toContainText(
-          "[MASKED]",
-        );
+        await expect(
+          diffDialog.getByTestId("result-diff-table"),
+        ).not.toContainText("[MASKED]");
 
         // Verify ZERO row values persisted to localStorage / sessionStorage
         const storageDump = await page.evaluate(() => ({
@@ -711,14 +928,66 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
         expect(storageDump.session).not.toContain("gold");
         await page.keyboard.press("Escape");
 
-        // Viewer read-only check in mock mode
-        mockState!.role = "viewer";
-        mockState!.userId = 105;
+        // Viewer read-only verification in mock mode
+        mockState.role = "viewer";
+        mockState.userId = 105;
         await page.reload();
         await page.getByTestId("team-snippets-trigger").click();
-        await expect(page.getByTestId("team-snippets-viewer-notice")).toBeVisible();
+        await expect(
+          page.getByTestId("team-snippets-viewer-notice"),
+        ).toBeVisible();
         await expect(page.getByTestId("team-snippet-new-button")).toHaveCount(0);
         await page.keyboard.press("Escape");
+
+        await page.goto(`/changes/${changeId}`);
+        await expect(
+          page.getByTestId("sql-precheck-viewer-notice"),
+        ).toBeVisible();
+        await expect(page.getByTestId("sql-precheck-lint-button")).toHaveCount(0);
+      } else {
+        // Live mode disposable viewer read-only verification on /changes/:id and /query
+        const viewerContext = await browser.newContext();
+        try {
+          await viewerContext.addCookies([
+            {
+              name: "controlhub.locale",
+              value: "en",
+              domain: "localhost",
+              path: "/",
+            },
+          ]);
+          const viewerPage = await viewerContext.newPage();
+          const viewerConsole = collectConsoleMessages(viewerPage);
+          const viewerNet = collectNetworkErrors(viewerPage);
+
+          await loginViaUI(viewerPage, {
+            email: viewerEmail,
+            password: viewerPassword,
+          });
+          await viewerPage.goto(`/changes/${changeId}`);
+          await expect(
+            viewerPage.getByTestId("sql-precheck-viewer-notice"),
+          ).toBeVisible({ timeout: 15_000 });
+          await expect(
+            viewerPage.getByTestId("sql-precheck-lint-button"),
+          ).toHaveCount(0);
+
+          await viewerPage.goto("/query");
+          await expect(
+            viewerPage.getByTestId("team-snippets-trigger"),
+          ).toBeVisible({ timeout: 15_000 });
+          await viewerPage.getByTestId("team-snippets-trigger").click();
+          await expect(
+            viewerPage.getByTestId("team-snippets-viewer-notice"),
+          ).toBeVisible();
+          await expect(
+            viewerPage.getByTestId("team-snippet-new-button"),
+          ).toHaveCount(0);
+
+          assertClean(viewerConsole, viewerNet);
+        } finally {
+          await viewerContext.close();
+        }
       }
 
       // 3. Bilingual zh-CN parity check on /changes/:id
@@ -740,12 +1009,26 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
 
       assertClean(consoleMessages, networkErrors);
     } finally {
-      if (adminToken && createdViewerId !== null) {
-        await apiFetch(`/admin/users/${createdViewerId}`, {
-          method: "PATCH",
+      if (adminToken) {
+        if (createdSnippetId !== null) {
+          await apiFetch(`/query/team-snippets/${createdSnippetId}`, {
+            method: "DELETE",
+            token: adminToken,
+          }).catch(() => {});
+        }
+        await apiFetch(`/changes/${changeId}/cancel`, {
+          method: "POST",
           token: adminToken,
-          body: JSON.stringify({ isActive: false }),
+          body: JSON.stringify({ reason: "e2e cleanup" }),
         }).catch(() => {});
+        if (createdViewerId !== null) {
+          await apiFetch(`/admin/users/${createdViewerId}`, {
+            method: "PATCH",
+            token: adminToken,
+            body: JSON.stringify({ isActive: false }),
+          }).catch(() => {});
+        }
+        await resetQueryWorkspace(adminToken).catch(() => {});
       }
     }
   });

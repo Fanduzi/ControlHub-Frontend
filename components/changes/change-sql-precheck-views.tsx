@@ -24,6 +24,7 @@ import type {
   SQLPrecheckLiveCheckStatus,
   SQLPrecheckRiskLevel,
 } from "@/types/change-sql-precheck";
+import type { PageInfo } from "@/types/resource";
 
 const RISK_STYLE: Record<SQLPrecheckRiskLevel, string> = {
   low: "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
@@ -339,6 +340,10 @@ export function SqlPrecheckHistoryList({
   approvedPrecheckId,
   locale,
   canLoadIntoEditor,
+  isLoading,
+  isError,
+  pageInfo,
+  onPageChange,
   onSelect,
   onLoadSql,
 }: {
@@ -347,78 +352,136 @@ export function SqlPrecheckHistoryList({
   approvedPrecheckId?: number | null;
   locale: AppLocale;
   canLoadIntoEditor: boolean;
+  isLoading?: boolean;
+  isError?: boolean;
+  pageInfo?: PageInfo | null;
+  onPageChange?: (nextPage: number) => void;
   onSelect: (item: ChangeSQLPrecheck) => void;
   onLoadSql: (item: ChangeSQLPrecheck) => void;
 }) {
   const t = useTranslations("changes.detail.sqlPrecheck");
+  const totalCount = pageInfo?.totalItems ?? items.length;
 
   return (
     <div className="space-y-2" data-testid="sql-precheck-history">
       <h5 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
         <History className="size-3.5 text-muted-foreground" aria-hidden />
-        {t("historyHeading")} ({items.length})
+        {t("historyHeading")} ({totalCount})
       </h5>
-      {items.length === 0 ? (
+      {isLoading ? (
+        <p
+          data-testid="sql-precheck-history-loading"
+          className="text-xs text-muted-foreground"
+        >
+          {t("historyLoading")}
+        </p>
+      ) : isError ? (
+        <p
+          role="alert"
+          data-testid="sql-precheck-history-error"
+          className="text-xs text-destructive"
+        >
+          {t("historyError")}
+        </p>
+      ) : items.length === 0 ? (
         <p className="text-xs text-muted-foreground">{t("historyEmpty")}</p>
       ) : (
-        <ul className="space-y-1.5">
-          {items.map((item) => {
-            const isSelected = selectedId === item.id;
-            const isApproved = approvedPrecheckId === item.id;
-            return (
-              <li
-                key={item.id}
-                data-testid={`sql-precheck-history-item-${item.id}`}
-                className={cn(
-                  "flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors",
-                  isSelected
-                    ? "border-primary bg-primary/5"
-                    : "border-border bg-card hover:bg-muted/30",
-                )}
-              >
-                <button
-                  type="button"
-                  onClick={() => onSelect(item)}
-                  className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-left"
+        <>
+          <ul className="space-y-1.5">
+            {items.map((item) => {
+              const isSelected = selectedId === item.id;
+              const isApproved = approvedPrecheckId === item.id;
+              return (
+                <li
+                  key={item.id}
+                  data-testid={`sql-precheck-history-item-${item.id}`}
+                  className={cn(
+                    "flex flex-wrap items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-xs transition-colors",
+                    isSelected
+                      ? "border-primary bg-primary/5"
+                      : "border-border bg-card hover:bg-muted/30",
+                  )}
                 >
-                  <span className="font-mono font-semibold text-foreground">
-                    #{item.id}
-                  </span>
-                  <SqlPrecheckRiskBadge riskLevel={item.riskLevel} />
-                  <SqlPrecheckLiveStatusBadge status={item.liveCheckStatus} />
-                  <Badge variant="outline" className="font-mono text-[10px]">
-                    {item.engine}
-                  </Badge>
-                  {isApproved ? (
-                    <Badge
-                      variant="outline"
-                      className="border-indigo-500/45 bg-indigo-500/12 text-[10px] text-indigo-700 dark:text-indigo-300"
-                    >
-                      {t("approvedBadge")}
-                    </Badge>
-                  ) : null}
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    {item.sqlSha256.slice(0, 10)}
-                  </span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {formatDateTime(item.createdAt, locale)}
-                  </span>
-                </button>
-                {canLoadIntoEditor ? (
-                  <Button
+                  <button
                     type="button"
-                    size="sm"
-                    variant="ghost"
-                    className="h-6 px-2 text-[11px]"
-                    onClick={() => onLoadSql(item)}
+                    onClick={() => onSelect(item)}
+                    className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-left"
                   >
-                    {t("loadIntoEditor")}
-                  </Button>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
+                    <span className="font-mono font-semibold text-foreground">
+                      #{item.id}
+                    </span>
+                    <SqlPrecheckRiskBadge riskLevel={item.riskLevel} />
+                    <SqlPrecheckLiveStatusBadge status={item.liveCheckStatus} />
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {item.engine}
+                    </Badge>
+                    {isApproved ? (
+                      <Badge
+                        variant="outline"
+                        className="border-indigo-500/45 bg-indigo-500/12 text-[10px] text-indigo-700 dark:text-indigo-300"
+                      >
+                        {t("approvedBadge")}
+                      </Badge>
+                    ) : null}
+                    <span className="font-mono text-[10px] text-muted-foreground">
+                      {item.sqlSha256.slice(0, 10)}
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {formatDateTime(item.createdAt, locale)}
+                    </span>
+                  </button>
+                  {canLoadIntoEditor ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={() => onLoadSql(item)}
+                    >
+                      {t("loadIntoEditor")}
+                    </Button>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+          {pageInfo && pageInfo.totalPages > 1 && onPageChange ? (
+            <div
+              data-testid="sql-precheck-history-pagination"
+              className="flex items-center justify-between border-t border-border pt-2 text-xs"
+            >
+              <span className="tabular-nums text-muted-foreground">
+                {t("historyPageStatus", {
+                  page: pageInfo.page,
+                  totalPages: pageInfo.totalPages,
+                  total: pageInfo.totalItems,
+                })}
+              </span>
+              <div className="flex gap-1.5">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="sql-precheck-history-prev"
+                  disabled={!pageInfo.hasPreviousPage}
+                  onClick={() => onPageChange(Math.max(1, pageInfo.page - 1))}
+                >
+                  {t("prevPage")}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="sql-precheck-history-next"
+                  disabled={!pageInfo.hasNextPage}
+                  onClick={() => onPageChange(pageInfo.page + 1)}
+                >
+                  {t("nextPage")}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </>
       )}
     </div>
   );

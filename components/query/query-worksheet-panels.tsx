@@ -146,7 +146,7 @@ export function ReadyWorksheet({
   onExplain: () => void;
   onCloseExplain: () => void;
   onFormat?: () => void;
-  onEditorView?: (view: EditorView) => void;
+  onEditorView?: (view: EditorView | null) => void;
   formatError: string | null;
   engine?: string;
   clickHouseNamespace?: SchemaNamespace;

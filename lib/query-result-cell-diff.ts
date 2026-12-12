@@ -35,7 +35,7 @@ export type CellDiffResult = {
 
 export function computeCellTextStats(text: string): CellTextStats {
   const bytes = new TextEncoder().encode(text).length;
-  const chars = text.length;
+  const chars = Array.from(text).length;
   const lines = text.length === 0 ? 0 : text.split(/\r\n?|\n/).length;
   return { bytes, chars, lines };
 }

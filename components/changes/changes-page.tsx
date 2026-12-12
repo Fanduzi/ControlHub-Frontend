@@ -91,9 +91,9 @@ export function ChangesPage() {
   const queryClient = useQueryClient();
   const session = useOperatorSession();
 
-  const role = session.identity?.role;
-  const canMutate = role !== "viewer";
-  const isAdmin = role === "admin";
+  const resolvedRole = session.loading ? null : (session.identity?.role ?? null);
+  const canMutate = resolvedRole === "admin" || resolvedRole === "editor";
+  const isAdmin = resolvedRole === "admin";
 
   const initialTab = searchParams.get("tab");
   const [activeTab, setActiveTab] = useState<ChangesTab>(

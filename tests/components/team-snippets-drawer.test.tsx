@@ -81,8 +81,8 @@ const TEAM_SNIPPET: TeamSQLSnippet = {
 function renderDrawer(
   identity: OperatorSessionIdentity,
   handlers: {
-    onInsertAtCursor?: (s: TeamSQLSnippet) => void;
-    onOpenInNewTab?: (s: TeamSQLSnippet) => void;
+    onInsertAtCursor?: (s: TeamSQLSnippet) => boolean | void;
+    onOpenInNewTab?: (s: TeamSQLSnippet) => boolean | void;
   } = {},
 ) {
   return render(
@@ -253,5 +253,42 @@ describe("TeamSnippetsDrawer", () => {
         expect.any(Object),
       );
     });
+  });
+
+  it("blocks invalid tag filters client-side, clears items on fetch error, and surfaces blocked insert/open-tab failures without false success", async () => {
+    const user = userEvent.setup();
+    const blockedInsert = vi.fn(() => false);
+    const blockedOpenTab = vi.fn(() => false);
+
+    renderDrawer(
+      { role: "editor", accessMode: "scoped", userId: 4 },
+      { onInsertAtCursor: blockedInsert, onOpenInNewTab: blockedOpenTab },
+    );
+
+    await user.click(screen.getByTestId("team-snippets-trigger"));
+    expect(await screen.findByTestId("team-snippet-card-2")).toBeInTheDocument();
+
+    // Blocked insert/open-tab shows error banner and NO false success feedback
+    await user.click(screen.getByTestId("team-snippet-insert-2"));
+    expect(screen.getByTestId("team-snippets-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-snippets-feedback")).toBeNull();
+
+    await user.click(screen.getByTestId("team-snippet-open-tab-2"));
+    expect(screen.getByTestId("team-snippets-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-snippets-feedback")).toBeNull();
+
+    // Invalid tag filter displays validation message and does NOT invoke list API
+    const callsBeforeInvalidTag = listTeamSqlSnippetsMock.mock.calls.length;
+    await user.type(screen.getByTestId("team-snippets-tag-filter"), "!bad tag");
+    expect(screen.getByTestId("team-snippets-tag-invalid")).toBeInTheDocument();
+    expect(listTeamSqlSnippetsMock).toHaveBeenCalledTimes(callsBeforeInvalidTag);
+
+    // Fetch error clears stale list items
+    listTeamSqlSnippetsMock.mockRejectedValueOnce(
+      new ApiError(500, "boom", undefined, "internal_error"),
+    );
+    await user.clear(screen.getByTestId("team-snippets-tag-filter"));
+    expect(await screen.findByTestId("team-snippets-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("team-snippet-card-2")).toBeNull();
   });
 });

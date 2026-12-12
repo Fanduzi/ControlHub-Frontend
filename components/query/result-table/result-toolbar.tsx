@@ -16,7 +16,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { QueryResultCellViewer } from "@/components/query/query-result-cell-viewer";
-import type { PinnedCellSnapshot } from "@/components/query/cell-inspector-toolbar";
+import type {
+  ComparableCellOption,
+  PinnedCellSnapshot,
+} from "@/components/query/cell-inspector-toolbar";
 import { ColumnProfilePopover } from "./column-profile-popover";
 import {
   ResultDiffControls,
@@ -71,6 +74,7 @@ export type ResultTableToolbarProps = {
   copyFeedback: ResultCopyFeedback | null;
   viewableCell: { name: string; value: string; copyAllowed?: boolean; truncated?: boolean } | null;
   pinnedCell?: PinnedCellSnapshot | null;
+  comparableCells?: readonly ComparableCellOption[];
   onPinCell?: (snapshot: PinnedCellSnapshot) => void;
   onClearPinnedCell?: () => void;
   resultDiffContext?: ResultDiffContext;
@@ -124,6 +128,7 @@ export function ResultTableToolbar({
   copyFeedback,
   viewableCell,
   pinnedCell,
+  comparableCells,
   onPinCell,
   onClearPinnedCell,
   resultDiffContext,
@@ -232,6 +237,7 @@ export function ResultTableToolbar({
         key={viewableCell && selectedCell ? `${selectedCell.row}:${selectedCell.col}` : "unavailable"}
         cell={viewableCell}
         pinnedCell={pinnedCell}
+        comparableCells={comparableCells}
         onPinCell={onPinCell}
         onClearPinnedCell={onClearPinnedCell}
       />

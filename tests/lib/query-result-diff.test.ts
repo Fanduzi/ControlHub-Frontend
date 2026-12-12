@@ -4,6 +4,7 @@ import {
   computeQueryResultDiff,
   getComparableKeyColumns,
   MAX_RESULT_DIFF_ROWS,
+  scrubSnapshotForPin,
   type ResultDiffSnapshot,
 } from "@/lib/query-result-diff";
 import type { QueryResultColumn } from "@/types/query-execution";
@@ -213,5 +214,53 @@ describe("computeQueryResultDiff", () => {
     const report = computeQueryResultDiff(snap, snap);
     expect(report.rows).toHaveLength(MAX_RESULT_DIFF_ROWS);
     expect(report.summary.unchanged).toBe(MAX_RESULT_DIFF_ROWS);
+  });
+
+  it("scrubs masked/blocked column values and truncated cells to null at pin time while preserving exclusion metadata", () => {
+    const raw: ResultDiffSnapshot = {
+      id: "raw-1",
+      label: "Before",
+      columns: [copyableCol("id"), maskedCol("email"), copyableCol("blob")],
+      rows: [[1, "[MASKED]", "partial-truncated-secret"]],
+      cellTruncated: [[false, false, true]],
+    };
+
+    const scrubbed = scrubSnapshotForPin(raw);
+    expect(scrubbed.rows).toEqual([[1, null, null]]);
+    expect(scrubbed.cellTruncated).toEqual([[false, false, true]]);
+    expect(JSON.stringify(scrubbed.rows)).not.toContain("[MASKED]");
+    expect(JSON.stringify(scrubbed.rows)).not.toContain("partial-truncated-secret");
+  });
+
+  it("compares repeated duplicate column headers by occurrence and excludes duplicate names from key-column alignment", () => {
+    const left: ResultDiffSnapshot = {
+      id: "dup-l",
+      label: "Left",
+      columns: [copyableCol("id"), copyableCol("id"), copyableCol("name")],
+      rows: [[1, 2, "alpha"]],
+      cellTruncated: [[false, false, false]],
+    };
+    const right: ResultDiffSnapshot = {
+      id: "dup-r",
+      label: "Right",
+      columns: [copyableCol("id"), copyableCol("id"), copyableCol("name")],
+      rows: [[1, 3, "alpha"]],
+      cellTruncated: [[false, false, false]],
+    };
+
+    // Ambiguous repeated header `id` MUST NOT be offered as a join key
+    expect(getComparableKeyColumns(left, right)).toEqual(["name"]);
+
+    const report = computeQueryResultDiff(left, right);
+    expect(report.columns.map((c) => c.displayName)).toEqual([
+      "id (1)",
+      "id (2)",
+      "name",
+    ]);
+    expect(report.summary.modified).toBe(1);
+    expect(report.rows[0]!.cells[0]!.status).toBe("unchanged");
+    expect(report.rows[0]!.cells[1]!.status).toBe("modified");
+    expect(report.rows[0]!.cells[1]!.leftValue).toBe(2);
+    expect(report.rows[0]!.cells[1]!.rightValue).toBe(3);
   });
 });

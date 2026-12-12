@@ -110,12 +110,17 @@ describe("QueryResultCellViewer structured inspector upgrades", () => {
     const user = userEvent.setup();
     const localSet = vi.spyOn(Storage.prototype, "setItem");
 
+    const onPinCell = vi.fn();
+    const onClearPinnedCell = vi.fn();
     const { rerender } = renderViewer(
       <QueryResultCellViewer
-        cell={{ name: "before", value: '{"v":1}', copyAllowed: true }}
+        cell={{ name: "before", value: '{"v":1}', copyAllowed: true, truncated: false }}
         pinnedCell={{ name: "baseline", value: '{"v":0}' }}
-        onPinCell={vi.fn()}
-        onClearPinnedCell={vi.fn()}
+        comparableCells={[
+          { id: "1:0", label: "R2 · payload", name: "payload (R2)", value: '{"v":2}' },
+        ]}
+        onPinCell={onPinCell}
+        onClearPinnedCell={onClearPinnedCell}
       />,
     );
 
@@ -130,20 +135,32 @@ describe("QueryResultCellViewer structured inspector upgrades", () => {
     expect(diffView).toHaveTextContent('"v": 1');
     expect(localSet).not.toHaveBeenCalled();
 
-    // Truncated cell refuses diff pinning
+    // Selecting a sibling cell from the in-dialog picker pins it for comparison
+    await user.selectOptions(screen.getByTestId("result-cell-compare-select"), "1:0");
+    expect(onPinCell).toHaveBeenCalledWith({ name: "payload (R2)", value: '{"v":2}' });
+
+    // Closing the dialog clears controlled pinned state too
+    await user.keyboard("{Escape}");
+    expect(onClearPinnedCell).toHaveBeenCalled();
+
+    // Truncated cell uniformly disables raw Copy, Pretty/Minified Copy, and Pin to Diff
     rerender(
       <IntlProvider locale="en" messages={enMessages}>
         <QueryResultCellViewer
           cell={{
             name: "trunc",
-            value: "partial...",
+            value: '{"partial":true}',
             copyAllowed: true,
             truncated: true,
           }}
         />
       </IntlProvider>,
     );
+    await user.click(screen.getByRole("button", { name: "View value" }));
     expect(screen.getByTestId("result-cell-truncated-refusal")).toBeInTheDocument();
+    expect(screen.getByTestId("result-cell-copy")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-copy-pretty")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-copy-minified")).toBeDisabled();
     expect(screen.getByTestId("result-cell-pin-diff")).toBeDisabled();
 
     localSet.mockRestore();

@@ -312,8 +312,8 @@ export function ResultDiffDialog({
                         {t("diffRowHeader")}
                       </th>
                       {report.columns.map((col) => (
-                        <th key={col.name} className="px-2 py-1.5 font-semibold">
-                          <span>{col.name}</span>
+                        <th key={col.key} className="px-2 py-1.5 font-semibold">
+                          <span>{col.displayName}</span>
                           {!col.comparable ? (
                             <span className="ml-1 font-sans text-[10px] text-amber-800 dark:text-amber-300">
                               ({t("diffExcludedLabel")})

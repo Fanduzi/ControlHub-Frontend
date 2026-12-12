@@ -244,6 +244,12 @@ export function QueryEditorShell({
   const showSqlDraftDownload =
     showSqlFilePicker && displayedTab === "worksheet" && isOrdinarySqlDraft(activeWorksheet);
 
+  useEffect(() => {
+    if (displayedTab !== "worksheet") {
+      editorViewRef.current = null;
+    }
+  }, [displayedTab]);
+
   const editorResize = useEditorResize();
   const metadata = useEditorSchemaMetadata({
     session,

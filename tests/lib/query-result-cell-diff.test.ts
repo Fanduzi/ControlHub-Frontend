@@ -8,11 +8,12 @@ import {
 } from "@/lib/query-result-cell-diff";
 
 describe("query-result-cell-diff", () => {
-  it("computes accurate UTF-8 bytes, chars, and line counts including CJK text", () => {
-    const stats = computeCellTextStats("hello\n数据库");
-    expect(stats.chars).toBe(9);
-    // "hello\n" (6 bytes) + 3 CJK chars (9 bytes) = 15 UTF-8 bytes
-    expect(stats.bytes).toBe(15);
+  it("computes accurate UTF-8 bytes, Unicode code-point chars, and line counts including CJK and surrogate-pair emoji", () => {
+    const stats = computeCellTextStats("hello\n数据库🚀");
+    // 6 ("hello\n") + 3 CJK + 1 emoji code point = 10 chars (not 11 UTF-16 code units)
+    expect(stats.chars).toBe(10);
+    // "hello\n" (6) + 3 CJK (9) + emoji (4) = 19 UTF-8 bytes
+    expect(stats.bytes).toBe(19);
     expect(stats.lines).toBe(2);
     expect(computeCellTextStats("")).toEqual({ bytes: 0, chars: 0, lines: 0 });
   });

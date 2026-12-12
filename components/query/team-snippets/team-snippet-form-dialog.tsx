@@ -455,7 +455,7 @@ export function TeamSnippetFormDialog({
                     #{tag}
                     <button
                       type="button"
-                      aria-label={`Remove ${tag}`}
+                      aria-label={t("removeTagAria", { tag })}
                       onClick={() => removeTag(tag)}
                       className="rounded hover:text-destructive"
                     >

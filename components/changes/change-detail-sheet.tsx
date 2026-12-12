@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -73,8 +73,11 @@ export function ChangeDetailSheet({
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const queryClient = useQueryClient();
   const session = useOperatorSession();
   const currentUserId = session.identity?.userId;
+  const effectiveCanMutate = canMutate && !session.loading;
+  const effectiveIsAdmin = isAdmin && !session.loading;
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -85,8 +88,11 @@ export function ChangeDetailSheet({
     useState<ChangeCompleteOutcome>("completed");
   const [outcomeSummary, setOutcomeSummary] = useState("");
   const [cancelReason, setCancelReason] = useState("");
+  const actionCycleRef = useRef(0);
 
   useEffect(() => {
+    actionCycleRef.current += 1;
+    setBusyAction(null);
     setActionError(null);
     setFreezeOverride(false);
     setFreezeOverrideReason("");
@@ -95,6 +101,12 @@ export function ChangeDetailSheet({
     setOutcomeSummary("");
     setCancelReason("");
   }, [changeId, open]);
+
+  useEffect(() => {
+    return () => {
+      actionCycleRef.current += 1;
+    };
+  }, []);
 
   const query = useQuery({
     queryKey: ["change-detail", changeId],
@@ -105,18 +117,38 @@ export function ChangeDetailSheet({
   const change = query.data ?? null;
 
   async function runAction(
+    targetChangeId: number,
     actionKey: string,
     fn: () => Promise<ChangeRequest>,
     feedbackKey: string,
   ) {
+    const cycle = ++actionCycleRef.current;
     setActionError(null);
     setBusyAction(actionKey);
     try {
       const updated = await fn();
+      await Promise.all([
+        queryClient.invalidateQueries({
+          queryKey: ["change-detail", targetChangeId],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["changes"] }),
+      ]);
+      if (cycle !== actionCycleRef.current) return;
       setFreezeBlockedHint(false);
       onUpdated(updated, t(`feedback.${feedbackKey}`, { key: updated.changeKey }));
-      await query.refetch();
     } catch (err) {
+      if (
+        err instanceof ApiError &&
+        err.code === "change_sql_critical_ack_required"
+      ) {
+        void queryClient.invalidateQueries({
+          queryKey: ["change-detail", targetChangeId],
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["change-sql-prechecks", targetChangeId],
+        });
+      }
+      if (cycle !== actionCycleRef.current) return;
       if (err instanceof ApiError) {
         if (err.code === "change_freeze_active") {
           setFreezeBlockedHint(true);
@@ -126,7 +158,9 @@ export function ChangeDetailSheet({
         setActionError(tErrors("unexpected"));
       }
     } finally {
-      setBusyAction(null);
+      if (cycle === actionCycleRef.current) {
+        setBusyAction(null);
+      }
     }
   }
 
@@ -313,7 +347,7 @@ export function ChangeDetailSheet({
                 </div>
               ) : null}
 
-              {canMutate ? (
+              {effectiveCanMutate ? (
                 <div className="space-y-4 border-t border-border pt-4">
                   <h4 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                     {t("actionsTitle")}
@@ -339,6 +373,7 @@ export function ChangeDetailSheet({
                         disabled={busyAction !== null}
                         onClick={() =>
                           void runAction(
+                            change.id,
                             "submit",
                             () => submitChange(change.id),
                             "submitted",
@@ -359,11 +394,12 @@ export function ChangeDetailSheet({
                     <ChangeApproveControls
                       key={`${change.id}-${change.latestSqlPrecheck?.id ?? "none"}`}
                       change={change}
-                      isAdmin={isAdmin}
+                      isAdmin={effectiveIsAdmin}
                       currentUserId={currentUserId}
                       busyAction={busyAction}
                       onApprove={(input) =>
                         void runAction(
+                          change.id,
                           "approve",
                           () => approveChange(change.id, input),
                           "approved",
@@ -371,6 +407,7 @@ export function ChangeDetailSheet({
                       }
                       onReject={(reason) =>
                         void runAction(
+                          change.id,
                           "reject",
                           () => rejectChange(change.id, { reason }),
                           "rejected",
@@ -391,7 +428,7 @@ export function ChangeDetailSheet({
                         </div>
                       ) : null}
 
-                      {isAdmin ? (
+                      {effectiveIsAdmin ? (
                         <div className="space-y-2 rounded-md border border-border/80 bg-muted/20 p-2.5">
                           <label className="flex items-center gap-2 text-xs font-medium text-foreground">
                             <input
@@ -433,6 +470,7 @@ export function ChangeDetailSheet({
                         }
                         onClick={() =>
                           void runAction(
+                            change.id,
                             "start",
                             () =>
                               startChange(change.id, {
@@ -488,6 +526,7 @@ export function ChangeDetailSheet({
                           disabled={busyAction !== null}
                           onClick={() =>
                             void runAction(
+                              change.id,
                               "complete",
                               () =>
                                 completeChange(change.id, {
@@ -520,8 +559,7 @@ export function ChangeDetailSheet({
 
                   {change.status === "draft" ||
                   change.status === "pending_approval" ||
-                  change.status === "approved" ||
-                  change.status === "executing" ? (
+                  change.status === "approved" ? (
                     <div className="flex flex-wrap items-center gap-2 border-t border-border pt-3">
                       <Input
                         aria-label={t("fields.cancelReason")}
@@ -540,6 +578,7 @@ export function ChangeDetailSheet({
                         disabled={busyAction !== null}
                         onClick={() =>
                           void runAction(
+                            change.id,
                             "cancel",
                             () =>
                               cancelChange(change.id, {
@@ -563,7 +602,7 @@ export function ChangeDetailSheet({
               <ChangeSqlPrecheckPanel
                 key={change.id}
                 change={change}
-                canMutate={canMutate}
+                canMutate={effectiveCanMutate}
                 onPrecheckAttached={() => {
                   void query.refetch();
                 }}

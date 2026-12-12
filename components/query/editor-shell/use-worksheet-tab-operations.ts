@@ -12,6 +12,7 @@ import {
   type Worksheet,
   type WorksheetSession,
 } from "@/lib/worksheet-session";
+import { workspaceSnapshotFits } from "@/lib/worksheet-sql-file";
 import type { QueryTarget } from "@/types/query-target";
 import type { TeamSQLSnippet } from "@/types/team-sql-snippet";
 import type { WorksheetTab } from "./helpers";
@@ -32,7 +33,7 @@ function isWorksheetDirtyForClose(
 /**
  * Encapsulates multi-tab ergonomics (Duplicate, Close Others, Close Right,
  * Prev/Next cycling, Alt+Shift+* keyboard shortcuts) and non-executing Team SQL
- * Snippet insertion / new-tab opening.
+ * Snippet insertion / new-tab opening with workspace autosave budget checks.
  */
 export function useWorksheetTabOperations({
   session,
@@ -64,12 +65,14 @@ export function useWorksheetTabOperations({
       setWorksheetLimitReached(true);
       return;
     }
-    markLocalWorkspaceChanged();
-    const created = session.duplicate(session.activeId);
+    const created = session.duplicate(session.activeId, {
+      enforceWorkspaceBudget: true,
+    });
     if (!created) {
       setWorksheetLimitReached(true);
       return;
     }
+    markLocalWorkspaceChanged();
     setActiveTab("worksheet");
   }, [
     session,
@@ -151,47 +154,73 @@ export function useWorksheetTabOperations({
     requestCloseIds(rightIds);
   }, [session, requestCloseIds]);
 
-  // Inserting a team snippet NEVER auto-executes SQL.
+  // Inserting a team snippet NEVER auto-executes SQL. Returns false if the
+  // resulting draft would exceed the persisted workspace budget.
   const insertSnippetAtCursor = useCallback(
-    (snippet: TeamSQLSnippet) => {
-      setActiveTab("worksheet");
+    (snippet: TeamSQLSnippet): boolean => {
       const view = editorViewRef.current;
-      markLocalWorkspaceChanged();
-      if (view) {
-        insertIdentifierAtSelection(view, snippet.statement);
-        return;
+      const liveView = view && view.dom.isConnected ? view : null;
+      const active = session.active;
+
+      let proposedStatement: string;
+      if (liveView) {
+        const doc = liveView.state.doc.toString();
+        const range = liveView.state.selection.main;
+        proposedStatement =
+          doc.slice(0, range.from) + snippet.statement + doc.slice(range.to);
+      } else {
+        const current = active.statement;
+        proposedStatement =
+          current.trim() === "" || current.trim() === DEFAULT_STATEMENT
+            ? snippet.statement
+            : `${current}\n\n${snippet.statement}`;
       }
-      const current = session.active.statement;
-      const nextStatement =
-        current.trim() === "" || current.trim() === DEFAULT_STATEMENT
-          ? snippet.statement
-          : `${current}\n\n${snippet.statement}`;
-      session.editStatement(nextStatement);
+
+      const proposedSnapshot = session.persistedSnapshot().map((item) =>
+        item.id === active.id ? { ...item, statement: proposedStatement } : item,
+      );
+      if (!workspaceSnapshotFits(proposedSnapshot)) {
+        return false;
+      }
+
+      setActiveTab("worksheet");
+      markLocalWorkspaceChanged();
+      if (liveView) {
+        insertIdentifierAtSelection(liveView, snippet.statement);
+      } else {
+        session.editStatement(proposedStatement);
+      }
+      return true;
     },
     [session, editorViewRef, markLocalWorkspaceChanged, setActiveTab],
   );
 
-  // Opening a team snippet in a new tab NEVER auto-executes SQL.
+  // Opening a team snippet in a new tab NEVER auto-executes SQL. Returns false
+  // if MAX_WORKSHEETS is reached or the workspace autosave budget would overflow.
   const openSnippetInNewTab = useCallback(
-    (snippet: TeamSQLSnippet) => {
+    (snippet: TeamSQLSnippet): boolean => {
       if (session.list.length >= MAX_WORKSHEETS) {
         setWorksheetLimitReached(true);
-        return;
+        return false;
       }
-      markLocalWorkspaceChanged();
       const active = session.active;
-      const restored = session.restoreDraft({
-        targetId: active.targetResourceId,
-        statement: snippet.statement,
-        activeDatabase: active.activeDatabase,
-        activeSchema: active.activeSchema,
-      });
+      const restored = session.restoreDraft(
+        {
+          targetId: active.targetResourceId,
+          statement: snippet.statement,
+          activeDatabase: active.activeDatabase,
+          activeSchema: active.activeSchema,
+        },
+        { enforceWorkspaceBudget: true },
+      );
       if (!restored) {
         setWorksheetLimitReached(true);
-        return;
+        return false;
       }
+      markLocalWorkspaceChanged();
       session.rename(restored.id, snippet.name);
       setActiveTab("worksheet");
+      return true;
     },
     [
       session,

@@ -1,6 +1,6 @@
 "use client"; // allow: SIZE_OK — three editor themes (light/dark/high-contrast) + syntax highlighting are data, not logic
 
-import { useCallback, useMemo, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { sql } from "@codemirror/lang-sql";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
@@ -43,7 +43,7 @@ export type SqlCodeEditorProps = {
   engine?: string;
   onRun?: () => void;
   onFormat?: () => void;
-  onEditorView?: (view: EditorView) => void;
+  onEditorView?: (view: EditorView | null) => void;
   ariaLabel?: string;
   disabled?: boolean;
   /** Read-only mode: no editing, no completion, no shortcuts, aria-readonly on root. */
@@ -429,12 +429,21 @@ export function SqlCodeEditorClient({
   onStatementPositionChange,
 }: SqlCodeEditorProps) {
   const viewRef = useRef<EditorView | null>(null);
+  const onEditorViewRef = useRef(onEditorView);
+  onEditorViewRef.current = onEditorView;
   const resolvedTheme = resolveEditorTheme(themePreference);
 
   const handleCreateEditor = useCallback((view: EditorView) => {
     viewRef.current = view;
-    onEditorView?.(view);
-  }, [onEditorView]);
+    onEditorViewRef.current?.(view);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      viewRef.current = null;
+      onEditorViewRef.current?.(null);
+    };
+  }, []);
 
   const sqlCompletionSource = useCallback(
     (ctx: CompletionContext) => engine === "clickhouse"

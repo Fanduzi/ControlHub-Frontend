@@ -7,6 +7,7 @@ import { Check, TriangleAlert } from "lucide-react";
 import { CopyMorphIcon } from "@/components/motion/icon-morph";
 import {
   CellInspectorToolbar,
+  type ComparableCellOption,
   type PinnedCellSnapshot,
 } from "@/components/query/cell-inspector-toolbar";
 import { QueryResultJsonTree } from "@/components/query/query-result-json-tree";
@@ -55,6 +56,7 @@ const EMPTY_TREE_SEARCH = {
 export function QueryResultCellViewer({
   cell,
   pinnedCell: controlledPinnedCell,
+  comparableCells,
   onPinCell,
   onClearPinnedCell,
 }: {
@@ -65,6 +67,7 @@ export function QueryResultCellViewer({
     truncated?: boolean;
   } | null;
   pinnedCell?: PinnedCellSnapshot | null;
+  comparableCells?: readonly ComparableCellOption[];
   onPinCell?: (snapshot: PinnedCellSnapshot) => void;
   onClearPinnedCell?: () => void;
 }) {
@@ -89,6 +92,7 @@ export function QueryResultCellViewer({
   const value = cell?.value;
   const copyAllowed = cell?.copyAllowed !== false;
   const truncated = cell?.truncated === true;
+  const canCopyValue = Boolean(cell) && copyAllowed && !truncated;
 
   const formatted = useMemo(
     () => (open && value !== undefined ? formatResultJson(value) : null),
@@ -151,13 +155,13 @@ export function QueryResultCellViewer({
     activeMatchCount > 0 ? activeMatchIndex % activeMatchCount : 0;
 
   const cellDiff = useMemo(() => {
-    if (!open || !diffMode || !pinnedCell || !cell || !copyAllowed || truncated) {
+    if (!open || !diffMode || !pinnedCell || !cell || !canCopyValue) {
       return null;
     }
     const leftFormatted = formatResultJson(pinnedCell.value) ?? pinnedCell.value;
     const rightFormatted = formatted ?? cell.value;
     return computeCellTextDiff(leftFormatted, rightFormatted);
-  }, [open, diffMode, pinnedCell, cell, copyAllowed, truncated, formatted]);
+  }, [open, diffMode, pinnedCell, cell, canCopyValue, formatted]);
 
   const lineCount = useMemo(
     () => (displayedText.length === 0 ? 1 : displayedText.split(/\r\n?|\n/).length),
@@ -187,7 +191,7 @@ export function QueryResultCellViewer({
   }, []);
 
   async function handleCopyText(text: string) {
-    if (!cell || !copyAllowed) return;
+    if (!cell || !canCopyValue) return;
     const ok = await copyToClipboard(text);
     showCopyFeedback(ok);
   }
@@ -201,7 +205,6 @@ export function QueryResultCellViewer({
   }
 
   const hasModeSwitch = formatted !== null || jsonTree !== null;
-  const isJson = formatted !== null || minified !== null;
 
   let seenMatchCounter = 0;
 
@@ -216,8 +219,9 @@ export function QueryResultCellViewer({
         setDiffMode(false);
         setCopyStatus(null);
         clearCopyTimer();
-        if (!next && onPinCell === undefined) {
+        if (!next) {
           setLocalPinnedCell(null);
+          onClearPinnedCell?.();
         }
       }}
     >
@@ -328,8 +332,14 @@ export function QueryResultCellViewer({
                 type="button"
                 size="sm"
                 variant="outline"
-                disabled={!copyAllowed}
-                title={!copyAllowed ? t("copyNotAllowed") : undefined}
+                disabled={!canCopyValue}
+                title={
+                  !copyAllowed
+                    ? t("copyNotAllowed")
+                    : truncated
+                      ? t("copyTruncatedBlocked")
+                      : undefined
+                }
                 data-testid="result-cell-copy"
                 onClick={() => void handleCopyText(displayedText)}
               >
@@ -342,9 +352,11 @@ export function QueryResultCellViewer({
           <CellInspectorToolbar
             stats={stats}
             hints={hints}
-            isJson={isJson}
+            hasFormattedJson={formatted !== null}
+            hasMinifiedJson={minified !== null}
             copyAllowed={copyAllowed}
             truncated={truncated}
+            canCopyValue={canCopyValue}
             isTextMode={effectiveMode !== "tree"}
             showLineNumbers={showLineNumbers}
             wordWrap={wordWrap}
@@ -352,6 +364,7 @@ export function QueryResultCellViewer({
             activeMatchCount={activeMatchCount}
             activeMatchIndex={clampedMatchIndex}
             pinnedCell={pinnedCell}
+            comparableCells={comparableCells}
             diffMode={diffMode}
             onToggleLineNumbers={() => setShowLineNumbers((prev) => !prev)}
             onToggleWordWrap={() => setWordWrap((prev) => !prev)}
@@ -366,13 +379,17 @@ export function QueryResultCellViewer({
               setActiveMatchIndex((prev) => (prev + 1) % activeMatchCount);
             }}
             onCopyPrettyJson={() => {
-              if (formatted !== null) void handleCopyText(formatted);
+              if (canCopyValue && formatted !== null) {
+                void handleCopyText(formatted);
+              }
             }}
             onCopyMinifiedJson={() => {
-              if (minified !== null) void handleCopyText(minified);
+              if (canCopyValue && minified !== null) {
+                void handleCopyText(minified);
+              }
             }}
             onPinCurrentCell={() => {
-              if (!copyAllowed || truncated) return;
+              if (!canCopyValue) return;
               const snapshot = { name: cell.name, value: cell.value };
               if (onPinCell) {
                 onPinCell(snapshot);
@@ -380,14 +397,21 @@ export function QueryResultCellViewer({
                 setLocalPinnedCell(snapshot);
               }
             }}
+            onSelectComparableCell={(option) => {
+              if (!canCopyValue) return;
+              const snapshot = { name: option.name, value: option.value };
+              if (onPinCell) {
+                onPinCell(snapshot);
+              } else {
+                setLocalPinnedCell(snapshot);
+              }
+              setDiffMode(true);
+            }}
             onToggleDiffMode={() => setDiffMode((prev) => !prev)}
             onClearPinnedCell={() => {
               setDiffMode(false);
-              if (onClearPinnedCell) {
-                onClearPinnedCell();
-              } else {
-                setLocalPinnedCell(null);
-              }
+              setLocalPinnedCell(null);
+              onClearPinnedCell?.();
             }}
           />
 
@@ -447,7 +471,7 @@ export function QueryResultCellViewer({
               tree={jsonTree}
               searchQuery={searchQuery}
               searchResult={treeSearch}
-              copyAllowed={copyAllowed}
+              copyAllowed={canCopyValue}
               onCopyFeedback={showCopyFeedback}
             />
           ) : (

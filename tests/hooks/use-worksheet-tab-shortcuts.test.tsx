@@ -27,6 +27,12 @@ function ShortcutHarness({
         Focus target
       </button>
       <input data-testid="plain-input" />
+      <div
+        contentEditable
+        suppressContentEditableWarning
+        className="cm-content"
+        data-testid="cm-editable"
+      />
     </div>
   );
 }
@@ -146,6 +152,17 @@ describe("useWorksheetTabShortcuts", () => {
       dialog.remove();
     }
 
+    const cmEditable = getByTestId("cm-editable");
+    cmEditable.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        code: "KeyD",
+        key: "D",
+        altKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+
     expect(onNewTab).not.toHaveBeenCalled();
     expect(onDuplicateTab).not.toHaveBeenCalled();
     expect(onPreviousTab).not.toHaveBeenCalled();
@@ -186,5 +203,27 @@ describe("WorksheetSession duplicate and closeMany ergonomics", () => {
       expect(session.add(10)).not.toBeNull();
     }
     expect(session.duplicate(session.activeId)).toBeNull();
+  });
+
+  it("truncates long Unicode worksheet names to <= 120 code points and enforces workspace autosave budget on duplicate", () => {
+    let counter = 0;
+    const session = new WorksheetSession({
+      initialTargetId: 10,
+      createId: () => `u-${++counter}`,
+    });
+    const longUnicode = "🚀".repeat(120);
+    session.rename(session.activeId, longUnicode);
+    const dup = session.duplicate(session.activeId, {
+      enforceWorkspaceBudget: true,
+    });
+    expect(dup).not.toBeNull();
+    expect(Array.from(dup!.name).length).toBeLessThanOrEqual(120);
+    expect(dup!.name.endsWith(" (copy)")).toBe(true);
+
+    // Oversized statement (> 16 KiB) refuses budgeted duplicate
+    session.editStatement("SELECT '" + "x".repeat(17_000) + "'");
+    expect(
+      session.duplicate(session.activeId, { enforceWorkspaceBudget: true }),
+    ).toBeNull();
   });
 });

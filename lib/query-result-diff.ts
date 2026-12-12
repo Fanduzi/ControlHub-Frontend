@@ -28,7 +28,10 @@ export type ResultDiffCellStatus =
 export type ResultDiffExcludedReason = "masked" | "truncated";
 
 export type ResultDiffColumn = {
+  readonly key: string;
   readonly name: string;
+  readonly displayName: string;
+  readonly occurrence: number;
   readonly leftIndex: number | null;
   readonly rightIndex: number | null;
   readonly comparable: boolean;
@@ -76,40 +79,99 @@ const ROW_MARKERS: Record<ResultDiffRowStatus, ResultDiffRowMarker> = {
   unchanged: "=",
 };
 
-function firstColumnIndexByName(
-  columns: readonly QueryResultColumn[],
-): Map<string, number> {
-  const map = new Map<string, number>();
-  for (let i = 0; i < columns.length; i++) {
-    const name = columns[i]!.name;
-    if (!map.has(name)) {
-      map.set(name, i);
-    }
-  }
-  return map;
+function isCellTruncatedAt(
+  snapshot: ResultDiffSnapshot,
+  rowIndex: number,
+  colIndex: number,
+): boolean {
+  const flag = snapshot.cellTruncated[rowIndex]?.[colIndex];
+  // Fail closed: any missing/non-false truncation flag is treated as truncated.
+  return flag !== false;
 }
 
 /**
- * Returns column names that exist on both snapshots AND are copyable on both
- * sides. Masked or disclosure-blocked columns are never offered as join keys.
+ * Scrubs all non-copyable (masked/blocked) column values and all truncated cell
+ * values to `null` before pinning a snapshot in React memory. Column disclosure
+ * metadata and `cellTruncated` flags are preserved so the diff UI still labels
+ * those cells as excluded without ever retaining masked or truncated values.
+ */
+export function scrubSnapshotForPin(
+  snapshot: ResultDiffSnapshot,
+): ResultDiffSnapshot {
+  const boundedRows = snapshot.rows.slice(0, MAX_RESULT_DIFF_ROWS);
+  const boundedTruncated = snapshot.cellTruncated.slice(0, MAX_RESULT_DIFF_ROWS);
+  const copyableFlags = snapshot.columns.map((col) => isColumnCopyable(col));
+
+  const scrubbedRows = boundedRows.map((row, rowIndex) =>
+    snapshot.columns.map((_, colIndex) => {
+      if (!copyableFlags[colIndex]) return null;
+      if (boundedTruncated[rowIndex]?.[colIndex] !== false) return null;
+      return row[colIndex] ?? null;
+    }),
+  );
+
+  const normalizedTruncated = boundedRows.map((_, rowIndex) =>
+    snapshot.columns.map((_, colIndex) =>
+      boundedTruncated[rowIndex]?.[colIndex] !== false,
+    ),
+  );
+
+  return {
+    id: snapshot.id,
+    label: snapshot.label,
+    columns: snapshot.columns,
+    rows: scrubbedRows,
+    cellTruncated: normalizedTruncated,
+  };
+}
+
+function columnOccurrences(
+  columns: readonly QueryResultColumn[],
+): {
+  readonly keyToIndex: Map<string, number>;
+  readonly nameCounts: Map<string, number>;
+  readonly orderedKeys: Array<{ key: string; name: string; occurrence: number }>;
+} {
+  const keyToIndex = new Map<string, number>();
+  const nameCounts = new Map<string, number>();
+  const orderedKeys: Array<{ key: string; name: string; occurrence: number }> = [];
+
+  for (let i = 0; i < columns.length; i++) {
+    const name = columns[i]!.name;
+    const occ = nameCounts.get(name) ?? 0;
+    nameCounts.set(name, occ + 1);
+    const key = `${name}\u0000${occ}`;
+    keyToIndex.set(key, i);
+    orderedKeys.push({ key, name, occurrence: occ });
+  }
+  return { keyToIndex, nameCounts, orderedKeys };
+}
+
+/**
+ * Returns unambiguous column names that appear exactly once on both snapshots
+ * AND are copyable on both sides. Masked, disclosure-blocked, or repeated
+ * duplicate column names are never offered as join keys.
  */
 export function getComparableKeyColumns(
   left: ResultDiffSnapshot,
   right: ResultDiffSnapshot,
 ): string[] {
-  const rightMap = firstColumnIndexByName(right.columns);
-  const seen = new Set<string>();
+  const leftOcc = columnOccurrences(left.columns);
+  const rightOcc = columnOccurrences(right.columns);
   const result: string[] = [];
 
-  for (let i = 0; i < left.columns.length; i++) {
-    const leftCol = left.columns[i]!;
-    if (seen.has(leftCol.name)) continue;
-    seen.add(leftCol.name);
-    const rightIdx = rightMap.get(leftCol.name);
-    if (rightIdx === undefined) continue;
-    const rightCol = right.columns[rightIdx];
-    if (isColumnCopyable(leftCol) && isColumnCopyable(rightCol)) {
-      result.push(leftCol.name);
+  for (const { name, occurrence } of leftOcc.orderedKeys) {
+    if (occurrence !== 0) continue;
+    if (leftOcc.nameCounts.get(name) !== 1) continue;
+    if (rightOcc.nameCounts.get(name) !== 1) continue;
+    const leftIdx = leftOcc.keyToIndex.get(`${name}\u00000`);
+    const rightIdx = rightOcc.keyToIndex.get(`${name}\u00000`);
+    if (leftIdx === undefined || rightIdx === undefined) continue;
+    if (
+      isColumnCopyable(left.columns[leftIdx]) &&
+      isColumnCopyable(right.columns[rightIdx])
+    ) {
+      result.push(name);
     }
   }
   return result;
@@ -119,34 +181,37 @@ function buildAlignedColumns(
   left: ResultDiffSnapshot,
   right: ResultDiffSnapshot,
 ): ResultDiffColumn[] {
-  const leftMap = firstColumnIndexByName(left.columns);
-  const rightMap = firstColumnIndexByName(right.columns);
-  const orderedNames: string[] = [];
+  const leftOcc = columnOccurrences(left.columns);
+  const rightOcc = columnOccurrences(right.columns);
+  const combined: Array<{ key: string; name: string; occurrence: number }> = [];
   const seen = new Set<string>();
+  const maxCounts = new Map<string, number>();
 
-  for (const col of left.columns) {
-    if (!seen.has(col.name)) {
-      seen.add(col.name);
-      orderedNames.push(col.name);
+  for (const entry of [...leftOcc.orderedKeys, ...rightOcc.orderedKeys]) {
+    if (!seen.has(entry.key)) {
+      seen.add(entry.key);
+      combined.push(entry);
     }
-  }
-  for (const col of right.columns) {
-    if (!seen.has(col.name)) {
-      seen.add(col.name);
-      orderedNames.push(col.name);
-    }
+    maxCounts.set(
+      entry.name,
+      Math.max(maxCounts.get(entry.name) ?? 0, entry.occurrence + 1),
+    );
   }
 
-  return orderedNames.map((name) => {
-    const leftIndex = leftMap.get(name) ?? null;
-    const rightIndex = rightMap.get(name) ?? null;
+  return combined.map(({ key, name, occurrence }) => {
+    const leftIndex = leftOcc.keyToIndex.get(key) ?? null;
+    const rightIndex = rightOcc.keyToIndex.get(key) ?? null;
     const leftAllowed =
       leftIndex === null || isColumnCopyable(left.columns[leftIndex]);
     const rightAllowed =
       rightIndex === null || isColumnCopyable(right.columns[rightIndex]);
     const comparable = leftAllowed && rightAllowed;
+    const isDuplicated = (maxCounts.get(name) ?? 1) > 1;
     return {
+      key,
       name,
+      displayName: isDuplicated ? `${name} (${occurrence + 1})` : name,
+      occurrence,
       leftIndex,
       rightIndex,
       comparable,
@@ -161,21 +226,12 @@ function serializeKeyValue(value: QueryResultCellValue | undefined): string {
   return `${typeof value}:${String(value)}`;
 }
 
-function isCellTruncatedAt(
-  snapshot: ResultDiffSnapshot,
-  rowIndex: number,
-  colIndex: number,
-): boolean {
-  const flag = snapshot.cellTruncated[rowIndex]?.[colIndex];
-  // Fail closed: any missing/non-false truncation flag is treated as truncated.
-  return flag !== false;
-}
-
 /**
  * Pure client-side diff over two bounded delivered query result snapshots
- * (`<= 500` rows each). Strictly excludes masked/blocked columns and truncated
- * cells, performs O(N) positional or key-column alignment, and never writes to
- * browser storage.
+ * (`<= 500` rows each). Matches columns by `(name, occurrence)` so repeated
+ * headers compare accurately, strictly excludes masked/blocked columns and
+ * truncated cells, performs O(N) positional or unambiguous key-column
+ * alignment, and never writes to browser storage.
  */
 export function computeQueryResultDiff(
   left: ResultDiffSnapshot,
@@ -201,16 +257,18 @@ export function computeQueryResultDiff(
   }> = [];
 
   if (resolvedKeyColumn) {
-    const keyColDesc = columns.find((col) => col.name === resolvedKeyColumn)!;
+    const keyColDesc = columns.find(
+      (col) => col.name === resolvedKeyColumn && col.occurrence === 0,
+    )!;
     const leftKeyIdx = keyColDesc.leftIndex!;
     const rightKeyIdx = keyColDesc.rightIndex!;
 
     const leftBuckets = new Map<string, number[]>();
-    const leftUnkeyedIndices: number[] = [];
+    const leftTruncatedKeyIndices = new Set<number>();
 
     for (let li = 0; li < leftRows.length; li++) {
       if (isCellTruncatedAt(left, li, leftKeyIdx)) {
-        leftUnkeyedIndices.push(li);
+        leftTruncatedKeyIndices.add(li);
         continue;
       }
       const keyStr = serializeKeyValue(leftRows[li]?.[leftKeyIdx]);
@@ -262,7 +320,7 @@ export function computeQueryResultDiff(
 
     for (let li = 0; li < leftRows.length; li++) {
       if (leftConsumed.has(li)) continue;
-      const isTrunc = leftUnkeyedIndices.includes(li);
+      const isTrunc = leftTruncatedKeyIndices.has(li);
       const rawKeyVal = isTrunc ? undefined : leftRows[li]?.[leftKeyIdx];
       pairs.push({
         key: `left-only-${li}`,
@@ -304,13 +362,13 @@ export function computeQueryResultDiff(
         };
       }
 
-      const hasLeftCell =
-        pair.leftRowIndex !== null && col.leftIndex !== null;
+      const hasLeftCell = pair.leftRowIndex !== null && col.leftIndex !== null;
       const hasRightCell =
         pair.rightRowIndex !== null && col.rightIndex !== null;
 
       const leftTrunc =
-        hasLeftCell && isCellTruncatedAt(left, pair.leftRowIndex!, col.leftIndex!);
+        hasLeftCell &&
+        isCellTruncatedAt(left, pair.leftRowIndex!, col.leftIndex!);
       const rightTrunc =
         hasRightCell &&
         isCellTruncatedAt(right, pair.rightRowIndex!, col.rightIndex!);

@@ -86,6 +86,9 @@ export function ChangeSqlPrecheckPanel({
   const [selectedHistoryId, setSelectedHistoryId] = useState<number | null>(
     null,
   );
+  const [historyPage, setHistoryPage] = useState(1);
+  const [latestSnapshot, setLatestSnapshot] =
+    useState<ChangeSQLPrecheck | null>(null);
   const [busyMode, setBusyMode] = useState<"lint" | "attach" | null>(null);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelFeedback, setPanelFeedback] = useState<string | null>(null);
@@ -103,15 +106,21 @@ export function ChangeSqlPrecheckPanel({
   }, [change.id]);
 
   const historyQuery = useQuery({
-    queryKey: ["change-sql-prechecks", change.id],
+    queryKey: ["change-sql-prechecks", change.id, historyPage],
     queryFn: ({ signal }) =>
-      listChangeSqlPrechecks(change.id, { page: 1, pageSize: 20 }, { signal }),
+      listChangeSqlPrechecks(
+        change.id,
+        { page: historyPage, pageSize: 20 },
+        { signal },
+      ),
     retry: false,
   });
 
   const targetsQuery = useQuery({
     queryKey: ["sql-precheck-targets"],
-    enabled: canMutate && (change.status === "draft" || change.status === "pending_approval"),
+    enabled:
+      canMutate &&
+      (change.status === "draft" || change.status === "pending_approval"),
     queryFn: async ({ signal }) => {
       try {
         const res = await getQueryTargets({ page: 1, pageSize: 100 }, { signal });
@@ -128,23 +137,44 @@ export function ChangeSqlPrecheckPanel({
     () => historyQuery.data?.items ?? [],
     [historyQuery.data?.items],
   );
-  const latestAttached = historyItems[0] ?? null;
+  const pageOneLatest = historyPage === 1 ? (historyItems[0] ?? null) : null;
+
+  // Preserve the newest attached precheck independently of history pagination so
+  // navigating to page 2+ never loses the authoritative latest SQL evidence.
+  useEffect(() => {
+    if (historyPage === 1 && pageOneLatest) {
+      setLatestSnapshot(pageOneLatest);
+    } else if (historyPage === 1 && historyQuery.isSuccess && !pageOneLatest) {
+      setLatestSnapshot(null);
+    }
+  }, [historyPage, pageOneLatest, historyQuery.isSuccess]);
+
+  const latestAttached = pageOneLatest ?? latestSnapshot;
 
   const isDraft = change.status === "draft";
   const isPendingApproval = change.status === "pending_approval";
-  const pendingHasLatest = Boolean(latestAttached || change.latestSqlPrecheck);
-  const canAttach =
-    canMutate && (isDraft || (isPendingApproval && pendingHasLatest));
-  const isSqlLockedToLatest = isPendingApproval && Boolean(latestAttached);
+  const pendingMatchesLatestSummary =
+    latestAttached !== null &&
+    (!change.latestSqlPrecheck ||
+      (latestAttached.id === change.latestSqlPrecheck.id &&
+        latestAttached.sqlSha256 === change.latestSqlPrecheck.sqlSha256));
+  const pendingReady =
+    isPendingApproval &&
+    !historyQuery.isPending &&
+    !historyQuery.isError &&
+    pendingMatchesLatestSummary;
+  const canAttach = canMutate && (isDraft || pendingReady);
+  const isSqlLockedToLatest = isPendingApproval;
 
   // When inspecting a pending_approval change that already has an attached
   // precheck, pre-fill the editor with the exact latest attached SQL & engine
-  // so operators can immediately re-run live impact verification against the
-  // locked sqlSha256 without hitting 409 change_invalid_transition.
+  // so operators can re-run live impact verification against the locked
+  // sqlSha256 without hitting 409 change_invalid_transition.
   useEffect(() => {
     if (
       isPendingApproval &&
       latestAttached &&
+      pendingMatchesLatestSummary &&
       hydratedPendingRef.current !== latestAttached.id
     ) {
       hydratedPendingRef.current = latestAttached.id;
@@ -156,7 +186,12 @@ export function ChangeSqlPrecheckPanel({
         setTargetResourceId(String(latestAttached.targetResourceId));
       }
     }
-  }, [isPendingApproval, latestAttached, change.resourceId]);
+  }, [
+    isPendingApproval,
+    latestAttached,
+    pendingMatchesLatestSummary,
+    change.resourceId,
+  ]);
 
   const compatibleTargets = useMemo(() => {
     const raw = targetsQuery.data ?? [];
@@ -223,7 +258,13 @@ export function ChangeSqlPrecheckPanel({
   }
 
   async function handleAttachPrecheck() {
-    if (!canAttach || sqlEmpty || bytesExceeded) return;
+    if (!canAttach || bytesExceeded) return;
+    const submitEngine =
+      isPendingApproval && latestAttached ? latestAttached.engine : engine;
+    const submitSql =
+      isPendingApproval && latestAttached ? latestAttached.sqlText : sqlText;
+    if (submitSql.trim().length === 0) return;
+
     setPanelError(null);
     setPanelFeedback(null);
     setBusyMode("attach");
@@ -231,24 +272,32 @@ export function ChangeSqlPrecheckPanel({
     const parsedTarget = effectiveTargetId
       ? Number.parseInt(effectiveTargetId, 10)
       : undefined;
+    const hasValidTarget =
+      typeof parsedTarget === "number" &&
+      Number.isInteger(parsedTarget) &&
+      parsedTarget > 0;
     try {
       const created = await attachChangeSqlPrecheck(
         change.id,
         {
-          engine,
-          sql: sqlText,
-          ...(parsedTarget && Number.isInteger(parsedTarget) && parsedTarget > 0
-            ? { targetResourceId: parsedTarget }
-            : {}),
-          ...(database.trim() ? { database: database.trim() } : {}),
-          ...(engine === "postgresql" && schema.trim()
-            ? { schema: schema.trim() }
+          engine: submitEngine,
+          sql: submitSql,
+          ...(hasValidTarget
+            ? {
+                targetResourceId: parsedTarget,
+                ...(database.trim() ? { database: database.trim() } : {}),
+                ...(submitEngine === "postgresql" && schema.trim()
+                  ? { schema: schema.trim() }
+                  : {}),
+              }
             : {}),
         },
         { signal },
       );
       if (gen !== requestGenRef.current || signal.aborted) return;
       setPreviewResult(null);
+      setLatestSnapshot(created);
+      setHistoryPage(1);
       setSelectedHistoryId(created.id);
       setPanelFeedback(
         t("attachedFeedback", {
@@ -309,9 +358,13 @@ export function ChangeSqlPrecheckPanel({
             >
               <ShieldAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />
               <span>
-                {pendingHasLatest
-                  ? t("pendingApprovalHint", { sha: lockedSha.slice(0, 12) })
-                  : t("pendingApprovalNoBaseHint")}
+                {historyQuery.isPending
+                  ? t("historyLoading")
+                  : historyQuery.isError
+                    ? t("historyError")
+                    : pendingReady
+                      ? t("pendingApprovalHint", { sha: lockedSha.slice(0, 12) })
+                      : t("pendingApprovalNoBaseHint")}
               </span>
             </div>
           ) : !isDraft ? (
@@ -328,9 +381,15 @@ export function ChangeSqlPrecheckPanel({
                 aria-label={t("engineLabel")}
                 value={engine}
                 disabled={busyMode !== null || isSqlLockedToLatest}
-                onChange={(e) =>
-                  setEngine(e.target.value as SQLPrecheckEngine)
-                }
+                onChange={(e) => {
+                  const nextEngine = e.target.value as SQLPrecheckEngine;
+                  setEngine(nextEngine);
+                  setPreviewResult(null);
+                  setPanelError(null);
+                  if (nextEngine !== "postgresql") {
+                    setSchema("");
+                  }
+                }}
                 className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
               >
                 <option value="mysql">{t("engineMysql")}</option>
@@ -345,7 +404,11 @@ export function ChangeSqlPrecheckPanel({
                 aria-label={t("targetLabel")}
                 value={effectiveTargetId}
                 disabled={busyMode !== null || !canAttach}
-                onChange={(e) => setTargetResourceId(e.target.value)}
+                onChange={(e) => {
+                  setTargetResourceId(e.target.value);
+                  setDatabase("");
+                  setSchema("");
+                }}
                 className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
               >
                 <option value="">{t("targetNone")}</option>
@@ -436,7 +499,11 @@ export function ChangeSqlPrecheckPanel({
               value={sqlText}
               readOnly={isSqlLockedToLatest}
               disabled={busyMode !== null}
-              onChange={(e) => setSqlText(e.target.value)}
+              onChange={(e) => {
+                setSqlText(e.target.value);
+                setPreviewResult(null);
+                setPanelError(null);
+              }}
               placeholder={t("sqlPlaceholder")}
               rows={5}
               className="font-mono text-xs"
@@ -569,6 +636,10 @@ export function ChangeSqlPrecheckPanel({
         approvedPrecheckId={change.approvedSqlPrecheckId}
         locale={locale}
         canLoadIntoEditor={canMutate && isDraft}
+        isLoading={historyQuery.isPending}
+        isError={historyQuery.isError}
+        pageInfo={historyQuery.data?.pageInfo ?? null}
+        onPageChange={(nextPage) => setHistoryPage(nextPage)}
         onSelect={(item) => {
           setPreviewResult(null);
           setSelectedHistoryId(item.id);
@@ -577,6 +648,7 @@ export function ChangeSqlPrecheckPanel({
           setEngine(item.engine);
           setSqlText(item.sqlText);
           setPreviewResult(null);
+          setPanelError(null);
           setSelectedHistoryId(item.id);
         }}
       />

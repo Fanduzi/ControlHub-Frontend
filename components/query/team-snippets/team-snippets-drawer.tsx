@@ -37,17 +37,18 @@ import {
 } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
-import { isGlobalAdminIdentity } from "@/types/operator-session";
 import { ApiError } from "@/services/api-client";
 import {
   deleteTeamSqlSnippet,
   listTeamSqlSnippets,
 } from "@/services/team-sql-snippets";
 import { listPublicTeams } from "@/services/teams";
+import { isGlobalAdminIdentity } from "@/types/operator-session";
 import type { PageInfo } from "@/types/resource";
 import type { TeamSummary } from "@/types/team";
 import {
   TEAM_SNIPPET_ENGINES,
+  TEAM_SNIPPET_TAG_PATTERN,
   type TeamSQLSnippet,
   type TeamSQLSnippetEngine,
 } from "@/types/team-sql-snippet";
@@ -59,8 +60,17 @@ export type TeamSnippetsDrawerProps = {
   activeEngine?: string;
   activeStatement?: string;
   canInsertSql: boolean;
-  onInsertAtCursor: (snippet: TeamSQLSnippet) => void;
-  onOpenInNewTab: (snippet: TeamSQLSnippet) => void;
+  onInsertAtCursor: (snippet: TeamSQLSnippet) => boolean | void;
+  onOpenInNewTab: (snippet: TeamSQLSnippet) => boolean | void;
+};
+
+const EMPTY_PAGE_INFO: PageInfo = {
+  page: 1,
+  pageSize: 20,
+  totalItems: 0,
+  totalPages: 1,
+  hasNextPage: false,
+  hasPreviousPage: false,
 };
 
 function normalizeSnippetEngine(
@@ -80,8 +90,9 @@ function normalizeSnippetEngine(
 
 /**
  * Governed Team SQL Snippet Library drawer mounted in the Query Workbench.
- * Fetches snippets lazily when opened (with AbortController & monotonic
- * generation token race guards). Insertion NEVER auto-executes SQL.
+ * Fetches snippets lazily when opened with AbortController + monotonic
+ * generation token race guards, clears stale items on close/error, validates
+ * filter syntax before issuing requests, and NEVER auto-executes SQL.
  */
 export function TeamSnippetsDrawer({
   open: controlledOpen,
@@ -96,9 +107,10 @@ export function TeamSnippetsDrawer({
   const tErrors = useTranslations("errors");
   const session = useOperatorSession();
 
-  const role = session.identity?.role;
+  const role = session.loading ? null : (session.identity?.role ?? null);
   const canMutate = role === "admin" || role === "editor";
-  const canManageGlobal = isGlobalAdminIdentity(session.identity);
+  const canManageGlobal =
+    !session.loading && isGlobalAdminIdentity(session.identity);
 
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen !== undefined ? controlledOpen : internalOpen;
@@ -114,20 +126,15 @@ export function TeamSnippetsDrawer({
   );
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [engineFilter, setEngineFilter] = useState<"" | TeamSQLSnippetEngine>("");
+  const [engineFilter, setEngineFilter] = useState<"" | TeamSQLSnippetEngine>(
+    "",
+  );
   const [teamFilter, setTeamFilter] = useState("");
   const [tagFilter, setTagFilter] = useState("");
   const [page, setPage] = useState(1);
 
   const [items, setItems] = useState<TeamSQLSnippet[]>([]);
-  const [pageInfo, setPageInfo] = useState<PageInfo>({
-    page: 1,
-    pageSize: 20,
-    totalItems: 0,
-    totalPages: 1,
-    hasNextPage: false,
-    hasPreviousPage: false,
-  });
+  const [pageInfo, setPageInfo] = useState<PageInfo>(EMPTY_PAGE_INFO);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [loading, setLoading] = useState(false);
   const [drawerError, setDrawerError] = useState<string | null>(null);
@@ -142,57 +149,136 @@ export function TeamSnippetsDrawer({
 
   const fetchGenRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const openRef = useRef(open);
+  openRef.current = open;
 
-  const loadSnippets = useCallback(async () => {
-    fetchAbortRef.current?.abort();
-    const controller = new AbortController();
-    fetchAbortRef.current = controller;
-    const gen = ++fetchGenRef.current;
+  const filtersRef = useRef({
+    engineFilter,
+    teamFilter,
+    tagFilter,
+    searchQuery,
+    page,
+  });
+  filtersRef.current = {
+    engineFilter,
+    teamFilter,
+    tagFilter,
+    searchQuery,
+    page,
+  };
 
-    setLoading(true);
-    setDrawerError(null);
+  const trimmedTag = tagFilter.trim().toLowerCase();
+  const tagFilterInvalid =
+    trimmedTag.length > 0 && !TEAM_SNIPPET_TAG_PATTERN.test(trimmedTag);
 
-    const parsedTeam = teamFilter ? Number.parseInt(teamFilter, 10) : undefined;
-    try {
-      const response = await listTeamSqlSnippets(
-        {
-          ...(engineFilter ? { engine: engineFilter } : {}),
-          ...(parsedTeam && Number.isInteger(parsedTeam)
-            ? { teamId: parsedTeam }
-            : {}),
-          ...(tagFilter.trim() ? { tag: tagFilter.trim().toLowerCase() } : {}),
-          ...(searchQuery.trim() ? { q: searchQuery.trim() } : {}),
-          page,
-          pageSize: 20,
-        },
-        { signal: controller.signal },
-      );
-      if (gen !== fetchGenRef.current || controller.signal.aborted) return;
-      setItems(response.items);
-      setPageInfo(response.pageInfo);
-    } catch (err) {
-      if (gen !== fetchGenRef.current || controller.signal.aborted) return;
-      setDrawerError(
-        err instanceof ApiError
-          ? controlledErrorCopy(tErrors, err)
-          : tErrors("unexpected"),
-      );
-    } finally {
-      if (gen === fetchGenRef.current) {
+  const loadSnippets = useCallback(
+    async (pageOverride?: number) => {
+      if (!openRef.current) return;
+      const active = filtersRef.current;
+      const targetPage = pageOverride ?? active.page;
+      const normalizedTag = active.tagFilter.trim().toLowerCase();
+
+      fetchAbortRef.current?.abort();
+      const controller = new AbortController();
+      fetchAbortRef.current = controller;
+      const gen = ++fetchGenRef.current;
+
+      if (
+        normalizedTag.length > 0 &&
+        !TEAM_SNIPPET_TAG_PATTERN.test(normalizedTag)
+      ) {
+        setItems([]);
+        setPageInfo(EMPTY_PAGE_INFO);
         setLoading(false);
+        return;
       }
-    }
-  }, [engineFilter, teamFilter, tagFilter, searchQuery, page, tErrors]);
+
+      setLoading(true);
+      setDrawerError(null);
+
+      const parsedTeam = active.teamFilter
+        ? Number.parseInt(active.teamFilter, 10)
+        : undefined;
+      const boundedQuery = Array.from(active.searchQuery.trim())
+        .slice(0, 128)
+        .join("");
+      try {
+        const response = await listTeamSqlSnippets(
+          {
+            ...(active.engineFilter ? { engine: active.engineFilter } : {}),
+            ...(parsedTeam && Number.isInteger(parsedTeam)
+              ? { teamId: parsedTeam }
+              : {}),
+            ...(normalizedTag ? { tag: normalizedTag } : {}),
+            ...(boundedQuery ? { q: boundedQuery } : {}),
+            page: targetPage,
+            pageSize: 20,
+          },
+          { signal: controller.signal },
+        );
+        if (
+          gen !== fetchGenRef.current ||
+          controller.signal.aborted ||
+          !openRef.current
+        ) {
+          return;
+        }
+        setItems(response.items);
+        setPageInfo(response.pageInfo);
+      } catch (err) {
+        if (
+          gen !== fetchGenRef.current ||
+          controller.signal.aborted ||
+          !openRef.current
+        ) {
+          return;
+        }
+        setItems([]);
+        setPageInfo(EMPTY_PAGE_INFO);
+        setDrawerError(
+          err instanceof ApiError
+            ? controlledErrorCopy(tErrors, err)
+            : tErrors("unexpected"),
+        );
+      } finally {
+        if (gen === fetchGenRef.current) {
+          setLoading(false);
+        }
+      }
+    },
+    [tErrors],
+  );
 
   useEffect(() => {
     if (!open) {
       fetchGenRef.current += 1;
       fetchAbortRef.current?.abort();
       fetchAbortRef.current = null;
+      setItems([]);
+      setPageInfo(EMPTY_PAGE_INFO);
+      setDrawerError(null);
+      setFeedback(null);
+      setLoading(false);
       return;
     }
     void loadSnippets();
-  }, [open, loadSnippets]);
+  }, [
+    open,
+    engineFilter,
+    teamFilter,
+    tagFilter,
+    searchQuery,
+    page,
+    loadSnippets,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      fetchGenRef.current += 1;
+      fetchAbortRef.current?.abort();
+      fetchAbortRef.current = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -214,11 +300,17 @@ export function TeamSnippetsDrawer({
     setDeleting(true);
     setDrawerError(null);
     const target = deleteTarget;
+    const shouldStepBackPage = items.length <= 1 && page > 1;
+    const nextPage = shouldStepBackPage ? page - 1 : page;
     try {
       await deleteTeamSqlSnippet(target.id);
       setDeleteTarget(null);
       setFeedback(t("deletedFeedback", { name: target.name }));
-      await loadSnippets();
+      if (shouldStepBackPage) {
+        setPage(nextPage);
+      } else {
+        await loadSnippets(nextPage);
+      }
     } catch (err) {
       setDeleteTarget(null);
       setDrawerError(
@@ -241,6 +333,7 @@ export function TeamSnippetsDrawer({
               variant="ghost"
               size="sm"
               className="shrink-0"
+              aria-label={t("triggerButton")}
               data-testid="team-snippets-trigger"
             />
           }
@@ -297,6 +390,7 @@ export function TeamSnippetsDrawer({
                   data-testid="team-snippets-search"
                   aria-label={t("searchPlaceholder")}
                   placeholder={t("searchPlaceholder")}
+                  maxLength={128}
                   value={searchQuery}
                   onChange={(e) => {
                     setSearchQuery(e.target.value);
@@ -306,17 +400,29 @@ export function TeamSnippetsDrawer({
                 />
               </div>
 
-              <Input
-                data-testid="team-snippets-tag-filter"
-                aria-label={t("tagFilterPlaceholder")}
-                placeholder={t("tagFilterPlaceholder")}
-                value={tagFilter}
-                onChange={(e) => {
-                  setTagFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="h-8 font-mono text-xs"
-              />
+              <div className="space-y-1">
+                <Input
+                  data-testid="team-snippets-tag-filter"
+                  aria-label={t("tagFilterPlaceholder")}
+                  placeholder={t("tagFilterPlaceholder")}
+                  maxLength={32}
+                  value={tagFilter}
+                  onChange={(e) => {
+                    setTagFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="h-8 font-mono text-xs"
+                />
+                {tagFilterInvalid ? (
+                  <p
+                    role="alert"
+                    data-testid="team-snippets-tag-invalid"
+                    className="text-[11px] text-destructive"
+                  >
+                    {t("tagFilterInvalid")}
+                  </p>
+                ) : null}
+              </div>
 
               <select
                 data-testid="team-snippets-engine-filter"
@@ -354,7 +460,7 @@ export function TeamSnippetsDrawer({
                     </option>
                   ))}
                 </select>
-                {(searchQuery || engineFilter || teamFilter || tagFilter) ? (
+                {searchQuery || engineFilter || teamFilter || tagFilter ? (
                   <Button
                     type="button"
                     size="sm"
@@ -425,7 +531,10 @@ export function TeamSnippetsDrawer({
                         <span className="font-semibold text-foreground">
                           {snippet.name}
                         </span>
-                        <Badge variant="outline" className="font-mono text-[10px]">
+                        <Badge
+                          variant="outline"
+                          className="font-mono text-[10px]"
+                        >
                           {snippet.engineType}
                         </Badge>
                         {snippet.isGlobal ? (
@@ -479,10 +588,16 @@ export function TeamSnippetsDrawer({
                           data-testid={`team-snippet-insert-${snippet.id}`}
                           className="h-7 px-2 text-xs"
                           onClick={() => {
-                            onInsertAtCursor(snippet);
-                            setFeedback(
-                              t("insertedFeedback", { name: snippet.name }),
-                            );
+                            setDrawerError(null);
+                            setFeedback(null);
+                            const ok = onInsertAtCursor(snippet);
+                            if (ok === false) {
+                              setDrawerError(t("insertBlockedWorkspace"));
+                            } else {
+                              setFeedback(
+                                t("insertedFeedback", { name: snippet.name }),
+                              );
+                            }
                           }}
                         >
                           <CornerDownLeft className="mr-1 size-3" aria-hidden />
@@ -496,10 +611,16 @@ export function TeamSnippetsDrawer({
                           data-testid={`team-snippet-open-tab-${snippet.id}`}
                           className="h-7 px-2 text-xs"
                           onClick={() => {
-                            onOpenInNewTab(snippet);
-                            setFeedback(
-                              t("openedTabFeedback", { name: snippet.name }),
-                            );
+                            setDrawerError(null);
+                            setFeedback(null);
+                            const ok = onOpenInNewTab(snippet);
+                            if (ok === false) {
+                              setDrawerError(t("openTabBlockedLimit"));
+                            } else {
+                              setFeedback(
+                                t("openedTabFeedback", { name: snippet.name }),
+                              );
+                            }
                           }}
                         >
                           <FilePlus2 className="mr-1 size-3" aria-hidden />

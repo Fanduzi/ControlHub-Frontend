@@ -134,8 +134,8 @@ export function WorksheetTabBar({
   resolvedSchema: string | null;
   teamSnippetsOpen: boolean;
   onTeamSnippetsOpenChange: (open: boolean) => void;
-  onInsertTeamSnippet: (snippet: TeamSQLSnippet) => void;
-  onOpenTeamSnippetInNewTab: (snippet: TeamSQLSnippet) => void;
+  onInsertTeamSnippet: (snippet: TeamSQLSnippet) => boolean;
+  onOpenTeamSnippetInNewTab: (snippet: TeamSQLSnippet) => boolean;
   onActivateWorksheet: (id: string) => void;
   onAddWorksheet: () => void;
   onDuplicateWorksheet: () => void;
@@ -161,7 +161,11 @@ export function WorksheetTabBar({
         role="tablist"
         aria-label={t("editor.worksheetTab")}
       >
-        {worksheets.map((ws) => (
+        {worksheets.map((ws) => {
+          const wsTarget = showTargetPills
+            ? targetsById.get(ws.targetResourceId)
+            : undefined;
+          return (
           <button
             key={ws.id}
             type="button"
@@ -169,6 +173,11 @@ export function WorksheetTabBar({
             role="tab"
             aria-selected={ws.id === activeWorksheetId}
             aria-controls={ws.id === activeWorksheetId ? "worksheet-content" : undefined}
+            aria-description={
+              wsTarget
+                ? `${wsTarget.connectionContext.engine} · ${wsTarget.displayName}`
+                : undefined
+            }
             tabIndex={ws.id === activeWorksheetId ? 0 : -1}
             className={cn(
               "cursor-pointer rounded-t-md border px-3 py-1.5 text-sm transition-colors duration-[var(--motion-tactile)] ease-[var(--ease-tactile)]",
@@ -245,7 +254,8 @@ export function WorksheetTabBar({
               </span>
             )}
           </button>
-        ))}
+          );
+        })}
       </div>
       <button
         type="button"

@@ -25,12 +25,21 @@ export type PinnedCellSnapshot = {
   readonly value: string;
 };
 
+export type ComparableCellOption = {
+  readonly id: string;
+  readonly label: string;
+  readonly name: string;
+  readonly value: string;
+};
+
 export type CellInspectorToolbarProps = {
   stats: CellTextStats;
   hints: readonly CellStructuralHint[];
-  isJson: boolean;
+  hasFormattedJson: boolean;
+  hasMinifiedJson: boolean;
   copyAllowed: boolean;
   truncated: boolean;
+  canCopyValue: boolean;
   isTextMode: boolean;
   showLineNumbers: boolean;
   wordWrap: boolean;
@@ -38,6 +47,7 @@ export type CellInspectorToolbarProps = {
   activeMatchCount: number;
   activeMatchIndex: number;
   pinnedCell: PinnedCellSnapshot | null;
+  comparableCells?: readonly ComparableCellOption[];
   diffMode: boolean;
   onToggleLineNumbers: () => void;
   onToggleWordWrap: () => void;
@@ -46,6 +56,7 @@ export type CellInspectorToolbarProps = {
   onCopyPrettyJson: () => void;
   onCopyMinifiedJson: () => void;
   onPinCurrentCell: () => void;
+  onSelectComparableCell?: (option: ComparableCellOption) => void;
   onToggleDiffMode: () => void;
   onClearPinnedCell: () => void;
 };
@@ -60,9 +71,11 @@ const HINT_KEY_MAP: Record<CellStructuralHint, string> = {
 export function CellInspectorToolbar({
   stats,
   hints,
-  isJson,
+  hasFormattedJson,
+  hasMinifiedJson,
   copyAllowed,
   truncated,
+  canCopyValue,
   isTextMode,
   showLineNumbers,
   wordWrap,
@@ -70,6 +83,7 @@ export function CellInspectorToolbar({
   activeMatchCount,
   activeMatchIndex,
   pinnedCell,
+  comparableCells = [],
   diffMode,
   onToggleLineNumbers,
   onToggleWordWrap,
@@ -78,11 +92,12 @@ export function CellInspectorToolbar({
   onCopyPrettyJson,
   onCopyMinifiedJson,
   onPinCurrentCell,
+  onSelectComparableCell,
   onToggleDiffMode,
   onClearPinnedCell,
 }: CellInspectorToolbarProps) {
   const t = useTranslations("queryWorkbench.result");
-  const canPinOrDiff = copyAllowed && !truncated;
+  const showJsonCopyButtons = hasFormattedJson || hasMinifiedJson;
 
   return (
     <div className="space-y-2" data-testid="cell-inspector-toolbar">
@@ -203,14 +218,14 @@ export function CellInspectorToolbar({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        {isJson ? (
+        {showJsonCopyButtons ? (
           <>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              disabled={!copyAllowed}
-              title={!copyAllowed ? t("copyNotAllowed") : undefined}
+              disabled={!canCopyValue || !hasFormattedJson}
+              title={!canCopyValue ? t("copyNotAllowed") : undefined}
               data-testid="result-cell-copy-pretty"
               className="h-7 px-2 text-xs"
               onClick={onCopyPrettyJson}
@@ -222,8 +237,8 @@ export function CellInspectorToolbar({
               type="button"
               size="sm"
               variant="outline"
-              disabled={!copyAllowed}
-              title={!copyAllowed ? t("copyNotAllowed") : undefined}
+              disabled={!canCopyValue || !hasMinifiedJson}
+              title={!canCopyValue ? t("copyNotAllowed") : undefined}
               data-testid="result-cell-copy-minified"
               className="h-7 px-2 text-xs"
               onClick={onCopyMinifiedJson}
@@ -238,7 +253,7 @@ export function CellInspectorToolbar({
           type="button"
           size="sm"
           variant="outline"
-          disabled={!canPinOrDiff}
+          disabled={!canCopyValue}
           title={
             !copyAllowed
               ? t("copyNotAllowed")
@@ -254,6 +269,26 @@ export function CellInspectorToolbar({
           {t("cellPinToDiff")}
         </Button>
 
+        {canCopyValue && comparableCells.length > 0 && onSelectComparableCell ? (
+          <select
+            aria-label={t("cellCompareSelectLabel")}
+            data-testid="result-cell-compare-select"
+            value=""
+            onChange={(e) => {
+              const found = comparableCells.find((item) => item.id === e.target.value);
+              if (found) onSelectComparableCell(found);
+            }}
+            className="h-7 max-w-52 truncate rounded-md border border-input bg-background px-2 text-xs text-foreground"
+          >
+            <option value="">{t("cellCompareSelectPlaceholder")}</option>
+            {comparableCells.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
+        ) : null}
+
         {pinnedCell ? (
           <>
             <Badge
@@ -267,7 +302,7 @@ export function CellInspectorToolbar({
               type="button"
               size="sm"
               variant={diffMode ? "secondary" : "outline"}
-              disabled={!canPinOrDiff}
+              disabled={!canCopyValue}
               data-testid="result-cell-compare-pinned"
               className="h-7 px-2 text-xs"
               onClick={onToggleDiffMode}

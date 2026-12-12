@@ -326,7 +326,10 @@ export class WorksheetSession {
     this.notify();
   }
 
-  duplicate(id: string): Worksheet | null {
+  duplicate(
+    id: string,
+    options?: { readonly enforceWorkspaceBudget?: boolean },
+  ): Worksheet | null {
     if (this.worksheets.length >= MAX_WORKSHEETS) return null;
     const sourceIndex = this.worksheets.findIndex((ws) => ws.id === id);
     if (sourceIndex === -1) return null;
@@ -334,10 +337,23 @@ export class WorksheetSession {
     const base = this.newWorksheet(source.targetResourceId);
     if (!base) return null;
 
-    let copyName = `${source.name} (copy)`;
+    const buildBoundedCopyName = (suffixText: string): string => {
+      const maxBaseCodePoints = Math.max(
+        1,
+        120 - Array.from(suffixText).length,
+      );
+      const baseChars = Array.from(source.name);
+      const truncatedBase =
+        baseChars.length > maxBaseCodePoints
+          ? baseChars.slice(0, maxBaseCodePoints).join("").trimEnd()
+          : source.name;
+      return `${truncatedBase || "Worksheet"}${suffixText}`;
+    };
+
+    let copyName = buildBoundedCopyName(" (copy)");
     let suffix = 2;
     while (this.hasWorksheetName(copyName)) {
-      copyName = `${source.name} (copy ${suffix})`;
+      copyName = buildBoundedCopyName(` (copy ${suffix})`);
       suffix += 1;
     }
 
@@ -357,6 +373,16 @@ export class WorksheetSession {
         : {}),
     };
 
+    if (
+      options?.enforceWorkspaceBudget &&
+      !workspaceSnapshotFits([
+        ...this.persistedSnapshot(),
+        toPersistedWorksheet(duplicated),
+      ])
+    ) {
+      return null;
+    }
+
     this.nextIndex = base.index;
     const nextList = [...this.worksheets];
     nextList.splice(sourceIndex + 1, 0, duplicated);
@@ -368,7 +394,11 @@ export class WorksheetSession {
   rename(id: string, newName: string): void {
     const trimmed = newName.trim();
     if (trimmed.length === 0) return;
-    this.patch(id, { name: trimmed });
+    const codePoints = Array.from(trimmed);
+    const bounded =
+      codePoints.length > 120 ? codePoints.slice(0, 120).join("").trim() : trimmed;
+    if (bounded.length === 0) return;
+    this.patch(id, { name: bounded });
   }
 
   editStatement(statement: string): void {

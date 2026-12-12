@@ -525,4 +525,77 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
       "SQL 变更静态检查与只读影响预检",
     );
   });
+
+  it("invalidates stale lint preview on SQL edit, clears hidden database/schema when switching to static-only, and hides cancel on executing changes", async () => {
+    const user = userEvent.setup();
+    lintChangeSqlMock.mockResolvedValueOnce({
+      engine: "mysql",
+      sqlSha256: "e".repeat(64),
+      statementCount: 1,
+      riskLevel: "high",
+      hasCriticalFindings: false,
+      findingsTruncated: false,
+      findings: [],
+    });
+    attachChangeSqlPrecheckMock.mockResolvedValueOnce(
+      makePrecheck({ id: 205, targetResourceId: null, databaseName: "", schemaName: "" }),
+    );
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <ChangeSqlPrecheckPanel
+            key={42}
+            change={makeChange({ resourceId: 7 })}
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.type(screen.getByTestId("sql-precheck-database-input"), "orders_db");
+    await user.type(screen.getByTestId("sql-precheck-sql-input"), "SELECT 1;");
+    await user.click(screen.getByTestId("sql-precheck-lint-button"));
+    expect(await screen.findByTestId("sql-precheck-preview-result")).toBeInTheDocument();
+
+    // Editing SQL immediately invalidates the stale preview
+    await user.type(screen.getByTestId("sql-precheck-sql-input"), " -- edited");
+    expect(screen.queryByTestId("sql-precheck-preview-result")).toBeNull();
+
+    // Switching back to static-only clears database/schema and omits them from attach payload
+    await user.selectOptions(screen.getByTestId("sql-precheck-target-select"), "");
+    await user.click(screen.getByTestId("sql-precheck-attach-button"));
+    await waitFor(() => {
+      expect(attachChangeSqlPrecheckMock).toHaveBeenCalledWith(
+        42,
+        {
+          engine: "mysql",
+          sql: "SELECT 1; -- edited",
+        },
+        expect.any(Object),
+      );
+    });
+
+    // Executing change hides cancel button on ChangeDetailView
+    getChangeMock.mockResolvedValueOnce(makeChange({ id: 43, status: "executing" }));
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <OperatorSessionProvider
+          initialIdentity={{ role: "admin", userId: 99 }}
+          initialSecurityPolicy={null}
+        >
+          <IntlProvider locale="en" messages={enMessages}>
+            <MemoryRouter initialEntries={["/changes/43"]}>
+              <Routes>
+                <Route path="/changes/:id" element={<ChangeDetailView key="43" />} />
+              </Routes>
+            </MemoryRouter>
+          </IntlProvider>
+        </OperatorSessionProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("change-action-complete")).toBeInTheDocument();
+    expect(screen.queryByTestId("change-action-cancel")).toBeNull();
+  });
 });
