@@ -598,4 +598,147 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
     expect(await screen.findByTestId("change-action-complete")).toBeInTheDocument();
     expect(screen.queryByTestId("change-action-cancel")).toBeNull();
   });
+
+  it("drops stale in-flight lint preview on edit, requires positive latestSummary in pending_approval, and resets historyPage when latest precheck ID advances", async () => {
+    const user = userEvent.setup();
+    let resolveInflightLint!: (value: unknown) => void;
+    lintChangeSqlMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveInflightLint = resolve;
+        }),
+    );
+
+    const queryClient = createQueryClient();
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <ChangeSqlPrecheckPanel change={makeChange({ status: "draft" })} canMutate />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.type(screen.getByTestId("sql-precheck-sql-input"), "SELECT 1;");
+    await user.click(screen.getByTestId("sql-precheck-lint-button"));
+    // Edit SQL while lint preview is still in flight -> invalidates lintGenRef
+    await user.type(screen.getByTestId("sql-precheck-sql-input"), " -- changed");
+    resolveInflightLint({
+      engine: "mysql",
+      sqlSha256: "e".repeat(64),
+      statementCount: 1,
+      riskLevel: "critical",
+      hasCriticalFindings: true,
+      findingsTruncated: false,
+      findings: [],
+    });
+    await waitFor(() => {
+      expect(screen.queryByTestId("sql-precheck-preview-result")).toBeNull();
+    });
+
+    // pending_approval with missing latestSqlPrecheck summary MUST fail closed even if history returns items
+    const p21 = makePrecheck({ id: 21, sqlSha256: "1".repeat(64) });
+    const p22 = makePrecheck({ id: 22, sqlSha256: "2".repeat(64) });
+    listChangeSqlPrechecksMock.mockResolvedValue({
+      items: [p21],
+      pageInfo: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 25,
+        totalPages: 2,
+        hasNextPage: true,
+        hasPreviousPage: false,
+      },
+    });
+    await queryClient.invalidateQueries({ queryKey: ["change-sql-prechecks", 42] });
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <ChangeSqlPrecheckPanel
+            change={makeChange({ status: "pending_approval", latestSqlPrecheck: null })}
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sql-precheck-attach-button")).toBeDisabled();
+    });
+
+    // Navigate to history page 2 while latest precheck is #21, then advance latestSqlPrecheck.id -> 22
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <ChangeSqlPrecheckPanel
+            change={makeChange({
+              status: "pending_approval",
+              latestSqlPrecheck: {
+                id: 21,
+                engine: "mysql",
+                sqlSha256: "1".repeat(64),
+                statementCount: 1,
+                riskLevel: "low",
+                hasCriticalFindings: false,
+                findingCount: 0,
+                liveCheckStatus: "not_requested",
+                targetResourceId: null,
+                createdByUserId: 10,
+                createdAt: "2026-12-12T08:00:00Z",
+              },
+            })}
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(await screen.findByTestId("sql-precheck-history-next"));
+    listChangeSqlPrechecksMock.mockResolvedValue({
+      items: [p22],
+      pageInfo: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 26,
+        totalPages: 2,
+        hasNextPage: true,
+        hasPreviousPage: false,
+      },
+    });
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <ChangeSqlPrecheckPanel
+            change={makeChange({
+              status: "pending_approval",
+              latestSqlPrecheck: {
+                id: 22,
+                engine: "mysql",
+                sqlSha256: "2".repeat(64),
+                statementCount: 1,
+                riskLevel: "high",
+                hasCriticalFindings: false,
+                findingCount: 0,
+                liveCheckStatus: "not_requested",
+                targetResourceId: null,
+                createdByUserId: 10,
+                createdAt: "2026-12-12T08:05:00Z",
+              },
+            })}
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => {
+      expect(listChangeSqlPrechecksMock).toHaveBeenLastCalledWith(
+        42,
+        { page: 1, pageSize: 20 },
+        expect.any(Object),
+      );
+      expect(screen.getByTestId("sql-precheck-attach-button")).toBeEnabled();
+    });
+  });
 });

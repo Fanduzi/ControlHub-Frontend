@@ -569,6 +569,7 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
 
     const suffix = randomUUID().replaceAll("-", "").slice(0, 8);
     let changeId = 42;
+    let createdChangeId: number | null = null;
     let attachedPrecheckId = 101;
     let createdSnippetId: number | null = null;
     let mockState: MockState | null = null;
@@ -576,159 +577,161 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
     let viewerEmail = "";
     let viewerPassword = "";
     let adminToken: string | null = null;
-
-    if (USE_MOCK) {
-      mockState = {
-        role: "editor",
-        userId: 10,
-        change: {
-          id: 42,
-          changeKey: `CHG-V170-${suffix}`,
-          title: `V170 SQL Migration ${suffix}`,
-          description: "Validate SQL change precheck and critical approval gate",
-          changeType: "database_ddl",
-          riskLevel: "high",
-          status: "draft",
-          resourceId: 7,
-          scopeEnvironmentId: 1,
-          scopeOwnerId: 1,
-          owningTeamId: 5,
-          plannedStartAt: null,
-          plannedEndAt: null,
-          rollbackPlan: "Restore snapshot",
-          specSha256: "a".repeat(64),
-          approvedSqlPrecheckId: null,
-          latestSqlPrecheck: null,
-          requesterUserId: 10,
-          approvedByUserId: null,
-          approvedAt: null,
-          approvalExpiresAt: null,
-          rejectedByUserId: null,
-          rejectionReason: null,
-          freezeOverride: false,
-          freezeOverrideWindowId: null,
-          freezeOverrideByUserId: null,
-          freezeOverrideReason: null,
-          freezeOverrideAt: null,
-          linkedIncidentId: null,
-          startedAt: null,
-          completedAt: null,
-          outcomeSummary: null,
-          version: 1,
-          createdAt: "2026-12-12T08:00:00Z",
-          updatedAt: "2026-12-12T08:00:00Z",
-          environmentName: "Staging",
-          environmentTier: "staging",
-          owningTeamName: "Core Platform",
-        },
-        prechecks: [],
-        snippets: [],
-        executeCount: 0,
-      };
-      await installV170MockRoutes(page, mockState);
-    } else {
-      await checkBackendHealth();
-      adminToken = await getAuthToken("admin");
-      const editorToken = await getAuthToken("editor");
-      await resetQueryWorkspace(adminToken);
-
-      const envs = await apiFetch<{
-        items: Array<{ id: number; tier: string }>;
-      }>("/environments", { token: adminToken });
-      const owners = await apiFetch<{ items: Array<{ id: number }> }>(
-        "/owners",
-        { token: adminToken },
-      );
-      const nonProdEnv =
-        envs.items.find((e) => e.tier !== "production") ?? envs.items[0]!;
-      const createdChange = await apiFetch<{ id: number }>("/changes", {
-        method: "POST",
-        token: editorToken,
-        body: JSON.stringify({
-          title: `V170 E2E SQL Change ${suffix}`,
-          description: "E2E critical SQL precheck workflow",
-          changeType: "database_ddl",
-          riskLevel: "high",
-          scopeEnvironmentId: nonProdEnv.id,
-          scopeOwnerId: owners.items[0]!.id,
-        }),
-      });
-      changeId = createdChange.id;
-
-      viewerEmail = `v170-viewer-${suffix}@controlhub.invalid`;
-      viewerPassword = `ViewerPass-${suffix}!9`;
-      const viewerRes = await apiFetch<{ id: number }>("/admin/users", {
-        method: "POST",
-        token: adminToken,
-        body: JSON.stringify({
-          email: viewerEmail,
-          displayName: `V170 Viewer ${suffix}`,
-          role: "viewer",
-          password: viewerPassword,
-        }),
-      });
-      createdViewerId = viewerRes.id;
-
-      // Editor authors, lints, attaches critical precheck, and submits (Separation of Duties)
-      const editorContext = await browser.newContext();
-      try {
-        await editorContext.addCookies([
-          {
-            name: "controlhub.locale",
-            value: "en",
-            domain: "localhost",
-            path: "/",
-          },
-        ]);
-        const editorPage = await editorContext.newPage();
-        const editorConsole = collectConsoleMessages(editorPage);
-        const editorNet = collectNetworkErrors(editorPage);
-
-        await loginViaUI(editorPage, "editor");
-        await editorPage.goto(`/changes/${changeId}`);
-        await expect(editorPage.getByTestId("change-detail-page")).toBeVisible({
-          timeout: 15_000,
-        });
-
-        await editorPage
-          .getByTestId("sql-precheck-sql-input")
-          .fill("DELETE FROM orders;");
-        await editorPage.getByTestId("sql-precheck-lint-button").click();
-        await expect(
-          editorPage.getByTestId("sql-precheck-preview-result"),
-        ).toBeVisible();
-        await expect(
-          editorPage.getByTestId("sql-precheck-findings"),
-        ).toContainText("DML_MISSING_WHERE");
-
-        const attachResponsePromise = editorPage.waitForResponse(
-          (res) =>
-            res.request().method() === "POST" &&
-            res.url().endsWith(`/api/proxy/changes/${changeId}/sql-prechecks`),
-        );
-        await editorPage.getByTestId("sql-precheck-attach-button").click();
-        const attachRes = await attachResponsePromise;
-        expect(attachRes.status()).toBe(201);
-        const attachedBody = (await attachRes.json()) as { id: number };
-        attachedPrecheckId = attachedBody.id;
-
-        await expect(
-          editorPage.getByTestId("sql-precheck-feedback"),
-        ).toBeVisible();
-        await editorPage.getByTestId("change-action-submit").click();
-        await expect(
-          editorPage.getByTestId("sql-precheck-pending-notice"),
-        ).toBeVisible();
-
-        assertClean(editorConsole, editorNet);
-      } finally {
-        await editorContext.close();
-      }
-
-      await loginViaUI(page, "admin");
-    }
+    let primaryError: unknown = null;
 
     try {
+      if (USE_MOCK) {
+        mockState = {
+          role: "editor",
+          userId: 10,
+          change: {
+            id: 42,
+            changeKey: `CHG-V170-${suffix}`,
+            title: `V170 SQL Migration ${suffix}`,
+            description: "Validate SQL change precheck and critical approval gate",
+            changeType: "database_ddl",
+            riskLevel: "high",
+            status: "draft",
+            resourceId: 7,
+            scopeEnvironmentId: 1,
+            scopeOwnerId: 1,
+            owningTeamId: 5,
+            plannedStartAt: null,
+            plannedEndAt: null,
+            rollbackPlan: "Restore snapshot",
+            specSha256: "a".repeat(64),
+            approvedSqlPrecheckId: null,
+            latestSqlPrecheck: null,
+            requesterUserId: 10,
+            approvedByUserId: null,
+            approvedAt: null,
+            approvalExpiresAt: null,
+            rejectedByUserId: null,
+            rejectionReason: null,
+            freezeOverride: false,
+            freezeOverrideWindowId: null,
+            freezeOverrideByUserId: null,
+            freezeOverrideReason: null,
+            freezeOverrideAt: null,
+            linkedIncidentId: null,
+            startedAt: null,
+            completedAt: null,
+            outcomeSummary: null,
+            version: 1,
+            createdAt: "2026-12-12T08:00:00Z",
+            updatedAt: "2026-12-12T08:00:00Z",
+            environmentName: "Staging",
+            environmentTier: "staging",
+            owningTeamName: "Core Platform",
+          },
+          prechecks: [],
+          snippets: [],
+          executeCount: 0,
+        };
+        await installV170MockRoutes(page, mockState);
+      } else {
+        await checkBackendHealth();
+        adminToken = await getAuthToken("admin");
+        const editorToken = await getAuthToken("editor");
+        await resetQueryWorkspace(adminToken);
+
+        const envs = await apiFetch<{
+          items: Array<{ id: number; tier: string }>;
+        }>("/environments", { token: adminToken });
+        const owners = await apiFetch<{ items: Array<{ id: number }> }>(
+          "/owners",
+          { token: adminToken },
+        );
+        const nonProdEnv =
+          envs.items.find((e) => e.tier !== "production") ?? envs.items[0]!;
+        const createdChange = await apiFetch<{ id: number }>("/changes", {
+          method: "POST",
+          token: editorToken,
+          body: JSON.stringify({
+            title: `V170 E2E SQL Change ${suffix}`,
+            description: "E2E critical SQL precheck workflow",
+            changeType: "database_ddl",
+            riskLevel: "high",
+            scopeEnvironmentId: nonProdEnv.id,
+            scopeOwnerId: owners.items[0]!.id,
+          }),
+        });
+        changeId = createdChange.id;
+        createdChangeId = createdChange.id;
+
+        viewerEmail = `v170-viewer-${suffix}@controlhub.invalid`;
+        viewerPassword = `ViewerPass-${suffix}!9`;
+        const viewerRes = await apiFetch<{ id: number }>("/admin/users", {
+          method: "POST",
+          token: adminToken,
+          body: JSON.stringify({
+            email: viewerEmail,
+            displayName: `V170 Viewer ${suffix}`,
+            role: "viewer",
+            password: viewerPassword,
+          }),
+        });
+        createdViewerId = viewerRes.id;
+
+        // Editor authors, lints, attaches critical precheck, and submits (Separation of Duties)
+        const editorContext = await browser.newContext();
+        try {
+          await editorContext.addCookies([
+            {
+              name: "controlhub.locale",
+              value: "en",
+              domain: "localhost",
+              path: "/",
+            },
+          ]);
+          const editorPage = await editorContext.newPage();
+          const editorConsole = collectConsoleMessages(editorPage);
+          const editorNet = collectNetworkErrors(editorPage);
+
+          await loginViaUI(editorPage, "editor");
+          await editorPage.goto(`/changes/${changeId}`);
+          await expect(editorPage.getByTestId("change-detail-page")).toBeVisible({
+            timeout: 15_000,
+          });
+
+          await editorPage
+            .getByTestId("sql-precheck-sql-input")
+            .fill("DELETE FROM orders;");
+          await editorPage.getByTestId("sql-precheck-lint-button").click();
+          await expect(
+            editorPage.getByTestId("sql-precheck-preview-result"),
+          ).toBeVisible();
+          await expect(
+            editorPage.getByTestId("sql-precheck-findings"),
+          ).toContainText("DML_MISSING_WHERE");
+
+          const attachResponsePromise = editorPage.waitForResponse(
+            (res) =>
+              res.request().method() === "POST" &&
+              res.url().endsWith(`/api/proxy/changes/${changeId}/sql-prechecks`),
+          );
+          await editorPage.getByTestId("sql-precheck-attach-button").click();
+          const attachRes = await attachResponsePromise;
+          expect(attachRes.status()).toBe(201);
+          const attachedBody = (await attachRes.json()) as { id: number };
+          attachedPrecheckId = attachedBody.id;
+
+          await expect(
+            editorPage.getByTestId("sql-precheck-feedback"),
+          ).toBeVisible();
+          await editorPage.getByTestId("change-action-submit").click();
+          await expect(
+            editorPage.getByTestId("sql-precheck-pending-notice"),
+          ).toBeVisible();
+
+          assertClean(editorConsole, editorNet);
+        } finally {
+          await editorContext.close();
+        }
+
+        await loginViaUI(page, "admin");
+      }
+
       // 1. In mock mode, editor attaches critical precheck & submits first, then switches to admin
       if (USE_MOCK && mockState) {
         await page.goto(`/changes/${changeId}`);
@@ -1008,27 +1011,56 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
       ).toContainText("SQL 变更静态检查与只读影响预检");
 
       assertClean(consoleMessages, networkErrors);
+    } catch (err) {
+      primaryError = err;
+      throw err;
     } finally {
+      const cleanupErrors: string[] = [];
+      const runCleanup = async (label: string, fn: () => Promise<unknown>) => {
+        try {
+          await fn();
+        } catch (err) {
+          cleanupErrors.push(
+            `${label}: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      };
+
       if (adminToken) {
+        const token = adminToken;
         if (createdSnippetId !== null) {
-          await apiFetch(`/query/team-snippets/${createdSnippetId}`, {
-            method: "DELETE",
-            token: adminToken,
-          }).catch(() => {});
+          await runCleanup("delete team snippet", () =>
+            apiFetch(`/query/team-snippets/${createdSnippetId}`, {
+              method: "DELETE",
+              token,
+            }),
+          );
         }
-        await apiFetch(`/changes/${changeId}/cancel`, {
-          method: "POST",
-          token: adminToken,
-          body: JSON.stringify({ reason: "e2e cleanup" }),
-        }).catch(() => {});
+        if (createdChangeId !== null) {
+          await runCleanup("cancel change request", () =>
+            apiFetch(`/changes/${createdChangeId}/cancel`, {
+              method: "POST",
+              token,
+              body: JSON.stringify({ reason: "e2e cleanup" }),
+            }),
+          );
+        }
         if (createdViewerId !== null) {
-          await apiFetch(`/admin/users/${createdViewerId}`, {
-            method: "PATCH",
-            token: adminToken,
-            body: JSON.stringify({ isActive: false }),
-          }).catch(() => {});
+          await runCleanup("deactivate disposable viewer", () =>
+            apiFetch(`/admin/users/${createdViewerId}`, {
+              method: "PATCH",
+              token,
+              body: JSON.stringify({ isActive: false }),
+            }),
+          );
         }
-        await resetQueryWorkspace(adminToken).catch(() => {});
+        await runCleanup("reset admin query workspace", () =>
+          resetQueryWorkspace(token),
+        );
+      }
+
+      if (cleanupErrors.length > 0 && primaryError === null) {
+        throw new Error(`E2E cleanup failed:\n${cleanupErrors.join("\n")}`);
       }
     }
   });

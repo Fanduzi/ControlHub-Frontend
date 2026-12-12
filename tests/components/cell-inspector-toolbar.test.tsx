@@ -34,7 +34,12 @@ describe("QueryResultCellViewer structured inspector upgrades", () => {
 
     renderViewer(
       <QueryResultCellViewer
-        cell={{ name: "metadata", value: jsonValue, copyAllowed: true }}
+        cell={{
+          name: "metadata",
+          value: jsonValue,
+          copyAllowed: true,
+          truncated: false,
+        }}
       />,
     );
 
@@ -164,5 +169,42 @@ describe("QueryResultCellViewer structured inspector upgrades", () => {
     expect(screen.getByTestId("result-cell-pin-diff")).toBeDisabled();
 
     localSet.mockRestore();
+  });
+
+  it("fails closed when copyAllowed or truncated metadata is omitted", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderViewer(
+      <QueryResultCellViewer cell={{ name: "unknown_policy", value: '{"a":1}' }} />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "View value" }));
+    expect(screen.getByTestId("result-cell-disclosure-refusal")).toBeInTheDocument();
+    expect(screen.getByTestId("result-cell-copy")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-copy-pretty")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-copy-minified")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-pin-diff")).toBeDisabled();
+    await user.click(screen.getByTestId("result-cell-mode-tree"));
+    expect(
+      screen
+        .getAllByTestId("json-tree-copy-value")
+        .every((btn) => (btn as HTMLButtonElement).disabled),
+    ).toBe(true);
+    await user.keyboard("{Escape}");
+
+    // copyAllowed=true without explicit truncated=false still fails closed
+    rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <QueryResultCellViewer
+          cell={{ name: "missing_truncated", value: '{"a":1}', copyAllowed: true }}
+        />
+      </IntlProvider>,
+    );
+    await user.click(screen.getByRole("button", { name: "View value" }));
+    expect(screen.getByTestId("result-cell-truncated-refusal")).toBeInTheDocument();
+    expect(screen.getByTestId("result-cell-copy")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-copy-pretty")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-copy-minified")).toBeDisabled();
+    expect(screen.getByTestId("result-cell-pin-diff")).toBeDisabled();
+    expect(copyToClipboardMock).not.toHaveBeenCalled();
   });
 });

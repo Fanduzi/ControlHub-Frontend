@@ -291,4 +291,34 @@ describe("TeamSnippetsDrawer", () => {
     expect(await screen.findByTestId("team-snippets-error")).toBeInTheDocument();
     expect(screen.queryByTestId("team-snippet-card-2")).toBeNull();
   });
+
+  it("does not trigger an unaborted reload when delete settles after drawer unmount", async () => {
+    const user = userEvent.setup();
+    let resolveDelete!: () => void;
+    deleteTeamSqlSnippetMock.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveDelete = resolve;
+        }),
+    );
+
+    const { unmount } = renderDrawer({
+      role: "admin",
+      accessMode: "global",
+      userId: 1,
+    });
+
+    await user.click(screen.getByTestId("team-snippets-trigger"));
+    expect(await screen.findByTestId("team-snippet-card-1")).toBeInTheDocument();
+
+    const listCallsBeforeDelete = listTeamSqlSnippetsMock.mock.calls.length;
+    await user.click(screen.getByTestId("team-snippet-delete-1"));
+    await user.click(screen.getByTestId("team-snippet-delete-confirm"));
+
+    unmount();
+    resolveDelete();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(listTeamSqlSnippetsMock).toHaveBeenCalledTimes(listCallsBeforeDelete);
+  });
 });

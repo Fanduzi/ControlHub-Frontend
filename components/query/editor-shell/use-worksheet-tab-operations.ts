@@ -208,6 +208,7 @@ export function useWorksheetTabOperations({
         {
           targetId: active.targetResourceId,
           statement: snippet.statement,
+          name: snippet.name,
           activeDatabase: active.activeDatabase,
           activeSchema: active.activeSchema,
         },
@@ -218,7 +219,6 @@ export function useWorksheetTabOperations({
         return false;
       }
       markLocalWorkspaceChanged();
-      session.rename(restored.id, snippet.name);
       setActiveTab("worksheet");
       return true;
     },

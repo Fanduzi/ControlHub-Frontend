@@ -90,8 +90,8 @@ export function QueryResultCellViewer({
     onPinCell !== undefined ? (controlledPinnedCell ?? null) : localPinnedCell;
 
   const value = cell?.value;
-  const copyAllowed = cell?.copyAllowed !== false;
-  const truncated = cell?.truncated === true;
+  const copyAllowed = cell?.copyAllowed === true;
+  const truncated = cell?.truncated !== false;
   const canCopyValue = Boolean(cell) && copyAllowed && !truncated;
 
   const formatted = useMemo(

@@ -149,6 +149,8 @@ export function TeamSnippetsDrawer({
 
   const fetchGenRef = useRef(0);
   const fetchAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  const openCycleRef = useRef(0);
   const openRef = useRef(open);
   openRef.current = open;
 
@@ -173,7 +175,7 @@ export function TeamSnippetsDrawer({
 
   const loadSnippets = useCallback(
     async (pageOverride?: number) => {
-      if (!openRef.current) return;
+      if (!mountedRef.current || !openRef.current) return;
       const active = filtersRef.current;
       const targetPage = pageOverride ?? active.page;
       const normalizedTag = active.tagFilter.trim().toLowerCase();
@@ -217,6 +219,7 @@ export function TeamSnippetsDrawer({
           { signal: controller.signal },
         );
         if (
+          !mountedRef.current ||
           gen !== fetchGenRef.current ||
           controller.signal.aborted ||
           !openRef.current
@@ -227,6 +230,7 @@ export function TeamSnippetsDrawer({
         setPageInfo(response.pageInfo);
       } catch (err) {
         if (
+          !mountedRef.current ||
           gen !== fetchGenRef.current ||
           controller.signal.aborted ||
           !openRef.current
@@ -241,7 +245,7 @@ export function TeamSnippetsDrawer({
             : tErrors("unexpected"),
         );
       } finally {
-        if (gen === fetchGenRef.current) {
+        if (mountedRef.current && gen === fetchGenRef.current) {
           setLoading(false);
         }
       }
@@ -250,6 +254,7 @@ export function TeamSnippetsDrawer({
   );
 
   useEffect(() => {
+    openCycleRef.current += 1;
     if (!open) {
       fetchGenRef.current += 1;
       fetchAbortRef.current?.abort();
@@ -259,8 +264,11 @@ export function TeamSnippetsDrawer({
       setDrawerError(null);
       setFeedback(null);
       setLoading(false);
-      return;
     }
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
     void loadSnippets();
   }, [
     open,
@@ -273,7 +281,10 @@ export function TeamSnippetsDrawer({
   ]);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      openCycleRef.current += 1;
       fetchGenRef.current += 1;
       fetchAbortRef.current?.abort();
       fetchAbortRef.current = null;
@@ -300,18 +311,32 @@ export function TeamSnippetsDrawer({
     setDeleting(true);
     setDrawerError(null);
     const target = deleteTarget;
-    const shouldStepBackPage = items.length <= 1 && page > 1;
-    const nextPage = shouldStepBackPage ? page - 1 : page;
+    const startedCycle = openCycleRef.current;
+    const startedFilters = { ...filtersRef.current };
+    const preDeleteItemCount = items.length;
     try {
       await deleteTeamSqlSnippet(target.id);
+      if (!mountedRef.current || openCycleRef.current !== startedCycle) {
+        return;
+      }
       setDeleteTarget(null);
       setFeedback(t("deletedFeedback", { name: target.name }));
-      if (shouldStepBackPage) {
-        setPage(nextPage);
+      const current = filtersRef.current;
+      const sameFiltersAndPage =
+        current.engineFilter === startedFilters.engineFilter &&
+        current.teamFilter === startedFilters.teamFilter &&
+        current.tagFilter === startedFilters.tagFilter &&
+        current.searchQuery === startedFilters.searchQuery &&
+        current.page === startedFilters.page;
+      if (sameFiltersAndPage && preDeleteItemCount <= 1 && startedFilters.page > 1) {
+        setPage(startedFilters.page - 1);
       } else {
-        await loadSnippets(nextPage);
+        await loadSnippets(current.page);
       }
     } catch (err) {
+      if (!mountedRef.current || openCycleRef.current !== startedCycle) {
+        return;
+      }
       setDeleteTarget(null);
       setDrawerError(
         err instanceof ApiError
@@ -319,7 +344,9 @@ export function TeamSnippetsDrawer({
           : tErrors("unexpected"),
       );
     } finally {
-      setDeleting(false);
+      if (mountedRef.current) {
+        setDeleting(false);
+      }
     }
   }
 

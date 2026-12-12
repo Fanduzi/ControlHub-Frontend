@@ -93,15 +93,20 @@ export function ChangeSqlPrecheckPanel({
   const [panelError, setPanelError] = useState<string | null>(null);
   const [panelFeedback, setPanelFeedback] = useState<string | null>(null);
 
-  const requestGenRef = useRef(0);
-  const activeAbortRef = useRef<AbortController | null>(null);
+  const lintGenRef = useRef(0);
+  const lintAbortRef = useRef<AbortController | null>(null);
+  const attachGenRef = useRef(0);
+  const attachAbortRef = useRef<AbortController | null>(null);
   const hydratedPendingRef = useRef<number | null>(null);
 
   useEffect(() => {
     return () => {
-      requestGenRef.current += 1;
-      activeAbortRef.current?.abort();
-      activeAbortRef.current = null;
+      lintGenRef.current += 1;
+      lintAbortRef.current?.abort();
+      lintAbortRef.current = null;
+      attachGenRef.current += 1;
+      attachAbortRef.current?.abort();
+      attachAbortRef.current = null;
     };
   }, [change.id]);
 
@@ -149,15 +154,44 @@ export function ChangeSqlPrecheckPanel({
     }
   }, [historyPage, pageOneLatest, historyQuery.isSuccess]);
 
+  const latestSummary = change.latestSqlPrecheck;
+  const latestSummaryId =
+    latestSummary && latestSummary.id > 0 ? latestSummary.id : null;
+  const prevSummaryIdRef = useRef<number | null>(latestSummaryId);
+
+  // If the change's authoritative latest precheck ID advances (e.g. after a
+  // 409 critical-ack refresh while inspecting page 2+), reset pagination back
+  // to page 1 and drop any stale snapshot so page 1 immediately hydrates it.
+  useEffect(() => {
+    if (prevSummaryIdRef.current !== latestSummaryId) {
+      prevSummaryIdRef.current = latestSummaryId;
+      setLatestSnapshot((prev) =>
+        prev && latestSummaryId !== null && prev.id === latestSummaryId
+          ? prev
+          : null,
+      );
+      setHistoryPage((prev) => (prev === 1 ? prev : 1));
+      void queryClient.invalidateQueries({
+        queryKey: ["change-sql-prechecks", change.id],
+      });
+    }
+  }, [latestSummaryId, queryClient, change.id]);
+
   const latestAttached = pageOneLatest ?? latestSnapshot;
 
   const isDraft = change.status === "draft";
   const isPendingApproval = change.status === "pending_approval";
+  const hasAuthoritativeSummary =
+    latestSummary !== null &&
+    latestSummary !== undefined &&
+    latestSummary.id > 0 &&
+    typeof latestSummary.sqlSha256 === "string" &&
+    latestSummary.sqlSha256.length > 0;
   const pendingMatchesLatestSummary =
+    hasAuthoritativeSummary &&
     latestAttached !== null &&
-    (!change.latestSqlPrecheck ||
-      (latestAttached.id === change.latestSqlPrecheck.id &&
-        latestAttached.sqlSha256 === change.latestSqlPrecheck.sqlSha256));
+    latestAttached.id === latestSummary.id &&
+    latestAttached.sqlSha256 === latestSummary.sqlSha256;
   const pendingReady =
     isPendingApproval &&
     !historyQuery.isPending &&
@@ -224,12 +258,29 @@ export function ChangeSqlPrecheckPanel({
     return latestAttached;
   }, [previewResult, selectedHistoryId, historyItems, latestAttached]);
 
-  function beginRequest(): { gen: number; signal: AbortSignal } {
-    activeAbortRef.current?.abort();
+  function invalidatePendingLint() {
+    lintGenRef.current += 1;
+    lintAbortRef.current?.abort();
+    lintAbortRef.current = null;
+    setPreviewResult(null);
+    setBusyMode((current) => (current === "lint" ? null : current));
+  }
+
+  function beginLintRequest(): { gen: number; signal: AbortSignal } {
+    lintAbortRef.current?.abort();
     const controller = new AbortController();
-    activeAbortRef.current = controller;
-    requestGenRef.current += 1;
-    return { gen: requestGenRef.current, signal: controller.signal };
+    lintAbortRef.current = controller;
+    lintGenRef.current += 1;
+    return { gen: lintGenRef.current, signal: controller.signal };
+  }
+
+  function beginAttachRequest(): { gen: number; signal: AbortSignal } {
+    invalidatePendingLint();
+    attachAbortRef.current?.abort();
+    const controller = new AbortController();
+    attachAbortRef.current = controller;
+    attachGenRef.current += 1;
+    return { gen: attachGenRef.current, signal: controller.signal };
   }
 
   async function handleLintPreview() {
@@ -237,22 +288,22 @@ export function ChangeSqlPrecheckPanel({
     setPanelError(null);
     setPanelFeedback(null);
     setBusyMode("lint");
-    const { gen, signal } = beginRequest();
+    const { gen, signal } = beginLintRequest();
     try {
       const result = await lintChangeSql({ engine, sql: sqlText }, { signal });
-      if (gen !== requestGenRef.current || signal.aborted) return;
+      if (gen !== lintGenRef.current || signal.aborted) return;
       setPreviewResult(result);
       setSelectedHistoryId(null);
     } catch (err) {
-      if (gen !== requestGenRef.current || signal.aborted) return;
+      if (gen !== lintGenRef.current || signal.aborted) return;
       setPanelError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      if (gen === requestGenRef.current) {
-        setBusyMode(null);
+      if (gen === lintGenRef.current) {
+        setBusyMode((current) => (current === "lint" ? null : current));
       }
     }
   }
@@ -267,8 +318,8 @@ export function ChangeSqlPrecheckPanel({
 
     setPanelError(null);
     setPanelFeedback(null);
+    const { gen, signal } = beginAttachRequest();
     setBusyMode("attach");
-    const { gen, signal } = beginRequest();
     const parsedTarget = effectiveTargetId
       ? Number.parseInt(effectiveTargetId, 10)
       : undefined;
@@ -294,7 +345,7 @@ export function ChangeSqlPrecheckPanel({
         },
         { signal },
       );
-      if (gen !== requestGenRef.current || signal.aborted) return;
+      if (gen !== attachGenRef.current || signal.aborted) return;
       setPreviewResult(null);
       setLatestSnapshot(created);
       setHistoryPage(1);
@@ -313,15 +364,15 @@ export function ChangeSqlPrecheckPanel({
       });
       onPrecheckAttached?.(created);
     } catch (err) {
-      if (gen !== requestGenRef.current || signal.aborted) return;
+      if (gen !== attachGenRef.current || signal.aborted) return;
       setPanelError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      if (gen === requestGenRef.current) {
-        setBusyMode(null);
+      if (gen === attachGenRef.current) {
+        setBusyMode((current) => (current === "attach" ? null : current));
       }
     }
   }
@@ -383,8 +434,8 @@ export function ChangeSqlPrecheckPanel({
                 disabled={busyMode !== null || isSqlLockedToLatest}
                 onChange={(e) => {
                   const nextEngine = e.target.value as SQLPrecheckEngine;
+                  invalidatePendingLint();
                   setEngine(nextEngine);
-                  setPreviewResult(null);
                   setPanelError(null);
                   if (nextEngine !== "postgresql") {
                     setSchema("");
@@ -500,8 +551,8 @@ export function ChangeSqlPrecheckPanel({
               readOnly={isSqlLockedToLatest}
               disabled={busyMode !== null}
               onChange={(e) => {
+                invalidatePendingLint();
                 setSqlText(e.target.value);
-                setPreviewResult(null);
                 setPanelError(null);
               }}
               placeholder={t("sqlPlaceholder")}
@@ -641,13 +692,13 @@ export function ChangeSqlPrecheckPanel({
         pageInfo={historyQuery.data?.pageInfo ?? null}
         onPageChange={(nextPage) => setHistoryPage(nextPage)}
         onSelect={(item) => {
-          setPreviewResult(null);
+          invalidatePendingLint();
           setSelectedHistoryId(item.id);
         }}
         onLoadSql={(item) => {
+          invalidatePendingLint();
           setEngine(item.engine);
           setSqlText(item.sqlText);
-          setPreviewResult(null);
           setPanelError(null);
           setSelectedHistoryId(item.id);
         }}

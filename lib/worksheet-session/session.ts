@@ -265,10 +265,20 @@ export class WorksheetSession {
     this.notify();
   }
 
+  private normalizeWorksheetName(raw: string): string | null {
+    const trimmed = raw.trim();
+    if (trimmed.length === 0) return null;
+    const codePoints = Array.from(trimmed);
+    const bounded =
+      codePoints.length > 120 ? codePoints.slice(0, 120).join("").trim() : trimmed;
+    return bounded.length > 0 ? bounded : null;
+  }
+
   restoreDraft(
     input: {
       readonly targetId: number;
       readonly statement: string;
+      readonly name?: string;
       readonly activeDatabase: string | null;
       readonly activeSchema?: string | null;
     },
@@ -276,8 +286,11 @@ export class WorksheetSession {
   ): Worksheet | null {
     const next = this.newWorksheet(input.targetId);
     if (!next) return null;
+    const normalizedName =
+      input.name !== undefined ? this.normalizeWorksheetName(input.name) : null;
     const worksheet: Worksheet = {
       ...next.worksheet,
+      name: normalizedName ?? next.worksheet.name,
       statement: input.statement,
       activeDatabase: input.activeDatabase,
       activeSchema: input.activeSchema ?? null,
@@ -392,12 +405,8 @@ export class WorksheetSession {
   }
 
   rename(id: string, newName: string): void {
-    const trimmed = newName.trim();
-    if (trimmed.length === 0) return;
-    const codePoints = Array.from(trimmed);
-    const bounded =
-      codePoints.length > 120 ? codePoints.slice(0, 120).join("").trim() : trimmed;
-    if (bounded.length === 0) return;
+    const bounded = this.normalizeWorksheetName(newName);
+    if (!bounded) return;
     this.patch(id, { name: bounded });
   }
 
