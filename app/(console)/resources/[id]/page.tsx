@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Activity } from "lucide-react";
 import { useParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -52,6 +53,7 @@ import {
   getServiceInvestigation,
 } from "@/services/resources";
 import { getResourceTopology } from "@/services/topology";
+import { isSupportedDBDiagEngine } from "@/types/db-diagnostics";
 import type { GitServiceCatalog, TopologyResponse } from "@/types/resource";
 
 function gitCommitHref(catalog: GitServiceCatalog): string | undefined {
@@ -233,6 +235,18 @@ export default function ResourceDetailPage() {
         description={summary}
         actions={
           <>
+            {isDatabaseInstance &&
+              !resource.isArchived &&
+              isSupportedDBDiagEngine(resource.resourceSubtype) && (
+                <Link
+                  href={`/databases/${resource.id}/diagnostics`}
+                  data-testid="resource-detail-diagnostics-link"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-primary/40 bg-primary/5 px-3 text-sm font-medium text-primary hover:bg-primary/10"
+                >
+                  <Activity className="size-3.5" aria-hidden />
+                  {t("pages.resourceDetail.diagnostics")}
+                </Link>
+              )}
             <ResourceBlastRadiusButton
               resourceId={resource.id}
               resourceLabel={resource.displayName}

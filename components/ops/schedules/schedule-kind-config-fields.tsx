@@ -23,6 +23,8 @@ export type ScheduleKindConfigValues = {
   runbookVersion: string;
   runbookResourceId: string;
   runbookParamsText: string;
+  maxTargetsPerRun: string;
+  retentionDays: string;
 };
 
 export const INITIAL_KIND_CONFIG: ScheduleKindConfigValues = {
@@ -35,6 +37,8 @@ export const INITIAL_KIND_CONFIG: ScheduleKindConfigValues = {
   runbookVersion: "",
   runbookResourceId: "",
   runbookParamsText: "",
+  maxTargetsPerRun: "20",
+  retentionDays: "30",
 };
 
 function readBool(
@@ -76,6 +80,8 @@ export function extractKindConfigValues(
       safe.params && typeof safe.params === "object"
         ? JSON.stringify(safe.params, null, 2)
         : "",
+    maxTargetsPerRun: readNum(safe, "maxTargetsPerRun", "20"),
+    retentionDays: readNum(safe, "retentionDays", "30"),
   };
 }
 
@@ -162,6 +168,22 @@ export function buildScheduledJobConfigJson(
         }
       }
       return { config: cfg };
+    }
+    case "db_diagnostics_sweep": {
+      const maxTargets = Number(values.maxTargetsPerRun);
+      const retention = Number(values.retentionDays);
+      if (!Number.isInteger(maxTargets) || maxTargets < 1 || maxTargets > 100) {
+        return { error: t("validation.maxTargetsPerRun") };
+      }
+      if (!Number.isInteger(retention) || retention < 1 || retention > 365) {
+        return { error: t("validation.retentionDays") };
+      }
+      return {
+        config: {
+          maxTargetsPerRun: maxTargets,
+          retentionDays: retention,
+        },
+      };
     }
   }
 }
@@ -443,6 +465,47 @@ export function ScheduleKindConfigFields({
               }
               placeholder='{"namespace": "prod"}'
               className="font-mono text-xs"
+              disabled={disabled}
+            />
+          </div>
+        </div>
+      ) : null}
+
+      {jobKind === "db_diagnostics_sweep" ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <label
+              htmlFor="schedule-db-diag-max-targets"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {t("config.maxTargetsPerRun")}
+            </label>
+            <Input
+              id="schedule-db-diag-max-targets"
+              data-testid="schedule-db-diag-max-targets-input"
+              type="number"
+              min={1}
+              max={100}
+              value={values.maxTargetsPerRun}
+              onChange={(e) => onChange({ maxTargetsPerRun: e.target.value })}
+              disabled={disabled}
+            />
+          </div>
+          <div className="space-y-1">
+            <label
+              htmlFor="schedule-db-diag-retention-days"
+              className="text-xs font-medium text-muted-foreground"
+            >
+              {t("config.retentionDays")}
+            </label>
+            <Input
+              id="schedule-db-diag-retention-days"
+              data-testid="schedule-db-diag-retention-days-input"
+              type="number"
+              min={1}
+              max={365}
+              value={values.retentionDays}
+              onChange={(e) => onChange({ retentionDays: e.target.value })}
               disabled={disabled}
             />
           </div>

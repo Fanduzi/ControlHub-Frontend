@@ -44,7 +44,9 @@ import type { PageInfo } from "@/types/resource";
 import type { ResourceListViewModel } from "@/types/view-models";
 
 import { ResourceDetailSheetLoader } from "@/components/resources/resource-detail-sheet-loader";
-import { ChevronRight } from "lucide-react";
+import Link from "@/lib/link";
+import { isSupportedDBDiagEngine } from "@/types/db-diagnostics";
+import { Activity, ChevronRight } from "lucide-react";
 
 type DatabaseTableProps = {
   resources: ResourceListViewModel[];
@@ -369,6 +371,19 @@ export function DatabaseTable({
                         :{profile.port}
                       </span>
                     )}
+                    {row.original.resourceType === "database_instance" &&
+                      !row.original.isArchived &&
+                      isSupportedDBDiagEngine(row.original.resourceSubtype) && (
+                        <Link
+                          href={`/databases/${row.original.id}/diagnostics`}
+                          data-testid={`database-row-diagnostics-link-${row.original.id}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="inline-flex items-center gap-1 rounded border border-primary/30 bg-primary/5 px-1.5 py-0.5 text-[11px] font-medium text-primary hover:bg-primary/10"
+                        >
+                          <Activity className="size-3" aria-hidden />
+                          {t("tables.databases.diagnostics")}
+                        </Link>
+                      )}
                   </div>
                 </div>
               </span>

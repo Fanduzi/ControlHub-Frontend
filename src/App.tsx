@@ -30,6 +30,9 @@ const SreDashboardPage = lazy(
 );
 const CmdbPage = lazy(() => import("@/app/(console)/cmdb/page"));
 const DatabasesPage = lazy(() => import("@/app/(console)/databases/page"));
+const DatabaseDiagnosticsPage = lazy(
+  () => import("@/app/(console)/databases/[id]/diagnostics/page"),
+);
 const ResourcesPage = lazy(() => import("@/app/(console)/resources/page"));
 const ResourceDetailPage = lazy(
   () => import("@/app/(console)/resources/[id]/page"),
@@ -81,6 +84,9 @@ const CiIntegrationsSettingsPage = lazy(
 const ComplianceSettingsPage = lazy(
   () => import("@/app/(console)/settings/compliance/page"),
 );
+const DBDiagnosticsSettingsPage = lazy(
+  () => import("@/app/(console)/settings/db-diagnostics/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -102,6 +108,10 @@ export function AppRoutes() {
           <Route path="/sre-dashboard" element={<SreDashboardPage />} />
           <Route path="/cmdb" element={<CmdbPage />} />
           <Route path="/databases" element={<DatabasesPage />} />
+          <Route
+            path="/databases/:id/diagnostics"
+            element={<DatabaseDiagnosticsPage />}
+          />
           <Route path="/resources" element={<ResourcesPage />} />
           <Route path="/resources/:id" element={<ResourceDetailPage />} />
           <Route path="/query" element={<QueryWorkbenchPage />} />
@@ -152,6 +162,10 @@ export function AppRoutes() {
           <Route
             path="/settings/compliance"
             element={<ComplianceSettingsPage />}
+          />
+          <Route
+            path="/settings/db-diagnostics"
+            element={<DBDiagnosticsSettingsPage />}
           />
         </Route>
         <Route path="*" element={<NotFound />} />

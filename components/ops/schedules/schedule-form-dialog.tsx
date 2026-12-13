@@ -451,7 +451,8 @@ export function ScheduleFormDialog({
                   disabled={submitting}
                 />
                 <p className="text-[11px] text-muted-foreground">
-                  {jobKind === "active_health_probe"
+                  {jobKind === "active_health_probe" ||
+                  jobKind === "db_diagnostics_sweep"
                     ? t("fields.cronMin1mHint")
                     : t("fields.cronMin5mHint")}
                 </p>

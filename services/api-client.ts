@@ -86,7 +86,11 @@ export async function apiClient<T>(
         : undefined;
     const error = new ApiError(response.status, message, details, code, errorBody);
 
-    if (response.status === 401 && typeof window !== "undefined") {
+    if (
+      response.status === 401 &&
+      code !== "invalid_mfa_code" &&
+      typeof window !== "undefined"
+    ) {
       // Browser requests rely on the HttpOnly BFF session. A rejected session is
       // cleared by the proxy and must return the user to the generic login flow.
       window.sessionStorage.removeItem("controlhub.token");

@@ -33,6 +33,8 @@ export function jobKindBadgeClass(kind: ScheduledJobKind): string {
       return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
     case "runbook_dry_run":
       return "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+    case "db_diagnostics_sweep":
+      return "border-cyan-500/35 bg-cyan-500/10 text-cyan-700 dark:text-cyan-300";
   }
 }
 

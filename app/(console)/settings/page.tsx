@@ -10,6 +10,7 @@ import { AccountSecuritySection } from "@/components/settings/account-security-s
 import { AlertIntegrationsEntry } from "@/components/settings/alert-integrations/alert-integrations-entry";
 import { CiIntegrationsEntry } from "@/components/settings/ci-integrations/ci-integrations-entry";
 import { ComplianceEntry } from "@/components/settings/compliance/compliance-entry";
+import { DBDiagnosticsEntry } from "@/components/settings/db-diagnostics/db-diagnostics-entry";
 import { GovernanceWebhooksEntry } from "@/components/settings/governance-webhooks-entry";
 import { ImCallbacksEntry } from "@/components/settings/im-callbacks/im-callbacks-entry";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
@@ -154,6 +155,7 @@ export default function SettingsPage() {
         <div className="grid gap-3 lg:grid-cols-2">
           <SecurityPolicyEntry />
           <ComplianceEntry />
+          <DBDiagnosticsEntry />
           <TeamMembersEntry />
           <TeamsEntry />
           <WorkbookEnginesEntry />

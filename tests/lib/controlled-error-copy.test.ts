@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(153);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(167);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -419,5 +419,47 @@ describe("controlledErrorCopy", () => {
         code: "change_sql_critical_ack_required",
       }),
     ).toContain("管理员");
+  });
+
+  it("maps all 14 v1.8.0 database diagnostics and remediation controlled codes in en and zh-CN", () => {
+    const v180Codes = [
+      "db_diag_credential_conflict",
+      "db_diag_credential_in_use",
+      "db_diag_credential_not_found",
+      "db_diag_credential_overprivileged",
+      "db_diag_target_conflict",
+      "db_diag_target_drift",
+      "db_diag_target_not_found",
+      "db_diag_target_unsupported",
+      "db_diag_unreachable",
+      "db_remediation_action_disabled",
+      "db_remediation_handle_invalid",
+      "db_remediation_not_found",
+      "db_remediation_step_up_required",
+      "db_session_changed",
+    ] as const;
+
+    for (const code of v180Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 403,
+        code: "db_remediation_step_up_required",
+      }),
+    ).toContain("Step-Up TOTP");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 403,
+        code: "db_remediation_step_up_required",
+      }),
+    ).toContain("Step-Up TOTP");
   });
 });

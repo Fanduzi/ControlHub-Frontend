@@ -437,6 +437,7 @@
       "change_not_found": "Change request not found or outside your access scope.",
       "change_scope_mismatch": "The linked change request does not match the deployed service and environment.",
       "change_spec_changed": "The change specification changed after approval. Re-review and approve the latest revision.",
+      "change_sql_critical_ack_required": "Critical SQL precheck findings require an administrator to explicitly acknowledge the latest precheck ID before approving.",
       "ci_correlation_failed": "The CI/CD webhook could not correlate to a unique active service within its allowed scope.",
       "ci_integration_in_use": "This CI/CD integration has recorded deployment receipts and cannot be deleted; disable it instead.",
       "ci_integration_not_found": "CI/CD integration not found.",
@@ -445,6 +446,20 @@
       "collector_state_limit": "This collector has reached its state limit. Reconcile or issue a new principal.",
       "compliance_export_too_large": "Compliance evidence archive exceeded the 12 MiB export limit. Narrow the date range, select fewer artifacts, or lower the per-artifact row cap and try again.",
       "conflict": "The resource state changed concurrently. Refresh and try again.",
+      "db_diag_credential_conflict": "A database diagnostic credential with this name already exists, or the credential version changed concurrently. Refresh and retry.",
+      "db_diag_credential_in_use": "This diagnostic credential is still bound to one or more database targets. Unbind those targets before deleting it.",
+      "db_diag_credential_not_found": "Database diagnostic credential not found.",
+      "db_diag_credential_overprivileged": "This read-only diagnostic credential exceeds least-privilege policy on production targets. Revoke write or administrative grants and retry.",
+      "db_diag_target_conflict": "A diagnostic target binding already exists for this database, or the target version changed concurrently. Refresh and retry.",
+      "db_diag_target_drift": "The live CMDB endpoint no longer matches the pinned diagnostic target binding, or the database CI was archived. Rebind the target endpoint in Database Diagnostics settings.",
+      "db_diag_target_not_found": "Database diagnostic target not found or outside your current access scope.",
+      "db_diag_target_unsupported": "This resource or database engine is not supported or is disabled for live diagnostics.",
+      "db_diag_unreachable": "The target database could not be reached for diagnostics or remediation. Check network connectivity and credentials.",
+      "db_remediation_action_disabled": "Hard session termination is disabled by server policy. Use soft query cancellation or ask an administrator to enable hard termination.",
+      "db_remediation_handle_invalid": "This single-use session observation handle is invalid, expired, or already used. Refresh live diagnostics to obtain a fresh handle.",
+      "db_remediation_not_found": "The target database session has already ended or is no longer present.",
+      "db_remediation_step_up_required": "A valid 6-digit Step-Up TOTP code is required before executing database session remediation on this target.",
+      "db_session_changed": "The live database session identity changed before signaling. Refresh live diagnostics and verify the session before acting.",
       "disclosure_policy_conflict": "A disclosure policy already exists for this scope.",
       "disclosure_policy_not_found": "That disclosure policy was not found.",
       "dsn_binding_mismatch": "The stored connection binding does not match this request.",
@@ -554,6 +569,8 @@
       "service_unavailable": "The service is temporarily unavailable.",
       "slo_conflict": "A Service SLO with this name or unique key already exists for this service.",
       "slo_not_found": "Service SLO not found.",
+      "sql_precheck_not_found": "SQL precheck record not found or outside your access scope.",
+      "sql_precheck_target_unsupported": "Live SQL precheck inspection is not supported for this target engine or release gate configuration.",
       "status_component_conflict": "This service CI is already registered as a status page component or the workspace component cap was reached.",
       "status_component_not_found": "Status page component not found.",
       "status_update_not_found": "Stakeholder status update not found for this incident.",
@@ -563,6 +580,8 @@
       "team_not_found": "Team was not found.",
       "team_owner_conflict": "That inventory owner is already linked to another team.",
       "team_slug_conflict": "A team with this slug already exists.",
+      "team_snippet_conflict": "The team SQL snippet was modified concurrently or conflicts with an existing snippet name in the same scope and engine.",
+      "team_snippet_not_found": "Team SQL snippet not found or outside your access scope.",
       "unauthorized": "Authentication failed. Please sign in again.",
       "unsupported_limit_offset_form": "This pagination form is not supported.",
       "unsupported_media_type": "Unsupported media type or compressed content encoding is not accepted.",
@@ -571,12 +590,7 @@
       "webhook_delivery_not_found": "Webhook delivery record not found.",
       "webhook_format_changed": "This delivery cannot be replayed because the webhook payload format has changed since it was originally sent.",
       "webhook_not_found": "Governance webhook not found.",
-      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination.",
-      "change_sql_critical_ack_required": "Critical SQL precheck findings require an administrator to explicitly acknowledge the latest precheck ID before approving.",
-      "sql_precheck_not_found": "SQL precheck record not found or outside your access scope.",
-      "sql_precheck_target_unsupported": "Live SQL precheck inspection is not supported for this target engine or release gate configuration.",
-      "team_snippet_conflict": "The team SQL snippet was modified concurrently or conflicts with an existing snippet name in the same scope and engine.",
-      "team_snippet_not_found": "Team SQL snippet not found or outside your access scope."
+      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination."
     }
   },
   "notFound": {
@@ -797,7 +811,8 @@
       "connectionInfo": {
         "title": "Connection info",
         "description": "Network and engine details for this database instance."
-      }
+      },
+      "diagnostics": "Diagnostics"
     },
     "cmdb": {
       "eyebrow": "CMDB",
@@ -1164,6 +1179,12 @@
         "description": "Inspect live SOC2 & ISO 27001 technical control posture, export deterministic SHA-256 evidence packs, and audit export receipts.",
         "adminAction": "Open Compliance Center",
         "nonAdminCopy": "Only administrators can inspect compliance posture and export SHA-256 evidence packs."
+      },
+      "dbDiagnostics": {
+        "title": "Database Diagnostics & Remediation",
+        "description": "Manage Vault-sealed diagnostic and remediation credentials, probe per-panel database capabilities, and bind CMDB database instances with thresholds and external collectors.",
+        "adminAction": "Manage DB Diagnostics",
+        "nonAdminCopy": "Only administrators can configure database diagnostic credentials and target bindings."
       }
     }
   },
@@ -1294,7 +1315,8 @@
       "sortUpdated": "Updated",
       "signalCountNeedsAttention": "Needs attention {count}",
       "signalCountHealthy": "Healthy {count}",
-      "signalCountUnknown": "Insufficient info {count}"
+      "signalCountUnknown": "Insufficient info {count}",
+      "diagnostics": "Diagnostics"
     },
     "audits": {
       "title": "Audit feed",
@@ -3837,7 +3859,8 @@
       "governance_window_created": "Governance window created",
       "governance_window_cancelled": "Governance window cancelled",
       "expiry_warning": "Expiry radar warning",
-      "expiry_critical": "Expiry radar critical alert"
+      "expiry_critical": "Expiry radar critical alert",
+      "db_remediation_executed": "Database remediation executed"
     },
     "deliveries": {
       "title": "Delivery history",
@@ -6383,13 +6406,15 @@
       "active_health_probe": "Active Health Probe",
       "tls_cert_scan": "TLS Cert Scan",
       "expiry_radar_sweep": "Expiry Radar Sweep",
-      "runbook_dry_run": "Runbook Dry-Run"
+      "runbook_dry_run": "Runbook Dry-Run",
+      "db_diagnostics_sweep": "DB Diagnostics Sweep"
     },
     "kindDescriptions": {
       "active_health_probe": "Runs SSRF-guarded multi-protocol active probes across in-scope CIs and populates hourly SLO buckets.",
       "tls_cert_scan": "Inspects X.509 certificate chains and expiry metadata over handshake-only TLS connections.",
       "expiry_radar_sweep": "Global admin-only sweep that dispatches deduplicated expiry alerts and optional production TLS incidents.",
-      "runbook_dry_run": "Executes read-only preflight validation on a published runbook with zero outbound calls or mutations."
+      "runbook_dry_run": "Executes read-only preflight validation on a published runbook with zero outbound calls or mutations.",
+      "db_diagnostics_sweep": "Collects bounded safe-by-construction database diagnostic snapshots across bound targets, prunes expired history, and optionally raises deduplicated critical incidents."
     },
     "statuses": {
       "enabled": "Enabled",
@@ -6465,7 +6490,9 @@
       "runbookVersion": "Pinned version (optional)",
       "resourceId": "Target resource ID (optional)",
       "optionalPlaceholder": "Optional",
-      "paramsJson": "Dry-run parameters JSON (optional)"
+      "paramsJson": "Dry-run parameters JSON (optional)",
+      "maxTargetsPerRun": "Max targets per run (1-100)",
+      "retentionDays": "Snapshot retention (1-365 days)"
     },
     "dialog": {
       "createTitle": "Create scheduled job",
@@ -6506,7 +6533,9 @@
       "horizonDays": "Horizon must be an integer between 1 and 90 days.",
       "runbookRequired": "Select a published runbook for dry-run verification.",
       "positiveInteger": "Optional numeric fields must be positive integers.",
-      "paramsJsonObject": "Runbook parameters must be a valid JSON object."
+      "paramsJsonObject": "Runbook parameters must be a valid JSON object.",
+      "maxTargetsPerRun": "Max targets per run must be an integer between 1 and 100.",
+      "retentionDays": "Snapshot retention must be an integer between 1 and 365 days."
     },
     "feedback": {
       "created": "Scheduled job \"{name}\" created.",
@@ -6544,7 +6573,8 @@
       "expiry_sweep_failed": "Expiry radar sweep failed",
       "runbook_not_found": "Pinned runbook not found or out of scope",
       "runbook_not_published": "Pinned runbook is not published",
-      "runbook_dry_run_failed": "Runbook dry-run failed"
+      "runbook_dry_run_failed": "Runbook dry-run failed",
+      "db_diagnostics_sweep_failed": "Database diagnostics sweep failed"
     },
     "runSummaryKeys": {
       "discovered": "Discovered",
@@ -6570,7 +6600,14 @@
       "requiresApproval": "Requires approval",
       "activeFreezeCount": "Active freezes",
       "blastRadiusCount": "Blast radius items",
-      "valid": "Valid"
+      "valid": "Valid",
+      "selected": "Selected targets",
+      "unreachable": "Unreachable",
+      "prunedSnapshots": "Pruned snapshots",
+      "lastCursorResourceId": "Last cursor resource ID",
+      "persistErrors": "Snapshot persist errors",
+      "incidentErrors": "Auto-incident errors",
+      "budgetExhausted": "Time budget exhausted"
     }
   },
   "expiryRadar": {
@@ -6907,6 +6944,519 @@
       "updated": "Stakeholder update updated.",
       "retracted": "Stakeholder update retracted from /status.",
       "republished": "Stakeholder update republished to /status."
+    }
+  },
+  "dbDiagnostics": {
+    "eyebrow": "Database Diagnostics",
+    "title": "Live Database Diagnostics",
+    "description": "Safe-by-construction read-only session, lock wait, replication, deadlock, slow digest, and governed remediation console.",
+    "invalidTargetTitle": "Invalid database target",
+    "invalidTargetDescription": "The requested database resource ID is not a valid positive integer.",
+    "backToDatabases": "Back to Databases",
+    "viewResource": "Resource Detail",
+    "manageTargets": "Diagnostics Settings",
+    "refresh": "Refresh",
+    "refreshing": "Refreshing...",
+    "capturedAt": "Captured {time}",
+    "generationBadge": "Gen #{generation}",
+    "galeraBadge": "Galera / PXC Active",
+    "globalKillBadge": "Global Kill Supported",
+    "remediationReadyBadge": "Remediation Ready",
+    "remediationUnavailableBadge": "Read-Only (No Remediation Credential)",
+    "redactedBannerTitle": "Scoped redaction active",
+    "redactedBannerDescription": "Whole-instance session rows, blocker edges, slow digest details, and remediation handles are redacted for scoped non-admin operators.",
+    "driftActionHint": "The CMDB host or port changed after binding. Administrators can verify and rebind the pinned endpoint in Database Diagnostics settings.",
+    "openSettingsToRebind": "Open Diagnostics Settings",
+    "unboundTitle": "Diagnostics not configured for this database",
+    "unboundDescription": "Bind a least-privilege diagnostic credential to this database instance in Settings before inspecting live diagnostics.",
+    "engines": {
+      "mysql": "MySQL",
+      "tidb": "TiDB",
+      "postgresql": "PostgreSQL"
+    },
+    "health": {
+      "healthy": "Healthy",
+      "warning": "Warning",
+      "critical": "Critical",
+      "unreachable": "Unreachable"
+    },
+    "capability": {
+      "available": "Available",
+      "denied": "Denied",
+      "unsupported": "Unsupported",
+      "disabled": "Disabled",
+      "unknown": "Unknown",
+      "unconfigured": "Unconfigured",
+      "not_found": "Not Found",
+      "ambiguous": "Ambiguous",
+      "unreachable": "Unreachable"
+    },
+    "capabilityPanels": {
+      "title": "Capability Matrix",
+      "sessions": "Sessions",
+      "locks": "Locks",
+      "replication": "Replication",
+      "deadlocks": "Deadlocks",
+      "slowDigests": "Slow Digests",
+      "galera": "Galera / PXC",
+      "slots": "PG Slots",
+      "bloat": "PG Bloat & XID",
+      "ddlJobs": "TiDB DDL Jobs",
+      "ticdc": "TiCDC",
+      "binlogBackup": "BinlogServer"
+    },
+    "locks": {
+      "title": "Blocking Tree & Active Sessions",
+      "description": "Live transaction age, lock waits, blocker-waiter chains, and active sessions (no raw SQL literals or InnoDB LOCK_DATA collected).",
+      "activeSessions": "Active Sessions",
+      "blockedSessions": "Blocked Sessions",
+      "rootBlockers": "Root Blockers",
+      "maxTrxAge": "Max Trx Age",
+      "maxLockWait": "Max Lock Wait",
+      "partialTreeTitle": "Partial lock tree",
+      "partialTreeDescription": "One or more upstream blocker nodes or cluster instances could not be fully observed; inspect the wait edges carefully before acting.",
+      "handlesPartialNotice": "Some sessions do not have actionable remediation handles in this capture.",
+      "blockingEdgesTitle": "Waiter -> Blocker Edges ({count})",
+      "noBlockingEdges": "No active lock wait edges detected.",
+      "mdlWaitsTitle": "Metadata Lock Waits ({count})",
+      "sessionsTitle": "Active Sessions ({count})",
+      "noSessions": "No active sessions returned in this capture.",
+      "redactedSessionsEmpty": "Session and blocker rows are withheld under scoped non-admin redaction. Aggregate health counters remain visible above.",
+      "rootBlockerBadge": "Root Blocker",
+      "blockedBadge": "Blocked ({count})",
+      "cancelQuery": "Cancel Query",
+      "terminateSession": "Terminate Session",
+      "notActionable": "Read-only",
+      "columns": {
+        "waiter": "Waiter Session",
+        "blocker": "Blocker Session",
+        "lock": "Lock Type / Mode",
+        "object": "Object / Index",
+        "waitAge": "Wait Age",
+        "sessionId": "Session ID",
+        "userHost": "User / Host",
+        "database": "Database",
+        "commandState": "Command / State",
+        "timeTrx": "Time / Trx Age",
+        "waitInfo": "Wait / Blocker",
+        "actions": "Remediation",
+        "objectType": "Object Type",
+        "lockDuration": "Duration / Status"
+      }
+    },
+    "remediation": {
+      "modalTitle": "Governed Session Remediation",
+      "modalDescription": "Submits a two-phase audited remediation using a single-use sealed observation handle. No raw SQL is stored or transmitted.",
+      "targetSummary": "Target Session Summary",
+      "sessionId": "Session ID",
+      "dbUser": "DB User",
+      "host": "Client Host",
+      "database": "Database",
+      "state": "State",
+      "instance": "Instance",
+      "actionKindLabel": "Remediation Action",
+      "softActionTitle": "Soft Query Cancel",
+      "softActionHint": "Cancels only the currently executing statement while keeping the client connection open.",
+      "hardActionTitle": "Hard Session Terminate (High Risk)",
+      "hardActionHint": "Administrators only. Immediately terminates the backend connection and rolls back any open transaction.",
+      "hardActionWarning": "High-risk action: terminating a session drops the client connection and may trigger application retries or rollback storms. Disabled unless enabled in server policy.",
+      "actionKinds": {
+        "mysql_kill_query": "MySQL KILL QUERY",
+        "mysql_kill_connection": "MySQL KILL CONNECTION",
+        "tidb_kill_query": "TiDB KILL QUERY",
+        "tidb_kill_connection": "TiDB KILL CONNECTION",
+        "pg_cancel_backend": "PostgreSQL pg_cancel_backend",
+        "pg_terminate_backend": "PostgreSQL pg_terminate_backend"
+      },
+      "reasonLabel": "Business Reason (10-500 characters)",
+      "reasonPlaceholder": "Explain why this session must be cancelled (e.g., incident ticket, blocked checkout transactions)...",
+      "reasonCount": "{count} / 500",
+      "linkedIncidentLabel": "Linked Incident ID (optional)",
+      "linkedIncidentPlaceholder": "e.g., 1042",
+      "idempotencyKeyLabel": "Idempotency Key",
+      "idempotencyKeyHint": "Auto-generated per remediation attempt to prevent duplicate execution.",
+      "totpLabel": "Step-Up TOTP Code (6 digits)",
+      "totpRequiredBadge": "Required on Production",
+      "totpOptionalBadge": "Optional on Non-Prod",
+      "totpPlaceholder": "123456",
+      "totpHint": "Single-use 6-digit authenticator code. Never stored in browser storage.",
+      "submit": "Execute Remediation",
+      "submitting": "Executing...",
+      "cancel": "Cancel",
+      "close": "Close",
+      "validation": {
+        "reasonLength": "Reason must be between 10 and 500 characters.",
+        "totpRequired": "A 6-digit Step-Up TOTP code is required on production or untiered targets.",
+        "totpFormat": "Step-Up TOTP code must be exactly 6 numeric digits.",
+        "incidentId": "Linked incident ID must be a positive integer."
+      },
+      "outcomes": {
+        "deliveredTitle": "Remediation signal delivered",
+        "observedEndedTitle": "Session confirmed ended",
+        "unknownTitle": "Indeterminate remediation outcome (do not auto-retry)",
+        "unknownWarning": "The signal was dispatched, but the backend could not verify whether the session ended before timeout or disconnect. Do NOT blindly retry; refresh live diagnostics to verify session state first.",
+        "failedTitle": "Remediation failed",
+        "staleHint": "The live session identity changed before the signal could be sent. Close this dialog and refresh live diagnostics for a fresh observation handle.",
+        "notFoundHint": "The session had already exited before signaling.",
+        "handleInvalidHint": "The single-use observation handle expired or was already consumed. Refresh live diagnostics to capture a new handle."
+      },
+      "statuses": {
+        "intent_committed": "Intent Committed",
+        "rejected_stale": "Rejected (Stale)",
+        "delivered": "Delivered",
+        "observed_ended": "Observed Ended",
+        "not_found": "Session Gone",
+        "failed": "Failed",
+        "unknown": "Unknown (Indeterminate)"
+      }
+    },
+    "replication": {
+      "title": "Replication, Topology & Backup Coverage",
+      "description": "Engine-aware replication lag, cluster members, PostgreSQL slots/XID/bloat, TiDB TiCDC/DDL, and optional BinlogServer coverage.",
+      "role": "Role",
+      "maxLag": "Max Lag",
+      "roles": {
+        "standalone": "Standalone",
+        "replica": "Replica",
+        "primary": "Primary",
+        "standby": "Standby",
+        "cluster": "Cluster",
+        "group_replication": "Group Replication (MGR)",
+        "galera": "Galera / PXC",
+        "unknown": "Unknown"
+      },
+      "channelStates": {
+        "healthy": "Healthy",
+        "lagging": "Lagging",
+        "stopped": "Stopped",
+        "error": "Error",
+        "unknown": "Unknown"
+      },
+      "channelsTitle": "Replica Channels",
+      "noChannels": "No replica channels reported for this node.",
+      "mgrTitle": "Group Replication Members",
+      "galeraTitle": "Galera / PXC Cluster Status",
+      "galeraClusterSize": "Cluster Size",
+      "galeraLocalState": "Local State",
+      "galeraFlowControl": "Flow Control Paused",
+      "galeraRecvQueue": "Local Recv Queue",
+      "galeraSendQueue": "Local Send Queue",
+      "pgReplicasTitle": "PostgreSQL Standby Replicas",
+      "pgWalReceiverTitle": "PostgreSQL WAL Receiver (Standby)",
+      "pgCaughtUpIdle": "Caught Up (Idle)",
+      "pgSlotsTitle": "PostgreSQL Replication Slots",
+      "pgInactiveSlots": "Inactive Slots",
+      "pgCriticalInactiveSlots": "Critical Inactive",
+      "pgMaxRetainedWal": "Max Retained WAL",
+      "pgNoSlots": "No replication slots configured.",
+      "pgBloatXidTitle": "PostgreSQL XID Headroom & Dead Tuple Bloat",
+      "pgMaxFreezeRatio": "Max Freeze Ratio",
+      "pgMaxWraparound": "Max Wraparound %",
+      "pgXidSubTitle": "Per-Database Dual-Denominator XID Age",
+      "pgBloatSubTitle": "Top 10 Dead Tuple Bloat Tables",
+      "pgEstimatedNotice": "Dead tuple counts are PostgreSQL planner statistics estimates (pg_stat_user_tables).",
+      "pgNoBloat": "No dead tuple bloat tables reported.",
+      "ticdcTitle": "TiDB TiCDC Changefeeds",
+      "ticdcTotal": "Total",
+      "ticdcFailed": "Failed / Stopped",
+      "ticdcWarning": "Warning",
+      "ticdcClockSkew": "Clock Skew",
+      "ticdcClockSkewNotice": "{count} changefeed(s) reported PD/host clock skew; lag figures may be skewed.",
+      "ticdcTruncatedNotice": "Changefeed list was truncated by backend cap.",
+      "ticdcNoChangefeeds": "No TiCDC changefeeds reported.",
+      "tidbDdlTitle": "TiDB DDL Jobs (Read-Only)",
+      "tidbNoDdlJobs": "No recent TiDB DDL jobs reported.",
+      "binlogTitle": "BinlogServer Backup Coverage",
+      "binlogTaskId": "Task ID",
+      "binlogTaskState": "Task State",
+      "binlogReplStatus": "Replication Status",
+      "binlogWorker": "Worker",
+      "binlogLag": "Lag",
+      "binlogContinuous": "Window Continuity",
+      "binlogContinuousYes": "Continuous",
+      "binlogContinuousNo": "Breaks ({count})",
+      "binlogWindow": "Backup Window",
+      "binlogOpenFindings": "Open Findings",
+      "binlogCriticalFindings": "Critical Findings",
+      "binlogUploadFailures": "Upload Failures",
+      "columns": {
+        "channel": "Channel",
+        "source": "Source",
+        "ioSql": "IO / SQL",
+        "lag": "Lag",
+        "errno": "Last IO / SQL Errno",
+        "state": "State",
+        "member": "Member",
+        "memberRole": "Role",
+        "txQueue": "Tx Queue / Applied",
+        "appName": "Application",
+        "syncState": "Sync State",
+        "replayLagBytes": "Replay Lag Bytes",
+        "lagBreakdown": "Write / Flush / Replay",
+        "slotName": "Slot Name",
+        "slotType": "Type",
+        "active": "Active",
+        "walStatus": "WAL Status",
+        "retainedWal": "Retained WAL",
+        "datname": "Database",
+        "xidAge": "XID Age",
+        "freezeMaxAge": "Freeze Max Age",
+        "freezeRatio": "Freeze Ratio %",
+        "wraparoundPct": "Wraparound %",
+        "table": "Schema.Table",
+        "deadLive": "Dead / Live Tuples",
+        "deadRatio": "Dead %",
+        "lastVacuum": "Last Autovacuum / Vacuum",
+        "changefeed": "Changefeed / Namespace",
+        "checkpoint": "Checkpoint",
+        "jobId": "Job ID",
+        "jobType": "Job Type",
+        "schemaState": "Schema / State",
+        "rows": "Rows",
+        "timeWindow": "Start / End"
+      },
+      "activeYes": "Active",
+      "activeNo": "Inactive"
+    },
+    "insights": {
+      "tabs": {
+        "deadlocks": "Deadlocks",
+        "slowDigests": "Slow Digests",
+        "history": "Trend History",
+        "remediations": "Remediation Ledger"
+      },
+      "deadlocks": {
+        "totalCount": "Cumulative Deadlocks",
+        "delta": "Delta Since Prior Capture",
+        "metricEnabled": "Metric Collection",
+        "metricOn": "Enabled",
+        "metricOff": "Disabled",
+        "observationMode": "Mode",
+        "modes": {
+          "cumulative_delta": "Cumulative Delta",
+          "bounded_events": "Bounded Events"
+        },
+        "statsResetAt": "Stats Reset At",
+        "eventsTitle": "Recent Deadlock Events ({count})",
+        "noEvents": "No recent deadlock events observed.",
+        "columns": {
+          "deadlockId": "Deadlock ID",
+          "instance": "Instance",
+          "occurTime": "Occurred At",
+          "tryLockTrx": "Waiting Trx",
+          "holdingTrx": "Holding Trx",
+          "sqlDigest": "SQL Digest",
+          "edges": "Edges"
+        }
+      },
+      "slowDigests": {
+        "safeNote": "Only normalized statement digests and aggregate counters are shown; raw SQL literals are never collected.",
+        "textUnavailable": "Digest text unavailable",
+        "empty": "No slow digests returned for this target.",
+        "columns": {
+          "schema": "Schema",
+          "digest": "Digest",
+          "count": "Executions",
+          "latency": "Total / Avg / Max Latency",
+          "rows": "Rows Examined / Sent",
+          "tmpFullScan": "Tmp Disk / Full Scans",
+          "engineExtra": "Engine Metrics"
+        }
+      },
+      "history": {
+        "trendTitle": "Snapshot Trend (Current Generation #{generation})",
+        "blockedSeries": "Blocked Sessions",
+        "lockWaitSeries": "Max Lock Wait (ms)",
+        "replLagSeries": "Replication Lag (ms)",
+        "empty": "No historical diagnostic snapshots recorded for this generation yet.",
+        "pageSummary": "Page {page} of {totalPages} ({total} snapshots)",
+        "prev": "Previous",
+        "next": "Next",
+        "columns": {
+          "capturedAt": "Captured At",
+          "status": "Status",
+          "sessions": "Active / Blocked",
+          "maxLockWait": "Max Lock Wait",
+          "maxTrxAge": "Max Trx Age",
+          "replLag": "Repl Lag",
+          "deadlockDelta": "Deadlock Delta",
+          "pgMetrics": "PG XID / Inactive Slots",
+          "errorCode": "Error"
+        }
+      },
+      "remediations": {
+        "redactedNotice": "Sensitive session identifiers, fingerprints, and business reasons are redacted for scoped non-admin operators.",
+        "empty": "No governed remediation actions recorded for this target generation.",
+        "pageSummary": "Page {page} of {totalPages} ({total} actions)",
+        "prev": "Previous",
+        "next": "Next",
+        "columns": {
+          "createdAt": "Time",
+          "actionKey": "Action Key",
+          "actionKind": "Action",
+          "targetSession": "Target Session",
+          "status": "Status",
+          "outcome": "Outcome",
+          "reason": "Reason",
+          "stepUp": "Step-Up / Incident"
+        }
+      }
+    },
+    "settings": {
+      "eyebrow": "Governance Settings",
+      "title": "Database Diagnostics & Remediation",
+      "description": "Configure isolated Vault-sealed credentials, run least-privilege capability probes, and bind active CMDB database instances.",
+      "backToSettings": "Back to Settings",
+      "restrictedTitle": "Administrator access required",
+      "restrictedDescription": "Only global administrators can view or manage database diagnostic credentials and target bindings.",
+      "vaultNoteTitle": "Isolated Credential Vault",
+      "vaultNoteDescription": "Diagnostic and remediation DSNs are write-only, sealed immediately in the Credential Vault, and never returned to the browser or stored locally.",
+      "tabs": {
+        "credentials": "Diagnostic Credentials",
+        "targets": "Diagnostic Targets"
+      },
+      "credentials": {
+        "title": "Vault-Sealed Credentials",
+        "description": "Separate least-privilege read-only (diagnostic_ro) credentials from optional session-kill (remediation_kill) credentials.",
+        "createButton": "Add Credential",
+        "emptyTitle": "No diagnostic credentials configured",
+        "emptyDescription": "Create a least-privilege diagnostic_ro credential to enable live probes and snapshots.",
+        "kinds": {
+          "diagnostic_ro": "Diagnostic RO",
+          "remediation_kill": "Remediation Kill"
+        },
+        "versionLabel": "v{version}",
+        "keyIdLabel": "Key: {keyId}",
+        "rotatedAt": "Rotated {time}",
+        "lastTested": "Last probed {time}",
+        "neverTested": "Never probed",
+        "testButton": "Probe Capabilities",
+        "testingButton": "Probing...",
+        "editButton": "Edit / Rotate",
+        "deleteButton": "Delete",
+        "probeResultTitle": "Capability Probe Result",
+        "probeReachable": "Reachable",
+        "probeUnreachable": "Unreachable",
+        "probeOverprivileged": "Overprivileged Warning",
+        "probeWarningsTitle": "Probe Warnings",
+        "dialog": {
+          "createTitle": "Create Diagnostic Credential",
+          "editTitle": "Update / Rotate Credential",
+          "description": "DSNs are sealed immediately in the Credential Vault and are never displayed again after submission.",
+          "nameLabel": "Credential Name",
+          "namePlaceholder": "e.g., prod-mysql-diag-ro",
+          "engineLabel": "Database Engine",
+          "kindLabel": "Credential Kind",
+          "dsnLabel": "Database DSN (Write-Only)",
+          "dsnRotateLabel": "Rotated DSN (Optional — leave blank to keep existing)",
+          "dsnPlaceholder": "user:password@tcp(host:3306)/?tls=true",
+          "dsnWarning": "Never use superuser or write accounts for diagnostic_ro. Production probes reject overprivileged credentials.",
+          "cancel": "Cancel",
+          "create": "Seal Credential",
+          "save": "Save Changes",
+          "saving": "Saving..."
+        },
+        "deleteDialog": {
+          "title": "Delete diagnostic credential?",
+          "description": "Delete credential \"{name}\"? Credentials still referenced by a target cannot be deleted.",
+          "confirm": "Delete Credential",
+          "deleting": "Deleting..."
+        },
+        "validation": {
+          "nameRequired": "Credential name is required.",
+          "dsnRequired": "A database DSN is required when creating a credential.",
+          "updateFieldsRequired": "Provide a new name or rotated DSN to update."
+        },
+        "feedback": {
+          "created": "Sealed diagnostic credential \"{name}\".",
+          "updated": "Updated diagnostic credential \"{name}\".",
+          "deleted": "Deleted diagnostic credential \"{name}\".",
+          "probed": "Capability probe completed for \"{name}\"."
+        }
+      },
+      "targets": {
+        "title": "Bound Database Targets",
+        "description": "Each active database_instance CI pins its live CMDB host/port, diagnostic thresholds, and optional external collectors.",
+        "createButton": "Bind Database Target",
+        "emptyTitle": "No database targets bound",
+        "emptyDescription": "Bind an active MySQL, TiDB, or PostgreSQL database_instance CI to a diagnostic credential.",
+        "enabledBadge": "Enabled",
+        "disabledBadge": "Disabled",
+        "autoIncidentBadge": "Auto-Incident On",
+        "remediationBound": "Remediation: {name}",
+        "remediationUnbound": "Read-Only",
+        "diagCredLabel": "Diag: {name}",
+        "ticdcBadge": "TiCDC",
+        "binlogBadge": "BinlogServer",
+        "openDiagnostics": "Open Diagnostics",
+        "rebindButton": "Rebind Endpoint",
+        "rebinding": "Rebinding...",
+        "editButton": "Edit Target",
+        "deleteButton": "Unbind",
+        "thresholdsSummary": "Lock {lockWarn}/{lockCrit}ms · Trx {trxWarn}/{trxCrit}s · Lag {lagWarn}/{lagCrit}ms · Blocked {blkWarn}/{blkCrit} · Deadlocks {dlWarn}/{dlCrit}",
+        "dialog": {
+          "createTitle": "Bind Database Diagnostic Target",
+          "editTitle": "Edit Diagnostic Target",
+          "description": "Pin an active database_instance CI to Vault-sealed credentials and configure all 10 alert thresholds.",
+          "resourceLabel": "Active Database Instance CI",
+          "selectResource": "Select a supported MySQL / TiDB / PostgreSQL CI...",
+          "resourceIdFallbackPlaceholder": "Database resource ID",
+          "engineLabel": "Engine",
+          "diagCredentialLabel": "Diagnostic Read-Only Credential",
+          "selectDiagCredential": "Select a diagnostic_ro credential...",
+          "remediationCredentialLabel": "Remediation Credential (Optional)",
+          "noRemediationCredential": "None (read-only diagnostics)",
+          "clearRemediationLabel": "Clear existing remediation credential",
+          "enabledLabel": "Enable diagnostics collection for this target",
+          "autoIncidentLabel": "Automatically open deduplicated critical incidents during sweeps",
+          "rebindEndpointLabel": "Rebind pinned host/port to live CMDB endpoint (resolves CMDB drift and increments target generation)",
+          "thresholdsTitle": "Alert & Sweep Thresholds (10 fields)",
+          "thresholds": {
+            "lockWaitWarningMs": "Lock Wait Warning (ms)",
+            "lockWaitCriticalMs": "Lock Wait Critical (ms)",
+            "trxAgeWarningSec": "Trx Age Warning (sec)",
+            "trxAgeCriticalSec": "Trx Age Critical (sec)",
+            "replicationLagWarningMs": "Replication Lag Warning (ms)",
+            "replicationLagCriticalMs": "Replication Lag Critical (ms)",
+            "blockedSessionsWarning": "Blocked Sessions Warning",
+            "blockedSessionsCritical": "Blocked Sessions Critical",
+            "deadlockDeltaWarning": "Deadlock Delta Warning",
+            "deadlockDeltaCritical": "Deadlock Delta Critical"
+          },
+          "externalNonSecretNotice": "Non-secret configuration only: never embed credentials, API tokens, or passwords in TiCDC or BinlogServer URLs.",
+          "ticdcTitle": "Optional TiCDC Config (TiDB)",
+          "ticdcBaseUrl": "TiCDC Base URL",
+          "ticdcChangefeedId": "Changefeed ID (optional)",
+          "ticdcNamespace": "Namespace (optional)",
+          "binlogTitle": "Optional BinlogServer Config (MySQL)",
+          "binlogBaseUrl": "BinlogServer Base URL",
+          "binlogLookupHost": "Lookup Host (optional)",
+          "binlogLookupPort": "Lookup Port (optional)",
+          "binlogTaskId": "Task ID (optional)",
+          "cancel": "Cancel",
+          "create": "Bind Target",
+          "save": "Save Target",
+          "saving": "Saving..."
+        },
+        "deleteDialog": {
+          "title": "Unbind database diagnostic target?",
+          "description": "Unbind \"{name}\" from live diagnostics? Existing credentials remain intact.",
+          "confirm": "Unbind Target",
+          "deleting": "Unbinding..."
+        },
+        "validation": {
+          "resourceRequired": "Select a valid active database_instance resource.",
+          "diagCredentialRequired": "Select a matching diagnostic_ro credential.",
+          "thresholdsInvalid": "All 10 thresholds must be non-negative integers with warning <= critical.",
+          "lookupPortInvalid": "BinlogServer lookup port must be an integer between 0 and 65535."
+        },
+        "feedback": {
+          "created": "Bound diagnostic target \"{name}\".",
+          "updated": "Updated diagnostic target \"{name}\".",
+          "rebound": "Rebound endpoint for \"{name}\" (Gen #{generation}).",
+          "deleted": "Unbound diagnostic target \"{name}\"."
+        }
+      }
     }
   }
 }
