@@ -1,0 +1,206 @@
+import { apiClient } from "@/services/api-client";
+import type {
+  DBDiagCredential,
+  DBDiagCredentialCreateRequest,
+  DBDiagCredentialListResponse,
+  DBDiagCredentialTestResult,
+  DBDiagCredentialUpdateRequest,
+  DBDiagHistoryQuery,
+  DBDiagHistoryResponse,
+  DBDiagOverviewResponse,
+  DBDiagTarget,
+  DBDiagTargetCreateRequest,
+  DBDiagTargetListResponse,
+  DBDiagTargetUpdateRequest,
+  DBRemediationAction,
+  DBRemediationCreateRequest,
+  DBRemediationListQuery,
+  DBRemediationListResponse,
+} from "@/types/db-diagnostics";
+
+type RequestOptions = {
+  signal?: AbortSignal;
+};
+
+function assertPositiveSafeId(id: number, label: string): number {
+  if (!Number.isSafeInteger(id) || id < 1) {
+    throw new Error(`${label} must be a positive safe integer`);
+  }
+  return id;
+}
+
+function buildPaginationQuery(
+  query?: { page?: number; pageSize?: number },
+): string {
+  const params = new URLSearchParams();
+  if (query?.page !== undefined) {
+    params.set("page", String(query.page));
+  }
+  if (query?.pageSize !== undefined) {
+    params.set("pageSize", String(query.pageSize));
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
+/**
+ * Target-scoped React Query keys so switching databases never leaks cached
+ * single-use observation handles or overview data across targets.
+ */
+export const dbDiagnosticsQueryKeys = {
+  adminCredentials: () => ["db-diagnostics", "admin", "credentials"] as const,
+  adminTargets: () => ["db-diagnostics", "admin", "targets"] as const,
+  overview: (resourceId: number) =>
+    ["db-diagnostics", "target", resourceId, "overview"] as const,
+  history: (resourceId: number, page: number, pageSize: number) =>
+    ["db-diagnostics", "target", resourceId, "history", page, pageSize] as const,
+  remediations: (resourceId: number, page: number, pageSize: number) =>
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "remediations",
+      page,
+      pageSize,
+    ] as const,
+  targetAll: (resourceId: number) =>
+    ["db-diagnostics", "target", resourceId] as const,
+};
+
+export function listDBDiagnosticCredentials(
+  options?: RequestOptions,
+): Promise<DBDiagCredentialListResponse> {
+  return apiClient<DBDiagCredentialListResponse>(
+    "/admin/db-diagnostic-credentials",
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function createDBDiagnosticCredential(
+  input: DBDiagCredentialCreateRequest,
+): Promise<DBDiagCredential> {
+  return apiClient<DBDiagCredential>("/admin/db-diagnostic-credentials", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateDBDiagnosticCredential(
+  id: number,
+  input: DBDiagCredentialUpdateRequest,
+): Promise<DBDiagCredential> {
+  const validId = assertPositiveSafeId(id, "credentialId");
+  return apiClient<DBDiagCredential>(
+    `/admin/db-diagnostic-credentials/${validId}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(input),
+    },
+  );
+}
+
+export function deleteDBDiagnosticCredential(id: number): Promise<void> {
+  const validId = assertPositiveSafeId(id, "credentialId");
+  return apiClient<void>(`/admin/db-diagnostic-credentials/${validId}`, {
+    method: "DELETE",
+  });
+}
+
+export function testDBDiagnosticCredential(
+  id: number,
+): Promise<DBDiagCredentialTestResult> {
+  const validId = assertPositiveSafeId(id, "credentialId");
+  return apiClient<DBDiagCredentialTestResult>(
+    `/admin/db-diagnostic-credentials/${validId}/test`,
+    {
+      method: "POST",
+    },
+  );
+}
+
+export function listDBDiagnosticTargets(
+  options?: RequestOptions,
+): Promise<DBDiagTargetListResponse> {
+  return apiClient<DBDiagTargetListResponse>(
+    "/admin/db-diagnostic-targets",
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function createDBDiagnosticTarget(
+  input: DBDiagTargetCreateRequest,
+): Promise<DBDiagTarget> {
+  return apiClient<DBDiagTarget>("/admin/db-diagnostic-targets", {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateDBDiagnosticTarget(
+  id: number,
+  input: DBDiagTargetUpdateRequest,
+): Promise<DBDiagTarget> {
+  const validId = assertPositiveSafeId(id, "targetId");
+  return apiClient<DBDiagTarget>(`/admin/db-diagnostic-targets/${validId}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteDBDiagnosticTarget(id: number): Promise<void> {
+  const validId = assertPositiveSafeId(id, "targetId");
+  return apiClient<void>(`/admin/db-diagnostic-targets/${validId}`, {
+    method: "DELETE",
+  });
+}
+
+export function getDatabaseDiagnosticsOverview(
+  resourceId: number,
+  options?: RequestOptions,
+): Promise<DBDiagOverviewResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  return apiClient<DBDiagOverviewResponse>(
+    `/databases/${validId}/diagnostics/overview`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function getDatabaseDiagnosticsHistory(
+  resourceId: number,
+  query?: DBDiagHistoryQuery,
+  options?: RequestOptions,
+): Promise<DBDiagHistoryResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  const qs = buildPaginationQuery(query);
+  return apiClient<DBDiagHistoryResponse>(
+    `/databases/${validId}/diagnostics/history${qs}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function listDatabaseRemediations(
+  resourceId: number,
+  query?: DBRemediationListQuery,
+  options?: RequestOptions,
+): Promise<DBRemediationListResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  const qs = buildPaginationQuery(query);
+  return apiClient<DBRemediationListResponse>(
+    `/databases/${validId}/remediations${qs}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function executeDatabaseRemediation(
+  resourceId: number,
+  input: DBRemediationCreateRequest,
+): Promise<DBRemediationAction> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  return apiClient<DBRemediationAction>(
+    `/databases/${validId}/remediations`,
+    {
+      method: "POST",
+      body: JSON.stringify(input),
+    },
+  );
+}

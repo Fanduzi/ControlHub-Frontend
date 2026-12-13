@@ -437,6 +437,7 @@
       "change_not_found": "未找到对应的变更单，或该变更单超出当前访问范围。",
       "change_scope_mismatch": "关联的变更单与实际发布的服务或环境范围不匹配。",
       "change_spec_changed": "变更内容在审批后发生了变化，请重新审核并审批最新版本。",
+      "change_sql_critical_ack_required": "最新 SQL 预检存在严重风险项，审批前需由管理员显式确认最新预检 ID。",
       "ci_correlation_failed": "CI/CD Webhook 无法在允许范围内唯一关联到处于活跃状态的服务 CI。",
       "ci_integration_in_use": "该 CI/CD 集成已关联历史发布记录，无法删除；请改为禁用。",
       "ci_integration_not_found": "未找到对应的 CI/CD 集成配置。",
@@ -445,6 +446,20 @@
       "collector_state_limit": "该采集器已达到状态上限。请先对账或签发新主体。",
       "compliance_export_too_large": "合规证据包归档大小超过 12 MiB 上限。请缩短时间范围、减少导出产物或降低单产物行数上限后重试。",
       "conflict": "对象状态发生并发变更，请刷新后重试。",
+      "db_diag_credential_conflict": "同名数据库诊断凭据已存在，或凭据版本已并发变更。请刷新后重试。",
+      "db_diag_credential_in_use": "该诊断凭据仍被一个或多个数据库目标引用，请先解绑相关目标后再删除。",
+      "db_diag_credential_not_found": "未找到对应的数据库诊断凭据。",
+      "db_diag_credential_overprivileged": "该只读诊断凭据在生产目标上超出最小权限策略，请回收写入或高危管理权限后重试。",
+      "db_diag_target_conflict": "该数据库已绑定诊断目标，或目标配置版本已并发变更。请刷新后重试。",
+      "db_diag_target_drift": "实时 CMDB 端点与已锁定的诊断目标不一致，或数据库资产已归档。请在数据库诊断设置中重新绑定端点。",
+      "db_diag_target_not_found": "未找到数据库诊断目标，或该目标不在您当前的访问范围内。",
+      "db_diag_target_unsupported": "该资源或数据库引擎不支持实时诊断，或目标已被禁用。",
+      "db_diag_unreachable": "无法连接目标数据库以执行诊断或处置。请检查网络连通性与凭据状态。",
+      "db_remediation_action_disabled": "服务端策略已禁用强制断连操作。请优先使用温和取消查询，或联系管理员启用该策略。",
+      "db_remediation_handle_invalid": "该一次性会话观测句柄无效、已过期或已被使用。请刷新实时诊断以获取新句柄。",
+      "db_remediation_not_found": "目标数据库会话已结束或不再存在。",
+      "db_remediation_step_up_required": "在当前目标上执行数据库会话处置前，必须提供有效的 6 位二次认证（Step-Up TOTP）动态验证码。",
+      "db_session_changed": "下发信号前目标会话身份已发生变化。请刷新实时诊断并重新核对会话后再操作。",
       "disclosure_policy_conflict": "该范围已存在披露策略。",
       "disclosure_policy_not_found": "未找到该披露策略。",
       "dsn_binding_mismatch": "已存储的连接绑定与该请求不匹配。",
@@ -554,6 +569,8 @@
       "service_unavailable": "服务暂时不可用。",
       "slo_conflict": "该服务下已存在同名或冲突的服务 SLO。",
       "slo_not_found": "未找到对应的服务 SLO。",
+      "sql_precheck_not_found": "未找到对应的 SQL 预检记录，或超出您的访问范围。",
+      "sql_precheck_target_unsupported": "当前目标引擎或发布开关配置不支持实时 SQL 预检评估。",
       "status_component_conflict": "该服务 CI 已注册为状态页组件，或已达到工作空间组件上限。",
       "status_component_not_found": "未找到对应的状态页组件。",
       "status_update_not_found": "未找到该事故对应的对外状态通报。",
@@ -563,6 +580,8 @@
       "team_not_found": "未找到对应的团队。",
       "team_owner_conflict": "该资产负责人已绑定到其他团队。",
       "team_slug_conflict": "该团队标识符（slug）已被使用。",
+      "team_snippet_conflict": "团队 SQL 片段已被并发修改，或同范围同引擎下存在同名片段冲突。",
+      "team_snippet_not_found": "未找到对应的团队 SQL 片段，或超出您的访问范围。",
       "unauthorized": "认证失败。请重新登录。",
       "unsupported_limit_offset_form": "不支持该分页写法。",
       "unsupported_media_type": "不支持的媒体类型或压缩内容编码。",
@@ -571,12 +590,7 @@
       "webhook_delivery_not_found": "未找到对应的 Webhook 投递记录。",
       "webhook_format_changed": "该 Webhook 的报文格式已在投递后发生变更，无法重放旧格式的历史投递记录。",
       "webhook_not_found": "未找到对应的治理 Webhook。",
-      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。",
-      "change_sql_critical_ack_required": "最新 SQL 预检存在严重风险项，审批前需由管理员显式确认最新预检 ID。",
-      "sql_precheck_not_found": "未找到对应的 SQL 预检记录，或超出您的访问范围。",
-      "sql_precheck_target_unsupported": "当前目标引擎或发布开关配置不支持实时 SQL 预检评估。",
-      "team_snippet_conflict": "团队 SQL 片段已被并发修改，或同范围同引擎下存在同名片段冲突。",
-      "team_snippet_not_found": "未找到对应的团队 SQL 片段，或超出您的访问范围。"
+      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。"
     }
   },
   "notFound": {
@@ -797,7 +811,8 @@
       "connectionInfo": {
         "title": "连接信息",
         "description": "此数据库实例的网络和引擎详情。"
-      }
+      },
+      "diagnostics": "性能诊断"
     },
     "cmdb": {
       "eyebrow": "CMDB",
@@ -1164,6 +1179,12 @@
         "description": "查看实时 SOC2 与 ISO 27001 技术控制项态势，导出确定性 SHA-256 证据包，并核查不可篡改导出台账。",
         "adminAction": "进入合规审计中心",
         "nonAdminCopy": "仅管理员可查看合规控制态势并导出 SHA-256 证据包。"
+      },
+      "dbDiagnostics": {
+        "title": "数据库诊断与受控处置",
+        "description": "管理 Vault 加密的只读诊断与处置凭据、探测分面板能力矩阵，并为 CMDB 数据库实例绑定阈值与外部采集器配置。",
+        "adminAction": "管理数据库诊断",
+        "nonAdminCopy": "仅管理员可配置数据库诊断凭据与目标绑定。"
       }
     }
   },
@@ -1294,7 +1315,8 @@
       "sortUpdated": "更新于",
       "signalCountNeedsAttention": "需关注 {count}",
       "signalCountHealthy": "正常 {count}",
-      "signalCountUnknown": "信息不足 {count}"
+      "signalCountUnknown": "信息不足 {count}",
+      "diagnostics": "性能诊断"
     },
     "audits": {
       "title": "审计流",
@@ -3837,7 +3859,8 @@
       "governance_window_created": "治理窗口已创建",
       "governance_window_cancelled": "治理窗口已取消",
       "expiry_warning": "到期雷达预警",
-      "expiry_critical": "到期雷达严重告警"
+      "expiry_critical": "到期雷达严重告警",
+      "db_remediation_executed": "数据库会话处置已执行"
     },
     "deliveries": {
       "title": "投递历史",
@@ -6383,13 +6406,15 @@
       "active_health_probe": "主动健康探测",
       "tls_cert_scan": "TLS 证书巡检",
       "expiry_radar_sweep": "到期雷达扫描",
-      "runbook_dry_run": "编排预演检查"
+      "runbook_dry_run": "编排预演检查",
+      "db_diagnostics_sweep": "数据库诊断巡检"
     },
     "kindDescriptions": {
       "active_health_probe": "在 SSRF 防护下对作用域内资产执行多协议主动健康探测并写入小时级 SLO 统计桶。",
       "tls_cert_scan": "通过仅握手 TLS 连接提取 X.509 证书链与到期元数据（不发送业务流量）。",
       "expiry_radar_sweep": "仅限全局管理员的到期扫描任务，自动投递去重到期告警并可选创建生产 TLS 事故。",
-      "runbook_dry_run": "对已发布的受控编排执行严格只读预演校验，不发起外部调用或变更。"
+      "runbook_dry_run": "对已发布的受控编排执行严格只读预演校验，不发起外部调用或变更。",
+      "db_diagnostics_sweep": "按游标轮询已绑定的数据库诊断目标，采集受控只读性能快照、清理过期历史记录，并按配置自动去重创建严重故障。"
     },
     "statuses": {
       "enabled": "已启用",
@@ -6465,7 +6490,9 @@
       "runbookVersion": "固定版本号（可选）",
       "resourceId": "目标资源 ID（可选）",
       "optionalPlaceholder": "可选",
-      "paramsJson": "预演参数 JSON（可选）"
+      "paramsJson": "预演参数 JSON（可选）",
+      "maxTargetsPerRun": "单次巡检目标上限（1-100）",
+      "retentionDays": "快照保留天数（1-365 天）"
     },
     "dialog": {
       "createTitle": "新建定时任务",
@@ -6506,7 +6533,9 @@
       "horizonDays": "扫描预警窗口必须为 1 至 90 之间的整数天。",
       "runbookRequired": "请选择一个已发布的编排用于预演检查。",
       "positiveInteger": "可选数字字段必须为正整数。",
-      "paramsJsonObject": "编排预演参数必须为合法的 JSON 对象。"
+      "paramsJsonObject": "编排预演参数必须为合法的 JSON 对象。",
+      "maxTargetsPerRun": "单次巡检目标上限必须为 1 到 100 之间的整数。",
+      "retentionDays": "快照保留天数必须为 1 到 365 之间的整数。"
     },
     "feedback": {
       "created": "定时任务“{name}”已创建。",
@@ -6544,7 +6573,8 @@
       "expiry_sweep_failed": "到期雷达扫描失败",
       "runbook_not_found": "指定编排不存在或超出作用域",
       "runbook_not_published": "指定编排尚未发布",
-      "runbook_dry_run_failed": "编排预演失败"
+      "runbook_dry_run_failed": "编排预演失败",
+      "db_diagnostics_sweep_failed": "数据库诊断巡检执行失败"
     },
     "runSummaryKeys": {
       "discovered": "发现目标",
@@ -6570,7 +6600,14 @@
       "requiresApproval": "需要审批",
       "activeFreezeCount": "生效封网数",
       "blastRadiusCount": "影响面节点数",
-      "valid": "校验通过"
+      "valid": "校验通过",
+      "selected": "选中目标数",
+      "unreachable": "不可达",
+      "prunedSnapshots": "清理过期快照",
+      "lastCursorResourceId": "游标末位资源 ID",
+      "persistErrors": "快照写入错误",
+      "incidentErrors": "自动建单错误",
+      "budgetExhausted": "时间预算耗尽"
     }
   },
   "expiryRadar": {
@@ -6907,6 +6944,522 @@
       "updated": "对外通报已更新。",
       "retracted": "对外通报已从 /status 撤回。",
       "republished": "对外通报已重新发布至 /status。"
+    }
+  },
+  "dbDiagnostics": {
+    "eyebrow": "数据库诊断",
+    "title": "实时数据库性能诊断",
+    "description": "只读安全的会话、锁等待、复制延迟、死锁、慢查询摘要与受控处置控制台。",
+    "invalidTargetTitle": "无效的数据库目标",
+    "invalidTargetDescription": "请求的数据库资源 ID 不是有效的正整数。",
+    "backToDatabases": "返回数据库列表",
+    "viewResource": "资源详情",
+    "manageTargets": "诊断设置",
+    "refresh": "刷新",
+    "refreshing": "刷新中...",
+    "capturedAt": "采集于 {time}",
+    "generationBadge": "代际 #{generation}",
+    "galeraBadge": "Galera / PXC 集群",
+    "globalKillBadge": "支持全局 Kill",
+    "remediationReadyBadge": "已配置受控处置",
+    "remediationUnavailableBadge": "只读模式",
+    "redactedBannerTitle": "已启用范围脱敏",
+    "redactedBannerDescription": "针对受限范围的非管理员操作员，已脱敏隐藏全实例会话明细、阻塞链、慢查询摘要及处置句柄，仅保留聚合健康指标。",
+    "driftActionHint": "CMDB 主机或端口与绑定时不一致。管理员可在数据库诊断设置中核对并重新绑定端点。",
+    "openSettingsToRebind": "前往诊断设置",
+    "unboundTitle": "该数据库尚未配置诊断目标",
+    "unboundDescription": "请先在系统设置中为该数据库实例绑定最小权限诊断凭据，再查看实时性能诊断。",
+    "engines": {
+      "mysql": "MySQL",
+      "tidb": "TiDB",
+      "postgresql": "PostgreSQL"
+    },
+    "health": {
+      "healthy": "健康",
+      "warning": "警告",
+      "critical": "严重",
+      "unreachable": "不可达"
+    },
+    "capability": {
+      "available": "可用",
+      "denied": "无权限",
+      "unsupported": "不支持",
+      "disabled": "已禁用",
+      "unknown": "未知",
+      "unconfigured": "未配置",
+      "not_found": "未找到",
+      "ambiguous": "匹配歧义",
+      "unreachable": "不可达"
+    },
+    "capabilityPanels": {
+      "title": "能力探测矩阵",
+      "sessions": "活跃会话",
+      "locks": "锁与阻塞",
+      "replication": "复制拓扑",
+      "deadlocks": "死锁观测",
+      "slowDigests": "慢查询摘要",
+      "galera": "Galera / PXC",
+      "slots": "PG 复制槽",
+      "bloat": "PG 膨胀与 XID",
+      "ddlJobs": "TiDB DDL 任务",
+      "ticdc": "TiCDC",
+      "binlogBackup": "BinlogServer"
+    },
+    "locks": {
+      "title": "阻塞树与活跃会话",
+      "description": "实时事务时长、锁等待链与活跃会话状态（绝不采集原始 SQL 明文或 InnoDB LOCK_DATA）。",
+      "activeSessions": "活跃会话数",
+      "blockedSessions": "被阻塞会话",
+      "rootBlockers": "根阻塞源",
+      "maxTrxAge": "最长事务时长",
+      "maxLockWait": "最长锁等待",
+      "partialTreeTitle": "阻塞树不完整",
+      "partialTreeDescription": "部分上游阻塞节点或集群实例未能完整采集，执行处置前请谨慎核对等待链。",
+      "handlesPartialNotice": "本次采集中部分会话未签发可执行处置句柄。",
+      "blockingEdgesTitle": "等待者 -> 阻塞者链（{count}）",
+      "noBlockingEdges": "当前未检测到活跃锁等待链。",
+      "mdlWaitsTitle": "元数据锁等待（{count}）",
+      "sessionsTitle": "活跃会话列表（{count}）",
+      "noSessions": "本次采集未返回活跃会话。",
+      "redactedSessionsEmpty": "受范围脱敏策略保护，已隐藏会话与阻塞明细，上方聚合指标仍可查看。",
+      "rootBlockerBadge": "根阻塞源",
+      "blockedBadge": "阻塞 {count} 个",
+      "cancelQuery": "取消查询",
+      "terminateSession": "强制断连",
+      "notActionable": "仅只读",
+      "columns": {
+        "waiter": "等待会话",
+        "blocker": "阻塞会话",
+        "lock": "锁类型 / 模式",
+        "object": "对象 / 索引",
+        "waitAge": "等待时长",
+        "sessionId": "会话 ID",
+        "userHost": "用户 / 来源",
+        "database": "数据库",
+        "commandState": "命令 / 状态",
+        "timeTrx": "耗时 / 事务时长",
+        "waitInfo": "等待 / 阻塞源",
+        "actions": "受控处置",
+        "objectType": "对象类型",
+        "lockDuration": "持续 / 状态"
+      }
+    },
+    "remediation": {
+      "modalTitle": "受控会话处置",
+      "modalDescription": "基于一次性密封观测句柄执行两阶段审计处置，不传输也不存储任何原始 SQL。",
+      "targetSummary": "目标会话摘要",
+      "sessionId": "会话 ID",
+      "dbUser": "数据库用户",
+      "host": "客户端主机",
+      "database": "数据库",
+      "state": "当前状态",
+      "instance": "实例节点",
+      "actionKindLabel": "处置动作",
+      "softActionTitle": "温和取消查询",
+      "softActionHint": "仅中止当前正在执行的语句，保留客户端连接不断开。",
+      "hardActionTitle": "强制断开会话（高风险）",
+      "hardActionHint": "仅管理员可用。立即终止后端连接并回滚未提交事务。",
+      "hardActionWarning": "高风险操作：强制断连会中断客户端连接并可能引发业务重试或大事务回滚。需服务端策略显式开启方可执行。",
+      "actionKinds": {
+        "mysql_kill_query": "MySQL KILL QUERY（取消查询）",
+        "mysql_kill_connection": "MySQL KILL CONNECTION（强制断连）",
+        "tidb_kill_query": "TiDB KILL QUERY（取消查询）",
+        "tidb_kill_connection": "TiDB KILL CONNECTION（强制断连）",
+        "pg_cancel_backend": "PostgreSQL pg_cancel_backend（取消查询）",
+        "pg_terminate_backend": "PostgreSQL pg_terminate_backend（强制断连）"
+      },
+      "reasonLabel": "处置原因（10-500 字符）",
+      "reasonPlaceholder": "请说明取消/终止该会话的业务原因（如关联故障单、解除核心交易阻塞）...",
+      "reasonCount": "{count} / 500",
+      "linkedIncidentLabel": "关联故障 ID（可选）",
+      "linkedIncidentPlaceholder": "例如：1042",
+      "idempotencyKeyLabel": "幂等键",
+      "idempotencyKeyHint": "每次处置自动生成，防止重复下发信号。",
+      "totpLabel": "二次认证 Step-Up TOTP 验证码（6 位数字）",
+      "totpRequiredBadge": "生产环境必填",
+      "totpOptionalBadge": "可能按策略要求验证码",
+      "totpPlaceholder": "123456",
+      "totpHint": "一次性 6 位动态验证码，绝不写入浏览器本地存储。",
+      "submit": "确认执行处置",
+      "submitting": "执行中...",
+      "cancel": "取消",
+      "close": "关闭",
+      "validation": {
+        "reasonLength": "处置原因长度必须在 10 到 500 个字符之间。",
+        "totpRequired": "生产或未分级目标必须输入 6 位 Step-Up TOTP 动态验证码。",
+        "totpFormat": "Step-Up TOTP 验证码必须为 6 位数字。",
+        "incidentId": "关联故障 ID 必须为正整数。"
+      },
+      "outcomes": {
+        "deliveredTitle": "处置信号已下发",
+        "observedEndedTitle": "已观测到会话结束",
+        "unknownTitle": "处置结果不确定（切勿自动重试）",
+        "unknownWarning": "信号已发出，但后端在超时或连接断开前无法确认会话是否已结束。请勿盲目重试，请先刷新实时诊断核实会话状态。",
+        "failedTitle": "处置执行失败",
+        "staleHint": "下发信号前实时会话身份已变更。请关闭弹窗并刷新实时诊断以获取新的观测句柄。",
+        "notFoundHint": "目标会话在信号下发前已自行结束。",
+        "handleInvalidHint": "一次性观测句柄已过期或已被使用，请刷新实时诊断重新获取。"
+      },
+      "statuses": {
+        "intent_committed": "意图已落盘",
+        "rejected_stale": "已拒绝（会话变更）",
+        "delivered": "已下发",
+        "observed_ended": "已观测结束",
+        "not_found": "会话已消失",
+        "failed": "失败",
+        "unknown": "未知（不确定）"
+      }
+    },
+    "replication": {
+      "title": "复制延迟、拓扑与备份覆盖",
+      "description": "按引擎呈现复制通道、集群成员、PostgreSQL 复制槽/XID/表膨胀、TiDB TiCDC/DDL 与可选 BinlogServer 备份覆盖。",
+      "role": "节点角色",
+      "maxLag": "最大延迟",
+      "roles": {
+        "standalone": "单节点",
+        "replica": "从库",
+        "primary": "主库",
+        "standby": "备库",
+        "cluster": "集群",
+        "group_replication": "组复制（MGR）",
+        "galera": "Galera / PXC",
+        "unknown": "未知"
+      },
+      "channelStates": {
+        "healthy": "健康",
+        "lagging": "延迟",
+        "stopped": "已停止",
+        "error": "异常",
+        "unknown": "未知"
+      },
+      "channelsTitle": "复制通道",
+      "noChannels": "该节点未报告复制通道。",
+      "mgrTitle": "组复制（MGR）成员",
+      "galeraTitle": "Galera / PXC 集群状态",
+      "galeraClusterSize": "集群节点数",
+      "galeraLocalState": "本地状态",
+      "galeraFlowControl": "流控暂停占比",
+      "galeraRecvQueue": "接收队列",
+      "galeraSendQueue": "发送队列",
+      "pgReplicasTitle": "PostgreSQL 备库复制状态",
+      "pgWalReceiverTitle": "PostgreSQL WAL 接收器（备库）",
+      "pgCaughtUpIdle": "已追平（空闲）",
+      "pgSlotsTitle": "PostgreSQL 复制槽",
+      "pgInactiveSlots": "非活跃槽数",
+      "pgCriticalInactiveSlots": "严重非活跃",
+      "pgMaxRetainedWal": "最大滞留 WAL",
+      "pgNoSlots": "未配置复制槽。",
+      "pgBloatXidTitle": "PostgreSQL XID 余量与死元组膨胀",
+      "pgMaxFreezeRatio": "最大冻结阈值占比",
+      "pgMaxWraparound": "最大回卷占比 %",
+      "pgXidSubTitle": "各数据库双分母 XID 年龄",
+      "pgBloatSubTitle": "Top 10 死元组膨胀表",
+      "pgEstimatedNotice": "死元组数量来源于 PostgreSQL 统计视图估计值（pg_stat_user_tables）。",
+      "pgNoBloat": "未报告死元组膨胀表。",
+      "ticdcTitle": "TiDB TiCDC 同步任务",
+      "ticdcTotal": "任务总数",
+      "ticdcFailed": "失败 / 停止",
+      "ticdcWarning": "警告",
+      "ticdcClockSkew": "时钟偏移",
+      "ticdcClockSkewNotice": "检测到 {count} 个 Changefeed 存在 PD/主机时钟偏移，延迟数值可能存在偏差。",
+      "ticdcTruncatedNotice": "Changefeed 列表已按后端上限截断。",
+      "ticdcNoChangefeeds": "未报告 TiCDC Changefeed。",
+      "tidbDdlTitle": "TiDB DDL 任务（只读）",
+      "tidbNoDdlJobs": "暂无近期 TiDB DDL 任务。",
+      "binlogTitle": "BinlogServer 备份覆盖",
+      "binlogTaskId": "任务 ID",
+      "binlogTaskState": "任务状态",
+      "binlogReplStatus": "复制状态",
+      "binlogWorker": "执行节点",
+      "binlogLag": "同步延迟",
+      "binlogContinuous": "窗口连续性",
+      "binlogContinuousYes": "连续完整",
+      "binlogContinuousNo": "存在断点（{count}）",
+      "binlogWindow": "备份时间窗",
+      "binlogOpenFindings": "未关闭告警",
+      "binlogCriticalFindings": "严重告警",
+      "binlogUploadFailures": "上传失败次数",
+      "columns": {
+        "channel": "通道名",
+        "source": "源端地址",
+        "ioSql": "IO / SQL 线程",
+        "lag": "延迟",
+        "errno": "最近 IO / SQL 错误码",
+        "state": "状态",
+        "member": "成员地址",
+        "memberRole": "角色",
+        "txQueue": "待应用 / 已应用事务",
+        "appName": "应用名",
+        "syncState": "同步模式",
+        "replayLagBytes": "回放字节延迟",
+        "lagBreakdown": "Write / Flush / Replay",
+        "slotName": "槽名称",
+        "slotType": "类型",
+        "active": "状态",
+        "walStatus": "WAL 状态",
+        "retainedWal": "滞留 WAL",
+        "datname": "数据库",
+        "xidAge": "XID 年龄",
+        "freezeMaxAge": "自动冻结上限",
+        "freezeRatio": "冻结占比 %",
+        "wraparoundPct": "回卷占比 %",
+        "table": "Schema.表名",
+        "deadLive": "死元组 / 活元组",
+        "deadRatio": "死元组占比 %",
+        "lastVacuum": "最近 Autovacuum / Vacuum",
+        "changefeed": "Changefeed / 命名空间",
+        "checkpoint": "检查点",
+        "jobId": "任务 ID",
+        "jobType": "DDL 类型",
+        "schemaState": "Schema / 状态",
+        "rows": "已处理行数",
+        "timeWindow": "开始 / 结束时间"
+      },
+      "activeYes": "活跃",
+      "activeNo": "非活跃",
+      "pgSlotsUnavailable": "本次采集无法获取复制槽明细。",
+      "pgSlotsRedacted": "受范围脱敏保护，已隐藏复制槽明细，上方聚合计数仍可查看。"
+    },
+    "insights": {
+      "tabs": {
+        "deadlocks": "死锁统计",
+        "slowDigests": "慢查询摘要",
+        "history": "趋势历史",
+        "remediations": "处置台账"
+      },
+      "deadlocks": {
+        "totalCount": "累计死锁数",
+        "delta": "较上次增量",
+        "metricEnabled": "指标采集",
+        "metricOn": "已开启",
+        "metricOff": "未开启",
+        "observationMode": "观测模式",
+        "modes": {
+          "cumulative_delta": "累计增量",
+          "bounded_events": "有界事件列表"
+        },
+        "statsResetAt": "统计重置时间",
+        "eventsTitle": "近期死锁事件（{count}）",
+        "noEvents": "未观测到近期死锁事件。",
+        "columns": {
+          "deadlockId": "死锁 ID",
+          "instance": "实例",
+          "occurTime": "发生时间",
+          "tryLockTrx": "等待事务",
+          "holdingTrx": "持锁事务",
+          "sqlDigest": "SQL 摘要",
+          "edges": "边数"
+        }
+      },
+      "slowDigests": {
+        "safeNote": "仅展示规范化语句摘要与聚合性能指标，绝不采集原始 SQL 参数字面量。",
+        "textUnavailable": "摘要文本不可用",
+        "empty": "当前目标暂无慢查询摘要数据。",
+        "columns": {
+          "schema": "数据库",
+          "digest": "语句摘要",
+          "count": "执行次数",
+          "latency": "总耗时 / 平均 / 最大",
+          "rows": "扫描行 / 返回行",
+          "tmpFullScan": "磁盘临时表 / 全表扫描",
+          "engineExtra": "引擎指标"
+        }
+      },
+      "history": {
+        "trendTitle": "历史快照趋势（当前代际 #{generation}）",
+        "blockedSeries": "被阻塞会话",
+        "lockWaitSeries": "最长锁等待 (ms)",
+        "replLagSeries": "复制延迟 (ms)",
+        "empty": "当前目标代际尚未记录历史诊断快照。",
+        "pageSummary": "第 {page} / {totalPages} 页（共 {total} 条快照）",
+        "prev": "上一页",
+        "next": "下一页",
+        "columns": {
+          "capturedAt": "采集时间",
+          "status": "状态",
+          "sessions": "活跃 / 阻塞",
+          "maxLockWait": "最长锁等待",
+          "maxTrxAge": "最长事务",
+          "replLag": "复制延迟",
+          "deadlockDelta": "死锁增量",
+          "pgMetrics": "PG XID / 非活跃槽",
+          "errorCode": "错误码"
+        }
+      },
+      "remediations": {
+        "redactedNotice": "针对受限范围的非管理员操作员，已脱敏隐藏敏感会话标识、指纹与原始处置原因。",
+        "empty": "当前目标代际暂无受控会话处置记录。",
+        "pageSummary": "第 {page} / {totalPages} 页（共 {total} 条记录）",
+        "prev": "上一页",
+        "next": "下一页",
+        "columns": {
+          "createdAt": "时间",
+          "actionKey": "处置流水号",
+          "actionKind": "动作类型",
+          "targetSession": "目标会话",
+          "status": "状态",
+          "outcome": "执行结果",
+          "reason": "原因",
+          "stepUp": "二次认证 / 故障单"
+        }
+      }
+    },
+    "settings": {
+      "eyebrow": "治理设置",
+      "title": "数据库诊断与受控处置",
+      "description": "管理隔离的 Vault 密封诊断与处置凭据、执行最小权限能力探测，并绑定 CMDB 数据库实例。",
+      "backToSettings": "返回系统设置",
+      "restrictedTitle": "需要管理员权限",
+      "restrictedDescription": "仅全局管理员可查看或管理数据库诊断凭据与目标绑定配置。",
+      "vaultNoteTitle": "隔离凭据保险库",
+      "vaultNoteDescription": "诊断与处置 DSN 为只写输入，提交后立即经 Credential Vault 加密密封，绝不回显给浏览器或写入本地存储。",
+      "tabs": {
+        "credentials": "诊断凭据",
+        "targets": "诊断目标"
+      },
+      "credentials": {
+        "title": "Vault 密封凭据列表",
+        "description": "将最小权限只读诊断凭据（diagnostic_ro）与可选会话处置凭据（remediation_kill）严格隔离。",
+        "createButton": "新增凭据",
+        "emptyTitle": "尚未配置诊断凭据",
+        "emptyDescription": "创建最小权限只读诊断凭据以开启实时探测与巡检快照。",
+        "kinds": {
+          "diagnostic_ro": "只读诊断",
+          "remediation_kill": "会话处置"
+        },
+        "versionLabel": "v{version}",
+        "keyIdLabel": "密钥：{keyId}",
+        "rotatedAt": "轮换于 {time}",
+        "lastTested": "最近探测 {time}",
+        "neverTested": "尚未探测",
+        "testButton": "探测能力",
+        "testingButton": "探测中...",
+        "editButton": "编辑 / 轮换",
+        "deleteButton": "删除",
+        "probeResultTitle": "能力探测结果",
+        "probeReachable": "连接正常",
+        "probeUnreachable": "无法连接",
+        "probeOverprivileged": "越权告警",
+        "probeWarningsTitle": "探测告警",
+        "dialog": {
+          "createTitle": "新建诊断凭据",
+          "editTitle": "编辑 / 轮换诊断凭据",
+          "description": "DSN 提交后立即密封存入 Credential Vault，之后不可再次查看明文。",
+          "nameLabel": "凭据名称",
+          "namePlaceholder": "例如：prod-mysql-diag-ro",
+          "engineLabel": "数据库引擎",
+          "kindLabel": "凭据用途",
+          "dsnLabel": "数据库连接串 DSN（只写）",
+          "dsnRotateLabel": "轮换新 DSN（可选，留空保持不变）",
+          "dsnPlaceholder": "user:password@tcp(host:3306)/?tls=true",
+          "dsnWarning": "严禁为 diagnostic_ro 使用超级管理员或写账号，生产环境探测将直接拒绝越权凭据。",
+          "cancel": "取消",
+          "create": "密封保存",
+          "save": "保存变更",
+          "saving": "保存中..."
+        },
+        "deleteDialog": {
+          "title": "删除诊断凭据？",
+          "description": "确认删除凭据“{name}”？仍被诊断目标引用的凭据无法删除。",
+          "confirm": "确认删除",
+          "deleting": "删除中..."
+        },
+        "validation": {
+          "nameRequired": "请填写凭据名称。",
+          "dsnRequired": "新建凭据时必须填写数据库 DSN。",
+          "updateFieldsRequired": "请修改名称或输入新的轮换 DSN。"
+        },
+        "feedback": {
+          "created": "已密封保存诊断凭据“{name}”。",
+          "updated": "已更新诊断凭据“{name}”。",
+          "deleted": "已删除诊断凭据“{name}”。",
+          "probed": "已完成凭据“{name}”的能力探测。"
+        }
+      },
+      "targets": {
+        "title": "已绑定数据库目标",
+        "description": "每个活跃 database_instance 资产均锁定 CMDB 主机与端口、10 项告警阈值及可选外部采集器配置。",
+        "createButton": "绑定数据库目标",
+        "emptyTitle": "尚未绑定数据库诊断目标",
+        "emptyDescription": "将活跃的 MySQL、TiDB 或 PostgreSQL database_instance 资产绑定至只读诊断凭据。",
+        "enabledBadge": "已启用",
+        "disabledBadge": "已停用",
+        "autoIncidentBadge": "自动建单已开",
+        "remediationBound": "处置凭据：{name}",
+        "remediationUnbound": "仅只读",
+        "diagCredLabel": "诊断凭据：{name}",
+        "ticdcBadge": "TiCDC",
+        "binlogBadge": "BinlogServer",
+        "openDiagnostics": "进入诊断",
+        "rebindButton": "重新绑定端点",
+        "rebinding": "重新绑定中...",
+        "editButton": "编辑目标",
+        "deleteButton": "解绑",
+        "thresholdsSummary": "锁等待 {lockWarn}/{lockCrit}ms · 事务 {trxWarn}/{trxCrit}s · 延迟 {lagWarn}/{lagCrit}ms · 阻塞 {blkWarn}/{blkCrit} · 死锁 {dlWarn}/{dlCrit}",
+        "dialog": {
+          "createTitle": "绑定数据库诊断目标",
+          "editTitle": "编辑数据库诊断目标",
+          "description": "为活跃 database_instance 资产关联 Vault 凭据并配置全部 10 项阈值。",
+          "resourceLabel": "活跃数据库实例资产",
+          "selectResource": "选择受支持的 MySQL / TiDB / PostgreSQL 实例...",
+          "resourceIdFallbackPlaceholder": "数据库资源 ID",
+          "engineLabel": "引擎",
+          "diagCredentialLabel": "只读诊断凭据",
+          "selectDiagCredential": "选择 diagnostic_ro 凭据...",
+          "remediationCredentialLabel": "受控处置凭据（可选）",
+          "noRemediationCredential": "无（仅只读诊断）",
+          "enabledLabel": "启用该目标的诊断采集",
+          "autoIncidentLabel": "定时巡检检测到严重异常时自动去重创建故障",
+          "rebindEndpointLabel": "按当前实时 CMDB 端点重新绑定（修复漂移并递增目标代际）",
+          "thresholdsTitle": "告警与巡检阈值（严格 10 项，0 表示禁用）",
+          "thresholds": {
+            "lockWaitWarningMs": "锁等待警告 (ms)",
+            "lockWaitCriticalMs": "锁等待严重 (ms)",
+            "trxAgeWarningSec": "事务时长警告 (秒)",
+            "trxAgeCriticalSec": "事务时长严重 (秒)",
+            "replicationLagWarningMs": "复制延迟警告 (ms)",
+            "replicationLagCriticalMs": "复制延迟严重 (ms)",
+            "blockedSessionsWarning": "阻塞会话警告数",
+            "blockedSessionsCritical": "阻塞会话严重数",
+            "deadlockDeltaWarning": "死锁增量警告数",
+            "deadlockDeltaCritical": "死锁增量严重数"
+          },
+          "externalNonSecretNotice": "仅填写非敏感地址：切勿在 TiCDC 或 BinlogServer URL 中嵌入账号密码或令牌。",
+          "ticdcTitle": "可选 TiCDC 配置（TiDB）",
+          "ticdcBaseUrl": "TiCDC Base URL",
+          "ticdcChangefeedId": "Changefeed ID（可选）",
+          "ticdcNamespace": "Namespace（可选）",
+          "binlogTitle": "可选 BinlogServer 配置（MySQL）",
+          "binlogBaseUrl": "BinlogServer Base URL",
+          "binlogLookupHost": "Lookup Host（可选）",
+          "binlogLookupPort": "Lookup Port（可选）",
+          "binlogTaskId": "Task ID（可选）",
+          "cancel": "取消",
+          "create": "绑定目标",
+          "save": "保存配置",
+          "saving": "保存中...",
+          "loadingResources": "正在加载数据库实例列表...",
+          "thresholdsHint": "全部 10 项均须填写非负整数（0 表示禁用该项检查）。当严重阈值大于 0 时，警告阈值不得大于严重阈值。"
+        },
+        "deleteDialog": {
+          "title": "解绑数据库诊断目标？",
+          "description": "确认解绑“{name}”的实时诊断配置？已有凭据不受影响。",
+          "confirm": "确认解绑",
+          "deleting": "解绑中..."
+        },
+        "validation": {
+          "resourceRequired": "请选择有效的活跃 database_instance 资源。",
+          "diagCredentialRequired": "请选择匹配的只读诊断凭据。",
+          "thresholdsInvalid": "全部 10 项阈值均不能为空且须为非负整数（0 表示禁用）；当严重阈值大于 0 时，警告阈值不得大于严重阈值。",
+          "lookupPortInvalid": "BinlogServer 端口必须为 0 到 65535 之间的整数。"
+        },
+        "feedback": {
+          "created": "已绑定诊断目标“{name}”。",
+          "updated": "已更新诊断目标“{name}”。",
+          "rebound": "已重新绑定“{name}”的端点（代际 #{generation}）。",
+          "deleted": "已解绑诊断目标“{name}”。"
+        }
+      }
     }
   }
 }

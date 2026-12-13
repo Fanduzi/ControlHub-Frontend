@@ -234,4 +234,38 @@ describe("apiClient", () => {
     );
     expect(removeItem).toHaveBeenCalledWith("controlhub.role");
   });
+
+  it("does not redirect browser 401 invalid_mfa_code so Step-Up TOTP errors render inline", async () => {
+    const hrefOwner = {
+      origin: "http://localhost:3100",
+      replace: vi.fn(),
+    };
+    const removeItem = vi.fn();
+    vi.stubGlobal("window", {
+      sessionStorage: { getItem: () => "admin", removeItem },
+      location: hrefOwner,
+    });
+    vi.stubGlobal("document", { cookie: "controlhub.role=admin" });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({
+      ok: false,
+      status: 401,
+      json: async () => ({
+        error: "invalid_mfa_code",
+        message: "invalid or already used two-factor authentication code",
+      }),
+    } as Response);
+
+    const failure = await apiClient("/databases/10/remediations", {
+      method: "POST",
+      body: JSON.stringify({}),
+    }).catch((error) => error);
+    expect(failure).toBeInstanceOf(ApiError);
+    expect(failure).toMatchObject({
+      status: 401,
+      code: "invalid_mfa_code",
+    });
+    expect(hrefOwner.replace).not.toHaveBeenCalled();
+    expect(removeItem).not.toHaveBeenCalled();
+  });
 });

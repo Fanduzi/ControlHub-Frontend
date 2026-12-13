@@ -4,13 +4,15 @@ export type ScheduledJobKind =
   | "active_health_probe"
   | "tls_cert_scan"
   | "expiry_radar_sweep"
-  | "runbook_dry_run";
+  | "runbook_dry_run"
+  | "db_diagnostics_sweep";
 
 export const SCHEDULED_JOB_KINDS: readonly ScheduledJobKind[] = [
   "active_health_probe",
   "tls_cert_scan",
   "expiry_radar_sweep",
   "runbook_dry_run",
+  "db_diagnostics_sweep",
 ];
 
 export type ScheduledJobStatus = "idle" | "running";
@@ -46,11 +48,17 @@ export type RunbookDryRunJobConfig = {
   params?: Record<string, unknown>;
 };
 
+export type DBDiagnosticsSweepJobConfig = {
+  maxTargetsPerRun: number;
+  retentionDays: number;
+};
+
 export type ScheduledJobConfigJson =
   | ActiveHealthProbeJobConfig
   | TLSCertScanJobConfig
   | ExpiryRadarSweepJobConfig
   | RunbookDryRunJobConfig
+  | DBDiagnosticsSweepJobConfig
   | Record<string, unknown>;
 
 export type ScheduledJob = {

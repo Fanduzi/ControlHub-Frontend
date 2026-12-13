@@ -1,0 +1,445 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ExternalLink,
+  RefreshCw,
+  Settings,
+  Shield,
+} from "lucide-react";
+import { useParams } from "react-router";
+import { useLocale, useTranslations } from "use-intl";
+
+import { DetailPanel } from "@/components/blocks/detail-panel";
+import { EmptyState } from "@/components/blocks/empty-state";
+import { PageHeader } from "@/components/blocks/page-header";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { Badge } from "@/components/ui/badge";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbList,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { formatDateTime } from "@/lib/format";
+import Link from "@/lib/link";
+import { ApiError } from "@/services/api-client";
+import {
+  dbDiagnosticsQueryKeys,
+  getDatabaseDiagnosticsOverview,
+} from "@/services/db-diagnostics";
+import { getResourceById } from "@/services/resources";
+import { listEnvironments } from "@/services/settings";
+import type {
+  DBDiagCapabilities,
+  DBDiagCapabilityStatus,
+  DBDiagEngine,
+  DBDiagExternalStatus,
+  DBDiagSessionItem,
+} from "@/types/db-diagnostics";
+import {
+  DBDiagCapabilityBadge,
+  DBDiagFlavorBadge,
+  DBDiagStatusBadge,
+} from "./db-diag-badges";
+import { DBDiagInsightsTabs } from "./db-diag-insights-tabs";
+import { DBDiagLocksPanel } from "./db-diag-locks-panel";
+import { DBDiagRemediationModal } from "./db-diag-remediation-modal";
+import { DBDiagReplicationPanel } from "./db-diag-replication-panel";
+
+type CapabilityEntry = {
+  key: keyof Omit<DBDiagCapabilities, "globalKill">;
+  status: DBDiagCapabilityStatus | DBDiagExternalStatus;
+};
+
+function buildCapabilityEntries(
+  capabilities: DBDiagCapabilities,
+): CapabilityEntry[] {
+  const entries: CapabilityEntry[] = [
+    { key: "sessions", status: capabilities.sessions },
+    { key: "locks", status: capabilities.locks },
+    { key: "replication", status: capabilities.replication },
+    { key: "deadlocks", status: capabilities.deadlocks },
+    { key: "slowDigests", status: capabilities.slowDigests },
+    { key: "galera", status: capabilities.galera },
+  ];
+  if (capabilities.slots !== undefined) {
+    entries.push({ key: "slots", status: capabilities.slots });
+  }
+  if (capabilities.bloat !== undefined) {
+    entries.push({ key: "bloat", status: capabilities.bloat });
+  }
+  if (capabilities.ddlJobs !== undefined) {
+    entries.push({ key: "ddlJobs", status: capabilities.ddlJobs });
+  }
+  if (capabilities.ticdc !== undefined) {
+    entries.push({ key: "ticdc", status: capabilities.ticdc });
+  }
+  if (capabilities.binlogBackup !== undefined) {
+    entries.push({ key: "binlogBackup", status: capabilities.binlogBackup });
+  }
+  return entries;
+}
+
+export function DatabaseDiagnosticsPage() {
+  const t = useTranslations("dbDiagnostics");
+  const tNav = useTranslations("navigation");
+  const tErrors = useTranslations("errors");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const { id = "" } = useParams<{ id: string }>();
+  const queryClient = useQueryClient();
+  const session = useOperatorSession();
+
+  const isPositiveInt = /^[1-9]\d*$/.test(id);
+  const resourceId = isPositiveInt ? Number(id) : NaN;
+  const validId = isPositiveInt && Number.isSafeInteger(resourceId);
+
+  const role = session.loading ? null : (session.identity?.role ?? null);
+  const isAdmin = role === "admin";
+  const canSoftCancel = role === "admin" || role === "editor";
+  const canHardTerminate = role === "admin";
+
+  const [remediationState, setRemediationState] = useState<{
+    session: DBDiagSessionItem;
+    mode: "soft" | "hard";
+    engine: DBDiagEngine;
+  } | null>(null);
+
+  const overviewQuery = useQuery({
+    queryKey: dbDiagnosticsQueryKeys.overview(validId ? resourceId : 0),
+    enabled: validId,
+    queryFn: ({ signal }) =>
+      getDatabaseDiagnosticsOverview(resourceId, { signal }),
+    retry: false,
+  });
+
+  // Best-effort lookup for environment tier so Step-Up TOTP requirement badge is accurate.
+  const tierQuery = useQuery({
+    queryKey: ["db-diagnostics", "target-tier", validId ? resourceId : 0],
+    enabled: validId,
+    queryFn: async () => {
+      try {
+        const [detail, environments] = await Promise.all([
+          getResourceById(resourceId),
+          listEnvironments().catch(() => []),
+        ]);
+        if (!detail) return null;
+        const env = environments.find(
+          (e) => e.id === detail.resource.environmentId,
+        );
+        return env?.tier ?? null;
+      } catch {
+        return null;
+      }
+    },
+    retry: false,
+  });
+
+  if (!validId) {
+    return (
+      <div className="space-y-6" data-testid="db-diagnostics-invalid">
+        <PageHeader
+          eyebrow={t("eyebrow")}
+          title={t("invalidTargetTitle")}
+          description={t("invalidTargetDescription")}
+          actions={
+            <Link
+              href="/databases"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+            >
+              <ArrowLeft className="size-3.5" aria-hidden />
+              {t("backToDatabases")}
+            </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  const overview = overviewQuery.data;
+  const overviewError =
+    overviewQuery.isError && overviewQuery.error instanceof ApiError
+      ? overviewQuery.error
+      : null;
+
+  return (
+    <div
+      className="space-y-6"
+      data-testid="db-diagnostics-page"
+      data-resource-id={resourceId}
+    >
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <Link
+              href="/databases"
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              {tNav("databases.title")}
+            </Link>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <Link
+              href={`/resources/${resourceId}`}
+              className="text-sm text-muted-foreground hover:text-foreground"
+            >
+              {overview?.resourceName ?? `#${resourceId}`}
+            </Link>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <span className="text-sm font-medium text-foreground">
+              {t("eyebrow")}
+            </span>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+
+      <PageHeader
+        eyebrow={t("eyebrow")}
+        title={overview?.resourceName ?? t("title")}
+        description={t("description")}
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={`/resources/${resourceId}`}
+              data-testid="db-diag-resource-link"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              <ExternalLink className="size-3.5" aria-hidden />
+              {t("viewResource")}
+            </Link>
+            {isAdmin ? (
+              <Link
+                href="/settings/db-diagnostics"
+                data-testid="db-diag-settings-link"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
+              >
+                <Settings className="size-3.5" aria-hidden />
+                {t("manageTargets")}
+              </Link>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="db-diag-refresh-button"
+              disabled={overviewQuery.isFetching}
+              onClick={() => {
+                setRemediationState(null);
+                void overviewQuery.refetch();
+              }}
+            >
+              <RefreshCw
+                className={`mr-1.5 size-3.5 ${overviewQuery.isFetching ? "animate-spin" : ""}`}
+                aria-hidden
+              />
+              {overviewQuery.isFetching ? t("refreshing") : t("refresh")}
+            </Button>
+          </div>
+        }
+      />
+
+      {overviewQuery.isPending ? (
+        <div className="space-y-4">
+          <Skeleton className="h-24 w-full" />
+          <Skeleton className="h-64 w-full" />
+          <Skeleton className="h-48 w-full" />
+        </div>
+      ) : overviewQuery.isError ? (
+        <DetailPanel
+          title={
+            overviewError?.code === "db_diag_target_not_found"
+              ? t("unboundTitle")
+              : t("title")
+          }
+          description={
+            overviewError?.code === "db_diag_target_not_found"
+              ? t("unboundDescription")
+              : undefined
+          }
+        >
+          <div
+            role="alert"
+            data-testid="db-diag-error-state"
+            data-error-code={overviewError?.code ?? ""}
+            className="space-y-3"
+          >
+            <p className="text-sm text-destructive">
+              {overviewError
+                ? controlledErrorCopy(tErrors, overviewError)
+                : tErrors("unexpected")}
+            </p>
+            {overviewError?.code === "db_diag_target_drift" ? (
+              <p className="text-xs text-muted-foreground">
+                {t("driftActionHint")}
+              </p>
+            ) : null}
+            {isAdmin &&
+            (overviewError?.code === "db_diag_target_not_found" ||
+              overviewError?.code === "db_diag_target_drift") ? (
+              <Link
+                href="/settings/db-diagnostics"
+                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+              >
+                <Settings className="size-3.5" aria-hidden />
+                {t("openSettingsToRebind")}
+              </Link>
+            ) : null}
+          </div>
+        </DetailPanel>
+      ) : !overview ? (
+        <EmptyState
+          title={t("unboundTitle")}
+          description={t("unboundDescription")}
+        />
+      ) : (
+        <>
+          <div
+            data-testid="db-diag-posture-bar"
+            className="space-y-3 rounded-xl border border-border bg-card p-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <DBDiagStatusBadge
+                  status={overview.status}
+                  testId="db-diag-overall-status"
+                />
+                <DBDiagFlavorBadge
+                  flavor={overview.serverFlavor}
+                  version={overview.serverVersion}
+                  engine={overview.engine}
+                  testId="db-diag-flavor-badge"
+                />
+                {overview.replication.galera?.active ? (
+                  <Badge
+                    variant="secondary"
+                    data-testid="db-diag-galera-badge"
+                  >
+                    {t("galeraBadge")}
+                  </Badge>
+                ) : null}
+                {overview.capabilities.globalKill ? (
+                  <Badge variant="outline">{t("globalKillBadge")}</Badge>
+                ) : null}
+                <Badge
+                  variant={overview.remediationAvailable ? "secondary" : "outline"}
+                  data-testid="db-diag-remediation-readiness"
+                >
+                  {overview.remediationAvailable
+                    ? t("remediationReadyBadge")
+                    : t("remediationUnavailableBadge")}
+                </Badge>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                <Badge variant="outline" className="font-mono">
+                  {t("generationBadge", { generation: overview.targetGeneration })}
+                </Badge>
+                <span>
+                  {t("capturedAt", {
+                    time: formatDateTime(overview.capturedAt, locale),
+                  })}
+                </span>
+              </div>
+            </div>
+
+            {overview.errorSummary ? (
+              <div
+                role="alert"
+                data-testid="db-diag-overview-warning"
+                className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>{overview.errorSummary}</span>
+              </div>
+            ) : null}
+
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">
+                {t("capabilityPanels.title")}
+              </p>
+              <div
+                data-testid="db-diag-capabilities-strip"
+                className="flex flex-wrap gap-1.5"
+              >
+                {buildCapabilityEntries(overview.capabilities).map((entry) => (
+                  <DBDiagCapabilityBadge
+                    key={entry.key}
+                    label={t(`capabilityPanels.${entry.key}`)}
+                    status={entry.status}
+                    testId={`db-diag-cap-${entry.key}`}
+                  />
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {overview.detailRedactedByScope ? (
+            <div
+              role="status"
+              data-testid="db-diag-redacted-banner"
+              className="flex items-start gap-2.5 rounded-xl border border-primary/35 bg-primary/5 p-3.5 text-xs text-foreground"
+            >
+              <Shield className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+              <div>
+                <p className="font-semibold">{t("redactedBannerTitle")}</p>
+                <p className="mt-0.5 text-muted-foreground">
+                  {t("redactedBannerDescription")}
+                </p>
+              </div>
+            </div>
+          ) : null}
+
+          <DBDiagLocksPanel
+            locks={overview.locks}
+            detailRedactedByScope={overview.detailRedactedByScope}
+            remediationAvailable={overview.remediationAvailable}
+            remediationHandlesPartial={overview.remediationHandlesPartial}
+            canSoftCancel={canSoftCancel}
+            canHardTerminate={canHardTerminate}
+            onRemediate={(targetSession, mode) =>
+              setRemediationState({
+                session: targetSession,
+                mode,
+                engine: overview.engine,
+              })
+            }
+          />
+
+          <DBDiagReplicationPanel overview={overview} />
+
+          <DBDiagInsightsTabs resourceId={resourceId} overview={overview} />
+        </>
+      )}
+
+      {remediationState ? (
+        <DBDiagRemediationModal
+          open
+          onOpenChange={(open) => {
+            if (!open) setRemediationState(null);
+          }}
+          resourceId={resourceId}
+          engine={remediationState.engine}
+          environmentTier={tierQuery.data ?? null}
+          session={remediationState.session}
+          initialMode={remediationState.mode}
+          isAdmin={isAdmin}
+          onCompleted={() => {
+            void queryClient.invalidateQueries({
+              queryKey: dbDiagnosticsQueryKeys.targetAll(resourceId),
+            });
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
