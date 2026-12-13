@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -19,6 +19,7 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError } from "@/services/api-client";
 import { createChange, patchChange } from "@/services/changes";
 import type {
+  ChangeExecutionKind,
   ChangeRequest,
   ChangeRiskLevel,
   ChangeType,
@@ -35,6 +36,7 @@ const CHANGE_TYPES: readonly ChangeType[] = [
   "deployment",
   "config",
   "database_ddl",
+  "database_dml",
   "infrastructure",
   "runbook",
   "other",
@@ -54,7 +56,11 @@ export type ChangeFormDialogProps = {
   environments: Environment[];
   teams: TeamSummary[];
   resources: Resource[];
-  onSaved: (change: ChangeRequest, mode: "created" | "updated") => void;
+  onSaved: (
+    change: ChangeRequest,
+    mode: "created" | "updated",
+    meta?: { executionKind?: ChangeExecutionKind },
+  ) => void;
 };
 
 export function ChangeFormDialog({
@@ -74,6 +80,8 @@ export function ChangeFormDialog({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [changeType, setChangeType] = useState<ChangeType>("deployment");
+  const [executionKind, setExecutionKind] =
+    useState<ChangeExecutionKind>("manual");
   const [riskLevel, setRiskLevel] = useState<ChangeRiskLevel>("medium");
   const [scopeEnvironmentId, setScopeEnvironmentId] = useState("");
   const [owningTeamId, setOwningTeamId] = useState("");
@@ -84,14 +92,18 @@ export function ChangeFormDialog({
   const [rollbackPlan, setRollbackPlan] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const openTokenRef = useRef(0);
 
   useEffect(() => {
+    openTokenRef.current += 1;
+    setSubmitting(false);
     if (!open) return;
     setFormError(null);
     if (editing) {
       setTitle(editing.title);
       setDescription(editing.description);
       setChangeType(editing.changeType);
+      setExecutionKind(editing.executionKind ?? "manual");
       setRiskLevel(editing.riskLevel);
       setScopeEnvironmentId(
         editing.scopeEnvironmentId ? String(editing.scopeEnvironmentId) : "",
@@ -111,6 +123,7 @@ export function ChangeFormDialog({
       setTitle("");
       setDescription("");
       setChangeType("deployment");
+      setExecutionKind("manual");
       setRiskLevel("medium");
       setScopeEnvironmentId("");
       setOwningTeamId("");
@@ -122,8 +135,26 @@ export function ChangeFormDialog({
     }
   }, [editing, open]);
 
+  useEffect(() => {
+    return () => {
+      openTokenRef.current += 1;
+    };
+  }, []);
+
+  function handleDialogOpenChange(
+    nextOpen: boolean,
+    eventDetails?: { cancel?: () => void },
+  ) {
+    if (!nextOpen && submitting) {
+      eventDetails?.cancel?.();
+      return;
+    }
+    onOpenChange(nextOpen);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     if (!title.trim()) {
@@ -152,6 +183,8 @@ export function ChangeFormDialog({
       return;
     }
 
+    const attemptToken = openTokenRef.current;
+    const submitExecutionKind = executionKind;
     setSubmitting(true);
     try {
       if (editing) {
@@ -164,6 +197,7 @@ export function ChangeFormDialog({
           ...(endIso ? { plannedEndAt: endIso } : {}),
           rollbackPlan: rollbackPlan.trim(),
         });
+        if (openTokenRef.current !== attemptToken) return;
         onSaved(updated, "updated");
         onOpenChange(false);
       } else {
@@ -190,22 +224,26 @@ export function ChangeFormDialog({
           plannedEndAt: endIso,
           rollbackPlan: rollbackPlan.trim() || null,
         });
-        onSaved(created, "created");
+        if (openTokenRef.current !== attemptToken) return;
+        onSaved(created, "created", { executionKind: submitExecutionKind });
         onOpenChange(false);
       }
     } catch (err) {
+      if (openTokenRef.current !== attemptToken) return;
       setFormError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setSubmitting(false);
+      if (openTokenRef.current === attemptToken) {
+        setSubmitting(false);
+      }
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         data-testid="change-form-dialog"
         className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
@@ -287,6 +325,40 @@ export function ChangeFormDialog({
               </select>
             </div>
           </div>
+
+          {!editing ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="change-execution-kind"
+                className="text-xs font-medium text-foreground"
+              >
+                {t("fields.executionKind")}
+              </label>
+              <select
+                id="change-execution-kind"
+                data-testid="change-execution-kind-select"
+                value={executionKind}
+                onChange={(e) =>
+                  setExecutionKind(e.target.value as ChangeExecutionKind)
+                }
+                disabled={submitting}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+              >
+                <option value="manual">{t("options.executionManual")}</option>
+                <option value="managed_sql">
+                  {t("options.executionManagedSql")}
+                </option>
+              </select>
+              {executionKind === "managed_sql" ? (
+                <p
+                  data-testid="change-managed-sql-draft-hint"
+                  className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+                >
+                  {t("managedSqlDraftHint")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="space-y-1.5">
             <label
@@ -470,7 +542,7 @@ export function ChangeFormDialog({
               type="button"
               variant="outline"
               disabled={submitting}
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleDialogOpenChange(false)}
             >
               {t("cancel")}
             </Button>

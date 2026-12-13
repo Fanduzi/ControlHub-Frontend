@@ -1,0 +1,732 @@
+"use client";
+
+import { type FormEvent, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertOctagon,
+  ArrowLeftRight,
+  Gauge,
+  Pause,
+  Play,
+  RefreshCw,
+  ShieldAlert,
+  Square,
+} from "lucide-react";
+import { useLocale, useTranslations } from "use-intl";
+
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { formatDateTime } from "@/lib/format";
+import { ApiError } from "@/services/api-client";
+import {
+  controlChangeSQLExecution,
+  getChangeSQLExecution,
+  sqlExecutionQueryKeys,
+} from "@/services/sql-execution";
+import type { ChangeRequest } from "@/types/change";
+import {
+  isActiveSQLExecStatus,
+  type ChangeSQLExecution,
+  type ChangeSQLExecutionPlan,
+  type SQLExecControlAction,
+} from "@/types/sql-execution";
+import { SqlExecAdmitModal } from "./sql-exec-admit-modal";
+import { SqlExecModeBadge, SqlExecStatusBadge } from "./sql-exec-badges";
+import { SqlExecCutoverModal } from "./sql-exec-cutover-modal";
+import { SqlExecReconcileModal } from "./sql-exec-reconcile-modal";
+import { SqlExecRollbackPanel } from "./sql-exec-rollback-panel";
+import {
+  buildThrottleUpdatePayload,
+  SqlExecRecoveryCoordsCard,
+  SqlExecStepsList,
+  SqlExecThrottleCard,
+  type ThrottleDraftValues,
+} from "./sql-exec-telemetry-views";
+
+export type SqlExecLiveConsoleProps = {
+  change: ChangeRequest;
+  latestPlan: ChangeSQLExecutionPlan | null;
+  plans?: readonly ChangeSQLExecutionPlan[];
+  plansLoading?: boolean;
+  onRefetchPlans?: () => void;
+  canMutate: boolean;
+  isAdmin: boolean;
+  onChangeMutated: () => void;
+};
+
+export function SqlExecLiveConsole({
+  change,
+  latestPlan,
+  plans,
+  plansLoading = false,
+  onRefetchPlans,
+  canMutate,
+  isAdmin,
+  onChangeMutated,
+}: SqlExecLiveConsoleProps) {
+  const t = useTranslations("sqlExecution.console");
+  const tCutover = useTranslations("sqlExecution.cutover");
+  const tReconcile = useTranslations("sqlExecution.reconcile");
+  const tErrors = useTranslations("errors");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const queryClient = useQueryClient();
+
+  const [admittedLocal, setAdmittedLocal] = useState(false);
+  const [flashbackPolling, setFlashbackPolling] = useState(false);
+  const [admitOpen, setAdmitOpen] = useState(false);
+  const [cutoverOpen, setCutoverOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
+
+  const [controlBusy, setControlBusy] = useState<SQLExecControlAction | null>(
+    null,
+  );
+  const [throttleDraft, setThrottleDraft] = useState<ThrottleDraftValues>({});
+  const [consoleError, setConsoleError] = useState<string | null>(null);
+  const [consoleFeedback, setConsoleFeedback] = useState<string | null>(null);
+
+  const hasExecutionRecord =
+    change.executionKind === "managed_sql" &&
+    (change.status === "executing" ||
+      change.status === "completed" ||
+      change.status === "failed" ||
+      change.status === "rolled_back" ||
+      Boolean(change.startedAt) ||
+      admittedLocal);
+
+  const executionKey = sqlExecutionQueryKeys.execution(change.id);
+
+  const executionQuery = useQuery({
+    queryKey: executionKey,
+    enabled: hasExecutionRecord,
+    queryFn: async ({ signal }) => {
+      const fetched = await getChangeSQLExecution(change.id, { signal });
+      const cached =
+        queryClient.getQueryData<ChangeSQLExecution>(executionKey);
+      if (
+        cached &&
+        cached.id === fetched.id &&
+        fetched.version < cached.version
+      ) {
+        return cached;
+      }
+      return fetched;
+    },
+    retry: false,
+    refetchInterval: (query) => {
+      if (flashbackPolling) return 3000;
+      const status = query.state.data?.status;
+      if (status && isActiveSQLExecStatus(status)) return 3000;
+      return false;
+    },
+  });
+
+  const execution = executionQuery.data ?? null;
+  const approvedPlanId = change.approvedSqlExecutionPlanId ?? null;
+  const approvedPlan: ChangeSQLExecutionPlan | null = approvedPlanId
+    ? (plans?.find((p) => p.id === approvedPlanId) ??
+      (latestPlan && latestPlan.id === approvedPlanId ? latestPlan : null))
+    : latestPlan;
+  const waitingForApprovedPlan =
+    change.status === "approved" &&
+    approvedPlanId !== null &&
+    approvedPlan === null;
+
+  const executionPlan = execution?.planId
+    ? (plans?.find((p) => p.id === execution.planId) ??
+      (latestPlan && latestPlan.id === execution.planId ? latestPlan : null))
+    : null;
+  const activePlan = executionPlan ?? approvedPlan ?? latestPlan;
+
+  const effectiveTier =
+    activePlan?.targetEnvironmentTier || change.environmentTier || "";
+  const stepUpRequired = !effectiveTier || effectiveTier === "production";
+  const lagCheckRequired = activePlan?.bounds.lagCheckMode === "required";
+
+  const liveBatchSize =
+    execution?.throttleState?.batchSize ?? activePlan?.bounds.batchSize ?? null;
+  const liveSleepMs =
+    execution?.throttleState?.sleepMs ?? activePlan?.bounds.sleepMs ?? null;
+  const liveMaxLagMs =
+    execution?.throttleState?.maxLagMs ?? activePlan?.bounds.maxLagMs ?? null;
+
+  const throttleBatchSize =
+    throttleDraft.batchSize ??
+    (liveBatchSize !== null ? String(liveBatchSize) : "");
+  const throttleSleepMs =
+    throttleDraft.sleepMs ?? (liveSleepMs !== null ? String(liveSleepMs) : "");
+  const throttleMaxLagMs =
+    throttleDraft.maxLagMs ??
+    (liveMaxLagMs !== null ? String(liveMaxLagMs) : "");
+
+  useEffect(() => {
+    setThrottleDraft({});
+  }, [change.id, execution?.id]);
+
+  async function commitExecutionUpdate(
+    updated: ChangeSQLExecution,
+    msg?: string,
+    options?: { markAdmitted?: boolean },
+  ) {
+    await queryClient.cancelQueries({ queryKey: executionKey });
+    queryClient.setQueryData<ChangeSQLExecution>(executionKey, (prev) => {
+      if (prev && prev.id === updated.id && updated.version < prev.version) {
+        return prev;
+      }
+      return updated;
+    });
+    if (options?.markAdmitted) {
+      setAdmittedLocal(true);
+    }
+    setConsoleError(null);
+    if (msg) setConsoleFeedback(msg);
+    onChangeMutated();
+  }
+
+  async function handleControlAction(action: SQLExecControlAction) {
+    if (!canMutate || !execution || controlBusy) return;
+    setConsoleError(null);
+    setConsoleFeedback(null);
+    setControlBusy(action);
+    try {
+      const updated = await controlChangeSQLExecution(change.id, { action });
+      await commitExecutionUpdate(
+        updated,
+        t("controlSentFeedback", { action, key: updated.executionKey }),
+      );
+    } catch (err) {
+      setConsoleError(
+        err instanceof ApiError
+          ? controlledErrorCopy(tErrors, err)
+          : tErrors("unexpected"),
+      );
+    } finally {
+      setControlBusy(null);
+    }
+  }
+
+  async function handleThrottleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canMutate || !execution || controlBusy) return;
+    setConsoleError(null);
+    setConsoleFeedback(null);
+
+    const built = buildThrottleUpdatePayload(
+      throttleDraft,
+      {
+        batchSize: liveBatchSize,
+        sleepMs: liveSleepMs,
+        maxLagMs: liveMaxLagMs,
+      },
+      lagCheckRequired,
+    );
+    if (!built.ok) {
+      setConsoleError(t(built.errorKey));
+      return;
+    }
+
+    setControlBusy("throttle_update");
+    try {
+      const updated = await controlChangeSQLExecution(change.id, built.payload);
+      setThrottleDraft({});
+      await commitExecutionUpdate(
+        updated,
+        t("controlSentFeedback", {
+          action: "throttle_update",
+          key: updated.executionKey,
+        }),
+      );
+    } catch (err) {
+      setConsoleError(
+        err instanceof ApiError
+          ? controlledErrorCopy(tErrors, err)
+          : tErrors("unexpected"),
+      );
+    } finally {
+      setControlBusy(null);
+    }
+  }
+
+  const isPolling =
+    flashbackPolling ||
+    (execution !== null && isActiveSQLExecStatus(execution.status));
+  const orphan = execution?.recoveryCoords?.orphanGuidance ?? null;
+  const coords = execution?.recoveryCoords ?? null;
+
+  return (
+    <div
+      data-testid="sql-exec-live-console"
+      className="space-y-4 rounded-lg border border-border bg-card p-3.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Gauge className="size-4 text-primary" aria-hidden />
+          <h4 className="text-sm font-semibold text-foreground">{t("title")}</h4>
+          {isPolling ? (
+            <Badge
+              variant="secondary"
+              data-testid="sql-exec-polling-badge"
+              className="text-[10px]"
+            >
+              {t("pollingActive")}
+            </Badge>
+          ) : null}
+        </div>
+        {hasExecutionRecord ? (
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-testid="sql-exec-refresh-button"
+            onClick={() => void executionQuery.refetch()}
+          >
+            <RefreshCw className="mr-1 size-3" aria-hidden />
+            {t("refreshButton")}
+          </Button>
+        ) : null}
+      </div>
+
+      {consoleFeedback ? (
+        <p
+          role="status"
+          data-testid="sql-exec-console-feedback"
+          className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-2 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+        >
+          {consoleFeedback}
+        </p>
+      ) : null}
+
+      {consoleError ? (
+        <p
+          role="alert"
+          data-testid="sql-exec-console-error"
+          className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs font-medium text-destructive"
+        >
+          {consoleError}
+        </p>
+      ) : null}
+
+      {!hasExecutionRecord ? (
+        change.status === "approved" && approvedPlan ? (
+          <div
+            data-testid="sql-exec-ready-to-admit"
+            className="space-y-2.5 rounded-md border border-primary/35 bg-primary/5 p-3 text-xs"
+          >
+            <p className="font-semibold text-foreground">
+              {t("readyToAdmitTitle")}
+            </p>
+            <p className="text-muted-foreground">
+              {t("readyToAdmitDescription", {
+                planId: approvedPlan.id,
+                sha: approvedPlan.planSha256.slice(0, 12),
+              })}
+            </p>
+            {canMutate ? (
+              <Button
+                type="button"
+                size="sm"
+                data-testid="sql-exec-admit-button"
+                onClick={() => setAdmitOpen(true)}
+              >
+                <Play className="mr-1.5 size-3.5" aria-hidden />
+                {t("admitButton")}
+              </Button>
+            ) : null}
+          </div>
+        ) : waitingForApprovedPlan && approvedPlanId !== null ? (
+          <div
+            data-testid="sql-exec-approved-plan-missing"
+            className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-950 dark:text-amber-200"
+          >
+            <p>
+              {plansLoading
+                ? t("approvedPlanLoading", { planId: approvedPlanId })
+                : t("approvedPlanMissing", { planId: approvedPlanId })}
+            </p>
+            {!plansLoading && onRefetchPlans ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="sql-exec-refresh-plans-button"
+                onClick={onRefetchPlans}
+              >
+                <RefreshCw className="mr-1 size-3" aria-hidden />
+                {t("refreshPlansButton")}
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            {t("waitingApprovalNotice")}
+          </p>
+        )
+      ) : executionQuery.isPending ? (
+        <Skeleton className="h-32 w-full" />
+      ) : executionQuery.isError ? (
+        <p role="alert" className="text-xs text-destructive">
+          {executionQuery.error instanceof ApiError
+            ? controlledErrorCopy(tErrors, executionQuery.error)
+            : tErrors("unexpected")}
+        </p>
+      ) : execution ? (
+        <div className="space-y-4 text-xs">
+          <div className="space-y-2 rounded-md border border-border bg-muted/20 p-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-mono font-semibold text-foreground">
+                {t("executionKeyLabel")}: {execution.executionKey}
+              </span>
+              <SqlExecStatusBadge status={execution.status} />
+              <SqlExecModeBadge mode={execution.executionMode} />
+            </div>
+
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                <span>{t("progressLabel")}</span>
+                <span className="font-mono tabular-nums text-foreground">
+                  {Math.round(execution.progressPercent)}%
+                </span>
+              </div>
+              <div
+                role="progressbar"
+                aria-valuenow={Math.round(execution.progressPercent)}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                data-testid="sql-exec-progress-bar"
+                className="h-2 w-full overflow-hidden rounded-full bg-muted"
+              >
+                <div
+                  className="h-full bg-primary transition-all"
+                  style={{
+                    width: `${Math.min(100, Math.max(0, execution.progressPercent))}%`,
+                  }}
+                />
+              </div>
+            </div>
+
+            <dl className="grid gap-2 pt-1 sm:grid-cols-3">
+              <div>
+                <dt className="text-muted-foreground">{t("rowsMatchedLabel")}</dt>
+                <dd className="font-mono font-semibold text-foreground">
+                  {execution.rowsMatched}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">
+                  {t("rowsAffectedLabel")}
+                </dt>
+                <dd className="font-mono font-semibold text-foreground">
+                  {execution.rowsAffected}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">
+                  {t("currentBatchLabel")}
+                </dt>
+                <dd className="font-mono font-semibold text-foreground">
+                  #{execution.currentBatch}
+                </dd>
+              </div>
+            </dl>
+
+            {execution.errorSummary ? (
+              <p className="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive">
+                {execution.errorSummary}
+              </p>
+            ) : null}
+          </div>
+
+          {execution.status === "awaiting_cutover" ? (
+            <div
+              data-testid="sql-exec-cutover-banner"
+              className="space-y-2 rounded-md border border-orange-500/50 bg-orange-500/12 p-3 text-orange-950 dark:text-orange-200"
+            >
+              <p className="flex items-center gap-1.5 font-semibold">
+                <ArrowLeftRight className="size-4 shrink-0" aria-hidden />
+                {t("cutoverBannerTitle")}
+              </p>
+              <p>{t("cutoverBannerDescription")}</p>
+              {canMutate ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="sql-exec-cutover-open-button"
+                  onClick={() => setCutoverOpen(true)}
+                >
+                  <ArrowLeftRight className="mr-1.5 size-3.5" aria-hidden />
+                  {t("cutoverButton")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+
+          {execution.status === "unknown" ? (
+            <div
+              data-testid="sql-exec-unknown-banner"
+              className="space-y-2.5 rounded-md border border-rose-600/50 bg-rose-600/12 p-3 text-rose-950 dark:text-rose-200"
+            >
+              <p className="flex items-center gap-1.5 font-semibold">
+                <AlertOctagon className="size-4 shrink-0" aria-hidden />
+                {t("unknownBannerTitle")}
+              </p>
+              <p>{t("unknownBannerDescription")}</p>
+              {orphan ? (
+                <div
+                  data-testid="sql-exec-orphan-guidance"
+                  className="space-y-1 rounded border border-rose-600/35 bg-background/80 p-2.5 text-foreground"
+                >
+                  <p className="font-semibold">{t("orphanTitle")}</p>
+                  <p className="font-mono text-[11px]">
+                    {t("orphanGhostTable")}: {orphan.ghostTable} ·{" "}
+                    {t("orphanChangelogTable")}: {orphan.changelogTable} ·{" "}
+                    {t("orphanOldTable")}: {orphan.oldTable}
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    {orphan.inspectionHint}
+                  </p>
+                </div>
+              ) : null}
+              {isAdmin ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  data-testid="sql-exec-reconcile-open-button"
+                  onClick={() => setReconcileOpen(true)}
+                >
+                  <ShieldAlert className="mr-1.5 size-3.5" aria-hidden />
+                  {t("reconcileButton")}
+                </Button>
+              ) : (
+                <p className="font-medium">{t("unknownAdminOnlyNotice")}</p>
+              )}
+            </div>
+          ) : null}
+
+          {execution.reconciledByUserId && execution.reconciliationNote ? (
+            <div
+              data-testid="sql-exec-reconciled-summary"
+              className="rounded-md border border-border bg-muted/25 p-2.5"
+            >
+              <p className="font-semibold text-foreground">
+                {t("reconciledTitle", {
+                  userId: execution.reconciledByUserId,
+                })}
+                {execution.reconciledAt
+                  ? ` · ${formatDateTime(execution.reconciledAt, locale)}`
+                  : ""}
+              </p>
+              <p className="mt-1 text-muted-foreground">
+                {execution.reconciliationNote}
+              </p>
+            </div>
+          ) : null}
+
+          {execution.throttleState ? (
+            <SqlExecThrottleCard throttleState={execution.throttleState} />
+          ) : null}
+
+          {canMutate && isActiveSQLExecStatus(execution.status) ? (
+            <div
+              data-testid="sql-exec-live-controls"
+              className="space-y-3 rounded-md border border-border p-3"
+            >
+              <p className="font-semibold text-foreground">
+                {t("controlsTitle")}
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                {execution.status === "queued" ||
+                execution.status === "running" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="sql-exec-control-pause"
+                    disabled={controlBusy !== null}
+                    onClick={() => void handleControlAction("pause")}
+                  >
+                    <Pause className="mr-1.5 size-3.5" aria-hidden />
+                    {t("pauseButton")}
+                  </Button>
+                ) : null}
+                {execution.status === "paused" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-testid="sql-exec-control-resume"
+                    disabled={controlBusy !== null}
+                    onClick={() => void handleControlAction("resume")}
+                  >
+                    <Play className="mr-1.5 size-3.5" aria-hidden />
+                    {t("resumeButton")}
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  data-testid="sql-exec-control-cancel"
+                  disabled={controlBusy !== null}
+                  onClick={() => void handleControlAction("cancel")}
+                >
+                  <Square className="mr-1.5 size-3.5" aria-hidden />
+                  {t("cancelButton")}
+                </Button>
+              </div>
+
+              <form
+                onSubmit={(e) => void handleThrottleSubmit(e)}
+                className="space-y-2 border-t border-border pt-2.5"
+              >
+                <p className="font-medium text-foreground">
+                  {t("updateThrottleTitle")}
+                </p>
+                <div className="grid gap-2 sm:grid-cols-4">
+                  <Input
+                    aria-label={t("batchSizeLabel")}
+                    data-testid="sql-exec-throttle-batch-input"
+                    type="number"
+                    min={100}
+                    max={5000}
+                    value={throttleBatchSize}
+                    onChange={(e) =>
+                      setThrottleDraft((prev) => ({
+                        ...prev,
+                        batchSize: e.target.value,
+                      }))
+                    }
+                    disabled={controlBusy !== null}
+                    className="h-8 text-xs"
+                  />
+                  <Input
+                    aria-label={t("sleepMsLabel")}
+                    data-testid="sql-exec-throttle-sleep-input"
+                    type="number"
+                    min={0}
+                    max={10000}
+                    value={throttleSleepMs}
+                    onChange={(e) =>
+                      setThrottleDraft((prev) => ({
+                        ...prev,
+                        sleepMs: e.target.value,
+                      }))
+                    }
+                    disabled={controlBusy !== null}
+                    className="h-8 text-xs"
+                  />
+                  <Input
+                    aria-label={t("maxLagLabel")}
+                    data-testid="sql-exec-throttle-lag-input"
+                    type="number"
+                    min={0}
+                    max={60000}
+                    value={throttleMaxLagMs}
+                    onChange={(e) =>
+                      setThrottleDraft((prev) => ({
+                        ...prev,
+                        maxLagMs: e.target.value,
+                      }))
+                    }
+                    disabled={controlBusy !== null}
+                    className="h-8 text-xs"
+                  />
+                  <Button
+                    type="submit"
+                    size="sm"
+                    variant="outline"
+                    data-testid="sql-exec-control-throttle-submit"
+                    disabled={controlBusy !== null}
+                  >
+                    <StablePendingLabel
+                      pending={controlBusy === "throttle_update"}
+                      idle={t("applyThrottleButton")}
+                      pendingLabel={t("applyingThrottle")}
+                    />
+                  </Button>
+                </div>
+              </form>
+            </div>
+          ) : null}
+
+          <SqlExecStepsList steps={execution.steps} />
+
+          {coords ? <SqlExecRecoveryCoordsCard coords={coords} /> : null}
+
+          <SqlExecRollbackPanel
+            changeId={change.id}
+            execution={execution}
+            canMutate={canMutate}
+            stepUpRequired={stepUpRequired}
+            onExecutionUpdated={(updated, msg) => {
+              void commitExecutionUpdate(updated, msg);
+            }}
+            onAmbiguousCommit={() => {
+              void queryClient.invalidateQueries({ queryKey: executionKey });
+              void queryClient.invalidateQueries({
+                queryKey: ["change-detail", change.id],
+              });
+              onChangeMutated();
+            }}
+            onFlashbackPollingChange={setFlashbackPolling}
+          />
+        </div>
+      ) : null}
+
+      <SqlExecAdmitModal
+        open={admitOpen}
+        onOpenChange={setAdmitOpen}
+        changeId={change.id}
+        environmentTier={change.environmentTier}
+        plan={approvedPlan}
+        expectedApprovedPlanId={approvedPlanId}
+        isAdmin={isAdmin}
+        onAdmitted={(created) => {
+          void commitExecutionUpdate(created, undefined, {
+            markAdmitted: true,
+          });
+        }}
+      />
+
+      {execution ? (
+        <>
+          <SqlExecCutoverModal
+            open={cutoverOpen}
+            onOpenChange={setCutoverOpen}
+            changeId={change.id}
+            execution={execution}
+            stepUpRequired={stepUpRequired}
+            onAuthorized={(updated) => {
+              void commitExecutionUpdate(
+                updated,
+                tCutover("feedback", { key: updated.executionKey }),
+              );
+            }}
+          />
+
+          <SqlExecReconcileModal
+            open={reconcileOpen}
+            onOpenChange={setReconcileOpen}
+            changeId={change.id}
+            execution={execution}
+            stepUpRequired={stepUpRequired}
+            onReconciled={(updated, outcome) => {
+              void commitExecutionUpdate(
+                updated,
+                tReconcile("feedback", {
+                  key: updated.executionKey,
+                  outcome,
+                }),
+              );
+            }}
+          />
+        </>
+      ) : null}
+    </div>
+  );
+}

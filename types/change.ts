@@ -72,9 +72,12 @@ export type ChangeType =
   | "deployment"
   | "config"
   | "database_ddl"
+  | "database_dml"
   | "infrastructure"
   | "runbook"
   | "other";
+
+export type ChangeExecutionKind = "manual" | "managed_sql";
 
 export type ChangeRiskLevel = "low" | "medium" | "high" | "critical";
 
@@ -107,7 +110,9 @@ export type ChangeRequest = {
   plannedEndAt: string | null;
   rollbackPlan: string | null;
   specSha256: string;
+  executionKind?: ChangeExecutionKind;
   approvedSqlPrecheckId?: number | null;
+  approvedSqlExecutionPlanId?: number | null;
   latestSqlPrecheck?: ChangeSQLPrecheckSummary | null;
   requesterUserId: number;
   approvedByUserId: number | null;
@@ -180,6 +185,8 @@ export type ChangeRequestApproveRequest = {
   approvalTtlHours?: number;
   acknowledgeCriticalSql?: boolean;
   criticalPrecheckId?: number;
+  expectedPrecheckId?: number;
+  expectedPlanSha256?: string;
 };
 
 export type ChangeRequestRejectRequest = {

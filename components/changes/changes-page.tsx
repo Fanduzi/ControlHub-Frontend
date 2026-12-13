@@ -50,6 +50,7 @@ import type {
   ChangeRiskLevel,
 } from "@/types/change";
 import {
+  ChangeExecutionKindBadge,
   ChangeRiskBadge,
   ChangeStatusBadge,
   ChangeTypeBadge,
@@ -590,7 +591,12 @@ export function ChangesPage() {
                           </div>
                         </TableCell>
                         <TableCell>
-                          <ChangeTypeBadge changeType={change.changeType} />
+                          <div className="flex flex-wrap items-center gap-1">
+                            <ChangeTypeBadge changeType={change.changeType} />
+                            <ChangeExecutionKindBadge
+                              executionKind={change.executionKind}
+                            />
+                          </div>
                         </TableCell>
                         <TableCell>
                           <ChangeRiskBadge riskLevel={change.riskLevel} />
@@ -710,13 +716,18 @@ export function ChangesPage() {
         environments={environments}
         teams={teams}
         resources={resources}
-        onSaved={(saved, mode) => {
+        onSaved={(saved, mode, meta) => {
           setFeedback(
             t(
               mode === "created" ? "feedback.created" : "feedback.updated",
               { key: saved.changeKey },
             ),
           );
+          if (mode === "created" && meta?.executionKind === "managed_sql") {
+            void refreshAll();
+            router.push(`/changes/${saved.id}?managedSql=1`);
+            return;
+          }
           setSelectedChangeId(saved.id);
           setDetailOpen(true);
           void refreshAll();

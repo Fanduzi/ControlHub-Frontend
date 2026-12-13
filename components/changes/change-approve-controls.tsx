@@ -5,23 +5,28 @@ import {
   AlertOctagon,
   CheckCircle2,
   ShieldAlert,
+  ShieldBan,
   XCircle,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import type {
   ChangeRequest,
   ChangeRequestApproveRequest,
 } from "@/types/change";
+import type { ChangeSQLExecutionPlan } from "@/types/sql-execution";
 
 export type ChangeApproveControlsProps = {
   change: ChangeRequest;
   isAdmin: boolean;
   currentUserId?: number;
   busyAction: string | null;
+  latestExecutionPlan?: ChangeSQLExecutionPlan | null;
+  planLoading?: boolean;
   onApprove: (input: ChangeRequestApproveRequest) => void;
   onReject: (reason?: string) => void;
 };
@@ -36,14 +41,19 @@ export function ChangeApproveControls({
   isAdmin,
   currentUserId,
   busyAction,
+  latestExecutionPlan = null,
+  planLoading = false,
   onApprove,
   onReject,
 }: ChangeApproveControlsProps) {
   const t = useTranslations("changes.detail");
+  const tSqlModes = useTranslations("sqlExecution.modes");
 
+  const isManagedSql = change.executionKind === "managed_sql";
   const latestPrecheck = change.latestSqlPrecheck ?? null;
   const latestPrecheckId = latestPrecheck?.id ?? null;
   const hasCriticalSql = Boolean(latestPrecheck?.hasCriticalFindings);
+  const planRejected = latestExecutionPlan?.externalAudit?.verdict === "reject";
 
   const [approvalTtlHours, setApprovalTtlHours] = useState("24");
   const [ackCriticalSql, setAckCriticalSql] = useState(false);
@@ -63,16 +73,74 @@ export function ChangeApproveControls({
     currentUserId !== undefined &&
     latestPrecheck !== null &&
     latestPrecheck.createdByUserId === currentUserId;
-  const sodBlocked = isRequesterSelf || isPrecheckAuthorSelf;
+  const isPlanAuthorSelf =
+    currentUserId !== undefined &&
+    isManagedSql &&
+    latestExecutionPlan !== null &&
+    latestExecutionPlan.createdByUserId === currentUserId;
+  const sodBlocked =
+    isRequesterSelf || isPrecheckAuthorSelf || isPlanAuthorSelf;
+
+  const managedSqlPlanBlocked =
+    isManagedSql && (planLoading || !latestExecutionPlan || planRejected);
 
   const approveDisabled =
     busyAction !== null ||
     sodBlocked ||
+    managedSqlPlanBlocked ||
     (hasCriticalSql && (!isAdmin || !ackCriticalSql));
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
-      <p className="text-xs text-muted-foreground">{t("twoPersonNotice")}</p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">{t("twoPersonNotice")}</p>
+        {isManagedSql ? (
+          <Badge
+            variant="outline"
+            data-testid="change-managed-sql-im-disabled-badge"
+            className="border-amber-500/50 bg-amber-500/12 text-[11px] text-amber-900 dark:text-amber-200"
+          >
+            <ShieldBan className="mr-1 size-3" aria-hidden />
+            {t("managedSqlImApprovalDisabled")}
+          </Badge>
+        ) : null}
+      </div>
+
+      {isManagedSql ? (
+        planLoading ? (
+          <p className="text-xs text-muted-foreground">
+            {t("managedSqlApprovalPlanLoading")}
+          </p>
+        ) : !latestExecutionPlan ? (
+          <div
+            role="alert"
+            data-testid="change-managed-sql-plan-missing"
+            className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-medium text-destructive"
+          >
+            {t("managedSqlApprovalPlanMissing")}
+          </div>
+        ) : planRejected ? (
+          <div
+            role="alert"
+            data-testid="change-managed-sql-plan-rejected"
+            className="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-medium text-destructive"
+          >
+            {t("managedSqlApprovalPlanRejected")}
+          </div>
+        ) : (
+          <p
+            data-testid="change-managed-sql-plan-binding"
+            className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2 font-mono text-[11px] text-foreground"
+          >
+            {t("managedSqlApprovalPlanBinding", {
+              precheckId: latestExecutionPlan.precheckId,
+              planId: latestExecutionPlan.id,
+              mode: tSqlModes(latestExecutionPlan.executionMode),
+              sha: latestExecutionPlan.planSha256.slice(0, 12),
+            })}
+          </p>
+        )
+      ) : null}
 
       {isRequesterSelf ? (
         <div
@@ -94,6 +162,19 @@ export function ChangeApproveControls({
           <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
             {t("sodSelfApprovePrecheckAuthor", { id: latestPrecheck.id })}
+          </span>
+        </div>
+      ) : null}
+
+      {isPlanAuthorSelf && latestExecutionPlan ? (
+        <div
+          role="status"
+          data-testid="change-sod-plan-author-notice"
+          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>
+            {t("sodSelfApprovePlanAuthor", { id: latestExecutionPlan.id })}
           </span>
         </div>
       ) : null}
@@ -170,6 +251,12 @@ export function ChangeApproveControls({
                 ? {
                     acknowledgeCriticalSql: true,
                     criticalPrecheckId: latestPrecheck.id,
+                  }
+                : {}),
+              ...(isManagedSql && latestExecutionPlan
+                ? {
+                    expectedPrecheckId: latestExecutionPlan.precheckId,
+                    expectedPlanSha256: latestExecutionPlan.planSha256,
                   }
                 : {}),
             });

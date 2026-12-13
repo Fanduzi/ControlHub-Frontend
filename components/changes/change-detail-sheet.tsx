@@ -41,8 +41,13 @@ import {
   startChange,
   submitChange,
 } from "@/services/changes";
+import {
+  listChangeSQLExecutionPlans,
+  sqlExecutionQueryKeys,
+} from "@/services/sql-execution";
 import type { ChangeCompleteOutcome, ChangeRequest } from "@/types/change";
 import {
+  ChangeExecutionKindBadge,
   ChangeRiskBadge,
   ChangeStatusBadge,
   ChangeTypeBadge,
@@ -115,6 +120,24 @@ export function ChangeDetailSheet({
   });
 
   const change = query.data ?? null;
+  const isManagedSql = change?.executionKind === "managed_sql";
+
+  const approvalPlanQuery = useQuery({
+    queryKey: sqlExecutionQueryKeys.plans(changeId ?? 0, 1, 20),
+    enabled:
+      open &&
+      changeId !== null &&
+      isManagedSql &&
+      change?.status === "pending_approval",
+    queryFn: ({ signal }) =>
+      listChangeSQLExecutionPlans(
+        changeId!,
+        { page: 1, pageSize: 20 },
+        { signal },
+      ),
+    retry: false,
+  });
+  const latestApprovalPlan = approvalPlanQuery.data?.items[0] ?? null;
 
   async function runAction(
     targetChangeId: number,
@@ -207,6 +230,9 @@ export function ChangeDetailSheet({
               <div className="space-y-2 rounded-lg border border-border bg-muted/20 p-3.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <ChangeTypeBadge changeType={change.changeType} />
+                  <ChangeExecutionKindBadge
+                    executionKind={change.executionKind}
+                  />
                   {change.environmentName ? (
                     <Badge variant="outline">{change.environmentName}</Badge>
                   ) : null}
@@ -397,6 +423,8 @@ export function ChangeDetailSheet({
                       isAdmin={effectiveIsAdmin}
                       currentUserId={currentUserId}
                       busyAction={busyAction}
+                      latestExecutionPlan={latestApprovalPlan}
+                      planLoading={isManagedSql && approvalPlanQuery.isPending}
                       onApprove={(input) =>
                         void runAction(
                           change.id,
@@ -416,7 +444,25 @@ export function ChangeDetailSheet({
                     />
                   ) : null}
 
-                  {change.status === "approved" ? (
+                  {isManagedSql &&
+                  (change.status === "approved" ||
+                    change.status === "executing") ? (
+                    <div className="space-y-2 rounded-lg border border-primary/35 bg-primary/5 p-3 text-xs">
+                      <p className="text-foreground">
+                        {t("managedSqlOpenConsoleToExecute")}
+                      </p>
+                      <Link
+                        href={`/changes/${change.id}`}
+                        onClick={() => onOpenChange(false)}
+                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
+                      >
+                        {t("openFullWorkspace")}
+                        <ExternalLink className="size-3" aria-hidden />
+                      </Link>
+                    </div>
+                  ) : null}
+
+                  {!isManagedSql && change.status === "approved" ? (
                     <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
                       {freezeBlockedHint ? (
                         <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
@@ -496,7 +542,7 @@ export function ChangeDetailSheet({
                     </div>
                   ) : null}
 
-                  {change.status === "executing" ? (
+                  {!isManagedSql && change.status === "executing" ? (
                     <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
                       <div className="grid gap-2 sm:grid-cols-2">
                         <select
