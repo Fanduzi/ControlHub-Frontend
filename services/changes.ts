@@ -220,6 +220,16 @@ export function approveChange(
       body.criticalPrecheckId = input.criticalPrecheckId;
     }
   }
+  if (
+    typeof input.expectedPrecheckId === "number" &&
+    Number.isInteger(input.expectedPrecheckId) &&
+    input.expectedPrecheckId > 0
+  ) {
+    body.expectedPrecheckId = input.expectedPrecheckId;
+  }
+  if (input.expectedPlanSha256?.trim()) {
+    body.expectedPlanSha256 = input.expectedPlanSha256.trim().toLowerCase();
+  }
   return apiClient<ChangeRequest>(`/changes/${id}/approve`, {
     method: "POST",
     body: JSON.stringify(body),

@@ -19,6 +19,7 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError } from "@/services/api-client";
 import { createChange, patchChange } from "@/services/changes";
 import type {
+  ChangeExecutionKind,
   ChangeRequest,
   ChangeRiskLevel,
   ChangeType,
@@ -35,6 +36,7 @@ const CHANGE_TYPES: readonly ChangeType[] = [
   "deployment",
   "config",
   "database_ddl",
+  "database_dml",
   "infrastructure",
   "runbook",
   "other",
@@ -54,7 +56,11 @@ export type ChangeFormDialogProps = {
   environments: Environment[];
   teams: TeamSummary[];
   resources: Resource[];
-  onSaved: (change: ChangeRequest, mode: "created" | "updated") => void;
+  onSaved: (
+    change: ChangeRequest,
+    mode: "created" | "updated",
+    meta?: { executionKind?: ChangeExecutionKind },
+  ) => void;
 };
 
 export function ChangeFormDialog({
@@ -74,6 +80,8 @@ export function ChangeFormDialog({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [changeType, setChangeType] = useState<ChangeType>("deployment");
+  const [executionKind, setExecutionKind] =
+    useState<ChangeExecutionKind>("manual");
   const [riskLevel, setRiskLevel] = useState<ChangeRiskLevel>("medium");
   const [scopeEnvironmentId, setScopeEnvironmentId] = useState("");
   const [owningTeamId, setOwningTeamId] = useState("");
@@ -92,6 +100,7 @@ export function ChangeFormDialog({
       setTitle(editing.title);
       setDescription(editing.description);
       setChangeType(editing.changeType);
+      setExecutionKind(editing.executionKind ?? "manual");
       setRiskLevel(editing.riskLevel);
       setScopeEnvironmentId(
         editing.scopeEnvironmentId ? String(editing.scopeEnvironmentId) : "",
@@ -111,6 +120,7 @@ export function ChangeFormDialog({
       setTitle("");
       setDescription("");
       setChangeType("deployment");
+      setExecutionKind("manual");
       setRiskLevel("medium");
       setScopeEnvironmentId("");
       setOwningTeamId("");
@@ -190,7 +200,7 @@ export function ChangeFormDialog({
           plannedEndAt: endIso,
           rollbackPlan: rollbackPlan.trim() || null,
         });
-        onSaved(created, "created");
+        onSaved(created, "created", { executionKind });
         onOpenChange(false);
       }
     } catch (err) {
@@ -287,6 +297,40 @@ export function ChangeFormDialog({
               </select>
             </div>
           </div>
+
+          {!editing ? (
+            <div className="space-y-1.5">
+              <label
+                htmlFor="change-execution-kind"
+                className="text-xs font-medium text-foreground"
+              >
+                {t("fields.executionKind")}
+              </label>
+              <select
+                id="change-execution-kind"
+                data-testid="change-execution-kind-select"
+                value={executionKind}
+                onChange={(e) =>
+                  setExecutionKind(e.target.value as ChangeExecutionKind)
+                }
+                disabled={submitting}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+              >
+                <option value="manual">{t("options.executionManual")}</option>
+                <option value="managed_sql">
+                  {t("options.executionManagedSql")}
+                </option>
+              </select>
+              {executionKind === "managed_sql" ? (
+                <p
+                  data-testid="change-managed-sql-draft-hint"
+                  className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+                >
+                  {t("managedSqlDraftHint")}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="space-y-1.5">
             <label

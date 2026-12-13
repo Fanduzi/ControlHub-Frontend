@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   ArrowLeft,
   CheckCircle2,
+  DatabaseZap,
   ExternalLink,
   Pencil,
   Play,
@@ -29,11 +30,13 @@ import {
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
+import { useSearchParams } from "@/lib/router";
 import { ApiError } from "@/services/api-client";
 import {
   approveChange,
@@ -46,16 +49,25 @@ import {
 } from "@/services/changes";
 import { listResources } from "@/services/resources";
 import { listEnvironments } from "@/services/settings";
+import {
+  listChangeSQLExecutionPlans,
+  sqlExecutionQueryKeys,
+} from "@/services/sql-execution";
 import { listPublicTeams } from "@/services/teams";
 import type { ChangeCompleteOutcome, ChangeRequest } from "@/types/change";
 import { ChangeApproveControls } from "./change-approve-controls";
 import {
+  ChangeExecutionKindBadge,
   ChangeRiskBadge,
   ChangeStatusBadge,
   ChangeTypeBadge,
 } from "./change-badges";
 import { ChangeFormDialog } from "./change-form-dialog";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
+
+const ChangeSqlExecutionPanel = lazy(
+  () => import("./sql-execution/change-sql-execution-panel"),
+);
 
 export function ChangeDetailView() {
   const t = useTranslations("changes.detail");
@@ -64,6 +76,7 @@ export function ChangeDetailView() {
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const { id = "" } = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
   const queryClient = useQueryClient();
   const session = useOperatorSession();
 
@@ -87,6 +100,9 @@ export function ChangeDetailView() {
     useState<ChangeCompleteOutcome>("completed");
   const [outcomeSummary, setOutcomeSummary] = useState("");
   const [cancelReason, setCancelReason] = useState("");
+  const [managedSqlOptIn, setManagedSqlOptIn] = useState(
+    searchParams.get("managedSql") === "1",
+  );
   const actionCycleRef = useRef(0);
 
   useEffect(() => {
@@ -101,7 +117,8 @@ export function ChangeDetailView() {
     setCompleteOutcome("completed");
     setOutcomeSummary("");
     setCancelReason("");
-  }, [changeId]);
+    setManagedSqlOptIn(searchParams.get("managedSql") === "1");
+  }, [changeId, searchParams]);
 
   useEffect(() => {
     return () => {
@@ -113,6 +130,22 @@ export function ChangeDetailView() {
     queryKey: ["change-detail", changeId],
     enabled: validId,
     queryFn: ({ signal }) => getChange(changeId, { signal }),
+  });
+
+  const isManagedSqlPending =
+    query.data?.executionKind === "managed_sql" &&
+    query.data.status === "pending_approval";
+
+  const approvalPlanQuery = useQuery({
+    queryKey: sqlExecutionQueryKeys.plans(changeId, 1, 20),
+    enabled: validId && isManagedSqlPending,
+    queryFn: ({ signal }) =>
+      listChangeSQLExecutionPlans(
+        changeId,
+        { page: 1, pageSize: 20 },
+        { signal },
+      ),
+    retry: false,
   });
 
   const refsQuery = useQuery({
@@ -148,6 +181,15 @@ export function ChangeDetailView() {
   if (!query.data) return <NotFound />;
 
   const change = query.data;
+  const isManagedSql = change.executionKind === "managed_sql";
+  const canOptInManagedSql =
+    !isManagedSql &&
+    canMutate &&
+    change.status === "draft" &&
+    (change.changeType === "database_ddl" ||
+      change.changeType === "database_dml");
+  const showManagedSqlPanel = isManagedSql || managedSqlOptIn;
+  const latestApprovalPlan = approvalPlanQuery.data?.items[0] ?? null;
 
   async function runAction(
     targetChangeId: number,
@@ -230,6 +272,7 @@ export function ChangeDetailView() {
             <ChangeStatusBadge status={change.status} />
             <ChangeRiskBadge riskLevel={change.riskLevel} />
             <ChangeTypeBadge changeType={change.changeType} />
+            <ChangeExecutionKindBadge executionKind={change.executionKind} />
           </div>
         }
       />
@@ -298,6 +341,14 @@ export function ChangeDetailView() {
                     {t("approvedSqlPrecheckLabel")}:{" "}
                   </span>
                   #{change.approvedSqlPrecheckId}
+                </div>
+              ) : null}
+              {change.approvedSqlExecutionPlanId ? (
+                <div>
+                  <span className="font-medium text-foreground">
+                    {t("approvedSqlExecutionPlanLabel")}:{" "}
+                  </span>
+                  #{change.approvedSqlExecutionPlanId}
                 </div>
               ) : null}
               {change.linkedIncidentId ? (
@@ -400,6 +451,8 @@ export function ChangeDetailView() {
                   isAdmin={isAdmin}
                   currentUserId={currentUserId}
                   busyAction={busyAction}
+                  latestExecutionPlan={latestApprovalPlan}
+                  planLoading={isManagedSql && approvalPlanQuery.isPending}
                   onApprove={(input) =>
                     void runAction(
                       change.id,
@@ -419,7 +472,22 @@ export function ChangeDetailView() {
                 />
               ) : null}
 
-              {change.status === "approved" ? (
+              {isManagedSql &&
+              (change.status === "approved" ||
+                change.status === "executing") ? (
+                <div
+                  data-testid="change-managed-sql-controls-replaced"
+                  className="flex items-start gap-2 rounded-lg border border-primary/35 bg-primary/5 p-3 text-xs text-foreground"
+                >
+                  <DatabaseZap
+                    className="mt-0.5 size-4 shrink-0 text-primary"
+                    aria-hidden
+                  />
+                  <span>{t("managedSqlConsoleHint")}</span>
+                </div>
+              ) : null}
+
+              {!isManagedSql && change.status === "approved" ? (
                 <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
                   {freezeBlockedHint ? (
                     <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-200">
@@ -493,7 +561,7 @@ export function ChangeDetailView() {
                 </div>
               ) : null}
 
-              {change.status === "executing" ? (
+              {!isManagedSql && change.status === "executing" ? (
                 <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
                   <div className="grid gap-2 sm:grid-cols-2">
                     <select
@@ -594,7 +662,37 @@ export function ChangeDetailView() {
           ) : null}
         </div>
 
-        <div>
+        <div className="space-y-4">
+          {showManagedSqlPanel ? (
+            <Suspense fallback={<Skeleton className="h-44 w-full" />}>
+              <ChangeSqlExecutionPanel
+                key={`exec-${change.id}`}
+                change={change}
+                canMutate={canMutate}
+                isAdmin={isAdmin}
+                onChangeMutated={() => {
+                  void query.refetch();
+                }}
+              />
+            </Suspense>
+          ) : canOptInManagedSql ? (
+            <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-primary/40 bg-primary/5 px-3.5 py-2.5 text-xs">
+              <span className="text-foreground">
+                {t("managedSqlConsoleHint")}
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="change-enable-managed-sql-button"
+                onClick={() => setManagedSqlOptIn(true)}
+              >
+                <DatabaseZap className="mr-1.5 size-3.5" aria-hidden />
+                {t("managedSqlEnablePlanButton")}
+              </Button>
+            </div>
+          ) : null}
+
           <ChangeSqlPrecheckPanel
             key={change.id}
             change={change}

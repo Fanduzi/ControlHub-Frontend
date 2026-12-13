@@ -87,6 +87,9 @@ const ComplianceSettingsPage = lazy(
 const DBDiagnosticsSettingsPage = lazy(
   () => import("@/app/(console)/settings/db-diagnostics/page"),
 );
+const DBExecutionSettingsPage = lazy(
+  () => import("@/app/(console)/settings/db-execution/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -166,6 +169,10 @@ export function AppRoutes() {
           <Route
             path="/settings/db-diagnostics"
             element={<DBDiagnosticsSettingsPage />}
+          />
+          <Route
+            path="/settings/db-execution"
+            element={<DBExecutionSettingsPage />}
           />
         </Route>
         <Route path="*" element={<NotFound />} />

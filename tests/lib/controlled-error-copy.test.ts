@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(167);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(187);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -459,6 +459,54 @@ describe("controlledErrorCopy", () => {
       controlledErrorCopy(translator(zhCN), {
         status: 403,
         code: "db_remediation_step_up_required",
+      }),
+    ).toContain("Step-Up TOTP");
+  });
+
+  it("maps all 20 v1.9.0 managed SQL execution and DDL runner controlled codes in en and zh-CN", () => {
+    const v190Codes = [
+      "change_managed_sql_use_execution_api",
+      "db_ddl_runner_conflict",
+      "db_ddl_runner_in_use",
+      "db_ddl_runner_not_found",
+      "db_exec_credential_conflict",
+      "db_exec_credential_in_use",
+      "db_exec_credential_not_found",
+      "db_exec_credential_unreachable",
+      "ddl_runner_digest_mismatch",
+      "sql_exec_commit_ambiguous",
+      "sql_exec_ddl_algorithm_unsupported",
+      "sql_exec_invalid_state",
+      "sql_exec_lag_timeout",
+      "sql_exec_not_found",
+      "sql_exec_plan_mismatch",
+      "sql_exec_plan_not_found",
+      "sql_exec_plan_rejected",
+      "sql_exec_rollback_unavailable",
+      "sql_exec_step_up_required",
+      "sql_exec_target_busy",
+    ] as const;
+
+    for (const code of v190Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 403,
+        code: "sql_exec_step_up_required",
+      }),
+    ).toContain("Step-Up TOTP");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 403,
+        code: "sql_exec_step_up_required",
       }),
     ).toContain("Step-Up TOTP");
   });

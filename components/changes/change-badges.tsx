@@ -6,6 +6,7 @@ import type { ChangeCalendarItem } from "@/components/ops/change-calendar-grid";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import type {
+  ChangeExecutionKind,
   ChangeRequest,
   ChangeRequestStatus,
   ChangeRiskLevel,
@@ -86,6 +87,29 @@ export function ChangeTypeBadge({
   return (
     <Badge variant="secondary" className={cn("text-[11px]", className)}>
       {t(changeType)}
+    </Badge>
+  );
+}
+
+export function ChangeExecutionKindBadge({
+  executionKind,
+  className,
+}: {
+  executionKind?: ChangeExecutionKind;
+  className?: string;
+}) {
+  const t = useTranslations("changes.executionKinds");
+  if (executionKind !== "managed_sql") return null;
+  return (
+    <Badge
+      variant="outline"
+      data-testid="change-execution-kind-badge"
+      className={cn(
+        "border-primary/45 bg-primary/10 font-mono text-[11px] text-primary",
+        className,
+      )}
+    >
+      {t("managed_sql")}
     </Badge>
   );
 }

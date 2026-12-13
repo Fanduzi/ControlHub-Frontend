@@ -1,0 +1,551 @@
+"use client";
+
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Cpu, FileCheck2 } from "lucide-react";
+import { useTranslations } from "use-intl";
+
+import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import Link from "@/lib/link";
+import { ApiError } from "@/services/api-client";
+import {
+  compileChangeSQLExecutionPlan,
+  listDBExecutionCredentials,
+  sqlExecutionQueryKeys,
+} from "@/services/sql-execution";
+import type { ChangeRequest } from "@/types/change";
+import {
+  getCompatibleModesForEngine,
+  isDmlExecutionMode,
+  SQL_EXEC_MODES,
+  type ChangeSQLExecutionPlan,
+  type ChangeSQLExecutionPlanCreateRequest,
+  type SQLExecLagCheckMode,
+  type SQLExecMode,
+} from "@/types/sql-execution";
+import { SqlExecPlanBoundsFields } from "./sql-exec-plan-bounds-fields";
+import { SqlExecPlanSummary } from "./sql-exec-plan-summary";
+
+export type SqlExecPlanCardProps = {
+  change: ChangeRequest;
+  plans: readonly ChangeSQLExecutionPlan[];
+  plansLoading: boolean;
+  canMutate: boolean;
+  isAdmin: boolean;
+  onPlanCompiled: (plan: ChangeSQLExecutionPlan) => void;
+};
+
+function parseOptionalInt(value: string): number | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+export function SqlExecPlanCard({
+  change,
+  plans,
+  plansLoading,
+  canMutate,
+  isAdmin,
+  onPlanCompiled,
+}: SqlExecPlanCardProps) {
+  const t = useTranslations("sqlExecution.plan");
+  const tModes = useTranslations("sqlExecution.modes");
+  const tErrors = useTranslations("errors");
+
+  const isDraft = change.status === "draft";
+  const latestPrecheck = change.latestSqlPrecheck ?? null;
+  const latestPlan = plans[0] ?? null;
+
+  const credsQuery = useQuery({
+    queryKey: sqlExecutionQueryKeys.adminCredentials(),
+    enabled: isAdmin && canMutate && isDraft,
+    queryFn: ({ signal }) => listDBExecutionCredentials({ signal }),
+    retry: false,
+  });
+
+  const matchingCredentials = useMemo(() => {
+    const all = credsQuery.data?.items ?? [];
+    return all.filter((cred) => {
+      if (!cred.enabled) return false;
+      if (change.resourceId && cred.resourceId !== change.resourceId) {
+        return false;
+      }
+      return true;
+    });
+  }, [credsQuery.data?.items, change.resourceId]);
+
+  const [credentialId, setCredentialId] = useState("");
+  const [databaseName, setDatabaseName] = useState("");
+  const [schemaName, setSchemaName] = useState("");
+  const [executionMode, setExecutionMode] =
+    useState<SQLExecMode>("dml_single_tx");
+  const [inlineSql, setInlineSql] = useState("");
+  const [maxAffectedRows, setMaxAffectedRows] = useState("1000");
+  const [statementTimeoutSec, setStatementTimeoutSec] = useState("30");
+  const [batchSize, setBatchSize] = useState("500");
+  const [sleepMs, setSleepMs] = useState("100");
+  const [maxLagMs, setMaxLagMs] = useState("2000");
+  const [lagCheckMode, setLagCheckMode] =
+    useState<SQLExecLagCheckMode>("auto");
+  const [lockTimeoutSec, setLockTimeoutSec] = useState("5");
+  const [maxLockRetries, setMaxLockRetries] = useState("3");
+  const [enableLocalRollback, setEnableLocalRollback] = useState(true);
+  const [rollbackTtlHours, setRollbackTtlHours] = useState("24");
+  const [cutoverRequired, setCutoverRequired] = useState(true);
+  const [allowOnMaster, setAllowOnMaster] = useState(false);
+
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<string | null>(null);
+  const compileGenRef = useRef(0);
+  const compileAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      compileGenRef.current += 1;
+      compileAbortRef.current?.abort();
+      compileAbortRef.current = null;
+    };
+  }, [change.id]);
+
+  const selectedCred = useMemo(
+    () =>
+      matchingCredentials.find((c) => String(c.id) === credentialId.trim()) ??
+      null,
+    [matchingCredentials, credentialId],
+  );
+
+  // Auto-select first matching credential when loaded and untouched
+  useEffect(() => {
+    if (!isDraft || credentialId !== "" || matchingCredentials.length === 0) {
+      return;
+    }
+    const first = matchingCredentials[0]!;
+    setCredentialId(String(first.id));
+    if (!databaseName && first.allowedDatabases.length > 0) {
+      setDatabaseName(first.allowedDatabases[0]!);
+    }
+    if (
+      first.allowedModes.length > 0 &&
+      !first.allowedModes.includes(executionMode)
+    ) {
+      setExecutionMode(first.allowedModes[0]!);
+    }
+  }, [isDraft, credentialId, matchingCredentials, databaseName, executionMode]);
+
+  const availableModes = useMemo<readonly SQLExecMode[]>(() => {
+    if (selectedCred) {
+      const compatible = getCompatibleModesForEngine(selectedCred.engine);
+      const filtered = selectedCred.allowedModes.filter((m) =>
+        compatible.includes(m),
+      );
+      return filtered.length > 0 ? filtered : compatible;
+    }
+    return SQL_EXEC_MODES;
+  }, [selectedCred]);
+
+  const effectiveEngine =
+    selectedCred?.engine ??
+    (executionMode === "pg_safe_ddl"
+      ? "postgresql"
+      : executionMode === "tidb_native_ddl"
+        ? "tidb"
+        : null);
+  const showSchemaField =
+    effectiveEngine === "postgresql" || executionMode === "pg_safe_ddl";
+  const showDmlBounds = isDmlExecutionMode(executionMode);
+  const showThrottleBounds =
+    executionMode === "dml_batched" || executionMode === "mysql_ghost";
+  const showGhostOptions = executionMode === "mysql_ghost";
+  const showPgDdlOptions = executionMode === "pg_safe_ddl";
+  const showPgRollbackOptions =
+    executionMode === "dml_batched" &&
+    (effectiveEngine === "postgresql" || effectiveEngine === null);
+
+  async function handleCompile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canMutate || !isDraft || submitting) return;
+    setFormError(null);
+    setFeedback(null);
+
+    const parsedCredId = Number(credentialId.trim());
+    if (!Number.isSafeInteger(parsedCredId) || parsedCredId < 1) {
+      setFormError(t("validation.credentialRequired"));
+      return;
+    }
+    const trimmedDb = databaseName.trim();
+    if (!trimmedDb) {
+      setFormError(t("validation.databaseRequired"));
+      return;
+    }
+    const trimmedInlineSql = inlineSql.trim();
+    if (!latestPrecheck && !trimmedInlineSql) {
+      setFormError(t("validation.sqlOrPrecheckRequired"));
+      return;
+    }
+
+    const parsedMaxLag = parseOptionalInt(maxLagMs);
+    if (
+      showThrottleBounds &&
+      lagCheckMode === "required" &&
+      (parsedMaxLag === undefined || parsedMaxLag <= 0)
+    ) {
+      setFormError(t("validation.maxLagRequiredPositive"));
+      return;
+    }
+
+    const payload: ChangeSQLExecutionPlanCreateRequest = {
+      execCredentialId: parsedCredId,
+      databaseName: trimmedDb,
+      executionMode,
+      ...(latestPrecheck
+        ? { precheckId: latestPrecheck.id }
+        : { sql: trimmedInlineSql }),
+      ...(showSchemaField && schemaName.trim()
+        ? { schemaName: schemaName.trim() }
+        : {}),
+    };
+
+    const parsedTimeout = parseOptionalInt(statementTimeoutSec);
+    if (parsedTimeout !== undefined) {
+      payload.statementTimeoutSec = parsedTimeout;
+    }
+    if (showDmlBounds) {
+      const parsedMaxRows = parseOptionalInt(maxAffectedRows);
+      if (parsedMaxRows !== undefined) {
+        payload.maxAffectedRows = parsedMaxRows;
+      }
+    }
+    if (showThrottleBounds) {
+      const parsedBatch = parseOptionalInt(batchSize);
+      const parsedSleep = parseOptionalInt(sleepMs);
+      if (parsedBatch !== undefined) payload.batchSize = parsedBatch;
+      if (parsedSleep !== undefined) payload.sleepMs = parsedSleep;
+      if (parsedMaxLag !== undefined) payload.maxLagMs = parsedMaxLag;
+      payload.lagCheckMode = lagCheckMode;
+    }
+    if (showGhostOptions) {
+      payload.cutoverRequired = cutoverRequired;
+      payload.allowOnMaster = allowOnMaster;
+    }
+    if (showPgDdlOptions) {
+      const parsedLockTimeout = parseOptionalInt(lockTimeoutSec);
+      const parsedLockRetries = parseOptionalInt(maxLockRetries);
+      if (parsedLockTimeout !== undefined) {
+        payload.lockTimeoutSec = parsedLockTimeout;
+      }
+      if (parsedLockRetries !== undefined) {
+        payload.maxLockRetries = parsedLockRetries;
+      }
+    }
+    if (showPgRollbackOptions) {
+      payload.enableLocalRollback = enableLocalRollback;
+      const parsedTtl = parseOptionalInt(rollbackTtlHours);
+      if (enableLocalRollback && parsedTtl !== undefined) {
+        payload.rollbackTtlHours = parsedTtl;
+      }
+    }
+
+    compileAbortRef.current?.abort();
+    const controller = new AbortController();
+    compileAbortRef.current = controller;
+    const gen = ++compileGenRef.current;
+
+    setSubmitting(true);
+    try {
+      const created = await compileChangeSQLExecutionPlan(change.id, payload, {
+        signal: controller.signal,
+      });
+      if (gen !== compileGenRef.current || controller.signal.aborted) return;
+      setFeedback(
+        t("compiledFeedback", {
+          id: created.id,
+          mode: tModes(created.executionMode),
+        }),
+      );
+      onPlanCompiled(created);
+    } catch (err) {
+      if (gen !== compileGenRef.current || controller.signal.aborted) return;
+      setFormError(
+        err instanceof ApiError
+          ? controlledErrorCopy(tErrors, err)
+          : tErrors("unexpected"),
+      );
+    } finally {
+      if (gen === compileGenRef.current) {
+        setSubmitting(false);
+      }
+    }
+  }
+
+  return (
+    <div
+      data-testid="sql-exec-plan-card"
+      className="space-y-4 rounded-lg border border-border bg-card p-3.5"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <FileCheck2 className="size-4 text-primary" aria-hidden />
+        <h4 className="text-sm font-semibold text-foreground">{t("title")}</h4>
+      </div>
+
+      {canMutate && isDraft ? (
+        <form
+          onSubmit={(e) => void handleCompile(e)}
+          className="space-y-3 rounded-md border border-border/80 bg-muted/15 p-3"
+          data-testid="sql-exec-plan-compile-form"
+        >
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-foreground">
+              {t("compileTitle")}
+            </p>
+            <p className="text-[11px] text-muted-foreground">
+              {t("compileDescription")}
+            </p>
+          </div>
+
+          {latestPrecheck ? (
+            <div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground">
+              {t("usingLatestPrecheck", {
+                id: latestPrecheck.id,
+                sha: latestPrecheck.sqlSha256.slice(0, 12),
+              })}
+            </div>
+          ) : (
+            <p className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200">
+              {t("precheckRequiredNotice")}
+            </p>
+          )}
+
+          <div className="grid gap-2.5 sm:grid-cols-2">
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                {t("credentialLabel")}
+              </span>
+              {isAdmin && matchingCredentials.length > 0 ? (
+                <select
+                  data-testid="sql-exec-plan-credential-select"
+                  aria-label={t("credentialLabel")}
+                  value={credentialId}
+                  disabled={submitting}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setCredentialId(nextId);
+                    const nextCred = matchingCredentials.find(
+                      (c) => String(c.id) === nextId,
+                    );
+                    if (nextCred) {
+                      if (nextCred.allowedDatabases.length > 0) {
+                        setDatabaseName(nextCred.allowedDatabases[0]!);
+                      }
+                      if (
+                        nextCred.allowedModes.length > 0 &&
+                        !nextCred.allowedModes.includes(executionMode)
+                      ) {
+                        setExecutionMode(nextCred.allowedModes[0]!);
+                      }
+                    }
+                  }}
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                >
+                  <option value="">{t("selectCredential")}</option>
+                  {matchingCredentials.map((cred) => (
+                    <option key={cred.id} value={String(cred.id)}>
+                      {cred.name} ({cred.engine} · {cred.boundHost}:
+                      {cred.boundPort})
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <div className="space-y-1">
+                  <Input
+                    data-testid="sql-exec-plan-credential-input"
+                    aria-label={t("credentialLabel")}
+                    type="number"
+                    min={1}
+                    value={credentialId}
+                    onChange={(e) => setCredentialId(e.target.value)}
+                    placeholder={t("credentialIdPlaceholder")}
+                    disabled={submitting}
+                    className="h-8 text-xs"
+                  />
+                  {isAdmin && !credsQuery.isPending ? (
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("noCredentialsHint")}{" "}
+                      <Link
+                        href="/settings/db-execution"
+                        className="font-medium text-primary hover:underline"
+                      >
+                        {t("configureCredentialsLink")}
+                      </Link>
+                    </p>
+                  ) : null}
+                </div>
+              )}
+            </label>
+
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                {t("modeLabel")}
+              </span>
+              <select
+                data-testid="sql-exec-plan-mode-select"
+                aria-label={t("modeLabel")}
+                value={executionMode}
+                onChange={(e) =>
+                  setExecutionMode(e.target.value as SQLExecMode)
+                }
+                disabled={submitting}
+                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+              >
+                {availableModes.map((mode) => (
+                  <option key={mode} value={mode}>
+                    {tModes(mode)}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                {t("databaseLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-database-input"
+                aria-label={t("databaseLabel")}
+                list={`sql-exec-dbs-${change.id}`}
+                value={databaseName}
+                onChange={(e) => setDatabaseName(e.target.value)}
+                placeholder={t("databasePlaceholder")}
+                disabled={submitting}
+                className="h-8 text-xs"
+              />
+              {selectedCred && selectedCred.allowedDatabases.length > 0 ? (
+                <datalist id={`sql-exec-dbs-${change.id}`}>
+                  {selectedCred.allowedDatabases.map((db) => (
+                    <option key={db} value={db} />
+                  ))}
+                </datalist>
+              ) : null}
+            </label>
+
+            {showSchemaField ? (
+              <label className="space-y-1 text-xs">
+                <span className="font-medium text-foreground">
+                  {t("schemaLabel")}
+                </span>
+                <Input
+                  data-testid="sql-exec-plan-schema-input"
+                  aria-label={t("schemaLabel")}
+                  value={schemaName}
+                  onChange={(e) => setSchemaName(e.target.value)}
+                  placeholder={t("schemaPlaceholder")}
+                  disabled={submitting}
+                  className="h-8 text-xs"
+                />
+              </label>
+            ) : null}
+          </div>
+
+          {!latestPrecheck ? (
+            <label className="block space-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                {t("inlineSqlLabel")}
+              </span>
+              <Textarea
+                data-testid="sql-exec-plan-inline-sql-input"
+                rows={3}
+                value={inlineSql}
+                onChange={(e) => setInlineSql(e.target.value)}
+                placeholder={t("inlineSqlPlaceholder")}
+                disabled={submitting}
+                className="font-mono text-xs"
+              />
+            </label>
+          ) : null}
+
+          <SqlExecPlanBoundsFields
+            disabled={submitting}
+            showDmlBounds={showDmlBounds}
+            showThrottleBounds={showThrottleBounds}
+            showGhostOptions={showGhostOptions}
+            showPgDdlOptions={showPgDdlOptions}
+            showPgRollbackOptions={showPgRollbackOptions}
+            maxAffectedRows={maxAffectedRows}
+            onMaxAffectedRowsChange={setMaxAffectedRows}
+            statementTimeoutSec={statementTimeoutSec}
+            onStatementTimeoutSecChange={setStatementTimeoutSec}
+            batchSize={batchSize}
+            onBatchSizeChange={setBatchSize}
+            sleepMs={sleepMs}
+            onSleepMsChange={setSleepMs}
+            maxLagMs={maxLagMs}
+            onMaxLagMsChange={setMaxLagMs}
+            lagCheckMode={lagCheckMode}
+            onLagCheckModeChange={setLagCheckMode}
+            lockTimeoutSec={lockTimeoutSec}
+            onLockTimeoutSecChange={setLockTimeoutSec}
+            maxLockRetries={maxLockRetries}
+            onMaxLockRetriesChange={setMaxLockRetries}
+            enableLocalRollback={enableLocalRollback}
+            onEnableLocalRollbackChange={setEnableLocalRollback}
+            rollbackTtlHours={rollbackTtlHours}
+            onRollbackTtlHoursChange={setRollbackTtlHours}
+            cutoverRequired={cutoverRequired}
+            onCutoverRequiredChange={setCutoverRequired}
+            allowOnMaster={allowOnMaster}
+            onAllowOnMasterChange={setAllowOnMaster}
+          />
+
+          {formError ? (
+            <p
+              role="alert"
+              data-testid="sql-exec-plan-error"
+              className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive"
+            >
+              {formError}
+            </p>
+          ) : null}
+
+          {feedback ? (
+            <p
+              role="status"
+              data-testid="sql-exec-plan-feedback"
+              className="rounded-md border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+            >
+              {feedback}
+            </p>
+          ) : null}
+
+          <Button
+            type="submit"
+            size="sm"
+            data-testid="sql-exec-plan-compile-button"
+            disabled={submitting}
+          >
+            <Cpu className="mr-1.5 size-3.5" aria-hidden />
+            <StablePendingLabel
+              pending={submitting}
+              idle={t("compileButton")}
+              pendingLabel={t("compiling")}
+            />
+          </Button>
+        </form>
+      ) : null}
+
+      {plansLoading ? (
+        <Skeleton className="h-24 w-full" />
+      ) : latestPlan ? (
+        <SqlExecPlanSummary plan={latestPlan} />
+      ) : (
+        <p className="text-xs text-muted-foreground">{t("emptyPlans")}</p>
+      )}
+    </div>
+  );
+}
