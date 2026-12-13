@@ -138,18 +138,10 @@ export function DBDiagReplicationPanel({
                       <TableBody>
                         {replication.groupMembers.map((m) => (
                           <TableRow key={`${m.memberHost}:${m.memberPort}`}>
-                            <TableCell className="font-mono text-xs">
-                              {m.memberHost}:{m.memberPort}
-                            </TableCell>
-                            <TableCell className="text-xs">
-                              {m.memberRole}
-                            </TableCell>
-                            <TableCell className="text-xs">
-                              {m.memberState}
-                            </TableCell>
-                            <TableCell className="font-mono text-xs tabular-nums">
-                              {m.txInQueue ?? "—"} / {m.txRemoteApplied ?? "—"}
-                            </TableCell>
+                            <TableCell className="font-mono text-xs">{m.memberHost}:{m.memberPort}</TableCell>
+                            <TableCell className="text-xs">{m.memberRole}</TableCell>
+                            <TableCell className="text-xs">{m.memberState}</TableCell>
+                            <TableCell className="font-mono text-xs tabular-nums">{m.txInQueue ?? "—"} / {m.txRemoteApplied ?? "—"}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
@@ -336,7 +328,22 @@ export function DBDiagReplicationPanel({
                   </div>
                 </div>
                 {pgSlots.length === 0 ? (
-                  <p className="text-xs text-muted-foreground">{t("pgNoSlots")}</p>
+                  overview.detailRedactedByScope ? (
+                    <p data-testid="db-diag-pg-slots-redacted" className="text-xs text-muted-foreground">
+                      {t("pgSlotsRedacted")}
+                    </p>
+                  ) : (overview.capabilities.slots && overview.capabilities.slots !== "available") ||
+                    (replication.pgInactiveSlotCount ?? 0) > 0 ||
+                    (replication.pgCriticalInactiveSlotCount ?? 0) > 0 ||
+                    (replication.pgMaxSlotRetainedBytes ?? 0) > 0 ? (
+                    <p data-testid="db-diag-pg-slots-unavailable" className="text-xs text-muted-foreground">
+                      {t("pgSlotsUnavailable")}
+                    </p>
+                  ) : (
+                    <p data-testid="db-diag-pg-slots-empty" className="text-xs text-muted-foreground">
+                      {t("pgNoSlots")}
+                    </p>
+                  )
                 ) : (
                   <div className="overflow-x-auto rounded-lg border border-border">
                     <Table data-testid="db-diag-pg-slots-table">

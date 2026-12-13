@@ -6962,7 +6962,7 @@
     "galeraBadge": "Galera / PXC 集群",
     "globalKillBadge": "支持全局 Kill",
     "remediationReadyBadge": "已配置受控处置",
-    "remediationUnavailableBadge": "仅只读（未绑定处置凭据）",
+    "remediationUnavailableBadge": "只读模式",
     "redactedBannerTitle": "已启用范围脱敏",
     "redactedBannerDescription": "针对受限范围的非管理员操作员，已脱敏隐藏全实例会话明细、阻塞链、慢查询摘要及处置句柄，仅保留聚合健康指标。",
     "driftActionHint": "CMDB 主机或端口与绑定时不一致。管理员可在数据库诊断设置中核对并重新绑定端点。",
@@ -7077,7 +7077,7 @@
       "idempotencyKeyHint": "每次处置自动生成，防止重复下发信号。",
       "totpLabel": "二次认证 Step-Up TOTP 验证码（6 位数字）",
       "totpRequiredBadge": "生产环境必填",
-      "totpOptionalBadge": "非生产可选",
+      "totpOptionalBadge": "可能按策略要求验证码",
       "totpPlaceholder": "123456",
       "totpHint": "一次性 6 位动态验证码，绝不写入浏览器本地存储。",
       "submit": "确认执行处置",
@@ -7216,7 +7216,9 @@
         "timeWindow": "开始 / 结束时间"
       },
       "activeYes": "活跃",
-      "activeNo": "非活跃"
+      "activeNo": "非活跃",
+      "pgSlotsUnavailable": "本次采集无法获取复制槽明细。",
+      "pgSlotsRedacted": "受范围脱敏保护，已隐藏复制槽明细，上方聚合计数仍可查看。"
     },
     "insights": {
       "tabs": {
@@ -7406,11 +7408,10 @@
           "selectDiagCredential": "选择 diagnostic_ro 凭据...",
           "remediationCredentialLabel": "受控处置凭据（可选）",
           "noRemediationCredential": "无（仅只读诊断）",
-          "clearRemediationLabel": "清除已绑定的处置凭据",
           "enabledLabel": "启用该目标的诊断采集",
           "autoIncidentLabel": "定时巡检检测到严重异常时自动去重创建故障",
           "rebindEndpointLabel": "按当前实时 CMDB 端点重新绑定（修复漂移并递增目标代际）",
-          "thresholdsTitle": "告警与巡检阈值（严格 10 项）",
+          "thresholdsTitle": "告警与巡检阈值（严格 10 项，0 表示禁用）",
           "thresholds": {
             "lockWaitWarningMs": "锁等待警告 (ms)",
             "lockWaitCriticalMs": "锁等待严重 (ms)",
@@ -7436,7 +7437,9 @@
           "cancel": "取消",
           "create": "绑定目标",
           "save": "保存配置",
-          "saving": "保存中..."
+          "saving": "保存中...",
+          "loadingResources": "正在加载数据库实例列表...",
+          "thresholdsHint": "全部 10 项均须填写非负整数（0 表示禁用该项检查）。当严重阈值大于 0 时，警告阈值不得大于严重阈值。"
         },
         "deleteDialog": {
           "title": "解绑数据库诊断目标？",
@@ -7447,7 +7450,7 @@
         "validation": {
           "resourceRequired": "请选择有效的活跃 database_instance 资源。",
           "diagCredentialRequired": "请选择匹配的只读诊断凭据。",
-          "thresholdsInvalid": "全部 10 项阈值必须为非负整数，且警告值不得大于严重值。",
+          "thresholdsInvalid": "全部 10 项阈值均不能为空且须为非负整数（0 表示禁用）；当严重阈值大于 0 时，警告阈值不得大于严重阈值。",
           "lookupPortInvalid": "BinlogServer 端口必须为 0 到 65535 之间的整数。"
         },
         "feedback": {

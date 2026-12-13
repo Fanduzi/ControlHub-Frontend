@@ -66,6 +66,7 @@ vi.mock("@/components/providers/operator-session-provider", () => ({
 }));
 
 import { DatabaseDiagnosticsPage } from "@/components/db-diagnostics/db-diagnostics-page";
+import { DBDiagRemediationModal } from "@/components/db-diagnostics/db-diag-remediation-modal";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 import { ApiError } from "@/services/api-client";
@@ -75,7 +76,11 @@ import {
   getDatabaseDiagnosticsOverview,
   listDatabaseRemediations,
 } from "@/services/db-diagnostics";
-import type { DBDiagOverviewResponse } from "@/types/db-diagnostics";
+import { getResourceById } from "@/services/resources";
+import type {
+  DBDiagOverviewResponse,
+  DBRemediationAction,
+} from "@/types/db-diagnostics";
 
 const mockOverview = vi.mocked(getDatabaseDiagnosticsOverview);
 const mockHistory = vi.mocked(getDatabaseDiagnosticsHistory);
@@ -756,5 +761,297 @@ describe("v1.8.0 /databases/:id/diagnostics workspace", () => {
     expect(
       screen.queryByTestId("db-diag-terminate-session-9001"),
     ).not.toBeInTheDocument();
+  });
+
+  it("blocks modal X close button and Escape while remediation is in-flight and isolates late replies across sessions", async () => {
+    let resolveFirst!: (action: DBRemediationAction) => void;
+    mockExecuteRemediation.mockImplementationOnce(
+      () =>
+        new Promise<DBRemediationAction>((resolve) => {
+          resolveFirst = resolve;
+        }),
+    );
+
+    const session9001 = buildMySQLOverview().locks.sessions[0]!;
+    const session9002 = {
+      ...session9001,
+      sessionId: "9002",
+      observationHandle: "sealed-handle-mysql-9002",
+    };
+
+    const onOpenChange = vi.fn();
+    const onCompleted = vi.fn();
+    const user = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DBDiagRemediationModal
+            open
+            onOpenChange={onOpenChange}
+            resourceId={10}
+            engine="mysql"
+            environmentTier="staging"
+            session={session9001}
+            initialMode="soft"
+            isAdmin
+            onCompleted={onCompleted}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // P2: Non-prod policy label says "May be required by policy" (never "Optional on Non-Prod")
+    expect(
+      screen.getByTestId("remediation-totp-policy-badge"),
+    ).toHaveTextContent("May be required by policy");
+
+    await user.type(
+      screen.getByTestId("remediation-reason-input"),
+      "Cancel stuck session 9001 during load spike",
+    );
+    await user.click(screen.getByTestId("remediation-submit-button"));
+
+    // While submitting, Escape and top-right X button must NOT dismiss the modal.
+    await user.keyboard("{Escape}");
+    const closeBtn = document.querySelector<HTMLButtonElement>(
+      '[data-slot="dialog-close"]',
+    );
+    expect(closeBtn).not.toBeNull();
+    await user.click(closeBtn!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("db-diag-remediation-modal")).toBeInTheDocument();
+
+    // Switch dialog to session 9002 before session 9001's delayed reply lands.
+    rerender(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DBDiagRemediationModal
+            open
+            onOpenChange={onOpenChange}
+            resourceId={10}
+            engine="mysql"
+            environmentTier="staging"
+            session={session9002}
+            initialMode="soft"
+            isAdmin
+            onCompleted={onCompleted}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      screen.getByTestId("remediation-target-session-id"),
+    ).toHaveTextContent("9002");
+
+    // Resolve session 9001's late reply: must NOT overwrite session 9002's form or call onCompleted.
+    resolveFirst({
+      id: 901,
+      actionKey: "REM-STALE-9001",
+      idempotencyKey: "k-9001",
+      resourceId: 10,
+      targetGeneration: 3,
+      engine: "mysql",
+      actionKind: "mysql_kill_query",
+      targetSessionRef: "9001",
+      fingerprintJson: {},
+      reason: "Cancel stuck session 9001 during load spike",
+      actorUserId: 1,
+      stepUpProofRef: "",
+      status: "delivered",
+      outcomeCode: null,
+      outcomeSummary: "delivered",
+      linkedIncidentId: null,
+      createdAt: "2026-12-13T10:01:00Z",
+      updatedAt: "2026-12-13T10:01:01Z",
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("remediation-outcome-panel"),
+      ).not.toBeInTheDocument();
+    });
+    expect(onCompleted).not.toHaveBeenCalled();
+    expect(
+      screen.getByTestId("remediation-target-session-id"),
+    ).toHaveTextContent("9002");
+    expect(screen.getByTestId("remediation-submit-button")).toBeEnabled();
+  });
+
+  it("keeps 201 unknown outcome, actionKey, and do-not-retry warning visible even when subsequent overview refresh returns 502", async () => {
+    mockOverview
+      .mockResolvedValueOnce(buildMySQLOverview())
+      .mockRejectedValueOnce(
+        new ApiError(502, "target unreachable", undefined, "db_diag_unreachable"),
+      );
+    mockExecuteRemediation.mockResolvedValueOnce({
+      id: 999,
+      actionKey: "REM-2026-0999",
+      idempotencyKey: "rem-10-unknown",
+      resourceId: 10,
+      targetGeneration: 3,
+      engine: "mysql",
+      actionKind: "mysql_kill_query",
+      targetSessionRef: "9001",
+      fingerprintJson: {},
+      reason: "Cancel hung transaction on checkout",
+      actorUserId: 1,
+      stepUpProofRef: "totp-1",
+      status: "unknown",
+      outcomeCode: "timeout",
+      outcomeSummary: "connection dropped before acknowledgement",
+      linkedIncidentId: null,
+      createdAt: "2026-12-13T10:01:00Z",
+      updatedAt: "2026-12-13T10:01:05Z",
+    });
+
+    const user = userEvent.setup();
+    renderWorkspace();
+
+    await user.click(await screen.findByTestId("db-diag-cancel-query-9001"));
+    await user.type(
+      screen.getByTestId("remediation-reason-input"),
+      "Cancel hung transaction on checkout",
+    );
+    await user.type(screen.getByTestId("remediation-totp-input"), "123456");
+    await user.click(screen.getByTestId("remediation-submit-button"));
+
+    // Wait for background overview refetch to hit 502 db_diag_unreachable.
+    await waitFor(() => {
+      expect(screen.getByTestId("db-diag-error-state")).toHaveAttribute(
+        "data-error-code",
+        "db_diag_unreachable",
+      );
+    });
+
+    // Modal + actionKey + do-not-retry warning must remain mounted and visible.
+    expect(screen.getByTestId("db-diag-remediation-modal")).toBeInTheDocument();
+    expect(screen.getByTestId("remediation-outcome-panel")).toHaveTextContent(
+      "REM-2026-0999",
+    );
+    expect(
+      screen.getByTestId("remediation-unknown-warning"),
+    ).toBeInTheDocument();
+  });
+
+  it("distinguishes unavailable/redacted PG slots from empty server and uses neutral Read-only badge", async () => {
+    vi.mocked(getResourceById).mockResolvedValueOnce({
+      resource: { id: 11, environmentId: 2, displayName: "stage-pg-01" },
+    } as never);
+    mockOverview.mockResolvedValueOnce({
+      ...buildMySQLOverview({
+        resourceId: 11,
+        resourceName: "stage-pg-01",
+        engine: "postgresql",
+        serverFlavor: "postgresql",
+        serverVersion: "17.2",
+        remediationAvailable: false,
+        capabilities: {
+          sessions: "available",
+          locks: "available",
+          replication: "available",
+          deadlocks: "available",
+          slowDigests: "available",
+          galera: "unsupported",
+          slots: "denied",
+        },
+        binlogBackup: undefined,
+      }),
+      replication: {
+        status: "available",
+        role: "primary",
+        maxLagMs: 0,
+        channels: [],
+        groupMembers: [],
+        galera: null,
+        pgSlots: [],
+        pgInactiveSlotCount: 2,
+      },
+    });
+
+    renderWorkspace({ route: "/databases/11/diagnostics" });
+
+    // P2: Neutral Read-only badge (not "No Remediation Credential")
+    expect(
+      await screen.findByTestId("db-diag-remediation-readiness"),
+    ).toHaveTextContent("Read-only");
+    expect(
+      screen.getByTestId("db-diag-remediation-readiness").textContent,
+    ).not.toContain("No Remediation Credential");
+
+    // P2: Unavailable slots notice (NOT "No replication slots configured.") + aggregate count preserved
+    expect(
+      screen.getByTestId("db-diag-pg-slots-unavailable"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("db-diag-pg-slots-card")).toHaveTextContent(
+      "Inactive Slots: 2",
+    );
+    expect(
+      screen.queryByTestId("db-diag-pg-slots-empty"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("renders PG slots redacted notice when detailRedactedByScope is true and empty notice only when unredacted and available", async () => {
+    const pgBase = buildMySQLOverview({
+      resourceId: 11,
+      resourceName: "prod-pg-01",
+      engine: "postgresql",
+      serverFlavor: "postgresql",
+      serverVersion: "17.2",
+      capabilities: {
+        sessions: "available",
+        locks: "available",
+        replication: "available",
+        deadlocks: "available",
+        slowDigests: "available",
+        galera: "unsupported",
+        slots: "available",
+      },
+      binlogBackup: undefined,
+    });
+
+    mockOverview.mockResolvedValueOnce({
+      ...pgBase,
+      detailRedactedByScope: true,
+      replication: {
+        status: "available",
+        role: "primary",
+        maxLagMs: 0,
+        channels: [],
+        groupMembers: [],
+        galera: null,
+        pgSlots: [],
+        pgInactiveSlotCount: 1,
+      },
+    });
+    const { unmount } = renderWorkspace({ route: "/databases/11/diagnostics" });
+    expect(
+      await screen.findByTestId("db-diag-pg-slots-redacted"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("db-diag-pg-slots-empty"),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    mockOverview.mockResolvedValueOnce({
+      ...pgBase,
+      detailRedactedByScope: false,
+      replication: {
+        status: "available",
+        role: "primary",
+        maxLagMs: 0,
+        channels: [],
+        groupMembers: [],
+        galera: null,
+        pgSlots: [],
+        pgInactiveSlotCount: 0,
+      },
+    });
+    renderWorkspace({ route: "/databases/11/diagnostics" });
+    expect(
+      await screen.findByTestId("db-diag-pg-slots-empty"),
+    ).toBeInTheDocument();
   });
 });

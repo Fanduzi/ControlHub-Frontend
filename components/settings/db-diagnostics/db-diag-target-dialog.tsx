@@ -1,7 +1,6 @@
 "use client";
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ShieldAlert } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -28,58 +27,16 @@ import {
   type DBDiagCredential,
   type DBDiagEngine,
   type DBDiagTarget,
-  type DBDiagThresholds,
   type DBDiagTiCDCConfig,
 } from "@/types/db-diagnostics";
 import type { Resource } from "@/types/resource";
-
-const THRESHOLD_PAIRS: ReadonlyArray<{
-  warnKey: keyof DBDiagThresholds;
-  critKey: keyof DBDiagThresholds;
-}> = [
-  { warnKey: "lockWaitWarningMs", critKey: "lockWaitCriticalMs" },
-  { warnKey: "trxAgeWarningSec", critKey: "trxAgeCriticalSec" },
-  { warnKey: "replicationLagWarningMs", critKey: "replicationLagCriticalMs" },
-  { warnKey: "blockedSessionsWarning", critKey: "blockedSessionsCritical" },
-  { warnKey: "deadlockDeltaWarning", critKey: "deadlockDeltaCritical" },
-];
-
-type ThresholdDraft = Record<keyof DBDiagThresholds, string>;
-
-function toThresholdDraft(src: DBDiagThresholds): ThresholdDraft {
-  return {
-    lockWaitWarningMs: String(src.lockWaitWarningMs),
-    lockWaitCriticalMs: String(src.lockWaitCriticalMs),
-    trxAgeWarningSec: String(src.trxAgeWarningSec),
-    trxAgeCriticalSec: String(src.trxAgeCriticalSec),
-    replicationLagWarningMs: String(src.replicationLagWarningMs),
-    replicationLagCriticalMs: String(src.replicationLagCriticalMs),
-    blockedSessionsWarning: String(src.blockedSessionsWarning),
-    blockedSessionsCritical: String(src.blockedSessionsCritical),
-    deadlockDeltaWarning: String(src.deadlockDeltaWarning),
-    deadlockDeltaCritical: String(src.deadlockDeltaCritical),
-  };
-}
-
-function parseThresholds(draft: ThresholdDraft): DBDiagThresholds | null {
-  const out: Partial<DBDiagThresholds> = {};
-  for (const { warnKey, critKey } of THRESHOLD_PAIRS) {
-    const warn = Number(draft[warnKey]);
-    const crit = Number(draft[critKey]);
-    if (
-      !Number.isSafeInteger(warn) ||
-      !Number.isSafeInteger(crit) ||
-      warn < 0 ||
-      crit < 0 ||
-      warn > crit
-    ) {
-      return null;
-    }
-    out[warnKey] = warn;
-    out[critKey] = crit;
-  }
-  return out as DBDiagThresholds;
-}
+import {
+  DBDiagTargetExternalFields,
+  DBDiagTargetThresholdsFields,
+  parseThresholds,
+  toThresholdDraft,
+  type ThresholdDraft,
+} from "./db-diag-target-dialog-fields";
 
 export type DBDiagTargetDialogProps = {
   open: boolean;
@@ -87,6 +44,7 @@ export type DBDiagTargetDialogProps = {
   editing: DBDiagTarget | null;
   credentials: readonly DBDiagCredential[];
   databaseInstances: readonly Resource[];
+  instancesLoading?: boolean;
   onSaved: (target: DBDiagTarget, isEdit: boolean) => void;
 };
 
@@ -96,6 +54,7 @@ export function DBDiagTargetDialog({
   editing,
   credentials,
   databaseInstances,
+  instancesLoading = false,
   onSaved,
 }: DBDiagTargetDialogProps) {
   const t = useTranslations("dbDiagnostics.settings.targets");
@@ -117,7 +76,6 @@ export function DBDiagTargetDialog({
   const [engine, setEngine] = useState<DBDiagEngine>("mysql");
   const [diagCredentialId, setDiagCredentialId] = useState("");
   const [remediationCredentialId, setRemediationCredentialId] = useState("");
-  const [clearRemediation, setClearRemediation] = useState(false);
   const [enabled, setEnabled] = useState(true);
   const [autoIncidentEnabled, setAutoIncidentEnabled] = useState(false);
   const [rebindEndpoint, setRebindEndpoint] = useState(false);
@@ -134,15 +92,23 @@ export function DBDiagTargetDialog({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const initializedKeyRef = useRef<string | null>(null);
+  const resourceTouchedRef = useRef(false);
+  const openTokenRef = useRef(0);
 
   useEffect(() => {
     if (!open) {
+      openTokenRef.current += 1;
       initializedKeyRef.current = null;
+      resourceTouchedRef.current = false;
+      setSubmitting(false);
       return;
     }
     const nextKey = editing ? `edit:${editing.id}` : "create";
     if (initializedKeyRef.current === nextKey) return;
+    openTokenRef.current += 1;
     initializedKeyRef.current = nextKey;
+    resourceTouchedRef.current = false;
+    setSubmitting(false);
     setFormError(null);
     if (editing) {
       setResourceId(String(editing.resourceId));
@@ -153,7 +119,6 @@ export function DBDiagTargetDialog({
           ? String(editing.remediationCredentialId)
           : "",
       );
-      setClearRemediation(false);
       setEnabled(editing.enabled);
       setAutoIncidentEnabled(editing.autoIncidentEnabled);
       setRebindEndpoint(false);
@@ -179,7 +144,6 @@ export function DBDiagTargetDialog({
       setEngine(nextEngine);
       setDiagCredentialId("");
       setRemediationCredentialId("");
-      setClearRemediation(false);
       setEnabled(true);
       setAutoIncidentEnabled(false);
       setRebindEndpoint(false);
@@ -194,15 +158,46 @@ export function DBDiagTargetDialog({
     }
   }, [open, editing, supportedInstances]);
 
+  useEffect(() => {
+    return () => {
+      openTokenRef.current += 1;
+    };
+  }, []);
+
+  const matchedInstance = useMemo(
+    () =>
+      !editing && resourceId.trim() !== ""
+        ? supportedInstances.find((r) => String(r.id) === resourceId.trim()) ??
+          null
+        : null,
+    [editing, resourceId, supportedInstances],
+  );
+
   // Fill only an untouched empty resourceId when databaseInstances arrive asynchronously.
   useEffect(() => {
-    if (!open || editing || resourceId !== "") return;
+    if (!open || editing || resourceTouchedRef.current || resourceId !== "") {
+      return;
+    }
     const first = supportedInstances[0];
     if (first && isSupportedDBDiagEngine(first.resourceSubtype)) {
       setResourceId(String(first.id));
       setEngine(first.resourceSubtype);
     }
   }, [open, editing, resourceId, supportedInstances]);
+
+  // Whenever resourceId resolves to a loaded resource (including one typed while loading),
+  // derive its authoritative engine and clear any incompatible credential selections.
+  useEffect(() => {
+    if (!open || editing || !matchedInstance) return;
+    if (
+      isSupportedDBDiagEngine(matchedInstance.resourceSubtype) &&
+      matchedInstance.resourceSubtype !== engine
+    ) {
+      setEngine(matchedInstance.resourceSubtype);
+      setDiagCredentialId("");
+      setRemediationCredentialId("");
+    }
+  }, [open, editing, matchedInstance, engine]);
 
   const diagCredOptions = useMemo(
     () =>
@@ -220,8 +215,20 @@ export function DBDiagTargetDialog({
     [credentials, engine],
   );
 
+  function handleDialogOpenChange(
+    nextOpen: boolean,
+    eventDetails?: { cancel?: () => void },
+  ) {
+    if (!nextOpen && submitting) {
+      eventDetails?.cancel?.();
+      return;
+    }
+    onOpenChange(nextOpen);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     const parsedDiagCred = Number(diagCredentialId);
@@ -278,14 +285,18 @@ export function DBDiagTargetDialog({
       }
     }
 
-    const parsedRemCred = remediationCredentialId.trim()
-      ? Number(remediationCredentialId.trim())
-      : undefined;
+    const trimmedRemCred = remediationCredentialId.trim();
+    const parsedRemCred = trimmedRemCred ? Number(trimmedRemCred) : undefined;
+    const shouldClearRemediation =
+      editing !== null &&
+      editing.remediationCredentialId !== null &&
+      trimmedRemCred === "";
 
+    const attemptToken = openTokenRef.current;
     setSubmitting(true);
     try {
       if (!editing) {
-        const parsedResourceId = Number(resourceId);
+        const parsedResourceId = Number(resourceId.trim());
         if (!Number.isSafeInteger(parsedResourceId) || parsedResourceId < 1) {
           setFormError(t("validation.resourceRequired"));
           setSubmitting(false);
@@ -302,14 +313,15 @@ export function DBDiagTargetDialog({
           autoIncidentEnabled,
           enabled,
         });
+        if (openTokenRef.current !== attemptToken) return;
         onSaved(created, false);
         onOpenChange(false);
       } else {
         const updated = await updateDBDiagnosticTarget(editing.id, {
           diagCredentialId: parsedDiagCred,
-          ...(clearRemediation
+          ...(shouldClearRemediation
             ? { clearRemediationCredential: true }
-            : parsedRemCred
+            : parsedRemCred !== undefined
               ? { remediationCredentialId: parsedRemCred }
               : {}),
           ...(ticdcConfig !== undefined ? { ticdcConfig } : {}),
@@ -320,22 +332,26 @@ export function DBDiagTargetDialog({
           ...(rebindEndpoint ? { rebindEndpoint: true } : {}),
           expectedVersion: editing.version,
         });
+        if (openTokenRef.current !== attemptToken) return;
         onSaved(updated, true);
         onOpenChange(false);
       }
     } catch (err) {
+      if (openTokenRef.current !== attemptToken) return;
       setFormError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setSubmitting(false);
+      if (openTokenRef.current === attemptToken) {
+        setSubmitting(false);
+      }
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         data-testid="db-diag-target-dialog"
         className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
@@ -364,11 +380,16 @@ export function DBDiagTargetDialog({
                     value={resourceId}
                     onChange={(e) => {
                       const nextId = e.target.value;
+                      resourceTouchedRef.current = true;
                       setResourceId(nextId);
                       const found = supportedInstances.find(
                         (r) => String(r.id) === nextId,
                       );
-                      if (found && isSupportedDBDiagEngine(found.resourceSubtype)) {
+                      if (
+                        found &&
+                        isSupportedDBDiagEngine(found.resourceSubtype) &&
+                        found.resourceSubtype !== engine
+                      ) {
                         setEngine(found.resourceSubtype);
                         setDiagCredentialId("");
                         setRemediationCredentialId("");
@@ -378,6 +399,11 @@ export function DBDiagTargetDialog({
                     className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
                   >
                     <option value="">{t("dialog.selectResource")}</option>
+                    {!matchedInstance && resourceId.trim() !== "" ? (
+                      <option value={resourceId.trim()}>
+                        #{resourceId.trim()}
+                      </option>
+                    ) : null}
                     {supportedInstances.map((res) => (
                       <option key={res.id} value={String(res.id)}>
                         {res.displayName} ({res.resourceSubtype}, #{res.id})
@@ -391,8 +417,15 @@ export function DBDiagTargetDialog({
                     type="number"
                     min={1}
                     value={resourceId}
-                    onChange={(e) => setResourceId(e.target.value)}
-                    placeholder={t("dialog.resourceIdFallbackPlaceholder")}
+                    onChange={(e) => {
+                      resourceTouchedRef.current = true;
+                      setResourceId(e.target.value);
+                    }}
+                    placeholder={
+                      instancesLoading
+                        ? t("dialog.loadingResources")
+                        : t("dialog.resourceIdFallbackPlaceholder")
+                    }
                     disabled={submitting}
                   />
                 )}
@@ -413,7 +446,7 @@ export function DBDiagTargetDialog({
                     setDiagCredentialId("");
                     setRemediationCredentialId("");
                   }}
-                  disabled={submitting || supportedInstances.length > 0}
+                  disabled={submitting || matchedInstance !== null}
                   className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
                 >
                   <option value="mysql">{tEngines("mysql")}</option>
@@ -471,11 +504,8 @@ export function DBDiagTargetDialog({
                 id="db-diag-target-kill-cred"
                 data-testid="db-diag-target-rem-cred-select"
                 value={remediationCredentialId}
-                onChange={(e) => {
-                  setRemediationCredentialId(e.target.value);
-                  if (e.target.value) setClearRemediation(false);
-                }}
-                disabled={submitting || clearRemediation}
+                onChange={(e) => setRemediationCredentialId(e.target.value)}
+                disabled={submitting}
                 className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm text-foreground"
               >
                 <option value="">{t("dialog.noRemediationCredential")}</option>
@@ -485,188 +515,35 @@ export function DBDiagTargetDialog({
                   </option>
                 ))}
               </select>
-              {editing?.remediationCredentialId ? (
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <input
-                    type="checkbox"
-                    data-testid="db-diag-target-clear-rem-checkbox"
-                    checked={clearRemediation}
-                    onChange={(e) => {
-                      setClearRemediation(e.target.checked);
-                      if (e.target.checked) setRemediationCredentialId("");
-                    }}
-                    disabled={submitting}
-                  />
-                  <span>{t("dialog.clearRemediationLabel")}</span>
-                </label>
-              ) : null}
             </div>
           </div>
 
-          <div className="space-y-2.5 rounded-lg border border-border bg-muted/20 p-3">
-            <p className="text-sm font-medium text-foreground">
-              {t("dialog.thresholdsTitle")}
-            </p>
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              {THRESHOLD_PAIRS.flatMap(({ warnKey, critKey }) => [
-                warnKey,
-                critKey,
-              ]).map((key) => (
-                <div key={key} className="space-y-1">
-                  <label
-                    htmlFor={`db-diag-threshold-${key}`}
-                    className="text-xs font-medium text-muted-foreground"
-                  >
-                    {t(`dialog.thresholds.${key}`)}
-                  </label>
-                  <Input
-                    id={`db-diag-threshold-${key}`}
-                    data-testid={`db-diag-threshold-${key}`}
-                    type="number"
-                    min={0}
-                    value={thresholds[key]}
-                    onChange={(e) =>
-                      setThresholds((prev) => ({
-                        ...prev,
-                        [key]: e.target.value,
-                      }))
-                    }
-                    disabled={submitting}
-                  />
-                </div>
-              ))}
-            </div>
-          </div>
+          <DBDiagTargetThresholdsFields
+            thresholds={thresholds}
+            onChange={(key, value) =>
+              setThresholds((prev) => ({ ...prev, [key]: value }))
+            }
+            disabled={submitting}
+          />
 
-          {engine === "tidb" || engine === "mysql" ? (
-            <div className="space-y-2.5 rounded-lg border border-border bg-muted/20 p-3">
-              <p className="text-sm font-medium text-foreground">
-                {engine === "tidb"
-                  ? t("dialog.ticdcTitle")
-                  : t("dialog.binlogTitle")}
-              </p>
-              <p
-                data-testid="db-diag-target-nonsecret-notice"
-                className="flex items-center gap-1.5 text-xs text-amber-800 dark:text-amber-300"
-              >
-                <ShieldAlert className="size-3.5 shrink-0" aria-hidden />
-                <span>{t("dialog.externalNonSecretNotice")}</span>
-              </p>
-
-              {engine === "tidb" ? (
-                <div className="grid gap-2.5 sm:grid-cols-3">
-                  <div className="space-y-1 sm:col-span-3">
-                    <label
-                      htmlFor="db-diag-ticdc-url"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {t("dialog.ticdcBaseUrl")}
-                    </label>
-                    <Input
-                      id="db-diag-ticdc-url"
-                      data-testid="db-diag-ticdc-url-input"
-                      value={ticdcBaseUrl}
-                      onChange={(e) => setTicdcBaseUrl(e.target.value)}
-                      placeholder="http://ticdc.internal:8300"
-                      disabled={submitting}
-                    />
-                  </div>
-                  <div className="space-y-1 sm:col-span-2">
-                    <label
-                      htmlFor="db-diag-ticdc-cf"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {t("dialog.ticdcChangefeedId")}
-                    </label>
-                    <Input
-                      id="db-diag-ticdc-cf"
-                      value={ticdcChangefeedId}
-                      onChange={(e) => setTicdcChangefeedId(e.target.value)}
-                      disabled={submitting}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="db-diag-ticdc-ns"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {t("dialog.ticdcNamespace")}
-                    </label>
-                    <Input
-                      id="db-diag-ticdc-ns"
-                      value={ticdcNamespace}
-                      onChange={(e) => setTicdcNamespace(e.target.value)}
-                      disabled={submitting}
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="grid gap-2.5 sm:grid-cols-3">
-                  <div className="space-y-1 sm:col-span-3">
-                    <label
-                      htmlFor="db-diag-binlog-url"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {t("dialog.binlogBaseUrl")}
-                    </label>
-                    <Input
-                      id="db-diag-binlog-url"
-                      data-testid="db-diag-binlog-url-input"
-                      value={binlogBaseUrl}
-                      onChange={(e) => setBinlogBaseUrl(e.target.value)}
-                      placeholder="http://binlog-server.internal:8080"
-                      disabled={submitting}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="db-diag-binlog-host"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {t("dialog.binlogLookupHost")}
-                    </label>
-                    <Input
-                      id="db-diag-binlog-host"
-                      value={binlogLookupHost}
-                      onChange={(e) => setBinlogLookupHost(e.target.value)}
-                      disabled={submitting}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="db-diag-binlog-port"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {t("dialog.binlogLookupPort")}
-                    </label>
-                    <Input
-                      id="db-diag-binlog-port"
-                      type="number"
-                      min={0}
-                      max={65535}
-                      value={binlogLookupPort}
-                      onChange={(e) => setBinlogLookupPort(e.target.value)}
-                      disabled={submitting}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="db-diag-binlog-task"
-                      className="text-xs font-medium text-muted-foreground"
-                    >
-                      {t("dialog.binlogTaskId")}
-                    </label>
-                    <Input
-                      id="db-diag-binlog-task"
-                      value={binlogTaskId}
-                      onChange={(e) => setBinlogTaskId(e.target.value)}
-                      disabled={submitting}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : null}
+          <DBDiagTargetExternalFields
+            engine={engine}
+            ticdcBaseUrl={ticdcBaseUrl}
+            onTicdcBaseUrlChange={setTicdcBaseUrl}
+            ticdcChangefeedId={ticdcChangefeedId}
+            onTicdcChangefeedIdChange={setTicdcChangefeedId}
+            ticdcNamespace={ticdcNamespace}
+            onTicdcNamespaceChange={setTicdcNamespace}
+            binlogBaseUrl={binlogBaseUrl}
+            onBinlogBaseUrlChange={setBinlogBaseUrl}
+            binlogLookupHost={binlogLookupHost}
+            onBinlogLookupHostChange={setBinlogLookupHost}
+            binlogLookupPort={binlogLookupPort}
+            onBinlogLookupPortChange={setBinlogLookupPort}
+            binlogTaskId={binlogTaskId}
+            onBinlogTaskIdChange={setBinlogTaskId}
+            disabled={submitting}
+          />
 
           <div className="space-y-2">
             <label className="flex items-center gap-2 text-sm text-foreground">

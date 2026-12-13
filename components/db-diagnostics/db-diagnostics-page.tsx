@@ -40,6 +40,7 @@ import { listEnvironments } from "@/services/settings";
 import type {
   DBDiagCapabilities,
   DBDiagCapabilityStatus,
+  DBDiagEngine,
   DBDiagExternalStatus,
   DBDiagSessionItem,
 } from "@/types/db-diagnostics";
@@ -109,6 +110,7 @@ export function DatabaseDiagnosticsPage() {
   const [remediationState, setRemediationState] = useState<{
     session: DBDiagSessionItem;
     mode: "soft" | "hard";
+    engine: DBDiagEngine;
   } | null>(null);
 
   const overviewQuery = useQuery({
@@ -405,33 +407,39 @@ export function DatabaseDiagnosticsPage() {
             canSoftCancel={canSoftCancel}
             canHardTerminate={canHardTerminate}
             onRemediate={(targetSession, mode) =>
-              setRemediationState({ session: targetSession, mode })
+              setRemediationState({
+                session: targetSession,
+                mode,
+                engine: overview.engine,
+              })
             }
           />
 
           <DBDiagReplicationPanel overview={overview} />
 
           <DBDiagInsightsTabs resourceId={resourceId} overview={overview} />
-
-          <DBDiagRemediationModal
-            open={remediationState !== null}
-            onOpenChange={(open) => {
-              if (!open) setRemediationState(null);
-            }}
-            resourceId={resourceId}
-            engine={overview.engine}
-            environmentTier={tierQuery.data ?? null}
-            session={remediationState?.session ?? null}
-            initialMode={remediationState?.mode ?? "soft"}
-            isAdmin={isAdmin}
-            onCompleted={() => {
-              void queryClient.invalidateQueries({
-                queryKey: dbDiagnosticsQueryKeys.targetAll(resourceId),
-              });
-            }}
-          />
         </>
       )}
+
+      {remediationState ? (
+        <DBDiagRemediationModal
+          open
+          onOpenChange={(open) => {
+            if (!open) setRemediationState(null);
+          }}
+          resourceId={resourceId}
+          engine={remediationState.engine}
+          environmentTier={tierQuery.data ?? null}
+          session={remediationState.session}
+          initialMode={remediationState.mode}
+          isAdmin={isAdmin}
+          onCompleted={() => {
+            void queryClient.invalidateQueries({
+              queryKey: dbDiagnosticsQueryKeys.targetAll(resourceId),
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

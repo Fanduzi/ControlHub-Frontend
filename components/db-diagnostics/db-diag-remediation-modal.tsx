@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -81,10 +81,16 @@ export function DBDiagRemediationModal({
   const [submitting, setSubmitting] = useState(false);
   const [errorState, setErrorState] = useState<SubmitErrorState | null>(null);
   const [result, setResult] = useState<DBRemediationAction | null>(null);
+  const openTokenRef = useRef(0);
 
   const handleToken = session?.observationHandle ?? null;
+  const sessionKey = session
+    ? `${session.instance ?? "local"}:${session.sessionId}:${handleToken ?? ""}`
+    : "";
 
   useEffect(() => {
+    openTokenRef.current += 1;
+    setSubmitting(false);
     if (!open || !session || !handleToken) {
       setTotpCode("");
       setErrorState(null);
@@ -100,7 +106,10 @@ export function DBDiagRemediationModal({
     setIdempotencyKey(generateRemediationIdempotencyKey(resourceId));
     setErrorState(null);
     setResult(null);
-  }, [open, resourceId, session, handleToken, initialMode, isAdmin, actions]);
+    return () => {
+      openTokenRef.current += 1;
+    };
+  }, [open, resourceId, sessionKey, initialMode, isAdmin, actions, session, handleToken]);
 
   if (!session || !handleToken) {
     return null;
@@ -110,9 +119,20 @@ export function DBDiagRemediationModal({
   const trimmedReason = reason.trim();
   const isTerminalOutcome = result !== null;
 
+  function handleDialogOpenChange(
+    nextOpen: boolean,
+    eventDetails?: { cancel?: () => void },
+  ) {
+    if (!nextOpen && submitting) {
+      eventDetails?.cancel?.();
+      return;
+    }
+    onOpenChange(nextOpen);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!handleToken || isTerminalOutcome) return;
+    if (!handleToken || isTerminalOutcome || submitting) return;
     setErrorState(null);
 
     if (trimmedReason.length < 10 || trimmedReason.length > 500) {
@@ -140,6 +160,7 @@ export function DBDiagRemediationModal({
       parsedIncidentId = candidate;
     }
 
+    const attemptToken = openTokenRef.current;
     setSubmitting(true);
     try {
       const action = await executeDatabaseRemediation(resourceId, {
@@ -150,11 +171,13 @@ export function DBDiagRemediationModal({
         ...(trimmedTotp ? { totpCode: trimmedTotp } : {}),
         ...(parsedIncidentId ? { linkedIncidentId: parsedIncidentId } : {}),
       });
+      if (openTokenRef.current !== attemptToken) return;
       // Immediately scrub ephemeral TOTP value from React state after submit.
       setTotpCode("");
       setResult(action);
       onCompleted(action);
     } catch (err) {
+      if (openTokenRef.current !== attemptToken) return;
       setTotpCode("");
       if (err instanceof ApiError) {
         const message = controlledErrorCopy(tErrors, err);
@@ -171,12 +194,14 @@ export function DBDiagRemediationModal({
         setErrorState({ message: tErrors("unexpected") });
       }
     } finally {
-      setSubmitting(false);
+      if (openTokenRef.current === attemptToken) {
+        setSubmitting(false);
+      }
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         data-testid="db-diag-remediation-modal"
         className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
@@ -448,25 +473,11 @@ export function DBDiagRemediationModal({
             ) : null}
 
             <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={submitting}
-              >
+              <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)} disabled={submitting}>
                 {t("cancel")}
               </Button>
-              <Button
-                type="submit"
-                variant={isHard ? "destructive" : "default"}
-                data-testid="remediation-submit-button"
-                disabled={submitting}
-              >
-                <StablePendingLabel
-                  pending={submitting}
-                  idle={t("submit")}
-                  pendingLabel={t("submitting")}
-                />
+              <Button type="submit" variant={isHard ? "destructive" : "default"} data-testid="remediation-submit-button" disabled={submitting}>
+                <StablePendingLabel pending={submitting} idle={t("submit")} pendingLabel={t("submitting")} />
               </Button>
             </DialogFooter>
           </form>
@@ -474,11 +485,7 @@ export function DBDiagRemediationModal({
 
         {result ? (
           <DialogFooter>
-            <Button
-              type="button"
-              data-testid="remediation-close-button"
-              onClick={() => onOpenChange(false)}
-            >
+            <Button type="button" data-testid="remediation-close-button" onClick={() => onOpenChange(false)}>
               {t("close")}
             </Button>
           </DialogFooter>

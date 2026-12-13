@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -125,21 +125,28 @@ export function DBDiagCredentialsTab({
 
   const [testingId, setTestingId] = useState<number | null>(null);
   const [probeResults, setProbeResults] = useState<
-    Record<number, DBDiagCredentialTestResult>
+    Record<number, { version: number; result: DBDiagCredentialTestResult }>
   >({});
+  const dialogTokenRef = useRef(0);
+  const probeSeqRef = useRef<Record<number, number>>({});
 
   const [deleteTarget, setDeleteTarget] = useState<DBDiagCredential | null>(
     null,
   );
   const [deleting, setDeleting] = useState(false);
 
-  function closeDialog() {
+  function closeDialog(force = false) {
+    if (submitting && !force) return;
+    dialogTokenRef.current += 1;
+    setSubmitting(false);
     setDialogOpen(false);
     setDsn("");
     setFormError(null);
   }
 
   function openCreateDialog() {
+    dialogTokenRef.current += 1;
+    setSubmitting(false);
     setEditing(null);
     setName("");
     setEngine("mysql");
@@ -150,6 +157,8 @@ export function DBDiagCredentialsTab({
   }
 
   function openEditDialog(cred: DBDiagCredential) {
+    dialogTokenRef.current += 1;
+    setSubmitting(false);
     setEditing(cred);
     setName(cred.name);
     setEngine(cred.engine);
@@ -161,6 +170,7 @@ export function DBDiagCredentialsTab({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     const trimmedName = name.trim();
@@ -180,16 +190,27 @@ export function DBDiagCredentialsTab({
       return;
     }
 
+    const attemptToken = dialogTokenRef.current;
     setSubmitting(true);
     try {
       if (editing) {
-        const updated = await updateDBDiagnosticCredential(editing.id, {
+        const editedId = editing.id;
+        const updated = await updateDBDiagnosticCredential(editedId, {
           ...(trimmedName !== editing.name ? { name: trimmedName } : {}),
           ...(trimmedDsn ? { dsn: trimmedDsn } : {}),
           expectedVersion: editing.version,
         });
+        // Always invalidate any cached probe result for this credential version.
+        probeSeqRef.current[editedId] = (probeSeqRef.current[editedId] ?? 0) + 1;
+        setProbeResults((prev) => {
+          if (!(editedId in prev)) return prev;
+          const next = { ...prev };
+          delete next[editedId];
+          return next;
+        });
+        if (dialogTokenRef.current !== attemptToken) return;
         setDsn("");
-        closeDialog();
+        closeDialog(true);
         onFeedback(t("feedback.updated", { name: updated.name }));
       } else {
         const created = await createDBDiagnosticCredential({
@@ -198,14 +219,16 @@ export function DBDiagCredentialsTab({
           credentialKind,
           dsn: trimmedDsn,
         });
+        if (dialogTokenRef.current !== attemptToken) return;
         setDsn("");
-        closeDialog();
+        closeDialog(true);
         onFeedback(t("feedback.created", { name: created.name }));
       }
       await queryClient.invalidateQueries({
         queryKey: dbDiagnosticsQueryKeys.adminCredentials(),
       });
     } catch (err) {
+      if (dialogTokenRef.current !== attemptToken) return;
       setDsn("");
       setFormError(
         err instanceof ApiError
@@ -213,27 +236,43 @@ export function DBDiagCredentialsTab({
           : tErrors("unexpected"),
       );
     } finally {
-      setSubmitting(false);
+      if (dialogTokenRef.current === attemptToken) {
+        setSubmitting(false);
+      }
     }
   }
 
   async function handleTest(cred: DBDiagCredential) {
+    const seq = (probeSeqRef.current[cred.id] ?? 0) + 1;
+    probeSeqRef.current[cred.id] = seq;
     setTestingId(cred.id);
+    // Clear prior probe result before re-probing so a failed reprobe never leaves stale success visible.
+    setProbeResults((prev) => {
+      if (!(cred.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[cred.id];
+      return next;
+    });
     try {
       const result = await testDBDiagnosticCredential(cred.id);
-      setProbeResults((prev) => ({ ...prev, [cred.id]: result }));
+      if (probeSeqRef.current[cred.id] !== seq) return;
+      setProbeResults((prev) => ({
+        ...prev,
+        [cred.id]: { version: cred.version, result },
+      }));
       onFeedback(t("feedback.probed", { name: cred.name }));
       await queryClient.invalidateQueries({
         queryKey: dbDiagnosticsQueryKeys.adminCredentials(),
       });
     } catch (err) {
+      if (probeSeqRef.current[cred.id] !== seq) return;
       onError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setTestingId(null);
+      setTestingId((prev) => (prev === cred.id ? null : prev));
     }
   }
 
@@ -296,7 +335,11 @@ export function DBDiagCredentialsTab({
           data-testid="db-diag-credentials-list"
         >
           {credentials.map((cred) => {
-            const probe = probeResults[cred.id];
+            const cachedProbe = probeResults[cred.id];
+            const probe =
+              cachedProbe && cachedProbe.version === cred.version
+                ? cachedProbe.result
+                : undefined;
             const activeCaps = probe?.capabilities ?? cred.lastCapabilities;
             return (
               <div
@@ -447,8 +490,14 @@ export function DBDiagCredentialsTab({
 
       <Dialog
         open={dialogOpen}
-        onOpenChange={(open) => {
-          if (!open) closeDialog();
+        onOpenChange={(open, eventDetails) => {
+          if (!open) {
+            if (submitting) {
+              eventDetails?.cancel?.();
+              return;
+            }
+            closeDialog();
+          }
         }}
       >
         <DialogContent
@@ -569,7 +618,7 @@ export function DBDiagCredentialsTab({
               <Button
                 type="button"
                 variant="outline"
-                onClick={closeDialog}
+                onClick={() => closeDialog()}
                 disabled={submitting}
               >
                 {t("dialog.cancel")}

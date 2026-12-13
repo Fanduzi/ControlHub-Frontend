@@ -44,34 +44,24 @@ vi.mock("@/services/db-diagnostics", async () => {
 });
 
 vi.mock("@/services/resources", () => ({
-  listResources: vi.fn().mockResolvedValue({
-    items: [
-      {
-        id: 22,
-        resourceType: "database_instance",
-        resourceSubtype: "mysql",
-        name: "prod-mysql-01",
-        displayName: "prod-mysql-01",
-        environmentId: 1,
-        ownerId: 2,
-        lifecycleStatus: "running",
-        healthStatus: "healthy",
-        source: "manual",
-        externalId: "",
-        labels: {},
-        createdAt: "",
-        updatedAt: "",
-      },
-    ],
-    pageInfo: {
-      page: 1,
-      pageSize: 100,
-      totalItems: 1,
-      totalPages: 1,
-      hasNextPage: false,
-      hasPreviousPage: false,
+  listAllResources: vi.fn().mockResolvedValue([
+    {
+      id: 22,
+      resourceType: "database_instance",
+      resourceSubtype: "mysql",
+      name: "prod-mysql-01",
+      displayName: "prod-mysql-01",
+      environmentId: 1,
+      ownerId: 2,
+      lifecycleStatus: "running",
+      healthStatus: "healthy",
+      source: "manual",
+      externalId: "",
+      labels: {},
+      createdAt: "",
+      updatedAt: "",
     },
-  }),
+  ]),
 }));
 
 vi.mock("@/services/schedules", () => ({
@@ -96,30 +86,37 @@ vi.mock("@/services/runbooks", () => ({
 import { DatabaseTable } from "@/components/databases/database-table";
 import { ScheduleFormDialog } from "@/components/ops/schedules/schedule-form-dialog";
 import { DBDiagnosticsSettingsPage } from "@/components/settings/db-diagnostics/db-diagnostics-settings-page";
+import { createAppQueryClient } from "@/lib/query-client";
 import enMessages from "@/messages/en.json";
 import { ApiError } from "@/services/api-client";
 import {
   createDBDiagnosticCredential,
   createDBDiagnosticTarget,
+  dbDiagnosticsQueryKeys,
   listDBDiagnosticCredentials,
   listDBDiagnosticTargets,
   testDBDiagnosticCredential,
+  updateDBDiagnosticCredential,
   updateDBDiagnosticTarget,
 } from "@/services/db-diagnostics";
+import { listAllResources } from "@/services/resources";
 import { createScheduledJob } from "@/services/schedules";
 import {
   DEFAULT_DB_DIAG_THRESHOLDS,
   type DBDiagCredential,
   type DBDiagTarget,
 } from "@/types/db-diagnostics";
+import type { Resource } from "@/types/resource";
 import type { ResourceListViewModel } from "@/types/view-models";
 
 const mockListCreds = vi.mocked(listDBDiagnosticCredentials);
 const mockCreateCred = vi.mocked(createDBDiagnosticCredential);
+const mockUpdateCred = vi.mocked(updateDBDiagnosticCredential);
 const mockTestCred = vi.mocked(testDBDiagnosticCredential);
 const mockListTargets = vi.mocked(listDBDiagnosticTargets);
 const mockCreateTarget = vi.mocked(createDBDiagnosticTarget);
 const mockUpdateTarget = vi.mocked(updateDBDiagnosticTarget);
+const mockListAllResources = vi.mocked(listAllResources);
 const mockCreateSchedule = vi.mocked(createScheduledJob);
 
 const sampleCredential: DBDiagCredential = {
@@ -183,6 +180,27 @@ describe("v1.8.0 /settings/db-diagnostics, /schedules sweep, and /databases entr
     mockUseAdminRole.mockReturnValue(true);
     mockListCreds.mockResolvedValue({ items: [sampleCredential] });
     mockListTargets.mockResolvedValue({ items: [sampleTarget] });
+    mockListAllResources.mockResolvedValue([
+      {
+        id: 22,
+        resourceType: "database_instance",
+        resourceSubtype: "mysql",
+        name: "prod-mysql-01",
+        displayName: "prod-mysql-01",
+        environmentId: 1,
+        ownerId: 2,
+        lifecycleStatus: "running",
+        healthStatus: "healthy",
+        source: "manual",
+        externalId: "",
+        labels: {},
+        archivedAt: null,
+        archivedBy: null,
+        archiveReason: null,
+        createdAt: "",
+        updatedAt: "",
+      },
+    ]);
   });
 
   it("blocks non-admin operators cleanly without issuing admin API calls", () => {
@@ -233,7 +251,7 @@ describe("v1.8.0 /settings/db-diagnostics, /schedules sweep, and /databases entr
     expect(probePanel).toHaveTextContent("MySQL 8.4.2");
     expect(probePanel).toHaveTextContent("REPLICATION CLIENT not granted");
 
-    // 422 overprivileged surfaces controlled localized error banner
+    // 422 overprivileged clears stale probe success and surfaces controlled error banner
     mockTestCred.mockRejectedValueOnce(
       new ApiError(
         422,
@@ -246,6 +264,9 @@ describe("v1.8.0 /settings/db-diagnostics, /schedules sweep, and /databases entr
     expect(
       await screen.findByTestId("db-diag-settings-error"),
     ).toHaveTextContent(/least-privilege/i);
+    expect(
+      screen.queryByTestId("db-diag-cred-probe-result-5"),
+    ).not.toBeInTheDocument();
 
     // Create credential (DSN never persisted or echoed)
     await user.click(screen.getByTestId("db-diag-cred-create-button"));
@@ -451,5 +472,362 @@ describe("v1.8.0 /settings/db-diagnostics, /schedules sweep, and /databases entr
     expect(
       screen.queryByTestId("database-row-diagnostics-link-4"),
     ).not.toBeInTheDocument();
+  });
+
+  it("clears cached probe result on credential rotation and blocks modal dismiss while credential submit is in-flight", async () => {
+    const user = userEvent.setup();
+    let resolveRotate!: (cred: DBDiagCredential) => void;
+    mockTestCred.mockResolvedValueOnce({
+      credentialId: 5,
+      reachable: true,
+      flavor: "mysql",
+      version: "8.4.2",
+      galeraActive: false,
+      capabilities: {
+        sessions: "available",
+        locks: "available",
+        replication: "available",
+        deadlocks: "available",
+        slowDigests: "available",
+        galera: "unsupported",
+      },
+      overprivileged: false,
+      warnings: [],
+      testedAt: "2026-12-13T10:00:00Z",
+      errorCode: null,
+      errorSummary: null,
+    });
+    mockUpdateCred.mockImplementationOnce(
+      () =>
+        new Promise<DBDiagCredential>((resolve) => {
+          resolveRotate = resolve;
+        }),
+    );
+
+    renderWithProviders(<DBDiagnosticsSettingsPage />);
+    expect(await screen.findByTestId("db-diag-cred-row-5")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("db-diag-cred-test-5"));
+    expect(
+      await screen.findByTestId("db-diag-cred-probe-result-5"),
+    ).toHaveTextContent("MySQL 8.4.2");
+
+    // Rotate credential DSN
+    await user.click(screen.getByTestId("db-diag-cred-edit-5"));
+    await user.type(
+      screen.getByTestId("db-diag-cred-dsn-input"),
+      "ro2:NewSecret@tcp(10.0.0.22:3306)/?tls=true",
+    );
+    await user.click(screen.getByTestId("db-diag-cred-submit"));
+
+    // Escape and close button must NOT dismiss dialog while submit is in-flight
+    await user.keyboard("{Escape}");
+    const closeBtn = document.querySelector<HTMLButtonElement>(
+      '[data-slot="dialog-close"]',
+    );
+    if (closeBtn) await user.click(closeBtn);
+    expect(screen.getByTestId("db-diag-cred-dialog")).toBeInTheDocument();
+
+    mockListCreds.mockResolvedValueOnce({
+      items: [{ ...sampleCredential, version: 2 }],
+    });
+    resolveRotate({ ...sampleCredential, version: 2 });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("db-diag-cred-dialog"),
+      ).not.toBeInTheDocument();
+    });
+    expect(
+      screen.queryByTestId("db-diag-cred-probe-result-5"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("emits clearRemediationCredential when editing a bound target and choosing None", async () => {
+    const user = userEvent.setup();
+    const boundTarget: DBDiagTarget = {
+      ...sampleTarget,
+      remediationCredentialId: 6,
+      remediationCredentialName: "prod-mysql-kill",
+    };
+    mockListCreds.mockResolvedValue({
+      items: [
+        sampleCredential,
+        {
+          ...sampleCredential,
+          id: 6,
+          name: "prod-mysql-kill",
+          credentialKind: "remediation_kill",
+        },
+      ],
+    });
+    mockListTargets.mockResolvedValue({ items: [boundTarget] });
+    mockUpdateTarget.mockResolvedValueOnce({
+      ...boundTarget,
+      remediationCredentialId: null,
+      remediationCredentialName: null,
+      version: 2,
+    });
+
+    renderWithProviders(<DBDiagnosticsSettingsPage />);
+    await user.click(screen.getByTestId("db-diag-settings-tab-targets"));
+    await user.click(await screen.findByTestId("db-diag-target-edit-9"));
+
+    // Select "None (read-only diagnostics)" -> empty value
+    await user.selectOptions(
+      screen.getByTestId("db-diag-target-rem-cred-select"),
+      "",
+    );
+    await user.click(screen.getByTestId("db-diag-target-submit"));
+
+    await waitFor(() => {
+      expect(mockUpdateTarget).toHaveBeenCalledTimes(1);
+    });
+    const payload = mockUpdateTarget.mock.calls[0]?.[1];
+    expect(payload?.clearRemediationCredential).toBe(true);
+    expect(payload?.remediationCredentialId).toBeUndefined();
+  });
+
+  it("evicts cached gen-1 target diagnostics under production staleTime (10s) on rebind", async () => {
+    const user = userEvent.setup();
+    const prodQueryClient = createAppQueryClient();
+    prodQueryClient.setQueryData(dbDiagnosticsQueryKeys.overview(22), {
+      resourceId: 22,
+      targetGeneration: 1,
+    });
+    expect(
+      prodQueryClient.getQueryData(dbDiagnosticsQueryKeys.overview(22)),
+    ).toEqual({ resourceId: 22, targetGeneration: 1 });
+
+    mockUpdateTarget.mockResolvedValueOnce({
+      ...sampleTarget,
+      targetGeneration: 2,
+      version: 2,
+    });
+
+    render(
+      <QueryClientProvider client={prodQueryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter>
+            <DBDiagnosticsSettingsPage />
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByTestId("db-diag-settings-tab-targets"));
+    await user.click(await screen.findByTestId("db-diag-target-rebind-9"));
+
+    await waitFor(() => {
+      expect(
+        prodQueryClient.getQueryData(dbDiagnosticsQueryKeys.overview(22)),
+      ).toBeUndefined();
+    });
+  });
+
+  it("loads page-2 resources via listAllResources and resolves typed fallback resource engine on async load", async () => {
+    const user = userEvent.setup();
+    const pgCred: DBDiagCredential = {
+      ...sampleCredential,
+      id: 12,
+      name: "prod-pg-ro",
+      engine: "postgresql",
+    };
+    mockListCreds.mockResolvedValue({ items: [sampleCredential, pgCred] });
+
+    let resolveResources!: (items: Resource[]) => void;
+    mockListAllResources.mockImplementationOnce(
+      () =>
+        new Promise<Resource[]>((resolve) => {
+          resolveResources = resolve;
+        }),
+    );
+
+    renderWithProviders(<DBDiagnosticsSettingsPage />);
+    await user.click(screen.getByTestId("db-diag-settings-tab-targets"));
+    await user.click(await screen.findByTestId("db-diag-target-create-button"));
+
+    // While listAllResources is pending, type PostgreSQL resource ID 205 in fallback input
+    const fallbackInput = await screen.findByTestId(
+      "db-diag-target-resource-input",
+    );
+    await user.type(fallbackInput, "205");
+    expect(screen.getByTestId("db-diag-target-engine-select")).toHaveValue(
+      "mysql",
+    );
+
+    // Resolve >100 resources including page-2 PostgreSQL resource #205
+    const pageOneAndTwo: Resource[] = Array.from({ length: 105 }, (_, i) => ({
+      id: 101 + i,
+      resourceType: "database_instance",
+      resourceSubtype: i === 104 ? "postgresql" : "mysql",
+      name: i === 104 ? "prod-pg-205" : `prod-mysql-${101 + i}`,
+      displayName: i === 104 ? "prod-pg-205" : `prod-mysql-${101 + i}`,
+      environmentId: 1,
+      ownerId: 2,
+      lifecycleStatus: "running",
+      healthStatus: "healthy",
+      source: "manual",
+      externalId: "",
+      labels: {},
+      archivedAt: null,
+      archivedBy: null,
+      archiveReason: null,
+      createdAt: "",
+      updatedAt: "",
+    }));
+    resolveResources(pageOneAndTwo);
+
+    // Engine must automatically resolve to postgresql and resource #205 must be available in select
+    await waitFor(() => {
+      expect(screen.getByTestId("db-diag-target-engine-select")).toHaveValue(
+        "postgresql",
+      );
+    });
+    expect(
+      screen.getByTestId("db-diag-target-resource-select"),
+    ).toHaveValue("205");
+    expect(
+      screen.getByTestId("db-diag-target-diag-cred-select"),
+    ).toHaveTextContent("prod-pg-ro");
+  });
+
+  it("validates thresholds: rejects blank input, accepts warning-only (critical=0), and rejects inverted positive thresholds", async () => {
+    const user = userEvent.setup();
+    mockCreateTarget.mockResolvedValueOnce({
+      ...sampleTarget,
+      id: 11,
+      thresholds: {
+        ...DEFAULT_DB_DIAG_THRESHOLDS,
+        lockWaitWarningMs: 5000,
+        lockWaitCriticalMs: 0,
+      },
+    });
+
+    renderWithProviders(<DBDiagnosticsSettingsPage />);
+    await user.click(screen.getByTestId("db-diag-settings-tab-targets"));
+    await user.click(await screen.findByTestId("db-diag-target-create-button"));
+
+    await user.selectOptions(
+      screen.getByTestId("db-diag-target-diag-cred-select"),
+      "5",
+    );
+
+    const warnInput = screen.getByTestId("db-diag-threshold-lockWaitWarningMs");
+    const critInput = screen.getByTestId("db-diag-threshold-lockWaitCriticalMs");
+
+    // 1. Blank threshold input must be rejected (never coerced to 0)
+    await user.clear(critInput);
+    await user.click(screen.getByTestId("db-diag-target-submit"));
+    expect(
+      await screen.findByTestId("db-diag-target-form-error"),
+    ).toHaveTextContent(/non-negative integers/i);
+    expect(mockCreateTarget).not.toHaveBeenCalled();
+
+    // 2. Inverted positive thresholds (warn=40000 > crit=30000) must be rejected
+    await user.clear(warnInput);
+    await user.type(warnInput, "40000");
+    await user.type(critInput, "30000");
+    await user.click(screen.getByTestId("db-diag-target-submit"));
+    expect(
+      await screen.findByTestId("db-diag-target-form-error"),
+    ).toHaveTextContent(/warning must not exceed critical/i);
+    expect(mockCreateTarget).not.toHaveBeenCalled();
+
+    // 3. Warning-only config (warn=5000, crit=0) must be ACCEPTED
+    await user.clear(warnInput);
+    await user.type(warnInput, "5000");
+    await user.clear(critInput);
+    await user.type(critInput, "0");
+    await user.click(screen.getByTestId("db-diag-target-submit"));
+
+    await waitFor(() => {
+      expect(mockCreateTarget).toHaveBeenCalledWith(
+        expect.objectContaining({
+          thresholds: expect.objectContaining({
+            lockWaitWarningMs: 5000,
+            lockWaitCriticalMs: 0,
+          }),
+        }),
+      );
+    });
+  });
+
+  it("blocks target dialog X close and Escape during in-flight submit and ignores stale late replies", async () => {
+    const user = userEvent.setup();
+    let resolveUpdate!: (target: DBDiagTarget) => void;
+    mockUpdateTarget.mockImplementationOnce(
+      () =>
+        new Promise<DBDiagTarget>((resolve) => {
+          resolveUpdate = resolve;
+        }),
+    );
+
+    const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
+    const { DBDiagTargetDialog } = await import(
+      "@/components/settings/db-diagnostics/db-diag-target-dialog"
+    );
+
+    const targetB: DBDiagTarget = {
+      ...sampleTarget,
+      id: 10,
+      resourceId: 23,
+      resourceName: "prod-mysql-02",
+    };
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DBDiagTargetDialog
+            open
+            onOpenChange={onOpenChange}
+            editing={sampleTarget}
+            credentials={[sampleCredential]}
+            databaseInstances={[]}
+            onSaved={onSaved}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.click(screen.getByTestId("db-diag-target-submit"));
+
+    // Escape and top-right X button must not dismiss while submit is in-flight
+    await user.keyboard("{Escape}");
+    const closeBtn = document.querySelector<HTMLButtonElement>(
+      '[data-slot="dialog-close"]',
+    );
+    expect(closeBtn).not.toBeNull();
+    await user.click(closeBtn!);
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    // Switch dialog to target B before target A's late reply arrives
+    rerender(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DBDiagTargetDialog
+            open
+            onOpenChange={onOpenChange}
+            editing={targetB}
+            credentials={[sampleCredential]}
+            databaseInstances={[]}
+            onSaved={onSaved}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByTestId("db-diag-target-dialog")).toHaveTextContent(
+      "prod-mysql-02",
+    );
+
+    resolveUpdate({ ...sampleTarget, version: 2 });
+    await waitFor(() => {
+      expect(screen.getByTestId("db-diag-target-submit")).toBeEnabled();
+    });
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalled();
   });
 });

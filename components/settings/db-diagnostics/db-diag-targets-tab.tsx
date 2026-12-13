@@ -35,7 +35,7 @@ import {
   deleteDBDiagnosticTarget,
   updateDBDiagnosticTarget,
 } from "@/services/db-diagnostics";
-import { listResources } from "@/services/resources";
+import { listAllResources } from "@/services/resources";
 import type { DBDiagCredential, DBDiagTarget } from "@/types/db-diagnostics";
 import { DBDiagTargetDialog } from "./db-diag-target-dialog";
 
@@ -72,12 +72,10 @@ export function DBDiagTargetsTab({
     enabled: dialogOpen && !editing,
     queryFn: async () => {
       try {
-        const res = await listResources({
+        return await listAllResources({
           resourceType: "database_instance",
-          page: 1,
           pageSize: 100,
         });
-        return res.items;
       } catch {
         return [];
       }
@@ -85,7 +83,12 @@ export function DBDiagTargetsTab({
     retry: false,
   });
 
-  async function invalidateTargets() {
+  async function invalidateTargets(evictResourceId?: number) {
+    if (evictResourceId !== undefined) {
+      queryClient.removeQueries({
+        queryKey: dbDiagnosticsQueryKeys.targetAll(evictResourceId),
+      });
+    }
     await queryClient.invalidateQueries({
       queryKey: dbDiagnosticsQueryKeys.adminTargets(),
     });
@@ -104,7 +107,7 @@ export function DBDiagTargetsTab({
           generation: updated.targetGeneration,
         }),
       );
-      await invalidateTargets();
+      await invalidateTargets(updated.resourceId);
     } catch (err) {
       onError(
         err instanceof ApiError
@@ -120,11 +123,12 @@ export function DBDiagTargetsTab({
     if (!deleteTarget) return;
     setDeleting(true);
     try {
+      const deletedResourceId = deleteTarget.resourceId;
       await deleteDBDiagnosticTarget(deleteTarget.id);
       const removedName = deleteTarget.resourceName;
       setDeleteTarget(null);
       onFeedback(t("feedback.deleted", { name: removedName }));
-      await invalidateTargets();
+      await invalidateTargets(deletedResourceId);
     } catch (err) {
       setDeleteTarget(null);
       onError(
@@ -301,13 +305,14 @@ export function DBDiagTargetsTab({
         editing={editing}
         credentials={credentials}
         databaseInstances={instancesQuery.data ?? []}
+        instancesLoading={instancesQuery.isPending}
         onSaved={(saved, isEdit) => {
           onFeedback(
             isEdit
               ? t("feedback.updated", { name: saved.resourceName })
               : t("feedback.created", { name: saved.resourceName }),
           );
-          void invalidateTargets();
+          void invalidateTargets(saved.resourceId);
         }}
       />
 

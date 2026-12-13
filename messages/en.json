@@ -6962,7 +6962,7 @@
     "galeraBadge": "Galera / PXC Active",
     "globalKillBadge": "Global Kill Supported",
     "remediationReadyBadge": "Remediation Ready",
-    "remediationUnavailableBadge": "Read-Only (No Remediation Credential)",
+    "remediationUnavailableBadge": "Read-only",
     "redactedBannerTitle": "Scoped redaction active",
     "redactedBannerDescription": "Whole-instance session rows, blocker edges, slow digest details, and remediation handles are redacted for scoped non-admin operators.",
     "driftActionHint": "The CMDB host or port changed after binding. Administrators can verify and rebind the pinned endpoint in Database Diagnostics settings.",
@@ -7077,7 +7077,7 @@
       "idempotencyKeyHint": "Auto-generated per remediation attempt to prevent duplicate execution.",
       "totpLabel": "Step-Up TOTP Code (6 digits)",
       "totpRequiredBadge": "Required on Production",
-      "totpOptionalBadge": "Optional on Non-Prod",
+      "totpOptionalBadge": "May be required by policy",
       "totpPlaceholder": "123456",
       "totpHint": "Single-use 6-digit authenticator code. Never stored in browser storage.",
       "submit": "Execute Remediation",
@@ -7216,7 +7216,9 @@
         "timeWindow": "Start / End"
       },
       "activeYes": "Active",
-      "activeNo": "Inactive"
+      "activeNo": "Inactive",
+      "pgSlotsUnavailable": "Replication slot details are unavailable in this capture.",
+      "pgSlotsRedacted": "Replication slot details are redacted for scoped non-admin operators. Aggregate slot counts remain visible above."
     },
     "insights": {
       "tabs": {
@@ -7406,11 +7408,10 @@
           "selectDiagCredential": "Select a diagnostic_ro credential...",
           "remediationCredentialLabel": "Remediation Credential (Optional)",
           "noRemediationCredential": "None (read-only diagnostics)",
-          "clearRemediationLabel": "Clear existing remediation credential",
           "enabledLabel": "Enable diagnostics collection for this target",
           "autoIncidentLabel": "Automatically open deduplicated critical incidents during sweeps",
           "rebindEndpointLabel": "Rebind pinned host/port to live CMDB endpoint (resolves CMDB drift and increments target generation)",
-          "thresholdsTitle": "Alert & Sweep Thresholds (10 fields)",
+          "thresholdsTitle": "Alert & Sweep Thresholds (10 fields, 0 = disabled)",
           "thresholds": {
             "lockWaitWarningMs": "Lock Wait Warning (ms)",
             "lockWaitCriticalMs": "Lock Wait Critical (ms)",
@@ -7436,7 +7437,9 @@
           "cancel": "Cancel",
           "create": "Bind Target",
           "save": "Save Target",
-          "saving": "Saving..."
+          "saving": "Saving...",
+          "loadingResources": "Loading database instances...",
+          "thresholdsHint": "Enter non-negative integers for all 10 fields (0 disables that check). When a critical threshold is greater than 0, warning must not exceed critical."
         },
         "deleteDialog": {
           "title": "Unbind database diagnostic target?",
@@ -7447,7 +7450,7 @@
         "validation": {
           "resourceRequired": "Select a valid active database_instance resource.",
           "diagCredentialRequired": "Select a matching diagnostic_ro credential.",
-          "thresholdsInvalid": "All 10 thresholds must be non-negative integers with warning <= critical.",
+          "thresholdsInvalid": "All 10 thresholds are required non-negative integers (0 = disabled). When critical > 0, warning must not exceed critical.",
           "lookupPortInvalid": "BinlogServer lookup port must be an integer between 0 and 65535."
         },
         "feedback": {
