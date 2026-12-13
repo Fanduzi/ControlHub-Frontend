@@ -1,5 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
 
+import { loginViaUI } from "./harness/auth";
 import {
   assertClean,
   collectConsoleMessages,
@@ -7,6 +8,8 @@ import {
 } from "./harness/console-guards";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
+
+const USE_MOCK_ONLY = process.env.V180_E2E_MOCK === "1";
 
 type MockState = {
   credentials: Array<Record<string, unknown>>;
@@ -605,6 +608,12 @@ for (const locale of ["en", "zh-CN"] as const) {
           url: baseURL ?? "http://localhost:3100",
         },
       ]);
+      if (!USE_MOCK_ONLY) {
+        // Establish a real HttpOnly consolebff operator session cookie before
+        // installing route stubs for the deterministic DB diagnostics scenarios.
+        await loginViaUI(page, "admin");
+        await page.goto("about:blank");
+      }
       await installV180MockRoutes(page, state);
 
       // 1. Live diagnostics overview -> blocking tree -> Step-Up TOTP remediation -> history & ledger
