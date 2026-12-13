@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DatabaseZap } from "lucide-react";
 import { useTranslations } from "use-intl";
@@ -40,8 +41,43 @@ export function ChangeSqlExecutionPanel({
     retry: false,
   });
 
-  const plans = plansQuery.data?.items ?? [];
+  const {
+    data: plansData,
+    isPending: plansPending,
+    isFetching: plansFetching,
+    refetch: refetchPlans,
+  } = plansQuery;
+
+  const plans = plansData?.items ?? [];
   const latestPlan: ChangeSQLExecutionPlan | null = plans[0] ?? null;
+  const approvedPlanId = change.approvedSqlExecutionPlanId ?? null;
+  const approvedPlan: ChangeSQLExecutionPlan | null = approvedPlanId
+    ? (plans.find((p) => p.id === approvedPlanId) ?? null)
+    : null;
+  const refetchedApprovedPlanKeyRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!approvedPlanId || approvedPlan) {
+      refetchedApprovedPlanKeyRef.current = null;
+      return;
+    }
+    if (plansPending || plansFetching) {
+      return;
+    }
+    const lookupKey = `${change.id}:${approvedPlanId}`;
+    if (refetchedApprovedPlanKeyRef.current === lookupKey) {
+      return;
+    }
+    refetchedApprovedPlanKeyRef.current = lookupKey;
+    void refetchPlans();
+  }, [
+    approvedPlanId,
+    approvedPlan,
+    change.id,
+    plansPending,
+    plansFetching,
+    refetchPlans,
+  ]);
 
   function handlePlanCompiled(plan: ChangeSQLExecutionPlan) {
     queryClient.setQueryData(
@@ -118,6 +154,12 @@ export function ChangeSqlExecutionPanel({
         <SqlExecLiveConsole
           change={change}
           latestPlan={latestPlan}
+          plans={plans}
+          plansLoading={plansQuery.isPending || plansQuery.isFetching}
+          onRefetchPlans={() => {
+            refetchedApprovedPlanKeyRef.current = null;
+            void plansQuery.refetch();
+          }}
           canMutate={canMutate}
           isAdmin={isAdmin}
           onChangeMutated={() => {

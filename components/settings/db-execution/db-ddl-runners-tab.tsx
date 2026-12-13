@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Pencil, Plus, RefreshCw, Server, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -81,6 +81,14 @@ export function DBDDLRunnersTab({
 
   const [deleteTarget, setDeleteTarget] = useState<DBDDLRunner | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const deleteTokenRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      rotateTokenRef.current += 1;
+      deleteTokenRef.current += 1;
+    };
+  }, []);
 
   const instancesQuery = useQuery({
     queryKey: ["sql-execution", "admin", "database-instances"],
@@ -152,26 +160,44 @@ export function DBDDLRunnersTab({
     }
   }
 
+  function openDeleteDialog(runner: DBDDLRunner) {
+    deleteTokenRef.current += 1;
+    setDeleteTarget(runner);
+    setDeleting(false);
+  }
+
+  function closeDeleteDialog(force = false) {
+    if (deleting && !force) return;
+    deleteTokenRef.current += 1;
+    setDeleting(false);
+    setDeleteTarget(null);
+  }
+
   async function handleDeleteConfirm() {
-    if (!deleteTarget) return;
+    const target = deleteTarget;
+    if (!target || deleting) return;
+    const attemptToken = deleteTokenRef.current;
     setDeleting(true);
     try {
-      await deleteDBDDLRunner(deleteTarget.id);
-      const removedName = deleteTarget.name;
-      setDeleteTarget(null);
-      onFeedback(t("feedback.deleted", { name: removedName }));
+      await deleteDBDDLRunner(target.id);
+      if (deleteTokenRef.current !== attemptToken) return;
+      closeDeleteDialog(true);
+      onFeedback(t("feedback.deleted", { name: target.name }));
       await queryClient.invalidateQueries({
         queryKey: sqlExecutionQueryKeys.adminRunners(),
       });
     } catch (err) {
-      setDeleteTarget(null);
+      if (deleteTokenRef.current !== attemptToken) return;
+      closeDeleteDialog(true);
       onError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setDeleting(false);
+      if (deleteTokenRef.current === attemptToken) {
+        setDeleting(false);
+      }
     }
   }
 
@@ -338,7 +364,7 @@ export function DBDDLRunnersTab({
                     size="sm"
                     variant="outline"
                     data-testid={`db-ddl-runner-delete-${runner.id}`}
-                    onClick={() => setDeleteTarget(runner)}
+                    onClick={() => openDeleteDialog(runner)}
                   >
                     <Trash2 className="mr-1.5 size-3.5" aria-hidden />
                     {t("deleteButton")}
@@ -355,6 +381,7 @@ export function DBDDLRunnersTab({
         onOpenChange={setDialogOpen}
         editing={editing}
         databaseInstances={instancesQuery.data ?? []}
+        instancesLoading={instancesQuery.isPending}
         onCreated={(issued) => {
           setIssuedToken(issued);
           onFeedback(t("feedback.created", { name: issued.runner.name }));
@@ -459,8 +486,14 @@ export function DBDDLRunnersTab({
 
       <AlertDialog
         open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+        onOpenChange={(open, eventDetails) => {
+          if (!open) {
+            if (deleting) {
+              eventDetails?.cancel?.();
+              return;
+            }
+            closeDeleteDialog();
+          }
         }}
       >
         <AlertDialogContent data-testid="db-ddl-runner-delete-dialog">

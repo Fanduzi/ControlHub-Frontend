@@ -32,6 +32,7 @@ export type DBDDLRunnerDialogProps = {
   onOpenChange: (open: boolean) => void;
   editing: DBDDLRunner | null;
   databaseInstances: readonly Resource[];
+  instancesLoading?: boolean;
   onCreated: (issued: DBDDLRunnerIssueResponse) => void;
   onUpdated: (runner: DBDDLRunner) => void;
 };
@@ -56,6 +57,7 @@ export function DBDDLRunnerDialog({
   onOpenChange,
   editing,
   databaseInstances,
+  instancesLoading = false,
   onCreated,
   onUpdated,
 }: DBDDLRunnerDialogProps) {
@@ -127,19 +129,35 @@ export function DBDDLRunnerDialog({
     };
   }, []);
 
-  // Auto-select the first active database instance when instances load asynchronously.
+  // Auto-select the first active database instance when instances load asynchronously,
+  // unless the operator already typed or toggled resource IDs.
   useEffect(() => {
     if (
       !open ||
       editing ||
       resourcesTouchedRef.current ||
       selectedResourceIds.length > 0 ||
+      fallbackIdsText.trim().length > 0 ||
       activeInstances.length === 0
     ) {
       return;
     }
     setSelectedResourceIds([activeInstances[0]!.id]);
-  }, [open, editing, selectedResourceIds.length, activeInstances]);
+  }, [
+    open,
+    editing,
+    selectedResourceIds.length,
+    fallbackIdsText,
+    activeInstances,
+  ]);
+
+  const extraSelectedIds = useMemo(
+    () =>
+      selectedResourceIds.filter(
+        (id) => !activeInstances.some((res) => res.id === id),
+      ),
+    [selectedResourceIds, activeInstances],
+  );
 
   function toggleResource(id: number) {
     resourcesTouchedRef.current = true;
@@ -318,6 +336,21 @@ export function DBDDLRunnerDialog({
                     </span>
                   </label>
                 ))}
+                {extraSelectedIds.map((id) => (
+                  <label
+                    key={`extra-${id}`}
+                    className="flex items-center gap-2 text-xs text-foreground"
+                  >
+                    <input
+                      type="checkbox"
+                      data-testid={`db-ddl-runner-resource-${id}`}
+                      checked={selectedResourceIds.includes(id)}
+                      onChange={() => toggleResource(id)}
+                      disabled={submitting}
+                    />
+                    <span>{t("dialog.extraResourceLabel", { id })}</span>
+                  </label>
+                ))}
               </div>
             </fieldset>
           ) : (
@@ -328,11 +361,26 @@ export function DBDDLRunnerDialog({
               >
                 {t("dialog.resourceIdsFallbackLabel")}
               </label>
+              {instancesLoading ? (
+                <p
+                  data-testid="db-ddl-runner-resources-loading"
+                  className="text-xs text-muted-foreground"
+                >
+                  {t("dialog.loadingResources")}
+                </p>
+              ) : null}
               <Input
                 id="db-ddl-runner-resource-ids"
                 data-testid="db-ddl-runner-resource-ids-input"
                 value={fallbackIdsText}
-                onChange={(e) => setFallbackIdsText(e.target.value)}
+                onChange={(e) => {
+                  const nextText = e.target.value;
+                  setFallbackIdsText(nextText);
+                  if (nextText.trim().length > 0) {
+                    resourcesTouchedRef.current = true;
+                  }
+                  setSelectedResourceIds(parsePositiveIds(nextText));
+                }}
                 placeholder={t("dialog.resourceIdsFallbackPlaceholder")}
                 disabled={submitting}
               />

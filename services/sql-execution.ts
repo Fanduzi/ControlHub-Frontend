@@ -264,7 +264,6 @@ export function requestChangeSQLFlashbackPlan(
     `/changes/${validId}/execution/flashback-plan`,
     {
       method: "POST",
-      body: JSON.stringify({}),
     },
   );
 }

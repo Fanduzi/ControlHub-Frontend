@@ -5,7 +5,6 @@ import { AlertTriangle, History, RotateCcw, Sparkles } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -28,10 +27,10 @@ import {
 import {
   isDmlExecutionMode,
   type ChangeSQLExecution,
-  type ChangeSQLExecutionFlashbackPlanResponse,
   type SQLExecFlashbackPlanSummary,
   type SQLExecRollbackTelemetry,
 } from "@/types/sql-execution";
+import { SqlExecFlashbackPlanCard } from "./sql-exec-telemetry-views";
 
 export type SqlExecRollbackPanelProps = {
   changeId: number;
@@ -39,6 +38,7 @@ export type SqlExecRollbackPanelProps = {
   canMutate: boolean;
   stepUpRequired: boolean;
   onExecutionUpdated: (execution: ChangeSQLExecution, feedback: string) => void;
+  onAmbiguousCommit?: () => void;
   onFlashbackPollingChange?: (polling: boolean) => void;
 };
 
@@ -47,12 +47,26 @@ type SubmitErrorState = {
   code?: string;
 };
 
+type PendingPreviewState = {
+  status: "queued" | "running";
+  baselinePlanSha256: string | null;
+  baselineGeneratedAtUtc: string | null;
+  baselineWouldRefuse: boolean | null;
+};
+
+type LocalReadyPlanState = {
+  plan: SQLExecFlashbackPlanSummary;
+  baselineCoordsSha: string | null;
+  baselineCoordsGenAt: string | null;
+};
+
 export function SqlExecRollbackPanel({
   changeId,
   execution,
   canMutate,
   stepUpRequired,
   onExecutionUpdated,
+  onAmbiguousCommit,
   onFlashbackPollingChange,
 }: SqlExecRollbackPanelProps) {
   const t = useTranslations("sqlExecution.rollback");
@@ -82,8 +96,13 @@ export function SqlExecRollbackPanel({
     isDmlExecutionMode(execution.executionMode) &&
     Boolean(coords?.tidbStartTso);
 
-  const [previewState, setPreviewState] =
-    useState<ChangeSQLExecutionFlashbackPlanResponse | null>(null);
+  const [pendingPreview, setPendingPreview] =
+    useState<PendingPreviewState | null>(null);
+  const [localReadyPlan, setLocalReadyPlan] =
+    useState<LocalReadyPlanState | null>(null);
+  const [previewFailedReason, setPreviewFailedReason] = useState<string | null>(
+    null,
+  );
   const [requestingPreview, setRequestingPreview] = useState(false);
   const [panelError, setPanelError] = useState<string | null>(null);
   const [telemetry, setTelemetry] = useState<SQLExecRollbackTelemetry | null>(
@@ -91,18 +110,61 @@ export function SqlExecRollbackPanel({
   );
 
   const [modalOpen, setModalOpen] = useState(false);
+  const [reviewedFlashbackPlanSha, setReviewedFlashbackPlanSha] = useState<
+    string | null
+  >(null);
+  const [ambiguousLocked, setAmbiguousLocked] = useState(false);
   const [reason, setReason] = useState("");
   const [totpCode, setTotpCode] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [modalError, setModalError] = useState<SubmitErrorState | null>(null);
   const openTokenRef = useRef(0);
+  const previewTokenRef = useRef(0);
+
+  const coordsPlan = coords?.flashbackPlan ?? null;
+  const coordsUpdatedBeyondLocal =
+    localReadyPlan !== null &&
+    coordsPlan !== null &&
+    (coordsPlan.planSha256 !== localReadyPlan.baselineCoordsSha ||
+      (Boolean(coordsPlan.generatedAtUtc) &&
+        coordsPlan.generatedAtUtc !== localReadyPlan.baselineCoordsGenAt));
 
   const activeFlashbackPlan: SQLExecFlashbackPlanSummary | null =
-    coords?.flashbackPlan ?? previewState?.flashbackPlan ?? null;
+    localReadyPlan && !coordsUpdatedBeyondLocal
+      ? localReadyPlan.plan
+      : coordsPlan;
 
-  const flashbackWaiting =
-    !activeFlashbackPlan &&
-    (previewState?.status === "queued" || previewState?.status === "running");
+  const pendingPreviewResolved =
+    pendingPreview !== null &&
+    (!isSettledEligible ||
+      (coordsPlan !== null &&
+        (pendingPreview.baselinePlanSha256 === null ||
+          coordsPlan.planSha256 !== pendingPreview.baselinePlanSha256 ||
+          (Boolean(coordsPlan.generatedAtUtc) &&
+            coordsPlan.generatedAtUtc !==
+              pendingPreview.baselineGeneratedAtUtc) ||
+          coordsPlan.wouldRefuse !== pendingPreview.baselineWouldRefuse)));
+
+  const flashbackWaiting = pendingPreview !== null && !pendingPreviewResolved;
+
+  useEffect(() => {
+    if (pendingPreviewResolved) {
+      setPendingPreview(null);
+    }
+  }, [pendingPreviewResolved]);
+
+  useEffect(() => {
+    previewTokenRef.current += 1;
+    setPendingPreview(null);
+    setLocalReadyPlan(null);
+    setPreviewFailedReason(null);
+    setRequestingPreview(false);
+    setPanelError(null);
+    setTelemetry(null);
+    return () => {
+      previewTokenRef.current += 1;
+    };
+  }, [changeId, execution.id]);
 
   useEffect(() => {
     onFlashbackPollingChange?.(flashbackWaiting);
@@ -114,13 +176,31 @@ export function SqlExecRollbackPanel({
   useEffect(() => {
     openTokenRef.current += 1;
     setSubmitting(false);
+    setAmbiguousLocked(false);
     setReason("");
     setTotpCode("");
     setModalError(null);
+    if (!modalOpen) {
+      setReviewedFlashbackPlanSha(null);
+    }
     return () => {
       openTokenRef.current += 1;
     };
   }, [modalOpen, changeId, execution.id]);
+
+  const livePlanRefused = Boolean(
+    hasMysqlFlashback && activeFlashbackPlan?.wouldRefuse,
+  );
+  const flashbackPlanDrifted =
+    hasMysqlFlashback &&
+    modalOpen &&
+    (reviewedFlashbackPlanSha === null ||
+      requestingPreview ||
+      flashbackWaiting ||
+      !activeFlashbackPlan ||
+      activeFlashbackPlan.planSha256 !== reviewedFlashbackPlanSha ||
+      activeFlashbackPlan.wouldRefuse);
+  const submitBlocked = submitting || flashbackPlanDrifted || ambiguousLocked;
 
   if (
     !hasPgLocalRollback &&
@@ -129,6 +209,24 @@ export function SqlExecRollbackPanel({
     !telemetry
   ) {
     return null;
+  }
+
+  function openRollbackModal() {
+    if (hasMysqlFlashback) {
+      if (
+        requestingPreview ||
+        flashbackWaiting ||
+        !activeFlashbackPlan ||
+        activeFlashbackPlan.wouldRefuse
+      ) {
+        return;
+      }
+      setReviewedFlashbackPlanSha(activeFlashbackPlan.planSha256);
+    } else {
+      setReviewedFlashbackPlanSha(null);
+    }
+    setAmbiguousLocked(false);
+    setModalOpen(true);
   }
 
   function handleModalOpenChange(
@@ -141,6 +239,8 @@ export function SqlExecRollbackPanel({
     }
     if (!nextOpen) {
       setTotpCode("");
+      setReviewedFlashbackPlanSha(null);
+      setAmbiguousLocked(false);
     }
     setModalOpen(nextOpen);
   }
@@ -148,24 +248,52 @@ export function SqlExecRollbackPanel({
   async function handleRequestFlashbackPlan() {
     if (!canMutate || requestingPreview) return;
     setPanelError(null);
+    setPreviewFailedReason(null);
+    const baselinePlan = activeFlashbackPlan;
+    const baselinePlanSha256 = baselinePlan?.planSha256 ?? null;
+    const baselineGeneratedAtUtc = baselinePlan?.generatedAtUtc ?? null;
+    const baselineWouldRefuse = baselinePlan?.wouldRefuse ?? null;
+    const attemptToken = (previewTokenRef.current += 1);
     setRequestingPreview(true);
     try {
       const resp = await requestChangeSQLFlashbackPlan(changeId);
-      setPreviewState(resp);
+      if (previewTokenRef.current !== attemptToken) return;
+      if (resp.status === "queued" || resp.status === "running") {
+        setLocalReadyPlan(null);
+        setPendingPreview({
+          status: resp.status,
+          baselinePlanSha256,
+          baselineGeneratedAtUtc,
+          baselineWouldRefuse,
+        });
+      } else if (resp.status === "ready" && resp.flashbackPlan) {
+        setPendingPreview(null);
+        setLocalReadyPlan({
+          plan: resp.flashbackPlan,
+          baselineCoordsSha: coordsPlan?.planSha256 ?? null,
+          baselineCoordsGenAt: coordsPlan?.generatedAtUtc ?? null,
+        });
+      } else if (resp.status === "failed") {
+        setPendingPreview(null);
+        setPreviewFailedReason(resp.errorSummary || tErrors("unexpected"));
+      }
     } catch (err) {
+      if (previewTokenRef.current !== attemptToken) return;
       setPanelError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setRequestingPreview(false);
+      if (previewTokenRef.current === attemptToken) {
+        setRequestingPreview(false);
+      }
     }
   }
 
   async function handleConfirmRollback(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitBlocked) return;
     setModalError(null);
 
     const trimmedReason = reason.trim();
@@ -183,14 +311,15 @@ export function SqlExecRollbackPanel({
       return;
     }
 
+    const pinnedSha = reviewedFlashbackPlanSha;
     const attemptToken = openTokenRef.current;
     setSubmitting(true);
     try {
       const resp = await rollbackChangeSQLExecution(changeId, {
         reason: trimmedReason,
         ...(trimmedTotp ? { totpCode: trimmedTotp } : {}),
-        ...(hasMysqlFlashback && activeFlashbackPlan
-          ? { expectedFlashbackPlanSha256: activeFlashbackPlan.planSha256 }
+        ...(hasMysqlFlashback && pinnedSha
+          ? { expectedFlashbackPlanSha256: pinnedSha }
           : {}),
       });
       if (openTokenRef.current !== attemptToken) return;
@@ -210,10 +339,19 @@ export function SqlExecRollbackPanel({
       if (openTokenRef.current !== attemptToken) return;
       setTotpCode("");
       if (err instanceof ApiError) {
-        setModalError({
-          message: controlledErrorCopy(tErrors, err),
-          code: err.code,
-        });
+        if (err.code === "sql_exec_commit_ambiguous") {
+          setAmbiguousLocked(true);
+          setModalError({
+            message: controlledErrorCopy(tErrors, err),
+            code: err.code,
+          });
+          onAmbiguousCommit?.();
+        } else {
+          setModalError({
+            message: controlledErrorCopy(tErrors, err),
+            code: err.code,
+          });
+        }
       } else {
         setModalError({ message: tErrors("unexpected") });
       }
@@ -268,7 +406,7 @@ export function SqlExecRollbackPanel({
               size="sm"
               variant="destructive"
               data-testid="sql-exec-pg-rollback-button"
-              onClick={() => setModalOpen(true)}
+              onClick={openRollbackModal}
             >
               <RotateCcw className="mr-1.5 size-3.5" aria-hidden />
               {t("pgTriggerButton")}
@@ -308,7 +446,8 @@ export function SqlExecRollbackPanel({
                   size="sm"
                   variant="destructive"
                   data-testid="sql-exec-flashback-apply-button"
-                  onClick={() => setModalOpen(true)}
+                  disabled={requestingPreview || flashbackWaiting}
+                  onClick={openRollbackModal}
                 >
                   <RotateCcw className="mr-1.5 size-3.5" aria-hidden />
                   {t("applyFlashbackButton")}
@@ -317,115 +456,37 @@ export function SqlExecRollbackPanel({
             </div>
           ) : null}
 
-          {flashbackWaiting && previewState ? (
+          {activeFlashbackPlan && (requestingPreview || flashbackWaiting) ? (
+            <p
+              data-testid="sql-exec-flashback-refresh-lock"
+              className="text-[11px] text-muted-foreground"
+            >
+              {t("previewRefreshingDisableHint")}
+            </p>
+          ) : null}
+
+          {flashbackWaiting && pendingPreview ? (
             <p
               role="status"
               data-testid="sql-exec-flashback-polling"
               className="rounded border border-blue-500/40 bg-blue-500/10 px-2.5 py-1.5 text-blue-800 dark:text-blue-200"
             >
-              {t("previewQueuedNotice", { status: previewState.status })}
+              {t("previewQueuedNotice", { status: pendingPreview.status })}
+            </p>
+          ) : null}
+
+          {previewFailedReason ? (
+            <p
+              role="alert"
+              data-testid="sql-exec-flashback-preview-failed"
+              className="rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive"
+            >
+              {t("previewFailedNotice", { reason: previewFailedReason })}
             </p>
           ) : null}
 
           {activeFlashbackPlan ? (
-            <div
-              data-testid="sql-exec-flashback-plan-card"
-              className="space-y-2 rounded-md border border-border/80 bg-muted/20 p-2.5"
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="secondary" className="font-mono text-[10px]">
-                  {t("previewReadyBadge", {
-                    version: activeFlashbackPlan.planVersion,
-                  })}
-                </Badge>
-                <Badge variant="outline" className="text-[10px]">
-                  {t("sourceTypeLabel")}:{" "}
-                  {t(`sourceTypes.${activeFlashbackPlan.sourceType}`)}
-                </Badge>
-              </div>
-              <dl className="grid gap-1.5 font-mono text-[11px] sm:grid-cols-2">
-                <div className="sm:col-span-2">
-                  <dt className="inline font-sans font-medium text-foreground">
-                    {t("planShaLabel")}:{" "}
-                  </dt>
-                  <dd
-                    data-testid="sql-exec-flashback-plan-sha"
-                    className="inline break-all text-muted-foreground"
-                  >
-                    {activeFlashbackPlan.planSha256}
-                  </dd>
-                </div>
-                {activeFlashbackPlan.artifactSha256 ? (
-                  <div className="sm:col-span-2">
-                    <dt className="inline font-sans font-medium text-foreground">
-                      {t("artifactShaLabel")}:{" "}
-                    </dt>
-                    <dd className="inline break-all text-muted-foreground">
-                      {activeFlashbackPlan.artifactSha256}
-                    </dd>
-                  </div>
-                ) : null}
-                <div>
-                  <dt className="inline font-sans font-medium text-foreground">
-                    {t("estimatedRowsLabel")}:{" "}
-                  </dt>
-                  <dd className="inline">
-                    {activeFlashbackPlan.estimatedRows}
-                  </dd>
-                </div>
-                <div>
-                  <dt className="inline font-sans font-medium text-foreground">
-                    {t("transactionsLabel")}:{" "}
-                  </dt>
-                  <dd className="inline">{activeFlashbackPlan.transactions}</dd>
-                </div>
-                <div className="sm:col-span-2">
-                  <dt className="inline font-sans font-medium text-foreground">
-                    {t("dmlCountsLabel")}:{" "}
-                  </dt>
-                  <dd className="inline">
-                    {t("dmlCountsSummary", {
-                      insert: activeFlashbackPlan.dmlCounts.insert,
-                      update: activeFlashbackPlan.dmlCounts.update,
-                      delete: activeFlashbackPlan.dmlCounts.delete,
-                    })}
-                  </dd>
-                </div>
-              </dl>
-              <p className="text-[11px] text-muted-foreground">
-                {t("conflictSummary", {
-                  mode: activeFlashbackPlan.conflictMode,
-                  conflicts: activeFlashbackPlan.conflictCount,
-                  guarded: activeFlashbackPlan.guardedStatements,
-                })}
-              </p>
-              {activeFlashbackPlan.wouldRefuse ? (
-                <div
-                  role="alert"
-                  data-testid="sql-exec-flashback-refused"
-                  className="flex items-start gap-2 rounded border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-destructive"
-                >
-                  <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-                  <span>
-                    {t("wouldRefuseBanner", {
-                      reason: activeFlashbackPlan.refusalReason ?? "",
-                    })}
-                  </span>
-                </div>
-              ) : null}
-              {activeFlashbackPlan.warnings.length > 0 ? (
-                <div className="space-y-1 text-[11px] text-amber-800 dark:text-amber-300">
-                  <p className="font-medium">{t("warningsTitle")}</p>
-                  <ul className="list-disc pl-4">
-                    {activeFlashbackPlan.warnings.map((w, idx) => (
-                      <li key={`${w.code}-${idx}`}>
-                        [{w.code}] {w.message}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
+            <SqlExecFlashbackPlanCard plan={activeFlashbackPlan} />
           ) : null}
         </div>
       ) : null}
@@ -499,14 +560,45 @@ export function SqlExecRollbackPanel({
             className="space-y-4"
             onSubmit={(e) => void handleConfirmRollback(e)}
           >
-            {hasMysqlFlashback && activeFlashbackPlan ? (
+            {hasMysqlFlashback && reviewedFlashbackPlanSha ? (
               <div className="rounded-md border border-border bg-muted/30 p-2.5 text-xs">
                 <span className="font-medium text-foreground">
                   {t("planShaLabel")}:{" "}
                 </span>
-                <code className="break-all font-mono text-[11px]">
-                  {activeFlashbackPlan.planSha256}
+                <code
+                  data-testid="sql-exec-rollback-pinned-sha"
+                  className="break-all font-mono text-[11px]"
+                >
+                  {reviewedFlashbackPlanSha}
                 </code>
+              </div>
+            ) : null}
+
+            {flashbackPlanDrifted ? (
+              <div
+                role="alert"
+                data-testid="sql-exec-rollback-plan-drifted"
+                className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+              >
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>
+                  {livePlanRefused
+                    ? t("planRefusedModalAlert", {
+                        reason: activeFlashbackPlan?.refusalReason ?? "",
+                      })
+                    : t("planDriftedAlert")}
+                </span>
+              </div>
+            ) : null}
+
+            {ambiguousLocked ? (
+              <div
+                role="alert"
+                data-testid="sql-exec-rollback-ambiguous-warning"
+                className="flex items-start gap-2 rounded-md border border-rose-600/50 bg-rose-600/12 px-3 py-2 text-xs font-medium text-rose-950 dark:text-rose-200"
+              >
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>{t("ambiguousCommitWarning")}</span>
               </div>
             ) : null}
 
@@ -525,7 +617,7 @@ export function SqlExecRollbackPanel({
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
                 placeholder={t("reasonPlaceholder")}
-                disabled={submitting}
+                disabled={submitting || ambiguousLocked}
               />
             </div>
 
@@ -549,7 +641,7 @@ export function SqlExecRollbackPanel({
                 }
                 placeholder={t("totpPlaceholder")}
                 className="font-mono tracking-widest"
-                disabled={submitting}
+                disabled={submitting || ambiguousLocked}
               />
             </div>
 
@@ -577,7 +669,7 @@ export function SqlExecRollbackPanel({
                 type="submit"
                 variant="destructive"
                 data-testid="sql-exec-rollback-submit"
-                disabled={submitting}
+                disabled={submitBlocked}
               >
                 <StablePendingLabel
                   pending={submitting}

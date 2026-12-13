@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertOctagon,
@@ -41,14 +41,19 @@ import { SqlExecCutoverModal } from "./sql-exec-cutover-modal";
 import { SqlExecReconcileModal } from "./sql-exec-reconcile-modal";
 import { SqlExecRollbackPanel } from "./sql-exec-rollback-panel";
 import {
+  buildThrottleUpdatePayload,
   SqlExecRecoveryCoordsCard,
   SqlExecStepsList,
   SqlExecThrottleCard,
+  type ThrottleDraftValues,
 } from "./sql-exec-telemetry-views";
 
 export type SqlExecLiveConsoleProps = {
   change: ChangeRequest;
   latestPlan: ChangeSQLExecutionPlan | null;
+  plans?: readonly ChangeSQLExecutionPlan[];
+  plansLoading?: boolean;
+  onRefetchPlans?: () => void;
   canMutate: boolean;
   isAdmin: boolean;
   onChangeMutated: () => void;
@@ -57,6 +62,9 @@ export type SqlExecLiveConsoleProps = {
 export function SqlExecLiveConsole({
   change,
   latestPlan,
+  plans,
+  plansLoading = false,
+  onRefetchPlans,
   canMutate,
   isAdmin,
   onChangeMutated,
@@ -78,9 +86,7 @@ export function SqlExecLiveConsole({
   const [controlBusy, setControlBusy] = useState<SQLExecControlAction | null>(
     null,
   );
-  const [throttleBatchSize, setThrottleBatchSize] = useState("500");
-  const [throttleSleepMs, setThrottleSleepMs] = useState("100");
-  const [throttleMaxLagMs, setThrottleMaxLagMs] = useState("2000");
+  const [throttleDraft, setThrottleDraft] = useState<ThrottleDraftValues>({});
   const [consoleError, setConsoleError] = useState<string | null>(null);
   const [consoleFeedback, setConsoleFeedback] = useState<string | null>(null);
 
@@ -93,10 +99,24 @@ export function SqlExecLiveConsole({
       Boolean(change.startedAt) ||
       admittedLocal);
 
+  const executionKey = sqlExecutionQueryKeys.execution(change.id);
+
   const executionQuery = useQuery({
-    queryKey: sqlExecutionQueryKeys.execution(change.id),
+    queryKey: executionKey,
     enabled: hasExecutionRecord,
-    queryFn: ({ signal }) => getChangeSQLExecution(change.id, { signal }),
+    queryFn: async ({ signal }) => {
+      const fetched = await getChangeSQLExecution(change.id, { signal });
+      const cached =
+        queryClient.getQueryData<ChangeSQLExecution>(executionKey);
+      if (
+        cached &&
+        cached.id === fetched.id &&
+        fetched.version < cached.version
+      ) {
+        return cached;
+      }
+      return fetched;
+    },
     retry: false,
     refetchInterval: (query) => {
       if (flashbackPolling) return 3000;
@@ -107,16 +127,62 @@ export function SqlExecLiveConsole({
   });
 
   const execution = executionQuery.data ?? null;
-  const effectiveTier =
-    latestPlan?.targetEnvironmentTier || change.environmentTier || "";
-  const stepUpRequired = !effectiveTier || effectiveTier === "production";
-  const lagCheckRequired = latestPlan?.bounds.lagCheckMode === "required";
+  const approvedPlanId = change.approvedSqlExecutionPlanId ?? null;
+  const approvedPlan: ChangeSQLExecutionPlan | null = approvedPlanId
+    ? (plans?.find((p) => p.id === approvedPlanId) ??
+      (latestPlan && latestPlan.id === approvedPlanId ? latestPlan : null))
+    : latestPlan;
+  const waitingForApprovedPlan =
+    change.status === "approved" &&
+    approvedPlanId !== null &&
+    approvedPlan === null;
 
-  function commitExecutionUpdate(updated: ChangeSQLExecution, msg?: string) {
-    queryClient.setQueryData(
-      sqlExecutionQueryKeys.execution(change.id),
-      updated,
-    );
+  const executionPlan = execution?.planId
+    ? (plans?.find((p) => p.id === execution.planId) ??
+      (latestPlan && latestPlan.id === execution.planId ? latestPlan : null))
+    : null;
+  const activePlan = executionPlan ?? approvedPlan ?? latestPlan;
+
+  const effectiveTier =
+    activePlan?.targetEnvironmentTier || change.environmentTier || "";
+  const stepUpRequired = !effectiveTier || effectiveTier === "production";
+  const lagCheckRequired = activePlan?.bounds.lagCheckMode === "required";
+
+  const liveBatchSize =
+    execution?.throttleState?.batchSize ?? activePlan?.bounds.batchSize ?? null;
+  const liveSleepMs =
+    execution?.throttleState?.sleepMs ?? activePlan?.bounds.sleepMs ?? null;
+  const liveMaxLagMs =
+    execution?.throttleState?.maxLagMs ?? activePlan?.bounds.maxLagMs ?? null;
+
+  const throttleBatchSize =
+    throttleDraft.batchSize ??
+    (liveBatchSize !== null ? String(liveBatchSize) : "");
+  const throttleSleepMs =
+    throttleDraft.sleepMs ?? (liveSleepMs !== null ? String(liveSleepMs) : "");
+  const throttleMaxLagMs =
+    throttleDraft.maxLagMs ??
+    (liveMaxLagMs !== null ? String(liveMaxLagMs) : "");
+
+  useEffect(() => {
+    setThrottleDraft({});
+  }, [change.id, execution?.id]);
+
+  async function commitExecutionUpdate(
+    updated: ChangeSQLExecution,
+    msg?: string,
+    options?: { markAdmitted?: boolean },
+  ) {
+    await queryClient.cancelQueries({ queryKey: executionKey });
+    queryClient.setQueryData<ChangeSQLExecution>(executionKey, (prev) => {
+      if (prev && prev.id === updated.id && updated.version < prev.version) {
+        return prev;
+      }
+      return updated;
+    });
+    if (options?.markAdmitted) {
+      setAdmittedLocal(true);
+    }
     setConsoleError(null);
     if (msg) setConsoleFeedback(msg);
     onChangeMutated();
@@ -129,7 +195,7 @@ export function SqlExecLiveConsole({
     setControlBusy(action);
     try {
       const updated = await controlChangeSQLExecution(change.id, { action });
-      commitExecutionUpdate(
+      await commitExecutionUpdate(
         updated,
         t("controlSentFeedback", { action, key: updated.executionKey }),
       );
@@ -150,37 +216,25 @@ export function SqlExecLiveConsole({
     setConsoleError(null);
     setConsoleFeedback(null);
 
-    const parsedBatch = Number(throttleBatchSize.trim());
-    const parsedSleep = Number(throttleSleepMs.trim());
-    const parsedLag = Number(throttleMaxLagMs.trim());
-    if (
-      !Number.isSafeInteger(parsedBatch) ||
-      parsedBatch < 100 ||
-      parsedBatch > 5000 ||
-      !Number.isSafeInteger(parsedSleep) ||
-      parsedSleep < 0 ||
-      parsedSleep > 10000 ||
-      !Number.isSafeInteger(parsedLag) ||
-      parsedLag < 0 ||
-      parsedLag > 60000
-    ) {
-      setConsoleError(t("throttleValidationError"));
-      return;
-    }
-    if (lagCheckRequired && parsedLag === 0) {
-      setConsoleError(t("throttleLagRequiredZeroError"));
+    const built = buildThrottleUpdatePayload(
+      throttleDraft,
+      {
+        batchSize: liveBatchSize,
+        sleepMs: liveSleepMs,
+        maxLagMs: liveMaxLagMs,
+      },
+      lagCheckRequired,
+    );
+    if (!built.ok) {
+      setConsoleError(t(built.errorKey));
       return;
     }
 
     setControlBusy("throttle_update");
     try {
-      const updated = await controlChangeSQLExecution(change.id, {
-        action: "throttle_update",
-        batchSize: parsedBatch,
-        sleepMs: parsedSleep,
-        maxLagMs: parsedLag,
-      });
-      commitExecutionUpdate(
+      const updated = await controlChangeSQLExecution(change.id, built.payload);
+      setThrottleDraft({});
+      await commitExecutionUpdate(
         updated,
         t("controlSentFeedback", {
           action: "throttle_update",
@@ -258,7 +312,7 @@ export function SqlExecLiveConsole({
       ) : null}
 
       {!hasExecutionRecord ? (
-        change.status === "approved" && latestPlan ? (
+        change.status === "approved" && approvedPlan ? (
           <div
             data-testid="sql-exec-ready-to-admit"
             className="space-y-2.5 rounded-md border border-primary/35 bg-primary/5 p-3 text-xs"
@@ -268,8 +322,8 @@ export function SqlExecLiveConsole({
             </p>
             <p className="text-muted-foreground">
               {t("readyToAdmitDescription", {
-                planId: latestPlan.id,
-                sha: latestPlan.planSha256.slice(0, 12),
+                planId: approvedPlan.id,
+                sha: approvedPlan.planSha256.slice(0, 12),
               })}
             </p>
             {canMutate ? (
@@ -281,6 +335,29 @@ export function SqlExecLiveConsole({
               >
                 <Play className="mr-1.5 size-3.5" aria-hidden />
                 {t("admitButton")}
+              </Button>
+            ) : null}
+          </div>
+        ) : waitingForApprovedPlan && approvedPlanId !== null ? (
+          <div
+            data-testid="sql-exec-approved-plan-missing"
+            className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-950 dark:text-amber-200"
+          >
+            <p>
+              {plansLoading
+                ? t("approvedPlanLoading", { planId: approvedPlanId })
+                : t("approvedPlanMissing", { planId: approvedPlanId })}
+            </p>
+            {!plansLoading && onRefetchPlans ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="sql-exec-refresh-plans-button"
+                onClick={onRefetchPlans}
+              >
+                <RefreshCw className="mr-1 size-3" aria-hidden />
+                {t("refreshPlansButton")}
               </Button>
             ) : null}
           </div>
@@ -518,7 +595,12 @@ export function SqlExecLiveConsole({
                     min={100}
                     max={5000}
                     value={throttleBatchSize}
-                    onChange={(e) => setThrottleBatchSize(e.target.value)}
+                    onChange={(e) =>
+                      setThrottleDraft((prev) => ({
+                        ...prev,
+                        batchSize: e.target.value,
+                      }))
+                    }
                     disabled={controlBusy !== null}
                     className="h-8 text-xs"
                   />
@@ -529,7 +611,12 @@ export function SqlExecLiveConsole({
                     min={0}
                     max={10000}
                     value={throttleSleepMs}
-                    onChange={(e) => setThrottleSleepMs(e.target.value)}
+                    onChange={(e) =>
+                      setThrottleDraft((prev) => ({
+                        ...prev,
+                        sleepMs: e.target.value,
+                      }))
+                    }
                     disabled={controlBusy !== null}
                     className="h-8 text-xs"
                   />
@@ -540,7 +627,12 @@ export function SqlExecLiveConsole({
                     min={0}
                     max={60000}
                     value={throttleMaxLagMs}
-                    onChange={(e) => setThrottleMaxLagMs(e.target.value)}
+                    onChange={(e) =>
+                      setThrottleDraft((prev) => ({
+                        ...prev,
+                        maxLagMs: e.target.value,
+                      }))
+                    }
                     disabled={controlBusy !== null}
                     className="h-8 text-xs"
                   />
@@ -571,9 +663,16 @@ export function SqlExecLiveConsole({
             execution={execution}
             canMutate={canMutate}
             stepUpRequired={stepUpRequired}
-            onExecutionUpdated={(updated, msg) =>
-              commitExecutionUpdate(updated, msg)
-            }
+            onExecutionUpdated={(updated, msg) => {
+              void commitExecutionUpdate(updated, msg);
+            }}
+            onAmbiguousCommit={() => {
+              void queryClient.invalidateQueries({ queryKey: executionKey });
+              void queryClient.invalidateQueries({
+                queryKey: ["change-detail", change.id],
+              });
+              onChangeMutated();
+            }}
             onFlashbackPollingChange={setFlashbackPolling}
           />
         </div>
@@ -584,11 +683,13 @@ export function SqlExecLiveConsole({
         onOpenChange={setAdmitOpen}
         changeId={change.id}
         environmentTier={change.environmentTier}
-        plan={latestPlan}
+        plan={approvedPlan}
+        expectedApprovedPlanId={approvedPlanId}
         isAdmin={isAdmin}
         onAdmitted={(created) => {
-          setAdmittedLocal(true);
-          commitExecutionUpdate(created);
+          void commitExecutionUpdate(created, undefined, {
+            markAdmitted: true,
+          });
         }}
       />
 
@@ -600,12 +701,12 @@ export function SqlExecLiveConsole({
             changeId={change.id}
             execution={execution}
             stepUpRequired={stepUpRequired}
-            onAuthorized={(updated) =>
-              commitExecutionUpdate(
+            onAuthorized={(updated) => {
+              void commitExecutionUpdate(
                 updated,
                 tCutover("feedback", { key: updated.executionKey }),
-              )
-            }
+              );
+            }}
           />
 
           <SqlExecReconcileModal
@@ -614,15 +715,15 @@ export function SqlExecLiveConsole({
             changeId={change.id}
             execution={execution}
             stepUpRequired={stepUpRequired}
-            onReconciled={(updated, outcome) =>
-              commitExecutionUpdate(
+            onReconciled={(updated, outcome) => {
+              void commitExecutionUpdate(
                 updated,
                 tReconcile("feedback", {
                   key: updated.executionKey,
                   outcome,
                 }),
-              )
-            }
+              );
+            }}
           />
         </>
       ) : null}

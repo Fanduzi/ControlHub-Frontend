@@ -98,6 +98,7 @@ import {
   updateDBDDLRunner,
   updateDBExecutionCredential,
 } from "@/services/sql-execution";
+import type { Resource } from "@/types/resource";
 import type { DBDDLRunner, DBExecCredential } from "@/types/sql-execution";
 
 const mockListCreds = vi.mocked(listDBExecutionCredentials);
@@ -377,5 +378,136 @@ describe("v1.9.0 /settings/db-execution Admin Settings", () => {
     // Assert zero browser storage of secrets
     expect(window.localStorage.length).toBe(0);
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("P1 #3: preserves user-typed runner resource ID [35] when CMDB inventory [22, 35] resolves", async () => {
+    const user = userEvent.setup();
+    let resolveInstances!: (items: Resource[]) => void;
+    mockListAllResources.mockImplementationOnce(
+      () =>
+        new Promise<Resource[]>((resolve) => {
+          resolveInstances = resolve;
+        }),
+    );
+    mockCreateRunner.mockResolvedValueOnce({
+      runner: { ...SAMPLE_RUNNER, id: 9, name: "runner-pg-35", allowedResourceIds: [35] },
+      token: `chdr_${"a".repeat(64)}`,
+    });
+
+    renderPage();
+
+    await user.click(screen.getByTestId("db-exec-settings-tab-runners"));
+    await user.click(screen.getByTestId("db-ddl-runner-create-button"));
+
+    expect(
+      await screen.findByTestId("db-ddl-runner-resources-loading"),
+    ).toBeVisible();
+    await user.type(
+      screen.getByTestId("db-ddl-runner-resource-ids-input"),
+      "35",
+    );
+
+    // Now inventory arrives with [22, 35] -> typed 35 MUST be preserved, NOT overwritten with 22
+    resolveInstances([
+      {
+        id: 22,
+        resourceType: "database_instance",
+        resourceSubtype: "mysql",
+        name: "prod-mysql-01",
+        displayName: "prod-mysql-01",
+        environmentId: 1,
+        ownerId: 2,
+        lifecycleStatus: "running",
+        healthStatus: "healthy",
+        source: "manual",
+        externalId: "",
+        labels: {},
+        archivedAt: null,
+        archivedBy: null,
+        archiveReason: null,
+        createdAt: "",
+        updatedAt: "",
+      },
+      {
+        id: 35,
+        resourceType: "database_instance",
+        resourceSubtype: "postgresql",
+        name: "prod-pg-01",
+        displayName: "prod-pg-01",
+        environmentId: 1,
+        ownerId: 2,
+        lifecycleStatus: "running",
+        healthStatus: "healthy",
+        source: "manual",
+        externalId: "",
+        labels: {},
+        archivedAt: null,
+        archivedBy: null,
+        archiveReason: null,
+        createdAt: "",
+        updatedAt: "",
+      },
+    ]);
+
+    const cb22 = await screen.findByTestId("db-ddl-runner-resource-22");
+    const cb35 = screen.getByTestId("db-ddl-runner-resource-35");
+    expect(cb22).not.toBeChecked();
+    expect(cb35).toBeChecked();
+
+    await user.type(
+      screen.getByTestId("db-ddl-runner-name-input"),
+      "runner-pg-35",
+    );
+    await user.click(screen.getByTestId("db-ddl-runner-submit"));
+
+    await waitFor(() => {
+      expect(mockCreateRunner).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "runner-pg-35",
+          allowedResourceIds: [35],
+        }),
+      );
+    });
+  });
+
+  it("P2 #7: blocks delete confirmation dismissal while in-flight in both credentials and runners tabs", async () => {
+    const user = userEvent.setup();
+    let resolveCredDelete!: () => void;
+    mockDeleteCred.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveCredDelete = resolve;
+        }),
+    );
+    let resolveRunnerDelete!: () => void;
+    mockDeleteRunner.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveRunnerDelete = resolve;
+        }),
+    );
+
+    renderPage();
+
+    // Credentials tab delete confirmation blocks Escape while in-flight
+    await user.click(await screen.findByTestId("db-exec-cred-delete-12"));
+    await user.click(screen.getByTestId("db-exec-cred-delete-confirm"));
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("db-exec-cred-delete-dialog")).toBeVisible();
+    resolveCredDelete();
+    await waitFor(() => {
+      expect(screen.queryByTestId("db-exec-cred-delete-dialog")).toBeNull();
+    });
+
+    // Runners tab delete confirmation blocks Escape while in-flight
+    await user.click(screen.getByTestId("db-exec-settings-tab-runners"));
+    await user.click(await screen.findByTestId("db-ddl-runner-delete-7"));
+    await user.click(screen.getByTestId("db-ddl-runner-delete-confirm"));
+    await user.keyboard("{Escape}");
+    expect(screen.getByTestId("db-ddl-runner-delete-dialog")).toBeVisible();
+    resolveRunnerDelete();
+    await waitFor(() => {
+      expect(screen.queryByTestId("db-ddl-runner-delete-dialog")).toBeNull();
+    });
   });
 });

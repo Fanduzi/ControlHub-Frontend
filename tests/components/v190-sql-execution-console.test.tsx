@@ -99,10 +99,13 @@ vi.mock("@/services/sql-execution", async () => {
 
 import { ChangeDetailView } from "@/components/changes/change-detail-page";
 import { ChangeFormDialog } from "@/components/changes/change-form-dialog";
+import { ChangeSqlExecutionPanel } from "@/components/changes/sql-execution/change-sql-execution-panel";
 import { SqlExecLiveConsole } from "@/components/changes/sql-execution/sql-exec-live-console";
+import { SqlExecRollbackPanel } from "@/components/changes/sql-execution/sql-exec-rollback-panel";
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
 import enMessages from "@/messages/en.json";
 import { ApiError } from "@/services/api-client";
+import { sqlExecutionQueryKeys } from "@/services/sql-execution";
 import type { ChangeRequest } from "@/types/change";
 import type {
   ChangeSQLExecution,
@@ -670,15 +673,13 @@ describe("v1.9.0 Managed SQL Execution & Rollback Console", () => {
     );
     expect(controlChangeSQLExecutionMock).not.toHaveBeenCalled();
 
-    // Valid throttle update
+    // Valid throttle update sends only the modified field (maxLagMs)
     await user.clear(lagInput);
     await user.type(lagInput, "1500");
     await user.click(screen.getByTestId("sql-exec-control-throttle-submit"));
     await waitFor(() => {
       expect(controlChangeSQLExecutionMock).toHaveBeenCalledWith(42, {
         action: "throttle_update",
-        batchSize: 500,
-        sleepMs: 100,
         maxLagMs: 1500,
       });
     });
@@ -989,5 +990,630 @@ describe("v1.9.0 Managed SQL Execution & Rollback Console", () => {
     expect(screen.getByTestId("sql-exec-tidb-recovery-card")).toHaveTextContent(
       "24h",
     );
+  });
+
+  it("P1 #1: pins reviewed flashbackPlanSha256, keeps polling & disables Apply on replacement preview, and blocks drifted or refused plans", async () => {
+    const user = userEvent.setup();
+    const shaA = "1".repeat(64);
+    const shaB = "2".repeat(64);
+    const planA = {
+      planVersion: 2,
+      planSha256: shaA,
+      artifactSha256: "e".repeat(64),
+      transactions: 1,
+      estimatedRows: 50,
+      tables: [{ table: "orders_db.orders", insert: 0, update: 50, delete: 0 }],
+      dmlCounts: { insert: 0, update: 50, delete: 0 },
+      conflictMode: "guard",
+      conflictCount: 0,
+      guardedStatements: 50,
+      wouldRefuse: false,
+      warnings: [],
+      sourceType: "binlog_server" as const,
+      generatedAtUtc: "2026-12-13T10:00:00Z",
+    };
+    const planB = {
+      ...planA,
+      planSha256: shaB,
+      generatedAtUtc: "2026-12-13T10:05:00Z",
+    };
+    const planARefused = {
+      ...planA,
+      wouldRefuse: true,
+      refusalReason: "downstream row drift detected",
+    };
+
+    const execWithA = makeExecution({
+      status: "succeeded",
+      engine: "mysql",
+      executionMode: "dml_batched",
+      recoveryCoords: {
+        engine: "mysql",
+        mysqlGtidExecuted: "3e11fa47-71ca-11e1-9e33-c80aa9429562:1-10",
+        flashbackPlan: planA,
+        flashbackPlanSha256: shaA,
+      },
+    });
+    const onPollingChange = vi.fn();
+
+    // 1. Replacement preview B queued while plan A already exists -> polling stays active & Apply disabled
+    requestChangeSQLFlashbackPlanMock.mockResolvedValueOnce({
+      executionId: 901,
+      executionKey: "EXEC-2026-0901",
+      status: "queued",
+    });
+
+    const view = render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SqlExecRollbackPanel
+          changeId={42}
+          execution={execWithA}
+          canMutate
+          stepUpRequired
+          onExecutionUpdated={vi.fn()}
+          onFlashbackPollingChange={onPollingChange}
+        />
+      </IntlProvider>,
+    );
+
+    expect(screen.getByTestId("sql-exec-flashback-apply-button")).toBeEnabled();
+    await user.click(screen.getByTestId("sql-exec-flashback-preview-button"));
+    expect(
+      await screen.findByTestId("sql-exec-flashback-polling"),
+    ).toBeVisible();
+    expect(onPollingChange).toHaveBeenLastCalledWith(true);
+    expect(
+      screen.getByTestId("sql-exec-flashback-apply-button"),
+    ).toBeDisabled();
+
+    // Once polled execution delivers plan B, polling clears and Apply re-enables for plan B
+    const execWithB = makeExecution({
+      ...execWithA,
+      version: 2,
+      recoveryCoords: {
+        ...execWithA.recoveryCoords!,
+        flashbackPlan: planB,
+        flashbackPlanSha256: shaB,
+      },
+    });
+    view.rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SqlExecRollbackPanel
+          changeId={42}
+          execution={execWithB}
+          canMutate
+          stepUpRequired
+          onExecutionUpdated={vi.fn()}
+          onFlashbackPollingChange={onPollingChange}
+        />
+      </IntlProvider>,
+    );
+    await waitFor(() => {
+      expect(screen.queryByTestId("sql-exec-flashback-polling")).toBeNull();
+    });
+    expect(screen.getByTestId("sql-exec-flashback-apply-button")).toBeEnabled();
+    view.unmount();
+
+    // 2. Open Apply modal on plan A -> live plan changes to B while modal is open -> submit disabled, B cannot hijack A
+    const view2 = render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SqlExecRollbackPanel
+          changeId={42}
+          execution={execWithA}
+          canMutate
+          stepUpRequired
+          onExecutionUpdated={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    await user.click(screen.getByTestId("sql-exec-flashback-apply-button"));
+    expect(screen.getByTestId("sql-exec-rollback-pinned-sha")).toHaveTextContent(
+      shaA,
+    );
+    await user.type(
+      screen.getByTestId("sql-exec-rollback-reason-input"),
+      "Revert audited batch update",
+    );
+    await user.type(screen.getByTestId("sql-exec-rollback-totp-input"), "123456");
+
+    view2.rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SqlExecRollbackPanel
+          changeId={42}
+          execution={execWithB}
+          canMutate
+          stepUpRequired
+          onExecutionUpdated={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    expect(
+      await screen.findByTestId("sql-exec-rollback-plan-drifted"),
+    ).toBeVisible();
+    expect(screen.getByTestId("sql-exec-rollback-pinned-sha")).toHaveTextContent(
+      shaA,
+    );
+    expect(screen.getByTestId("sql-exec-rollback-submit")).toBeDisabled();
+    expect(rollbackChangeSQLExecutionMock).not.toHaveBeenCalled();
+
+    // 3. Live plan flips to wouldRefuse=true while open -> submit stays disabled with refusal notice
+    const execRefused = makeExecution({
+      ...execWithA,
+      version: 3,
+      recoveryCoords: {
+        ...execWithA.recoveryCoords!,
+        flashbackPlan: planARefused,
+        flashbackPlanSha256: shaA,
+      },
+    });
+    view2.rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SqlExecRollbackPanel
+          changeId={42}
+          execution={execRefused}
+          canMutate
+          stepUpRequired
+          onExecutionUpdated={vi.fn()}
+        />
+      </IntlProvider>,
+    );
+    expect(
+      screen.getByTestId("sql-exec-rollback-plan-drifted"),
+    ).toHaveTextContent("downstream row drift detected");
+    expect(screen.getByTestId("sql-exec-rollback-submit")).toBeDisabled();
+    expect(rollbackChangeSQLExecutionMock).not.toHaveBeenCalled();
+  });
+
+  it("P1 #2: resolves exact approvedSqlExecutionPlanId before admission and refetches when missing from cached plans", async () => {
+    const user = userEvent.setup();
+    const sha501 = "1".repeat(64);
+    const sha502 = "2".repeat(64);
+    const plan501 = makePlan({ id: 501, planSha256: sha501 });
+    const plan502 = makePlan({ id: 502, planSha256: sha502 });
+
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(sqlExecutionQueryKeys.plans(42, 1, 20), {
+      items: [plan501],
+      pageInfo: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+
+    let resolveRefetch!: (value: {
+      items: ChangeSQLExecutionPlan[];
+      pageInfo: {
+        page: number;
+        pageSize: number;
+        totalItems: number;
+        totalPages: number;
+        hasNextPage: boolean;
+        hasPreviousPage: boolean;
+      };
+    }) => void;
+    listChangeSQLExecutionPlansMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveRefetch = resolve;
+        }),
+    );
+    admitChangeSQLExecutionMock.mockResolvedValueOnce(
+      makeExecution({ planId: 502, status: "queued" }),
+    );
+    getChangeSQLExecutionMock.mockResolvedValue(
+      makeExecution({ planId: 502, status: "queued" }),
+    );
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter>
+            <ChangeSqlExecutionPanel
+              change={makeChange({
+                status: "approved",
+                approvedSqlExecutionPlanId: 502,
+              })}
+              canMutate
+              isAdmin
+            />
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // Plan 501 is in cache, but approvedSqlExecutionPlanId is 502 -> Execute button withheld!
+    expect(
+      await screen.findByTestId("sql-exec-approved-plan-missing"),
+    ).toBeVisible();
+    expect(screen.queryByTestId("sql-exec-admit-button")).toBeNull();
+    await waitFor(() => {
+      expect(listChangeSQLExecutionPlansMock).toHaveBeenCalledTimes(1);
+    });
+
+    // Resolve refetch with [plan501, plan502] (plan 502 NOT at index 0!)
+    resolveRefetch({
+      items: [plan501, plan502],
+      pageInfo: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 2,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+
+    const admitBtn = await screen.findByTestId("sql-exec-admit-button");
+    await user.click(admitBtn);
+    expect(screen.getByTestId("sql-exec-admit-plan-sha")).toHaveTextContent(
+      sha502,
+    );
+    await user.type(screen.getByTestId("sql-exec-admit-totp-input"), "654321");
+    await user.click(screen.getByTestId("sql-exec-admit-submit"));
+
+    await waitFor(() => {
+      expect(admitChangeSQLExecutionMock).toHaveBeenCalledWith(42, {
+        expectedPlanSha256: sha502,
+        totpCode: "654321",
+      });
+    });
+  });
+
+  it("P1 #4: handles 502 sql_exec_commit_ambiguous on rollback as fail-closed unknown, disables retry, and refetches execution + change", async () => {
+    const user = userEvent.setup();
+    const pgPlan = makePlan({
+      physicalEngine: "postgresql",
+      executionMode: "dml_batched",
+    });
+    listChangeSQLExecutionPlansMock.mockResolvedValue({
+      items: [pgPlan],
+      pageInfo: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    getChangeMock
+      .mockResolvedValueOnce(
+        makeChange({
+          status: "completed",
+          approvedSqlExecutionPlanId: 501,
+          startedAt: "2026-12-13T09:00:00Z",
+        }),
+      )
+      .mockResolvedValue(
+        makeChange({
+          status: "executing",
+          approvedSqlExecutionPlanId: 501,
+          startedAt: "2026-12-13T09:00:00Z",
+        }),
+      );
+    getChangeSQLExecutionMock
+      .mockResolvedValueOnce(
+        makeExecution({
+          status: "succeeded",
+          version: 2,
+          engine: "postgresql",
+          executionMode: "dml_batched",
+          recoveryCoords: {
+            engine: "postgresql",
+            pgWalLsn: "0/16B3748",
+            pgRollbackSchema: "_controlhub_rollback",
+            pgRollbackTable: "rb_exec_901",
+          },
+        }),
+      )
+      .mockResolvedValue(
+        makeExecution({
+          status: "unknown",
+          version: 3,
+          engine: "postgresql",
+          executionMode: "dml_batched",
+          recoveryCoords: {
+            engine: "postgresql",
+            pgWalLsn: "0/16B3748",
+            pgRollbackSchema: "_controlhub_rollback",
+            pgRollbackTable: "rb_exec_901",
+          },
+        }),
+      );
+    rollbackChangeSQLExecutionMock.mockRejectedValueOnce(
+      new ApiError(502, "commit ambiguous", undefined, "sql_exec_commit_ambiguous"),
+    );
+
+    renderChangeDetail("admin", 99);
+
+    await user.click(await screen.findByTestId("sql-exec-pg-rollback-button"));
+    await user.type(
+      screen.getByTestId("sql-exec-rollback-reason-input"),
+      "Restore rows after incident",
+    );
+    await user.type(screen.getByTestId("sql-exec-rollback-totp-input"), "111222");
+    await user.click(screen.getByTestId("sql-exec-rollback-submit"));
+
+    expect(
+      await screen.findByTestId("sql-exec-rollback-ambiguous-warning"),
+    ).toBeVisible();
+    expect(screen.getByTestId("sql-exec-rollback-submit")).toBeDisabled();
+    expect(screen.getByTestId("sql-exec-rollback-modal-error")).toHaveAttribute(
+      "data-error-code",
+      "sql_exec_commit_ambiguous",
+    );
+
+    await waitFor(() => {
+      expect(getChangeSQLExecutionMock.mock.calls.length).toBeGreaterThanOrEqual(
+        2,
+      );
+      expect(getChangeMock.mock.calls.length).toBeGreaterThanOrEqual(2);
+    });
+
+    // Close modal -> unknown banner & reconciliation CTA are already visible
+    await user.keyboard("{Escape}");
+    expect(
+      await screen.findByTestId("sql-exec-unknown-banner"),
+    ).toBeVisible();
+    expect(
+      screen.getByTestId("sql-exec-reconcile-open-button"),
+    ).toBeVisible();
+  });
+
+  it("P1 #5: populates throttle editor from live throttleState and sends only edited fields", async () => {
+    const user = userEvent.setup();
+    const plan = makePlan({
+      bounds: {
+        maxAffectedRows: 1000,
+        statementTimeoutSec: 30,
+        batchSize: 500,
+        sleepMs: 100,
+        maxLagMs: 2000,
+        lagCheckMode: "required",
+        cutoverRequired: false,
+      },
+    });
+    getChangeSQLExecutionMock.mockResolvedValue(
+      makeExecution({
+        status: "running",
+        version: 2,
+        throttleState: {
+          batchNo: 4,
+          rowsProcessed: 1200,
+          batchSize: 500,
+          sleepMs: 900,
+          maxLagMs: 300,
+          observedLagMs: 110,
+          throttled: false,
+        },
+      }),
+    );
+    controlChangeSQLExecutionMock.mockResolvedValueOnce(
+      makeExecution({
+        status: "running",
+        version: 3,
+        throttleState: {
+          batchNo: 5,
+          rowsProcessed: 2000,
+          batchSize: 800,
+          sleepMs: 900,
+          maxLagMs: 300,
+          observedLagMs: 115,
+          throttled: false,
+        },
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <SqlExecLiveConsole
+            change={makeChange({ status: "executing" })}
+            latestPlan={plan}
+            canMutate
+            isAdmin
+            onChangeMutated={vi.fn()}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const batchInput = await screen.findByTestId(
+      "sql-exec-throttle-batch-input",
+    );
+    const sleepInput = screen.getByTestId("sql-exec-throttle-sleep-input");
+    const lagInput = screen.getByTestId("sql-exec-throttle-lag-input");
+
+    expect(batchInput).toHaveValue(500);
+    expect(sleepInput).toHaveValue(900);
+    expect(lagInput).toHaveValue(300);
+
+    await user.clear(batchInput);
+    await user.type(batchInput, "800");
+    await user.click(screen.getByTestId("sql-exec-control-throttle-submit"));
+
+    await waitFor(() => {
+      expect(controlChangeSQLExecutionMock).toHaveBeenCalledTimes(1);
+    });
+    expect(controlChangeSQLExecutionMock).toHaveBeenCalledWith(42, {
+      action: "throttle_update",
+      batchSize: 800,
+    });
+  });
+
+  it("P2 #6: cancels in-flight GETs on mutation and ignores stale lower-version GET responses", async () => {
+    const user = userEvent.setup();
+    const staleRunningV1 = makeExecution({ status: "running", version: 1 });
+    const pausedV2 = makeExecution({ status: "paused", version: 2 });
+
+    let resolveInFlightGet!: (value: ChangeSQLExecution) => void;
+    getChangeSQLExecutionMock
+      .mockResolvedValueOnce(staleRunningV1)
+      .mockImplementationOnce(
+        () =>
+          new Promise<ChangeSQLExecution>((resolve) => {
+            resolveInFlightGet = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(staleRunningV1);
+    controlChangeSQLExecutionMock.mockResolvedValueOnce(pausedV2);
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <SqlExecLiveConsole
+            change={makeChange({ status: "executing" })}
+            latestPlan={makePlan()}
+            canMutate
+            isAdmin
+            onChangeMutated={vi.fn()}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("sql-exec-control-pause"),
+    ).toBeInTheDocument();
+
+    // Start an in-flight GET that will resolve late with stale v1 running
+    await user.click(screen.getByTestId("sql-exec-refresh-button"));
+    await waitFor(() => {
+      expect(getChangeSQLExecutionMock).toHaveBeenCalledTimes(2);
+    });
+
+    // While GET is in-flight, Pause completes with v2 paused -> cancels in-flight GET & writes v2
+    await user.click(screen.getByTestId("sql-exec-control-pause"));
+    expect(
+      await screen.findByTestId("sql-exec-control-resume"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("sql-exec-status-badge")).toHaveAttribute(
+      "data-exec-status",
+      "paused",
+    );
+
+    // Late resolution of in-flight GET v1 must NOT regress cache to running
+    resolveInFlightGet(staleRunningV1);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(screen.getByTestId("sql-exec-status-badge")).toHaveAttribute(
+      "data-exec-status",
+      "paused",
+    );
+
+    // Subsequent stale GET returning v1 running must ALSO be ignored
+    await user.click(screen.getByTestId("sql-exec-refresh-button"));
+    await waitFor(() => {
+      expect(getChangeSQLExecutionMock).toHaveBeenCalledTimes(3);
+    });
+    expect(screen.getByTestId("sql-exec-status-badge")).toHaveAttribute(
+      "data-exec-status",
+      "paused",
+    );
+    expect(screen.getByTestId("sql-exec-control-resume")).toBeInTheDocument();
+  });
+
+  it("P2 #7: blocks ChangeFormDialog dismissal while submitting and drops late response after reopen", async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSaved = vi.fn();
+    let resolveCreate!: (value: ChangeRequest) => void;
+    createChangeMock.mockImplementationOnce(
+      () =>
+        new Promise<ChangeRequest>((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    const view = render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <ChangeFormDialog
+          open
+          onOpenChange={onOpenChange}
+          editing={null}
+          environments={[]}
+          teams={[]}
+          resources={[]}
+          onSaved={onSaved}
+        />
+      </IntlProvider>,
+    );
+
+    await user.type(screen.getByTestId("change-title-input"), "In-flight draft");
+    await user.type(
+      screen.getByTestId("change-description-input"),
+      "Testing dismissal guard",
+    );
+    await user.click(screen.getByTestId("change-form-submit"));
+
+    // Escape while submitting must NOT close the dialog
+    await user.keyboard("{Escape}");
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+    expect(screen.getByTestId("change-form-dialog")).toBeVisible();
+
+    // If parent closes and reopens dialog, late completion from previous opening is dropped
+    view.rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <ChangeFormDialog
+          open={false}
+          onOpenChange={onOpenChange}
+          editing={null}
+          environments={[]}
+          teams={[]}
+          resources={[]}
+          onSaved={onSaved}
+        />
+      </IntlProvider>,
+    );
+    view.rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <ChangeFormDialog
+          open
+          onOpenChange={onOpenChange}
+          editing={null}
+          environments={[]}
+          teams={[]}
+          resources={[]}
+          onSaved={onSaved}
+        />
+      </IntlProvider>,
+    );
+
+    resolveCreate(makeChange({ id: 999 }));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it("P2 #8: requestChangeSQLFlashbackPlan sends POST with no request body", async () => {
+    const actual = await vi.importActual<
+      typeof import("@/services/sql-execution")
+    >("@/services/sql-execution");
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            executionId: 901,
+            executionKey: "EXEC-2026-0901",
+            status: "queued",
+          }),
+          { status: 202, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+    try {
+      await actual.requestChangeSQLFlashbackPlan(42);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      const [, init] = fetchSpy.mock.calls[0]!;
+      expect(init?.method).toBe("POST");
+      expect(init?.body).toBeUndefined();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 });

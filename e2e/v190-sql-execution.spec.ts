@@ -23,6 +23,10 @@ type MockState = {
   change43: Record<string, unknown>;
   plans43: Array<Record<string, unknown>>;
   exec43: Record<string, unknown>;
+  flashbackPreviewQueued: boolean;
+  flashbackPreviewPolls: number;
+  rollbackQueued: boolean;
+  rollbackPolls: number;
   credentials: Array<Record<string, unknown>>;
   runners: Array<Record<string, unknown>>;
 };
@@ -233,6 +237,10 @@ function createInitialMockState(): MockState {
         },
       ],
     },
+    flashbackPreviewQueued: false,
+    flashbackPreviewPolls: 0,
+    rollbackQueued: false,
+    rollbackPolls: 0,
     credentials: [
       {
         id: 12,
@@ -570,6 +578,7 @@ async function installV190MockRoutes(page: Page, state: MockState) {
       state.exec42 = {
         ...state.exec42,
         status: "unknown",
+        version: 2,
         recoveryCoords: {
           engine: "mysql",
           orphanGuidance: {
@@ -587,6 +596,7 @@ async function installV190MockRoutes(page: Page, state: MockState) {
       state.exec42 = {
         ...state.exec42,
         status: String(body.finalOutcome ?? "rolled_back"),
+        version: 3,
         reconciledByUserId: 1,
         reconciledAt: "2026-12-13T09:10:00Z",
         reconciliationNote: String(body.note ?? ""),
@@ -630,39 +640,66 @@ async function installV190MockRoutes(page: Page, state: MockState) {
       });
     }
     if (path === "/changes/43/execution" && method === "GET") {
+      if (state.flashbackPreviewQueued) {
+        state.flashbackPreviewPolls += 1;
+        if (state.flashbackPreviewPolls >= 1) {
+          const planSummary = {
+            planVersion: 2,
+            planSha256: FLASHBACK_SHA,
+            artifactSha256: ARTIFACT_SHA,
+            transactions: 2,
+            estimatedRows: 240,
+            tables: [
+              { table: "orders_db.orders", insert: 0, update: 240, delete: 0 },
+            ],
+            dmlCounts: { insert: 0, update: 240, delete: 0 },
+            conflictMode: "guard",
+            conflictCount: 0,
+            guardedStatements: 240,
+            wouldRefuse: false,
+            warnings: [],
+            sourceType: "binlog_server",
+            generatedAtUtc: "2026-12-13T09:12:00Z",
+          };
+          state.exec43 = {
+            ...state.exec43,
+            version: 3,
+            recoveryCoords: {
+              ...(state.exec43.recoveryCoords as Record<string, unknown>),
+              flashbackPlan: planSummary,
+              flashbackPlanSha256: FLASHBACK_SHA,
+            },
+          };
+          state.flashbackPreviewQueued = false;
+        }
+      } else if (state.rollbackQueued) {
+        state.rollbackPolls += 1;
+        if (state.rollbackPolls >= 1) {
+          state.exec43 = {
+            ...state.exec43,
+            status: "rolled_back",
+            progressPercent: 100,
+            version: 5,
+          };
+          state.change43 = { ...state.change43, status: "rolled_back" };
+          state.rollbackQueued = false;
+        }
+      }
       return json(200, state.exec43);
     }
     if (path === "/changes/43/execution/flashback-plan" && method === "POST") {
-      const planSummary = {
-        planVersion: 2,
-        planSha256: FLASHBACK_SHA,
-        artifactSha256: ARTIFACT_SHA,
-        transactions: 2,
-        estimatedRows: 240,
-        tables: [
-          { table: "orders_db.orders", insert: 0, update: 240, delete: 0 },
-        ],
-        dmlCounts: { insert: 0, update: 240, delete: 0 },
-        conflictMode: "guard",
-        conflictCount: 0,
-        guardedStatements: 240,
-        wouldRefuse: false,
-        warnings: [],
-        sourceType: "binlog_server",
-      };
-      state.exec43 = {
-        ...state.exec43,
-        recoveryCoords: {
-          ...(state.exec43.recoveryCoords as Record<string, unknown>),
-          flashbackPlan: planSummary,
-          flashbackPlanSha256: FLASHBACK_SHA,
-        },
-      };
+      if (req.postData() !== null) {
+        return json(400, {
+          error: "invalid_request",
+          message: "flashback-plan endpoint expects no request body",
+        });
+      }
+      state.flashbackPreviewQueued = true;
+      state.flashbackPreviewPolls = 0;
       return json(202, {
         executionId: 902,
         executionKey: "EXEC-2026-0902",
-        status: "ready",
-        flashbackPlan: planSummary,
+        status: "queued",
       });
     }
     if (path === "/changes/43/execution/rollback" && method === "POST") {
@@ -673,12 +710,14 @@ async function installV190MockRoutes(page: Page, state: MockState) {
           message: "expectedFlashbackPlanSha256 mismatch",
         });
       }
-      state.exec43 = { ...state.exec43, status: "rolled_back" };
-      state.change43 = { ...state.change43, status: "rolled_back" };
-      return json(200, {
+      state.rollbackQueued = true;
+      state.rollbackPolls = 0;
+      state.exec43 = { ...state.exec43, status: "queued", version: 4 };
+      state.change43 = { ...state.change43, status: "executing" };
+      return json(202, {
         execution: state.exec43,
         rollback: {
-          restoredRows: 240,
+          restoredRows: 0,
           skippedDriftedRows: 0,
           failedRows: 0,
           rollbackTable: "orders_db.orders",
@@ -829,24 +868,40 @@ for (const locale of ["en", "zh-CN"] as const) {
         "rolled_back",
       );
 
-      // 2. /changes/43: MySQL flashback-plan preview -> expectedFlashbackPlanSha256 rollback
+      // 2. /changes/43: async 202 queued flashback-plan -> polled ready preview -> async 202 queued rollback -> polled rolled_back
       await page.goto("/changes/43");
       await expect(
         page.getByTestId("sql-exec-flashback-preview-button"),
       ).toBeVisible();
       await page.getByTestId("sql-exec-flashback-preview-button").click();
       await expect(
+        page.getByTestId("sql-exec-flashback-polling"),
+      ).toBeVisible();
+      await expect(page.getByTestId("sql-exec-polling-badge")).toBeVisible();
+      await expect(
         page.getByTestId("sql-exec-flashback-plan-sha"),
-      ).toContainText(FLASHBACK_SHA);
+      ).toContainText(FLASHBACK_SHA, { timeout: 10000 });
+      await expect(page.getByTestId("sql-exec-flashback-polling")).toHaveCount(
+        0,
+      );
+
       await page.getByTestId("sql-exec-flashback-apply-button").click();
       await page
         .getByTestId("sql-exec-rollback-reason-input")
         .fill("Revert batched status update after checkout alert");
       await page.getByTestId("sql-exec-rollback-totp-input").fill("222333");
       await page.getByTestId("sql-exec-rollback-submit").click();
-      await expect(page.getByTestId("sql-exec-rollback-restored")).toHaveText(
-        "240",
+      await expect(page.getByTestId("sql-exec-status-badge")).toHaveAttribute(
+        "data-exec-status",
+        "queued",
       );
+      await expect(page.getByTestId("sql-exec-polling-badge")).toBeVisible();
+      await expect(page.getByTestId("sql-exec-status-badge")).toHaveAttribute(
+        "data-exec-status",
+        "rolled_back",
+        { timeout: 10000 },
+      );
+      await expect(page.getByTestId("sql-exec-polling-badge")).toHaveCount(0);
 
       // 3. /settings/db-execution: create execution credential + register DDL runner with one-time chdr_* token
       await page.goto("/settings/db-execution");

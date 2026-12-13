@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -92,8 +92,11 @@ export function ChangeFormDialog({
   const [rollbackPlan, setRollbackPlan] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const openTokenRef = useRef(0);
 
   useEffect(() => {
+    openTokenRef.current += 1;
+    setSubmitting(false);
     if (!open) return;
     setFormError(null);
     if (editing) {
@@ -132,8 +135,26 @@ export function ChangeFormDialog({
     }
   }, [editing, open]);
 
+  useEffect(() => {
+    return () => {
+      openTokenRef.current += 1;
+    };
+  }, []);
+
+  function handleDialogOpenChange(
+    nextOpen: boolean,
+    eventDetails?: { cancel?: () => void },
+  ) {
+    if (!nextOpen && submitting) {
+      eventDetails?.cancel?.();
+      return;
+    }
+    onOpenChange(nextOpen);
+  }
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting) return;
     setFormError(null);
 
     if (!title.trim()) {
@@ -162,6 +183,8 @@ export function ChangeFormDialog({
       return;
     }
 
+    const attemptToken = openTokenRef.current;
+    const submitExecutionKind = executionKind;
     setSubmitting(true);
     try {
       if (editing) {
@@ -174,6 +197,7 @@ export function ChangeFormDialog({
           ...(endIso ? { plannedEndAt: endIso } : {}),
           rollbackPlan: rollbackPlan.trim(),
         });
+        if (openTokenRef.current !== attemptToken) return;
         onSaved(updated, "updated");
         onOpenChange(false);
       } else {
@@ -200,22 +224,26 @@ export function ChangeFormDialog({
           plannedEndAt: endIso,
           rollbackPlan: rollbackPlan.trim() || null,
         });
-        onSaved(created, "created", { executionKind });
+        if (openTokenRef.current !== attemptToken) return;
+        onSaved(created, "created", { executionKind: submitExecutionKind });
         onOpenChange(false);
       }
     } catch (err) {
+      if (openTokenRef.current !== attemptToken) return;
       setFormError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setSubmitting(false);
+      if (openTokenRef.current === attemptToken) {
+        setSubmitting(false);
+      }
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
         data-testid="change-form-dialog"
         className="max-h-[90vh] overflow-y-auto sm:max-w-xl"
@@ -514,7 +542,7 @@ export function ChangeFormDialog({
               type="button"
               variant="outline"
               disabled={submitting}
-              onClick={() => onOpenChange(false)}
+              onClick={() => handleDialogOpenChange(false)}
             >
               {t("cancel")}
             </Button>

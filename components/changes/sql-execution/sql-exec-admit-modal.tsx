@@ -32,6 +32,7 @@ export type SqlExecAdmitModalProps = {
   changeId: number;
   environmentTier: string | null | undefined;
   plan: ChangeSQLExecutionPlan | null;
+  expectedApprovedPlanId?: number | null;
   isAdmin: boolean;
   onAdmitted: (execution: ChangeSQLExecution) => void;
 };
@@ -47,6 +48,7 @@ export function SqlExecAdmitModal({
   changeId,
   environmentTier,
   plan,
+  expectedApprovedPlanId,
   isAdmin,
   onAdmitted,
 }: SqlExecAdmitModalProps) {
@@ -77,7 +79,9 @@ export function SqlExecAdmitModal({
     };
   }, [open, planKey]);
 
-  if (!plan) return null;
+  if (!plan || (expectedApprovedPlanId && plan.id !== expectedApprovedPlanId)) {
+    return null;
+  }
 
   function handleDialogOpenChange(
     nextOpen: boolean,
@@ -95,7 +99,13 @@ export function SqlExecAdmitModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!plan || submitting) return;
+    if (
+      !plan ||
+      (expectedApprovedPlanId && plan.id !== expectedApprovedPlanId) ||
+      submitting
+    ) {
+      return;
+    }
     setErrorState(null);
 
     const trimmedTotp = totpCode.trim();

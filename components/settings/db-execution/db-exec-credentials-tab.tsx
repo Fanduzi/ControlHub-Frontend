@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { KeyRound, Pencil, Play, Plus, Trash2 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -71,6 +71,13 @@ export function DBExecCredentialsTab({
     null,
   );
   const [deleting, setDeleting] = useState(false);
+  const deleteTokenRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      deleteTokenRef.current += 1;
+    };
+  }, []);
 
   const instancesQuery = useQuery({
     queryKey: ["sql-execution", "admin", "database-instances"],
@@ -124,26 +131,44 @@ export function DBExecCredentialsTab({
     }
   }
 
+  function openDeleteDialog(cred: DBExecCredential) {
+    deleteTokenRef.current += 1;
+    setDeleteTarget(cred);
+    setDeleting(false);
+  }
+
+  function closeDeleteDialog(force = false) {
+    if (deleting && !force) return;
+    deleteTokenRef.current += 1;
+    setDeleting(false);
+    setDeleteTarget(null);
+  }
+
   async function handleDeleteConfirm() {
-    if (!deleteTarget) return;
+    const target = deleteTarget;
+    if (!target || deleting) return;
+    const attemptToken = deleteTokenRef.current;
     setDeleting(true);
     try {
-      await deleteDBExecutionCredential(deleteTarget.id);
-      const removedName = deleteTarget.name;
-      setDeleteTarget(null);
-      onFeedback(t("feedback.deleted", { name: removedName }));
+      await deleteDBExecutionCredential(target.id);
+      if (deleteTokenRef.current !== attemptToken) return;
+      closeDeleteDialog(true);
+      onFeedback(t("feedback.deleted", { name: target.name }));
       await queryClient.invalidateQueries({
         queryKey: sqlExecutionQueryKeys.adminCredentials(),
       });
     } catch (err) {
-      setDeleteTarget(null);
+      if (deleteTokenRef.current !== attemptToken) return;
+      closeDeleteDialog(true);
       onError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setDeleting(false);
+      if (deleteTokenRef.current === attemptToken) {
+        setDeleting(false);
+      }
     }
   }
 
@@ -289,7 +314,7 @@ export function DBExecCredentialsTab({
                       size="sm"
                       variant="outline"
                       data-testid={`db-exec-cred-delete-${cred.id}`}
-                      onClick={() => setDeleteTarget(cred)}
+                      onClick={() => openDeleteDialog(cred)}
                     >
                       <Trash2 className="mr-1.5 size-3.5" aria-hidden />
                       {t("deleteButton")}
@@ -349,8 +374,14 @@ export function DBExecCredentialsTab({
 
       <AlertDialog
         open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteTarget(null);
+        onOpenChange={(open, eventDetails) => {
+          if (!open) {
+            if (deleting) {
+              eventDetails?.cancel?.();
+              return;
+            }
+            closeDeleteDialog();
+          }
         }}
       >
         <AlertDialogContent data-testid="db-exec-cred-delete-dialog">
