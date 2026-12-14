@@ -10,6 +10,7 @@ export type SchemaDiffRequest = {
   targetSchema?: string;
   includeDestructive?: boolean;
   tablePrefix?: string;
+  tableNames?: string[];
 };
 
 export type SchemaDiffEndpointSummary = {
@@ -78,6 +79,16 @@ export type SchemaDiffIndexDiff = {
   risky: boolean;
 };
 
+export type SchemaDiffCombinedAlter = {
+  sql: string;
+  clauseCount: number;
+  destructive: boolean;
+  risky: boolean;
+  compileEligible: boolean;
+  suggestedExecutionMode?: string;
+  previewOnlyReason?: string;
+};
+
 export type SchemaDiffTableDiff = {
   tableName: string;
   status: "missing_in_target" | "extra_in_target" | "modified";
@@ -86,6 +97,9 @@ export type SchemaDiffTableDiff = {
   indexDiffs?: SchemaDiffIndexDiff[];
   truncated?: boolean;
   summaryMessages?: string[];
+  sourceCreateSql?: string;
+  targetCreateSql?: string;
+  combinedAlter?: SchemaDiffCombinedAlter;
 };
 
 export type SchemaDiffSynthesizedStatement = {
@@ -127,8 +141,11 @@ export type SchemaDiffCreateChangeRequest = {
   targetDatabase: string;
   targetSchema?: string;
   includeDestructive?: boolean;
+  tablePrefix?: string;
+  tableNames?: string[];
   expectedDiffSha256: string;
-  selectedStatementOrdinal: number;
+  selectedStatementOrdinal?: number;
+  selectedCombinedTable?: string;
   title?: string;
   description?: string;
   rollbackPlan?: string | null;

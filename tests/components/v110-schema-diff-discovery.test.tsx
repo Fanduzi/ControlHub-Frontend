@@ -31,6 +31,12 @@ vi.mock("@/services/teams", () => ({
   listPublicTeams: vi.fn(),
 }));
 
+vi.mock("@/services/query-schema", () => ({
+  getSchemaDatabases: vi.fn(),
+  getSchemaSchemas: vi.fn(),
+  getSchemaObjects: vi.fn(),
+}));
+
 vi.mock("@/services/v110-schema-diff", () => ({
   computeSchemaDiff: vi.fn(),
   createChangeFromSchemaDiff: vi.fn(),
@@ -43,6 +49,11 @@ import { useOperatorSession } from "@/components/providers/operator-session-prov
 import { DisclosureDiscoveryPanel } from "@/components/settings/query-disclosure/disclosure-discovery-panel";
 import enMessages from "@/messages/en.json";
 import { ApiError } from "@/services/api-client";
+import {
+  getSchemaDatabases,
+  getSchemaObjects,
+  getSchemaSchemas,
+} from "@/services/query-schema";
 import { getQueryTargets } from "@/services/query-targets";
 import { listPublicTeams } from "@/services/teams";
 import {
@@ -57,6 +68,9 @@ import type { SchemaDiffResponse } from "@/types/v110-schema-diff";
 const mockSession = vi.mocked(useOperatorSession);
 const mockGetTargets = vi.mocked(getQueryTargets);
 const mockListTeams = vi.mocked(listPublicTeams);
+const mockGetDatabases = vi.mocked(getSchemaDatabases);
+const mockGetSchemas = vi.mocked(getSchemaSchemas);
+const mockGetObjects = vi.mocked(getSchemaObjects);
 const mockComputeDiff = vi.mocked(computeSchemaDiff);
 const mockCreateDraft = vi.mocked(createChangeFromSchemaDiff);
 const mockDiscover = vi.mocked(discoverSensitiveDisclosureColumns);
@@ -144,6 +158,25 @@ function makeDiffResponse(
         status: "modified",
         destructive: false,
         summaryMessages: ["1 column added"],
+        sourceCreateSql: [
+          "CREATE TABLE `orders` (",
+          "  `id` bigint NOT NULL,",
+          "  `tracking_code` varchar(64) NULL COMMENT 'Tracking number'",
+          ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;",
+        ].join("\n"),
+        targetCreateSql: [
+          "CREATE TABLE `orders` (",
+          "  `id` bigint NOT NULL",
+          ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;",
+        ].join("\n"),
+        combinedAlter: {
+          sql: "ALTER TABLE `orders`\n  ADD COLUMN `tracking_code` varchar(64) NULL COMMENT 'Tracking number' AFTER `id`",
+          clauseCount: 1,
+          destructive: false,
+          risky: false,
+          compileEligible: true,
+          suggestedExecutionMode: "mysql_inplace",
+        },
         columnDiffs: [
           {
             columnName: "tracking_code",
@@ -154,6 +187,17 @@ function makeDiffResponse(
             risky: false,
           },
         ],
+      },
+      {
+        tableName: "shipment_events",
+        status: "missing_in_target",
+        destructive: false,
+        summaryMessages: ["table missing in target"],
+        sourceCreateSql: [
+          "CREATE TABLE `shipment_events` (",
+          "  `id` bigint NOT NULL",
+          ") ENGINE=InnoDB;",
+        ].join("\n"),
       },
     ],
     statements: [
@@ -219,16 +263,63 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
         },
       ],
     });
+    mockGetDatabases.mockResolvedValue({
+      items: [{ name: "app_db" }],
+      pageInfo: {
+        page: 1,
+        pageSize: 100,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    } as never);
+    mockGetSchemas.mockResolvedValue({
+      items: [],
+      pageInfo: {
+        page: 1,
+        pageSize: 100,
+        totalItems: 0,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    } as never);
+    mockGetObjects.mockResolvedValue({
+      items: [
+        { name: "orders", kind: "table" },
+        { name: "shipment_events", kind: "table" },
+      ],
+      pageInfo: {
+        page: 1,
+        pageSize: 200,
+        totalItems: 2,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    } as never);
   });
 
-  it("runs schema diff with nested OpenAPI metadata, blocks preview-only & prefix-filtered drafts, clears stale results on input change & 409", async () => {
+  it("renders GitHub Split/Unified DDL diff, table picker, per-table combined ALTER & atomic drafts, and clears stale results on input change & 409", async () => {
     const user = userEvent.setup();
     const diffSha = "a".repeat(64);
     mockComputeDiff.mockResolvedValue(makeDiffResponse(diffSha));
 
-    mockCreateDraft.mockRejectedValueOnce(
-      new ApiError(409, "stale", undefined, "schema_diff_stale"),
-    );
+    mockCreateDraft
+      .mockResolvedValueOnce({
+        change: {
+          id: 901,
+          changeKey: "CHG-2026-0901",
+          title: "Combined ALTER orders",
+        },
+        precheck: { id: 1 },
+        suggestedExecutionMode: "mysql_inplace",
+        diffSha256: diffSha,
+      } as never)
+      .mockRejectedValueOnce(
+        new ApiError(409, "stale", undefined, "schema_diff_stale"),
+      );
 
     render(
       <IntlProvider locale="en" messages={enMessages}>
@@ -240,29 +331,71 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
       expect(screen.getByTestId("schema-diff-run-button")).toBeEnabled(),
     );
 
-    // Prefix-filtered comparison disables draft creation (preview only)
-    await user.type(screen.getByTestId("schema-diff-table-prefix"), "orders_");
+    // Pick explicit table via TableScopePicker and verify tableNames[] + tablePrefix pass through
+    await user.click(screen.getByTestId("schema-diff-table-picker-toggle"));
+    await waitFor(() =>
+      expect(screen.getByTestId("schema-diff-pick-table-orders")).toBeInTheDocument(),
+    );
+    await user.click(screen.getByTestId("schema-diff-pick-table-orders"));
+    expect(
+      screen.getByTestId("schema-diff-selected-tables-count"),
+    ).toHaveTextContent("1");
+
+    await user.type(screen.getByTestId("schema-diff-table-prefix"), "ord");
     await user.click(screen.getByTestId("schema-diff-run-button"));
     await waitFor(() =>
-      expect(screen.getByTestId("schema-diff-prefix-notice")).toBeInTheDocument(),
+      expect(screen.getByTestId("schema-diff-result")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("schema-diff-create-draft-1")).toBeDisabled();
+    expect(mockComputeDiff).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tablePrefix: "ord",
+        tableNames: ["orders"],
+      }),
+    );
+
+    // GitHub Split & Unified code diff view + Combined ALTER draft creation forwarding tableNames + tablePrefix
+    expect(screen.getByTestId("schema-diff-table-orders")).toHaveTextContent(
+      "varchar(64)",
+    );
+    await user.click(screen.getByTestId("schema-diff-mode-unified"));
+    await user.click(screen.getByTestId("schema-diff-only-changes"));
+    await user.click(screen.getByTestId("schema-diff-mode-split"));
+
+    // Navigate to missing-in-target table and verify clean empty state (no raw DB error in diff)
+    await user.click(screen.getByTestId("schema-diff-next-table"));
+    expect(
+      screen.getByTestId("schema-diff-missing-empty-shipment_events"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByTestId("schema-diff-prev-table"));
+
+    // Promote combined per-table ALTER into governed draft
+    await user.click(screen.getByTestId("schema-diff-create-combined-orders"));
+    await user.click(screen.getByTestId("schema-diff-draft-submit"));
+    await waitFor(() =>
+      expect(mockCreateDraft).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedDiffSha256: diffSha,
+          selectedCombinedTable: "orders",
+          tablePrefix: "ord",
+          tableNames: ["orders"],
+        }),
+      ),
+    );
+    expect(screen.getByTestId("schema-diff-draft-created")).toHaveTextContent(
+      "CHG-2026-0901",
+    );
 
     // Editing prefix immediately invalidates the old result
     await user.clear(screen.getByTestId("schema-diff-table-prefix"));
     expect(screen.queryByTestId("schema-diff-result")).not.toBeInTheDocument();
 
-    // Unfiltered comparison renders nested column type/changes and enables compile-eligible draft
+    // Re-run, switch repair panel to Atomic statements, verify eligible vs preview-only & 409 stale clear
+    await user.click(screen.getByTestId("schema-diff-clear-tables"));
     await user.click(screen.getByTestId("schema-diff-run-button"));
     await waitFor(() =>
       expect(screen.getByTestId("schema-diff-result")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("schema-diff-table-orders")).toHaveTextContent(
-      "varchar(64)",
-    );
-    expect(screen.getByTestId("schema-diff-table-orders")).toHaveTextContent(
-      "column missing in target",
-    );
+    await user.click(screen.getByTestId("schema-diff-ddl-mode-atomic-orders"));
     expect(screen.getByTestId("schema-diff-create-draft-1")).toBeEnabled();
     expect(screen.getByTestId("schema-diff-create-draft-2")).toBeDisabled();
 
@@ -270,7 +403,7 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
     await user.click(screen.getByTestId("schema-diff-draft-submit"));
 
     await waitFor(() =>
-      expect(mockCreateDraft).toHaveBeenCalledWith(
+      expect(mockCreateDraft).toHaveBeenLastCalledWith(
         expect.objectContaining({
           expectedDiffSha256: diffSha,
           selectedStatementOrdinal: 1,
@@ -280,7 +413,6 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
       ),
     );
     expect(screen.getByTestId("schema-diff-stale-banner")).toBeInTheDocument();
-    // Stale 409 clears old diff result so it cannot be resubmitted blindly
     expect(screen.queryByTestId("schema-diff-result")).not.toBeInTheDocument();
   });
 

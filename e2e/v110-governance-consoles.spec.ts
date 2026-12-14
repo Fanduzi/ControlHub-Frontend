@@ -163,9 +163,26 @@ async function installV110MockRoutes(page: Page) {
       });
     }
 
+    if (path.match(/^\/query-targets\/\d+\/schema\/databases$/) && method === "GET") {
+      return json(200, {
+        items: [{ name: "app_db" }],
+        pageInfo: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+      });
+    }
+
+    if (path.match(/^\/query-targets\/\d+\/schema\/objects$/) && method === "GET") {
+      return json(200, {
+        items: [
+          { name: "orders", kind: "table" },
+          { name: "shipment_events", kind: "table" },
+        ],
+        pageInfo: { page: 1, pageSize: 200, totalItems: 2, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+      });
+    }
+
     if (path === "/query/schema-diff" && method === "POST") {
       return json(200, {
-        contractVersion: "v1.10.0-schema-diff-1",
+        contractVersion: "v1",
         engineFamily: "mysql",
         includeDestructive: false,
         source: {
@@ -180,12 +197,12 @@ async function installV110MockRoutes(page: Page) {
           displayName: "prod-mysql",
           engine: "mysql",
           database: "app_db",
-          tableCount: 2,
+          tableCount: 1,
         },
         sourceTruncated: false,
         targetTruncated: false,
         truncated: false,
-        tablesMissingInTarget: 0,
+        tablesMissingInTarget: 1,
         tablesModified: 1,
         tablesExtraInTarget: 0,
         diffSha256: DIFF_SHA,
@@ -195,6 +212,25 @@ async function installV110MockRoutes(page: Page) {
             status: "modified",
             destructive: false,
             summaryMessages: ["1 column added"],
+            sourceCreateSql: [
+              "CREATE TABLE `orders` (",
+              "  `id` bigint NOT NULL,",
+              "  `tracking_code` varchar(64) NULL COMMENT 'Tracking number'",
+              ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;",
+            ].join("\n"),
+            targetCreateSql: [
+              "CREATE TABLE `orders` (",
+              "  `id` bigint NOT NULL",
+              ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;",
+            ].join("\n"),
+            combinedAlter: {
+              sql: "ALTER TABLE `orders`\n  ADD COLUMN `tracking_code` varchar(64) NULL COMMENT 'Tracking number' AFTER `id`",
+              clauseCount: 1,
+              destructive: false,
+              risky: false,
+              compileEligible: true,
+              suggestedExecutionMode: "mysql_inplace",
+            },
             columnDiffs: [
               {
                 columnName: "tracking_code",
@@ -205,6 +241,13 @@ async function installV110MockRoutes(page: Page) {
                 risky: false,
               },
             ],
+          },
+          {
+            tableName: "shipment_events",
+            status: "missing_in_target",
+            destructive: false,
+            summaryMessages: ["table missing in target"],
+            sourceCreateSql: "CREATE TABLE `shipment_events` (\n  `id` bigint NOT NULL\n) ENGINE=InnoDB;",
           },
         ],
         statements: [
@@ -700,11 +743,22 @@ for (const locale of ["en", "zh-CN"] as const) {
       }
       await installV110MockRoutes(page);
 
-      // 1. /databases/schema-diff
+      // 1. /databases/schema-diff (GitHub Split/Unified DDL diff + Combined ALTER + Atomic draft)
       await page.goto("/databases/schema-diff");
       await expect(page.getByTestId("schema-diff-workbench")).toBeVisible();
       await page.getByTestId("schema-diff-run-button").click();
       await expect(page.getByTestId("schema-diff-table-orders")).toBeVisible();
+      await expect(
+        page.getByTestId("schema-diff-create-combined-orders"),
+      ).toBeEnabled();
+      await page.getByTestId("schema-diff-mode-unified").click();
+      await page.getByTestId("schema-diff-mode-split").click();
+      await page.getByTestId("schema-diff-next-table").click();
+      await expect(
+        page.getByTestId("schema-diff-missing-empty-shipment_events"),
+      ).toBeVisible();
+      await page.getByTestId("schema-diff-prev-table").click();
+      await page.getByTestId("schema-diff-ddl-mode-atomic-orders").click();
       await expect(
         page.getByTestId("schema-diff-create-draft-2"),
       ).toBeDisabled();
