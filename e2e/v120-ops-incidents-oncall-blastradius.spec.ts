@@ -352,6 +352,15 @@ test.describe("v1.2.0 Company Ops: Incidents, On-Call, Alert Integrations, Blast
       await schedDialog
         .getByTestId("oncall-schedule-timezone-select")
         .selectOption("Asia/Shanghai");
+      // Anchor the rotation 2 days in the past so the schedule always has an
+      // active current shift regardless of UTC wall-clock hour (defaults to
+      // today 09:00 Asia/Shanghai, which is in the future between 00:00Z-01:00Z).
+      const rotationStartDate = new Date(Date.now() - 2 * 86_400_000)
+        .toISOString()
+        .slice(0, 10);
+      await schedDialog
+        .getByTestId("oncall-schedule-start-date-input")
+        .fill(rotationStartDate);
       await schedDialog
         .getByTestId("oncall-schedule-member-select")
         .selectOption(String(adminUser!.id));
