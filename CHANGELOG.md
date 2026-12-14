@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-15
+
+### Added
+- **GitHub PR-Style Schema Diff Workbench & Per-Table Repair `ALTER TABLE` (`/databases/schema-diff`)**:
+  - Added pure TypeScript zero-dependency line + inline-token DDL diff engine (`lib/sql-line-diff.ts`) powering GitHub-style **Split** and **Unified** side-by-side `CREATE TABLE` diffs with dual line numbers, `+N / -M` change counts, inline token highlights, **Only diff lines** filter, and clean empty states for missing/extra tables.
+  - Added searchable left diffed-table navigation sidebar (`M`/`A`/`D` status dots), `Prev / Next` controls, `↑`/`↓` keyboard switching, **By table / All tables** display switcher, live database/schema dropdowns with manual fallback, and an optional **Table Scope Picker** pushing `tableNames[]` into live catalog comparison.
+  - Placed the per-table **Repair DDL** panel directly beneath each table diff with **Combined `ALTER TABLE` / Atomic Statements** toggle, one-click **Copy DDL**, and one-click **Create Combined ALTER Draft** (`selectedCombinedTable` + `tablePrefix`/`tableNames` bound to `expectedDiffSha256`), preserving zero new npm dependencies and `INITIAL_JS_COUNT <= 7`.
+
 ## [1.10.0] - 2026-12-14
 
 ### Added

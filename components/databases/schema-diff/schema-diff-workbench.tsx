@@ -6,18 +6,26 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Database,
   ExternalLink,
-  FileCode2,
+  Layers,
+  ListFilter,
   Loader2,
-  ShieldAlert,
+  Search,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
+import {
+  SqlCodeDiffView,
+  type SqlDiffDisplayMode,
+} from "@/components/databases/schema-diff/sql-code-diff-view";
+import { TableRepairDdlPanel } from "@/components/databases/schema-diff/table-repair-ddl-panel";
+import { TableScopePicker } from "@/components/databases/schema-diff/table-scope-picker";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -32,6 +40,10 @@ import { Textarea } from "@/components/ui/textarea";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
+import {
+  getSchemaDatabases,
+  getSchemaSchemas,
+} from "@/services/query-schema";
 import { getQueryTargets } from "@/services/query-targets";
 import { listPublicTeams } from "@/services/teams";
 import {
@@ -42,19 +54,31 @@ import type { ChangeRiskLevel } from "@/types/change";
 import type { QueryTarget } from "@/types/query-target";
 import type { TeamSummary } from "@/types/team";
 import type {
-  SchemaDiffColumnMeta,
   SchemaDiffCreateChangeResponse,
   SchemaDiffResponse,
   SchemaDiffSynthesizedStatement,
+  SchemaDiffTableDiff,
 } from "@/types/v110-schema-diff";
 
 const MAX_TARGET_PAGES = 10;
 
-type DraftSnapshot = {
-  diff: SchemaDiffResponse;
-  statement: SchemaDiffSynthesizedStatement;
-  usedPrefix: boolean;
-};
+type DraftSnapshot =
+  | {
+      kind: "atomic";
+      diff: SchemaDiffResponse;
+      statement: SchemaDiffSynthesizedStatement;
+      tablePrefix: string;
+      tableNames: string[];
+    }
+  | {
+      kind: "combined";
+      diff: SchemaDiffResponse;
+      tableDiff: SchemaDiffTableDiff;
+      sql: string;
+      risky: boolean;
+      tablePrefix: string;
+      tableNames: string[];
+    };
 
 function isSQLSchemaDiffTarget(target: QueryTarget): boolean {
   const engine = target.connectionContext.engine.toLowerCase();
@@ -74,16 +98,18 @@ function defaultDatabaseForTarget(target?: QueryTarget): string {
   return "";
 }
 
-function defaultSchemaForTarget(target?: QueryTarget): string {
+function defaultSchemaForTarget(target?: QueryTarget, dbName?: string): string {
   if (!target) return "";
   if (target.connectionContext.engine.toLowerCase() !== "postgresql") return "";
+  const trimmedDb = dbName?.trim() ?? "";
+  if (trimmedDb) {
+    const matched = target.connections?.find(
+      (c) => c.database.trim() === trimmedDb && c.defaultSchema.trim() !== "",
+    );
+    if (matched) return matched.defaultSchema;
+  }
   const first = target.connections?.find((c) => c.defaultSchema.trim() !== "");
   return first?.defaultSchema || "public";
-}
-
-function formatColType(meta?: SchemaDiffColumnMeta): string {
-  if (!meta) return "";
-  return meta.columnType || meta.dataType || "";
 }
 
 async function listAllSQLTargets(): Promise<QueryTarget[]> {
@@ -100,6 +126,18 @@ async function listAllSQLTargets(): Promise<QueryTarget[]> {
   return collected.filter(isSQLSchemaDiffTarget);
 }
 
+function isInteractiveInputFocused(): boolean {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName.toLowerCase();
+  return (
+    tag === "input" ||
+    tag === "textarea" ||
+    tag === "select" ||
+    (el as HTMLElement).isContentEditable
+  );
+}
+
 export function SchemaDiffWorkbench() {
   const t = useTranslations("schemaDiff");
   const tErrors = useTranslations("errors");
@@ -110,23 +148,55 @@ export function SchemaDiffWorkbench() {
   const [targets, setTargets] = useState<QueryTarget[]>([]);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [bootLoading, setBootLoading] = useState(true);
-  const [bootError, setBootError] = useState<string | null>(null);
+  const [bootRawError, setBootRawError] = useState<unknown>(null);
 
   const [sourceTargetId, setSourceTargetId] = useState<number>(0);
   const [sourceDatabase, setSourceDatabase] = useState("");
   const [sourceSchema, setSourceSchema] = useState("");
+  const [sourceDbState, setSourceDbState] = useState<{
+    targetId: number;
+    items: string[];
+  }>({ targetId: 0, items: [] });
+  const [sourceSchemaState, setSourceSchemaState] = useState<{
+    key: string;
+    items: string[];
+  }>({ key: "", items: [] });
+  const [sourceDbManual, setSourceDbManual] = useState(false);
+  const [sourceSchemaManual, setSourceSchemaManual] = useState(false);
+
   const [targetTargetId, setTargetTargetId] = useState<number>(0);
   const [targetDatabase, setTargetDatabase] = useState("");
   const [targetSchema, setTargetSchema] = useState("");
+  const [targetDbState, setTargetDbState] = useState<{
+    targetId: number;
+    items: string[];
+  }>({ targetId: 0, items: [] });
+  const [targetSchemaState, setTargetSchemaState] = useState<{
+    key: string;
+    items: string[];
+  }>({ key: "", items: [] });
+  const [targetDbManual, setTargetDbManual] = useState(false);
+  const [targetSchemaManual, setTargetSchemaManual] = useState(false);
+
   const [tablePrefix, setTablePrefix] = useState("");
+  const [selectedTableNames, setSelectedTableNames] = useState<string[]>([]);
   const [includeDestructive, setIncludeDestructive] = useState(false);
 
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [diffResult, setDiffResult] = useState<SchemaDiffResponse | null>(null);
-  const [diffUsedPrefix, setDiffUsedPrefix] = useState(false);
+  const [diffScopePrefix, setDiffScopePrefix] = useState("");
+  const [diffScopeTables, setDiffScopeTables] = useState<string[]>([]);
   const [staleHint, setStaleHint] = useState(false);
 
+  // GitHub PR Diff browsing state
+  const [viewMode, setViewMode] = useState<"single" | "all">("single");
+  const [displayMode, setDisplayMode] = useState<SqlDiffDisplayMode>("split");
+  const [onlyChanges, setOnlyChanges] = useState(false);
+  const [tableFilterQuery, setTableFilterQuery] = useState("");
+  const [activeTableName, setActiveTableName] = useState<string>("");
+
+  // Governed Draft modal state
   const [draftSnapshot, setDraftSnapshot] = useState<DraftSnapshot | null>(
     null,
   );
@@ -155,7 +225,7 @@ export function SchemaDiffWorkbench() {
   useEffect(() => {
     let active = true;
     setBootLoading(true);
-    setBootError(null);
+    setBootRawError(null);
     void Promise.all([
       listAllSQLTargets(),
       listPublicTeams().catch(() => ({ items: [] as TeamSummary[] })),
@@ -167,21 +237,19 @@ export function SchemaDiffWorkbench() {
         if (sqlTargets.length > 0) {
           const src = sqlTargets[0];
           const dst = sqlTargets.length > 1 ? sqlTargets[1] : sqlTargets[0];
+          const srcDb = defaultDatabaseForTarget(src);
+          const dstDb = defaultDatabaseForTarget(dst);
           setSourceTargetId(src.resourceId);
-          setSourceDatabase(defaultDatabaseForTarget(src));
-          setSourceSchema(defaultSchemaForTarget(src));
+          setSourceDatabase(srcDb);
+          setSourceSchema(defaultSchemaForTarget(src, srcDb));
           setTargetTargetId(dst.resourceId);
-          setTargetDatabase(defaultDatabaseForTarget(dst));
-          setTargetSchema(defaultSchemaForTarget(dst));
+          setTargetDatabase(dstDb);
+          setTargetSchema(defaultSchemaForTarget(dst, dstDb));
         }
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setBootError(
-          err instanceof ApiError
-            ? controlledErrorCopy(tErrors, err)
-            : tErrors("unavailable"),
-        );
+        setBootRawError(err ?? true);
       })
       .finally(() => {
         if (active) setBootLoading(false);
@@ -189,7 +257,14 @@ export function SchemaDiffWorkbench() {
     return () => {
       active = false;
     };
-  }, [tErrors]);
+  }, []);
+
+  const bootError = useMemo(() => {
+    if (!bootRawError) return null;
+    return bootRawError instanceof ApiError
+      ? controlledErrorCopy(tErrors, bootRawError)
+      : tErrors("unavailable");
+  }, [bootRawError, tErrors]);
 
   const sourceTarget = useMemo(
     () => targets.find((item) => item.resourceId === sourceTargetId),
@@ -205,13 +280,204 @@ export function SchemaDiffWorkbench() {
   const targetIsPG =
     targetTarget?.connectionContext.engine.toLowerCase() === "postgresql";
 
+  const sourceSchemaKey = `${sourceTargetId}:${sourceDatabase.trim()}`;
+  const targetSchemaKey = `${targetTargetId}:${targetDatabase.trim()}`;
+
+  const sourceDbOptions = useMemo(
+    () => (sourceDbState.targetId === sourceTargetId ? sourceDbState.items : []),
+    [sourceDbState, sourceTargetId],
+  );
+  const targetDbOptions = useMemo(
+    () => (targetDbState.targetId === targetTargetId ? targetDbState.items : []),
+    [targetDbState, targetTargetId],
+  );
+  const sourceSchemaOptions = useMemo(
+    () =>
+      sourceSchemaState.key === sourceSchemaKey ? sourceSchemaState.items : [],
+    [sourceSchemaState, sourceSchemaKey],
+  );
+  const targetSchemaOptions = useMemo(
+    () =>
+      targetSchemaState.key === targetSchemaKey ? targetSchemaState.items : [],
+    [targetSchemaState, targetSchemaKey],
+  );
+
+  // Live database dropdown suggestions for Source target (keyed by targetId)
+  useEffect(() => {
+    if (!canRunDiff || !sourceTargetId) {
+      setSourceDbState({ targetId: 0, items: [] });
+      return;
+    }
+    setSourceDbState({ targetId: sourceTargetId, items: [] });
+    const controller = new AbortController();
+    void getSchemaDatabases(sourceTargetId, {
+      page: 1,
+      pageSize: 100,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const names = (res.items ?? []).map((item) => item.name);
+        setSourceDbState({ targetId: sourceTargetId, items: names });
+        setSourceDatabase((cur) => (cur.trim() ? cur : (names[0] ?? "")));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSourceDbState({ targetId: sourceTargetId, items: [] });
+        }
+      });
+    return () => controller.abort();
+  }, [canRunDiff, sourceTargetId]);
+
+  // Live database dropdown suggestions for Target target (keyed by targetId)
+  useEffect(() => {
+    if (!canRunDiff || !targetTargetId) {
+      setTargetDbState({ targetId: 0, items: [] });
+      return;
+    }
+    setTargetDbState({ targetId: targetTargetId, items: [] });
+    const controller = new AbortController();
+    void getSchemaDatabases(targetTargetId, {
+      page: 1,
+      pageSize: 100,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const names = (res.items ?? []).map((item) => item.name);
+        setTargetDbState({ targetId: targetTargetId, items: names });
+        setTargetDatabase((cur) => (cur.trim() ? cur : (names[0] ?? "")));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setTargetDbState({ targetId: targetTargetId, items: [] });
+        }
+      });
+    return () => controller.abort();
+  }, [canRunDiff, targetTargetId]);
+
+  // Live PG schema suggestions for Source (keyed by targetId:database)
+  useEffect(() => {
+    if (!canRunDiff || !sourceTargetId || !sourceIsPG || !sourceDatabase.trim()) {
+      setSourceSchemaState({ key: "", items: [] });
+      return;
+    }
+    const key = `${sourceTargetId}:${sourceDatabase.trim()}`;
+    setSourceSchemaState({ key, items: [] });
+    const controller = new AbortController();
+    void getSchemaSchemas(sourceTargetId, {
+      database: sourceDatabase.trim(),
+      page: 1,
+      pageSize: 100,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const names = (res.items ?? []).map((item) => item.name);
+        setSourceSchemaState({ key, items: names });
+        setSourceSchema((cur) => (cur.trim() ? cur : (names[0] ?? "")));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setSourceSchemaState({ key, items: [] });
+        }
+      });
+    return () => controller.abort();
+  }, [canRunDiff, sourceTargetId, sourceIsPG, sourceDatabase]);
+
+  // Live PG schema suggestions for Target (keyed by targetId:database)
+  useEffect(() => {
+    if (!canRunDiff || !targetTargetId || !targetIsPG || !targetDatabase.trim()) {
+      setTargetSchemaState({ key: "", items: [] });
+      return;
+    }
+    const key = `${targetTargetId}:${targetDatabase.trim()}`;
+    setTargetSchemaState({ key, items: [] });
+    const controller = new AbortController();
+    void getSchemaSchemas(targetTargetId, {
+      database: targetDatabase.trim(),
+      page: 1,
+      pageSize: 100,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const names = (res.items ?? []).map((item) => item.name);
+        setTargetSchemaState({ key, items: names });
+        setTargetSchema((cur) => (cur.trim() ? cur : (names[0] ?? "")));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setTargetSchemaState({ key, items: [] });
+        }
+      });
+    return () => controller.abort();
+  }, [canRunDiff, targetTargetId, targetIsPG, targetDatabase]);
+
+  const filteredTableDiffs = useMemo(() => {
+    const all = diffResult?.tableDiffs ?? [];
+    const q = tableFilterQuery.trim().toLowerCase();
+    if (!q) return all;
+    return all.filter((td) => td.tableName.toLowerCase().includes(q));
+  }, [diffResult, tableFilterQuery]);
+
+  const activeTableIndex = useMemo(() => {
+    if (filteredTableDiffs.length === 0) return -1;
+    const found = filteredTableDiffs.findIndex(
+      (td) => td.tableName === activeTableName,
+    );
+    return found >= 0 ? found : 0;
+  }, [filteredTableDiffs, activeTableName]);
+
+  const activeTableDiff =
+    activeTableIndex >= 0 ? filteredTableDiffs[activeTableIndex] : null;
+
+  const statementsByTable = useMemo(() => {
+    const map = new Map<string, SchemaDiffSynthesizedStatement[]>();
+    for (const stmt of diffResult?.statements ?? []) {
+      const list = map.get(stmt.tableName) ?? [];
+      list.push(stmt);
+      map.set(stmt.tableName, list);
+    }
+    return map;
+  }, [diffResult]);
+
+  // Keyboard ↑ / ↓ navigation across diffed tables (GitHub PR / reference UX)
+  useEffect(() => {
+    if (
+      !diffResult ||
+      filteredTableDiffs.length <= 1 ||
+      viewMode !== "single" ||
+      draftSnapshot !== null
+    ) {
+      return;
+    }
+    function onKeyDown(ev: KeyboardEvent) {
+      if (isInteractiveInputFocused()) return;
+      if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
+        ev.preventDefault();
+        const delta = ev.key === "ArrowDown" ? 1 : -1;
+        const nextIdx =
+          (activeTableIndex + delta + filteredTableDiffs.length) %
+          filteredTableDiffs.length;
+        setActiveTableName(filteredTableDiffs[nextIdx].tableName);
+      }
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [diffResult, filteredTableDiffs, activeTableIndex, viewMode, draftSnapshot]);
+
   function invalidateDiffState() {
     diffAttemptRef.current += 1;
     setDiffLoading(false);
     setDiffError(null);
     setDiffResult(null);
-    setDiffUsedPrefix(false);
+    setDiffScopePrefix("");
+    setDiffScopeTables([]);
+    setActiveTableName("");
+    setTableFilterQuery("");
     setStaleHint(false);
+    setCreatedDraft(null);
     setDraftSnapshot(null);
     setDraftError(null);
   }
@@ -220,16 +486,62 @@ export function SchemaDiffWorkbench() {
     invalidateDiffState();
     setSourceTargetId(nextId);
     const chosen = targets.find((item) => item.resourceId === nextId);
-    setSourceDatabase(defaultDatabaseForTarget(chosen));
-    setSourceSchema(defaultSchemaForTarget(chosen));
+    const nextDb = defaultDatabaseForTarget(chosen);
+    setSourceDatabase(nextDb);
+    setSourceSchema(defaultSchemaForTarget(chosen, nextDb));
+    setSourceDbManual(false);
+    setSourceSchemaManual(false);
+    setSelectedTableNames([]);
   }
 
   function handleTargetTargetChange(nextId: number) {
     invalidateDiffState();
     setTargetTargetId(nextId);
     const chosen = targets.find((item) => item.resourceId === nextId);
-    setTargetDatabase(defaultDatabaseForTarget(chosen));
-    setTargetSchema(defaultSchemaForTarget(chosen));
+    const nextDb = defaultDatabaseForTarget(chosen);
+    setTargetDatabase(nextDb);
+    setTargetSchema(defaultSchemaForTarget(chosen, nextDb));
+    setTargetDbManual(false);
+    setTargetSchemaManual(false);
+  }
+
+  function handleSourceDatabaseChange(nextDb: string) {
+    invalidateDiffState();
+    setSourceDatabase(nextDb);
+    if (sourceIsPG) {
+      setSourceSchema(defaultSchemaForTarget(sourceTarget, nextDb));
+      setSourceSchemaManual(false);
+    }
+    setSelectedTableNames([]);
+  }
+
+  function handleTargetDatabaseChange(nextDb: string) {
+    invalidateDiffState();
+    setTargetDatabase(nextDb);
+    if (targetIsPG) {
+      setTargetSchema(defaultSchemaForTarget(targetTarget, nextDb));
+      setTargetSchemaManual(false);
+    }
+  }
+
+  function handleSwapEndpoints() {
+    invalidateDiffState();
+    const prevSrcId = sourceTargetId;
+    const prevSrcDb = sourceDatabase;
+    const prevSrcSc = sourceSchema;
+    const prevSrcDbManual = sourceDbManual;
+    const prevSrcScManual = sourceSchemaManual;
+    setSourceTargetId(targetTargetId);
+    setSourceDatabase(targetDatabase);
+    setSourceSchema(targetSchema);
+    setSourceDbManual(targetDbManual);
+    setSourceSchemaManual(targetSchemaManual);
+    setTargetTargetId(prevSrcId);
+    setTargetDatabase(prevSrcDb);
+    setTargetSchema(prevSrcSc);
+    setTargetDbManual(prevSrcDbManual);
+    setTargetSchemaManual(prevSrcScManual);
+    setSelectedTableNames([]);
   }
 
   async function handleRunDiff() {
@@ -244,10 +556,14 @@ export function SchemaDiffWorkbench() {
     }
     const attempt = ++diffAttemptRef.current;
     const trimmedPrefix = tablePrefix.trim();
+    const pickedTables = [...selectedTableNames];
     setDiffLoading(true);
     setDiffError(null);
     setDiffResult(null);
-    setDiffUsedPrefix(false);
+    setDiffScopePrefix("");
+    setDiffScopeTables([]);
+    setActiveTableName("");
+    setTableFilterQuery("");
     setStaleHint(false);
     setCreatedDraft(null);
     setDraftSnapshot(null);
@@ -266,14 +582,18 @@ export function SchemaDiffWorkbench() {
           : {}),
         includeDestructive,
         ...(trimmedPrefix ? { tablePrefix: trimmedPrefix } : {}),
+        ...(pickedTables.length > 0 ? { tableNames: pickedTables } : {}),
       });
       if (!mountedRef.current || attempt !== diffAttemptRef.current) return;
       setDiffResult(result);
-      setDiffUsedPrefix(trimmedPrefix.length > 0);
+      setDiffScopePrefix(trimmedPrefix);
+      setDiffScopeTables(pickedTables);
+      setActiveTableName(result.tableDiffs[0]?.tableName ?? "");
     } catch (err: unknown) {
       if (!mountedRef.current || attempt !== diffAttemptRef.current) return;
       setDiffResult(null);
-      setDiffUsedPrefix(false);
+      setDiffScopePrefix("");
+      setDiffScopeTables([]);
       setDiffError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
@@ -286,21 +606,22 @@ export function SchemaDiffWorkbench() {
     }
   }
 
-  function openCreateDraftModal(stmt: SchemaDiffSynthesizedStatement) {
+  function openAtomicDraftModal(stmt: SchemaDiffSynthesizedStatement) {
     if (
       !canRunDiff ||
       !diffResult ||
       diffLoading ||
       diffResult.truncated ||
-      diffUsedPrefix ||
       !stmt.compileEligible
     ) {
       return;
     }
     setDraftSnapshot({
+      kind: "atomic",
       diff: diffResult,
       statement: stmt,
-      usedPrefix: diffUsedPrefix,
+      tablePrefix: diffScopePrefix,
+      tableNames: diffScopeTables,
     });
     setDraftError(null);
     setDraftTitle(
@@ -314,12 +635,60 @@ export function SchemaDiffWorkbench() {
     setDraftTeamId(teams[0] ? String(teams[0].id) : "");
   }
 
+  function openCombinedDraftModal(td: SchemaDiffTableDiff) {
+    if (
+      !canRunDiff ||
+      !diffResult ||
+      diffLoading ||
+      diffResult.truncated ||
+      !td.combinedAlter ||
+      !td.combinedAlter.compileEligible
+    ) {
+      return;
+    }
+    setDraftSnapshot({
+      kind: "combined",
+      diff: diffResult,
+      tableDiff: td,
+      sql: td.combinedAlter.sql,
+      risky: td.combinedAlter.risky,
+      tablePrefix: diffScopePrefix,
+      tableNames: diffScopeTables,
+    });
+    setDraftError(null);
+    setDraftTitle(
+      `Schema diff: combined ALTER on ${td.tableName}`.slice(0, 240),
+    );
+    setDraftDescription(
+      `Combined per-table repair ALTER synthesized from live Schema Diff (${diffResult.source.database} -> ${diffResult.target.database}).`,
+    );
+    setDraftRollbackPlan("");
+    setDraftRiskLevel(
+      td.combinedAlter.destructive || td.combinedAlter.risky ? "high" : "medium",
+    );
+    setDraftTeamId(teams[0] ? String(teams[0].id) : "");
+  }
+
   async function handleCreateDraft() {
     if (!draftSnapshot || draftSubmitting) return;
-    const { diff, statement, usedPrefix } = draftSnapshot;
-    if (usedPrefix || diff.truncated || !statement.compileEligible) return;
+    const { diff, tablePrefix: snapPrefix, tableNames: snapTables } =
+      draftSnapshot;
+    if (diff.truncated) return;
+    if (
+      draftSnapshot.kind === "atomic" &&
+      !draftSnapshot.statement.compileEligible
+    ) {
+      return;
+    }
+    if (
+      draftSnapshot.kind === "combined" &&
+      !draftSnapshot.tableDiff.combinedAlter?.compileEligible
+    ) {
+      return;
+    }
     setDraftSubmitting(true);
     setDraftError(null);
+    setCreatedDraft(null);
     try {
       const response = await createChangeFromSchemaDiff({
         sourceTargetId: diff.source.targetResourceId,
@@ -329,8 +698,12 @@ export function SchemaDiffWorkbench() {
         targetDatabase: diff.target.database,
         ...(diff.target.schema ? { targetSchema: diff.target.schema } : {}),
         includeDestructive: diff.includeDestructive,
+        ...(snapPrefix ? { tablePrefix: snapPrefix } : {}),
+        ...(snapTables.length > 0 ? { tableNames: snapTables } : {}),
         expectedDiffSha256: diff.diffSha256,
-        selectedStatementOrdinal: statement.ordinal,
+        ...(draftSnapshot.kind === "combined"
+          ? { selectedCombinedTable: draftSnapshot.tableDiff.tableName }
+          : { selectedStatementOrdinal: draftSnapshot.statement.ordinal }),
         ...(draftTitle.trim() ? { title: draftTitle.trim() } : {}),
         ...(draftDescription.trim()
           ? { description: draftDescription.trim() }
@@ -348,7 +721,9 @@ export function SchemaDiffWorkbench() {
       if (!mountedRef.current) return;
       if (err instanceof ApiError && err.code === "schema_diff_stale") {
         setDiffResult(null);
-        setDiffUsedPrefix(false);
+        setDiffScopePrefix("");
+        setDiffScopeTables([]);
+        setActiveTableName("");
         setDraftSnapshot(null);
         setStaleHint(true);
       }
@@ -364,8 +739,35 @@ export function SchemaDiffWorkbench() {
     }
   }
 
+  function stepTable(delta: number) {
+    if (filteredTableDiffs.length === 0) return;
+    const nextIdx =
+      (activeTableIndex + delta + filteredTableDiffs.length) %
+      filteredTableDiffs.length;
+    setActiveTableName(filteredTableDiffs[nextIdx].tableName);
+  }
+
+  const sourceLabel = diffResult
+    ? `${diffResult.source.displayName || `#${diffResult.source.targetResourceId}`} · ${diffResult.source.database}${diffResult.source.schema ? `.${diffResult.source.schema}` : ""}`
+    : "";
+  const targetLabel = diffResult
+    ? `${diffResult.target.displayName || `#${diffResult.target.targetResourceId}`} · ${diffResult.target.database}${diffResult.target.schema ? `.${diffResult.target.schema}` : ""}`
+    : "";
+
+  const sourceSelectOptions = useMemo(() => {
+    const merged = new Set(sourceDbOptions);
+    if (sourceDatabase.trim()) merged.add(sourceDatabase.trim());
+    return Array.from(merged);
+  }, [sourceDbOptions, sourceDatabase]);
+
+  const targetSelectOptions = useMemo(() => {
+    const merged = new Set(targetDbOptions);
+    if (targetDatabase.trim()) merged.add(targetDatabase.trim());
+    return Array.from(merged);
+  }, [targetDbOptions, targetDatabase]);
+
   return (
-    <div className="space-y-6" data-testid="schema-diff-workbench">
+    <div className="space-y-5" data-testid="schema-diff-workbench">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PageHeader
           eyebrow={t("eyebrow")}
@@ -400,200 +802,374 @@ export function SchemaDiffWorkbench() {
         </div>
       ) : null}
 
-      {createdDraft ? (
-        <div
-          role="status"
-          data-testid="schema-diff-draft-created"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-800 dark:text-emerald-200"
-        >
-          <span className="inline-flex items-center gap-2 font-medium">
-            <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-            {t("draftCreated", { key: createdDraft.change.changeKey })}
-          </span>
-          <Link
-            href={`/changes/${createdDraft.change.id}`}
-            data-testid="schema-diff-open-change-link"
-            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-background px-2.5 py-1 text-xs font-medium text-foreground hover:bg-accent"
-          >
-            {t("openChange")}
-            <ExternalLink className="size-3" aria-hidden />
-          </Link>
-        </div>
-      ) : null}
-
-      {bootLoading ? (
-        <div className="flex h-48 items-center justify-center rounded-xl border border-border bg-card">
-          <Loader2
-            className="size-5 animate-spin text-muted-foreground"
-            aria-hidden
+      {/* Endpoint & Table Scope Selector Card */}
+      <section className="space-y-4 rounded-xl border border-border bg-card p-5">
+        {bootLoading ? (
+          <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+            {t("runningDiff")}
+          </div>
+        ) : targets.length === 0 ? (
+          <EmptyState
+            icon={<Database className="size-5" aria-hidden />}
+            title={t("noTargets")}
+            description={t("emptyDescription")}
           />
-        </div>
-      ) : targets.length === 0 ? (
-        <EmptyState title={t("noTargets")} description={t("emptyDescription")} />
-      ) : (
-        <div className="rounded-xl border border-border bg-card p-5 space-y-5">
-          <div className="grid gap-5 lg:grid-cols-2">
-            <div className="space-y-3 rounded-lg border border-border bg-background p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <Database className="size-4 text-primary" aria-hidden />
-                {t("sourceTitle")}
-              </div>
-              <label className="block space-y-1 text-xs font-medium text-foreground">
-                <span>{t("targetLabel")}</span>
-                <select
-                  data-testid="schema-diff-source-target"
-                  value={sourceTargetId}
-                  onChange={(e) =>
-                    handleSourceTargetChange(Number(e.target.value))
-                  }
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                >
-                  {targets.map((item) => (
-                    <option key={item.resourceId} value={item.resourceId}>
-                      {item.displayName} ({item.connectionContext.engine} ·{" "}
-                      {item.connectionContext.environment})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium text-foreground">
-                  <span>{t("databaseLabel")}</span>
-                  <Input
-                    data-testid="schema-diff-source-db"
-                    value={sourceDatabase}
-                    onChange={(e) => {
-                      invalidateDiffState();
-                      setSourceDatabase(e.target.value);
-                    }}
-                    placeholder={t("databasePlaceholder")}
-                  />
+        ) : (
+          <>
+            <div className="grid gap-4 lg:grid-cols-[1fr_auto_1fr] lg:items-stretch">
+              {/* Source Endpoint */}
+              <div className="space-y-3 rounded-lg border border-border bg-background/60 p-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Database className="size-4 text-primary" aria-hidden />
+                  {t("sourceTitle")}
+                </h2>
+                <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                  <span>{t("targetLabel")}</span>
+                  <select
+                    data-testid="schema-diff-source-target"
+                    value={sourceTargetId}
+                    onChange={(e) =>
+                      handleSourceTargetChange(Number(e.target.value))
+                    }
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  >
+                    {targets.map((item) => (
+                      <option key={item.resourceId} value={item.resourceId}>
+                        {item.displayName || item.resourceName} (
+                        {item.connectionContext.engine} ·{" "}
+                        {item.connectionContext.environment})
+                      </option>
+                    ))}
+                  </select>
                 </label>
-                {sourceIsPG ? (
-                  <label className="block space-y-1 text-xs font-medium text-foreground">
-                    <span>{t("schemaLabel")}</span>
-                    <Input
-                      data-testid="schema-diff-source-schema"
-                      value={sourceSchema}
-                      onChange={(e) => {
-                        invalidateDiffState();
-                        setSourceSchema(e.target.value);
-                      }}
-                      placeholder={t("schemaPlaceholder")}
-                    />
-                  </label>
-                ) : null}
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                      <label htmlFor="schema-diff-source-database">
+                        {t("databaseLabel")}
+                      </label>
+                      {sourceDbOptions.length > 0 ? (
+                        <button
+                          type="button"
+                          data-testid="schema-diff-source-database-manual-toggle"
+                          onClick={() => setSourceDbManual((v) => !v)}
+                          className="text-[11px] font-normal text-primary hover:underline"
+                        >
+                          {sourceDbManual
+                            ? t("selectFromListToggle")
+                            : t("manualInputToggle")}
+                        </button>
+                      ) : null}
+                    </div>
+                    {sourceDbOptions.length > 0 && !sourceDbManual ? (
+                      <select
+                        id="schema-diff-source-database"
+                        data-testid="schema-diff-source-database"
+                        value={sourceDatabase}
+                        onChange={(e) =>
+                          handleSourceDatabaseChange(e.target.value)
+                        }
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                      >
+                        {sourceSelectOptions.map((db) => (
+                          <option key={db} value={db}>
+                            {db}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Input
+                        id="schema-diff-source-database"
+                        data-testid="schema-diff-source-database"
+                        value={sourceDatabase}
+                        placeholder={t("databasePlaceholder")}
+                        onChange={(e) =>
+                          handleSourceDatabaseChange(e.target.value)
+                        }
+                      />
+                    )}
+                  </div>
+
+                  {sourceIsPG ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                        <label htmlFor="schema-diff-source-schema">
+                          {t("schemaLabel")}
+                        </label>
+                        {sourceSchemaOptions.length > 0 ? (
+                          <button
+                            type="button"
+                            data-testid="schema-diff-source-schema-manual-toggle"
+                            onClick={() => setSourceSchemaManual((v) => !v)}
+                            className="text-[11px] font-normal text-primary hover:underline"
+                          >
+                            {sourceSchemaManual
+                              ? t("selectFromListToggle")
+                              : t("manualInputToggle")}
+                          </button>
+                        ) : null}
+                      </div>
+                      {sourceSchemaOptions.length > 0 && !sourceSchemaManual ? (
+                        <select
+                          id="schema-diff-source-schema"
+                          data-testid="schema-diff-source-schema"
+                          value={sourceSchema}
+                          onChange={(e) => {
+                            invalidateDiffState();
+                            setSourceSchema(e.target.value);
+                            setSelectedTableNames([]);
+                          }}
+                          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                        >
+                          {Array.from(
+                            new Set([
+                              ...sourceSchemaOptions,
+                              ...(sourceSchema.trim() ? [sourceSchema.trim()] : []),
+                            ]),
+                          ).map((sc) => (
+                            <option key={sc} value={sc}>
+                              {sc}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Input
+                          id="schema-diff-source-schema"
+                          data-testid="schema-diff-source-schema"
+                          value={sourceSchema}
+                          placeholder={t("schemaPlaceholder")}
+                          onChange={(e) => {
+                            invalidateDiffState();
+                            setSourceSchema(e.target.value);
+                            setSelectedTableNames([]);
+                          }}
+                        />
+                      )}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+
+              {/* Swap Direction Button */}
+              <div className="flex items-center justify-center">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  title={t("swapEndpoints")}
+                  aria-label={t("swapEndpoints")}
+                  data-testid="schema-diff-swap-endpoints"
+                  onClick={handleSwapEndpoints}
+                >
+                  <ArrowRightLeft className="size-4" aria-hidden />
+                </Button>
+              </div>
+
+              {/* Target Endpoint */}
+              <div className="space-y-3 rounded-lg border border-border bg-background/60 p-4">
+                <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Database className="size-4 text-muted-foreground" aria-hidden />
+                  {t("targetTitle")}
+                </h2>
+                <label className="block space-y-1 text-xs font-medium text-muted-foreground">
+                  <span>{t("targetLabel")}</span>
+                  <select
+                    data-testid="schema-diff-target-target"
+                    value={targetTargetId}
+                    onChange={(e) =>
+                      handleTargetTargetChange(Number(e.target.value))
+                    }
+                    className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                  >
+                    {targets.map((item) => (
+                      <option key={item.resourceId} value={item.resourceId}>
+                        {item.displayName || item.resourceName} (
+                        {item.connectionContext.engine} ·{" "}
+                        {item.connectionContext.environment})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                      <label htmlFor="schema-diff-target-database">
+                        {t("databaseLabel")}
+                      </label>
+                      {targetDbOptions.length > 0 ? (
+                        <button
+                          type="button"
+                          data-testid="schema-diff-target-database-manual-toggle"
+                          onClick={() => setTargetDbManual((v) => !v)}
+                          className="text-[11px] font-normal text-primary hover:underline"
+                        >
+                          {targetDbManual
+                            ? t("selectFromListToggle")
+                            : t("manualInputToggle")}
+                        </button>
+                      ) : null}
+                    </div>
+                    {targetDbOptions.length > 0 && !targetDbManual ? (
+                      <select
+                        id="schema-diff-target-database"
+                        data-testid="schema-diff-target-database"
+                        value={targetDatabase}
+                        onChange={(e) =>
+                          handleTargetDatabaseChange(e.target.value)
+                        }
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                      >
+                        {targetSelectOptions.map((db) => (
+                          <option key={db} value={db}>
+                            {db}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <Input
+                        id="schema-diff-target-database"
+                        data-testid="schema-diff-target-database"
+                        value={targetDatabase}
+                        placeholder={t("databasePlaceholder")}
+                        onChange={(e) =>
+                          handleTargetDatabaseChange(e.target.value)
+                        }
+                      />
+                    )}
+                  </div>
+
+                  {targetIsPG ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                        <label htmlFor="schema-diff-target-schema">
+                          {t("schemaLabel")}
+                        </label>
+                        {targetSchemaOptions.length > 0 ? (
+                          <button
+                            type="button"
+                            data-testid="schema-diff-target-schema-manual-toggle"
+                            onClick={() => setTargetSchemaManual((v) => !v)}
+                            className="text-[11px] font-normal text-primary hover:underline"
+                          >
+                            {targetSchemaManual
+                              ? t("selectFromListToggle")
+                              : t("manualInputToggle")}
+                          </button>
+                        ) : null}
+                      </div>
+                      {targetSchemaOptions.length > 0 && !targetSchemaManual ? (
+                        <select
+                          id="schema-diff-target-schema"
+                          data-testid="schema-diff-target-schema"
+                          value={targetSchema}
+                          onChange={(e) => {
+                            invalidateDiffState();
+                            setTargetSchema(e.target.value);
+                          }}
+                          className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
+                        >
+                          {Array.from(
+                            new Set([
+                              ...targetSchemaOptions,
+                              ...(targetSchema.trim() ? [targetSchema.trim()] : []),
+                            ]),
+                          ).map((sc) => (
+                            <option key={sc} value={sc}>
+                              {sc}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <Input
+                          id="schema-diff-target-schema"
+                          data-testid="schema-diff-target-schema"
+                          value={targetSchema}
+                          placeholder={t("schemaPlaceholder")}
+                          onChange={(e) => {
+                            invalidateDiffState();
+                            setTargetSchema(e.target.value);
+                          }}
+                        />
+                      )}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </div>
 
-            <div className="space-y-3 rounded-lg border border-border bg-background p-4">
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <ArrowRightLeft className="size-4 text-primary" aria-hidden />
-                {t("targetTitle")}
-              </div>
-              <label className="block space-y-1 text-xs font-medium text-foreground">
-                <span>{t("targetLabel")}</span>
-                <select
-                  data-testid="schema-diff-target-target"
-                  value={targetTargetId}
-                  onChange={(e) =>
-                    handleTargetTargetChange(Number(e.target.value))
-                  }
-                  className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
-                >
-                  {targets.map((item) => (
-                    <option key={item.resourceId} value={item.resourceId}>
-                      {item.displayName} ({item.connectionContext.engine} ·{" "}
-                      {item.connectionContext.environment})
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1 text-xs font-medium text-foreground">
-                  <span>{t("databaseLabel")}</span>
+            {/* Table Picker (optional multi-table selection pushed into catalog SQL) */}
+            <TableScopePicker
+              sourceTargetId={sourceTargetId}
+              sourceDatabase={sourceDatabase}
+              sourceSchema={sourceSchema}
+              sourceIsPG={sourceIsPG}
+              disabled={!canRunDiff}
+              selectedTables={selectedTableNames}
+              onSelectedTablesChange={(next) => {
+                invalidateDiffState();
+                setSelectedTableNames(next);
+              }}
+            />
+
+            {/* Filter & Run Row */}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                  <span>{t("tablePrefixLabel")}</span>
                   <Input
-                    data-testid="schema-diff-target-db"
-                    value={targetDatabase}
+                    data-testid="schema-diff-table-prefix"
+                    value={tablePrefix}
+                    placeholder={t("tablePrefixPlaceholder")}
+                    className="h-8 w-44 text-xs"
                     onChange={(e) => {
                       invalidateDiffState();
-                      setTargetDatabase(e.target.value);
+                      setTablePrefix(e.target.value);
                     }}
-                    placeholder={t("databasePlaceholder")}
                   />
                 </label>
-                {targetIsPG ? (
-                  <label className="block space-y-1 text-xs font-medium text-foreground">
-                    <span>{t("schemaLabel")}</span>
-                    <Input
-                      data-testid="schema-diff-target-schema"
-                      value={targetSchema}
-                      onChange={(e) => {
-                        invalidateDiffState();
-                        setTargetSchema(e.target.value);
-                      }}
-                      placeholder={t("schemaPlaceholder")}
-                    />
-                  </label>
-                ) : null}
-              </div>
-            </div>
-          </div>
 
-          <div className="flex flex-wrap items-end justify-between gap-4 border-t border-border pt-4">
-            <div className="flex flex-wrap items-end gap-4">
-              <label className="block space-y-1 text-xs font-medium text-foreground">
-                <span>{t("tablePrefixLabel")}</span>
-                <Input
-                  data-testid="schema-diff-table-prefix"
-                  value={tablePrefix}
-                  onChange={(e) => {
-                    invalidateDiffState();
-                    setTablePrefix(e.target.value);
-                  }}
-                  placeholder={t("tablePrefixPlaceholder")}
-                  className="w-56"
-                />
-              </label>
-              <label className="inline-flex items-center gap-2 pb-2 text-xs text-foreground">
-                <input
-                  type="checkbox"
-                  data-testid="schema-diff-include-destructive"
-                  checked={includeDestructive}
-                  onChange={(e) => {
-                    invalidateDiffState();
-                    setIncludeDestructive(e.target.checked);
-                  }}
-                  className="accent-primary"
-                />
-                <span>{t("includeDestructive")}</span>
-              </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground select-none">
+                  <input
+                    type="checkbox"
+                    data-testid="schema-diff-include-destructive"
+                    checked={includeDestructive}
+                    onChange={(e) => {
+                      invalidateDiffState();
+                      setIncludeDestructive(e.target.checked);
+                    }}
+                    className="size-3.5 rounded border-input accent-primary"
+                  />
+                  <span>{t("includeDestructive")}</span>
+                </label>
+              </div>
+
+              <Button
+                type="button"
+                data-testid="schema-diff-run-button"
+                disabled={
+                  !canRunDiff ||
+                  diffLoading ||
+                  !sourceTargetId ||
+                  !targetTargetId ||
+                  !sourceDatabase.trim() ||
+                  !targetDatabase.trim() ||
+                  (sourceIsPG && !sourceSchema.trim()) ||
+                  (targetIsPG && !targetSchema.trim())
+                }
+                onClick={() => void handleRunDiff()}
+              >
+                {diffLoading ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : null}
+                {diffLoading ? t("runningDiff") : t("runDiff")}
+              </Button>
             </div>
-            <Button
-              type="button"
-              data-testid="schema-diff-run-button"
-              disabled={
-                !canRunDiff ||
-                diffLoading ||
-                !sourceTargetId ||
-                !targetTargetId ||
-                !sourceDatabase.trim() ||
-                !targetDatabase.trim()
-              }
-              onClick={() => void handleRunDiff()}
-            >
-              {diffLoading ? (
-                <>
-                  <Loader2 className="mr-1.5 size-4 animate-spin" aria-hidden />
-                  {t("runningDiff")}
-                </>
-              ) : (
-                t("runDiff")
-              )}
-            </Button>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </section>
 
       {diffError ? (
         <div
@@ -616,70 +1192,124 @@ export function SchemaDiffWorkbench() {
         </div>
       ) : null}
 
-      {!diffLoading && !diffResult && !diffError && targets.length > 0 ? (
-        <EmptyState title={t("emptyTitle")} description={t("emptyDescription")} />
+      {createdDraft ? (
+        <div
+          role="status"
+          data-testid="schema-diff-draft-created"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200"
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+            {t("draftCreated", { key: createdDraft.change.changeKey })}
+          </span>
+          <Link
+            href={`/changes/${createdDraft.change.id}`}
+            className="inline-flex items-center gap-1 rounded-md border border-emerald-600/40 bg-background px-3 py-1 text-xs font-medium text-foreground hover:bg-accent"
+          >
+            {t("openChange")}
+            <ExternalLink className="size-3" aria-hidden />
+          </Link>
+        </div>
       ) : null}
 
+      {!diffResult && !diffLoading && !diffError && !bootLoading && targets.length > 0 ? (
+        <EmptyState
+          icon={<ArrowRightLeft className="size-5" aria-hidden />}
+          title={t("emptyTitle")}
+          description={t("emptyDescription")}
+        />
+      ) : null}
+
+      {/* Comparison Results — GitHub PR Files Changed Layout */}
       {diffResult ? (
-        <div className="space-y-5" data-testid="schema-diff-result">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="space-y-4" data-testid="schema-diff-result">
+          {/* Summary Strip + View Mode Toggle */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <div className="rounded-lg border border-border bg-card px-4 py-3">
-              <p className="text-xs text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 {t("summaryMissing")}
-              </p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">
+              </div>
+              <div className="mt-1 font-mono text-lg font-semibold text-emerald-700 dark:text-emerald-400">
                 {diffResult.tablesMissingInTarget}
-              </p>
+              </div>
             </div>
             <div className="rounded-lg border border-border bg-card px-4 py-3">
-              <p className="text-xs text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 {t("summaryModified")}
-              </p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">
+              </div>
+              <div className="mt-1 font-mono text-lg font-semibold text-amber-700 dark:text-amber-400">
                 {diffResult.tablesModified}
-              </p>
+              </div>
             </div>
             <div className="rounded-lg border border-border bg-card px-4 py-3">
-              <p className="text-xs text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 {t("summaryExtra")}
-              </p>
-              <p className="mt-1 text-2xl font-semibold tabular-nums">
+              </div>
+              <div className="mt-1 font-mono text-lg font-semibold text-rose-700 dark:text-rose-400">
                 {diffResult.tablesExtraInTarget}
-              </p>
+              </div>
             </div>
             <div className="rounded-lg border border-border bg-card px-4 py-3">
-              <p className="text-xs text-muted-foreground">
+              <div className="text-xs text-muted-foreground">
                 {t("summaryDigest")}
-              </p>
-              <p
-                className="mt-1 truncate font-mono text-xs text-foreground"
+              </div>
+              <div
+                className="mt-1 truncate font-mono text-xs font-medium text-foreground"
                 title={diffResult.diffSha256}
-                data-testid="schema-diff-sha"
               >
                 {diffResult.diffSha256.slice(0, 16)}…
-              </p>
+              </div>
+            </div>
+            <div className="flex flex-col justify-between rounded-lg border border-border bg-card px-4 py-3">
+              <div className="text-xs text-muted-foreground">
+                {t("browseModeLabel")}
+              </div>
+              <div className="mt-1 inline-flex rounded-md border border-border bg-muted/60 p-0.5 text-xs">
+                <button
+                  type="button"
+                  data-testid="schema-diff-view-single"
+                  aria-pressed={viewMode === "single"}
+                  onClick={() => setViewMode("single")}
+                  className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                    viewMode === "single"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <ListFilter className="size-3" aria-hidden />
+                  {t("viewModeSingle")}
+                </button>
+                <button
+                  type="button"
+                  data-testid="schema-diff-view-all"
+                  aria-pressed={viewMode === "all"}
+                  onClick={() => setViewMode("all")}
+                  className={`flex-1 inline-flex items-center justify-center gap-1 rounded px-2 py-1 font-medium transition-colors ${
+                    viewMode === "all"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <Layers className="size-3" aria-hidden />
+                  {t("viewModeAll")}
+                </button>
+              </div>
             </div>
           </div>
 
           {diffResult.truncated ? (
             <div
               role="alert"
-              data-testid="schema-diff-truncated-banner"
-              className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+              data-testid="schema-diff-truncated-warning"
+              className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 dark:text-amber-200"
             >
-              <AlertTriangle className="size-4 shrink-0" aria-hidden />
-              <span>{t("truncatedWarning")}</span>
-            </div>
-          ) : null}
-
-          {diffUsedPrefix ? (
-            <div
-              role="status"
-              data-testid="schema-diff-prefix-notice"
-              className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
-            >
-              <AlertTriangle className="size-4 shrink-0" aria-hidden />
-              <span>{t("prefixFilterDraftNotice")}</span>
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <span>
+                {t("truncatedWarning")}
+                {diffResult.truncationReason
+                  ? ` (${diffResult.truncationReason})`
+                  : ""}
+              </span>
             </div>
           ) : null}
 
@@ -689,232 +1319,185 @@ export function SchemaDiffWorkbench() {
             </p>
           ) : null}
 
-          {diffResult.tableDiffs.length === 0 &&
-          diffResult.statements.length === 0 ? (
+          {diffResult.tableDiffs.length === 0 ? (
             <EmptyState
+              icon={<CheckCircle2 className="size-5" aria-hidden />}
               title={t("noDriftTitle")}
               description={t("noDriftDescription")}
             />
           ) : (
-            <>
-              <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-                <h2 className="text-sm font-semibold text-foreground">
-                  {t("tableDiffsTitle")} ({diffResult.tableDiffs.length})
-                </h2>
-                <div className="space-y-3">
-                  {diffResult.tableDiffs.map((table) => (
-                    <div
-                      key={table.tableName}
-                      data-testid={`schema-diff-table-${table.tableName}`}
-                      className="rounded-lg border border-border bg-background p-3 space-y-2"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-semibold text-foreground">
-                            {table.tableName}
-                          </span>
-                          {table.destructive ? (
-                            <Badge variant="destructive">
-                              {t("badgeDestructive")}
-                            </Badge>
-                          ) : null}
-                          {table.truncated ? (
-                            <Badge variant="outline">truncated</Badge>
-                          ) : null}
-                        </div>
-                        <Badge
-                          variant={
-                            table.status === "extra_in_target"
-                              ? "destructive"
-                              : "secondary"
-                          }
-                        >
-                          {table.status === "missing_in_target"
-                            ? t("statusMissingInTarget")
-                            : table.status === "modified"
-                              ? t("statusModified")
-                              : t("statusExtraInTarget")}
-                        </Badge>
-                      </div>
-                      {table.summaryMessages &&
-                      table.summaryMessages.length > 0 ? (
-                        <ul className="space-y-0.5 text-xs text-muted-foreground">
-                          {table.summaryMessages.map((msg, mIdx) => (
-                            <li key={mIdx}>{msg}</li>
-                          ))}
-                        </ul>
-                      ) : null}
-                      {table.columnDiffs && table.columnDiffs.length > 0 ? (
-                        <div className="space-y-1">
-                          <p className="text-xs font-medium text-muted-foreground">
-                            {t("columnsLabel")}
-                          </p>
-                          <ul className="space-y-1 text-xs font-mono">
-                            {table.columnDiffs.map((col) => {
-                              const srcType = formatColType(col.source);
-                              const dstType = formatColType(col.target);
-                              return (
-                                <li
-                                  key={`${table.tableName}-${col.columnName}`}
-                                  className="flex flex-wrap items-center gap-2 text-foreground"
-                                >
-                                  <span className="font-semibold">
-                                    {col.columnName}
-                                  </span>
-                                  <span className="text-muted-foreground">
-                                    [{col.status}]
-                                  </span>
-                                  {srcType ? <span>src: {srcType}</span> : null}
-                                  {dstType ? <span>dst: {dstType}</span> : null}
-                                  {col.changes && col.changes.length > 0 ? (
-                                    <span className="text-muted-foreground">
-                                      ({col.changes.join(", ")})
-                                    </span>
-                                  ) : null}
-                                  {col.destructive ? (
-                                    <Badge variant="destructive">
-                                      {t("badgeDestructive")}
-                                    </Badge>
-                                  ) : null}
-                                  {col.risky ? (
-                                    <Badge variant="outline">
-                                      {t("badgeRisky")}
-                                    </Badge>
-                                  ) : null}
-                                </li>
-                              );
-                            })}
-                          </ul>
-                        </div>
-                      ) : null}
-                      {table.indexDiffs && table.indexDiffs.length > 0 ? (
-                        <div className="space-y-1">
-                          <p className="text-xs font-medium text-muted-foreground">
-                            {t("indexesLabel")}
-                          </p>
-                          <ul className="space-y-1 text-xs font-mono">
-                            {table.indexDiffs.map((idx) => (
-                              <li
-                                key={`${table.tableName}-${idx.indexName}`}
-                                className="flex flex-wrap items-center gap-2 text-foreground"
-                              >
-                                <span>
-                                  {idx.indexName} [{idx.status}]
-                                </span>
-                                {idx.changes && idx.changes.length > 0 ? (
-                                  <span className="text-muted-foreground">
-                                    ({idx.changes.join(", ")})
-                                  </span>
-                                ) : null}
-                                {idx.destructive ? (
-                                  <Badge variant="destructive">
-                                    {t("badgeDestructive")}
-                                  </Badge>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
+            <div className="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)] lg:items-start">
+              {/* Left Diffed-Tables Navigation Sidebar */}
+              <aside
+                aria-label={t("tableDiffsTitle")}
+                className="space-y-3 rounded-lg border border-border bg-card p-3 lg:sticky lg:top-4"
+              >
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-foreground">
+                    {t("tableNavTitle", {
+                      count: diffResult.tableDiffs.length,
+                    })}
+                  </span>
+                  {viewMode === "single" && filteredTableDiffs.length > 1 ? (
+                    <span className="font-mono text-[11px] text-muted-foreground">
+                      {activeTableIndex + 1} / {filteredTableDiffs.length}
+                    </span>
+                  ) : null}
                 </div>
-              </section>
 
-              <section className="rounded-xl border border-border bg-card p-5 space-y-3">
-                <div>
-                  <h2 className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                    <FileCode2 className="size-4 text-primary" aria-hidden />
-                    {t("statementsTitle")} ({diffResult.statements.length})
-                  </h2>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    {t("statementsDescription")}
-                  </p>
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute top-2 left-2.5 size-3.5 text-muted-foreground"
+                    aria-hidden
+                  />
+                  <Input
+                    value={tableFilterQuery}
+                    onChange={(e) => setTableFilterQuery(e.target.value)}
+                    placeholder={t("tableNavSearchPlaceholder")}
+                    data-testid="schema-diff-nav-search"
+                    className="h-8 pl-8 text-xs"
+                  />
                 </div>
-                <div className="space-y-3">
-                  {diffResult.statements.map((stmt) => {
-                    const draftDisabled =
-                      !canRunDiff ||
-                      diffLoading ||
-                      !stmt.compileEligible ||
-                      diffResult.truncated ||
-                      diffUsedPrefix;
+
+                <div className="max-h-[420px] space-y-1 overflow-y-auto pr-0.5">
+                  {filteredTableDiffs.map((td) => {
+                    const isActive =
+                      viewMode === "single" &&
+                      activeTableDiff?.tableName === td.tableName;
+                    const dotColor =
+                      td.status === "missing_in_target"
+                        ? "bg-emerald-500"
+                        : td.status === "extra_in_target"
+                          ? "bg-rose-500"
+                          : "bg-amber-500";
                     return (
-                      <div
-                        key={stmt.ordinal}
-                        data-testid={`schema-diff-stmt-${stmt.ordinal}`}
-                        className="rounded-lg border border-border bg-background p-4 space-y-2.5"
+                      <button
+                        key={td.tableName}
+                        type="button"
+                        data-testid={`schema-diff-nav-item-${td.tableName}`}
+                        onClick={() => {
+                          setActiveTableName(td.tableName);
+                          if (viewMode === "all") {
+                            document
+                              .querySelector(
+                                `[data-testid="schema-diff-table-${CSS.escape(td.tableName)}"]`,
+                              )
+                              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+                          }
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors ${
+                          isActive
+                            ? "border-primary/40 bg-primary/10 font-semibold text-foreground"
+                            : "border-transparent text-muted-foreground hover:bg-accent hover:text-foreground"
+                        }`}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono text-xs font-semibold text-muted-foreground">
-                              #{stmt.ordinal}
-                            </span>
-                            <span className="font-mono text-xs font-semibold text-foreground">
-                              {stmt.tableName}
-                            </span>
-                            <Badge variant="outline">
-                              {stmt.operationKind}
-                            </Badge>
-                            {stmt.compileEligible ? (
-                              <Badge variant="secondary">
-                                {t("badgeCompileEligible")}
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline">
-                                {t("badgePreviewOnly")}
-                              </Badge>
-                            )}
-                            {stmt.destructive ? (
-                              <Badge variant="destructive">
-                                {t("badgeDestructive")}
-                              </Badge>
-                            ) : null}
-                            {stmt.risky ? (
-                              <Badge variant="destructive">
-                                {t("badgeRisky")}
-                              </Badge>
-                            ) : null}
-                          </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            data-testid={`schema-diff-create-draft-${stmt.ordinal}`}
-                            disabled={draftDisabled}
-                            onClick={() => openCreateDraftModal(stmt)}
-                          >
-                            {t("createDraftButton")}
-                          </Button>
-                        </div>
-                        <pre className="overflow-x-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
-                          <code>{stmt.sql}</code>
-                        </pre>
-                        <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                          {stmt.suggestedExecutionMode ? (
-                            <span>
-                              {t("modeLabel")}:{" "}
-                              <strong className="font-mono text-foreground">
-                                {stmt.suggestedExecutionMode}
-                              </strong>
-                            </span>
-                          ) : null}
-                          {stmt.previewOnlyReason ? (
-                            <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
-                              <ShieldAlert className="size-3.5" aria-hidden />
-                              {stmt.previewOnlyReason}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
+                        <span className="flex min-w-0 items-center gap-2">
+                          <span
+                            className={`size-2 shrink-0 rounded-full ${dotColor}`}
+                            aria-hidden
+                          />
+                          <span className="truncate font-mono">
+                            {td.tableName}
+                          </span>
+                        </span>
+                        <span className="shrink-0 text-[10px] text-muted-foreground">
+                          {td.status === "missing_in_target"
+                            ? "A"
+                            : td.status === "extra_in_target"
+                              ? "D"
+                              : "M"}
+                        </span>
+                      </button>
                     );
                   })}
                 </div>
-              </section>
-            </>
+
+                {viewMode === "single" && filteredTableDiffs.length > 1 ? (
+                  <div className="flex items-center gap-1.5 border-t border-border pt-2.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="schema-diff-prev-table"
+                      className="h-7 flex-1 text-xs"
+                      onClick={() => stepTable(-1)}
+                    >
+                      <ChevronLeft className="size-3.5" aria-hidden />
+                      {t("prevTable")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="schema-diff-next-table"
+                      className="h-7 flex-1 text-xs"
+                      onClick={() => stepTable(1)}
+                    >
+                      {t("nextTable")}
+                      <ChevronRight className="size-3.5" aria-hidden />
+                    </Button>
+                  </div>
+                ) : null}
+              </aside>
+
+              {/* Right Main Diff + Per-Table Repair ALTER Area */}
+              <div className="min-w-0 space-y-5">
+                {viewMode === "single" ? (
+                  activeTableDiff ? (
+                    <div className="space-y-4">
+                      <SqlCodeDiffView
+                        tableDiff={activeTableDiff}
+                        sourceLabel={sourceLabel}
+                        targetLabel={targetLabel}
+                        displayMode={displayMode}
+                        onlyChanges={onlyChanges}
+                        onDisplayModeChange={setDisplayMode}
+                        onOnlyChangesChange={setOnlyChanges}
+                      />
+                      <TableRepairDdlPanel
+                        key={`repair-${activeTableDiff.tableName}-${diffResult.diffSha256}`}
+                        tableDiff={activeTableDiff}
+                        statements={
+                          statementsByTable.get(activeTableDiff.tableName) ?? []
+                        }
+                        canCreateDraft={canRunDiff && !diffLoading}
+                        truncated={diffResult.truncated}
+                        onCreateAtomicDraft={openAtomicDraftModal}
+                        onCreateCombinedDraft={openCombinedDraftModal}
+                      />
+                    </div>
+                  ) : null
+                ) : (
+                  filteredTableDiffs.map((td) => (
+                    <div key={td.tableName} className="space-y-3">
+                      <SqlCodeDiffView
+                        tableDiff={td}
+                        sourceLabel={sourceLabel}
+                        targetLabel={targetLabel}
+                        displayMode={displayMode}
+                        onlyChanges={onlyChanges}
+                        onDisplayModeChange={setDisplayMode}
+                        onOnlyChangesChange={setOnlyChanges}
+                      />
+                      <TableRepairDdlPanel
+                        key={`repair-all-${td.tableName}-${diffResult.diffSha256}`}
+                        tableDiff={td}
+                        statements={statementsByTable.get(td.tableName) ?? []}
+                        canCreateDraft={canRunDiff && !diffLoading}
+                        truncated={diffResult.truncated}
+                        onCreateAtomicDraft={openAtomicDraftModal}
+                        onCreateCombinedDraft={openCombinedDraftModal}
+                      />
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
           )}
         </div>
       ) : null}
 
+      {/* Governed SQL Change Draft Dialog (supports both atomic & per-table combined ALTER) */}
       <Dialog
         open={draftSnapshot !== null}
         onOpenChange={(open) => {
@@ -939,8 +1522,12 @@ export function SchemaDiffWorkbench() {
                   {draftError}
                 </div>
               ) : null}
-              <pre className="max-h-32 overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs">
-                <code>{draftSnapshot.statement.sql}</code>
+              <pre className="max-h-40 overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs">
+                <code>
+                  {draftSnapshot.kind === "combined"
+                    ? draftSnapshot.sql
+                    : draftSnapshot.statement.sql}
+                </code>
               </pre>
               <label className="block space-y-1 text-xs font-medium">
                 <span>{t("draftTitleLabel")}</span>

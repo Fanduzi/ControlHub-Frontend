@@ -10,6 +10,7 @@ export type SchemaDiffRequest = {
   targetSchema?: string;
   includeDestructive?: boolean;
   tablePrefix?: string;
+  tableNames?: string[];
 };
 
 export type SchemaDiffEndpointSummary = {
@@ -23,14 +24,14 @@ export type SchemaDiffEndpointSummary = {
 };
 
 export type SchemaDiffColumnMeta = {
-  name?: string;
-  ordinal?: number;
-  dataType?: string;
-  columnType?: string;
-  nullable?: boolean;
+  name: string;
+  ordinalPosition: number;
+  dataType: string;
+  columnType: string;
+  nullable: boolean;
   charset?: string;
   collation?: string;
-  defaultKind?: string;
+  defaultKind: string;
   defaultValue?: string;
   autoIncrement?: boolean;
   generatedExpr?: string;
@@ -78,6 +79,16 @@ export type SchemaDiffIndexDiff = {
   risky: boolean;
 };
 
+export type SchemaDiffCombinedAlter = {
+  sql: string;
+  clauseCount: number;
+  destructive: boolean;
+  risky: boolean;
+  compileEligible: boolean;
+  suggestedExecutionMode?: string;
+  previewOnlyReason?: string;
+};
+
 export type SchemaDiffTableDiff = {
   tableName: string;
   status: "missing_in_target" | "extra_in_target" | "modified";
@@ -86,6 +97,9 @@ export type SchemaDiffTableDiff = {
   indexDiffs?: SchemaDiffIndexDiff[];
   truncated?: boolean;
   summaryMessages?: string[];
+  sourceCreateSql?: string;
+  targetCreateSql?: string;
+  combinedAlter?: SchemaDiffCombinedAlter;
 };
 
 export type SchemaDiffSynthesizedStatement = {
@@ -119,7 +133,7 @@ export type SchemaDiffResponse = {
   statements: SchemaDiffSynthesizedStatement[];
 };
 
-export type SchemaDiffCreateChangeRequest = {
+type SchemaDiffCreateChangeBase = {
   sourceTargetId: number;
   sourceDatabase: string;
   sourceSchema?: string;
@@ -127,14 +141,27 @@ export type SchemaDiffCreateChangeRequest = {
   targetDatabase: string;
   targetSchema?: string;
   includeDestructive?: boolean;
+  tablePrefix?: string;
+  tableNames?: string[];
   expectedDiffSha256: string;
-  selectedStatementOrdinal: number;
   title?: string;
   description?: string;
   rollbackPlan?: string | null;
   riskLevel?: "low" | "medium" | "high" | "critical";
   owningTeamId?: number | null;
 };
+
+export type SchemaDiffCreateChangeRequest = SchemaDiffCreateChangeBase &
+  (
+    | {
+        selectedStatementOrdinal: number;
+        selectedCombinedTable?: never;
+      }
+    | {
+        selectedCombinedTable: string;
+        selectedStatementOrdinal?: never;
+      }
+  );
 
 export type SchemaDiffCreateChangeResponse = {
   change: ChangeRequest;
