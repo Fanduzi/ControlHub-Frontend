@@ -26,6 +26,10 @@ import { useLatchedValue } from "@/hooks/use-latched-value";
 import { useAdminRole } from "@/lib/auth-role";
 import { cn } from "@/lib/utils";
 import { PolicyDeleteDialog, PolicyFormDialog } from "./query-disclosure/policy-dialogs";
+import {
+  canDiscoverSensitiveColumns,
+  DisclosureDiscoveryPanel,
+} from "./query-disclosure/disclosure-discovery-panel";
 import { DisclosurePolicyTable } from "./query-disclosure/policy-table";
 import { DisclosureTargetSelector } from "./query-disclosure/target-selector";
 import { EMPTY_FORM, MODE_OPTIONS, type PolicyFormData } from "./query-disclosure/types";
@@ -357,6 +361,18 @@ export function QueryDisclosureSettings({
           initiallyOpen={openCatalog && selectedTarget.resourceId === initialTargetId}
           policies={loading || error || policyPage?.targetId !== selectedTargetId ? null : policies}
           onSelect={openCatalogColumn}
+        />
+      )}
+
+      {selectedTarget && canDiscoverSensitiveColumns(selectedTarget) && (
+        <DisclosureDiscoveryPanel
+          key={`discovery-${selectedTarget.resourceId}`}
+          target={selectedTarget}
+          onTightened={() => {
+            if (selectedTargetId !== null) {
+              void fetchPolicies(selectedTargetId);
+            }
+          }}
         />
       )}
 

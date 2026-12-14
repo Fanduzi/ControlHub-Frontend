@@ -115,6 +115,7 @@ export type ChangeRequest = {
   approvedSqlExecutionPlanId?: number | null;
   latestSqlPrecheck?: ChangeSQLPrecheckSummary | null;
   requesterUserId: number;
+  actorMachinePrincipalId?: number | null;
   approvedByUserId: number | null;
   approvedAt: string | null;
   approvalExpiresAt: string | null;

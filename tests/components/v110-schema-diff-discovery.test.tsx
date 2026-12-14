@@ -1,0 +1,359 @@
+import { IntlProvider } from "use-intl";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/link", () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: React.ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@/components/providers/operator-session-provider", () => ({
+  useOperatorSession: vi.fn(),
+}));
+
+vi.mock("@/services/query-targets", () => ({
+  getQueryTargets: vi.fn(),
+}));
+
+vi.mock("@/services/teams", () => ({
+  listPublicTeams: vi.fn(),
+}));
+
+vi.mock("@/services/v110-schema-diff", () => ({
+  computeSchemaDiff: vi.fn(),
+  createChangeFromSchemaDiff: vi.fn(),
+  discoverSensitiveDisclosureColumns: vi.fn(),
+  applyDisclosureDiscoveryTightening: vi.fn(),
+}));
+
+import { SchemaDiffWorkbench } from "@/components/databases/schema-diff/schema-diff-workbench";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { DisclosureDiscoveryPanel } from "@/components/settings/query-disclosure/disclosure-discovery-panel";
+import enMessages from "@/messages/en.json";
+import { ApiError } from "@/services/api-client";
+import { getQueryTargets } from "@/services/query-targets";
+import { listPublicTeams } from "@/services/teams";
+import {
+  applyDisclosureDiscoveryTightening,
+  computeSchemaDiff,
+  createChangeFromSchemaDiff,
+  discoverSensitiveDisclosureColumns,
+} from "@/services/v110-schema-diff";
+import type { QueryTarget } from "@/types/query-target";
+
+const mockSession = vi.mocked(useOperatorSession);
+const mockGetTargets = vi.mocked(getQueryTargets);
+const mockListTeams = vi.mocked(listPublicTeams);
+const mockComputeDiff = vi.mocked(computeSchemaDiff);
+const mockCreateDraft = vi.mocked(createChangeFromSchemaDiff);
+const mockDiscover = vi.mocked(discoverSensitiveDisclosureColumns);
+const mockApplyTighten = vi.mocked(applyDisclosureDiscoveryTightening);
+
+function makeTarget(id: number, name: string, db = "app_db"): QueryTarget {
+  return {
+    resourceId: id,
+    resourceName: name,
+    displayName: name,
+    resourceType: "database_instance",
+    connectionContext: {
+      environment: id === 1 ? "staging" : "production",
+      owner: "core",
+      engine: "mysql",
+      host: "10.0.0.10",
+      port: 3306,
+    },
+    connections: [
+      {
+        database: db,
+        defaultSchema: "",
+        enabled: true,
+        environmentPolicy: "all_environments",
+      },
+    ],
+    capability: {
+      queryKind: "sql",
+      editorMode: "sql",
+      languageLabel: "MySQL",
+    },
+    readiness: "ready",
+    missingFields: [],
+    governance: {
+      executionEnabled: true,
+      credentialState: "configured",
+      auditRequired: true,
+      safetyState: "readonly_sandbox_enabled",
+      safetyNote: "",
+      policyNotes: [],
+    },
+    availableActions: {
+      run: true,
+      explain: true,
+      export: false,
+      saveSheet: true,
+      requestAccess: false,
+    },
+    schemaPreview: [],
+  };
+}
+
+describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockSession.mockReturnValue({
+      loading: false,
+      authenticated: true,
+      identity: {
+        userId: 10,
+        email: "admin@example.com",
+        role: "admin",
+        displayName: "Admin",
+      },
+    } as unknown as ReturnType<typeof useOperatorSession>);
+    mockGetTargets.mockResolvedValue({
+      items: [makeTarget(1, "staging-mysql"), makeTarget(2, "prod-mysql")],
+      pageInfo: {
+        page: 1,
+        pageSize: 100,
+        totalItems: 2,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    mockListTeams.mockResolvedValue({
+      items: [
+        {
+          id: 7,
+          slug: "dba",
+          name: "DBA Team",
+          description: "",
+          ownerId: 1,
+          version: 1,
+        },
+      ],
+    });
+  });
+
+  it("runs schema diff, blocks preview-only statements, pins expectedDiffSha256 on create-change, and surfaces 409 schema_diff_stale", async () => {
+    const user = userEvent.setup();
+    const diffSha = "a".repeat(64);
+    mockComputeDiff.mockResolvedValue({
+      contractVersion: "v1.10.0-schema-diff-1",
+      engineFamily: "mysql",
+      includeDestructive: false,
+      source: {
+        targetResourceId: 1,
+        displayName: "staging-mysql",
+        engine: "mysql",
+        database: "app_db",
+        tableCount: 2,
+      },
+      target: {
+        targetResourceId: 2,
+        displayName: "prod-mysql",
+        engine: "mysql",
+        database: "app_db",
+        tableCount: 2,
+      },
+      sourceTruncated: false,
+      targetTruncated: false,
+      truncated: false,
+      tablesMissingInTarget: 0,
+      tablesModified: 1,
+      tablesExtraInTarget: 0,
+      diffSha256: diffSha,
+      tableDiffs: [
+        {
+          tableName: "orders",
+          status: "modified",
+          columnDiffs: [
+            {
+              columnName: "tracking_code",
+              status: "missing_in_target",
+              sourceType: "varchar(64)",
+            },
+          ],
+        },
+      ],
+      statements: [
+        {
+          ordinal: 1,
+          tableName: "orders",
+          operationKind: "add_column",
+          sql: "ALTER TABLE `orders` ADD COLUMN `tracking_code` varchar(64) NULL;",
+          destructive: false,
+          risky: false,
+          compileEligible: true,
+          suggestedExecutionMode: "mysql_instant",
+        },
+        {
+          ordinal: 2,
+          tableName: "orders",
+          operationKind: "drop_column",
+          sql: "ALTER TABLE `orders` DROP COLUMN `legacy_col`;",
+          destructive: true,
+          risky: true,
+          compileEligible: false,
+          previewOnlyReason: "Destructive statement requires manual review",
+          suggestedExecutionMode: "mysql_ghost",
+        },
+      ],
+    });
+
+    mockCreateDraft.mockRejectedValueOnce(
+      new ApiError(409, "stale", undefined, "schema_diff_stale"),
+    );
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SchemaDiffWorkbench />
+      </IntlProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("schema-diff-run-button")).toBeEnabled(),
+    );
+    await user.click(screen.getByTestId("schema-diff-run-button"));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("schema-diff-result")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("schema-diff-table-orders")).toBeInTheDocument();
+    expect(screen.getByTestId("schema-diff-create-draft-1")).toBeEnabled();
+    expect(screen.getByTestId("schema-diff-create-draft-2")).toBeDisabled();
+
+    await user.click(screen.getByTestId("schema-diff-create-draft-1"));
+    await user.click(screen.getByTestId("schema-diff-draft-submit"));
+
+    await waitFor(() =>
+      expect(mockCreateDraft).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedDiffSha256: diffSha,
+          selectedStatementOrdinal: 1,
+          sourceTargetId: 1,
+          targetTargetId: 2,
+        }),
+      ),
+    );
+    expect(screen.getByTestId("schema-diff-stale-banner")).toBeInTheDocument();
+  });
+
+  it("scans sensitive columns and only allows tightening existing exposed_raw policies (never bulk-creating unconfigured columns)", async () => {
+    const user = userEvent.setup();
+    const scanSha = "b".repeat(64);
+    const onTightened = vi.fn();
+
+    mockDiscover.mockResolvedValue({
+      ruleVersion: "v1.10.0-rules-1",
+      targetResourceId: 2,
+      engine: "mysql",
+      databaseName: "app_db",
+      truncated: false,
+      scanSha256: scanSha,
+      summary: {
+        scannedTables: 4,
+        scannedColumns: 32,
+        sensitiveColumns: 2,
+        exposedRawCount: 1,
+        unconfiguredBlockedCount: 1,
+        alreadyMaskedCount: 0,
+        actionableExposedRawCount: 1,
+      },
+      items: [
+        {
+          objectName: "users",
+          columnName: "phone_number",
+          dataType: "varchar(32)",
+          ruleId: "pii.phone",
+          category: "pii",
+          confidence: "high",
+          reason: "matches phone column pattern",
+          policyState: "exposed_raw",
+          currentPolicyId: 88,
+          currentMode: "raw_copy_allowed",
+          actionable: true,
+          allowedActions: ["tighten_to_masked", "delete_policy"],
+          recommendedAction: "tighten_to_masked",
+        },
+        {
+          objectName: "users",
+          columnName: "ssn_last4",
+          dataType: "char(4)",
+          ruleId: "pii.ssn",
+          category: "pii",
+          confidence: "high",
+          reason: "matches ssn pattern",
+          policyState: "unconfigured_blocked",
+          currentPolicyId: null,
+          currentMode: "blocked",
+          actionable: false,
+          allowedActions: [],
+          recommendedAction: "keep_unconfigured_blocked",
+        },
+      ],
+    });
+
+    mockApplyTighten.mockResolvedValue({
+      updatedToMaskedCount: 1,
+      deletedPolicyCount: 0,
+      totalTightenedCount: 1,
+    });
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <DisclosureDiscoveryPanel
+          target={makeTarget(2, "prod-mysql", "app_db")}
+          onTightened={onTightened}
+        />
+      </IntlProvider>,
+    );
+
+    await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("disclosure-discovery-results"),
+      ).toBeInTheDocument(),
+    );
+
+    // Only exposed_raw has a checkbox; unconfigured_blocked stays protected with no checkbox.
+    expect(
+      screen.getByTestId("discovery-check-users-phone_number"),
+    ).toBeChecked();
+    expect(
+      screen.queryByTestId("discovery-check-users-ssn_last4"),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId("disclosure-discovery-apply-button"));
+    await waitFor(() =>
+      expect(mockApplyTighten).toHaveBeenCalledWith({
+        targetResourceId: 2,
+        databaseName: "app_db",
+        expectedScanSha256: scanSha,
+        items: [
+          {
+            policyId: 88,
+            objectName: "users",
+            columnName: "phone_number",
+            action: "tighten_to_masked",
+          },
+        ],
+      }),
+    );
+    expect(onTightened).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByTestId("disclosure-discovery-success"),
+    ).toBeInTheDocument();
+  });
+});

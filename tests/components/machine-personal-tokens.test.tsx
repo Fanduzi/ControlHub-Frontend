@@ -17,6 +17,36 @@ vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
+vi.mock("@/services/v110-mcp", () => ({
+  getMCPCapabilities: vi.fn().mockResolvedValue({
+    principalId: 0,
+    personalOwnerId: 41,
+    grantedScopes: [],
+    nonProdSqlOnly: true,
+    allowedActions: [
+      {
+        action: "schema_diff",
+        toolName: "diff_database_schema",
+        requiredScope: "governed-select",
+        enabled: true,
+      },
+      {
+        action: "sql_draft",
+        toolName: "create_sql_change_draft",
+        requiredScope: "sql_change:draft",
+        enabled: false,
+      },
+    ],
+    hardDeniedActions: [
+      {
+        action: "approve_change",
+        reason: "Human-only in Web Console",
+      },
+    ],
+    disclaimer: "MCP tokens never approve or execute changes.",
+  }),
+}));
+
 import { DEFAULT_MCP_URL_PLACEHOLDER } from "@/lib/agent-context";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
@@ -89,10 +119,12 @@ describe("MachinePersonalTokens", () => {
 
     // Fieldset exposes native accessible name via direct-child <legend>
     const scopesGroup = screen.getByRole("group", { name: "Allowed scopes" });
-    expect(within(scopesGroup).getAllByRole("checkbox")).toHaveLength(7);
+    expect(within(scopesGroup).getAllByRole("checkbox")).toHaveLength(9);
     expect(within(scopesGroup).getByRole("checkbox", { name: /governed-select/ })).toBeChecked();
     expect(within(scopesGroup).getByRole("checkbox", { name: /ops:read/ })).not.toBeChecked();
     expect(within(scopesGroup).getByRole("checkbox", { name: /postmortem:draft/ })).not.toBeChecked();
+    expect(within(scopesGroup).getByRole("checkbox", { name: /sql_change:draft/ })).not.toBeChecked();
+    expect(within(scopesGroup).getByRole("checkbox", { name: /query_access:request/ })).not.toBeChecked();
 
     // Active preset uses high-contrast monochrome inversion AND a non-color check icon cue
     const queryOnlyPreset = screen.getByRole("button", { name: "Query only" });

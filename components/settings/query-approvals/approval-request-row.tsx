@@ -75,6 +75,15 @@ export function ApprovalRequestRow({
               {req.databaseName}
             </span>
           ) : null}
+          {req.actorMachinePrincipalId ? (
+            <Badge
+              variant="outline"
+              data-testid={`query-approval-agent-origin-${req.id}`}
+              className="border-amber-500/50 bg-amber-500/10 text-xs text-amber-800 dark:text-amber-200"
+            >
+              {t("agentOriginBadge")}
+            </Badge>
+          ) : null}
         </div>
 
         <p className="break-words text-sm text-foreground">{req.reason}</p>

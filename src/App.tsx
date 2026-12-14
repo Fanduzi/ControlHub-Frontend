@@ -17,6 +17,12 @@ const IncidentDetailPage = lazy(
 );
 const OncallPage = lazy(() => import("@/app/(console)/oncall/page"));
 const ChangesPage = lazy(() => import("@/app/(console)/changes/page"));
+const SqlRolloutsPage = lazy(
+  () => import("@/app/(console)/changes/rollouts/page"),
+);
+const SqlRolloutDetailPage = lazy(
+  () => import("@/app/(console)/changes/rollouts/[id]/page"),
+);
 const ChangeDetailPage = lazy(
   () => import("@/app/(console)/changes/[id]/page"),
 );
@@ -30,6 +36,9 @@ const SreDashboardPage = lazy(
 );
 const CmdbPage = lazy(() => import("@/app/(console)/cmdb/page"));
 const DatabasesPage = lazy(() => import("@/app/(console)/databases/page"));
+const SchemaDiffPage = lazy(
+  () => import("@/app/(console)/databases/schema-diff/page"),
+);
 const DatabaseDiagnosticsPage = lazy(
   () => import("@/app/(console)/databases/[id]/diagnostics/page"),
 );
@@ -90,6 +99,9 @@ const DBDiagnosticsSettingsPage = lazy(
 const DBExecutionSettingsPage = lazy(
   () => import("@/app/(console)/settings/db-execution/page"),
 );
+const GitOpsSqlSettingsPage = lazy(
+  () => import("@/app/(console)/settings/gitops-sql/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -104,6 +116,11 @@ export function AppRoutes() {
           <Route path="/incidents/:id" element={<IncidentDetailPage />} />
           <Route path="/oncall" element={<OncallPage />} />
           <Route path="/changes" element={<ChangesPage />} />
+          <Route path="/changes/rollouts" element={<SqlRolloutsPage />} />
+          <Route
+            path="/changes/rollouts/:id"
+            element={<SqlRolloutDetailPage />}
+          />
           <Route path="/changes/:id" element={<ChangeDetailPage />} />
           <Route path="/runbooks" element={<RunbooksPage />} />
           <Route path="/schedules" element={<SchedulesPage />} />
@@ -111,6 +128,7 @@ export function AppRoutes() {
           <Route path="/sre-dashboard" element={<SreDashboardPage />} />
           <Route path="/cmdb" element={<CmdbPage />} />
           <Route path="/databases" element={<DatabasesPage />} />
+          <Route path="/databases/schema-diff" element={<SchemaDiffPage />} />
           <Route
             path="/databases/:id/diagnostics"
             element={<DatabaseDiagnosticsPage />}
@@ -173,6 +191,10 @@ export function AppRoutes() {
           <Route
             path="/settings/db-execution"
             element={<DBExecutionSettingsPage />}
+          />
+          <Route
+            path="/settings/gitops-sql"
+            element={<GitOpsSqlSettingsPage />}
           />
         </Route>
         <Route path="*" element={<NotFound />} />

@@ -15,6 +15,8 @@ export const PERSONAL_MACHINE_SCOPES = [
   { value: "investigations:draft", label: "Investigations draft" },
   { value: "ops:read", label: "SRE operations read" },
   { value: "postmortem:draft", label: "Postmortem draft" },
+  { value: "sql_change:draft", label: "SQL change draft" },
+  { value: "query_access:request", label: "Query access request" },
 ] as const;
 
 export type PersonalMachineScope = (typeof PERSONAL_MACHINE_SCOPES)[number]["value"];
@@ -25,7 +27,7 @@ export type AdditionalServiceMachineScope =
   | "health:write"
   | "inventory:catalog-sync";
 
-/** Full 13-scope wire enum matching Backend OpenAPI MachineScope. */
+/** Full 15-scope wire enum matching Backend OpenAPI MachineScope. */
 export type MachineScope =
   | (typeof MACHINE_PRINCIPAL_SCOPES)[number]["value"]
   | PersonalMachineScope

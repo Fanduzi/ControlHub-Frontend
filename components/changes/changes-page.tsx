@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarRange,
   GitPullRequestArrow,
+  Layers,
   Plus,
   RefreshCw,
   Search,
@@ -38,6 +39,7 @@ import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
+import Link from "@/lib/link";
 import { useRouter, useSearchParams } from "@/lib/router";
 import { ApiError } from "@/services/api-client";
 import { listChanges, listGovernanceWindows } from "@/services/changes";
@@ -354,6 +356,15 @@ export function ChangesPage() {
                 {t("tabs.windows")}
               </button>
             </SlidingSegmentedControl>
+
+            <Link
+              href="/changes/rollouts"
+              data-testid="changes-rollouts-link"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              <Layers className="size-3.5" aria-hidden />
+              {t("rolloutsButton")}
+            </Link>
 
             {canMutate ? (
               <Button
