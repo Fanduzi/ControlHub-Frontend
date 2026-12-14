@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Check, ChevronDown } from "lucide-react";
+import { Check, ChevronDown, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
 import { useLocale } from "use-intl";
 
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
@@ -26,12 +26,14 @@ import {
   listOwnMachinePrincipals,
   revokeOwnMachineCredential,
 } from "@/services/machine-principals";
+import { getMCPCapabilities } from "@/services/v110-mcp";
 import {
   PERSONAL_MACHINE_SCOPES,
   type MachineCredentialLifecycle,
   type MachinePrincipalListItem,
   type PersonalMachineScope,
 } from "@/types/machine-principal";
+import type { MCPCapabilitiesResponse } from "@/types/v110-mcp";
 
 const PERSONAL_QUERY_ONLY_SCOPES: readonly PersonalMachineScope[] = ["governed-select"];
 const PERSONAL_FULL_COPILOT_SCOPES: readonly PersonalMachineScope[] = [
@@ -45,6 +47,12 @@ const PERSONAL_SRE_TRIAGE_SCOPES: readonly PersonalMachineScope[] = [
   "relations:read",
   "investigations:read",
   "ops:read",
+];
+const PERSONAL_SQL_CHANGE_COPILOT_SCOPES: readonly PersonalMachineScope[] = [
+  "governed-select",
+  "inventory:read",
+  "sql_change:draft",
+  "query_access:request",
 ];
 
 type SecretCopyTarget = "secret" | "env" | "json";
@@ -74,6 +82,10 @@ function personalScopeDescription(
       return copy.scopeDescOpsRead;
     case "postmortem:draft":
       return copy.scopeDescPostmortemDraft;
+    case "sql_change:draft":
+      return copy.scopeDescSqlChangeDraft;
+    case "query_access:request":
+      return copy.scopeDescQueryAccessRequest;
   }
 }
 
@@ -104,6 +116,10 @@ export function MachinePersonalTokens() {
   const [mcpGuideOpen, setMcpGuideOpen] = useState(false);
   const [copiedGuideTarget, setCopiedGuideTarget] = useState<GuideCopyTarget | null>(null);
   const [guideCopyError, setGuideCopyError] = useState(false);
+  const [capabilities, setCapabilities] = useState<MCPCapabilitiesResponse | null>(null);
+  const [capabilitiesLoading, setCapabilitiesLoading] = useState(false);
+  const [capabilitiesError, setCapabilitiesError] = useState(false);
+  const capabilitiesAttemptRef = useRef(0);
 
   const mountedRef = useRef(true);
   const secretCopyOpRef = useRef(0);
@@ -162,6 +178,50 @@ export function MachinePersonalTokens() {
     };
   }, []);
 
+  function loadCapabilities() {
+    const attempt = ++capabilitiesAttemptRef.current;
+    setCapabilitiesLoading(true);
+    setCapabilitiesError(false);
+    void getMCPCapabilities()
+      .then((res) => {
+        if (mountedRef.current && capabilitiesAttemptRef.current === attempt) {
+          setCapabilities(res);
+        }
+      })
+      .catch(() => {
+        if (mountedRef.current && capabilitiesAttemptRef.current === attempt) {
+          setCapabilitiesError(true);
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current && capabilitiesAttemptRef.current === attempt) {
+          setCapabilitiesLoading(false);
+        }
+      });
+  }
+
+  useEffect(() => {
+    const attempt = ++capabilitiesAttemptRef.current;
+    setCapabilitiesLoading(true);
+    setCapabilitiesError(false);
+    void getMCPCapabilities()
+      .then((res) => {
+        if (mountedRef.current && capabilitiesAttemptRef.current === attempt) {
+          setCapabilities(res);
+        }
+      })
+      .catch(() => {
+        if (mountedRef.current && capabilitiesAttemptRef.current === attempt) {
+          setCapabilitiesError(true);
+        }
+      })
+      .finally(() => {
+        if (mountedRef.current && capabilitiesAttemptRef.current === attempt) {
+          setCapabilitiesLoading(false);
+        }
+      });
+  }, []);
+
   const isQueryOnlyPreset =
     selectedScopes.length === PERSONAL_QUERY_ONLY_SCOPES.length &&
     PERSONAL_QUERY_ONLY_SCOPES.every((scope) => selectedScopes.includes(scope));
@@ -173,6 +233,12 @@ export function MachinePersonalTokens() {
   const isSreTriagePreset =
     selectedScopes.length === PERSONAL_SRE_TRIAGE_SCOPES.length &&
     PERSONAL_SRE_TRIAGE_SCOPES.every((scope) => selectedScopes.includes(scope));
+
+  const isSqlChangeCopilotPreset =
+    selectedScopes.length === PERSONAL_SQL_CHANGE_COPILOT_SCOPES.length &&
+    PERSONAL_SQL_CHANGE_COPILOT_SCOPES.every((scope) =>
+      selectedScopes.includes(scope),
+    );
 
   function togglePersonalScope(scope: PersonalMachineScope) {
     setSelectedScopes((current) => {
@@ -501,6 +567,25 @@ export function MachinePersonalTokens() {
               {isSreTriagePreset ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
               {copy.personalPresetSreTriage}
             </button>
+            <button
+              type="button"
+              aria-pressed={isSqlChangeCopilotPreset}
+              data-testid="personal-preset-sql-change-copilot"
+              onClick={() =>
+                setSelectedScopes([...PERSONAL_SQL_CHANGE_COPILOT_SCOPES])
+              }
+              className={cn(
+                "ch-interactive inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors duration-[var(--motion-micro)] ease-[var(--ease-tactile)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                isSqlChangeCopilotPreset
+                  ? "border-foreground bg-foreground text-background"
+                  : "border-border bg-background text-foreground hover:bg-muted",
+              )}
+            >
+              {isSqlChangeCopilotPreset ? (
+                <Check className="size-3.5 shrink-0" aria-hidden="true" />
+              ) : null}
+              {copy.personalPresetSqlChangeCopilot}
+            </button>
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
@@ -627,6 +712,115 @@ export function MachinePersonalTokens() {
             ))}
           </ul>
         )}
+      </div>
+
+      <div
+        data-testid="mcp-capabilities-matrix"
+        className="rounded-lg border border-border bg-background p-4 space-y-3"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">
+              {copy.mcpCapabilitiesTitle}
+            </h3>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {copy.mcpCapabilitiesSubtitle}
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={capabilitiesLoading}
+            onClick={loadCapabilities}
+            className="inline-flex items-center gap-1 rounded-md border border-border px-2.5 py-1 text-xs font-medium text-foreground hover:bg-muted disabled:opacity-50"
+          >
+            <RefreshCw className="size-3" aria-hidden="true" />
+            {copy.mcpCapabilitiesRefresh}
+          </button>
+        </div>
+
+        {capabilitiesLoading && !capabilities ? (
+          <p className="text-xs text-muted-foreground">
+            {copy.mcpCapabilitiesLoading}
+          </p>
+        ) : capabilitiesError && !capabilities ? (
+          <p className="text-xs text-muted-foreground">
+            {copy.mcpCapabilitiesError}
+          </p>
+        ) : capabilities ? (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {capabilities.nonProdSqlOnly ? (
+                <span className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 font-medium text-amber-800 dark:text-amber-200">
+                  {copy.mcpCapabilitiesNonProdOnly}
+                </span>
+              ) : null}
+              <span className="text-muted-foreground">
+                {capabilities.disclaimer}
+              </span>
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
+              <div className="rounded-md border border-border/80 bg-muted/20 p-3 space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-400">
+                  <ShieldCheck className="size-3.5" aria-hidden="true" />
+                  {copy.mcpCapabilitiesAllowedTitle} (
+                  {capabilities.allowedActions.length})
+                </p>
+                <ul className="space-y-1.5 text-xs">
+                  {capabilities.allowedActions.map((item) => (
+                    <li
+                      key={`${item.action}-${item.toolName ?? ""}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded border border-border/60 bg-background px-2 py-1.5"
+                    >
+                      <span className="font-mono text-foreground">
+                        {item.toolName || item.action}
+                      </span>
+                      <span className="flex items-center gap-1.5">
+                        {item.requiredScope ? (
+                          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                            {item.requiredScope}
+                          </span>
+                        ) : null}
+                        <span
+                          className={
+                            item.enabled
+                              ? "text-[11px] font-medium text-emerald-700 dark:text-emerald-400"
+                              : "text-[11px] text-muted-foreground"
+                          }
+                        >
+                          {item.enabled
+                            ? copy.mcpCapabilitiesEnabled
+                            : copy.mcpCapabilitiesRequiresScope}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 space-y-2">
+                <p className="flex items-center gap-1.5 text-xs font-semibold text-destructive">
+                  <ShieldAlert className="size-3.5" aria-hidden="true" />
+                  {copy.mcpCapabilitiesHardDeniedTitle} (
+                  {capabilities.hardDeniedActions.length})
+                </p>
+                <ul className="space-y-1.5 text-xs">
+                  {capabilities.hardDeniedActions.map((item) => (
+                    <li
+                      key={item.action}
+                      className="rounded border border-destructive/20 bg-background px-2 py-1.5"
+                    >
+                      <span className="block font-mono font-medium text-destructive">
+                        {item.action}
+                      </span>
+                      <span className="block text-[11px] text-muted-foreground">
+                        {item.reason}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </div>
+        ) : null}
       </div>
 
       <div className="rounded-lg border border-border bg-background">

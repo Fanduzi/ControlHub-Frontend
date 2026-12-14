@@ -48,6 +48,7 @@ export type QueryAccessRequest = {
   databaseName: string;
   requesterUserId: number;
   requesterEmail: string;
+  actorMachinePrincipalId?: number | null;
   reason: string;
   requestedDurationMinutes: QueryAccessDurationMinutes;
   status: QueryAccessRequestStatus;

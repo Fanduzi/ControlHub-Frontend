@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(187);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(206);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -509,5 +509,52 @@ describe("controlledErrorCopy", () => {
         code: "sql_exec_step_up_required",
       }),
     ).toContain("Step-Up TOTP");
+  });
+
+  it("maps all 19 v1.10.0 schema diff, discovery, GitOps SQL & progressive rollout controlled codes in en and zh-CN", () => {
+    const v1100Codes = [
+      "disclosure_discovery_stale",
+      "gitops_integration_conflict",
+      "gitops_integration_in_use",
+      "gitops_integration_not_found",
+      "gitops_revision_invalid_transition",
+      "gitops_revision_not_found",
+      "gitops_webhook_delivery_conflict",
+      "gitops_webhook_rate_limited",
+      "schema_diff_engine_mismatch",
+      "schema_diff_stale",
+      "schema_diff_statement_not_eligible",
+      "schema_diff_truncated",
+      "sql_rollout_invalid_state",
+      "sql_rollout_pipeline_conflict",
+      "sql_rollout_pipeline_in_use",
+      "sql_rollout_pipeline_not_found",
+      "sql_rollout_run_not_found",
+      "sql_rollout_stage_digest_stale",
+      "sql_rollout_stage_gate_blocked",
+    ] as const;
+
+    for (const code of v1100Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 409, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 409, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 409,
+        code: "sql_rollout_stage_digest_stale",
+      }),
+    ).toContain("stage digest");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 409,
+        code: "sql_rollout_stage_digest_stale",
+      }),
+    ).toContain("摘要");
   });
 });

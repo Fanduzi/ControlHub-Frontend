@@ -273,6 +273,15 @@ export function ChangeDetailView() {
             <ChangeRiskBadge riskLevel={change.riskLevel} />
             <ChangeTypeBadge changeType={change.changeType} />
             <ChangeExecutionKindBadge executionKind={change.executionKind} />
+            {change.actorMachinePrincipalId ? (
+              <Badge
+                variant="outline"
+                data-testid="change-agent-origin-badge"
+                className="border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+              >
+                {tChanges("agentOriginBadge")}
+              </Badge>
+            ) : null}
           </div>
         }
       />

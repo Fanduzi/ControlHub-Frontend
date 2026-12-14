@@ -12,6 +12,7 @@ import { CiIntegrationsEntry } from "@/components/settings/ci-integrations/ci-in
 import { ComplianceEntry } from "@/components/settings/compliance/compliance-entry";
 import { DBDiagnosticsEntry } from "@/components/settings/db-diagnostics/db-diagnostics-entry";
 import { DBExecutionEntry } from "@/components/settings/db-execution/db-execution-entry";
+import { GitOpsSqlEntry } from "@/components/settings/gitops-sql/gitops-sql-entry";
 import { GovernanceWebhooksEntry } from "@/components/settings/governance-webhooks-entry";
 import { ImCallbacksEntry } from "@/components/settings/im-callbacks/im-callbacks-entry";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
@@ -165,6 +166,7 @@ export default function SettingsPage() {
           <GovernanceWebhooksEntry />
           <ImCallbacksEntry />
           <CiIntegrationsEntry />
+          <GitOpsSqlEntry />
           <QueryCredentialEntry />
           <QueryDisclosureEntry />
           <QueryApprovalEntry />

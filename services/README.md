@@ -40,6 +40,9 @@ Frontend API service modules.
 | `sre.ts` | Company SRE Operations Dashboard metrics (`/ops/metrics/sre`), UTC daily trends (`/ops/metrics/sre/trends`), Service SLOs CRUD (`/ops/slos*`), and confirmed Auto-Discovery Runs (`/ops/discovery-runs`, incl. `cloud`) |
 | `im-callbacks.ts` | Admin IM Interactive Callbacks CRUD + Vault rewrap (`/admin/im-callbacks*`) and operator IM identity bindings (`/admin/im-identities*`) |
 | `ci-integrations.ts` | Admin CI/CD Webhook Integrations CRUD (one-time `chci_` secret on create) + Vault rewrap (`/admin/ci-integrations*`) |
+| `v110-schema-diff.ts` | Live read-only Schema Diff (`/query/schema-diff`), pinned draft creation (`/query/schema-diff/create-change`), and Admin Tightening-Only Disclosure Discovery (`/admin/query-disclosure-policies/discover`, `/apply-suggestions`) |
+| `v110-gitops-rollouts.ts` | Admin GitOps SQL Integrations CRUD/secret rotation (`/admin/gitops-sql-integrations*`), scoped Revisions inbox/adopt/reject (`/gitops-sql-revisions*`), Rollout Pipelines (`/sql-rollout-pipelines*`), and Progressive Rollout Runs & stage gates (`/sql-rollouts*`) |
+| `v110-mcp.ts` | Read-only MCP Governance Capabilities introspection (`GET /mcp/capabilities`) and column disclosure explain (`GET /query/disclosure-explain`) |
 | `diagnostics.ts` | Admin system diagnostics fan-out (`/readyz`, `/ops/auth-audit-metrics`, `/ops/query-evidence-metrics`, `/admin/legacy-hash-count`) and bounded audit log download (`GET /api/proxy/audit-events/export`) |
 
 `api-client.ts` routes every fetch (browser and server/RSC) through the

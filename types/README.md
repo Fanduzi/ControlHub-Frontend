@@ -34,6 +34,9 @@ deployment fails closed against an older backend payload.
 | `sre.ts` | Company SRE metrics (nullable zero-denominator rates/latencies, `scopeRestricted`), UTC daily trend points, Service SLOs & live evaluations, and confirmed Auto-Discovery Run contracts (incl. `cloud`) |
 | `im-callback.ts` | IM interactive callback config and tenant-bound `UserIMIdentity` contracts |
 | `ci-integration.ts` | CI/CD webhook integration and one-time `chci_` create secret contracts |
+| `v110-schema-diff.ts` | Schema Diff request/drift/synthesized statement/draft creation and Tightening-Only Sensitive Column Discovery contracts |
+| `v110-gitops-rollouts.ts` | GitOps SQL Integration/Revision, Progressive SQL Rollout Pipeline, and Rollout Run stage-gate contracts |
+| `v110-mcp.ts` | MCP Governance Capabilities matrix and column disclosure explain contracts |
 
 `audit.ts` defines the append-only audit event contract. Inventory events may
 include server-owned field changes with a domain field name, operation, and
