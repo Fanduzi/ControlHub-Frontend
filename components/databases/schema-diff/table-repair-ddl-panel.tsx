@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Check, Copy, FileCode2, ShieldAlert } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { AlertCircle, Check, Copy, FileCode2, ShieldAlert } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +33,23 @@ export function TableRepairDdlPanel({
   const [ddlView, setDdlView] = useState<"combined" | "atomic">(
     hasCombined ? "combined" : "atomic",
   );
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [copyFeedback, setCopyFeedback] = useState<{
+    token: number;
+    targetKey: string;
+    sql: string;
+    failed?: boolean;
+  } | null>(null);
+  const copyTokenRef = useRef(0);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTokenRef.current += 1;
+    };
+  }, []);
 
   const effectiveView = hasCombined ? ddlView : "atomic";
   const combined = tableDiff.combinedAlter;
@@ -47,16 +63,38 @@ export function TableRepairDdlPanel({
           .map((s) => (s.sql.trim().endsWith(";") ? s.sql.trim() : `${s.sql.trim()};`))
           .join("\n\n");
 
-  async function handleCopy(key: string, sql: string) {
+  const panelCopyKey = `panel-${effectiveView}`;
+  const isPanelCopied =
+    copyFeedback !== null &&
+    !copyFeedback.failed &&
+    copyFeedback.targetKey === panelCopyKey &&
+    copyFeedback.sql === fullCopySql;
+  const isPanelCopyFailed =
+    copyFeedback !== null &&
+    Boolean(copyFeedback.failed) &&
+    copyFeedback.targetKey === panelCopyKey &&
+    copyFeedback.sql === fullCopySql;
+
+  async function handleCopy(targetKey: string, sql: string) {
     if (!sql) return;
+    const token = ++copyTokenRef.current;
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
     try {
       await navigator.clipboard.writeText(sql);
-      setCopiedKey(key);
-      window.setTimeout(() => {
-        setCopiedKey((prev) => (prev === key ? null : prev));
+      if (copyTokenRef.current !== token) return;
+      setCopyFeedback({ token, targetKey, sql });
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyFeedback((prev) => (prev?.token === token ? null : prev));
       }, 1500);
     } catch {
-      // Clipboard may be unavailable in restricted contexts; ignore silently.
+      if (copyTokenRef.current !== token) return;
+      setCopyFeedback({ token, targetKey, sql, failed: true });
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopyFeedback((prev) => (prev?.token === token ? null : prev));
+      }, 2500);
     }
   }
 
@@ -119,14 +157,20 @@ export function TableRepairDdlPanel({
             variant="outline"
             size="sm"
             data-testid={`schema-diff-copy-ddl-${tableDiff.tableName}`}
-            onClick={() => void handleCopy("panel", fullCopySql)}
+            onClick={() => void handleCopy(panelCopyKey, fullCopySql)}
           >
-            {copiedKey === "panel" ? (
+            {isPanelCopied ? (
               <Check className="size-3.5 text-emerald-600" aria-hidden />
+            ) : isPanelCopyFailed ? (
+              <AlertCircle className="size-3.5 text-destructive" aria-hidden />
             ) : (
               <Copy className="size-3.5" aria-hidden />
             )}
-            {copiedKey === "panel" ? t("copiedDdl") : t("copyDdl")}
+            {isPanelCopied
+              ? t("copiedDdl")
+              : isPanelCopyFailed
+                ? t("copyDdlFailed")
+                : t("copyDdl")}
           </Button>
         </div>
       </div>
@@ -210,23 +254,53 @@ export function TableRepairDdlPanel({
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() =>
-                      void handleCopy(
-                        `stmt-${stmt.ordinal}`,
-                        stmt.sql.endsWith(";") ? stmt.sql : `${stmt.sql};`,
-                      )
-                    }
-                  >
-                    {copiedKey === `stmt-${stmt.ordinal}` ? (
-                      <Check className="size-3.5 text-emerald-600" aria-hidden />
-                    ) : (
-                      <Copy className="size-3.5" aria-hidden />
-                    )}
-                  </Button>
+                  {(() => {
+                    const stmtSql = stmt.sql.endsWith(";")
+                      ? stmt.sql
+                      : `${stmt.sql};`;
+                    const stmtKey = `stmt-${stmt.ordinal}`;
+                    const stmtCopied =
+                      copyFeedback !== null &&
+                      !copyFeedback.failed &&
+                      copyFeedback.targetKey === stmtKey &&
+                      copyFeedback.sql === stmtSql;
+                    const stmtFailed =
+                      copyFeedback !== null &&
+                      Boolean(copyFeedback.failed) &&
+                      copyFeedback.targetKey === stmtKey &&
+                      copyFeedback.sql === stmtSql;
+                    return (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        aria-label={
+                          stmtCopied
+                            ? t("copiedDdl")
+                            : stmtFailed
+                              ? t("copyDdlFailed")
+                              : t("copyDdl")
+                        }
+                        title={
+                          stmtCopied
+                            ? t("copiedDdl")
+                            : stmtFailed
+                              ? t("copyDdlFailed")
+                              : t("copyDdl")
+                        }
+                        data-testid={`schema-diff-copy-stmt-${stmt.ordinal}`}
+                        onClick={() => void handleCopy(stmtKey, stmtSql)}
+                      >
+                        {stmtCopied ? (
+                          <Check className="size-3.5 text-emerald-600" aria-hidden />
+                        ) : stmtFailed ? (
+                          <AlertCircle className="size-3.5 text-destructive" aria-hidden />
+                        ) : (
+                          <Copy className="size-3.5" aria-hidden />
+                        )}
+                      </Button>
+                    );
+                  })()}
                   <Button
                     type="button"
                     size="sm"

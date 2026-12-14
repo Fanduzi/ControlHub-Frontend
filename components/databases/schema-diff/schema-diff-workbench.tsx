@@ -98,9 +98,16 @@ function defaultDatabaseForTarget(target?: QueryTarget): string {
   return "";
 }
 
-function defaultSchemaForTarget(target?: QueryTarget): string {
+function defaultSchemaForTarget(target?: QueryTarget, dbName?: string): string {
   if (!target) return "";
   if (target.connectionContext.engine.toLowerCase() !== "postgresql") return "";
+  const trimmedDb = dbName?.trim() ?? "";
+  if (trimmedDb) {
+    const matched = target.connections?.find(
+      (c) => c.database.trim() === trimmedDb && c.defaultSchema.trim() !== "",
+    );
+    if (matched) return matched.defaultSchema;
+  }
   const first = target.connections?.find((c) => c.defaultSchema.trim() !== "");
   return first?.defaultSchema || "public";
 }
@@ -141,19 +148,35 @@ export function SchemaDiffWorkbench() {
   const [targets, setTargets] = useState<QueryTarget[]>([]);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [bootLoading, setBootLoading] = useState(true);
-  const [bootError, setBootError] = useState<string | null>(null);
+  const [bootRawError, setBootRawError] = useState<unknown>(null);
 
   const [sourceTargetId, setSourceTargetId] = useState<number>(0);
   const [sourceDatabase, setSourceDatabase] = useState("");
   const [sourceSchema, setSourceSchema] = useState("");
-  const [sourceDbOptions, setSourceDbOptions] = useState<string[]>([]);
-  const [sourceSchemaOptions, setSourceSchemaOptions] = useState<string[]>([]);
+  const [sourceDbState, setSourceDbState] = useState<{
+    targetId: number;
+    items: string[];
+  }>({ targetId: 0, items: [] });
+  const [sourceSchemaState, setSourceSchemaState] = useState<{
+    key: string;
+    items: string[];
+  }>({ key: "", items: [] });
+  const [sourceDbManual, setSourceDbManual] = useState(false);
+  const [sourceSchemaManual, setSourceSchemaManual] = useState(false);
 
   const [targetTargetId, setTargetTargetId] = useState<number>(0);
   const [targetDatabase, setTargetDatabase] = useState("");
   const [targetSchema, setTargetSchema] = useState("");
-  const [targetDbOptions, setTargetDbOptions] = useState<string[]>([]);
-  const [targetSchemaOptions, setTargetSchemaOptions] = useState<string[]>([]);
+  const [targetDbState, setTargetDbState] = useState<{
+    targetId: number;
+    items: string[];
+  }>({ targetId: 0, items: [] });
+  const [targetSchemaState, setTargetSchemaState] = useState<{
+    key: string;
+    items: string[];
+  }>({ key: "", items: [] });
+  const [targetDbManual, setTargetDbManual] = useState(false);
+  const [targetSchemaManual, setTargetSchemaManual] = useState(false);
 
   const [tablePrefix, setTablePrefix] = useState("");
   const [selectedTableNames, setSelectedTableNames] = useState<string[]>([]);
@@ -202,7 +225,7 @@ export function SchemaDiffWorkbench() {
   useEffect(() => {
     let active = true;
     setBootLoading(true);
-    setBootError(null);
+    setBootRawError(null);
     void Promise.all([
       listAllSQLTargets(),
       listPublicTeams().catch(() => ({ items: [] as TeamSummary[] })),
@@ -214,21 +237,19 @@ export function SchemaDiffWorkbench() {
         if (sqlTargets.length > 0) {
           const src = sqlTargets[0];
           const dst = sqlTargets.length > 1 ? sqlTargets[1] : sqlTargets[0];
+          const srcDb = defaultDatabaseForTarget(src);
+          const dstDb = defaultDatabaseForTarget(dst);
           setSourceTargetId(src.resourceId);
-          setSourceDatabase(defaultDatabaseForTarget(src));
-          setSourceSchema(defaultSchemaForTarget(src));
+          setSourceDatabase(srcDb);
+          setSourceSchema(defaultSchemaForTarget(src, srcDb));
           setTargetTargetId(dst.resourceId);
-          setTargetDatabase(defaultDatabaseForTarget(dst));
-          setTargetSchema(defaultSchemaForTarget(dst));
+          setTargetDatabase(dstDb);
+          setTargetSchema(defaultSchemaForTarget(dst, dstDb));
         }
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setBootError(
-          err instanceof ApiError
-            ? controlledErrorCopy(tErrors, err)
-            : tErrors("unavailable"),
-        );
+        setBootRawError(err ?? true);
       })
       .finally(() => {
         if (active) setBootLoading(false);
@@ -236,7 +257,14 @@ export function SchemaDiffWorkbench() {
     return () => {
       active = false;
     };
-  }, [tErrors]);
+  }, []);
+
+  const bootError = useMemo(() => {
+    if (!bootRawError) return null;
+    return bootRawError instanceof ApiError
+      ? controlledErrorCopy(tErrors, bootRawError)
+      : tErrors("unavailable");
+  }, [bootRawError, tErrors]);
 
   const sourceTarget = useMemo(
     () => targets.find((item) => item.resourceId === sourceTargetId),
@@ -252,12 +280,35 @@ export function SchemaDiffWorkbench() {
   const targetIsPG =
     targetTarget?.connectionContext.engine.toLowerCase() === "postgresql";
 
-  // Live database dropdown suggestions for Source target (graceful silent fallback to manual input)
+  const sourceSchemaKey = `${sourceTargetId}:${sourceDatabase.trim()}`;
+  const targetSchemaKey = `${targetTargetId}:${targetDatabase.trim()}`;
+
+  const sourceDbOptions = useMemo(
+    () => (sourceDbState.targetId === sourceTargetId ? sourceDbState.items : []),
+    [sourceDbState, sourceTargetId],
+  );
+  const targetDbOptions = useMemo(
+    () => (targetDbState.targetId === targetTargetId ? targetDbState.items : []),
+    [targetDbState, targetTargetId],
+  );
+  const sourceSchemaOptions = useMemo(
+    () =>
+      sourceSchemaState.key === sourceSchemaKey ? sourceSchemaState.items : [],
+    [sourceSchemaState, sourceSchemaKey],
+  );
+  const targetSchemaOptions = useMemo(
+    () =>
+      targetSchemaState.key === targetSchemaKey ? targetSchemaState.items : [],
+    [targetSchemaState, targetSchemaKey],
+  );
+
+  // Live database dropdown suggestions for Source target (keyed by targetId)
   useEffect(() => {
     if (!canRunDiff || !sourceTargetId) {
-      setSourceDbOptions([]);
+      setSourceDbState({ targetId: 0, items: [] });
       return;
     }
+    setSourceDbState({ targetId: sourceTargetId, items: [] });
     const controller = new AbortController();
     void getSchemaDatabases(sourceTargetId, {
       page: 1,
@@ -267,21 +318,24 @@ export function SchemaDiffWorkbench() {
       .then((res) => {
         if (controller.signal.aborted) return;
         const names = (res.items ?? []).map((item) => item.name);
-        setSourceDbOptions(names);
+        setSourceDbState({ targetId: sourceTargetId, items: names });
         setSourceDatabase((cur) => (cur.trim() ? cur : (names[0] ?? "")));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setSourceDbOptions([]);
+        if (!controller.signal.aborted) {
+          setSourceDbState({ targetId: sourceTargetId, items: [] });
+        }
       });
     return () => controller.abort();
   }, [canRunDiff, sourceTargetId]);
 
-  // Live database dropdown suggestions for Target target
+  // Live database dropdown suggestions for Target target (keyed by targetId)
   useEffect(() => {
     if (!canRunDiff || !targetTargetId) {
-      setTargetDbOptions([]);
+      setTargetDbState({ targetId: 0, items: [] });
       return;
     }
+    setTargetDbState({ targetId: targetTargetId, items: [] });
     const controller = new AbortController();
     void getSchemaDatabases(targetTargetId, {
       page: 1,
@@ -291,21 +345,25 @@ export function SchemaDiffWorkbench() {
       .then((res) => {
         if (controller.signal.aborted) return;
         const names = (res.items ?? []).map((item) => item.name);
-        setTargetDbOptions(names);
+        setTargetDbState({ targetId: targetTargetId, items: names });
         setTargetDatabase((cur) => (cur.trim() ? cur : (names[0] ?? "")));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setTargetDbOptions([]);
+        if (!controller.signal.aborted) {
+          setTargetDbState({ targetId: targetTargetId, items: [] });
+        }
       });
     return () => controller.abort();
   }, [canRunDiff, targetTargetId]);
 
-  // Live PG schema suggestions for Source
+  // Live PG schema suggestions for Source (keyed by targetId:database)
   useEffect(() => {
     if (!canRunDiff || !sourceTargetId || !sourceIsPG || !sourceDatabase.trim()) {
-      setSourceSchemaOptions([]);
+      setSourceSchemaState({ key: "", items: [] });
       return;
     }
+    const key = `${sourceTargetId}:${sourceDatabase.trim()}`;
+    setSourceSchemaState({ key, items: [] });
     const controller = new AbortController();
     void getSchemaSchemas(sourceTargetId, {
       database: sourceDatabase.trim(),
@@ -315,20 +373,26 @@ export function SchemaDiffWorkbench() {
     })
       .then((res) => {
         if (controller.signal.aborted) return;
-        setSourceSchemaOptions((res.items ?? []).map((item) => item.name));
+        const names = (res.items ?? []).map((item) => item.name);
+        setSourceSchemaState({ key, items: names });
+        setSourceSchema((cur) => (cur.trim() ? cur : (names[0] ?? "")));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setSourceSchemaOptions([]);
+        if (!controller.signal.aborted) {
+          setSourceSchemaState({ key, items: [] });
+        }
       });
     return () => controller.abort();
   }, [canRunDiff, sourceTargetId, sourceIsPG, sourceDatabase]);
 
-  // Live PG schema suggestions for Target
+  // Live PG schema suggestions for Target (keyed by targetId:database)
   useEffect(() => {
     if (!canRunDiff || !targetTargetId || !targetIsPG || !targetDatabase.trim()) {
-      setTargetSchemaOptions([]);
+      setTargetSchemaState({ key: "", items: [] });
       return;
     }
+    const key = `${targetTargetId}:${targetDatabase.trim()}`;
+    setTargetSchemaState({ key, items: [] });
     const controller = new AbortController();
     void getSchemaSchemas(targetTargetId, {
       database: targetDatabase.trim(),
@@ -338,10 +402,14 @@ export function SchemaDiffWorkbench() {
     })
       .then((res) => {
         if (controller.signal.aborted) return;
-        setTargetSchemaOptions((res.items ?? []).map((item) => item.name));
+        const names = (res.items ?? []).map((item) => item.name);
+        setTargetSchemaState({ key, items: names });
+        setTargetSchema((cur) => (cur.trim() ? cur : (names[0] ?? "")));
       })
       .catch(() => {
-        if (!controller.signal.aborted) setTargetSchemaOptions([]);
+        if (!controller.signal.aborted) {
+          setTargetSchemaState({ key, items: [] });
+        }
       });
     return () => controller.abort();
   }, [canRunDiff, targetTargetId, targetIsPG, targetDatabase]);
@@ -409,6 +477,7 @@ export function SchemaDiffWorkbench() {
     setActiveTableName("");
     setTableFilterQuery("");
     setStaleHint(false);
+    setCreatedDraft(null);
     setDraftSnapshot(null);
     setDraftError(null);
   }
@@ -417,8 +486,11 @@ export function SchemaDiffWorkbench() {
     invalidateDiffState();
     setSourceTargetId(nextId);
     const chosen = targets.find((item) => item.resourceId === nextId);
-    setSourceDatabase(defaultDatabaseForTarget(chosen));
-    setSourceSchema(defaultSchemaForTarget(chosen));
+    const nextDb = defaultDatabaseForTarget(chosen);
+    setSourceDatabase(nextDb);
+    setSourceSchema(defaultSchemaForTarget(chosen, nextDb));
+    setSourceDbManual(false);
+    setSourceSchemaManual(false);
     setSelectedTableNames([]);
   }
 
@@ -426,8 +498,30 @@ export function SchemaDiffWorkbench() {
     invalidateDiffState();
     setTargetTargetId(nextId);
     const chosen = targets.find((item) => item.resourceId === nextId);
-    setTargetDatabase(defaultDatabaseForTarget(chosen));
-    setTargetSchema(defaultSchemaForTarget(chosen));
+    const nextDb = defaultDatabaseForTarget(chosen);
+    setTargetDatabase(nextDb);
+    setTargetSchema(defaultSchemaForTarget(chosen, nextDb));
+    setTargetDbManual(false);
+    setTargetSchemaManual(false);
+  }
+
+  function handleSourceDatabaseChange(nextDb: string) {
+    invalidateDiffState();
+    setSourceDatabase(nextDb);
+    if (sourceIsPG) {
+      setSourceSchema(defaultSchemaForTarget(sourceTarget, nextDb));
+      setSourceSchemaManual(false);
+    }
+    setSelectedTableNames([]);
+  }
+
+  function handleTargetDatabaseChange(nextDb: string) {
+    invalidateDiffState();
+    setTargetDatabase(nextDb);
+    if (targetIsPG) {
+      setTargetSchema(defaultSchemaForTarget(targetTarget, nextDb));
+      setTargetSchemaManual(false);
+    }
   }
 
   function handleSwapEndpoints() {
@@ -435,12 +529,18 @@ export function SchemaDiffWorkbench() {
     const prevSrcId = sourceTargetId;
     const prevSrcDb = sourceDatabase;
     const prevSrcSc = sourceSchema;
+    const prevSrcDbManual = sourceDbManual;
+    const prevSrcScManual = sourceSchemaManual;
     setSourceTargetId(targetTargetId);
     setSourceDatabase(targetDatabase);
     setSourceSchema(targetSchema);
+    setSourceDbManual(targetDbManual);
+    setSourceSchemaManual(targetSchemaManual);
     setTargetTargetId(prevSrcId);
     setTargetDatabase(prevSrcDb);
     setTargetSchema(prevSrcSc);
+    setTargetDbManual(prevSrcDbManual);
+    setTargetSchemaManual(prevSrcScManual);
     setSelectedTableNames([]);
   }
 
@@ -588,6 +688,7 @@ export function SchemaDiffWorkbench() {
     }
     setDraftSubmitting(true);
     setDraftError(null);
+    setCreatedDraft(null);
     try {
       const response = await createChangeFromSchemaDiff({
         sourceTargetId: diff.source.targetResourceId,
@@ -744,17 +845,32 @@ export function SchemaDiffWorkbench() {
                 </label>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                    <span>{t("databaseLabel")}</span>
-                    {sourceDbOptions.length > 0 ? (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                      <label htmlFor="schema-diff-source-database">
+                        {t("databaseLabel")}
+                      </label>
+                      {sourceDbOptions.length > 0 ? (
+                        <button
+                          type="button"
+                          data-testid="schema-diff-source-database-manual-toggle"
+                          onClick={() => setSourceDbManual((v) => !v)}
+                          className="text-[11px] font-normal text-primary hover:underline"
+                        >
+                          {sourceDbManual
+                            ? t("selectFromListToggle")
+                            : t("manualInputToggle")}
+                        </button>
+                      ) : null}
+                    </div>
+                    {sourceDbOptions.length > 0 && !sourceDbManual ? (
                       <select
+                        id="schema-diff-source-database"
                         data-testid="schema-diff-source-database"
                         value={sourceDatabase}
-                        onChange={(e) => {
-                          invalidateDiffState();
-                          setSourceDatabase(e.target.value);
-                          setSelectedTableNames([]);
-                        }}
+                        onChange={(e) =>
+                          handleSourceDatabaseChange(e.target.value)
+                        }
                         className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
                       >
                         {sourceSelectOptions.map((db) => (
@@ -765,23 +881,39 @@ export function SchemaDiffWorkbench() {
                       </select>
                     ) : (
                       <Input
+                        id="schema-diff-source-database"
                         data-testid="schema-diff-source-database"
                         value={sourceDatabase}
                         placeholder={t("databasePlaceholder")}
-                        onChange={(e) => {
-                          invalidateDiffState();
-                          setSourceDatabase(e.target.value);
-                          setSelectedTableNames([]);
-                        }}
+                        onChange={(e) =>
+                          handleSourceDatabaseChange(e.target.value)
+                        }
                       />
                     )}
-                  </label>
+                  </div>
 
                   {sourceIsPG ? (
-                    <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                      <span>{t("schemaLabel")}</span>
-                      {sourceSchemaOptions.length > 0 ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                        <label htmlFor="schema-diff-source-schema">
+                          {t("schemaLabel")}
+                        </label>
+                        {sourceSchemaOptions.length > 0 ? (
+                          <button
+                            type="button"
+                            data-testid="schema-diff-source-schema-manual-toggle"
+                            onClick={() => setSourceSchemaManual((v) => !v)}
+                            className="text-[11px] font-normal text-primary hover:underline"
+                          >
+                            {sourceSchemaManual
+                              ? t("selectFromListToggle")
+                              : t("manualInputToggle")}
+                          </button>
+                        ) : null}
+                      </div>
+                      {sourceSchemaOptions.length > 0 && !sourceSchemaManual ? (
                         <select
+                          id="schema-diff-source-schema"
                           data-testid="schema-diff-source-schema"
                           value={sourceSchema}
                           onChange={(e) => {
@@ -804,6 +936,7 @@ export function SchemaDiffWorkbench() {
                         </select>
                       ) : (
                         <Input
+                          id="schema-diff-source-schema"
                           data-testid="schema-diff-source-schema"
                           value={sourceSchema}
                           placeholder={t("schemaPlaceholder")}
@@ -814,7 +947,7 @@ export function SchemaDiffWorkbench() {
                           }}
                         />
                       )}
-                    </label>
+                    </div>
                   ) : null}
                 </div>
               </div>
@@ -861,16 +994,32 @@ export function SchemaDiffWorkbench() {
                 </label>
 
                 <div className="grid gap-3 sm:grid-cols-2">
-                  <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                    <span>{t("databaseLabel")}</span>
-                    {targetDbOptions.length > 0 ? (
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                      <label htmlFor="schema-diff-target-database">
+                        {t("databaseLabel")}
+                      </label>
+                      {targetDbOptions.length > 0 ? (
+                        <button
+                          type="button"
+                          data-testid="schema-diff-target-database-manual-toggle"
+                          onClick={() => setTargetDbManual((v) => !v)}
+                          className="text-[11px] font-normal text-primary hover:underline"
+                        >
+                          {targetDbManual
+                            ? t("selectFromListToggle")
+                            : t("manualInputToggle")}
+                        </button>
+                      ) : null}
+                    </div>
+                    {targetDbOptions.length > 0 && !targetDbManual ? (
                       <select
+                        id="schema-diff-target-database"
                         data-testid="schema-diff-target-database"
                         value={targetDatabase}
-                        onChange={(e) => {
-                          invalidateDiffState();
-                          setTargetDatabase(e.target.value);
-                        }}
+                        onChange={(e) =>
+                          handleTargetDatabaseChange(e.target.value)
+                        }
                         className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground"
                       >
                         {targetSelectOptions.map((db) => (
@@ -881,22 +1030,39 @@ export function SchemaDiffWorkbench() {
                       </select>
                     ) : (
                       <Input
+                        id="schema-diff-target-database"
                         data-testid="schema-diff-target-database"
                         value={targetDatabase}
                         placeholder={t("databasePlaceholder")}
-                        onChange={(e) => {
-                          invalidateDiffState();
-                          setTargetDatabase(e.target.value);
-                        }}
+                        onChange={(e) =>
+                          handleTargetDatabaseChange(e.target.value)
+                        }
                       />
                     )}
-                  </label>
+                  </div>
 
                   {targetIsPG ? (
-                    <label className="block space-y-1 text-xs font-medium text-muted-foreground">
-                      <span>{t("schemaLabel")}</span>
-                      {targetSchemaOptions.length > 0 ? (
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-2 text-xs font-medium text-muted-foreground">
+                        <label htmlFor="schema-diff-target-schema">
+                          {t("schemaLabel")}
+                        </label>
+                        {targetSchemaOptions.length > 0 ? (
+                          <button
+                            type="button"
+                            data-testid="schema-diff-target-schema-manual-toggle"
+                            onClick={() => setTargetSchemaManual((v) => !v)}
+                            className="text-[11px] font-normal text-primary hover:underline"
+                          >
+                            {targetSchemaManual
+                              ? t("selectFromListToggle")
+                              : t("manualInputToggle")}
+                          </button>
+                        ) : null}
+                      </div>
+                      {targetSchemaOptions.length > 0 && !targetSchemaManual ? (
                         <select
+                          id="schema-diff-target-schema"
                           data-testid="schema-diff-target-schema"
                           value={targetSchema}
                           onChange={(e) => {
@@ -918,6 +1084,7 @@ export function SchemaDiffWorkbench() {
                         </select>
                       ) : (
                         <Input
+                          id="schema-diff-target-schema"
                           data-testid="schema-diff-target-schema"
                           value={targetSchema}
                           placeholder={t("schemaPlaceholder")}
@@ -927,7 +1094,7 @@ export function SchemaDiffWorkbench() {
                           }}
                         />
                       )}
-                    </label>
+                    </div>
                   ) : null}
                 </div>
               </div>

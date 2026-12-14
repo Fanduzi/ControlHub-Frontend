@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Loader2, Search, Table2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Loader2,
+  Search,
+  Table2,
+} from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
@@ -9,7 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { getSchemaObjects } from "@/services/query-schema";
 
-const MAX_PICKABLE_TABLES = 200;
+const MAX_SELECTED_TABLES = 200;
+const SCHEMA_OBJECT_PAGE_SIZE = 100;
 
 type TableScopePickerProps = {
   sourceTargetId: number;
@@ -36,12 +44,27 @@ export function TableScopePicker({
   const [availableTables, setAvailableTables] = useState<string[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+
+  const scopeKey = `${sourceTargetId}|${sourceDatabase.trim()}|${sourceIsPG ? (sourceSchema?.trim() ?? "") : ""}`;
+
+  // Reset search, pagination, and loaded items whenever source scope changes.
+  useEffect(() => {
+    setSearch("");
+    setPage(1);
+    setTotalPages(1);
+    setAvailableTables([]);
+    setLoadFailed(false);
+  }, [scopeKey]);
 
   const canBrowse =
     !disabled &&
     sourceTargetId > 0 &&
     sourceDatabase.trim() !== "" &&
     (!sourceIsPG || Boolean(sourceSchema?.trim()));
+
+  const trimmedSearch = search.trim();
 
   useEffect(() => {
     if (!expanded || !canBrowse) {
@@ -56,8 +79,9 @@ export function TableScopePicker({
         ? { schema: sourceSchema.trim() }
         : {}),
       kind: "table",
-      page: 1,
-      pageSize: MAX_PICKABLE_TABLES,
+      ...(trimmedSearch ? { q: trimmedSearch } : {}),
+      page,
+      pageSize: SCHEMA_OBJECT_PAGE_SIZE,
       signal: controller.signal,
     })
       .then((res) => {
@@ -67,10 +91,13 @@ export function TableScopePicker({
           .map((item) => item.name)
           .sort((a, b) => a.localeCompare(b));
         setAvailableTables(names);
+        const reportedPages = res.pageInfo?.totalPages ?? 1;
+        setTotalPages(Math.max(1, reportedPages));
       })
       .catch(() => {
         if (controller.signal.aborted) return;
         setAvailableTables([]);
+        setTotalPages(1);
         setLoadFailed(true);
       })
       .finally(() => {
@@ -80,21 +107,30 @@ export function TableScopePicker({
     return () => {
       controller.abort();
     };
-  }, [expanded, canBrowse, sourceTargetId, sourceDatabase, sourceSchema, sourceIsPG]);
+  }, [
+    expanded,
+    canBrowse,
+    sourceTargetId,
+    sourceDatabase,
+    sourceSchema,
+    sourceIsPG,
+    page,
+    trimmedSearch,
+  ]);
 
   const selectedSet = useMemo(() => new Set(selectedTables), [selectedTables]);
 
   const filteredTables = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = trimmedSearch.toLowerCase();
     if (!q) return availableTables;
     return availableTables.filter((name) => name.toLowerCase().includes(q));
-  }, [availableTables, search]);
+  }, [availableTables, trimmedSearch]);
 
   function toggleTable(name: string) {
     const next = new Set(selectedSet);
     if (next.has(name)) {
       next.delete(name);
-    } else if (next.size < MAX_PICKABLE_TABLES) {
+    } else if (next.size < MAX_SELECTED_TABLES) {
       next.add(name);
     }
     onSelectedTablesChange(Array.from(next).sort((a, b) => a.localeCompare(b)));
@@ -103,7 +139,7 @@ export function TableScopePicker({
   function selectAllFiltered() {
     const next = new Set(selectedSet);
     for (const name of filteredTables) {
-      if (next.size >= MAX_PICKABLE_TABLES) break;
+      if (next.size >= MAX_SELECTED_TABLES) break;
       next.add(name);
     }
     onSelectedTablesChange(Array.from(next).sort((a, b) => a.localeCompare(b)));
@@ -172,7 +208,10 @@ export function TableScopePicker({
               />
               <Input
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPage(1);
+                }}
                 placeholder={t("tablePickerSearchPlaceholder")}
                 data-testid="schema-diff-table-picker-search"
                 className="h-8 pl-8 text-xs"
@@ -214,30 +253,66 @@ export function TableScopePicker({
               {t("tablePickerEmpty")}
             </p>
           ) : (
-            <div className="grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
-              {filteredTables.map((name) => {
-                const checked = selectedSet.has(name);
-                return (
-                  <label
-                    key={name}
-                    className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 font-mono text-xs transition-colors ${
-                      checked
-                        ? "border-primary/50 bg-primary/5 text-foreground"
-                        : "border-border bg-background text-muted-foreground hover:text-foreground"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleTable(name)}
-                      data-testid={`schema-diff-pick-table-${name}`}
-                      className="size-3.5 rounded border-input accent-primary"
-                    />
-                    <span className="truncate">{name}</span>
-                  </label>
-                );
-              })}
-            </div>
+            <>
+              <div className="grid max-h-48 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2 lg:grid-cols-3">
+                {filteredTables.map((name) => {
+                  const checked = selectedSet.has(name);
+                  return (
+                    <label
+                      key={name}
+                      className={`flex cursor-pointer items-center gap-2 rounded border px-2.5 py-1.5 font-mono text-xs transition-colors ${
+                        checked
+                          ? "border-primary/50 bg-primary/5 text-foreground"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleTable(name)}
+                        data-testid={`schema-diff-pick-table-${name}`}
+                        className="size-3.5 rounded border-input accent-primary"
+                      />
+                      <span className="truncate">{name}</span>
+                    </label>
+                  );
+                })}
+              </div>
+
+              {totalPages > 1 ? (
+                <div className="flex items-center justify-between border-t border-border pt-2 text-xs text-muted-foreground">
+                  <span data-testid="schema-diff-table-picker-page-info">
+                    {t("tablePickerPageInfo", { page, totalPages })}
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="schema-diff-table-picker-prev"
+                      className="h-7 px-2 text-xs"
+                      disabled={page <= 1}
+                      onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    >
+                      <ChevronLeft className="size-3.5" aria-hidden />
+                      {t("tablePickerPrevPage")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="schema-diff-table-picker-next"
+                      className="h-7 px-2 text-xs"
+                      disabled={page >= totalPages}
+                      onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    >
+                      {t("tablePickerNextPage")}
+                      <ChevronRight className="size-3.5" aria-hidden />
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+            </>
           )}
         </div>
       ) : null}

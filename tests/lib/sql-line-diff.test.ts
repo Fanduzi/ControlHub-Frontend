@@ -27,8 +27,29 @@ describe("sql-line-diff", () => {
     expect(diff.additions).toBe(3);
     expect(diff.deletions).toBe(2);
     expect(diff.splitRows.some((r) => r.rowKind === "context")).toBe(true);
-    expect(diff.splitRows.some((r) => r.rowKind === "modified")).toBe(true);
-    expect(diff.splitRows.some((r) => r.rowKind === "added")).toBe(true);
+    // P2 #7: identifier-aware hunk pairing keeps `biz_data` paired with `biz_data`
+    // (highlighting only `text` -> `longtext`) while `app_id`, `uniq_old`, and `idx_new`
+    // stay unpaired added/removed lines.
+    const modifiedRows = diff.splitRows.filter((r) => r.rowKind === "modified");
+    expect(modifiedRows).toHaveLength(1);
+    expect(
+      modifiedRows[0].leftSegments.map((s) => s.text).join(""),
+    ).toContain("`biz_data`");
+    expect(
+      modifiedRows[0].leftSegments.filter((s) => s.changed).map((s) => s.text),
+    ).toEqual(["text"]);
+    expect(
+      modifiedRows[0].rightSegments.filter((s) => s.changed).map((s) => s.text),
+    ).toEqual(["longtext"]);
+    expect(
+      diff.splitRows.filter((r) => r.rowKind === "added").map((r) => r.text),
+    ).toEqual([
+      "  `app_id` varchar(64) NOT NULL DEFAULT '',",
+      "  KEY `idx_new` (`id`)",
+    ]);
+    expect(
+      diff.splitRows.filter((r) => r.rowKind === "removed").map((r) => r.text),
+    ).toEqual(["  UNIQUE KEY `uniq_old` (`id`)"]);
     expect(diff.unifiedRows.filter((r) => r.kind === "added")).toHaveLength(3);
     expect(diff.unifiedRows.filter((r) => r.kind === "removed")).toHaveLength(2);
   });

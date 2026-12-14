@@ -295,7 +295,9 @@ export function computeSqlCodeDiff(
       continue;
     }
 
-    // Collect contiguous removed + added hunk to pair line-by-line with inline token highlights.
+    // Collect contiguous removed + added hunk and pair lines by SQL identifier
+    // (column / index / comment / table footer) so insertions do not shift inline
+    // highlights onto unrelated columns or keys.
     const dels: Array<{ leftLineNo: number; text: string }> = [];
     const adds: Array<{ rightLineNo: number; text: string }> = [];
     while (idx < ops.length && ops[idx].op !== "eq") {
@@ -310,53 +312,187 @@ export function computeSqlCodeDiff(
       idx += 1;
     }
 
-    const pairCount = Math.min(dels.length, adds.length);
-    const pairedLeft: InlineDiffSegment[][] = [];
-    const pairedRight: InlineDiffSegment[][] = [];
-    for (let k = 0; k < pairCount; k += 1) {
-      const { left, right } = computeInlineTokenDiff(dels[k].text, adds[k].text);
-      pairedLeft.push(left);
-      pairedRight.push(right);
+    const anchors = pairHunkLines(dels, adds);
+    const leftSegsByDel = new Map<number, InlineDiffSegment[]>();
+    const rightSegsByAdd = new Map<number, InlineDiffSegment[]>();
+
+    let dCursor = 0;
+    let aCursor = 0;
+    for (const [di, ai] of anchors) {
+      while (dCursor < di) {
+        splitRows.push({
+          rowKind: "removed",
+          leftLineNo: dels[dCursor].leftLineNo,
+          text: dels[dCursor].text,
+        });
+        dCursor += 1;
+      }
+      while (aCursor < ai) {
+        splitRows.push({
+          rowKind: "added",
+          rightLineNo: adds[aCursor].rightLineNo,
+          text: adds[aCursor].text,
+        });
+        aCursor += 1;
+      }
+      const { left, right } = computeInlineTokenDiff(
+        dels[di].text,
+        adds[ai].text,
+      );
+      leftSegsByDel.set(di, left);
+      rightSegsByAdd.set(ai, right);
       splitRows.push({
         rowKind: "modified",
-        leftLineNo: dels[k].leftLineNo,
-        rightLineNo: adds[k].rightLineNo,
+        leftLineNo: dels[di].leftLineNo,
+        rightLineNo: adds[ai].rightLineNo,
         leftSegments: left,
         rightSegments: right,
       });
+      dCursor = di + 1;
+      aCursor = ai + 1;
     }
-    for (let k = pairCount; k < dels.length; k += 1) {
+    while (dCursor < dels.length) {
       splitRows.push({
         rowKind: "removed",
-        leftLineNo: dels[k].leftLineNo,
-        text: dels[k].text,
+        leftLineNo: dels[dCursor].leftLineNo,
+        text: dels[dCursor].text,
       });
+      dCursor += 1;
     }
-    for (let k = pairCount; k < adds.length; k += 1) {
+    while (aCursor < adds.length) {
       splitRows.push({
         rowKind: "added",
-        rightLineNo: adds[k].rightLineNo,
-        text: adds[k].text,
+        rightLineNo: adds[aCursor].rightLineNo,
+        text: adds[aCursor].text,
       });
+      aCursor += 1;
     }
 
     for (let k = 0; k < dels.length; k += 1) {
       unifiedRows.push({
         kind: "removed",
         leftLineNo: dels[k].leftLineNo,
-        segments:
-          k < pairCount ? pairedLeft[k] : [{ text: dels[k].text, changed: false }],
+        segments: leftSegsByDel.get(k) ?? [{ text: dels[k].text, changed: false }],
       });
     }
     for (let k = 0; k < adds.length; k += 1) {
       unifiedRows.push({
         kind: "added",
         rightLineNo: adds[k].rightLineNo,
-        segments:
-          k < pairCount ? pairedRight[k] : [{ text: adds[k].text, changed: false }],
+        segments: rightSegsByAdd.get(k) ?? [{ text: adds[k].text, changed: false }],
       });
     }
   }
 
   return { splitRows, unifiedRows, additions, deletions };
+}
+
+function extractSqlLineKey(line: string): string | null {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith(")")) return "table:footer";
+  if (/^CREATE\s+TABLE\s+/i.test(trimmed)) return "table:header";
+  if (/^PRIMARY\s+KEY\b/i.test(trimmed)) return "idx:primary";
+
+  const inlineIdx = trimmed.match(
+    /^(?:(?:UNIQUE|FULLTEXT|SPATIAL)\s+)?(?:KEY|INDEX)\s+(?:`((?:[^`]|``)+)`|"((?:[^"]|"")+)")/i,
+  );
+  if (inlineIdx) {
+    const name = (inlineIdx[1] ?? inlineIdx[2] ?? "").toLowerCase();
+    return name ? `idx:${name}` : null;
+  }
+
+  const createIdx = trimmed.match(
+    /^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:`((?:[^`]|``)+)`|"((?:[^"]|"")+)")/i,
+  );
+  if (createIdx) {
+    const name = (createIdx[1] ?? createIdx[2] ?? "").toLowerCase();
+    return name ? `idx:${name}` : null;
+  }
+
+  const pgColComment = trimmed.match(
+    /^COMMENT\s+ON\s+COLUMN\s+.*?\.(?:`((?:[^`]|``)+)`|"((?:[^"]|"")+)")\s+IS\b/i,
+  );
+  if (pgColComment) {
+    const col = (pgColComment[1] ?? pgColComment[2] ?? "").toLowerCase();
+    return col ? `colcomment:${col}` : null;
+  }
+  if (/^COMMENT\s+ON\s+TABLE\b/i.test(trimmed)) return "table:comment";
+
+  const colDef = trimmed.match(/^(?:`((?:[^`]|``)+)`|"((?:[^"]|"")+)")\s+/);
+  if (colDef) {
+    const col = (colDef[1] ?? colDef[2] ?? "").toLowerCase();
+    return col ? `col:${col}` : null;
+  }
+  return null;
+}
+
+function pairHunkLines(
+  dels: Array<{ text: string }>,
+  adds: Array<{ text: string }>,
+): Array<[number, number]> {
+  if (dels.length === 0 || adds.length === 0) return [];
+  const delKeys = dels.map((d) => extractSqlLineKey(d.text));
+  const addKeys = adds.map((a) => extractSqlLineKey(a.text));
+
+  // If this is a simple 1-to-1 unrecognized line edit, pair directly.
+  if (
+    dels.length === 1 &&
+    adds.length === 1 &&
+    delKeys[0] === null &&
+    addKeys[0] === null
+  ) {
+    return [[0, 0]];
+  }
+
+  const m = delKeys.length;
+  const n = addKeys.length;
+  // Bounded DP for longest ordered identifier-key alignment within the hunk.
+  if (m * n > MAX_LCS_CELLS) {
+    const anchors: Array<[number, number]> = [];
+    let nextAdd = 0;
+    for (let i = 0; i < m && nextAdd < n; i += 1) {
+      const k = delKeys[i];
+      if (!k) continue;
+      for (let j = nextAdd; j < n; j += 1) {
+        if (addKeys[j] === k) {
+          anchors.push([i, j]);
+          nextAdd = j + 1;
+          break;
+        }
+      }
+    }
+    return anchors;
+  }
+
+  const dp = new Int32Array((m + 1) * (n + 1));
+  for (let i = m - 1; i >= 0; i -= 1) {
+    for (let j = n - 1; j >= 0; j -= 1) {
+      const k = delKeys[i];
+      if (k !== null && k === addKeys[j]) {
+        dp[i * (n + 1) + j] = dp[(i + 1) * (n + 1) + (j + 1)] + 1;
+      } else {
+        const down = dp[(i + 1) * (n + 1) + j];
+        const right = dp[i * (n + 1) + (j + 1)];
+        dp[i * (n + 1) + j] = down >= right ? down : right;
+      }
+    }
+  }
+
+  const anchors: Array<[number, number]> = [];
+  let i = 0;
+  let j = 0;
+  while (i < m && j < n) {
+    const k = delKeys[i];
+    if (k !== null && k === addKeys[j]) {
+      anchors.push([i, j]);
+      i += 1;
+      j += 1;
+    } else if (dp[(i + 1) * (n + 1) + j] >= dp[i * (n + 1) + (j + 1)]) {
+      i += 1;
+    } else {
+      j += 1;
+    }
+  }
+  return anchors;
 }

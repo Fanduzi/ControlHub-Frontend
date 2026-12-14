@@ -24,14 +24,14 @@ export type SchemaDiffEndpointSummary = {
 };
 
 export type SchemaDiffColumnMeta = {
-  name?: string;
-  ordinal?: number;
-  dataType?: string;
-  columnType?: string;
-  nullable?: boolean;
+  name: string;
+  ordinalPosition: number;
+  dataType: string;
+  columnType: string;
+  nullable: boolean;
   charset?: string;
   collation?: string;
-  defaultKind?: string;
+  defaultKind: string;
   defaultValue?: string;
   autoIncrement?: boolean;
   generatedExpr?: string;
@@ -133,7 +133,7 @@ export type SchemaDiffResponse = {
   statements: SchemaDiffSynthesizedStatement[];
 };
 
-export type SchemaDiffCreateChangeRequest = {
+type SchemaDiffCreateChangeBase = {
   sourceTargetId: number;
   sourceDatabase: string;
   sourceSchema?: string;
@@ -144,14 +144,24 @@ export type SchemaDiffCreateChangeRequest = {
   tablePrefix?: string;
   tableNames?: string[];
   expectedDiffSha256: string;
-  selectedStatementOrdinal?: number;
-  selectedCombinedTable?: string;
   title?: string;
   description?: string;
   rollbackPlan?: string | null;
   riskLevel?: "low" | "medium" | "high" | "critical";
   owningTeamId?: number | null;
 };
+
+export type SchemaDiffCreateChangeRequest = SchemaDiffCreateChangeBase &
+  (
+    | {
+        selectedStatementOrdinal: number;
+        selectedCombinedTable?: never;
+      }
+    | {
+        selectedCombinedTable: string;
+        selectedStatementOrdinal?: never;
+      }
+  );
 
 export type SchemaDiffCreateChangeResponse = {
   change: ChangeRequest;

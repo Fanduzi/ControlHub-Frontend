@@ -171,12 +171,19 @@ async function installV110MockRoutes(page: Page) {
     }
 
     if (path.match(/^\/query-targets\/\d+\/schema\/objects$/) && method === "GET") {
+      const pageSize = Number(url.searchParams.get("pageSize") ?? "50");
+      if (pageSize > 100) {
+        return json(400, {
+          error: "validation_failed",
+          message: "pageSize must not exceed 100",
+        });
+      }
       return json(200, {
         items: [
           { name: "orders", kind: "table" },
           { name: "shipment_events", kind: "table" },
         ],
-        pageInfo: { page: 1, pageSize: 200, totalItems: 2, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
+        pageInfo: { page: 1, pageSize: 100, totalItems: 2, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
       });
     }
 
@@ -743,9 +750,12 @@ for (const locale of ["en", "zh-CN"] as const) {
       }
       await installV110MockRoutes(page);
 
-      // 1. /databases/schema-diff (GitHub Split/Unified DDL diff + Combined ALTER + Atomic draft)
+      // 1. /databases/schema-diff (table picker pageSize<=100 + GitHub Split/Unified DDL diff + Combined ALTER + Atomic draft)
       await page.goto("/databases/schema-diff");
       await expect(page.getByTestId("schema-diff-workbench")).toBeVisible();
+      await page.getByTestId("schema-diff-table-picker-toggle").click();
+      await expect(page.getByTestId("schema-diff-pick-table-orders")).toBeVisible();
+      await page.getByTestId("schema-diff-pick-table-orders").click();
       await page.getByTestId("schema-diff-run-button").click();
       await expect(page.getByTestId("schema-diff-table-orders")).toBeVisible();
       await expect(
