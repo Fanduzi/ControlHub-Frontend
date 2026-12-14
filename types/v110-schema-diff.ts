@@ -22,26 +22,70 @@ export type SchemaDiffEndpointSummary = {
   tableCount: number;
 };
 
+export type SchemaDiffColumnMeta = {
+  name?: string;
+  ordinal?: number;
+  dataType?: string;
+  columnType?: string;
+  nullable?: boolean;
+  charset?: string;
+  collation?: string;
+  defaultKind?: string;
+  defaultValue?: string;
+  autoIncrement?: boolean;
+  generatedExpr?: string;
+  extra?: string;
+  identity?: string;
+  comment?: string;
+};
+
+export type SchemaDiffIndexColumnMeta = {
+  columnName?: string;
+  expression?: string;
+  subPart?: number | null;
+  direction?: string;
+  ordinalInKey: number;
+};
+
+export type SchemaDiffIndexMeta = {
+  name: string;
+  primary: boolean;
+  unique: boolean;
+  indexMethod?: string;
+  columns: SchemaDiffIndexColumnMeta[];
+  includedColumns?: string[];
+  predicate?: string;
+  valid: boolean;
+};
+
 export type SchemaDiffColumnDiff = {
   columnName: string;
-  status: "missing_in_target" | "extra_in_target" | "modified";
-  sourceType?: string;
-  targetType?: string;
-  details?: string[];
+  status: "added" | "modified" | "dropped";
+  source?: SchemaDiffColumnMeta;
+  target?: SchemaDiffColumnMeta;
+  changes?: string[];
+  destructive: boolean;
+  risky: boolean;
 };
 
 export type SchemaDiffIndexDiff = {
   indexName: string;
-  status: "missing_in_target" | "extra_in_target" | "modified";
-  details?: string[];
+  status: "added" | "modified" | "dropped";
+  source?: SchemaDiffIndexMeta;
+  target?: SchemaDiffIndexMeta;
+  changes?: string[];
+  destructive: boolean;
+  risky: boolean;
 };
 
 export type SchemaDiffTableDiff = {
   tableName: string;
   status: "missing_in_target" | "extra_in_target" | "modified";
+  destructive: boolean;
   columnDiffs?: SchemaDiffColumnDiff[];
   indexDiffs?: SchemaDiffIndexDiff[];
-  warningNotes?: string[];
+  truncated?: boolean;
+  summaryMessages?: string[];
 };
 
 export type SchemaDiffSynthesizedStatement = {
@@ -53,8 +97,7 @@ export type SchemaDiffSynthesizedStatement = {
   risky: boolean;
   compileEligible: boolean;
   previewOnlyReason?: string;
-  suggestedExecutionMode: string;
-  notes?: string[];
+  suggestedExecutionMode?: string;
 };
 
 export type SchemaDiffResponse = {
@@ -127,7 +170,7 @@ export type DisclosureDiscoveryItem = {
   currentPolicyId?: number | null;
   currentMode: "raw_copy_allowed" | "masked_no_copy" | "blocked";
   actionable: boolean;
-  allowedActions: DisclosureDiscoveryApplyAction[];
+  allowedActions: string[];
   recommendedAction: string;
 };
 

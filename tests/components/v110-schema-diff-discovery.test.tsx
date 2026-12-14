@@ -52,6 +52,7 @@ import {
   discoverSensitiveDisclosureColumns,
 } from "@/services/v110-schema-diff";
 import type { QueryTarget } from "@/types/query-target";
+import type { SchemaDiffResponse } from "@/types/v110-schema-diff";
 
 const mockSession = vi.mocked(useOperatorSession);
 const mockGetTargets = vi.mocked(getQueryTargets);
@@ -108,6 +109,80 @@ function makeTarget(id: number, name: string, db = "app_db"): QueryTarget {
   };
 }
 
+function makeDiffResponse(
+  diffSha: string,
+  overrides: Partial<SchemaDiffResponse> = {},
+): SchemaDiffResponse {
+  return {
+    contractVersion: "v1.10.0-schema-diff-1",
+    engineFamily: "mysql",
+    includeDestructive: false,
+    source: {
+      targetResourceId: 1,
+      displayName: "staging-mysql",
+      engine: "mysql",
+      database: "app_db",
+      tableCount: 2,
+    },
+    target: {
+      targetResourceId: 2,
+      displayName: "prod-mysql",
+      engine: "mysql",
+      database: "app_db",
+      tableCount: 2,
+    },
+    sourceTruncated: false,
+    targetTruncated: false,
+    truncated: false,
+    tablesMissingInTarget: 0,
+    tablesModified: 1,
+    tablesExtraInTarget: 0,
+    diffSha256: diffSha,
+    tableDiffs: [
+      {
+        tableName: "orders",
+        status: "modified",
+        destructive: false,
+        summaryMessages: ["1 column added"],
+        columnDiffs: [
+          {
+            columnName: "tracking_code",
+            status: "added",
+            source: { dataType: "varchar", columnType: "varchar(64)" },
+            changes: ["column missing in target"],
+            destructive: false,
+            risky: false,
+          },
+        ],
+      },
+    ],
+    statements: [
+      {
+        ordinal: 1,
+        tableName: "orders",
+        operationKind: "add_column",
+        sql: "ALTER TABLE `orders` ADD COLUMN `tracking_code` varchar(64) NULL;",
+        destructive: false,
+        risky: false,
+        compileEligible: true,
+        suggestedExecutionMode: "mysql_instant",
+      },
+      {
+        ordinal: 2,
+        tableName: "orders",
+        operationKind: "drop_column",
+        sql: "ALTER TABLE `orders` DROP COLUMN `legacy_col`;",
+        destructive: true,
+        risky: true,
+        compileEligible: false,
+        previewOnlyReason: "Destructive statement requires manual review",
+        suggestedExecutionMode: "mysql_ghost",
+      },
+    ],
+    ...overrides,
+  };
+}
+
 describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -146,71 +221,10 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
     });
   });
 
-  it("runs schema diff, blocks preview-only statements, pins expectedDiffSha256 on create-change, and surfaces 409 schema_diff_stale", async () => {
+  it("runs schema diff with nested OpenAPI metadata, blocks preview-only & prefix-filtered drafts, clears stale results on input change & 409", async () => {
     const user = userEvent.setup();
     const diffSha = "a".repeat(64);
-    mockComputeDiff.mockResolvedValue({
-      contractVersion: "v1.10.0-schema-diff-1",
-      engineFamily: "mysql",
-      includeDestructive: false,
-      source: {
-        targetResourceId: 1,
-        displayName: "staging-mysql",
-        engine: "mysql",
-        database: "app_db",
-        tableCount: 2,
-      },
-      target: {
-        targetResourceId: 2,
-        displayName: "prod-mysql",
-        engine: "mysql",
-        database: "app_db",
-        tableCount: 2,
-      },
-      sourceTruncated: false,
-      targetTruncated: false,
-      truncated: false,
-      tablesMissingInTarget: 0,
-      tablesModified: 1,
-      tablesExtraInTarget: 0,
-      diffSha256: diffSha,
-      tableDiffs: [
-        {
-          tableName: "orders",
-          status: "modified",
-          columnDiffs: [
-            {
-              columnName: "tracking_code",
-              status: "missing_in_target",
-              sourceType: "varchar(64)",
-            },
-          ],
-        },
-      ],
-      statements: [
-        {
-          ordinal: 1,
-          tableName: "orders",
-          operationKind: "add_column",
-          sql: "ALTER TABLE `orders` ADD COLUMN `tracking_code` varchar(64) NULL;",
-          destructive: false,
-          risky: false,
-          compileEligible: true,
-          suggestedExecutionMode: "mysql_instant",
-        },
-        {
-          ordinal: 2,
-          tableName: "orders",
-          operationKind: "drop_column",
-          sql: "ALTER TABLE `orders` DROP COLUMN `legacy_col`;",
-          destructive: true,
-          risky: true,
-          compileEligible: false,
-          previewOnlyReason: "Destructive statement requires manual review",
-          suggestedExecutionMode: "mysql_ghost",
-        },
-      ],
-    });
+    mockComputeDiff.mockResolvedValue(makeDiffResponse(diffSha));
 
     mockCreateDraft.mockRejectedValueOnce(
       new ApiError(409, "stale", undefined, "schema_diff_stale"),
@@ -225,12 +239,30 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
     await waitFor(() =>
       expect(screen.getByTestId("schema-diff-run-button")).toBeEnabled(),
     );
-    await user.click(screen.getByTestId("schema-diff-run-button"));
 
+    // Prefix-filtered comparison disables draft creation (preview only)
+    await user.type(screen.getByTestId("schema-diff-table-prefix"), "orders_");
+    await user.click(screen.getByTestId("schema-diff-run-button"));
+    await waitFor(() =>
+      expect(screen.getByTestId("schema-diff-prefix-notice")).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("schema-diff-create-draft-1")).toBeDisabled();
+
+    // Editing prefix immediately invalidates the old result
+    await user.clear(screen.getByTestId("schema-diff-table-prefix"));
+    expect(screen.queryByTestId("schema-diff-result")).not.toBeInTheDocument();
+
+    // Unfiltered comparison renders nested column type/changes and enables compile-eligible draft
+    await user.click(screen.getByTestId("schema-diff-run-button"));
     await waitFor(() =>
       expect(screen.getByTestId("schema-diff-result")).toBeInTheDocument(),
     );
-    expect(screen.getByTestId("schema-diff-table-orders")).toBeInTheDocument();
+    expect(screen.getByTestId("schema-diff-table-orders")).toHaveTextContent(
+      "varchar(64)",
+    );
+    expect(screen.getByTestId("schema-diff-table-orders")).toHaveTextContent(
+      "column missing in target",
+    );
     expect(screen.getByTestId("schema-diff-create-draft-1")).toBeEnabled();
     expect(screen.getByTestId("schema-diff-create-draft-2")).toBeDisabled();
 
@@ -248,9 +280,37 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
       ),
     );
     expect(screen.getByTestId("schema-diff-stale-banner")).toBeInTheDocument();
+    // Stale 409 clears old diff result so it cannot be resubmitted blindly
+    expect(screen.queryByTestId("schema-diff-result")).not.toBeInTheDocument();
   });
 
-  it("scans sensitive columns and only allows tightening existing exposed_raw policies (never bulk-creating unconfigured columns)", async () => {
+  it("blocks viewer accounts from running Schema Diff", async () => {
+    mockSession.mockReturnValue({
+      loading: false,
+      authenticated: true,
+      identity: {
+        userId: 12,
+        email: "viewer@example.com",
+        role: "viewer",
+        displayName: "Viewer",
+      },
+    } as unknown as ReturnType<typeof useOperatorSession>);
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SchemaDiffWorkbench />
+      </IntlProvider>,
+    );
+
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("schema-diff-viewer-readonly"),
+      ).toBeInTheDocument(),
+    );
+    expect(screen.getByTestId("schema-diff-run-button")).toBeDisabled();
+  });
+
+  it("scans sensitive columns, clears stale scan when database changes, and only tightens exposed_raw policies", async () => {
     const user = userEvent.setup();
     const scanSha = "b".repeat(64);
     const onTightened = vi.fn();
@@ -327,7 +387,22 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
       ).toBeInTheDocument(),
     );
 
-    // Only exposed_raw has a checkbox; unconfigured_blocked stays protected with no checkbox.
+    // Changing database clears prior scan results so Apply cannot hit the wrong database
+    await user.type(screen.getByTestId("disclosure-discovery-db-input"), "_v2");
+    expect(
+      screen.queryByTestId("disclosure-discovery-results"),
+    ).not.toBeInTheDocument();
+
+    // Restore app_db and re-scan
+    await user.clear(screen.getByTestId("disclosure-discovery-db-input"));
+    await user.type(screen.getByTestId("disclosure-discovery-db-input"), "app_db");
+    await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+    await waitFor(() =>
+      expect(
+        screen.getByTestId("disclosure-discovery-results"),
+      ).toBeInTheDocument(),
+    );
+
     expect(
       screen.getByTestId("discovery-check-users-phone_number"),
     ).toBeChecked();
@@ -351,7 +426,7 @@ describe("v1.10.0 Schema Diff Workbench & Tightening-Only Disclosure Discovery",
         ],
       }),
     );
-    expect(onTightened).toHaveBeenCalledTimes(1);
+    expect(onTightened).toHaveBeenCalledWith(2);
     expect(
       screen.getByTestId("disclosure-discovery-success"),
     ).toBeInTheDocument();

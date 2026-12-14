@@ -394,4 +394,47 @@ describe("v1.10.0 GitOps SQL Console & Progressive Rollout Detail", () => {
     // Fail-stop banner appears immediately when returned run status is failed
     expect(screen.getByTestId("rollout-failstop-banner")).toBeInTheDocument();
   });
+
+  it("resets canary confirmation and TOTP code when stagePlansDigestSha256 changes", async () => {
+    const user = userEvent.setup();
+    const initial = makeRolloutRun();
+    const redigested = makeRolloutRun({
+      stages: initial.stages?.map((st) =>
+        st.stageOrdinal === 2
+          ? { ...st, stagePlansDigestSha256: "9".repeat(64) }
+          : st,
+      ),
+    });
+    mockGetRollout
+      .mockResolvedValueOnce(initial)
+      .mockResolvedValueOnce(redigested);
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SqlRolloutDetailView />
+      </IntlProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("rollout-stage-2")).toBeInTheDocument(),
+    );
+
+    await user.click(screen.getByTestId("rollout-stage-canary-confirm-2"));
+    await user.type(screen.getByTestId("rollout-stage-totp-2"), "123456");
+    expect(screen.getByTestId("rollout-stage-execute-2")).toBeEnabled();
+
+    // Refresh loads a new stage digest -> confirmation and TOTP reset immediately
+    await user.click(screen.getByRole("button", { name: "Refresh" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("rollout-stage-digest-2")).toHaveAttribute(
+        "title",
+        "9".repeat(64),
+      ),
+    );
+    expect(
+      screen.getByTestId("rollout-stage-canary-confirm-2"),
+    ).not.toBeChecked();
+    expect(screen.getByTestId("rollout-stage-totp-2")).toHaveValue("");
+    expect(screen.getByTestId("rollout-stage-execute-2")).toBeDisabled();
+  });
 });

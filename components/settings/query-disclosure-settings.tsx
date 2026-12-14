@@ -106,6 +106,10 @@ export function QueryDisclosureSettings({
 
   const [policyPage, setPolicyPage] = useState<{ targetId: number; items: DisclosurePolicy[] } | null>(null);
   const policyAttempt = useRef(0);
+  const selectedTargetIdRef = useRef<number | null>(selectedTargetId);
+  useEffect(() => {
+    selectedTargetIdRef.current = selectedTargetId;
+  }, [selectedTargetId]);
   const policies = policyPage?.targetId === selectedTargetId ? policyPage?.items ?? [] : [];
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -368,9 +372,9 @@ export function QueryDisclosureSettings({
         <DisclosureDiscoveryPanel
           key={`discovery-${selectedTarget.resourceId}`}
           target={selectedTarget}
-          onTightened={() => {
-            if (selectedTargetId !== null) {
-              void fetchPolicies(selectedTargetId);
+          onTightened={(tightenedTargetId) => {
+            if (selectedTargetIdRef.current === tightenedTargetId) {
+              void fetchPolicies(tightenedTargetId);
             }
           }}
         />

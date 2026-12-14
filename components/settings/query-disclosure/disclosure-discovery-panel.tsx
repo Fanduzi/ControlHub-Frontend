@@ -26,9 +26,11 @@ import type {
   DisclosureDiscoveryResponse,
 } from "@/types/v110-schema-diff";
 
+const MAX_DISCOVERY_APPLY_ITEMS = 200;
+
 type DisclosureDiscoveryPanelProps = {
   target: QueryTarget;
-  onTightened: () => void;
+  onTightened: (targetResourceId: number) => void;
 };
 
 export function canDiscoverSensitiveColumns(target: QueryTarget): boolean {
@@ -79,9 +81,21 @@ export function DisclosureDiscoveryPanel({
     Record<string, DisclosureDiscoveryApplyAction>
   >({});
 
+  const mountedRef = useRef(true);
+  const scopeEpochRef = useRef(0);
   const scanAttemptRef = useRef(0);
 
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      scopeEpochRef.current += 1;
+      scanAttemptRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    scopeEpochRef.current += 1;
     scanAttemptRef.current += 1;
     setDatabaseName(defaultDatabase(target));
     setSchemaName(defaultSchema(target));
@@ -93,17 +107,29 @@ export function DisclosureDiscoveryPanel({
     setApplying(false);
   }, [target]);
 
+  function invalidateScope() {
+    scopeEpochRef.current += 1;
+    scanAttemptRef.current += 1;
+    setScanning(false);
+    setScanResult(null);
+    setSelectedActions({});
+    setError(null);
+    setSuccessMessage(null);
+  }
+
   async function runScan(options?: {
     preserveSuccess?: boolean;
     bypassApplying?: boolean;
+    expectedEpoch?: number;
+    dbOverride?: string;
+    schemaOverride?: string;
   }) {
-    if (
-      !databaseName.trim() ||
-      scanning ||
-      (!options?.bypassApplying && applying)
-    ) {
+    const db = (options?.dbOverride ?? databaseName).trim();
+    const schema = (options?.schemaOverride ?? schemaName).trim();
+    if (!db || scanning || (!options?.bypassApplying && applying)) {
       return;
     }
+    const epoch = options?.expectedEpoch ?? scopeEpochRef.current;
     const attempt = ++scanAttemptRef.current;
     setScanning(true);
     setError(null);
@@ -114,13 +140,21 @@ export function DisclosureDiscoveryPanel({
     try {
       const response = await discoverSensitiveDisclosureColumns({
         targetResourceId: target.resourceId,
-        databaseName: databaseName.trim(),
-        ...(isPG && schemaName.trim() ? { schemaName: schemaName.trim() } : {}),
+        databaseName: db,
+        ...(isPG && schema ? { schemaName: schema } : {}),
       });
-      if (attempt !== scanAttemptRef.current) return;
+      if (
+        !mountedRef.current ||
+        epoch !== scopeEpochRef.current ||
+        attempt !== scanAttemptRef.current
+      ) {
+        return;
+      }
       setScanResult(response);
       const initial: Record<string, DisclosureDiscoveryApplyAction> = {};
+      let count = 0;
       for (const item of response.items) {
+        if (count >= MAX_DISCOVERY_APPLY_ITEMS) break;
         if (
           item.policyState === "exposed_raw" &&
           item.actionable &&
@@ -128,11 +162,18 @@ export function DisclosureDiscoveryPanel({
           item.currentPolicyId > 0
         ) {
           initial[itemKey(item)] = "tighten_to_masked";
+          count += 1;
         }
       }
       setSelectedActions(initial);
     } catch (err: unknown) {
-      if (attempt !== scanAttemptRef.current) return;
+      if (
+        !mountedRef.current ||
+        epoch !== scopeEpochRef.current ||
+        attempt !== scanAttemptRef.current
+      ) {
+        return;
+      }
       setScanResult(null);
       setError(
         err instanceof ApiError
@@ -140,7 +181,11 @@ export function DisclosureDiscoveryPanel({
           : tErrors("unavailable"),
       );
     } finally {
-      if (attempt === scanAttemptRef.current) {
+      if (
+        mountedRef.current &&
+        epoch === scopeEpochRef.current &&
+        attempt === scanAttemptRef.current
+      ) {
         setScanning(false);
       }
     }
@@ -151,12 +196,16 @@ export function DisclosureDiscoveryPanel({
   }
 
   function toggleItem(item: DisclosureDiscoveryItem) {
+    if (scanning || applying) return;
     const key = itemKey(item);
     setSelectedActions((prev) => {
       const next = { ...prev };
       if (key in next) {
         delete next[key];
       } else {
+        if (Object.keys(next).length >= MAX_DISCOVERY_APPLY_ITEMS) {
+          return prev;
+        }
         next[key] = "tighten_to_masked";
       }
       return next;
@@ -167,6 +216,7 @@ export function DisclosureDiscoveryPanel({
     item: DisclosureDiscoveryItem,
     action: DisclosureDiscoveryApplyAction,
   ) {
+    if (scanning || applying) return;
     const key = itemKey(item);
     setSelectedActions((prev) => ({ ...prev, [key]: action }));
   }
@@ -178,20 +228,26 @@ export function DisclosureDiscoveryPanel({
       typeof item.currentPolicyId === "number" &&
       item.currentPolicyId > 0,
   );
-  const selectedEntries = actionableItems.filter(
-    (item) => itemKey(item) in selectedActions,
-  );
+  const selectedEntries = actionableItems
+    .filter((item) => itemKey(item) in selectedActions)
+    .slice(0, MAX_DISCOVERY_APPLY_ITEMS);
 
   async function handleApplyTightening() {
-    if (!scanResult || selectedEntries.length === 0 || applying) return;
+    if (!scanResult || selectedEntries.length === 0 || applying || scanning) {
+      return;
+    }
+    const epoch = scopeEpochRef.current;
+    const targetId = scanResult.targetResourceId;
+    const db = scanResult.databaseName;
+    const schema = scanResult.schemaName ?? "";
     setApplying(true);
     setError(null);
     setSuccessMessage(null);
     try {
       const result = await applyDisclosureDiscoveryTightening({
-        targetResourceId: scanResult.targetResourceId,
-        databaseName: scanResult.databaseName,
-        ...(scanResult.schemaName ? { schemaName: scanResult.schemaName } : {}),
+        targetResourceId: targetId,
+        databaseName: db,
+        ...(schema ? { schemaName: schema } : {}),
         expectedScanSha256: scanResult.scanSha256,
         items: selectedEntries.map((item) => ({
           policyId: item.currentPolicyId!,
@@ -200,6 +256,7 @@ export function DisclosureDiscoveryPanel({
           action: selectedActions[itemKey(item)],
         })),
       });
+      if (!mountedRef.current || epoch !== scopeEpochRef.current) return;
       setSuccessMessage(
         t("applySuccess", {
           total: result.totalTightenedCount,
@@ -208,17 +265,25 @@ export function DisclosureDiscoveryPanel({
         }),
       );
       setSelectedActions({});
-      onTightened();
-      // Re-scan to refresh live posture and scanSha256 while preserving the tightening feedback.
-      void runScan({ preserveSuccess: true, bypassApplying: true });
+      onTightened(targetId);
+      void runScan({
+        preserveSuccess: true,
+        bypassApplying: true,
+        expectedEpoch: epoch,
+        dbOverride: db,
+        schemaOverride: schema,
+      });
     } catch (err: unknown) {
+      if (!mountedRef.current || epoch !== scopeEpochRef.current) return;
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unavailable"),
       );
     } finally {
-      setApplying(false);
+      if (mountedRef.current && epoch === scopeEpochRef.current) {
+        setApplying(false);
+      }
     }
   }
 
@@ -245,7 +310,11 @@ export function DisclosureDiscoveryPanel({
           <Input
             data-testid="disclosure-discovery-db-input"
             value={databaseName}
-            onChange={(e) => setDatabaseName(e.target.value)}
+            disabled={applying}
+            onChange={(e) => {
+              invalidateScope();
+              setDatabaseName(e.target.value);
+            }}
             placeholder={t("databasePlaceholder")}
             className="w-56"
           />
@@ -256,7 +325,11 @@ export function DisclosureDiscoveryPanel({
             <Input
               data-testid="disclosure-discovery-schema-input"
               value={schemaName}
-              onChange={(e) => setSchemaName(e.target.value)}
+              disabled={applying}
+              onChange={(e) => {
+                invalidateScope();
+                setSchemaName(e.target.value);
+              }}
               placeholder={t("schemaPlaceholder")}
               className="w-44"
             />
@@ -280,7 +353,10 @@ export function DisclosureDiscoveryPanel({
       </div>
 
       <p className="flex items-start gap-1.5 rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-        <ShieldCheck className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
+        <ShieldCheck
+          className="mt-0.5 size-3.5 shrink-0 text-primary"
+          aria-hidden
+        />
         <span>{t("invariantNote")}</span>
       </p>
 
@@ -338,6 +414,13 @@ export function DisclosureDiscoveryPanel({
             </div>
           ) : null}
 
+          {actionableItems.length > MAX_DISCOVERY_APPLY_ITEMS ? (
+            <div className="flex items-center gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+              {t("batchCapNotice")}
+            </div>
+          ) : null}
+
           {scanResult.items.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               {t("noSensitiveFound")}
@@ -363,8 +446,15 @@ export function DisclosureDiscoveryPanel({
                       typeof item.currentPolicyId === "number" &&
                       item.currentPolicyId > 0;
                     const checked = canTighten && key in selectedActions;
+                    const atCap =
+                      !checked &&
+                      Object.keys(selectedActions).length >=
+                        MAX_DISCOVERY_APPLY_ITEMS;
                     return (
-                      <tr key={key} data-testid={`discovery-row-${item.objectName}-${item.columnName}`}>
+                      <tr
+                        key={key}
+                        data-testid={`discovery-row-${item.objectName}-${item.columnName}`}
+                      >
                         <td className="px-3 py-2 font-mono font-medium text-foreground">
                           <label className="inline-flex items-center gap-2">
                             {canTighten ? (
@@ -372,6 +462,7 @@ export function DisclosureDiscoveryPanel({
                                 type="checkbox"
                                 data-testid={`discovery-check-${item.objectName}-${item.columnName}`}
                                 checked={checked}
+                                disabled={scanning || applying || atCap}
                                 onChange={() => toggleItem(item)}
                                 className="accent-primary"
                               />
@@ -412,7 +503,7 @@ export function DisclosureDiscoveryPanel({
                         <td className="px-3 py-2">
                           {canTighten ? (
                             <select
-                              disabled={!checked}
+                              disabled={!checked || scanning || applying}
                               data-testid={`discovery-action-${item.objectName}-${item.columnName}`}
                               value={
                                 selectedActions[key] ?? "tighten_to_masked"
@@ -453,7 +544,7 @@ export function DisclosureDiscoveryPanel({
                 type="button"
                 variant="destructive"
                 data-testid="disclosure-discovery-apply-button"
-                disabled={selectedEntries.length === 0 || applying}
+                disabled={selectedEntries.length === 0 || applying || scanning}
                 onClick={() => void handleApplyTightening()}
               >
                 {applying

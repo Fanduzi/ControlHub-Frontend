@@ -8011,7 +8011,7 @@
     "summaryModified": "结构变更表",
     "summaryExtra": "目标多余表",
     "summaryDigest": "对比摘要 SHA-256",
-    "truncatedWarning": "对比结果已达到上限并截断。创建受治理 SQL 变更前请填写表前缀缩小范围。",
+    "truncatedWarning": "由于表数量或载荷达到上限，对比结果已被截断。截断状态下禁止直接创建受治理草稿；可填写表前缀用于预览，或拆分库表规模使未过滤对比完整返回。",
     "visibilityNotice": "已按当前权限范围过滤可见元数据。",
     "tableDiffsTitle": "按表结构差异明细",
     "columnsLabel": "字段差异",
@@ -8040,8 +8040,9 @@
     "draftCreated": "已创建受治理变更草稿 {key}。",
     "openChange": "查看变更单",
     "staleRefreshHint": "对比完成后表结构已变动，请重新运行结构对比以刷新摘要。",
-    "viewerReadOnly": "只读观察者可以查看表结构对比，但无法创建变更草稿。",
-    "noTargets": "当前权限范围内暂无可用的 SQL 查询目标。"
+    "viewerReadOnly": "只读观察者账号无权运行在线表结构对比或创建变更草稿，请联系管理员申请编辑或管理员权限。",
+    "noTargets": "当前权限范围内暂无可用的 SQL 查询目标。",
+    "prefixFilterDraftNotice": "当前启用了表前缀过滤（仅用于预览）。创建受治理 SQL 变更草稿前，请清空表前缀并重新运行完整对比。"
   },
   "disclosureDiscovery": {
     "title": "敏感字段自动发现（仅允许收紧）",
@@ -8073,7 +8074,8 @@
     "applyButton": "应用收紧（{count}）",
     "applying": "正在应用收紧…",
     "applySuccess": "已原子收紧 {total} 条策略（{masked} 条转为脱敏，{deleted} 条删除恢复默认阻断）。",
-    "noSensitiveFound": "当前目录中未匹配到敏感字段规则。"
+    "noSensitiveFound": "当前目录中未匹配到敏感字段规则。",
+    "batchCapNotice": "单次原子收紧最多提交 200 条策略。请先应用当前批次，再重新扫描处理剩余明文列。"
   },
   "gitopsSql": {
     "eyebrow": "GitOps SQL 接入",

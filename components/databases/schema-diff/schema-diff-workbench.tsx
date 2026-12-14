@@ -42,10 +42,19 @@ import type { ChangeRiskLevel } from "@/types/change";
 import type { QueryTarget } from "@/types/query-target";
 import type { TeamSummary } from "@/types/team";
 import type {
+  SchemaDiffColumnMeta,
   SchemaDiffCreateChangeResponse,
   SchemaDiffResponse,
   SchemaDiffSynthesizedStatement,
 } from "@/types/v110-schema-diff";
+
+const MAX_TARGET_PAGES = 10;
+
+type DraftSnapshot = {
+  diff: SchemaDiffResponse;
+  statement: SchemaDiffSynthesizedStatement;
+  usedPrefix: boolean;
+};
 
 function isSQLSchemaDiffTarget(target: QueryTarget): boolean {
   const engine = target.connectionContext.engine.toLowerCase();
@@ -72,12 +81,31 @@ function defaultSchemaForTarget(target?: QueryTarget): string {
   return first?.defaultSchema || "public";
 }
 
+function formatColType(meta?: SchemaDiffColumnMeta): string {
+  if (!meta) return "";
+  return meta.columnType || meta.dataType || "";
+}
+
+async function listAllSQLTargets(): Promise<QueryTarget[]> {
+  const first = await getQueryTargets({ page: 1, pageSize: 100 });
+  const collected = [...first.items];
+  const totalPages = Math.min(first.pageInfo.totalPages || 1, MAX_TARGET_PAGES);
+  for (let page = 2; page <= totalPages; page += 1) {
+    const next = await getQueryTargets({
+      page,
+      pageSize: first.pageInfo.pageSize || 100,
+    });
+    collected.push(...next.items);
+  }
+  return collected.filter(isSQLSchemaDiffTarget);
+}
+
 export function SchemaDiffWorkbench() {
   const t = useTranslations("schemaDiff");
   const tErrors = useTranslations("errors");
   const session = useOperatorSession();
   const role = session.loading ? null : (session.identity?.role ?? null);
-  const canCreateDraft = role === "admin" || role === "editor";
+  const canRunDiff = role === "admin" || role === "editor";
 
   const [targets, setTargets] = useState<QueryTarget[]>([]);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
@@ -96,10 +124,12 @@ export function SchemaDiffWorkbench() {
   const [diffLoading, setDiffLoading] = useState(false);
   const [diffError, setDiffError] = useState<string | null>(null);
   const [diffResult, setDiffResult] = useState<SchemaDiffResponse | null>(null);
+  const [diffUsedPrefix, setDiffUsedPrefix] = useState(false);
   const [staleHint, setStaleHint] = useState(false);
 
-  const [selectedStatement, setSelectedStatement] =
-    useState<SchemaDiffSynthesizedStatement | null>(null);
+  const [draftSnapshot, setDraftSnapshot] = useState<DraftSnapshot | null>(
+    null,
+  );
   const [draftTitle, setDraftTitle] = useState("");
   const [draftDescription, setDraftDescription] = useState("");
   const [draftRollbackPlan, setDraftRollbackPlan] = useState("");
@@ -112,18 +142,26 @@ export function SchemaDiffWorkbench() {
     useState<SchemaDiffCreateChangeResponse | null>(null);
 
   const diffAttemptRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      diffAttemptRef.current += 1;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
     setBootLoading(true);
     setBootError(null);
     void Promise.all([
-      getQueryTargets({ page: 1, pageSize: 100 }),
+      listAllSQLTargets(),
       listPublicTeams().catch(() => ({ items: [] as TeamSummary[] })),
     ])
-      .then(([targetsRes, teamsRes]) => {
+      .then(([sqlTargets, teamsRes]) => {
         if (!active) return;
-        const sqlTargets = targetsRes.items.filter(isSQLSchemaDiffTarget);
         setTargets(sqlTargets);
         setTeams(teamsRes.items);
         if (sqlTargets.length > 0) {
@@ -167,26 +205,36 @@ export function SchemaDiffWorkbench() {
   const targetIsPG =
     targetTarget?.connectionContext.engine.toLowerCase() === "postgresql";
 
+  function invalidateDiffState() {
+    diffAttemptRef.current += 1;
+    setDiffLoading(false);
+    setDiffError(null);
+    setDiffResult(null);
+    setDiffUsedPrefix(false);
+    setStaleHint(false);
+    setDraftSnapshot(null);
+    setDraftError(null);
+  }
+
   function handleSourceTargetChange(nextId: number) {
+    invalidateDiffState();
     setSourceTargetId(nextId);
     const chosen = targets.find((item) => item.resourceId === nextId);
     setSourceDatabase(defaultDatabaseForTarget(chosen));
     setSourceSchema(defaultSchemaForTarget(chosen));
-    setDiffResult(null);
-    setStaleHint(false);
   }
 
   function handleTargetTargetChange(nextId: number) {
+    invalidateDiffState();
     setTargetTargetId(nextId);
     const chosen = targets.find((item) => item.resourceId === nextId);
     setTargetDatabase(defaultDatabaseForTarget(chosen));
     setTargetSchema(defaultSchemaForTarget(chosen));
-    setDiffResult(null);
-    setStaleHint(false);
   }
 
   async function handleRunDiff() {
     if (
+      !canRunDiff ||
       !sourceTargetId ||
       !targetTargetId ||
       !sourceDatabase.trim() ||
@@ -195,11 +243,15 @@ export function SchemaDiffWorkbench() {
       return;
     }
     const attempt = ++diffAttemptRef.current;
+    const trimmedPrefix = tablePrefix.trim();
     setDiffLoading(true);
     setDiffError(null);
+    setDiffResult(null);
+    setDiffUsedPrefix(false);
     setStaleHint(false);
     setCreatedDraft(null);
-    setSelectedStatement(null);
+    setDraftSnapshot(null);
+    setDraftError(null);
     try {
       const result = await computeSchemaDiff({
         sourceTargetId,
@@ -213,33 +265,49 @@ export function SchemaDiffWorkbench() {
           ? { targetSchema: targetSchema.trim() }
           : {}),
         includeDestructive,
-        ...(tablePrefix.trim() ? { tablePrefix: tablePrefix.trim() } : {}),
+        ...(trimmedPrefix ? { tablePrefix: trimmedPrefix } : {}),
       });
-      if (attempt !== diffAttemptRef.current) return;
+      if (!mountedRef.current || attempt !== diffAttemptRef.current) return;
       setDiffResult(result);
+      setDiffUsedPrefix(trimmedPrefix.length > 0);
     } catch (err: unknown) {
-      if (attempt !== diffAttemptRef.current) return;
+      if (!mountedRef.current || attempt !== diffAttemptRef.current) return;
       setDiffResult(null);
+      setDiffUsedPrefix(false);
       setDiffError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unavailable"),
       );
     } finally {
-      if (attempt === diffAttemptRef.current) {
+      if (mountedRef.current && attempt === diffAttemptRef.current) {
         setDiffLoading(false);
       }
     }
   }
 
   function openCreateDraftModal(stmt: SchemaDiffSynthesizedStatement) {
-    setSelectedStatement(stmt);
+    if (
+      !canRunDiff ||
+      !diffResult ||
+      diffLoading ||
+      diffResult.truncated ||
+      diffUsedPrefix ||
+      !stmt.compileEligible
+    ) {
+      return;
+    }
+    setDraftSnapshot({
+      diff: diffResult,
+      statement: stmt,
+      usedPrefix: diffUsedPrefix,
+    });
     setDraftError(null);
     setDraftTitle(
       `Schema diff: ${stmt.operationKind} on ${stmt.tableName}`.slice(0, 240),
     );
     setDraftDescription(
-      `Synthesized from live Schema Diff (${diffResult?.source.database ?? sourceDatabase} -> ${diffResult?.target.database ?? targetDatabase}).`,
+      `Synthesized from live Schema Diff (${diffResult.source.database} -> ${diffResult.target.database}).`,
     );
     setDraftRollbackPlan("");
     setDraftRiskLevel(stmt.risky ? "high" : "medium");
@@ -247,24 +315,22 @@ export function SchemaDiffWorkbench() {
   }
 
   async function handleCreateDraft() {
-    if (!diffResult || !selectedStatement || draftSubmitting) return;
+    if (!draftSnapshot || draftSubmitting) return;
+    const { diff, statement, usedPrefix } = draftSnapshot;
+    if (usedPrefix || diff.truncated || !statement.compileEligible) return;
     setDraftSubmitting(true);
     setDraftError(null);
     try {
       const response = await createChangeFromSchemaDiff({
-        sourceTargetId: diffResult.source.targetResourceId,
-        sourceDatabase: diffResult.source.database,
-        ...(diffResult.source.schema
-          ? { sourceSchema: diffResult.source.schema }
-          : {}),
-        targetTargetId: diffResult.target.targetResourceId,
-        targetDatabase: diffResult.target.database,
-        ...(diffResult.target.schema
-          ? { targetSchema: diffResult.target.schema }
-          : {}),
-        includeDestructive: diffResult.includeDestructive,
-        expectedDiffSha256: diffResult.diffSha256,
-        selectedStatementOrdinal: selectedStatement.ordinal,
+        sourceTargetId: diff.source.targetResourceId,
+        sourceDatabase: diff.source.database,
+        ...(diff.source.schema ? { sourceSchema: diff.source.schema } : {}),
+        targetTargetId: diff.target.targetResourceId,
+        targetDatabase: diff.target.database,
+        ...(diff.target.schema ? { targetSchema: diff.target.schema } : {}),
+        includeDestructive: diff.includeDestructive,
+        expectedDiffSha256: diff.diffSha256,
+        selectedStatementOrdinal: statement.ordinal,
         ...(draftTitle.trim() ? { title: draftTitle.trim() } : {}),
         ...(draftDescription.trim()
           ? { description: draftDescription.trim() }
@@ -275,10 +341,15 @@ export function SchemaDiffWorkbench() {
         riskLevel: draftRiskLevel,
         ...(draftTeamId ? { owningTeamId: Number(draftTeamId) } : {}),
       });
+      if (!mountedRef.current) return;
       setCreatedDraft(response);
-      setSelectedStatement(null);
+      setDraftSnapshot(null);
     } catch (err: unknown) {
+      if (!mountedRef.current) return;
       if (err instanceof ApiError && err.code === "schema_diff_stale") {
+        setDiffResult(null);
+        setDiffUsedPrefix(false);
+        setDraftSnapshot(null);
         setStaleHint(true);
       }
       setDraftError(
@@ -287,7 +358,9 @@ export function SchemaDiffWorkbench() {
           : tErrors("unavailable"),
       );
     } finally {
-      setDraftSubmitting(false);
+      if (mountedRef.current) {
+        setDraftSubmitting(false);
+      }
     }
   }
 
@@ -307,6 +380,16 @@ export function SchemaDiffWorkbench() {
           {t("backToDatabases")}
         </Link>
       </div>
+
+      {!canRunDiff && role !== null ? (
+        <div
+          role="status"
+          data-testid="schema-diff-viewer-readonly"
+          className="rounded-lg border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground"
+        >
+          {t("viewerReadOnly")}
+        </div>
+      ) : null}
 
       {bootError ? (
         <div
@@ -380,8 +463,8 @@ export function SchemaDiffWorkbench() {
                     data-testid="schema-diff-source-db"
                     value={sourceDatabase}
                     onChange={(e) => {
+                      invalidateDiffState();
                       setSourceDatabase(e.target.value);
-                      setStaleHint(false);
                     }}
                     placeholder={t("databasePlaceholder")}
                   />
@@ -392,7 +475,10 @@ export function SchemaDiffWorkbench() {
                     <Input
                       data-testid="schema-diff-source-schema"
                       value={sourceSchema}
-                      onChange={(e) => setSourceSchema(e.target.value)}
+                      onChange={(e) => {
+                        invalidateDiffState();
+                        setSourceSchema(e.target.value);
+                      }}
                       placeholder={t("schemaPlaceholder")}
                     />
                   </label>
@@ -430,8 +516,8 @@ export function SchemaDiffWorkbench() {
                     data-testid="schema-diff-target-db"
                     value={targetDatabase}
                     onChange={(e) => {
+                      invalidateDiffState();
                       setTargetDatabase(e.target.value);
-                      setStaleHint(false);
                     }}
                     placeholder={t("databasePlaceholder")}
                   />
@@ -442,7 +528,10 @@ export function SchemaDiffWorkbench() {
                     <Input
                       data-testid="schema-diff-target-schema"
                       value={targetSchema}
-                      onChange={(e) => setTargetSchema(e.target.value)}
+                      onChange={(e) => {
+                        invalidateDiffState();
+                        setTargetSchema(e.target.value);
+                      }}
                       placeholder={t("schemaPlaceholder")}
                     />
                   </label>
@@ -458,7 +547,10 @@ export function SchemaDiffWorkbench() {
                 <Input
                   data-testid="schema-diff-table-prefix"
                   value={tablePrefix}
-                  onChange={(e) => setTablePrefix(e.target.value)}
+                  onChange={(e) => {
+                    invalidateDiffState();
+                    setTablePrefix(e.target.value);
+                  }}
                   placeholder={t("tablePrefixPlaceholder")}
                   className="w-56"
                 />
@@ -468,7 +560,10 @@ export function SchemaDiffWorkbench() {
                   type="checkbox"
                   data-testid="schema-diff-include-destructive"
                   checked={includeDestructive}
-                  onChange={(e) => setIncludeDestructive(e.target.checked)}
+                  onChange={(e) => {
+                    invalidateDiffState();
+                    setIncludeDestructive(e.target.checked);
+                  }}
                   className="accent-primary"
                 />
                 <span>{t("includeDestructive")}</span>
@@ -478,6 +573,7 @@ export function SchemaDiffWorkbench() {
               type="button"
               data-testid="schema-diff-run-button"
               disabled={
+                !canRunDiff ||
                 diffLoading ||
                 !sourceTargetId ||
                 !targetTargetId ||
@@ -576,6 +672,17 @@ export function SchemaDiffWorkbench() {
             </div>
           ) : null}
 
+          {diffUsedPrefix ? (
+            <div
+              role="status"
+              data-testid="schema-diff-prefix-notice"
+              className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+            >
+              <AlertTriangle className="size-4 shrink-0" aria-hidden />
+              <span>{t("prefixFilterDraftNotice")}</span>
+            </div>
+          ) : null}
+
           {diffResult.visibilityFiltered ? (
             <p className="text-xs text-muted-foreground">
               {t("visibilityNotice")}
@@ -602,9 +709,19 @@ export function SchemaDiffWorkbench() {
                       className="rounded-lg border border-border bg-background p-3 space-y-2"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-mono text-sm font-semibold text-foreground">
-                          {table.tableName}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-semibold text-foreground">
+                            {table.tableName}
+                          </span>
+                          {table.destructive ? (
+                            <Badge variant="destructive">
+                              {t("badgeDestructive")}
+                            </Badge>
+                          ) : null}
+                          {table.truncated ? (
+                            <Badge variant="outline">truncated</Badge>
+                          ) : null}
+                        </div>
                         <Badge
                           variant={
                             table.status === "extra_in_target"
@@ -619,31 +736,54 @@ export function SchemaDiffWorkbench() {
                               : t("statusExtraInTarget")}
                         </Badge>
                       </div>
+                      {table.summaryMessages &&
+                      table.summaryMessages.length > 0 ? (
+                        <ul className="space-y-0.5 text-xs text-muted-foreground">
+                          {table.summaryMessages.map((msg, mIdx) => (
+                            <li key={mIdx}>{msg}</li>
+                          ))}
+                        </ul>
+                      ) : null}
                       {table.columnDiffs && table.columnDiffs.length > 0 ? (
                         <div className="space-y-1">
                           <p className="text-xs font-medium text-muted-foreground">
                             {t("columnsLabel")}
                           </p>
                           <ul className="space-y-1 text-xs font-mono">
-                            {table.columnDiffs.map((col) => (
-                              <li
-                                key={`${table.tableName}-${col.columnName}`}
-                                className="flex flex-wrap items-center gap-2 text-foreground"
-                              >
-                                <span className="font-semibold">
-                                  {col.columnName}
-                                </span>
-                                <span className="text-muted-foreground">
-                                  [{col.status}]
-                                </span>
-                                {col.sourceType ? (
-                                  <span>src: {col.sourceType}</span>
-                                ) : null}
-                                {col.targetType ? (
-                                  <span>dst: {col.targetType}</span>
-                                ) : null}
-                              </li>
-                            ))}
+                            {table.columnDiffs.map((col) => {
+                              const srcType = formatColType(col.source);
+                              const dstType = formatColType(col.target);
+                              return (
+                                <li
+                                  key={`${table.tableName}-${col.columnName}`}
+                                  className="flex flex-wrap items-center gap-2 text-foreground"
+                                >
+                                  <span className="font-semibold">
+                                    {col.columnName}
+                                  </span>
+                                  <span className="text-muted-foreground">
+                                    [{col.status}]
+                                  </span>
+                                  {srcType ? <span>src: {srcType}</span> : null}
+                                  {dstType ? <span>dst: {dstType}</span> : null}
+                                  {col.changes && col.changes.length > 0 ? (
+                                    <span className="text-muted-foreground">
+                                      ({col.changes.join(", ")})
+                                    </span>
+                                  ) : null}
+                                  {col.destructive ? (
+                                    <Badge variant="destructive">
+                                      {t("badgeDestructive")}
+                                    </Badge>
+                                  ) : null}
+                                  {col.risky ? (
+                                    <Badge variant="outline">
+                                      {t("badgeRisky")}
+                                    </Badge>
+                                  ) : null}
+                                </li>
+                              );
+                            })}
                           </ul>
                         </div>
                       ) : null}
@@ -656,9 +796,21 @@ export function SchemaDiffWorkbench() {
                             {table.indexDiffs.map((idx) => (
                               <li
                                 key={`${table.tableName}-${idx.indexName}`}
-                                className="text-foreground"
+                                className="flex flex-wrap items-center gap-2 text-foreground"
                               >
-                                {idx.indexName} [{idx.status}]
+                                <span>
+                                  {idx.indexName} [{idx.status}]
+                                </span>
+                                {idx.changes && idx.changes.length > 0 ? (
+                                  <span className="text-muted-foreground">
+                                    ({idx.changes.join(", ")})
+                                  </span>
+                                ) : null}
+                                {idx.destructive ? (
+                                  <Badge variant="destructive">
+                                    {t("badgeDestructive")}
+                                  </Badge>
+                                ) : null}
                               </li>
                             ))}
                           </ul>
@@ -679,17 +831,14 @@ export function SchemaDiffWorkbench() {
                     {t("statementsDescription")}
                   </p>
                 </div>
-                {!canCreateDraft ? (
-                  <p className="text-xs text-muted-foreground">
-                    {t("viewerReadOnly")}
-                  </p>
-                ) : null}
                 <div className="space-y-3">
                   {diffResult.statements.map((stmt) => {
                     const draftDisabled =
-                      !canCreateDraft ||
+                      !canRunDiff ||
+                      diffLoading ||
                       !stmt.compileEligible ||
-                      diffResult.truncated;
+                      diffResult.truncated ||
+                      diffUsedPrefix;
                     return (
                       <div
                         key={stmt.ordinal}
@@ -741,12 +890,14 @@ export function SchemaDiffWorkbench() {
                           <code>{stmt.sql}</code>
                         </pre>
                         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-                          <span>
-                            {t("modeLabel")}:{" "}
-                            <strong className="font-mono text-foreground">
-                              {stmt.suggestedExecutionMode}
-                            </strong>
-                          </span>
+                          {stmt.suggestedExecutionMode ? (
+                            <span>
+                              {t("modeLabel")}:{" "}
+                              <strong className="font-mono text-foreground">
+                                {stmt.suggestedExecutionMode}
+                              </strong>
+                            </span>
+                          ) : null}
                           {stmt.previewOnlyReason ? (
                             <span className="inline-flex items-center gap-1 text-amber-700 dark:text-amber-300">
                               <ShieldAlert className="size-3.5" aria-hidden />
@@ -765,10 +916,10 @@ export function SchemaDiffWorkbench() {
       ) : null}
 
       <Dialog
-        open={selectedStatement !== null}
+        open={draftSnapshot !== null}
         onOpenChange={(open) => {
           if (!open && !draftSubmitting) {
-            setSelectedStatement(null);
+            setDraftSnapshot(null);
             setDraftError(null);
           }
         }}
@@ -778,7 +929,7 @@ export function SchemaDiffWorkbench() {
             <DialogTitle>{t("dialogTitle")}</DialogTitle>
             <DialogDescription>{t("dialogDescription")}</DialogDescription>
           </DialogHeader>
-          {selectedStatement ? (
+          {draftSnapshot ? (
             <div className="space-y-3">
               {draftError ? (
                 <div
@@ -789,7 +940,7 @@ export function SchemaDiffWorkbench() {
                 </div>
               ) : null}
               <pre className="max-h-32 overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs">
-                <code>{selectedStatement.sql}</code>
+                <code>{draftSnapshot.statement.sql}</code>
               </pre>
               <label className="block space-y-1 text-xs font-medium">
                 <span>{t("draftTitleLabel")}</span>
@@ -855,14 +1006,14 @@ export function SchemaDiffWorkbench() {
               type="button"
               variant="outline"
               disabled={draftSubmitting}
-              onClick={() => setSelectedStatement(null)}
+              onClick={() => setDraftSnapshot(null)}
             >
               {t("cancel")}
             </Button>
             <Button
               type="button"
               data-testid="schema-diff-draft-submit"
-              disabled={draftSubmitting || !selectedStatement}
+              disabled={draftSubmitting || !draftSnapshot}
               onClick={() => void handleCreateDraft()}
             >
               {draftSubmitting ? t("draftSubmitting") : t("draftSubmit")}

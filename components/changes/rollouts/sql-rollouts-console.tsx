@@ -31,7 +31,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
-import { listResources } from "@/services/resources";
+import { listAllResources } from "@/services/resources";
 import { listDBExecutionCredentials } from "@/services/sql-execution";
 import { listPublicTeams } from "@/services/teams";
 import {
@@ -183,11 +183,10 @@ export function SqlRolloutsConsole() {
             listPublicTeams().catch(() => ({
               items: [] as TeamSummary[],
             })),
-            listResources({
+            listAllResources({
               resourceType: "database_instance",
-              page: 1,
               pageSize: 100,
-            }).catch(() => ({ items: [] as Resource[] })),
+            }).catch(() => [] as Resource[]),
             isAdmin
               ? listDBExecutionCredentials().catch(() => ({
                   items: [] as DBExecCredential[],
@@ -198,7 +197,7 @@ export function SqlRolloutsConsole() {
         setRuns(runsRes.items);
         setPipelines(pipelinesRes.items);
         setTeams(teamsRes.items);
-        setDbResources(resourcesRes.items);
+        setDbResources(resourcesRes);
         setExecCredentials(credsRes.items);
       } catch (err: unknown) {
         if (attempt !== loadAttemptRef.current) return;

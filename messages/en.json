@@ -8011,7 +8011,7 @@
     "summaryModified": "Modified tables",
     "summaryExtra": "Extra in target",
     "summaryDigest": "Diff SHA-256",
-    "truncatedWarning": "Comparison was truncated. Use a narrower table prefix before creating a governed SQL change.",
+    "truncatedWarning": "Comparison was truncated due to table count or payload limits. Governed draft creation is disabled while truncated; narrow with a table prefix for preview only, or split schema size so an unfiltered diff fits.",
     "visibilityNotice": "Visibility-filtered view: non-public metadata respects your active scope.",
     "tableDiffsTitle": "Structural drift by table",
     "columnsLabel": "Column changes",
@@ -8040,8 +8040,9 @@
     "draftCreated": "Created governed change draft {key}.",
     "openChange": "Open Change",
     "staleRefreshHint": "Schema changed since this diff ran. Re-run Schema Diff to refresh the SHA-256 digest.",
-    "viewerReadOnly": "Viewer accounts can inspect schema diffs but cannot create change drafts.",
-    "noTargets": "No SQL query targets are available in your scope."
+    "viewerReadOnly": "Viewer accounts do not have permission to run live Schema Diff or create governed change drafts. Request editor or administrator access.",
+    "noTargets": "No SQL query targets are available in your scope.",
+    "prefixFilterDraftNotice": "Table prefix filter is active for preview only. Clear the table prefix and re-run Schema Diff before creating a governed SQL change draft."
   },
   "disclosureDiscovery": {
     "title": "Tightening-Only Sensitive Column Discovery",
@@ -8073,7 +8074,8 @@
     "applyButton": "Apply Tightening ({count})",
     "applying": "Applying tightening…",
     "applySuccess": "Tightened {total} policy row(s) ({masked} masked, {deleted} deleted back to fail-closed blocked).",
-    "noSensitiveFound": "No sensitive column heuristics matched in this catalog."
+    "noSensitiveFound": "No sensitive column heuristics matched in this catalog.",
+    "batchCapNotice": "Up to 200 policies can be tightened per atomic batch. Apply this batch, then re-scan for remaining exposed columns."
   },
   "gitopsSql": {
     "eyebrow": "GitOps SQL Intake",

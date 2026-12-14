@@ -129,9 +129,15 @@ export function GitOpsSqlConsole() {
   const [rejectingId, setRejectingId] = useState<number | null>(null);
 
   const loadAttemptRef = useRef(0);
+  const inspectAttemptRef = useRef(0);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
+      loadAttemptRef.current += 1;
+      inspectAttemptRef.current += 1;
       setOneTimeSecret(null);
     };
   }, []);
@@ -179,6 +185,17 @@ export function GitOpsSqlConsole() {
     if (isAdmin === null) return;
     void fetchAll();
   }, [fetchAll, isAdmin]);
+
+  useEffect(() => {
+    if (
+      integrationDialogOpen &&
+      !editingIntegration &&
+      !intTeamId &&
+      teams.length > 0
+    ) {
+      setIntTeamId(String(teams[0].id));
+    }
+  }, [editingIntegration, intTeamId, integrationDialogOpen, teams]);
 
   function openCreateIntegration() {
     setEditingIntegration(null);
@@ -327,11 +344,14 @@ export function GitOpsSqlConsole() {
   }
 
   async function handleInspectRevision(rev: GitOpsSQLRevision) {
+    const attempt = ++inspectAttemptRef.current;
     setError(null);
     try {
       const detail = await getGitOpsSQLRevision(rev.id);
+      if (!mountedRef.current || attempt !== inspectAttemptRef.current) return;
       setInspectedRevision(detail);
     } catch (err: unknown) {
+      if (!mountedRef.current || attempt !== inspectAttemptRef.current) return;
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
@@ -353,7 +373,7 @@ export function GitOpsSqlConsole() {
     setAdoptTitle(
       `GitOps ${rev.gitRepo}@${rev.gitCommitSha.slice(0, 8)} ${rev.gitFilePath}`.slice(
         0,
-        240,
+        160,
       ),
     );
     setAdoptDesc(
@@ -583,6 +603,7 @@ export function GitOpsSqlConsole() {
               type="button"
               size="sm"
               data-testid="gitops-new-integration-button"
+              disabled={loading}
               onClick={openCreateIntegration}
             >
               <Plus className="mr-1.5 size-3.5" aria-hidden />
@@ -762,7 +783,10 @@ export function GitOpsSqlConsole() {
       <Dialog
         open={inspectedRevision !== null}
         onOpenChange={(open) => {
-          if (!open) setInspectedRevision(null);
+          if (!open) {
+            inspectAttemptRef.current += 1;
+            setInspectedRevision(null);
+          }
         }}
       >
         <DialogContent className="max-w-2xl">
@@ -788,7 +812,10 @@ export function GitOpsSqlConsole() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setInspectedRevision(null)}
+              onClick={() => {
+                inspectAttemptRef.current += 1;
+                setInspectedRevision(null);
+              }}
             >
               {t("cancel")}
             </Button>

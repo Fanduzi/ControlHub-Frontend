@@ -35,7 +35,21 @@ import {
   resumeSQLRollout,
   submitSQLRolloutStage,
 } from "@/services/v110-gitops-rollouts";
-import type { SQLRolloutRun, SQLRolloutStageView } from "@/types/v110-gitops-rollouts";
+import type {
+  SQLRolloutRun,
+  SQLRolloutStageView,
+} from "@/types/v110-gitops-rollouts";
+
+const ACTIVE_EXEC_STATUSES = new Set([
+  "queued",
+  "running",
+  "paused",
+  "awaiting_cutover",
+]);
+
+function stageStateKey(runId: number, stage: SQLRolloutStageView): string {
+  return `${runId}:${stage.stageOrdinal}:${stage.stagePlansDigestSha256 ?? ""}`;
+}
 
 export function SqlRolloutDetailView() {
   const t = useTranslations("sqlRollouts");
@@ -59,24 +73,53 @@ export function SqlRolloutDetailView() {
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   const [pauseReason, setPauseReason] = useState("");
-  const [ackCriticalByStage, setAckCriticalByStage] = useState<
-    Record<number, boolean>
+  const [ackCriticalByKey, setAckCriticalByKey] = useState<
+    Record<string, boolean>
   >({});
-  const [approveCommentByStage, setApproveCommentByStage] = useState<
-    Record<number, string>
+  const [approveCommentByKey, setApproveCommentByKey] = useState<
+    Record<string, string>
   >({});
-  const [totpByStage, setTotpByStage] = useState<Record<number, string>>({});
-  const [confirmCanaryByStage, setConfirmCanaryByStage] = useState<
-    Record<number, boolean>
+  const [totpByKey, setTotpByKey] = useState<Record<string, string>>({});
+  const [confirmCanaryByKey, setConfirmCanaryByKey] = useState<
+    Record<string, boolean>
   >({});
-  const [freezeOverrideByStage, setFreezeOverrideByStage] = useState<
-    Record<number, boolean>
+  const [freezeOverrideByKey, setFreezeOverrideByKey] = useState<
+    Record<string, boolean>
   >({});
-  const [freezeReasonByStage, setFreezeReasonByStage] = useState<
-    Record<number, string>
+  const [freezeReasonByKey, setFreezeReasonByKey] = useState<
+    Record<string, string>
   >({});
 
+  const mountedRef = useRef(true);
   const loadAttemptRef = useRef(0);
+  const actionCycleRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      loadAttemptRef.current += 1;
+      actionCycleRef.current += 1;
+    };
+  }, []);
+
+  // Reset all run-scoped state immediately when navigating to a different rollout ID.
+  useEffect(() => {
+    loadAttemptRef.current += 1;
+    actionCycleRef.current += 1;
+    setRun(null);
+    setNotFound(false);
+    setError(null);
+    setFeedback(null);
+    setBusyAction(null);
+    setPauseReason("");
+    setAckCriticalByKey({});
+    setApproveCommentByKey({});
+    setTotpByKey({});
+    setConfirmCanaryByKey({});
+    setFreezeOverrideByKey({});
+    setFreezeReasonByKey({});
+  }, [rolloutId]);
 
   const fetchRun = useCallback(async () => {
     if (!validId) return;
@@ -86,10 +129,10 @@ export function SqlRolloutDetailView() {
     setNotFound(false);
     try {
       const detail = await getSQLRollout(rolloutId);
-      if (attempt !== loadAttemptRef.current) return;
+      if (!mountedRef.current || attempt !== loadAttemptRef.current) return;
       setRun(detail);
     } catch (err: unknown) {
-      if (attempt !== loadAttemptRef.current) return;
+      if (!mountedRef.current || attempt !== loadAttemptRef.current) return;
       if (
         err instanceof ApiError &&
         (err.status === 404 || err.code === "sql_rollout_run_not_found")
@@ -103,7 +146,7 @@ export function SqlRolloutDetailView() {
         );
       }
     } finally {
-      if (attempt === loadAttemptRef.current) {
+      if (mountedRef.current && attempt === loadAttemptRef.current) {
         setLoading(false);
       }
     }
@@ -123,52 +166,73 @@ export function SqlRolloutDetailView() {
     successMsg?: string,
   ) {
     if (busyAction !== null) return;
+    const cycle = ++actionCycleRef.current;
+    // Supersede any in-flight GET so it cannot overwrite the mutation outcome.
+    const mutationToken = ++loadAttemptRef.current;
     setBusyAction(actionKey);
     setError(null);
     setFeedback(null);
     try {
       const updated = await fn();
+      if (
+        !mountedRef.current ||
+        cycle !== actionCycleRef.current ||
+        mutationToken !== loadAttemptRef.current
+      ) {
+        return;
+      }
       setRun(updated);
       if (successMsg) setFeedback(successMsg);
     } catch (err: unknown) {
+      if (!mountedRef.current || cycle !== actionCycleRef.current) return;
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unavailable"),
       );
     } finally {
-      setBusyAction(null);
+      if (mountedRef.current && cycle === actionCycleRef.current) {
+        setBusyAction(null);
+      }
     }
   }
 
   async function handleExecuteNext(stage: SQLRolloutStageView) {
     if (!run || !stage.stagePlansDigestSha256 || busyAction !== null) return;
+    const key = stageStateKey(run.id, stage);
+    const cycle = ++actionCycleRef.current;
+    const mutationToken = ++loadAttemptRef.current;
     setBusyAction(`execute-${stage.stageOrdinal}`);
     setError(null);
     setFeedback(null);
     try {
-      const totp = (totpByStage[stage.stageOrdinal] ?? "").trim();
+      const totp = (totpByKey[key] ?? "").trim();
       const response = await executeSQLRolloutStage(run.id, stage.stageOrdinal, {
         expectedStagePlansDigestSha256: stage.stagePlansDigestSha256,
         ...(totp ? { totpCode: totp } : {}),
         ...(stage.awaitingCanaryConfirm
-          ? { confirmCanary: Boolean(confirmCanaryByStage[stage.stageOrdinal]) }
+          ? { confirmCanary: Boolean(confirmCanaryByKey[key]) }
           : {}),
-        ...(isAdmin && freezeOverrideByStage[stage.stageOrdinal]
+        ...(isAdmin && freezeOverrideByKey[key]
           ? {
               freezeOverride: true,
               freezeOverrideReason:
-                (freezeReasonByStage[stage.stageOrdinal] ?? "").trim() ||
-                undefined,
+                (freezeReasonByKey[key] ?? "").trim() || undefined,
             }
           : {}),
       });
+      if (
+        !mountedRef.current ||
+        cycle !== actionCycleRef.current ||
+        mutationToken !== loadAttemptRef.current
+      ) {
+        return;
+      }
       setRun(response.rolloutRun);
-      setTotpByStage((prev) => ({ ...prev, [stage.stageOrdinal]: "" }));
-      setConfirmCanaryByStage((prev) => ({
-        ...prev,
-        [stage.stageOrdinal]: false,
-      }));
+      setTotpByKey((prev) => ({ ...prev, [key]: "" }));
+      setConfirmCanaryByKey((prev) => ({ ...prev, [key]: false }));
+      setFreezeOverrideByKey((prev) => ({ ...prev, [key]: false }));
+      setFreezeReasonByKey((prev) => ({ ...prev, [key]: "" }));
       setFeedback(
         t("stageExecuted", {
           ordinal: response.stageOrdinal,
@@ -176,13 +240,16 @@ export function SqlRolloutDetailView() {
         }),
       );
     } catch (err: unknown) {
+      if (!mountedRef.current || cycle !== actionCycleRef.current) return;
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unavailable"),
       );
     } finally {
-      setBusyAction(null);
+      if (mountedRef.current && cycle === actionCycleRef.current) {
+        setBusyAction(null);
+      }
     }
   }
 
@@ -190,6 +257,8 @@ export function SqlRolloutDetailView() {
     run?.status === "completed" ||
     run?.status === "failed" ||
     run?.status === "cancelled";
+
+  const stages = run?.stages ?? [];
 
   return (
     <div className="space-y-6" data-testid="sql-rollout-detail">
@@ -205,7 +274,7 @@ export function SqlRolloutDetailView() {
           type="button"
           variant="outline"
           size="sm"
-          disabled={loading}
+          disabled={loading || busyAction !== null}
           onClick={() => void fetchRun()}
         >
           <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
@@ -311,7 +380,10 @@ export function SqlRolloutDetailView() {
                         disabled={busyAction !== null}
                         onClick={() =>
                           void runAction("pause", () =>
-                            pauseSQLRollout(run.id, pauseReason.trim() || undefined),
+                            pauseSQLRollout(
+                              run.id,
+                              pauseReason.trim() || undefined,
+                            ),
                           )
                         }
                       >
@@ -359,18 +431,57 @@ export function SqlRolloutDetailView() {
           </div>
 
           <div className="space-y-4" data-testid="rollout-stages-stepper">
-            {(run.stages ?? []).map((stage) => {
+            {stages.map((stage) => {
+              const key = stageStateKey(run.id, stage);
               const canOperateStage =
                 canMutate && !isTerminal && run.status !== "paused";
-              const totpValue = totpByStage[stage.stageOrdinal] ?? "";
-              const canaryChecked = Boolean(
-                confirmCanaryByStage[stage.stageOrdinal],
+              const priorStagesSucceeded = stages
+                .filter((s) => s.stageOrdinal < stage.stageOrdinal)
+                .every((s) => s.allSucceeded);
+              const hasActiveExecution = stage.targets.some(
+                (tg) =>
+                  tg.executionStatus !== undefined &&
+                  ACTIVE_EXEC_STATUSES.has(tg.executionStatus),
               );
+              const hasDraftTargets = stage.targets.some(
+                (tg) => tg.changeStatus === "draft",
+              );
+              const allTargetsPendingApproval =
+                stage.targets.length > 0 &&
+                stage.targets.every(
+                  (tg) => tg.changeStatus === "pending_approval",
+                );
+              const hasApprovedPendingTarget = stage.targets.some(
+                (tg) =>
+                  tg.changeStatus === "approved" &&
+                  tg.executionStatus !== "succeeded",
+              );
+
+              const totpValue = totpByKey[key] ?? "";
+              const canaryChecked = Boolean(confirmCanaryByKey[key]);
+              const canCompile =
+                canOperateStage && busyAction === null && hasDraftTargets;
+              const canSubmit =
+                canOperateStage &&
+                busyAction === null &&
+                stage.allCompiled &&
+                !stage.allApproved &&
+                hasDraftTargets;
+              const canApprove =
+                canOperateStage &&
+                busyAction === null &&
+                stage.allCompiled &&
+                !stage.allApproved &&
+                Boolean(stage.stagePlansDigestSha256) &&
+                allTargetsPendingApproval;
               const executeDisabled =
                 !canOperateStage ||
                 busyAction !== null ||
+                !priorStagesSucceeded ||
+                hasActiveExecution ||
                 !stage.allApproved ||
                 stage.allSucceeded ||
+                !hasApprovedPendingTarget ||
                 !stage.stagePlansDigestSha256 ||
                 (stage.touchesProduction && totpValue.trim().length < 6) ||
                 (stage.awaitingCanaryConfirm && !canaryChecked);
@@ -450,7 +561,9 @@ export function SqlRolloutDetailView() {
                                 href={`/changes/${target.changeRequestId}`}
                                 className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
                               >
-                                {t("openChildChange", { key: target.changeKey })}
+                                {t("openChildChange", {
+                                  key: target.changeKey,
+                                })}
                                 <ExternalLink className="size-3" aria-hidden />
                               </Link>{" "}
                               <Badge variant="outline" className="ml-1">
@@ -489,7 +602,7 @@ export function SqlRolloutDetailView() {
                           size="sm"
                           variant="outline"
                           data-testid={`rollout-stage-compile-${stage.stageOrdinal}`}
-                          disabled={busyAction !== null}
+                          disabled={!canCompile}
                           onClick={() =>
                             void runAction(
                               `compile-${stage.stageOrdinal}`,
@@ -514,7 +627,7 @@ export function SqlRolloutDetailView() {
                           size="sm"
                           variant="outline"
                           data-testid={`rollout-stage-submit-${stage.stageOrdinal}`}
-                          disabled={busyAction !== null || !stage.allCompiled}
+                          disabled={!canSubmit}
                           onClick={() =>
                             void runAction(
                               `submit-${stage.stageOrdinal}`,
@@ -535,18 +648,19 @@ export function SqlRolloutDetailView() {
                         </Button>
                       </div>
 
-                      {stage.allCompiled && !stage.allApproved && stage.stagePlansDigestSha256 ? (
+                      {stage.allCompiled &&
+                      !stage.allApproved &&
+                      stage.stagePlansDigestSha256 &&
+                      allTargetsPendingApproval ? (
                         <div className="space-y-2 border-t border-border pt-3">
                           <label className="flex items-center gap-2 text-xs text-foreground">
                             <input
                               type="checkbox"
-                              checked={Boolean(
-                                ackCriticalByStage[stage.stageOrdinal],
-                              )}
+                              checked={Boolean(ackCriticalByKey[key])}
                               onChange={(e) =>
-                                setAckCriticalByStage((prev) => ({
+                                setAckCriticalByKey((prev) => ({
                                   ...prev,
-                                  [stage.stageOrdinal]: e.target.checked,
+                                  [key]: e.target.checked,
                                 }))
                               }
                               className="accent-primary"
@@ -555,13 +669,11 @@ export function SqlRolloutDetailView() {
                           </label>
                           <div className="flex flex-wrap items-center gap-2">
                             <Input
-                              value={
-                                approveCommentByStage[stage.stageOrdinal] ?? ""
-                              }
+                              value={approveCommentByKey[key] ?? ""}
                               onChange={(e) =>
-                                setApproveCommentByStage((prev) => ({
+                                setApproveCommentByKey((prev) => ({
                                   ...prev,
-                                  [stage.stageOrdinal]: e.target.value,
+                                  [key]: e.target.value,
                                 }))
                               }
                               placeholder={t("approvalCommentPlaceholder")}
@@ -571,7 +683,7 @@ export function SqlRolloutDetailView() {
                               type="button"
                               size="sm"
                               data-testid={`rollout-stage-approve-${stage.stageOrdinal}`}
-                              disabled={busyAction !== null}
+                              disabled={!canApprove}
                               onClick={() =>
                                 void runAction(
                                   `approve-${stage.stageOrdinal}`,
@@ -583,18 +695,12 @@ export function SqlRolloutDetailView() {
                                         expectedStagePlansDigestSha256:
                                           stage.stagePlansDigestSha256!,
                                         acknowledgeCriticalRisk: Boolean(
-                                          ackCriticalByStage[
-                                            stage.stageOrdinal
-                                          ],
+                                          ackCriticalByKey[key],
                                         ),
-                                        ...(approveCommentByStage[
-                                          stage.stageOrdinal
-                                        ]?.trim()
+                                        ...(approveCommentByKey[key]?.trim()
                                           ? {
                                               comment:
-                                                approveCommentByStage[
-                                                  stage.stageOrdinal
-                                                ].trim(),
+                                                approveCommentByKey[key].trim(),
                                             }
                                           : {}),
                                       },
@@ -622,9 +728,9 @@ export function SqlRolloutDetailView() {
                                 data-testid={`rollout-stage-canary-confirm-${stage.stageOrdinal}`}
                                 checked={canaryChecked}
                                 onChange={(e) =>
-                                  setConfirmCanaryByStage((prev) => ({
+                                  setConfirmCanaryByKey((prev) => ({
                                     ...prev,
-                                    [stage.stageOrdinal]: e.target.checked,
+                                    [key]: e.target.checked,
                                   }))
                                 }
                                 className="mt-0.5 accent-primary"
@@ -642,9 +748,9 @@ export function SqlRolloutDetailView() {
                                 maxLength={12}
                                 value={totpValue}
                                 onChange={(e) =>
-                                  setTotpByStage((prev) => ({
+                                  setTotpByKey((prev) => ({
                                     ...prev,
-                                    [stage.stageOrdinal]: e.target.value,
+                                    [key]: e.target.value,
                                   }))
                                 }
                                 placeholder={t("totpPlaceholder")}
@@ -658,29 +764,24 @@ export function SqlRolloutDetailView() {
                               <label className="flex items-center gap-2 text-xs text-muted-foreground">
                                 <input
                                   type="checkbox"
-                                  checked={Boolean(
-                                    freezeOverrideByStage[stage.stageOrdinal],
-                                  )}
+                                  checked={Boolean(freezeOverrideByKey[key])}
                                   onChange={(e) =>
-                                    setFreezeOverrideByStage((prev) => ({
+                                    setFreezeOverrideByKey((prev) => ({
                                       ...prev,
-                                      [stage.stageOrdinal]: e.target.checked,
+                                      [key]: e.target.checked,
                                     }))
                                   }
                                   className="accent-primary"
                                 />
                                 <span>{t("freezeOverrideLabel")}</span>
                               </label>
-                              {freezeOverrideByStage[stage.stageOrdinal] ? (
+                              {freezeOverrideByKey[key] ? (
                                 <Input
-                                  value={
-                                    freezeReasonByStage[stage.stageOrdinal] ??
-                                    ""
-                                  }
+                                  value={freezeReasonByKey[key] ?? ""}
                                   onChange={(e) =>
-                                    setFreezeReasonByStage((prev) => ({
+                                    setFreezeReasonByKey((prev) => ({
                                       ...prev,
-                                      [stage.stageOrdinal]: e.target.value,
+                                      [key]: e.target.value,
                                     }))
                                   }
                                   placeholder={t(
