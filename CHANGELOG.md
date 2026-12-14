@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-14
+
+### Added
+- **Cross-Target Schema Diff Workbench (`/databases/schema-diff`)**:
+  - Lazy-loaded workbench comparing live MySQL/Percona/MariaDB/TiDB or PostgreSQL schemas with zero row reads, rendering nested column/index drift metadata, compile-eligible vs. preview-only badges, `tablePrefix` preview filtering, `expectedDiffSha256` anti-TOCTOU draft creation, `409 schema_diff_stale` recovery, viewer read-only gating, and header entry link on `/databases`.
+- **Tightening-Only Sensitive Column Auto-Discovery (`/settings/query-disclosure-policies`)**:
+  - Admin-only zero-row metadata scan embedded in Disclosure Policies showing `exposed_raw` / `already_masked` / `unconfigured_blocked` counts, strictly tightening existing `raw_copy_allowed` policies (`tighten_to_masked` or `delete_policy`) up to 200 items per atomic batch under `expectedScanSha256` CAS while leaving unconfigured columns fail-closed blocked by default.
+- **GitOps SQL Intake & Revisions Inbox (`/settings/gitops-sql`)**:
+  - Lazy-loaded console + Settings hub card for Admin webhook integration CRUD, ephemeral zero-storage copy-once signing secret modal, secret rotation (`expectedVersion`), scoped SQL revision inspection, and human adoption/rejection into progressive rollouts.
+- **Progressive Multi-Environment SQL Rollouts (`/changes/rollouts`, `/changes/rollouts/:id`)**:
+  - Lazy-loaded rollout runs & pipeline templates console + multi-stage detail stepper (`compile -> submit -> approve [expectedStagePlansDigestSha256] -> execute [Step-Up TOTP on production + explicit canary confirmation checkbox]`, fail-stop alert banner, `pause`/`resume`/`cancel`, direct child `/changes/:id` links) and entry button on `/changes`.
+- **MCP Governance Boundaries Matrix & Agent-Origin Attribution (`/settings/machine-principals`, `/changes/:id`, `/settings/query-approvals`)**:
+  - Added `GET /mcp/capabilities` live Allowed vs. Hard-Denied matrix, `sql_change:draft` and `query_access:request` personal scopes (9 total), `SQL Change Copilot` preset, and `Agent-origin` badges on `ChangeRequest` and `QueryAccessRequest`.
+- **Controlled Error Codes, Bilingual Parity & Release Pin**:
+  - Expanded `CONTROLLED_ERROR_CODES` from 187 to 206 with 100% `en`/`zh-CN` parity, zero new npm dependencies (`INITIAL_JS_COUNT = 7`), Vitest suites, and mocked `en`/`zh-CN` Playwright Chromium E2E (`e2e/v110-governance-consoles.spec.ts`).
+
 ## [1.6.0] - 2026-12-12
 
 ### Added
