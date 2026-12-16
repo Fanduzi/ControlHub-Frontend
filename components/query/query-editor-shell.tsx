@@ -58,6 +58,7 @@ import {
   TargetContextControls,
   WorksheetSectionHeader,
 } from "./editor-shell/worksheet-context-header";
+import { SplitWorksheetPane } from "./editor-shell/split-worksheet-pane";
 import { CloseManyWorksheetsConfirmDialog } from "./editor-shell/worksheet-tab-actions";
 import { WorksheetTabBar, WorkspaceStatusBanners } from "./editor-shell/worksheet-tab-bar";
 
@@ -117,6 +118,7 @@ export function QueryEditorShell({
     Boolean(retargetDialog?.open),
   );
   const [closeConfirmDialog, setCloseConfirmDialog] = useState<CloseConfirmDialogState>(null);
+  const [splitWorksheetId, setSplitWorksheetId] = useState<string | null>(null);
 
   const targetsById = useMemo(
     () => new Map(targets.map((target) => [target.resourceId, target])),
@@ -430,6 +432,73 @@ export function QueryEditorShell({
     theme === "system" ? (resolvedTheme ?? "system") : theme,
   );
 
+  // Reconcile split-pane secondary worksheet against current open tabs so
+  // closing or activating tabs never displays a stale or duplicated pane.
+  const otherWorksheets = useMemo(
+    () => worksheets.filter((ws) => ws.id !== activeWorksheetId),
+    [worksheets, activeWorksheetId],
+  );
+  if (splitWorksheetId !== null && otherWorksheets.length === 0) {
+    setSplitWorksheetId(null);
+  }
+  const secondaryWorksheet = useMemo(() => {
+    if (!splitWorksheetId || otherWorksheets.length === 0) return null;
+    return (
+      otherWorksheets.find((ws) => ws.id === splitWorksheetId) ??
+      otherWorksheets[0] ??
+      null
+    );
+  }, [splitWorksheetId, otherWorksheets]);
+
+  const handleToggleSplit = useCallback(() => {
+    if (secondaryWorksheet) {
+      setSplitWorksheetId(null);
+      return;
+    }
+    if (otherWorksheets.length > 0) {
+      setSplitWorksheetId(otherWorksheets[0]!.id);
+      setActiveTab("worksheet");
+      return;
+    }
+    const created = session.addBackground(activeWorksheet.targetResourceId);
+    if (!created) {
+      setWorksheetLimitReached(true);
+      return;
+    }
+    persistence.markLocalWorkspaceChanged();
+    setSplitWorksheetId(created.id);
+    setActiveTab("worksheet");
+  }, [
+    secondaryWorksheet,
+    otherWorksheets,
+    session,
+    activeWorksheet.targetResourceId,
+    persistence,
+  ]);
+
+  const handleSwapSplitPanes = useCallback(() => {
+    if (!secondaryWorksheet) return;
+    const prevActiveId = activeWorksheetId;
+    const nextPrimaryId = secondaryWorksheet.id;
+    activateWorksheet(nextPrimaryId);
+    setSplitWorksheetId(prevActiveId);
+  }, [secondaryWorksheet, activeWorksheetId, activateWorksheet]);
+
+  const handlePromoteSecondary = useCallback(() => {
+    if (!secondaryWorksheet) return;
+    const nextPrimaryId = secondaryWorksheet.id;
+    setSplitWorksheetId(null);
+    activateWorksheet(nextPrimaryId);
+  }, [secondaryWorksheet, activateWorksheet]);
+
+  const handleEditSecondaryStatement = useCallback(
+    (worksheetId: string, statement: string) => {
+      persistence.markLocalWorkspaceChanged();
+      session.editStatementFor(worksheetId, statement);
+    },
+    [persistence, session],
+  );
+
   return (
     <section
       aria-label={t("editor.worksheetTab")}
@@ -482,6 +551,8 @@ export function QueryEditorShell({
         onChooseSqlFile={() => sqlFile.chooseSqlFile()}
         onSqlFileInputChange={sqlFile.handleSqlFileInputChange}
         onDownloadSqlDraft={sqlFile.downloadSqlDraft}
+        splitOpen={secondaryWorksheet !== null}
+        onToggleSplit={handleToggleSplit}
       />
 
       <div
@@ -567,98 +638,123 @@ export function QueryEditorShell({
         />
 
         {displayedTab === "worksheet" ? (
-          canExecute ? (
-            <div
-              id="section-panel-worksheet"
-              role="tabpanel"
-              aria-labelledby="section-tab-worksheet"
-              className="min-w-0"
-            >
-              <ReadyWorksheet
-                key={
-                  worksheetTarget?.clickHouseGeneration &&
-                  `${worksheetTarget.resourceId}:${worksheetTarget.clickHouseGeneration}`
+          <div
+            className={
+              secondaryWorksheet
+                ? "grid min-w-0 grid-cols-1 gap-3 lg:grid-cols-2"
+                : "min-w-0"
+            }
+          >
+            {canExecute ? (
+              <div
+                id="section-panel-worksheet"
+                role="tabpanel"
+                aria-labelledby="section-tab-worksheet"
+                className="min-w-0"
+              >
+                <ReadyWorksheet
+                  key={
+                    worksheetTarget?.clickHouseGeneration &&
+                    `${worksheetTarget.resourceId}:${worksheetTarget.clickHouseGeneration}`
+                  }
+                  worksheetId={activeWorksheet.id}
+                  statement={activeWorksheet.statement}
+                  onStatementChange={editActiveStatement}
+                  parameters={activeWorksheet.parameters}
+                  parameterValues={activeWorksheet.parameterValues}
+                  onParameterValueChange={(name, value) => session.setParameterValue(name, value)}
+                  templateMode={execution.templateMode}
+                  templateFieldErrors={activeWorksheet.templateFieldErrors}
+                  maxRows={activeWorksheet.maxRows}
+                  onMaxRowsChange={(value) => {
+                    const next = normalizeMaxRows(value, activeWorksheet.maxRows);
+                    persistMaxRows(next);
+                    session.setMaxRows(activeWorksheet.id, next);
+                  }}
+                  onMaxRowsDraftValidityChange={execution.setMaxRowsDraftValidity}
+                  runEnabled={execution.runEnabled}
+                  isExecuting={activeWorksheet.isExecuting}
+                  onRun={execution.handleRun}
+                  onRunBatch={execution.handleRunBatch}
+                  batch={session.activeBatch}
+                  onCancel={() => session.cancel()}
+                  onRefreshCancellation={() => session.refreshCancellation()}
+                  cancellation={activeWorksheet.cancellation}
+                  explainEnabled={
+                    !execution.templateMode &&
+                    actions?.explain === true &&
+                    activeWorksheet.statement.trim() !== ""
+                  }
+                  exportEnabled={actions?.export === true}
+                  explainState={activeWorksheet.explain}
+                  onExplain={execution.handleExplain}
+                  onCloseExplain={() => session.closeExplain()}
+                  onFormat={isNativeCommandTarget ? undefined : () => void execution.handleFormat()}
+                  onEditorView={(view) => {
+                    editorViewRef.current = view;
+                  }}
+                  formatError={activeWorksheet.formatError}
+                  clickHouseNamespace={
+                    clickHouseCatalog &&
+                    worksheetTarget?.resourceId === clickHouseCatalog.identity.targetId &&
+                    worksheetTarget.clickHouseGeneration === clickHouseCatalog.identity.generation
+                      ? clickHouseCatalog.namespace
+                      : undefined
+                  }
+                  engine={targetsById.get(activeWorksheet.targetResourceId)?.connectionContext.engine}
+                  themePreference={editorThemePreference}
+                  editorHeight={editorResize.editorHeight}
+                  isResizingEditor={editorResize.isResizingEditor}
+                  onEditorResizePointerDown={editorResize.handleEditorResizePointerDown}
+                  onEditorResizeHandleRef={editorResize.handleEditorResizeHandleRef}
+                  onEditorResizeCommit={editorResize.handleEditorResizeCommit}
+                  result={activeWorksheet.result}
+                  error={activeWorksheet.error}
+                  errorScope={activeWorksheet.errorScope}
+                  isSqlInsertTarget={isSqlInsertTarget}
+                  schemaStore={schemaStore}
+                  targetId={activeWorksheet.targetResourceId}
+                  activeDatabase={activeWorksheet.activeDatabase}
+                  completionDatabase={metadata.effectiveCompletionDatabase}
+                  activeSchema={metadata.resolvedSchema}
+                  metadataError={metadata.metadataError}
+                  onRetryMetadata={metadata.retryMetadata}
+                  previewProvenance={activeWorksheet.previewProvenance}
+                  relatedRecords={activeWorksheet.relatedRecords}
+                  onRelatedRecordsNavigate={(foreignKey, localValues) =>
+                    session.navigateRelated(foreignKey, localValues)
+                  }
+                  onCloseRelatedRecords={() => session.closeRelatedRecords()}
+                  currentPage={activeWorksheet.currentPage}
+                  resultPagination={activeWorksheet.resultPagination}
+                  pageSize={activeWorksheet.pageSize}
+                  onNextPage={execution.handleNextPage}
+                  onPreviousPage={execution.handlePreviousPage}
+                  onPageSizeChange={execution.handlePageSizeChange}
+                  resultDiffContext={resultDiffContext}
+                />
+              </div>
+            ) : (
+              <LockedWorksheetPanel canRun={Boolean(actions?.run)} />
+            )}
+
+            {secondaryWorksheet ? (
+              <SplitWorksheetPane
+                secondaryWorksheet={secondaryWorksheet}
+                candidateWorksheets={otherWorksheets}
+                secondaryTarget={
+                  targetsById.get(secondaryWorksheet.targetResourceId) ?? null
                 }
-                worksheetId={activeWorksheet.id}
-                statement={activeWorksheet.statement}
-                onStatementChange={editActiveStatement}
-                parameters={activeWorksheet.parameters}
-                parameterValues={activeWorksheet.parameterValues}
-                onParameterValueChange={(name, value) => session.setParameterValue(name, value)}
-                templateMode={execution.templateMode}
-                templateFieldErrors={activeWorksheet.templateFieldErrors}
-                maxRows={activeWorksheet.maxRows}
-                onMaxRowsChange={(value) => {
-                  const next = normalizeMaxRows(value, activeWorksheet.maxRows);
-                  persistMaxRows(next);
-                  session.setMaxRows(activeWorksheet.id, next);
-                }}
-                onMaxRowsDraftValidityChange={execution.setMaxRowsDraftValidity}
-                runEnabled={execution.runEnabled}
-                isExecuting={activeWorksheet.isExecuting}
-                onRun={execution.handleRun}
-                onRunBatch={execution.handleRunBatch}
-                batch={session.activeBatch}
-                onCancel={() => session.cancel()}
-                onRefreshCancellation={() => session.refreshCancellation()}
-                cancellation={activeWorksheet.cancellation}
-                explainEnabled={
-                  !execution.templateMode &&
-                  actions?.explain === true &&
-                  activeWorksheet.statement.trim() !== ""
-                }
-                exportEnabled={actions?.export === true}
-                explainState={activeWorksheet.explain}
-                onExplain={execution.handleExplain}
-                onCloseExplain={() => session.closeExplain()}
-                onFormat={isNativeCommandTarget ? undefined : () => void execution.handleFormat()}
-                onEditorView={(view) => {
-                  editorViewRef.current = view;
-                }}
-                formatError={activeWorksheet.formatError}
-                clickHouseNamespace={
-                  clickHouseCatalog &&
-                  worksheetTarget?.resourceId === clickHouseCatalog.identity.targetId &&
-                  worksheetTarget.clickHouseGeneration === clickHouseCatalog.identity.generation
-                    ? clickHouseCatalog.namespace
-                    : undefined
-                }
-                engine={targetsById.get(activeWorksheet.targetResourceId)?.connectionContext.engine}
                 themePreference={editorThemePreference}
                 editorHeight={editorResize.editorHeight}
-                isResizingEditor={editorResize.isResizingEditor}
-                onEditorResizePointerDown={editorResize.handleEditorResizePointerDown}
-                onEditorResizeHandleRef={editorResize.handleEditorResizeHandleRef}
-                onEditorResizeCommit={editorResize.handleEditorResizeCommit}
-                result={activeWorksheet.result}
-                error={activeWorksheet.error}
-                errorScope={activeWorksheet.errorScope}
-                isSqlInsertTarget={isSqlInsertTarget}
-                schemaStore={schemaStore}
-                targetId={activeWorksheet.targetResourceId}
-                activeDatabase={activeWorksheet.activeDatabase}
-                completionDatabase={metadata.effectiveCompletionDatabase}
-                activeSchema={metadata.resolvedSchema}
-                metadataError={metadata.metadataError}
-                onRetryMetadata={metadata.retryMetadata}
-                previewProvenance={activeWorksheet.previewProvenance}
-                relatedRecords={activeWorksheet.relatedRecords}
-                onRelatedRecordsNavigate={(foreignKey, localValues) =>
-                  session.navigateRelated(foreignKey, localValues)
-                }
-                onCloseRelatedRecords={() => session.closeRelatedRecords()}
-                currentPage={activeWorksheet.currentPage}
-                resultPagination={activeWorksheet.resultPagination}
-                pageSize={activeWorksheet.pageSize}
-                onNextPage={execution.handleNextPage}
-                onPreviousPage={execution.handlePreviousPage}
-                onPageSizeChange={execution.handlePageSizeChange}
-                resultDiffContext={resultDiffContext}
+                onSelectSecondary={(id) => setSplitWorksheetId(id)}
+                onEditStatement={handleEditSecondaryStatement}
+                onSwapPanes={handleSwapSplitPanes}
+                onPromoteToPrimary={handlePromoteSecondary}
+                onCloseSplit={() => setSplitWorksheetId(null)}
               />
-            </div>
-          ) : (
-            <LockedWorksheetPanel canRun={Boolean(actions?.run)} />
-          )
+            ) : null}
+          </div>
         ) : displayedTab === "history" && canExecute ? (
           <div
             id="section-panel-history"

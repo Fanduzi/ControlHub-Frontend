@@ -29,6 +29,7 @@ import {
 import {
   applyWorksheetFormat,
   editWorksheetStatement,
+  editWorksheetStatementById,
   loadWorksheetSavedStatement,
   reconcileWorksheetConnection,
   replaceWorksheetStatement,
@@ -196,6 +197,19 @@ export class WorksheetSession {
   add(targetResourceId: number): Worksheet | null {
     const next = this.newWorksheet(targetResourceId);
     return next ? this.appendWorksheet(next.worksheet, next.index) : null;
+  }
+
+  /**
+   * Append a new worksheet without activating it or discarding the active
+   * worksheet's in-flight batch, template inputs, or field errors.
+   */
+  addBackground(targetResourceId: number): Worksheet | null {
+    const next = this.newWorksheet(targetResourceId);
+    if (!next) return null;
+    this.nextIndex = next.index;
+    this.worksheets = [...this.worksheets, next.worksheet];
+    this.notify();
+    return next.worksheet;
   }
 
   private hasWorksheetName(candidate: string, excludeId?: string): boolean {
@@ -412,6 +426,10 @@ export class WorksheetSession {
 
   editStatement(statement: string): void {
     editWorksheetStatement(this.runtime, statement);
+  }
+
+  editStatementFor(worksheetId: string, statement: string): void {
+    editWorksheetStatementById(this.runtime, worksheetId, statement);
   }
 
   replaceStatement(

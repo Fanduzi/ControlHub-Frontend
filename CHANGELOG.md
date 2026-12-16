@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-16
+
+### Added
+- **Top SQL Slow Query Digest, Δ Trends & Governed Index Optimization Loop (`/databases/diagnostics`)**:
+  - Added the **Slow Queries (Top SQL)** console tab (`components/db-diagnostics/db-diag-slow-queries-tab.tsx`) powered by `GET /databases/{id}/slow-queries/top` and `GET /databases/{id}/slow-queries/trends`, displaying multi-engine Top-N digest tables (MySQL/Percona/MariaDB `performance_schema`, PostgreSQL `pg_stat_statements`, TiDB `STATEMENTS_SUMMARY`) with sort/schema/time-window controls, risk tags (`full_scan`, `high_scan_ratio`, `tmp_disk`), pure inline SVG Δ trend charts (with counter-reset markers and `(schemaName, digest)` drill-down), target-generation isolation, and scoped redaction handling.
+  - Added the **Governed Index Draft** modal (`components/db-diagnostics/db-diag-index-draft-dialog.tsx`) wired to `POST /databases/{id}/slow-queries/draft-index-change` with strict index DDL/rollback authoring, precheck findings preview, and one-click `/changes/:id` approval workflow handoff, plus one-click Query Workbench handoff.
+- **Query Workbench High-ROI Upgrades (`/query`)**:
+  - **Governed Current-Page Markdown Export & TiDB Scoped Autocomplete**: Added `serializeQueryResultMarkdown` (`lib/query-result-export.ts`, `data-testid="export-markdown"`) sharing the exact fail-closed disclosure/truncation guard as CSV/JSON, and enabled Lezer CTE/alias scope-aware SQL completion for TiDB targets (`components/query/sql-code-editor-client.tsx`).
+  - **Visual EXPLAIN Tree**: Added an interactive hierarchical **Tree** view (`components/query/explain-visual-tree.tsx`) inside `ExplainPanel` with proportional cost/rows heatbars, critical/warning/indexed severity coloring, collapsible branches, cycle-safe tree construction, and click-to-inspect node detail cards.
+  - **Interactive FK ER Diagram**: Added a lazy-loaded `@xyflow/react` **Graph (ER)** mode (`components/query/relationship-er-diagram.tsx`) inside `QueryRelationshipMap` showing FK/PK-REF column badges, labeled smoothstep edges, click-to-recenter table drill-down, and `"Back to root"` reset while preserving `INITIAL_JS_COUNT = 7`.
+  - **Split-Pane Dual Worksheet View**: Added a **Split view** toggle (`components/query/editor-shell/split-worksheet-pane.tsx`, `query-editor-shell.tsx`) supporting side-by-side dual worksheet editing, Swap Left/Right, Promote to Primary, and governed 25-row result previews respecting masked/blocked column disclosure rules.
+  - **Testing & Bilingual Parity**: Added Vitest suites (`tests/components/v111-slow-queries.test.tsx`, `tests/components/v111-workbench-upgrades.test.tsx`, Markdown export tests) and mocked `en`/`zh-CN` Chromium E2E (`e2e/v111-slow-queries-and-workbench.spec.ts`), maintaining zero new npm dependencies and `INITIAL_JS_COUNT <= 7`.
+
 ## [1.10.2] - 2026-12-16
 
 ### Changed

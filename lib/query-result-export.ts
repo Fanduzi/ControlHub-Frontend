@@ -99,3 +99,36 @@ export function serializeQueryResultJson(
   assertQueryResultExportable(columns, rows, cellTruncated);
   return `${JSON.stringify({ columns: columns.map(({ name }) => name), rows }, null, 2)}\n`;
 }
+
+function escapeMarkdownTableCell(value: string): string {
+  return value
+    .replaceAll("\\", "\\\\")
+    .replaceAll("|", "\\|")
+    .replaceAll("\r\n", "<br>")
+    .replaceAll("\r", "<br>")
+    .replaceAll("\n", "<br>");
+}
+
+/**
+ * Serialize the current authorized page as a GitHub-Flavored Markdown table.
+ * Enforces the exact same fail-closed whole-page disclosure and truncation
+ * contract as CSV and JSON export.
+ */
+export function serializeQueryResultMarkdown(
+  columns: readonly QueryResultColumn[],
+  rows: readonly QueryResultCellValue[][],
+  cellTruncated: readonly (readonly boolean[])[] | null | undefined,
+): string {
+  assertQueryResultExportable(columns, rows, cellTruncated);
+  const header = `| ${columns.map((c) => escapeMarkdownTableCell(c.name)).join(" | ")} |`;
+  const separator = `| ${columns.map(() => "---").join(" | ")} |`;
+  const body = rows.map(
+    (row) =>
+      `| ${row
+        .map((cell) =>
+          cell === null ? "NULL" : escapeMarkdownTableCell(String(cell)),
+        )
+        .join(" | ")} |`,
+  );
+  return `${[header, separator, ...body].join("\n")}\n`;
+}

@@ -417,7 +417,11 @@ export function DatabaseDiagnosticsPage() {
 
           <DBDiagReplicationPanel overview={overview} />
 
-          <DBDiagInsightsTabs resourceId={resourceId} overview={overview} />
+          <DBDiagInsightsTabs
+            resourceId={resourceId}
+            overview={overview}
+            canDraftIndex={canSoftCancel}
+          />
         </>
       )}
 

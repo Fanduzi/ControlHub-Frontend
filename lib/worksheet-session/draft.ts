@@ -12,8 +12,16 @@ import {
 import type { SessionRuntime, Worksheet } from "./types";
 
 export function editWorksheetStatement(rt: SessionRuntime, statement: string): void {
-  const worksheet = rt.getActive();
-  if (statement === worksheet.statement) return;
+  editWorksheetStatementById(rt, rt.getActive().id, statement);
+}
+
+export function editWorksheetStatementById(
+  rt: SessionRuntime,
+  worksheetId: string,
+  statement: string,
+): void {
+  const worksheet = rt.getWorksheet(worksheetId);
+  if (!worksheet || statement === worksheet.statement) return;
 
   const exitingTemplate =
     worksheet.templateStatementId !== null || worksheet.parameters.length > 0;

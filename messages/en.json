@@ -2149,6 +2149,12 @@
       "relationshipErrorUnsupported": "Relationship maps are not supported for this object or target.",
       "relationshipRetry": "Retry",
       "refreshRelationships": "Refresh relationships",
+      "relationshipViewSwitch": "Relationship view mode",
+      "relationshipViewList": "List",
+      "relationshipViewGraph": "ER Diagram",
+      "erRootBadge": "ROOT",
+      "erInspectHint": "Focus",
+      "erBackToRoot": "Back to {name}",
       "connectionDisabled": "This connection is disabled; its schemas cannot be browsed.",
       "connectionDisabledBadge": "disabled",
       "schemasLabel": "Schemas in {database}",
@@ -2301,6 +2307,7 @@
       "copyFailed": "Copy failed",
       "exportCsv": "Export CSV",
       "exportJson": "Export JSON",
+      "exportMarkdown": "Export Markdown",
       "copyCellAriaLabel": "Copy cell value: {value}",
       "copyColumnNameAriaLabel": "Copy column name: {name}",
       "relatedRecords": "Related records",
@@ -2319,6 +2326,9 @@
       "copyTruncatedBlocked": "Value is truncated; the complete value cannot be copied",
       "exportCsvBlocked": "CSV export unavailable: the current page contains truncated values",
       "exportJsonBlocked": "JSON export unavailable: the current page contains protected, truncated, or invalid values",
+      "exportMarkdownBlocked": "Markdown export unavailable: the current page contains protected, truncated, or invalid values",
+      "maskedBadge": "Masked",
+      "blockedBadge": "Blocked",
       "viewCellValue": "View value",
       "cellViewerText": "Text",
       "cellViewerFormattedJson": "Formatted JSON",
@@ -2869,8 +2879,18 @@
       },
       "viewSwitch": "View mode",
       "viewCards": "Nodes",
+      "viewTree": "Visual Tree",
       "viewText": "Text",
       "viewSummary": "Summary table",
+      "tree": {
+        "heatByCost": "Bar width reflects relative planner cost across nodes",
+        "heatByRows": "Bar width reflects relative estimated rows across nodes",
+        "legendCritical": "Full scan / High rows",
+        "legendWarning": "Sort / No index",
+        "legendIndexed": "Indexed access",
+        "inspectorTitle": "Selected plan node",
+        "accessLabel": "Access path"
+      },
       "summary": {
         "title": "Plan node summary",
         "operation": "Operation",
@@ -2881,6 +2901,19 @@
         "notReported": "Not reported",
         "costNote": "Costs are estimates from this database engine. Do not compare them across engines."
       }
+    },
+    "split": {
+      "toggle": "Split view",
+      "paneLabel": "Secondary split worksheet",
+      "selectWorksheet": "Select secondary worksheet",
+      "swap": "Swap",
+      "activate": "Make primary",
+      "close": "Close split view",
+      "editorLabel": "Secondary SQL editor ({name})",
+      "errorStatus": "Last execution error: {code}",
+      "resultSummary": "Last result: {rows} rows ({durationMs} ms)",
+      "previewCapped": "Showing first {shown} rows",
+      "noResult": "Run this worksheet in the primary pane to compare results side by side."
     },
     "savedStatements": {
       "searchPlaceholder": "Search saved queries…",
@@ -7336,6 +7369,78 @@
         "safeNote": "Only normalized statement digests and aggregate counters are shown; raw SQL literals are never collected.",
         "textUnavailable": "Digest text unavailable",
         "empty": "No slow digests returned for this target.",
+        "snapshotRecorded": "Snapshot recorded",
+        "sortLabel": "Sort by",
+        "sortOptions": {
+          "total_latency": "Total Latency",
+          "avg_latency": "Avg Latency",
+          "count": "Executions",
+          "rows_examined": "Rows Examined",
+          "full_scan": "Full Scans"
+        },
+        "schemaPlaceholder": "Filter by schema...",
+        "applyFilter": "Apply",
+        "clearFilter": "Clear filter",
+        "lookbackLabel": "Trend window",
+        "hoursOption": "{hours}h",
+        "refresh": "Refresh",
+        "redactedNotice": "Whole-instance slow query digest details are redacted for scoped non-admin operators. Aggregate counts above remain visible.",
+        "fallbackNotice": "Showing overview snapshot from {time}.",
+        "counterResetBadge": "Counter reset",
+        "capturedAt": "Captured at {time}",
+        "summary": {
+          "totalLatency": "Top SQL Total Latency",
+          "totalExecutions": "Top SQL Executions",
+          "fullScanDigests": "Full-Scan Digests"
+        },
+        "trends": {
+          "instanceHeading": "Instance Slow Query Δ Trend ({hours}h)",
+          "digestHeading": "Digest {digest} Δ Trend ({hours}h)",
+          "backToInstance": "Instance trend",
+          "deltaLatency": "Δ Total Latency",
+          "deltaExecutions": "Δ Executions",
+          "resetDetected": "Stats reset detected; non-monotonic delta omitted.",
+          "empty": "No slow query snapshots recorded for this window yet. Refresh Top SQL or wait for a scheduled sweep."
+        },
+        "riskTags": {
+          "full_table_scan": "Full Scan",
+          "temp_disk_table": "Tmp Disk Table",
+          "high_rows_examined": "High Rows Examined",
+          "high_avg_latency": "High Avg Latency",
+          "high_call_volume": "High Call Volume",
+          "low_cache_hit_ratio": "Low Cache Hit",
+          "high_cop_tasks": "High Cop Tasks"
+        },
+        "actions": {
+          "inspectTrend": "Inspect trend for this digest",
+          "analyzeInWorkbench": "Workbench",
+          "draftIndex": "Draft Index"
+        },
+        "draftDialog": {
+          "title": "Draft Index Optimization Change",
+          "description": "Creates a governed managed_sql database_ddl change draft and immutable lint precheck linked to this slow digest.",
+          "governanceNote": "This creates a draft change request with static lint precheck only. SQL is never auto-approved or auto-executed here.",
+          "databaseLabel": "Target Database",
+          "databasePlaceholder": "e.g. orders",
+          "schemaLabel": "Target Schema (PostgreSQL)",
+          "titleLabel": "Change Title (Optional)",
+          "titlePlaceholder": "Leave blank to generate from database and digest",
+          "sqlLabel": "Single-Statement Index DDL",
+          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB: single secondary ALTER TABLE ... ADD INDEX statement only.",
+          "sqlHintPG": "PostgreSQL: single CREATE [UNIQUE] INDEX CONCURRENTLY statement only.",
+          "rollbackLabel": "Rollback SQL (Optional)",
+          "databaseRequired": "Target database name is required.",
+          "schemaRequired": "Target PostgreSQL schema name is required.",
+          "sqlRequired": "Index DDL statement is required.",
+          "cancel": "Cancel",
+          "submit": "Create Draft Change",
+          "submitting": "Creating draft...",
+          "createdHeading": "Change draft #{id} created",
+          "precheckRisk": "Precheck risk: {risk}",
+          "createdNextStep": "Open Change Detail to review lint findings, run optional live impact inspection, complete required approval, and execute via governed online DDL.",
+          "close": "Close",
+          "openChangeDetail": "Open Change Detail"
+        },
         "columns": {
           "schema": "Schema",
           "digest": "Digest",
@@ -7343,7 +7448,8 @@
           "latency": "Total / Avg / Max Latency",
           "rows": "Rows Examined / Sent",
           "tmpFullScan": "Tmp Disk / Full Scans",
-          "engineExtra": "Engine Metrics"
+          "engineExtra": "Engine Metrics",
+          "actions": "Actions"
         }
       },
       "history": {

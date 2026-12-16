@@ -2149,6 +2149,12 @@
       "relationshipErrorUnsupported": "该对象或目标不支持关系图。",
       "relationshipRetry": "重试",
       "refreshRelationships": "刷新关系",
+      "relationshipViewSwitch": "关系视图模式",
+      "relationshipViewList": "列表视图",
+      "relationshipViewGraph": "ER 关系图",
+      "erRootBadge": "当前表",
+      "erInspectHint": "下钻",
+      "erBackToRoot": "返回 {name}",
       "connectionDisabled": "该连接已停用，无法浏览其 schema。",
       "connectionDisabledBadge": "已停用",
       "schemasLabel": "{database} 中的 schema",
@@ -2301,6 +2307,7 @@
       "copyFailed": "复制失败",
       "exportCsv": "导出 CSV",
       "exportJson": "导出 JSON",
+      "exportMarkdown": "导出 Markdown",
       "copyCellAriaLabel": "复制单元格值：{value}",
       "copyColumnNameAriaLabel": "复制列名：{name}",
       "relatedRecords": "关联记录",
@@ -2319,6 +2326,9 @@
       "copyTruncatedBlocked": "值已截断，无法复制完整值",
       "exportCsvBlocked": "无法导出 CSV：当前页包含已截断的值",
       "exportJsonBlocked": "无法导出 JSON：当前页包含受保护、已截断或无效的值",
+      "exportMarkdownBlocked": "无法导出 Markdown：当前页包含受保护、已截断或无效的值",
+      "maskedBadge": "已脱敏",
+      "blockedBadge": "已阻断",
       "viewCellValue": "查看值",
       "cellViewerText": "文本",
       "cellViewerFormattedJson": "格式化 JSON",
@@ -2869,8 +2879,18 @@
       },
       "viewSwitch": "视图切换",
       "viewCards": "节点视图",
+      "viewTree": "可视化执行树",
       "viewText": "文本视图",
       "viewSummary": "摘要表",
+      "tree": {
+        "heatByCost": "进度条宽度表示各节点在计划中的相对估算成本占比",
+        "heatByRows": "进度条宽度表示各节点在计划中的相对估算行数占比",
+        "legendCritical": "全表扫描 / 大扫描行",
+        "legendWarning": "排序 / 未走索引",
+        "legendIndexed": "已命中索引",
+        "inspectorTitle": "选中执行节点详情",
+        "accessLabel": "访问方式"
+      },
       "summary": {
         "title": "计划节点摘要",
         "operation": "操作",
@@ -2881,6 +2901,19 @@
         "notReported": "未提供",
         "costNote": "成本是当前数据库引擎的估算值，不可跨引擎比较。"
       }
+    },
+    "split": {
+      "toggle": "分屏对比",
+      "paneLabel": "副工作表分屏视图",
+      "selectWorksheet": "选择右侧对比工作表",
+      "swap": "互换左右",
+      "activate": "切为主标签",
+      "close": "关闭分屏",
+      "editorLabel": "副工作表 SQL 编辑器（{name}）",
+      "errorStatus": "上次执行错误：{code}",
+      "resultSummary": "上次结果：{rows} 行（{durationMs} ms）",
+      "previewCapped": "预览前 {shown} 行",
+      "noResult": "将该工作表切为主标签执行后，即可在此并排对比查询结果。"
     },
     "savedStatements": {
       "searchPlaceholder": "搜索已保存的查询…",
@@ -7336,6 +7369,78 @@
         "safeNote": "仅展示规范化语句摘要与聚合性能指标，绝不采集原始 SQL 参数字面量。",
         "textUnavailable": "摘要文本不可用",
         "empty": "当前目标暂无慢查询摘要数据。",
+        "snapshotRecorded": "已记录趋势快照",
+        "sortLabel": "排序维度",
+        "sortOptions": {
+          "total_latency": "总耗时优先",
+          "avg_latency": "平均耗时优先",
+          "count": "执行次数优先",
+          "rows_examined": "扫描行数优先",
+          "full_scan": "全表扫描优先"
+        },
+        "schemaPlaceholder": "按数据库/Schema 筛选...",
+        "applyFilter": "筛选",
+        "clearFilter": "清除筛选",
+        "lookbackLabel": "趋势窗口",
+        "hoursOption": "{hours} 小时",
+        "refresh": "实时刷新",
+        "redactedNotice": "受限非管理员视角下，整实例慢查询摘要明细已按权限边界脱敏，上方聚合指标仍可查看。",
+        "fallbackNotice": "当前回退显示 {time} 概览快照。",
+        "counterResetBadge": "计数已重置",
+        "capturedAt": "采集时间：{time}",
+        "summary": {
+          "totalLatency": "Top SQL 总耗时",
+          "totalExecutions": "Top SQL 执行总次数",
+          "fullScanDigests": "含全表扫描摘要数"
+        },
+        "trends": {
+          "instanceHeading": "实例慢查询增量趋势（近 {hours} 小时）",
+          "digestHeading": "摘要 {digest} 增量趋势（近 {hours} 小时）",
+          "backToInstance": "返回实例趋势",
+          "deltaLatency": "增量总耗时",
+          "deltaExecutions": "增量执行次数",
+          "resetDetected": "检测到统计重置或重启，已跳过负向增量。",
+          "empty": "该时间窗口暂无慢查询快照。刷新 Top SQL 或等待定时巡检即可生成趋势。"
+        },
+        "riskTags": {
+          "full_table_scan": "全表扫描",
+          "temp_disk_table": "磁盘临时表",
+          "high_rows_examined": "高扫描行比",
+          "high_avg_latency": "高平均延迟",
+          "high_call_volume": "高频调用",
+          "low_cache_hit_ratio": "低缓存命中",
+          "high_cop_tasks": "高 Coprocessor 任务"
+        },
+        "actions": {
+          "inspectTrend": "点击下钻查看该摘要趋势",
+          "analyzeInWorkbench": "工作台分析",
+          "draftIndex": "发起加索引草稿"
+        },
+        "draftDialog": {
+          "title": "发起加索引优化变更草稿",
+          "description": "基于当前慢查询摘要创建受控 managed_sql database_ddl 变更草稿，并自动绑定静态预检证据。",
+          "governanceNote": "本操作仅生成变更草稿与静态预检，绝不自动审批或直接执行 SQL；后续须在变更详情页完成审批与受控在线 DDL 执行。",
+          "databaseLabel": "目标数据库",
+          "databasePlaceholder": "例如 orders",
+          "schemaLabel": "目标 Schema（PostgreSQL）",
+          "titleLabel": "变更标题（可选）",
+          "titlePlaceholder": "留空将自动按数据库与摘要生成",
+          "sqlLabel": "单条加索引 DDL 语句",
+          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB：仅允许单条二级索引 ALTER TABLE ... ADD INDEX 语句。",
+          "sqlHintPG": "PostgreSQL：仅允许单条 CREATE [UNIQUE] INDEX CONCURRENTLY 语句。",
+          "rollbackLabel": "回滚 SQL（可选）",
+          "databaseRequired": "请填写目标数据库名称。",
+          "schemaRequired": "PostgreSQL 目标必须填写 Schema 名称。",
+          "sqlRequired": "请填写加索引 DDL 语句。",
+          "cancel": "取消",
+          "submit": "创建变更草稿",
+          "submitting": "正在创建草稿...",
+          "createdHeading": "已创建变更草稿 #{id}",
+          "precheckRisk": "静态预检风险：{risk}",
+          "createdNextStep": "请前往变更详情页查看静态预检发现、运行可选只读影响评估、完成审批并按受控在线 DDL 执行。",
+          "close": "关闭",
+          "openChangeDetail": "前往变更详情"
+        },
         "columns": {
           "schema": "数据库",
           "digest": "语句摘要",
@@ -7343,7 +7448,8 @@
           "latency": "总耗时 / 平均 / 最大",
           "rows": "扫描行 / 返回行",
           "tmpFullScan": "磁盘临时表 / 全表扫描",
-          "engineExtra": "引擎指标"
+          "engineExtra": "引擎指标",
+          "actions": "操作"
         }
       },
       "history": {

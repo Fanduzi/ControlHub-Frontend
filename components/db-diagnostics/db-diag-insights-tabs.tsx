@@ -28,10 +28,10 @@ import {
 import type { DBDiagOverviewResponse } from "@/types/db-diagnostics";
 import {
   DBDiagCapabilityBadge,
-  formatMs,
   remediationStatusToneClass,
 } from "./db-diag-badges";
 import { DBDiagHistoryTab } from "./db-diag-history-tab";
+import { DBDiagSlowQueriesTab } from "./db-diag-slow-queries-tab";
 
 export type DBDiagInsightsTabId =
   | "deadlocks"
@@ -42,11 +42,13 @@ export type DBDiagInsightsTabId =
 export type DBDiagInsightsTabsProps = {
   resourceId: number;
   overview: DBDiagOverviewResponse;
+  canDraftIndex?: boolean;
 };
 
 export function DBDiagInsightsTabs({
   resourceId,
   overview,
+  canDraftIndex = false,
 }: DBDiagInsightsTabsProps) {
   const t = useTranslations("dbDiagnostics.insights");
   const tRem = useTranslations("dbDiagnostics.remediation");
@@ -80,7 +82,7 @@ export function DBDiagInsightsTabs({
     "history",
     "remediations",
   ];
-  const { deadlocks, slowDigests } = overview;
+  const { deadlocks } = overview;
 
   return (
     <DetailPanel title={t(`tabs.${activeTab}`)}>
@@ -228,91 +230,12 @@ export function DBDiagInsightsTabs({
         ) : null}
 
         {activeTab === "slowDigests" ? (
-          <div
-            role="tabpanel"
-            data-testid="db-diag-tabpanel-slowDigests"
-            className="space-y-3"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                {t("slowDigests.safeNote")}
-              </p>
-              <DBDiagCapabilityBadge status={slowDigests.status} />
-            </div>
-
-            {slowDigests.items.length === 0 ? (
-              <p className="text-sm text-muted-foreground">
-                {t("slowDigests.empty")}
-              </p>
-            ) : (
-              <div className="overflow-x-auto rounded-lg border border-border">
-                <Table data-testid="db-diag-slow-digests-table">
-                  <TableHeader>
-                    <TableRow className="bg-muted/20">
-                      <TableHead>{t("slowDigests.columns.schema")}</TableHead>
-                      <TableHead>{t("slowDigests.columns.digest")}</TableHead>
-                      <TableHead>{t("slowDigests.columns.count")}</TableHead>
-                      <TableHead>{t("slowDigests.columns.latency")}</TableHead>
-                      <TableHead>{t("slowDigests.columns.rows")}</TableHead>
-                      <TableHead>{t("slowDigests.columns.tmpFullScan")}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {slowDigests.items.map((item, idx) => (
-                      <TableRow key={`${item.schemaName}:${item.digest}:${idx}`}>
-                        <TableCell className="font-mono text-xs">
-                          {item.schemaName || "—"}
-                        </TableCell>
-                        <TableCell className="max-w-md space-y-1">
-                          <div className="font-mono text-[11px] text-muted-foreground">
-                            {item.digest}
-                          </div>
-                          {item.digestText ? (
-                            <p className="truncate font-mono text-xs text-foreground">
-                              {item.digestText}
-                            </p>
-                          ) : item.textUnavailable ? (
-                            <Badge variant="outline" className="text-[10px]">
-                              {t("slowDigests.textUnavailable")}
-                            </Badge>
-                          ) : null}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">
-                          {item.countStar.toLocaleString()}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">
-                          {formatMs(item.totalLatencyMs)} /{" "}
-                          {formatMs(item.avgLatencyMs)} /{" "}
-                          {formatMs(item.maxLatencyMs)}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">
-                          {item.rowsExamined.toLocaleString()} /{" "}
-                          {item.rowsSent.toLocaleString()}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs tabular-nums">
-                          <div>
-                            {item.createdTmpDiskTables} / {item.fullScanCount}
-                          </div>
-                          {item.sharedBlksHit !== undefined ||
-                          item.sharedBlksRead !== undefined ? (
-                            <div className="text-[11px] text-muted-foreground">
-                              blks {item.sharedBlksHit ?? 0}/
-                              {item.sharedBlksRead ?? 0}
-                            </div>
-                          ) : null}
-                          {item.copTaskCount !== undefined ? (
-                            <div className="text-[11px] text-muted-foreground">
-                              cop {item.copTaskCount}
-                            </div>
-                          ) : null}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-          </div>
+          <DBDiagSlowQueriesTab
+            key={`${resourceId}:${overview.targetGeneration}`}
+            resourceId={resourceId}
+            overview={overview}
+            canDraftIndex={canDraftIndex}
+          />
         ) : null}
 
         {activeTab === "history" ? (

@@ -1,9 +1,12 @@
 "use client";
 
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { GitFork, List } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import { getRelationshipMap } from "@/services/query-schema";
 import type {
@@ -11,6 +14,10 @@ import type {
   RelationshipMapNode,
   RelationshipMapResponse,
 } from "@/types/query-schema";
+
+const LazyRelationshipERDiagram = lazy(
+  () => import("./relationship-er-diagram"),
+);
 
 type QueryRelationshipMapProps = {
   readonly targetId: number;
@@ -212,11 +219,28 @@ export function QueryRelationshipMap({
 }: QueryRelationshipMapProps) {
   const t = useTranslations("queryWorkbench");
   const [state, setState] = useState<RelationshipMapState>({ status: "idle" });
+  const [viewMode, setViewMode] = useState<"list" | "graph">("list");
+  const [focusedTable, setFocusedTable] = useState<{
+    propKey: string;
+    database: string;
+    schema?: string;
+    name: string;
+  } | null>(null);
   const [retryNonce, setRetryNonce] = useState(0);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const refreshRequestNonce = useRef(0);
   const generation = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+
+  // Scope interactive ER drill-down to the current parent object so switching
+  // tables or targets resets cleanly without mutating refs during render.
+  const propKey = `${targetId}:${database}:${schema ?? ""}:${name}`;
+  const activeFocus =
+    focusedTable && focusedTable.propKey === propKey ? focusedTable : null;
+
+  const activeDatabase = activeFocus?.database ?? database;
+  const activeSchema = activeFocus ? activeFocus.schema : schema;
+  const activeName = activeFocus?.name ?? name;
 
   useEffect(() => {
     let cancelled = false;
@@ -239,9 +263,9 @@ export function QueryRelationshipMap({
       if (refresh) refreshRequestNonce.current = 0;
 
       void getRelationshipMap(targetId, {
-        database,
-        ...(schema ? { schema } : {}),
-        name,
+        database: activeDatabase,
+        ...(activeSchema ? { schema: activeSchema } : {}),
+        name: activeName,
         ...(refresh ? { refresh: true } : {}),
         signal: controller.signal,
       }).then(
@@ -270,7 +294,7 @@ export function QueryRelationshipMap({
       cancelled = true;
       controller.abort();
     };
-  }, [targetId, database, schema, name, refreshNonce, retryNonce]);
+  }, [targetId, activeDatabase, activeSchema, activeName, refreshNonce, retryNonce]);
 
   const error = state.status === "error"
     ? mapRelationshipError(state.code, state.httpStatus, t)
@@ -278,30 +302,85 @@ export function QueryRelationshipMap({
 
   return (
     <div className="space-y-4 py-2">
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={onBack}
-        className="-ml-2"
-      >
-        ← {t("schema.relationshipBack")}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        disabled={state.status === "loading"}
-        onClick={() => {
-          setRefreshNonce((nonce) => {
-            const next = nonce + 1;
-            refreshRequestNonce.current = next;
-            return next;
-          });
-        }}
-      >
-        {t("schema.refreshRelationships")}
-      </Button>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={onBack}
+            className="-ml-2"
+          >
+            ← {t("schema.relationshipBack")}
+          </Button>
+          {activeFocus ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              data-testid="relationship-reset-root"
+              onClick={() => setFocusedTable(null)}
+            >
+              {t("schema.erBackToRoot", { name })}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={state.status === "loading"}
+            onClick={() => {
+              setRefreshNonce((nonce) => {
+                const next = nonce + 1;
+                refreshRequestNonce.current = next;
+                return next;
+              });
+            }}
+          >
+            {t("schema.refreshRelationships")}
+          </Button>
+        </div>
+
+        <SlidingSegmentedControl
+          activeKey={viewMode}
+          role="group"
+          aria-label={t("schema.relationshipViewSwitch")}
+          className="rounded-md text-xs"
+        >
+          <button
+            type="button"
+            data-segment-key="list"
+            data-testid="relationship-view-list"
+            aria-pressed={viewMode === "list"}
+            onClick={() => setViewMode("list")}
+            className={cn(
+              "ch-interactive relative z-10 inline-flex items-center gap-1 rounded-sm px-2 py-0.5",
+              viewMode === "list"
+                ? "font-medium text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <List className="size-3" aria-hidden />
+            {t("schema.relationshipViewList")}
+          </button>
+          <button
+            type="button"
+            data-segment-key="graph"
+            data-testid="relationship-view-graph"
+            aria-pressed={viewMode === "graph"}
+            onClick={() => setViewMode("graph")}
+            className={cn(
+              "ch-interactive relative z-10 inline-flex items-center gap-1 rounded-sm px-2 py-0.5",
+              viewMode === "graph"
+                ? "font-medium text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <GitFork className="size-3" aria-hidden />
+            {t("schema.relationshipViewGraph")}
+          </button>
+        </SlidingSegmentedControl>
+      </div>
 
       {state.status === "loading" && (
         <p className="text-xs text-muted-foreground">{t("schema.loading")}</p>
@@ -323,9 +402,46 @@ export function QueryRelationshipMap({
         </div>
       )}
 
-      {state.status === "ready" && (
-        <RelationshipMapContent response={state.response} t={t} />
-      )}
+      {state.status === "ready" &&
+        (viewMode === "graph" ? (
+          <div className="space-y-2">
+            {state.response.edges.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {t("schema.relationshipEmpty")}
+              </p>
+            ) : (
+              <Suspense
+                fallback={
+                  <p className="text-xs text-muted-foreground">
+                    {t("schema.loading")}
+                  </p>
+                }
+              >
+                <LazyRelationshipERDiagram
+                  response={state.response}
+                  onSelectTable={(node) =>
+                    setFocusedTable({
+                      propKey,
+                      database: node.database,
+                      schema: node.schema,
+                      name: node.name,
+                    })
+                  }
+                />
+              </Suspense>
+            )}
+            {state.response.truncated && (
+              <p
+                data-testid="relationship-truncated"
+                className="rounded bg-amber-50 px-2 py-1 text-xs text-amber-700 dark:bg-amber-950/30 dark:text-amber-300"
+              >
+                {t("schema.relationshipTruncated")}
+              </p>
+            )}
+          </div>
+        ) : (
+          <RelationshipMapContent response={state.response} t={t} />
+        ))}
     </div>
   );
 }
