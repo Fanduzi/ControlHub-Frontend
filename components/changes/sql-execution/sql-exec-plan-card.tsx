@@ -2,7 +2,7 @@
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Cpu, FileCheck2 } from "lucide-react";
+import { Cpu, FileCheck2, RefreshCw } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -100,24 +100,37 @@ export function SqlExecPlanCard({
     ],
     enabled: canMutate && isDraft,
     queryFn: async ({ signal }) => {
-      try {
-        if (typeof listScopedDBExecutionCredentials === "function") {
+      if (typeof listScopedDBExecutionCredentials === "function") {
+        try {
           const scoped = await listScopedDBExecutionCredentials(
             change.resourceId ?? undefined,
             { signal },
           );
-          if (
-            scoped &&
-            Array.isArray(scoped.items) &&
-            (scoped.items.length > 0 || !isAdmin)
-          ) {
+          if (scoped && Array.isArray(scoped.items)) {
             return { items: scoped.items, fallback404: false };
           }
-        }
-      } catch (err) {
-        const is404 = err instanceof ApiError && err.status === 404;
-        if (!isAdmin) {
-          return { items: [] as ScopedDBExecCredential[], fallback404: is404 };
+        } catch (err) {
+          const is404 = err instanceof ApiError && err.status === 404;
+          if (!is404) {
+            throw err;
+          }
+          if (!isAdmin) {
+            return {
+              items: [] as ScopedDBExecCredential[],
+              fallback404: true,
+            };
+          }
+          if (typeof listDBExecutionCredentials === "function") {
+            const adminRes = await listDBExecutionCredentials({ signal });
+            return {
+              items: (adminRes?.items ?? []) as ScopedDBExecCredential[],
+              fallback404: false,
+            };
+          }
+          return {
+            items: [] as ScopedDBExecCredential[],
+            fallback404: true,
+          };
         }
       }
       if (isAdmin && typeof listDBExecutionCredentials === "function") {
@@ -640,6 +653,28 @@ export function SqlExecPlanCard({
                 </select>
               ) : credsQuery.isPending ? (
                 <Skeleton className="h-8 w-full" />
+              ) : credsQuery.isError ? (
+                <div
+                  role="alert"
+                  data-testid="sql-exec-plan-cred-error"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-[11px] text-destructive"
+                >
+                  <span>
+                    {credsQuery.error instanceof ApiError
+                      ? controlledErrorCopy(tErrors, credsQuery.error)
+                      : t("credentialLoadError")}
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-testid="sql-exec-plan-cred-retry"
+                    onClick={() => void credsQuery.refetch()}
+                  >
+                    <RefreshCw className="mr-1 size-3" aria-hidden />
+                    {t("retryCredentials")}
+                  </Button>
+                </div>
               ) : scopedEndpoint404 && !isAdmin ? (
                 <div className="space-y-1">
                   <Input

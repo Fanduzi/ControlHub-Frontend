@@ -14,6 +14,7 @@ import {
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
+import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import {
   QueryAccessRequestDialog,
   type QueryAccessTargetOption,
@@ -54,6 +55,7 @@ export function QueryApprovalsPage({
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const isAdmin = useAdminRole();
+  const invalidatePendingApprovals = useInvalidatePendingApprovals();
 
   const [selectedTab, setSelectedTab] = useState<ApprovalTab | null>(null);
   const [queueFilter, setQueueFilter] = useState<QueueFilter>("pending");
@@ -178,6 +180,7 @@ export function QueryApprovalsPage({
       if (!mountedRef.current) return;
       setCancelingId(null);
       setNotice(t("notices.canceled"));
+      invalidatePendingApprovals();
       fetchRequests(activeTab, queueFilter);
     } catch (error) {
       if (!mountedRef.current) return;
@@ -271,6 +274,7 @@ export function QueryApprovalsPage({
                 setActionError(null);
                 setLoadError(null);
                 setRefreshing(true);
+                invalidatePendingApprovals();
                 fetchRequests(activeTab, queueFilter);
               }}
             >
@@ -455,7 +459,8 @@ export function QueryApprovalsPage({
                   onClick={() => {
                     setLoadError(null);
                     setRefreshing(true);
-                    fetchRequests(activeTab, queueFilter);
+                    invalidatePendingApprovals();
+                fetchRequests(activeTab, queueFilter);
                   }}
                 >
                   {t("retry")}
@@ -502,6 +507,7 @@ export function QueryApprovalsPage({
         onSubmitted={() => {
           setNotice(t("notices.submitted"));
           setActionError(null);
+          invalidatePendingApprovals();
           fetchRequests(activeTab, queueFilter);
         }}
       />
@@ -531,6 +537,7 @@ export function QueryApprovalsPage({
                       ? t("notices.rejected")
                       : t("notices.revoked"),
                 );
+                invalidatePendingApprovals();
                 fetchRequests(activeTab, queueFilter);
               }}
             />

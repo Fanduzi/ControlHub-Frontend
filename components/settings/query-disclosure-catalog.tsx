@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, Loader2, Sparkles } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -40,10 +40,46 @@ const BROWSABLE_ENGINES = new Set([
 const MAX_BULK_ITEMS = 200;
 
 const PII_COLUMN_PATTERN =
-  /(?:^|_)(?:id_?card|national_?id|ssn|social_?security|passport|driver_?licen[cs]e|phone|mobile|cell|tel(?:ephone)?|email|e_?mail|password|passwd|pwd|secret|token|api_?key|access_?key|private_?key|bank_?account|card_?no|card_?num(?:ber)?|credit_?card|iban|cvv|pin_?code|salary|income|address|street|birth|dob|tax_?id)(?:$|_)/i;
+  /(?:^|_)(?:id_?card|id_?no|id_?num(?:ber)?|national_?id|ssn|social_?security|passport|driver_?licen[cs]e|identity(?:_?no|_?num|_?card)?|citizen_?id|resident_?id|hkid|phone|mobile|cell(?:_?phone)?|tel(?:ephone)?|email|e_?mail|password|passwd|pwd|passphrase|secret|token|api_?key|access_?key|private_?key|priv_?key|auth_?key|session_?key|credential|salt|totp|otp|pin(?:_?code)?|pem|mnemonic|seed_?phrase|bearer|cookie|jwt|key_?hash|bank_?account|bank_?card|card_?no|card_?num(?:ber)?|credit_?card|debit_?card|iban|cvv|cvc|routing(?:_?no|_?num)?|acct(?:_?no|_?num)?|account_?no|account_?num|alipay|wechat(?:_?pay|_?id)?|open_?id|union_?id|salary|income|wage|payroll|address|street|home_?addr|birth(?:day|_?date)?|dob|tax_?id|tin|ein)(?:$|_)/i;
 
-export function isLikelySensitiveColumn(columnName: string): boolean {
-  return PII_COLUMN_PATTERN.test(columnName.trim());
+const PII_COMMENT_PATTERN =
+  /(?:密码|口令|密钥|私钥|令牌|凭证|身份证|证件号|护照|驾驶证|银行卡|卡号|手机号|电话|邮箱|住址|地址|生日|出生日期|薪资|工资|社保|税号|\b(?:password|passphrase|secret|token|credential|private\s+key|ssn|social\s+security|passport|credit\s+card|bank\s+card|bank\s+account|phone|mobile|email|address|salary|tax\s+id)\b)/i;
+
+export function isLikelySensitiveColumn(
+  columnName: string,
+  comment?: string | null,
+): boolean {
+  if (PII_COLUMN_PATTERN.test(columnName.trim())) return true;
+  if (comment && PII_COMMENT_PATTERN.test(comment.trim())) return true;
+  return false;
+}
+
+function disclosureModeRank(mode?: ResultDisclosureMode): number {
+  switch (mode) {
+    case "blocked":
+      return 3;
+    case "masked_no_copy":
+      return 2;
+    case "raw_copy_allowed":
+      return 1;
+    default:
+      return 0;
+  }
+}
+
+function stricterDisclosureMode(
+  ...modes: Array<ResultDisclosureMode | undefined>
+): ResultDisclosureMode {
+  let best: ResultDisclosureMode = "raw_copy_allowed";
+  let bestRank = 0;
+  for (const mode of modes) {
+    const rank = disclosureModeRank(mode);
+    if (mode && rank > bestRank) {
+      best = mode;
+      bestRank = rank;
+    }
+  }
+  return best;
 }
 
 export function usesPersonalDisclosureCatalog(target: QueryTarget): boolean {
@@ -124,6 +160,13 @@ export function QueryDisclosureCatalog({
   >({});
   const [bulkSaving, setBulkSaving] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   // Load database list for non-personal schema explorer mode (Production / TiDB / MariaDB).
   useEffect(() => {
@@ -277,7 +320,7 @@ export function QueryDisclosureCatalog({
           engine: postgres ? "postgresql" : "mysql",
           database,
           ...(postgres && schemaName ? { schema: schemaName } : {}),
-          truncated: false,
+          truncated: Boolean(detailRes.truncated?.columns),
           tables: [
             {
               name: detailRes.name,
@@ -337,19 +380,23 @@ export function QueryDisclosureCatalog({
 
   const columns = detail?.columns ?? [];
   const selectedColumnNames = Object.keys(bulkSelection);
+  const maxSelectableCount = Math.min(columns.length, MAX_BULK_ITEMS);
+  const exceedsBulkLimit = columns.length > MAX_BULK_ITEMS;
   const allSelected =
-    columns.length > 0 &&
-    columns.every((col) => col.name in bulkSelection);
+    maxSelectableCount > 0 && selectedColumnNames.length >= maxSelectableCount;
 
-  function defaultModeForColumn(columnName: string): ResultDisclosureMode {
+  function defaultModeForColumn(
+    columnName: string,
+    comment?: string | null,
+  ): ResultDisclosureMode {
     const existing = policyByColumn.get(columnName)?.mode;
     if (existing) return existing;
-    return isLikelySensitiveColumn(columnName)
+    return isLikelySensitiveColumn(columnName, comment)
       ? "masked_no_copy"
       : "raw_copy_allowed";
   }
 
-  function toggleBulkColumn(columnName: string) {
+  function toggleBulkColumn(columnName: string, comment?: string | null) {
     setBulkError(null);
     setBulkSelection((prev) => {
       const next = { ...prev };
@@ -357,7 +404,7 @@ export function QueryDisclosureCatalog({
         delete next[columnName];
       } else {
         if (Object.keys(next).length >= MAX_BULK_ITEMS) return prev;
-        next[columnName] = defaultModeForColumn(columnName);
+        next[columnName] = defaultModeForColumn(columnName, comment);
       }
       return next;
     });
@@ -371,7 +418,8 @@ export function QueryDisclosureCatalog({
     }
     const next: Record<string, ResultDisclosureMode> = {};
     for (const col of columns.slice(0, MAX_BULK_ITEMS)) {
-      next[col.name] = bulkSelection[col.name] ?? defaultModeForColumn(col.name);
+      next[col.name] =
+        bulkSelection[col.name] ?? defaultModeForColumn(col.name, col.comment);
     }
     setBulkSelection(next);
   }
@@ -380,9 +428,20 @@ export function QueryDisclosureCatalog({
     setBulkError(null);
     const next: Record<string, ResultDisclosureMode> = {};
     for (const col of columns.slice(0, MAX_BULK_ITEMS)) {
-      next[col.name] = isLikelySensitiveColumn(col.name)
+      const presetMode: ResultDisclosureMode = isLikelySensitiveColumn(
+        col.name,
+        col.comment,
+      )
         ? "masked_no_copy"
         : "raw_copy_allowed";
+      const existingServerMode = policyByColumn.get(col.name)?.mode;
+      const existingDraftMode = bulkSelection[col.name];
+      // Preset must NEVER loosen an already-restricted policy or stricter draft choice.
+      next[col.name] = stricterDisclosureMode(
+        presetMode,
+        existingServerMode,
+        existingDraftMode,
+      );
     }
     setBulkSelection(next);
   }
@@ -414,16 +473,20 @@ export function QueryDisclosureCatalog({
           mode: bulkSelection[colName]!,
         })),
       });
+      if (!mountedRef.current) return;
       setBulkSelection({});
       onBulkSaved?.(response);
     } catch (err) {
+      if (!mountedRef.current) return;
       setBulkError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : t("operationError"),
       );
     } finally {
-      setBulkSaving(false);
+      if (mountedRef.current) {
+        setBulkSaving(false);
+      }
     }
   }
 
@@ -667,6 +730,18 @@ export function QueryDisclosureCatalog({
                     </div>
                   ) : null}
 
+                  {exceedsBulkLimit ? (
+                    <p
+                      data-testid="disclosure-bulk-cap-notice"
+                      className="rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 text-xs text-amber-800 dark:text-amber-200"
+                    >
+                      {t("catalog.bulkCapNotice", {
+                        cap: MAX_BULK_ITEMS,
+                        total: columns.length,
+                      })}
+                    </p>
+                  ) : null}
+
                   {bulkError ? (
                     <p
                       role="alert"
@@ -708,8 +783,11 @@ export function QueryDisclosureCatalog({
                           const selectedMode =
                             bulkSelection[col.name] ??
                             mode ??
-                            defaultModeForColumn(col.name);
-                          const likelyPii = isLikelySensitiveColumn(col.name);
+                            defaultModeForColumn(col.name, col.comment);
+                          const likelyPii = isLikelySensitiveColumn(
+                            col.name,
+                            col.comment,
+                          );
                           return (
                             <tr
                               key={col.name}
@@ -722,7 +800,9 @@ export function QueryDisclosureCatalog({
                                   data-testid={`disclosure-bulk-check-${col.name}`}
                                   checked={checked}
                                   disabled={policies === null || bulkSaving}
-                                  onChange={() => toggleBulkColumn(col.name)}
+                                  onChange={() =>
+                                    toggleBulkColumn(col.name, col.comment)
+                                  }
                                   className="accent-primary"
                                 />
                               </td>

@@ -76,6 +76,8 @@ vi.mock("@/services/sql-execution", async () => {
     ...actual,
     listDBExecutionCredentials: (...args: unknown[]) =>
       listDBExecutionCredentialsMock(...args),
+    listScopedDBExecutionCredentials: (...args: unknown[]) =>
+      listDBExecutionCredentialsMock(...args),
     listChangeSQLExecutionPlans: (...args: unknown[]) =>
       listChangeSQLExecutionPlansMock(...args),
     compileChangeSQLExecutionPlan: (...args: unknown[]) =>

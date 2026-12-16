@@ -89,6 +89,9 @@ export function ExecuteErrorPanel({
     if (syntaxNear) {
       return t("error.syntaxErrorNear", { token: syntaxNear[1]! });
     }
+    if (/^SQL syntax error$/i.test(rawDetailMessage)) {
+      return t("error.sqlSyntaxError");
+    }
     return null;
   })();
 
@@ -121,7 +124,9 @@ export function ExecuteErrorPanel({
         <TriangleAlert className="size-4 shrink-0" aria-hidden />
         {validationCopy !== null && copyCode === "validation_failed"
           ? t(validationCopy)
-          : t(`error.${copyCode}`)}
+          : safeValidationDetail && copyCode === "validation_failed"
+            ? t("error.sqlValidationDiagnosticTitle")
+            : t(`error.${copyCode}`)}
       </p>
       {safeValidationDetail ? (
         <p

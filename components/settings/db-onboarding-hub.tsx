@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   CheckCircle2,
   CircleDashed,
   Database,
@@ -35,6 +36,8 @@ export type DBOnboardingHubDrawerProps = {
   initialResourceId?: number;
 };
 
+type StepState = "configured" | "not_configured" | "checking" | "unavailable";
+
 export function DBOnboardingHubDrawer({
   open,
   onOpenChange,
@@ -54,46 +57,48 @@ export function DBOnboardingHubDrawer({
 
   const canQuery = open && isAdmin === true;
 
-  const inventoryQuery = useQuery({
-    queryKey: ["db-onboarding-hub", "inventory"],
+  const resourcesQuery = useQuery({
+    queryKey: ["db-onboarding-hub", "resources"],
     enabled: canQuery,
     retry: false,
     staleTime: 30_000,
-    queryFn: async () => {
-      const [resources, queryTargets, diagCreds, execCreds] = await Promise.all([
-        listAllResources({ resourceType: "database_instance", pageSize: 100 }).catch(
-          () => [],
-        ),
-        getQueryTargets({ page: 1, pageSize: 100 }).catch(() => ({
-          items: [],
-          pageInfo: {
-            page: 1,
-            pageSize: 100,
-            totalItems: 0,
-            totalPages: 0,
-            hasNextPage: false,
-            hasPreviousPage: false,
-          },
-        })),
-        listDBDiagnosticTargets().catch(() => ({ items: [] })),
-        listDBExecutionCredentials().catch(() => ({ items: [] })),
-      ]);
-      return {
-        resources,
-        queryTargets: queryTargets.items,
-        diagCreds: diagCreds.items,
-        execCreds: execCreds.items,
-      };
-    },
+    queryFn: () =>
+      listAllResources({ resourceType: "database_instance", pageSize: 100 }),
   });
 
-  const resources = inventoryQuery.data?.resources ?? [];
+  const diagCredsQuery = useQuery({
+    queryKey: ["db-onboarding-hub", "diag-creds"],
+    enabled: canQuery,
+    retry: false,
+    staleTime: 30_000,
+    queryFn: () => listDBDiagnosticTargets(),
+  });
+
+  const execCredsQuery = useQuery({
+    queryKey: ["db-onboarding-hub", "exec-creds"],
+    enabled: canQuery,
+    retry: false,
+    staleTime: 30_000,
+    queryFn: () => listDBExecutionCredentials(),
+  });
+
+  const resources = resourcesQuery.data ?? [];
   const effectiveResourceId =
     selectedResourceId !== null &&
     (resources.length === 0 ||
       resources.some((item) => item.id === selectedResourceId))
       ? selectedResourceId
       : (resources[0]?.id ?? initialResourceId ?? null);
+
+  // Query exact target by resourceId so databases beyond page 1 (100+) are
+  // resolved accurately and lookup errors are never misreported as unconfigured.
+  const queryTargetQuery = useQuery({
+    queryKey: ["db-onboarding-hub", "query-target", effectiveResourceId],
+    enabled: canQuery && effectiveResourceId !== null,
+    retry: false,
+    staleTime: 15_000,
+    queryFn: () => getQueryTargets({ targetId: effectiveResourceId! }),
+  });
 
   const disclosureQuery = useQuery({
     queryKey: ["db-onboarding-hub", "disclosure", effectiveResourceId],
@@ -104,73 +109,115 @@ export function DBOnboardingHubDrawer({
   });
 
   const selectedResource = resources.find((r) => r.id === effectiveResourceId);
-  const queryTarget = (inventoryQuery.data?.queryTargets ?? []).find(
+  const queryTarget = (queryTargetQuery.data?.items ?? []).find(
     (target) => target.resourceId === effectiveResourceId,
   );
-  const queryReady = queryTarget?.readiness === "ready";
+
+  const queryStepState: StepState =
+    effectiveResourceId === null
+      ? "not_configured"
+      : queryTargetQuery.isPending
+        ? "checking"
+        : queryTargetQuery.isError
+          ? "unavailable"
+          : queryTarget?.readiness === "ready"
+            ? "configured"
+            : "not_configured";
+
   const disclosureCount = disclosureQuery.data?.items.length ?? 0;
-  const diagConfigured = (inventoryQuery.data?.diagCreds ?? []).some(
-    (cred) => cred.resourceId === effectiveResourceId && cred.enabled,
-  );
-  const execConfigured = (inventoryQuery.data?.execCreds ?? []).some(
-    (cred) => cred.resourceId === effectiveResourceId && cred.enabled,
-  );
+  const disclosureStepState: StepState =
+    effectiveResourceId === null
+      ? "not_configured"
+      : disclosureQuery.isPending
+        ? "checking"
+        : disclosureQuery.isError
+          ? "unavailable"
+          : disclosureCount > 0
+            ? "configured"
+            : "not_configured";
+
+  const diagStepState: StepState =
+    diagCredsQuery.isPending
+      ? "checking"
+      : diagCredsQuery.isError
+        ? "unavailable"
+        : (diagCredsQuery.data?.items ?? []).some(
+              (cred) => cred.resourceId === effectiveResourceId && cred.enabled,
+            )
+          ? "configured"
+          : "not_configured";
+
+  const execStepState: StepState =
+    execCredsQuery.isPending
+      ? "checking"
+      : execCredsQuery.isError
+        ? "unavailable"
+        : (execCredsQuery.data?.items ?? []).some(
+              (cred) => cred.resourceId === effectiveResourceId && cred.enabled,
+            )
+          ? "configured"
+          : "not_configured";
 
   const completedSteps = [
-    queryReady,
-    disclosureCount > 0,
-    diagConfigured,
-    execConfigured,
+    queryStepState === "configured",
+    disclosureStepState === "configured",
+    diagStepState === "configured",
+    execStepState === "configured",
   ].filter(Boolean).length;
+
+  function statusLabel(state: StepState, configuredText?: string): string {
+    switch (state) {
+      case "checking":
+        return t("status.checking");
+      case "unavailable":
+        return t("status.unavailable");
+      case "configured":
+        return configuredText ?? t("status.configured");
+      default:
+        return t("status.notConfigured");
+    }
+  }
 
   const steps = [
     {
       id: "query-credential",
-      done: queryReady,
+      state: queryStepState,
       title: t("steps.queryCredential.title"),
       description: t("steps.queryCredential.description"),
-      statusText: queryReady
-        ? t("status.configured")
-        : t("status.notConfigured"),
+      statusText: statusLabel(queryStepState),
       href: "/settings/query-credentials",
       cta: t("steps.queryCredential.cta"),
     },
     {
       id: "disclosure-policies",
-      done: disclosureCount > 0,
+      state: disclosureStepState,
       title: t("steps.disclosurePolicies.title"),
       description: t("steps.disclosurePolicies.description"),
-      statusText:
-        disclosureQuery.isPending && effectiveResourceId !== null
-          ? t("status.checking")
-          : disclosureCount > 0
-            ? t("status.policyCount", { count: disclosureCount })
-            : t("status.notConfigured"),
+      statusText: statusLabel(
+        disclosureStepState,
+        t("status.policyCount", { count: disclosureCount }),
+      ),
       href:
         effectiveResourceId !== null
-          ? `/settings/query-disclosure-policies?targetId=${effectiveResourceId}&openCatalog=1`
+          ? `/settings/query-disclosure-policies?targetId=${effectiveResourceId}&catalog=1`
           : "/settings/query-disclosure-policies",
       cta: t("steps.disclosurePolicies.cta"),
     },
     {
       id: "diagnostics",
-      done: diagConfigured,
+      state: diagStepState,
       title: t("steps.diagnostics.title"),
       description: t("steps.diagnostics.description"),
-      statusText: diagConfigured
-        ? t("status.configured")
-        : t("status.notConfigured"),
+      statusText: statusLabel(diagStepState),
       href: "/settings/db-diagnostics",
       cta: t("steps.diagnostics.cta"),
     },
     {
       id: "sql-execution",
-      done: execConfigured,
+      state: execStepState,
       title: t("steps.sqlExecution.title"),
       description: t("steps.sqlExecution.description"),
-      statusText: execConfigured
-        ? t("status.configured")
-        : t("status.notConfigured"),
+      statusText: statusLabel(execStepState),
       href: "/settings/db-execution",
       cta: t("steps.sqlExecution.cta"),
     },
@@ -200,10 +247,18 @@ export function DBOnboardingHubDrawer({
             <span>{t("isolationNote")}</span>
           </div>
 
-          {inventoryQuery.isPending ? (
+          {resourcesQuery.isPending ? (
             <div className="flex items-center justify-center gap-2 py-8 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" aria-hidden />
               <span>{t("loading")}</span>
+            </div>
+          ) : resourcesQuery.isError && effectiveResourceId === null ? (
+            <div
+              role="alert"
+              data-testid="db-onboarding-resources-error"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-center text-sm text-destructive"
+            >
+              {t("status.unavailable")}
             </div>
           ) : resources.length === 0 && effectiveResourceId === null ? (
             <div className="rounded-lg border border-dashed border-border p-4 text-center text-sm text-muted-foreground">
@@ -235,8 +290,14 @@ export function DBOnboardingHubDrawer({
                       {res.displayName || res.name} (#{res.id})
                     </option>
                   ))}
+                  {effectiveResourceId !== null &&
+                  !resources.some((res) => res.id === effectiveResourceId) ? (
+                    <option value={effectiveResourceId}>
+                      #{effectiveResourceId}
+                    </option>
+                  ) : null}
                 </select>
-                {selectedResource ? (
+                {selectedResource || effectiveResourceId !== null ? (
                   <p className="text-xs text-muted-foreground">
                     {t("progressSummary", {
                       completed: completedSteps,
@@ -254,10 +315,15 @@ export function DBOnboardingHubDrawer({
                     className="rounded-lg border border-border bg-card p-3.5"
                   >
                     <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-start gap-2.5 min-w-0">
-                        {step.done ? (
+                      <div className="flex min-w-0 items-start gap-2.5">
+                        {step.state === "configured" ? (
                           <CheckCircle2
                             className="mt-0.5 size-4 shrink-0 text-emerald-600 dark:text-emerald-400"
+                            aria-hidden
+                          />
+                        ) : step.state === "unavailable" ? (
+                          <AlertTriangle
+                            className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
                             aria-hidden
                           />
                         ) : (
@@ -276,7 +342,9 @@ export function DBOnboardingHubDrawer({
                         </div>
                       </div>
                       <Badge
-                        variant={step.done ? "secondary" : "outline"}
+                        variant={
+                          step.state === "configured" ? "secondary" : "outline"
+                        }
                         className="shrink-0 text-[11px]"
                       >
                         {step.statusText}

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { AlertCircle, Database, Loader2 } from "lucide-react";
 
+import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -68,6 +69,7 @@ function QueryAccessRequestForm({
 }) {
   const t = useTranslations("queryApprovals");
   const tErrors = useTranslations("errors");
+  const invalidatePendingApprovals = useInvalidatePendingApprovals();
   const targetFieldId = useId();
   const kindFieldId = useId();
   const databaseFieldId = useId();
@@ -127,6 +129,7 @@ function QueryAccessRequestForm({
       });
       if (!mountedRef.current) return;
       setSubmitting(false);
+      invalidatePendingApprovals();
       onSubmitted?.(created);
     } catch (error) {
       if (!mountedRef.current) return;

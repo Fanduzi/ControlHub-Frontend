@@ -77,7 +77,15 @@ export function useWorkbenchTargets({
       : initialActiveTargetId,
   );
   const [targetSelectionVersion, setTargetSelectionVersion] = useState(0);
-  const [activeDatabase, setActiveDatabase] = useState<string | null>(null);
+  const [activeDatabase, setActiveDatabaseState] = useState<string | null>(
+    () => searchParams.get("database")?.trim() || null,
+  );
+  const editorReportedDatabaseRef = useRef(false);
+
+  const setActiveDatabase = useCallback((database: string | null) => {
+    editorReportedDatabaseRef.current = true;
+    setActiveDatabaseState(database);
+  }, []);
 
   const urlTargetId = searchParams.get("targetId");
   const [prevUrlTargetId, setPrevUrlTargetId] = useState(urlTargetId);
@@ -110,10 +118,12 @@ export function useWorkbenchTargets({
   useEffect(() => {
     const params = new URLSearchParams(searchParams.toString());
     if (activeTargetId) params.set("targetId", String(activeTargetId));
-    if (activeDatabase) {
-      params.set("database", activeDatabase);
-    } else {
-      params.delete("database");
+    if (editorReportedDatabaseRef.current) {
+      if (activeDatabase) {
+        params.set("database", activeDatabase);
+      } else {
+        params.delete("database");
+      }
     }
 
     const desired = `${pathname}?${params.toString()}`;
@@ -364,10 +374,14 @@ export function useWorkbenchTargets({
       });
     }
     setActiveTargetId(resourceId);
+    setActiveDatabaseState(null);
     setTargetSelectionVersion((version) => version + 1);
     const params = new URLSearchParams(searchParams.toString());
     params.set("targetId", String(resourceId));
     params.delete("database");
+    params.delete("sql");
+    params.delete("schema");
+    params.delete("handoff");
     router.replace(`${pathname}?${params.toString()}`);
   }
 
@@ -469,6 +483,21 @@ export function useWorkbenchTargets({
     });
   }
 
+  const retireTransientHandoffParams = useCallback(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    let changed = false;
+    for (const key of ["sql", "handoff", "schema"] as const) {
+      if (params.has(key)) {
+        params.delete(key);
+        changed = true;
+      }
+    }
+    if (changed) {
+      const qs = params.toString();
+      router.replace(qs ? `${pathname}?${qs}` : pathname);
+    }
+  }, [pathname, router, searchParams]);
+
   return {
     searchParams,
     filters,
@@ -481,6 +510,7 @@ export function useWorkbenchTargets({
     activeTarget,
     activeDatabase,
     setActiveDatabase,
+    retireTransientHandoffParams,
     targetSelectionVersion,
     targetsLoading,
     enginesLoading,

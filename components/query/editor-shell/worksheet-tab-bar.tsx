@@ -25,6 +25,9 @@ export function WorkspaceStatusBanners({
   workspaceConflict,
   workspaceProblem,
   worksheetLimitReached,
+  handoffLimitBlocked = false,
+  onRetryBlockedHandoff,
+  onDismissBlockedHandoff,
   sqlFileNotice,
   activeWorksheet,
   onReloadWorkspace,
@@ -33,6 +36,9 @@ export function WorkspaceStatusBanners({
   workspaceConflict: boolean;
   workspaceProblem: "load" | "save" | null;
   worksheetLimitReached: boolean;
+  handoffLimitBlocked?: boolean;
+  onRetryBlockedHandoff?: () => void;
+  onDismissBlockedHandoff?: () => void;
   sqlFileNotice: { kind: SqlFileNotice; scope: string } | null;
   activeWorksheet: Worksheet;
   onReloadWorkspace: () => void;
@@ -63,7 +69,39 @@ export function WorkspaceStatusBanners({
           </Button>
         </div>
       ) : null}
-      {worksheetLimitReached ? (
+      {handoffLimitBlocked ? (
+        <div
+          role="alert"
+          data-testid="workbench-handoff-tab-limit"
+          className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"
+        >
+          <span>{t("workspace.handoffLimitReached")}</span>
+          <div className="flex items-center gap-1.5">
+            {onRetryBlockedHandoff ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="workbench-handoff-retry"
+                onClick={onRetryBlockedHandoff}
+              >
+                {t("workspace.retryHandoff")}
+              </Button>
+            ) : null}
+            {onDismissBlockedHandoff ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                data-testid="workbench-handoff-dismiss"
+                onClick={onDismissBlockedHandoff}
+              >
+                {t("workspace.dismissHandoff")}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : worksheetLimitReached ? (
         <p
           role="alert"
           className="border-b border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200"

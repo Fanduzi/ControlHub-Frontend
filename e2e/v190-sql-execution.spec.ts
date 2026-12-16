@@ -727,7 +727,15 @@ async function installV190MockRoutes(page: Page, state: MockState) {
       });
     }
 
-    // --- Admin /settings/db-execution ---
+    // --- Scoped & Admin /settings/db-execution ---
+    if (path === "/db-execution-credentials" && method === "GET") {
+      const ridParam = url.searchParams.get("resourceId");
+      const rid = ridParam ? Number(ridParam) : null;
+      const items = rid
+        ? state.credentials.filter((c) => c.resourceId === rid && c.enabled)
+        : state.credentials.filter((c) => c.enabled);
+      return json(200, { items });
+    }
     if (path === "/admin/db-execution-credentials" && method === "GET") {
       return json(200, { items: state.credentials });
     }

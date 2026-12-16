@@ -21,6 +21,7 @@ import NotFound from "@/app/not-found";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { PageHeader } from "@/components/blocks/page-header";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { PENDING_APPROVALS_QUERY_KEY } from "@/components/providers/pending-approvals-provider";
 import { Badge } from "@/components/ui/badge";
 import {
   Breadcrumb,
@@ -209,6 +210,7 @@ export function ChangeDetailView() {
           queryKey: ["change-detail", targetChangeId],
         }),
         queryClient.invalidateQueries({ queryKey: ["changes"] }),
+        queryClient.invalidateQueries({ queryKey: PENDING_APPROVALS_QUERY_KEY }),
       ]);
       if (cycle !== actionCycleRef.current) return;
       setFreezeBlockedHint(false);
@@ -473,7 +475,13 @@ export function ChangeDetailView() {
                   currentUserEmail={currentUserEmail}
                   busyAction={busyAction}
                   latestExecutionPlan={latestApprovalPlan}
-                  planLoading={isManagedSql && approvalPlanQuery.isPending}
+                  planLoading={
+                    isManagedSql &&
+                    (approvalPlanQuery.isPending ||
+                      (approvalPlanQuery.isFetching && !approvalPlanQuery.data))
+                  }
+                  planError={isManagedSql && approvalPlanQuery.isError}
+                  onRetryPlan={() => void approvalPlanQuery.refetch()}
                   onApprove={(input) =>
                     void runAction(
                       change.id,

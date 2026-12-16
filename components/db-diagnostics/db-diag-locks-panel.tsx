@@ -409,29 +409,35 @@ export function DBDiagLocksPanel({
                                     </Button>
                                   ) : null}
                                 </div>
-                              ) : (
-                                <span
-                                  data-testid={`db-diag-readonly-reason-${session.sessionId}`}
-                                  title={
-                                    !canSoftCancel
-                                      ? t("readonlyReasons.viewerRole")
-                                      : !remediationAvailable
-                                        ? t("readonlyReasons.remediationUnavailable")
-                                        : !session.actionable
-                                          ? t("readonlyReasons.systemOrIdle")
-                                          : t("readonlyReasons.noHandle")
-                                  }
-                                  className="inline-flex cursor-help items-center gap-1 text-xs text-muted-foreground underline decoration-dotted underline-offset-2"
-                                >
-                                  {session.isRootBlocker ? (
-                                    <ShieldAlert
-                                      className="size-3.5 text-amber-600"
-                                      aria-hidden
-                                    />
-                                  ) : null}
-                                  {t("notActionable")}
-                                </span>
-                              )}
+                              ) : (() => {
+                                const readonlyReason = !canSoftCancel
+                                  ? t("readonlyReasons.viewerRole")
+                                  : !remediationAvailable
+                                    ? t("readonlyReasons.remediationUnavailable")
+                                    : !session.actionable
+                                      ? t("readonlyReasons.systemOrIdle")
+                                      : t("readonlyReasons.noHandle");
+                                return (
+                                  <div
+                                    data-testid={`db-diag-readonly-reason-${session.sessionId}`}
+                                    title={readonlyReason}
+                                    className="inline-flex max-w-[240px] flex-col items-end gap-0.5 text-right"
+                                  >
+                                    <span className="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                                      {session.isRootBlocker ? (
+                                        <ShieldAlert
+                                          className="size-3.5 text-amber-600"
+                                          aria-hidden
+                                        />
+                                      ) : null}
+                                      {t("notActionable")}
+                                    </span>
+                                    <span className="whitespace-normal text-[11px] leading-snug text-muted-foreground/85">
+                                      {readonlyReason}
+                                    </span>
+                                  </div>
+                                );
+                              })()}
                             </TableCell>
                           </TableRow>
                         );

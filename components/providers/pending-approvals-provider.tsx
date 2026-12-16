@@ -1,10 +1,18 @@
 "use client";
 
-import { createContext, useContext, useMemo, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  type ReactNode,
+} from "react";
+import { QueryClientContext, useQuery } from "@tanstack/react-query";
 
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { apiClient } from "@/services/api-client";
+
+export const PENDING_APPROVALS_QUERY_KEY = ["pending-approvals-summary"] as const;
 
 export type PendingApprovalsSummary = {
   /** Pending SQL / operational changes awaiting approval (global for admin, own for non-admin). */
@@ -37,15 +45,28 @@ const PendingApprovalsContext = createContext<PendingApprovalsSummary | null>(
   null,
 );
 
-type PagedListShape = {
-  items?: Array<{
-    requesterId?: number;
-    requesterEmail?: string | null;
-    status?: string;
-  }>;
-  pagination?: { totalItems?: number };
-  pageInfo?: { totalItems?: number };
+type PagedListItemShape = {
+  requesterUserId?: number;
+  requesterId?: number;
+  requesterEmail?: string | null;
+  status?: string;
 };
+
+type PagedListShape = {
+  items?: PagedListItemShape[];
+  pagination?: {
+    totalItems?: number;
+    totalPages?: number;
+    hasNextPage?: boolean;
+  };
+  pageInfo?: {
+    totalItems?: number;
+    totalPages?: number;
+    hasNextPage?: boolean;
+  };
+};
+
+const MAX_NON_ADMIN_CHANGE_PAGES = 5;
 
 function readTotalCount(payload: PagedListShape | null | undefined): number {
   if (!payload || typeof payload !== "object") return 0;
@@ -58,6 +79,78 @@ function readTotalCount(payload: PagedListShape | null | undefined): number {
     return Math.max(0, fromPageInfo);
   }
   return Array.isArray(payload.items) ? payload.items.length : 0;
+}
+
+function hasMorePages(payload: PagedListShape | null | undefined, page: number): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  if (typeof payload.pagination?.hasNextPage === "boolean") {
+    return payload.pagination.hasNextPage;
+  }
+  if (typeof payload.pageInfo?.hasNextPage === "boolean") {
+    return payload.pageInfo.hasNextPage;
+  }
+  const totalPages = payload.pagination?.totalPages ?? payload.pageInfo?.totalPages;
+  if (typeof totalPages === "number" && Number.isFinite(totalPages)) {
+    return page < totalPages;
+  }
+  return false;
+}
+
+function isOwnedByCurrentUser(
+  item: PagedListItemShape,
+  userId: number | undefined,
+  userEmail: string | undefined,
+): boolean {
+  const itemRequesterId = item.requesterUserId ?? item.requesterId;
+  if (userId !== undefined && itemRequesterId === userId) {
+    return true;
+  }
+  if (
+    userEmail &&
+    typeof item.requesterEmail === "string" &&
+    item.requesterEmail.trim().toLowerCase() === userEmail
+  ) {
+    return true;
+  }
+  return false;
+}
+
+async function countMyPendingChanges(
+  userId: number | undefined,
+  userEmail: string | undefined,
+  signal?: AbortSignal,
+): Promise<number> {
+  const firstPage = await apiClient<PagedListShape>(
+    "/changes?status=pending_approval&page=1&pageSize=100",
+    { signal },
+  ).catch(() => null);
+  if (!firstPage) return 0;
+  if (userId === undefined && !userEmail) {
+    return readTotalCount(firstPage);
+  }
+
+  let matched = (Array.isArray(firstPage.items) ? firstPage.items : []).filter(
+    (item) => isOwnedByCurrentUser(item, userId, userEmail),
+  ).length;
+
+  let currentPage = 1;
+  let lastPayload: PagedListShape | null = firstPage;
+  while (
+    currentPage < MAX_NON_ADMIN_CHANGE_PAGES &&
+    hasMorePages(lastPayload, currentPage)
+  ) {
+    currentPage += 1;
+    lastPayload = await apiClient<PagedListShape>(
+      `/changes?status=pending_approval&page=${currentPage}&pageSize=100`,
+      { signal },
+    ).catch(() => null);
+    if (!lastPayload || !Array.isArray(lastPayload.items)) break;
+    matched += lastPayload.items.filter((item) =>
+      isOwnedByCurrentUser(item, userId, userEmail),
+    ).length;
+  }
+
+  return matched;
 }
 
 export function PendingApprovalsProvider({
@@ -77,7 +170,7 @@ export function PendingApprovalsProvider({
 
   const query = useQuery({
     queryKey: [
-      "pending-approvals-summary",
+      ...PENDING_APPROVALS_QUERY_KEY,
       isAdmin ? "admin" : "operator",
       userId ?? userEmail ?? "anon",
     ],
@@ -114,50 +207,25 @@ export function PendingApprovalsProvider({
         };
       }
 
-      const [changesRes, exportsRes, accessRes] = await Promise.all([
-        apiClient<PagedListShape>(
-          "/changes?status=pending_approval&page=1&pageSize=50",
-          { signal },
-        ).catch(() => null),
-        apiClient<PagedListShape>(
-          "/data-exports?mine=true&page=1&pageSize=50",
-          { signal },
-        ).catch(() => null),
-        apiClient<PagedListShape>(
-          "/query-access-requests?scope=mine&status=pending",
-          { signal },
-        ).catch(() => null),
-      ]);
+      const [pendingChanges, pendingExportsRes, readyExportsRes, accessRes] =
+        await Promise.all([
+          countMyPendingChanges(userId, userEmail, signal),
+          apiClient<PagedListShape>(
+            "/data-exports?mine=true&status=pending_approval&page=1&pageSize=1",
+            { signal },
+          ).catch(() => null),
+          apiClient<PagedListShape>(
+            "/data-exports?mine=true&status=ready&page=1&pageSize=1",
+            { signal },
+          ).catch(() => null),
+          apiClient<PagedListShape>(
+            "/query-access-requests?scope=mine&status=pending",
+            { signal },
+          ).catch(() => null),
+        ]);
 
-      const changeItems = Array.isArray(changesRes?.items)
-        ? changesRes.items
-        : [];
-      const pendingChanges =
-        userId !== undefined || userEmail
-          ? changeItems.filter((item) => {
-              if (userId !== undefined && item.requesterId === userId) {
-                return true;
-              }
-              if (
-                userEmail &&
-                typeof item.requesterEmail === "string" &&
-                item.requesterEmail.trim().toLowerCase() === userEmail
-              ) {
-                return true;
-              }
-              return false;
-            }).length
-          : readTotalCount(changesRes);
-
-      const exportItems = Array.isArray(exportsRes?.items)
-        ? exportsRes.items
-        : [];
-      const pendingDataExports = exportItems.filter(
-        (item) => item.status === "pending_approval",
-      ).length;
-      const readyDataExports = exportItems.filter(
-        (item) => item.status === "ready",
-      ).length;
+      const pendingDataExports = readTotalCount(pendingExportsRes);
+      const readyDataExports = readTotalCount(readyExportsRes);
       const pendingQueryAccess = readTotalCount(accessRes);
 
       return {
@@ -203,4 +271,19 @@ export function useOptionalPendingApprovals(): PendingApprovalsSummary | null {
 
 export function usePendingApprovals(): PendingApprovalsSummary {
   return useContext(PendingApprovalsContext) ?? EMPTY_SUMMARY;
+}
+
+/**
+ * Safely invalidates the pending approvals badge summary whenever a change,
+ * data export, or query access request mutates (no-op outside QueryClientProvider).
+ */
+export function useInvalidatePendingApprovals(): () => void {
+  const queryClient = useContext(QueryClientContext);
+  return useCallback(() => {
+    if (queryClient) {
+      void queryClient.invalidateQueries({
+        queryKey: PENDING_APPROVALS_QUERY_KEY,
+      });
+    }
+  }, [queryClient]);
 }

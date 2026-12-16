@@ -207,17 +207,27 @@ export function localDateTimeInputToIso(value: string): string | null {
   );
   if (!match) return null;
   const [, y, mo, da, h, mi, s] = match;
-  const date = new Date(
-    Number(y),
-    Number(mo) - 1,
-    Number(da),
-    Number(h),
-    Number(mi),
-    s ? Number(s) : 0,
-    0,
-  );
+  const year = Number(y);
+  const month = Number(mo);
+  const day = Number(da);
+  const hour = Number(h);
+  const minute = Number(mi);
+  const second = s ? Number(s) : 0;
+  const date = new Date(year, month - 1, day, hour, minute, second, 0);
   const ms = date.getTime();
   if (!Number.isFinite(ms)) return null;
+  // Reject invalid calendar dates (e.g. Feb 30) and nonexistent DST spring-forward
+  // gap wall-clock times where JS Date silently rolls forward by 1 hour.
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute ||
+    date.getSeconds() !== second
+  ) {
+    return null;
+  }
   return date.toISOString();
 }
 

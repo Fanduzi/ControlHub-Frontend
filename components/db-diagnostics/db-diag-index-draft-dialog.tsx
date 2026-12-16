@@ -31,7 +31,7 @@ import { formatLabel } from "@/lib/format";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
 import { createDatabaseSlowQueryIndexDraft } from "@/services/db-slow-queries";
-import { getObjectDetails } from "@/services/query-schema";
+import { getObjectDetails, getSchemaSchemas } from "@/services/query-schema";
 import type { DBDiagEngine } from "@/types/db-diagnostics";
 import type {
   DBSlowQueryDraftIndexResponse,
@@ -117,8 +117,10 @@ export function DBDiagIndexDraftDialog({
     }
     const rawSchema = item.schemaName?.trim() ?? "";
     const inferredTable = inferTableNameFromDigest(item.digestText);
-    setDatabaseName(isPG ? "" : rawSchema);
-    setSchemaName(isPG ? rawSchema || "public" : "");
+    // PostgreSQL slow-query collector populates `schemaName` with `pg_database.datname`,
+    // so prefill the database field with `rawSchema` and default the namespace to `public`.
+    setDatabaseName(rawSchema);
+    setSchemaName(isPG ? "public" : "");
     setTableName(inferredTable);
     setTitle("");
     setSql("");
@@ -131,6 +133,27 @@ export function DBDiagIndexDraftDialog({
   const trimmedDb = databaseName.trim();
   const trimmedSchemaForLookup = schemaName.trim();
   const trimmedTable = tableName.trim();
+
+  const pgSchemasQuery = useQuery({
+    queryKey: [
+      "slow-query-index-draft",
+      "pg-schemas",
+      resourceId,
+      trimmedDb,
+    ],
+    enabled: effectiveOpen && !result && isPG && Boolean(trimmedDb),
+    retry: false,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      getSchemaSchemas(resourceId, {
+        database: trimmedDb,
+        pageSize: 100,
+        signal,
+      }),
+  });
+  const availablePgSchemas = (pgSchemasQuery.data?.items ?? []).map(
+    (s) => s.name,
+  );
 
   const tableSchemaQuery = useQuery({
     queryKey: [
@@ -243,7 +266,6 @@ export function DBDiagIndexDraftDialog({
     tChanges.has(`statuses.${status}`) ? tChanges(`statuses.${status}`) : status;
   const localizeRisk = (risk: string) =>
     tChanges.has(`riskLevels.${risk}`) ? tChanges(`riskLevels.${risk}`) : risk;
-  const rawSchema = item?.schemaName?.trim() ?? "";
 
   return (
     <Dialog open={effectiveOpen} onOpenChange={handleOpenChange}>
@@ -375,11 +397,23 @@ export function DBDiagIndexDraftDialog({
                       <Input
                         id="slow-idx-schema-name"
                         data-testid="slow-idx-schema-input"
+                        list={
+                          availablePgSchemas.length > 0
+                            ? "slow-idx-pg-schemas"
+                            : undefined
+                        }
                         value={schemaName}
                         onChange={(e) => setSchemaName(e.target.value)}
                         placeholder="public"
                         disabled={submitting}
                       />
+                      {availablePgSchemas.length > 0 ? (
+                        <datalist id="slow-idx-pg-schemas">
+                          {availablePgSchemas.map((name) => (
+                            <option key={name} value={name} />
+                          ))}
+                        </datalist>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -494,7 +528,7 @@ export function DBDiagIndexDraftDialog({
                     rows={4}
                     className="font-mono text-xs"
                     value={sql}
-                    placeholder={exampleIndexDDL(engine, rawSchema)}
+                    placeholder={exampleIndexDDL(engine, schemaName)}
                     onChange={(e) => setSql(e.target.value)}
                     disabled={submitting}
                   />
@@ -516,7 +550,7 @@ export function DBDiagIndexDraftDialog({
                     rows={2}
                     className="font-mono text-xs"
                     value={rollbackPlan}
-                    placeholder={exampleRollbackDDL(engine, rawSchema)}
+                    placeholder={exampleRollbackDDL(engine, schemaName)}
                     onChange={(e) => setRollbackPlan(e.target.value)}
                     disabled={submitting}
                   />

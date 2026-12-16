@@ -406,6 +406,9 @@ export function QueryDisclosureSettings({
           policies={loading || error || policyPage?.targetId !== selectedTargetId ? null : policies}
           onSelect={openCatalogColumn}
           onBulkSaved={(result) => {
+            if (selectedTargetIdRef.current !== result.targetResourceId) {
+              return;
+            }
             setFeedback({
               type: "success",
               message: t("bulkSaveSuccess", {
@@ -414,9 +417,7 @@ export function QueryDisclosureSettings({
                 total: result.total,
               }),
             });
-            if (selectedTargetId !== null) {
-              void fetchPolicies(selectedTargetId);
-            }
+            void fetchPolicies(result.targetResourceId);
           }}
         />
       )}

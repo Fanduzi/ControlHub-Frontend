@@ -44,6 +44,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
+import { useRouter } from "@/lib/router";
 import { saveQueryWorkbenchHandoff } from "@/lib/query-workbench-handoff";
 import { ApiError } from "@/services/api-client";
 import { dbDiagnosticsQueryKeys } from "@/services/db-diagnostics";
@@ -280,6 +281,7 @@ export function DBDiagSlowQueriesTab({
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const router = useRouter();
   const queryClient = useQueryClient();
 
   const targetGeneration = overview.targetGeneration;
@@ -1133,16 +1135,30 @@ export function DBDiagSlowQueriesTab({
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <Link
                           href={queryHref}
-                          onClick={() => {
-                            if (item.digestText) {
-                              saveQueryWorkbenchHandoff({
-                                targetId: resourceId,
-                                ...(item.schemaName
-                                  ? { database: item.schemaName }
-                                  : {}),
-                                sql: item.digestText,
-                              });
+                          onClick={(e) => {
+                            if (
+                              !item.digestText ||
+                              e.metaKey ||
+                              e.ctrlKey ||
+                              e.shiftKey ||
+                              e.altKey ||
+                              e.button !== 0
+                            ) {
+                              return;
                             }
+                            e.preventDefault();
+                            const token = saveQueryWorkbenchHandoff({
+                              targetId: resourceId,
+                              ...(item.schemaName
+                                ? { database: item.schemaName }
+                                : {}),
+                              sql: item.digestText,
+                            });
+                            const handoffParams = new URLSearchParams(
+                              queryParams.toString(),
+                            );
+                            handoffParams.set("handoff", token);
+                            router.push(`/query?${handoffParams.toString()}`);
                           }}
                           className={`${buttonVariants({ variant: "outline", size: "sm" })} h-7 px-2 text-xs`}
                           data-testid={`slow-query-workbench-btn-${item.digest}`}

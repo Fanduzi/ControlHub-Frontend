@@ -1,7 +1,9 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
+
+import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
 
 import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";
@@ -82,9 +84,75 @@ export function QueryWorkbench({
   }
 
   const aiExecutionId = parseAIExecutionId(targetState.searchParams.get("aiExecutionId"));
-  const urlHandoffSql = targetState.searchParams.get("sql")?.trim() || null;
-  const urlHandoffDatabase = targetState.searchParams.get("database")?.trim() || null;
-  const urlHandoffSchema = targetState.searchParams.get("schema")?.trim() || null;
+
+  // Capture external URL handoff intent ONCE at mount (and only re-arm when an
+  // explicit `handoff` token or `sql` parameter changes), so workbench's own
+  // `router.replace` updates to `?database=` NEVER synthesize a fresh handoff.
+  const handoffSeqRef = useRef(1);
+  const [pendingExternalHandoff, setPendingExternalHandoff] = useState<{
+    readonly id: number;
+    readonly targetId: number | null;
+    readonly database?: string;
+    readonly schema?: string;
+    readonly sql?: string;
+    readonly handoffToken?: string;
+  } | null>(() => {
+    const sp = targetState.searchParams;
+    const sql = sp.get("sql")?.trim() || undefined;
+    const database = sp.get("database")?.trim() || undefined;
+    const schema = sp.get("schema")?.trim() || undefined;
+    const handoffToken = sp.get("handoff")?.trim() || undefined;
+    if (!sql && !database && !schema && !handoffToken) return null;
+    const rawTargetId = sp.get("targetId");
+    const targetId = rawTargetId
+      ? (parsePositiveDecimalInteger(rawTargetId) ?? null)
+      : null;
+    return {
+      id: 1,
+      targetId,
+      ...(database ? { database } : {}),
+      ...(schema ? { schema } : {}),
+      ...(sql ? { sql } : {}),
+      ...(handoffToken ? { handoffToken } : {}),
+    };
+  });
+
+  const explicitUrlHandoffKey = `${targetState.searchParams.get("handoff")?.trim() || ""}\u0000${targetState.searchParams.get("sql")?.trim() || ""}`;
+  const lastExplicitUrlHandoffKeyRef = useRef(explicitUrlHandoffKey);
+  useEffect(() => {
+    if (explicitUrlHandoffKey === lastExplicitUrlHandoffKeyRef.current) return;
+    lastExplicitUrlHandoffKeyRef.current = explicitUrlHandoffKey;
+    const sp = targetState.searchParams;
+    const sql = sp.get("sql")?.trim() || undefined;
+    const handoffToken = sp.get("handoff")?.trim() || undefined;
+    if (!sql && !handoffToken) return;
+    const database = sp.get("database")?.trim() || undefined;
+    const schema = sp.get("schema")?.trim() || undefined;
+    const rawTargetId = sp.get("targetId");
+    const targetId = rawTargetId
+      ? (parsePositiveDecimalInteger(rawTargetId) ?? null)
+      : null;
+    handoffSeqRef.current += 1;
+    setPendingExternalHandoff({
+      id: handoffSeqRef.current,
+      targetId,
+      ...(database ? { database } : {}),
+      ...(schema ? { schema } : {}),
+      ...(sql ? { sql } : {}),
+      ...(handoffToken ? { handoffToken } : {}),
+    });
+  }, [explicitUrlHandoffKey, targetState.searchParams]);
+
+  const handleHandoffConsumed = useCallback(
+    (consumedId: number) => {
+      setPendingExternalHandoff((current) =>
+        current && current.id === consumedId ? null : current,
+      );
+      targetState.retireTransientHandoffParams();
+    },
+    [targetState],
+  );
+
   const hasEditor =
     activeTarget &&
     !(activeTarget.availableActions.clickHousePreview && !activeTarget.availableActions.run);
@@ -225,15 +293,31 @@ export function QueryWorkbench({
                   onInsertConsumed={() => setPendingInsertEvent(null)}
                   onChooseTarget={() => setNavigatorOpenRequest((v) => v + 1)}
                   initialSqlHandoff={
-                    urlHandoffSql || urlHandoffDatabase
+                    pendingExternalHandoff
                       ? {
-                          targetId: activeTarget.resourceId,
-                          ...(urlHandoffDatabase ? { database: urlHandoffDatabase } : {}),
-                          ...(urlHandoffSchema ? { schema: urlHandoffSchema } : {}),
-                          ...(urlHandoffSql ? { sql: urlHandoffSql } : {}),
+                          id: pendingExternalHandoff.id,
+                          targetId:
+                            pendingExternalHandoff.targetId ??
+                            activeTarget.resourceId,
+                          ...(pendingExternalHandoff.database
+                            ? { database: pendingExternalHandoff.database }
+                            : {}),
+                          ...(pendingExternalHandoff.schema
+                            ? { schema: pendingExternalHandoff.schema }
+                            : {}),
+                          ...(pendingExternalHandoff.sql
+                            ? { sql: pendingExternalHandoff.sql }
+                            : {}),
+                          ...(pendingExternalHandoff.handoffToken
+                            ? {
+                                handoffToken:
+                                  pendingExternalHandoff.handoffToken,
+                              }
+                            : {}),
                         }
                       : null
                   }
+                  onHandoffConsumed={handleHandoffConsumed}
                 />
               </div>
             </div>

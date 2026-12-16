@@ -3,9 +3,12 @@
 import { useEffect, useState } from "react";
 import {
   AlertOctagon,
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
+  Loader2,
+  RefreshCw,
   ShieldAlert,
   ShieldBan,
   XCircle,
@@ -16,6 +19,7 @@ import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { copyToClipboard } from "@/lib/clipboard";
 import type {
   ChangeRequest,
   ChangeRequestApproveRequest,
@@ -30,6 +34,8 @@ export type ChangeApproveControlsProps = {
   busyAction: string | null;
   latestExecutionPlan?: ChangeSQLExecutionPlan | null;
   planLoading?: boolean;
+  planError?: boolean;
+  onRetryPlan?: () => void;
   onApprove: (input: ChangeRequestApproveRequest) => void;
   onReject: (reason?: string) => void;
 };
@@ -47,6 +53,8 @@ export function ChangeApproveControls({
   busyAction,
   latestExecutionPlan = null,
   planLoading = false,
+  planError = false,
+  onRetryPlan,
   onApprove,
   onReject,
 }: ChangeApproveControlsProps) {
@@ -63,6 +71,7 @@ export function ChangeApproveControls({
   const [ackCriticalSql, setAckCriticalSql] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [copiedLink, setCopiedLink] = useState(false);
+  const [copyFailedUrl, setCopyFailedUrl] = useState<string | null>(null);
 
   // Reset acknowledgement whenever the record or latest precheck ID changes
   // so an acknowledgement for an older precheck can never bleed into a newer one.
@@ -71,6 +80,7 @@ export function ChangeApproveControls({
     setRejectReason("");
     setApprovalTtlHours("24");
     setCopiedLink(false);
+    setCopyFailedUrl(null);
   }, [change.id, latestPrecheckId]);
 
   const normalizedUserEmail = currentUserEmail?.trim().toLowerCase() || "";
@@ -96,10 +106,27 @@ export function ChangeApproveControls({
   const sodBlocked =
     isRequesterSelf || isPrecheckAuthorSelf || isPlanAuthorSelf;
 
-  const canActOnApproval = isAdmin && !sodBlocked;
+  // Fail-closed SoD gating: never expose Approve OR Reject while Managed SQL
+  // plan authorship is still loading, failed to load, or when numeric operator
+  // identity is unavailable to verify precheck/plan authorship.
+  const planAuthorshipLoading = isManagedSql && planLoading;
+  const planAuthorshipError = isManagedSql && !planLoading && planError;
+  const authorshipUnverified =
+    isAdmin &&
+    !sodBlocked &&
+    currentUserId === undefined &&
+    (isManagedSql || latestPrecheck !== null || latestExecutionPlan !== null);
+
+  const canActOnApproval =
+    isAdmin &&
+    !sodBlocked &&
+    !planAuthorshipLoading &&
+    !planAuthorshipError &&
+    !authorshipUnverified;
 
   const managedSqlPlanBlocked =
-    isManagedSql && (planLoading || !latestExecutionPlan || planRejected);
+    isManagedSql &&
+    (planLoading || planError || !latestExecutionPlan || planRejected);
 
   const approveDisabled =
     busyAction !== null ||
@@ -110,12 +137,14 @@ export function ChangeApproveControls({
   async function handleCopyChangeLink() {
     if (typeof window === "undefined") return;
     const url = `${window.location.origin}/changes/${change.id}`;
-    try {
-      await navigator.clipboard?.writeText(url);
+    const ok = await copyToClipboard(url);
+    if (ok) {
+      setCopyFailedUrl(null);
       setCopiedLink(true);
-      setTimeout(() => setCopiedLink(false), 2500);
-    } catch {
-      // Ignore clipboard permission errors in non-secure test contexts.
+      window.setTimeout(() => setCopiedLink(false), 2500);
+    } else {
+      setCopiedLink(false);
+      setCopyFailedUrl(url);
     }
   }
 
@@ -137,9 +166,36 @@ export function ChangeApproveControls({
 
       {isManagedSql ? (
         planLoading ? (
-          <p className="text-xs text-muted-foreground">
+          <p
+            data-testid="change-approval-authorship-loading"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
             {t("managedSqlApprovalPlanLoading")}
           </p>
+        ) : planError ? (
+          <div
+            role="alert"
+            data-testid="change-approval-authorship-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-medium text-destructive"
+          >
+            <span className="flex items-center gap-1.5">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+              {t("managedSqlApprovalPlanLoadError")}
+            </span>
+            {onRetryPlan ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="change-approval-authorship-retry"
+                onClick={onRetryPlan}
+              >
+                <RefreshCw className="mr-1 size-3" aria-hidden />
+                {t("retryAuthorshipCheck")}
+              </Button>
+            ) : null}
+          </div>
         ) : !latestExecutionPlan ? (
           <div
             role="alert"
@@ -332,31 +388,50 @@ export function ChangeApproveControls({
             </Button>
           </div>
         </>
-      ) : (
+      ) : planAuthorshipLoading || planAuthorshipError ? null : (
         <div
           role="status"
           data-testid="change-approval-readonly-notice"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground"
+          className="space-y-2 rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground"
         >
-          <span>
-            {sodBlocked
-              ? t("approvalWaitingSodNotice")
-              : t("approvalWaitingAdminNotice")}
-          </span>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            data-testid="change-copy-approval-link"
-            onClick={() => void handleCopyChangeLink()}
-          >
-            {copiedLink ? (
-              <Check className="mr-1 size-3 text-emerald-600" aria-hidden />
-            ) : (
-              <Copy className="mr-1 size-3" aria-hidden />
-            )}
-            {copiedLink ? t("copiedChangeLink") : t("copyChangeLink")}
-          </Button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {sodBlocked
+                ? t("approvalWaitingSodNotice")
+                : authorshipUnverified
+                  ? t("approvalAuthorshipUnverifiedNotice")
+                  : t("approvalWaitingAdminNotice")}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="change-copy-approval-link"
+              onClick={() => void handleCopyChangeLink()}
+            >
+              {copiedLink ? (
+                <Check className="mr-1 size-3 text-emerald-600" aria-hidden />
+              ) : (
+                <Copy className="mr-1 size-3" aria-hidden />
+              )}
+              {copiedLink ? t("copiedChangeLink") : t("copyChangeLink")}
+            </Button>
+          </div>
+          {copyFailedUrl ? (
+            <div className="space-y-1">
+              <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                {t("copyChangeLinkFallback")}
+              </p>
+              <Input
+                readOnly
+                value={copyFailedUrl}
+                aria-label={t("copyChangeLink")}
+                data-testid="change-copy-approval-link-fallback"
+                onFocus={(e) => e.currentTarget.select()}
+                className="h-7 font-mono text-[11px]"
+              />
+            </div>
+          ) : null}
         </div>
       )}
     </div>

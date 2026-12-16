@@ -105,6 +105,8 @@ export function ChangeFormDialog({
   const [scopeEnvironmentId, setScopeEnvironmentId] = useState("");
   const [owningTeamId, setOwningTeamId] = useState("");
   const [resourceId, setResourceId] = useState("");
+  const [selectedResourceRecord, setSelectedResourceRecord] =
+    useState<Resource | null>(null);
   const [resourcePickerOpen, setResourcePickerOpen] = useState(false);
   const [resourceQuery, setResourceQuery] = useState("");
   const [remoteResources, setRemoteResources] = useState<Resource[]>([]);
@@ -117,6 +119,8 @@ export function ChangeFormDialog({
   const [submitting, setSubmitting] = useState(false);
   const openTokenRef = useRef(0);
   const userTouchedExecKindRef = useRef(false);
+  const userTouchedStartRef = useRef(false);
+  const userTouchedEndRef = useRef(false);
   const resourceSearchAbortRef = useRef<AbortController | null>(null);
   const resourceSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -128,6 +132,8 @@ export function ChangeFormDialog({
     openTokenRef.current += 1;
     setSubmitting(false);
     userTouchedExecKindRef.current = false;
+    userTouchedStartRef.current = false;
+    userTouchedEndRef.current = false;
     setResourcePickerOpen(false);
     setResourceQuery("");
     setRemoteResources([]);
@@ -144,6 +150,11 @@ export function ChangeFormDialog({
       );
       setOwningTeamId(editing.owningTeamId ? String(editing.owningTeamId) : "");
       setResourceId(editing.resourceId ? String(editing.resourceId) : "");
+      setSelectedResourceRecord(
+        editing.resourceId
+          ? (resources.find((r) => r.id === editing.resourceId) ?? null)
+          : null,
+      );
       setLinkedIncidentId(
         editing.linkedIncidentId ? String(editing.linkedIncidentId) : "",
       );
@@ -162,11 +173,13 @@ export function ChangeFormDialog({
       setScopeEnvironmentId("");
       setOwningTeamId("");
       setResourceId("");
+      setSelectedResourceRecord(null);
       setLinkedIncidentId("");
       setPlannedStartLocal(isoToLocalDateTimeInput(start.toISOString()));
       setPlannedEndLocal(isoToLocalDateTimeInput(end.toISOString()));
       setRollbackPlan("");
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, open]);
 
   useEffect(() => {
@@ -218,12 +231,13 @@ export function ChangeFormDialog({
     const map = new Map<number, Resource>();
     for (const r of resources ?? []) map.set(r.id, r);
     for (const r of remoteResources) map.set(r.id, r);
+    if (selectedResourceRecord) map.set(selectedResourceRecord.id, selectedResourceRecord);
     const merged = Array.from(map.values());
     const envNum = scopeEnvironmentId ? Number(scopeEnvironmentId) : null;
     const scoped = envNum
       ? merged.filter((r) => r.environmentId === envNum)
       : merged;
-    const base = scoped.length > 0 ? scoped : merged;
+    const base = envNum ? scoped : merged;
     const q = resourceQuery.trim().toLowerCase();
     const filtered = q
       ? base.filter((r) => {
@@ -249,6 +263,7 @@ export function ChangeFormDialog({
   }, [
     resources,
     remoteResources,
+    selectedResourceRecord,
     scopeEnvironmentId,
     resourceQuery,
     isSqlChangeType,
@@ -257,12 +272,15 @@ export function ChangeFormDialog({
   const selectedResource = useMemo(() => {
     if (!resourceId) return null;
     const numericId = Number(resourceId);
+    if (selectedResourceRecord?.id === numericId) {
+      return selectedResourceRecord;
+    }
     return (
       resources.find((r) => r.id === numericId) ??
       remoteResources.find((r) => r.id === numericId) ??
       null
     );
-  }, [resourceId, resources, remoteResources]);
+  }, [resourceId, selectedResourceRecord, resources, remoteResources]);
 
   function handleDialogOpenChange(
     nextOpen: boolean,
@@ -289,17 +307,31 @@ export function ChangeFormDialog({
       return;
     }
 
-    const startIso = plannedStartLocal
-      ? localDateTimeInputToIso(plannedStartLocal)
-      : null;
-    const endIso = plannedEndLocal
-      ? localDateTimeInputToIso(plannedEndLocal)
-      : null;
-    if (plannedStartLocal && !startIso) {
+    const startIso =
+      editing && !userTouchedStartRef.current
+        ? (editing.plannedStartAt ?? null)
+        : plannedStartLocal
+          ? localDateTimeInputToIso(plannedStartLocal)
+          : null;
+    const endIso =
+      editing && !userTouchedEndRef.current
+        ? (editing.plannedEndAt ?? null)
+        : plannedEndLocal
+          ? localDateTimeInputToIso(plannedEndLocal)
+          : null;
+    if (
+      (!editing || userTouchedStartRef.current) &&
+      plannedStartLocal &&
+      !startIso
+    ) {
       setFormError(t("validation.invalidSchedule"));
       return;
     }
-    if (plannedEndLocal && !endIso) {
+    if (
+      (!editing || userTouchedEndRef.current) &&
+      plannedEndLocal &&
+      !endIso
+    ) {
       setFormError(t("validation.invalidSchedule"));
       return;
     }
@@ -533,7 +565,21 @@ export function ChangeFormDialog({
                   id="change-env"
                   data-testid="change-environment-select"
                   value={scopeEnvironmentId}
-                  onChange={(e) => setScopeEnvironmentId(e.target.value)}
+                  onChange={(e) => {
+                    const nextEnv = e.target.value;
+                    setScopeEnvironmentId(nextEnv);
+                    setRemoteResources([]);
+                    if (nextEnv && selectedResource) {
+                      const nextEnvNum = Number(nextEnv);
+                      if (
+                        selectedResource.environmentId !== undefined &&
+                        selectedResource.environmentId !== nextEnvNum
+                      ) {
+                        setResourceId("");
+                        setSelectedResourceRecord(null);
+                      }
+                    }
+                  }}
                   disabled={submitting}
                   className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
                 >
@@ -655,6 +701,7 @@ export function ChangeFormDialog({
                               value="__none__"
                               onSelect={() => {
                                 setResourceId("");
+                                setSelectedResourceRecord(null);
                                 setResourcePickerOpen(false);
                               }}
                             >
@@ -677,6 +724,7 @@ export function ChangeFormDialog({
                                 data-testid={`change-resource-option-${res.id}`}
                                 onSelect={() => {
                                   setResourceId(String(res.id));
+                                  setSelectedResourceRecord(res);
                                   if (!scopeEnvironmentId && res.environmentId) {
                                     setScopeEnvironmentId(
                                       String(res.environmentId),
@@ -721,7 +769,10 @@ export function ChangeFormDialog({
                       size="icon-sm"
                       aria-label={t("options.noResource")}
                       disabled={submitting}
-                      onClick={() => setResourceId("")}
+                      onClick={() => {
+                        setResourceId("");
+                        setSelectedResourceRecord(null);
+                      }}
                     >
                       <X className="size-3.5" aria-hidden />
                     </Button>
@@ -764,7 +815,10 @@ export function ChangeFormDialog({
                   data-testid="change-planned-start-input"
                   type="datetime-local"
                   value={plannedStartLocal}
-                  onChange={(e) => setPlannedStartLocal(e.target.value)}
+                  onChange={(e) => {
+                    userTouchedStartRef.current = true;
+                    setPlannedStartLocal(e.target.value);
+                  }}
                   disabled={submitting}
                 />
               </div>
@@ -781,7 +835,10 @@ export function ChangeFormDialog({
                   data-testid="change-planned-end-input"
                   type="datetime-local"
                   value={plannedEndLocal}
-                  onChange={(e) => setPlannedEndLocal(e.target.value)}
+                  onChange={(e) => {
+                    userTouchedEndRef.current = true;
+                    setPlannedEndLocal(e.target.value);
+                  }}
                   disabled={submitting}
                 />
               </div>
