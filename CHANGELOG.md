@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.12.0] - 2026-12-16
+
+### Added
+- **Governed Asynchronous Data Export Tickets Console (`/query/exports`) & Query Workbench Handoff**:
+  - Added `/query/exports` lazy-loaded console route (`components/query/data-exports/data-exports-console.tsx`, `create-data-export-dialog.tsx`, `data-export-detail-drawer.tsx`, `services/data-exports.ts`, `types/data-export.ts`) backed by `GET/POST /data-exports`, `GET /data-exports/{id}`, `POST /data-exports/{id}/{approve,reject,cancel,revoke}`, and requester-only binary ZIP `GET /data-exports/{id}/download`.
+  - Enforced anti-TOCTOU `expectedSpecSha256` approval pinning, non-self admin approval, production 6-digit Step-Up TOTP input, masked-column visibility badges, server-authoritative download/revoke/cancel controls, stale-response request generation guards, and read-only viewer gating.
+  - Added a one-shot Query Workbench `"Export Ticket"` handoff button (`worksheet-action-toolbar.tsx`, `query-editor-shell.tsx`, `lib/data-export-draft.ts`) that hands off target, database, PostgreSQL schema, and SQL via ephemeral `sessionStorage` without leaking SQL into URL query parameters.
+  - Added 5 controlled error code mappings (`206 -> 211`) in `lib/controlled-error-codes.ts`, complete `en`/`zh-CN` localization, Vitest regression suite (`tests/components/v112-data-exports.test.tsx`), and mocked Chromium E2E (`e2e/v112-data-exports.spec.ts`), maintaining zero new npm dependencies and `INITIAL_JS_COUNT <= 7`.
+
 ## [1.11.0] - 2026-12-16
 
 ### Added

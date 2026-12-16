@@ -88,6 +88,7 @@ export function ReadyWorksheet({
   onExplain,
   onCloseExplain,
   onFormat,
+  onRequestExport,
   onEditorView,
   formatError,
   engine,
@@ -146,6 +147,7 @@ export function ReadyWorksheet({
   onExplain: () => void;
   onCloseExplain: () => void;
   onFormat?: () => void;
+  onRequestExport?: () => void;
   onEditorView?: (view: EditorView | null) => void;
   formatError: string | null;
   engine?: string;
@@ -264,6 +266,7 @@ export function ReadyWorksheet({
         explainButtonDisabled={explainButtonDisabled}
         onExplain={onExplain}
         onFormat={onFormat}
+        onRequestExport={onRequestExport}
         templateMode={templateMode}
         statementPosition={statementPosition}
         engine={engine}
