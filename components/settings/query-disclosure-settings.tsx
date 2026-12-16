@@ -98,15 +98,24 @@ export function QueryDisclosureSettings({
     () => targetList.filter((target) => target.readiness === "ready").length,
     [targetList],
   );
-  const selectedTargetId =
-    explicitSelectedTargetId ??
-    (isAdmin && displayedTargets.length > 0 ? displayedTargets[0].resourceId : null);
+  const hasVisibleExplicitSelection =
+    explicitSelectedTargetId !== null &&
+    displayedTargets.some(
+      (target) => target.resourceId === explicitSelectedTargetId,
+    );
+  const selectedTargetId = hasVisibleExplicitSelection
+    ? explicitSelectedTargetId
+    : isAdmin && displayedTargets.length > 0
+      ? displayedTargets[0].resourceId
+      : null;
   const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetLoadError, setTargetLoadError] = useState<string | null>(null);
+  const targetLoadAttemptRef = useRef(0);
 
   const loadTargetPage = useCallback(
     async (page: number, q = targetSearch) => {
       if (environmentId === null) return;
+      const attempt = ++targetLoadAttemptRef.current;
       setTargetsLoading(true);
       setTargetLoadError(null);
       try {
@@ -116,12 +125,16 @@ export function QueryDisclosureSettings({
           ...(q.trim() && { q: q.trim() }),
           ...(typeof environmentId === "number" && { environmentId }),
         });
+        if (attempt !== targetLoadAttemptRef.current) return;
         setTargetList(response.items);
         setTargetPageInfo(response.pageInfo);
       } catch {
+        if (attempt !== targetLoadAttemptRef.current) return;
         setTargetLoadError(t("targetLoadError"));
       } finally {
-        setTargetsLoading(false);
+        if (attempt === targetLoadAttemptRef.current) {
+          setTargetsLoading(false);
+        }
       }
     },
     [environmentId, t, targetPageInfo.pageSize, targetSearch],
@@ -341,8 +354,9 @@ export function QueryDisclosureSettings({
   }
 
   const selectedTarget =
-    targetList.find((target) => target.resourceId === selectedTargetId) ??
-    targets.find((target) => target.resourceId === selectedTargetId);
+    selectedTargetId !== null
+      ? displayedTargets.find((target) => target.resourceId === selectedTargetId)
+      : undefined;
 
   return (
     <div className="space-y-6">

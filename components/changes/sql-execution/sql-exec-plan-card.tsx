@@ -120,7 +120,7 @@ export function SqlExecPlanCard({
   const latestFullPrecheck = useMemo(() => {
     const items = prechecksQuery.data?.items ?? [];
     if (!latestPrecheck) return null;
-    return items.find((item) => item.id === latestPrecheck.id) ?? items[0] ?? null;
+    return items.find((item) => item.id === latestPrecheck.id) ?? null;
   }, [prechecksQuery.data?.items, latestPrecheck]);
 
   const precheckDatabase = (
@@ -187,13 +187,21 @@ export function SqlExecPlanCard({
     [matchingCredentials, credentialId],
   );
 
-  // Hydrate database/schema/mode from the latest attached precheck while untouched.
+  // Hydrate database/schema/mode from the exact matching precheck while untouched.
   useEffect(() => {
     if (!isDraft) return;
-    if (!userTouchedDbRef.current && precheckDatabase) {
-      setDatabaseName(precheckDatabase);
+    if (!userTouchedDbRef.current && latestFullPrecheck) {
+      const precheckDbAllowed =
+        !selectedCred ||
+        selectedCred.allowedDatabases.length === 0 ||
+        selectedCred.allowedDatabases.includes(precheckDatabase);
+      if (precheckDatabase && precheckDbAllowed) {
+        setDatabaseName(precheckDatabase);
+      } else if (!precheckDatabase && !selectedCred) {
+        setDatabaseName("");
+      }
     }
-    if (!userTouchedSchemaRef.current && precheckSchema) {
+    if (!userTouchedSchemaRef.current && latestFullPrecheck) {
       setSchemaName(precheckSchema);
     }
     if (!userTouchedModeRef.current) {
@@ -209,6 +217,7 @@ export function SqlExecPlanCard({
   }, [
     isDraft,
     change.changeType,
+    latestFullPrecheck,
     precheckDatabase,
     precheckSchema,
     precheckEngine,
@@ -216,29 +225,42 @@ export function SqlExecPlanCard({
   ]);
 
   // Auto-select first matching credential when loaded and untouched
+  const waitingForPrecheckDetails =
+    latestPrecheck !== null && prechecksQuery.isPending;
+
   useEffect(() => {
     if (!isDraft || credentialId !== "" || matchingCredentials.length === 0) {
       return;
     }
     const first = matchingCredentials[0]!;
     setCredentialId(String(first.id));
-    if (!userTouchedDbRef.current) {
+    const compatible = getCompatibleModesForEngine(first.engine);
+    const allowedModes = first.allowedModes.filter((m) =>
+      compatible.includes(m),
+    );
+    const effectiveAllowed = allowedModes.length > 0 ? allowedModes : compatible;
+    if (!userTouchedDbRef.current && !waitingForPrecheckDetails) {
       if (
         precheckDatabase &&
         (first.allowedDatabases.length === 0 ||
           first.allowedDatabases.includes(precheckDatabase))
       ) {
         setDatabaseName(precheckDatabase);
-      } else if (!databaseName && first.allowedDatabases.length > 0) {
+      } else if (
+        (!databaseName ||
+          (first.allowedDatabases.length > 0 &&
+            !first.allowedDatabases.includes(databaseName))) &&
+        first.allowedDatabases.length > 0
+      ) {
         setDatabaseName(first.allowedDatabases[0]!);
       }
     }
-    if (!userTouchedModeRef.current) {
+    if (!userTouchedModeRef.current || !effectiveAllowed.includes(executionMode)) {
       setExecutionMode(
         defaultSqlExecModeForChange(
           change.changeType,
           first.engine || precheckEngine,
-          first.allowedModes,
+          effectiveAllowed,
         ),
       );
     }
@@ -247,9 +269,34 @@ export function SqlExecPlanCard({
     credentialId,
     matchingCredentials,
     databaseName,
+    executionMode,
     precheckDatabase,
     precheckEngine,
+    waitingForPrecheckDetails,
     change.changeType,
+  ]);
+
+  // If credential was already auto-selected while precheck details were loading,
+  // fill fallback allowedDatabases[0] once precheck finishes with no databaseName.
+  useEffect(() => {
+    if (
+      !isDraft ||
+      waitingForPrecheckDetails ||
+      userTouchedDbRef.current ||
+      !selectedCred ||
+      databaseName !== "" ||
+      precheckDatabase !== "" ||
+      selectedCred.allowedDatabases.length === 0
+    ) {
+      return;
+    }
+    setDatabaseName(selectedCred.allowedDatabases[0]!);
+  }, [
+    isDraft,
+    waitingForPrecheckDetails,
+    selectedCred,
+    databaseName,
+    precheckDatabase,
   ]);
 
   const availableModes = useMemo<readonly SQLExecMode[]>(() => {
@@ -263,22 +310,34 @@ export function SqlExecPlanCard({
     return SQL_EXEC_MODES;
   }, [selectedCred]);
 
+  const effectiveExecutionMode: SQLExecMode = availableModes.includes(
+    executionMode,
+  )
+    ? executionMode
+    : defaultSqlExecModeForChange(
+        change.changeType,
+        selectedCred?.engine ?? precheckEngine,
+        availableModes,
+      );
+
   const effectiveEngine =
     selectedCred?.engine ??
-    (executionMode === "pg_safe_ddl"
+    precheckEngine ??
+    (effectiveExecutionMode === "pg_safe_ddl"
       ? "postgresql"
-      : executionMode === "tidb_native_ddl"
+      : effectiveExecutionMode === "tidb_native_ddl"
         ? "tidb"
         : null);
   const showSchemaField =
-    effectiveEngine === "postgresql" || executionMode === "pg_safe_ddl";
-  const showDmlBounds = isDmlExecutionMode(executionMode);
+    effectiveEngine === "postgresql" || effectiveExecutionMode === "pg_safe_ddl";
+  const showDmlBounds = isDmlExecutionMode(effectiveExecutionMode);
   const showThrottleBounds =
-    executionMode === "dml_batched" || executionMode === "mysql_ghost";
-  const showGhostOptions = executionMode === "mysql_ghost";
-  const showPgDdlOptions = executionMode === "pg_safe_ddl";
+    effectiveExecutionMode === "dml_batched" ||
+    effectiveExecutionMode === "mysql_ghost";
+  const showGhostOptions = effectiveExecutionMode === "mysql_ghost";
+  const showPgDdlOptions = effectiveExecutionMode === "pg_safe_ddl";
   const showPgRollbackOptions =
-    executionMode === "dml_batched" &&
+    effectiveExecutionMode === "dml_batched" &&
     (effectiveEngine === "postgresql" || effectiveEngine === null);
 
   async function handleCompile(event: FormEvent<HTMLFormElement>) {
@@ -316,7 +375,7 @@ export function SqlExecPlanCard({
     const payload: ChangeSQLExecutionPlanCreateRequest = {
       execCredentialId: parsedCredId,
       databaseName: trimmedDb,
-      executionMode,
+      executionMode: effectiveExecutionMode,
       ...(latestPrecheck
         ? { precheckId: latestPrecheck.id }
         : { sql: trimmedInlineSql }),
@@ -453,25 +512,44 @@ export function SqlExecPlanCard({
                       (c) => String(c.id) === nextId,
                     );
                     if (nextCred) {
-                      if (
-                        !userTouchedDbRef.current &&
-                        precheckDatabase &&
+                      const nextCompatible = getCompatibleModesForEngine(
+                        nextCred.engine,
+                      );
+                      const nextAllowed = nextCred.allowedModes.filter((m) =>
+                        nextCompatible.includes(m),
+                      );
+                      const nextEffectiveAllowed =
+                        nextAllowed.length > 0 ? nextAllowed : nextCompatible;
+
+                      const manualDbAllowed =
+                        userTouchedDbRef.current &&
+                        databaseName.trim() !== "" &&
                         (nextCred.allowedDatabases.length === 0 ||
-                          nextCred.allowedDatabases.includes(precheckDatabase))
-                      ) {
-                        setDatabaseName(precheckDatabase);
-                      } else if (nextCred.allowedDatabases.length > 0) {
-                        setDatabaseName(nextCred.allowedDatabases[0]!);
+                          nextCred.allowedDatabases.includes(
+                            databaseName.trim(),
+                          ));
+
+                      if (!manualDbAllowed) {
+                        if (
+                          !userTouchedDbRef.current &&
+                          precheckDatabase &&
+                          (nextCred.allowedDatabases.length === 0 ||
+                            nextCred.allowedDatabases.includes(
+                              precheckDatabase,
+                            ))
+                        ) {
+                          setDatabaseName(precheckDatabase);
+                        } else if (nextCred.allowedDatabases.length > 0) {
+                          setDatabaseName(nextCred.allowedDatabases[0]!);
+                        }
                       }
-                      if (
-                        nextCred.allowedModes.length > 0 &&
-                        !nextCred.allowedModes.includes(executionMode)
-                      ) {
+
+                      if (!nextEffectiveAllowed.includes(effectiveExecutionMode)) {
                         setExecutionMode(
                           defaultSqlExecModeForChange(
                             change.changeType,
                             nextCred.engine || precheckEngine,
-                            nextCred.allowedModes,
+                            nextEffectiveAllowed,
                           ),
                         );
                       }
@@ -522,7 +600,7 @@ export function SqlExecPlanCard({
               <select
                 data-testid="sql-exec-plan-mode-select"
                 aria-label={t("modeLabel")}
-                value={executionMode}
+                value={effectiveExecutionMode}
                 onChange={(e) => {
                   userTouchedModeRef.current = true;
                   setExecutionMode(e.target.value as SQLExecMode);

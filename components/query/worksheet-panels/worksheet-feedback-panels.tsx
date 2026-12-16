@@ -44,8 +44,8 @@ export function ExecuteErrorPanel({
       targetId: String(targetId),
       catalog: "1",
     });
-    if (database && database.trim()) {
-      params.set("database", database.trim());
+    if (database && database.trim() !== "") {
+      params.set("database", database);
     }
     return `/settings/query-disclosure-policies?${params.toString()}`;
   })();

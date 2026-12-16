@@ -94,10 +94,18 @@ export function DisclosureTargetSelector({
               targetList.map((target) => {
                 const isReady = target.readiness === "ready";
                 const isSelected = selectedTarget?.resourceId === target.resourceId;
+                const readinessHint = isReady
+                  ? t("targetReadyHint")
+                  : t("targetNotReadyHint");
                 return (
                   <CommandItem
                     key={target.resourceId}
                     value={target.displayName}
+                    aria-describedby={
+                      isReady
+                        ? "disclosure-target-ready-hint"
+                        : "disclosure-target-not-ready-hint"
+                    }
                     forceMount
                     onSelect={() => onSelectTarget(target.resourceId)}
                     className={cn(
@@ -108,7 +116,7 @@ export function DisclosureTargetSelector({
                     <span className="flex min-w-0 items-center gap-2">
                       <span
                         aria-hidden="true"
-                        title={isReady ? t("targetReadyHint") : t("targetNotReadyHint")}
+                        title={readinessHint}
                         className={cn(
                           "size-2 shrink-0 rounded-full",
                           isReady ? "bg-emerald-500" : "bg-muted-foreground/40",
@@ -128,6 +136,12 @@ export function DisclosureTargetSelector({
             )}
           </CommandList>
         </Command>
+        <span id="disclosure-target-ready-hint" className="sr-only">
+          {t("targetReadyHint")}
+        </span>
+        <span id="disclosure-target-not-ready-hint" className="sr-only">
+          {t("targetNotReadyHint")}
+        </span>
         {targetLoadError && (
           <div
             role="alert"
