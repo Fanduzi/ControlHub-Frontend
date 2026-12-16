@@ -231,7 +231,7 @@ export function DBDiagInsightsTabs({
 
         {activeTab === "slowDigests" ? (
           <DBDiagSlowQueriesTab
-            key={resourceId}
+            key={`${resourceId}:${overview.targetGeneration}`}
             resourceId={resourceId}
             overview={overview}
             canDraftIndex={canDraftIndex}

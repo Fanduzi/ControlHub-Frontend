@@ -7352,6 +7352,7 @@
         "hoursOption": "{hours} 小时",
         "refresh": "实时刷新",
         "redactedNotice": "受限非管理员视角下，整实例慢查询摘要明细已按权限边界脱敏，上方聚合指标仍可查看。",
+        "fallbackNotice": "当前回退显示 {time} 概览快照。",
         "counterResetBadge": "计数已重置",
         "capturedAt": "采集时间：{time}",
         "summary": {
@@ -7392,8 +7393,8 @@
           "titleLabel": "变更标题（可选）",
           "titlePlaceholder": "留空将自动按数据库与摘要生成",
           "sqlLabel": "单条加索引 DDL 语句",
-          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB：仅允许单条 ALTER TABLE ... ADD INDEX 或 CREATE INDEX 语句。",
-          "sqlHintPG": "PostgreSQL：仅允许单条无锁 CREATE [UNIQUE] INDEX CONCURRENTLY 语句。",
+          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB：仅允许单条二级索引 ALTER TABLE ... ADD INDEX 语句。",
+          "sqlHintPG": "PostgreSQL：仅允许单条 CREATE [UNIQUE] INDEX CONCURRENTLY 语句。",
           "rollbackLabel": "回滚 SQL（可选）",
           "databaseRequired": "请填写目标数据库名称。",
           "schemaRequired": "PostgreSQL 目标必须填写 Schema 名称。",
@@ -7403,7 +7404,7 @@
           "submitting": "正在创建草稿...",
           "createdHeading": "已创建变更草稿 #{id}",
           "precheckRisk": "静态预检风险：{risk}",
-          "createdNextStep": "请前往变更详情页查看预检发现、执行只读影响评估并提交双人审批。",
+          "createdNextStep": "请前往变更详情页查看静态预检发现、运行可选只读影响评估、完成审批并按受控在线 DDL 执行。",
           "close": "关闭",
           "openChangeDetail": "前往变更详情"
         },

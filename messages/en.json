@@ -7352,6 +7352,7 @@
         "hoursOption": "{hours}h",
         "refresh": "Refresh",
         "redactedNotice": "Whole-instance slow query digest details are redacted for scoped non-admin operators. Aggregate counts above remain visible.",
+        "fallbackNotice": "Showing overview snapshot from {time}.",
         "counterResetBadge": "Counter reset",
         "capturedAt": "Captured at {time}",
         "summary": {
@@ -7392,7 +7393,7 @@
           "titleLabel": "Change Title (Optional)",
           "titlePlaceholder": "Leave blank to generate from database and digest",
           "sqlLabel": "Single-Statement Index DDL",
-          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB: single ALTER TABLE ... ADD INDEX or CREATE INDEX statement only.",
+          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB: single secondary ALTER TABLE ... ADD INDEX statement only.",
           "sqlHintPG": "PostgreSQL: single CREATE [UNIQUE] INDEX CONCURRENTLY statement only.",
           "rollbackLabel": "Rollback SQL (Optional)",
           "databaseRequired": "Target database name is required.",
@@ -7403,7 +7404,7 @@
           "submitting": "Creating draft...",
           "createdHeading": "Change draft #{id} created",
           "precheckRisk": "Precheck risk: {risk}",
-          "createdNextStep": "Review lint findings, run optional live impact inspection, obtain approval, and execute via governed online DDL.",
+          "createdNextStep": "Open Change Detail to review lint findings, run optional live impact inspection, complete required approval, and execute via governed online DDL.",
           "close": "Close",
           "openChangeDetail": "Open Change Detail"
         },

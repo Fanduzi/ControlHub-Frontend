@@ -1,7 +1,7 @@
 "use client";
 
-import { type FormEvent, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
@@ -38,6 +38,7 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
+import { dbDiagnosticsQueryKeys } from "@/services/db-diagnostics";
 import {
   dbSlowQueriesQueryKeys,
   getDatabaseSlowQueriesTop,
@@ -65,6 +66,24 @@ const SORT_OPTIONS: readonly DBSlowQuerySortBy[] = [
 ];
 
 const LOOKBACK_HOURS: readonly number[] = [6, 24, 72, 168];
+
+type SelectedDigestDrilldown = {
+  digest: string;
+  schemaName: string;
+};
+
+function isHardRefusalError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return (
+    error.status === 401 ||
+    error.status === 403 ||
+    error.status === 404 ||
+    error.status === 409 ||
+    error.code === "db_diag_target_drift" ||
+    error.code === "db_diag_target_not_found" ||
+    error.code === "mfa_enrollment_required"
+  );
+}
 
 function riskTagToneClass(tag: DBSlowQueryRiskTag): string {
   switch (tag) {
@@ -118,6 +137,7 @@ function SlowQueryTrendChart({
   const width = 260;
   const height = 46;
   const segments: string[] = [];
+  const dots: Array<{ x: number; y: number }> = [];
   let current: string[] = [];
   const resetMarkers: number[] = [];
 
@@ -129,27 +149,33 @@ function SlowQueryTrendChart({
     }
     const v = accessor(pt);
     if (v === null) {
-      if (current.length > 0) {
+      if (current.length > 1) {
         segments.push(current.join(" "));
-        current = [];
       }
+      current = [];
       return;
     }
     const y = height - 4 - (v / maxVal) * (height - 10);
+    dots.push({ x, y });
     current.push(`${x.toFixed(1)},${y.toFixed(1)}`);
   });
-  if (current.length > 0) {
+  if (current.length > 1) {
     segments.push(current.join(" "));
   }
 
-  const latest = numeric.length > 0 ? numeric[numeric.length - 1] : null;
+  // Headline reflects the most recent bucket so a reset at the end shows "—"
+  // rather than a stale pre-reset delta.
+  const latest = values.length > 0 ? values[values.length - 1] : null;
   const hasReset = resetMarkers.length > 0;
 
   return (
     <div className="rounded-lg border border-border bg-background p-3">
       <div className="flex items-baseline justify-between gap-2 text-xs">
         <span className="font-medium text-muted-foreground">{label}</span>
-        <span className="font-mono font-semibold tabular-nums text-foreground">
+        <span
+          data-testid={`slow-trend-headline-${label}`}
+          className="font-mono font-semibold tabular-nums text-foreground"
+        >
           {latest === null ? "—" : `${latest.toLocaleString()}${unit}`}
         </span>
       </div>
@@ -184,6 +210,16 @@ function SlowQueryTrendChart({
             points={pts}
           />
         ))}
+        {dots.map((dot, idx) => (
+          <circle
+            key={`dot-${idx}`}
+            cx={dot.x}
+            cy={dot.y}
+            r={2.5}
+            fill="currentColor"
+            className={strokeClass}
+          />
+        ))}
       </svg>
       {hasReset ? (
         <p className="mt-1 flex items-center gap-1 text-[11px] text-amber-700 dark:text-amber-300">
@@ -210,13 +246,17 @@ export function DBDiagSlowQueriesTab({
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const queryClient = useQueryClient();
 
+  const targetGeneration = overview.targetGeneration;
   const [sortBy, setSortBy] = useState<DBSlowQuerySortBy>("total_latency");
   const [schemaInput, setSchemaInput] = useState("");
   const [submittedSchema, setSubmittedSchema] = useState("");
   const [trendHours, setTrendHours] = useState<number>(24);
-  const [selectedDigest, setSelectedDigest] = useState<string>("");
+  const [selectedDrilldown, setSelectedDrilldown] =
+    useState<SelectedDigestDrilldown | null>(null);
   const [draftItem, setDraftItem] = useState<DBSlowQueryTopItem | null>(null);
+  const lastPersistedAtRef = useRef<number>(0);
 
   const isDefaultView = sortBy === "total_latency" && submittedSchema === "";
   const limit = 20;
@@ -224,6 +264,7 @@ export function DBDiagSlowQueriesTab({
   const topQuery = useQuery({
     queryKey: dbSlowQueriesQueryKeys.top(
       resourceId,
+      targetGeneration,
       sortBy,
       submittedSchema,
       limit,
@@ -241,16 +282,43 @@ export function DBDiagSlowQueriesTab({
     retry: false,
   });
 
-  const redactedByScope =
-    overview.detailRedactedByScope ||
-    topQuery.data?.detailRedactedByScope === true;
+  // Ignore mismatched-generation responses and refresh parent overview if a rebind occurred.
+  const topData =
+    topQuery.data &&
+    topQuery.data.resourceId === resourceId &&
+    topQuery.data.targetGeneration === targetGeneration
+      ? topQuery.data
+      : undefined;
 
-  const effectiveTrendDigest = redactedByScope ? "" : selectedDigest;
-  const effectiveTrendSchema = redactedByScope ? "" : submittedSchema;
+  const generationDrifted =
+    (topQuery.data !== undefined &&
+      topQuery.data.targetGeneration !== targetGeneration) ||
+    false;
+
+  useEffect(() => {
+    if (generationDrifted) {
+      void queryClient.invalidateQueries({
+        queryKey: dbDiagnosticsQueryKeys.overview(resourceId),
+      });
+    }
+  }, [generationDrifted, queryClient, resourceId]);
+
+  const preliminaryRedacted =
+    overview.detailRedactedByScope || topData?.detailRedactedByScope === true;
+
+  const effectiveTrendDigest = preliminaryRedacted
+    ? ""
+    : (selectedDrilldown?.digest ?? "");
+  const effectiveTrendSchema = preliminaryRedacted
+    ? ""
+    : selectedDrilldown
+      ? selectedDrilldown.schemaName
+      : submittedSchema;
 
   const trendsQuery = useQuery({
     queryKey: dbSlowQueriesQueryKeys.trends(
       resourceId,
+      targetGeneration,
       trendHours,
       effectiveTrendDigest,
       effectiveTrendSchema,
@@ -268,44 +336,132 @@ export function DBDiagSlowQueriesTab({
     retry: false,
   });
 
+  const trendsData =
+    trendsQuery.data &&
+    trendsQuery.data.resourceId === resourceId &&
+    trendsQuery.data.targetGeneration === targetGeneration
+      ? trendsQuery.data
+      : undefined;
+
+  useEffect(() => {
+    if (
+      trendsQuery.data !== undefined &&
+      trendsQuery.data.targetGeneration !== targetGeneration
+    ) {
+      void queryClient.invalidateQueries({
+        queryKey: dbDiagnosticsQueryKeys.overview(resourceId),
+      });
+    }
+  }, [trendsQuery.data, targetGeneration, queryClient, resourceId]);
+
+  const redactedByScope =
+    preliminaryRedacted || trendsData?.detailRedactedByScope === true;
+
+  const hardRefusal = topQuery.isError && isHardRefusalError(topQuery.error);
+
+  // Close open draft dialog and clear drilldown immediately on redaction,
+  // permission drop, generation drift, or hard authorization/drift refusal.
+  useEffect(() => {
+    if (redactedByScope || !canDraftIndex || hardRefusal || generationDrifted) {
+      setDraftItem(null);
+    }
+    if (redactedByScope || hardRefusal || generationDrifted) {
+      setSelectedDrilldown(null);
+    }
+  }, [redactedByScope, canDraftIndex, hardRefusal, generationDrifted]);
+
+  // Refresh trend queries whenever a live default probe records a new snapshot
+  // so charts never stay one sample behind the recorded badge.
+  useEffect(() => {
+    if (
+      topData?.snapshotPersisted &&
+      topQuery.dataUpdatedAt > 0 &&
+      topQuery.dataUpdatedAt !== lastPersistedAtRef.current
+    ) {
+      lastPersistedAtRef.current = topQuery.dataUpdatedAt;
+      void queryClient.invalidateQueries({
+        queryKey: dbSlowQueriesQueryKeys.trendsPrefix(
+          resourceId,
+          targetGeneration,
+        ),
+      });
+    }
+  }, [
+    topData?.snapshotPersisted,
+    topQuery.dataUpdatedAt,
+    queryClient,
+    resourceId,
+    targetGeneration,
+  ]);
+
   const fallbackItems = useMemo(
     () => fallbackTopItemsFromOverview(overview.slowDigests.items),
     [overview.slowDigests.items],
   );
 
+  // Keep immediate overview rows ONLY while the live probe is loading (or on a
+  // transient non-refusal error when no live data arrived yet); suppress on hard
+  // scope/policy/drift refusals and on filtered/custom-sorted views.
+  const usingOverviewFallback =
+    !redactedByScope &&
+    !hardRefusal &&
+    !generationDrifted &&
+    !topData &&
+    isDefaultView &&
+    (topQuery.isPending || topQuery.isError) &&
+    fallbackItems.length > 0;
+
   const items: DBSlowQueryTopItem[] = useMemo(() => {
-    if (redactedByScope) return [];
-    if (topQuery.data) return topQuery.data.items;
-    if (isDefaultView) return fallbackItems;
+    if (redactedByScope || hardRefusal || generationDrifted) return [];
+    if (topQuery.isError && !usingOverviewFallback) return [];
+    if (topData && !topQuery.isError) return topData.items;
+    if (usingOverviewFallback) return fallbackItems;
     return [];
-  }, [redactedByScope, topQuery.data, isDefaultView, fallbackItems]);
+  }, [
+    redactedByScope,
+    hardRefusal,
+    generationDrifted,
+    topQuery.isError,
+    topData,
+    usingOverviewFallback,
+    fallbackItems,
+  ]);
 
   const capabilityStatus =
-    topQuery.data?.capabilityStatus ?? overview.slowDigests.status;
+    topData && !topQuery.isError
+      ? topData.capabilityStatus
+      : overview.slowDigests.status;
   const totalLatencyMs =
-    topQuery.data?.totalLatencyMs ??
-    items.reduce((acc, it) => acc + it.totalLatencyMs, 0);
+    topData && !topQuery.isError
+      ? topData.totalLatencyMs
+      : items.reduce((acc, it) => acc + it.totalLatencyMs, 0);
   const totalExecutions =
-    topQuery.data?.totalExecutions ??
-    items.reduce((acc, it) => acc + it.countStar, 0);
+    topData && !topQuery.isError
+      ? topData.totalExecutions
+      : items.reduce((acc, it) => acc + it.countStar, 0);
   const fullScanDigests =
-    topQuery.data?.fullScanDigests ??
-    items.filter((it) => it.fullScanCount > 0).length;
+    topData && !topQuery.isError
+      ? topData.fullScanDigests
+      : items.filter((it) => it.fullScanCount > 0).length;
 
   const handleSchemaSubmit = (e: FormEvent) => {
     e.preventDefault();
     setSubmittedSchema(schemaInput.trim());
-    setSelectedDigest("");
+    setSelectedDrilldown(null);
   };
 
   const clearSchemaFilter = () => {
     setSchemaInput("");
     setSubmittedSchema("");
-    setSelectedDigest("");
+    setSelectedDrilldown(null);
   };
 
-  const trendPoints = trendsQuery.data?.points ?? [];
-  const showTopError = topQuery.isError && (!isDefaultView || fallbackItems.length === 0);
+  const trendPoints =
+    redactedByScope || hardRefusal ? [] : (trendsData?.points ?? []);
+  const effectiveDraftItem =
+    canDraftIndex && !redactedByScope && !hardRefusal && !generationDrifted
+      ? draftItem
+      : null;
 
   return (
     <div
@@ -317,7 +473,7 @@ export function DBDiagSlowQueriesTab({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">{t("safeNote")}</p>
         <div className="flex flex-wrap items-center gap-2">
-          {topQuery.data?.snapshotPersisted ? (
+          {topData?.snapshotPersisted && !topQuery.isError ? (
             <Badge
               variant="outline"
               className="text-[11px]"
@@ -343,7 +499,7 @@ export function DBDiagSlowQueriesTab({
               data-testid="slow-queries-sort-select"
               aria-label={t("sortLabel")}
             >
-              <SelectValue />
+              <SelectValue>{t(`sortOptions.${sortBy}`)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {SORT_OPTIONS.map((opt) => (
@@ -357,18 +513,18 @@ export function DBDiagSlowQueriesTab({
 
         <form
           onSubmit={handleSchemaSubmit}
-          className="flex flex-1 min-w-[200px] items-center gap-1.5"
+          className="flex min-w-[200px] flex-1 items-center gap-1.5"
         >
-          <div className="relative flex-1 max-w-xs">
+          <div className="relative max-w-xs flex-1">
             <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
               aria-hidden
             />
             <Input
               value={schemaInput}
               onChange={(e) => setSchemaInput(e.target.value)}
               placeholder={t("schemaPlaceholder")}
-              className="h-8 pl-8 pr-7 text-xs"
+              className="h-8 pr-7 pl-8 text-xs"
               data-testid="slow-queries-schema-input"
               aria-label={t("schemaPlaceholder")}
               disabled={redactedByScope}
@@ -378,7 +534,7 @@ export function DBDiagSlowQueriesTab({
                 type="button"
                 onClick={clearSchemaFilter}
                 aria-label={t("clearFilter")}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
               >
                 <X className="size-3.5" aria-hidden />
               </button>
@@ -405,11 +561,11 @@ export function DBDiagSlowQueriesTab({
             onValueChange={(val) => setTrendHours(Number(val))}
           >
             <SelectTrigger
-              className="h-8 w-[92px] text-xs"
+              className="h-8 w-[96px] text-xs"
               data-testid="slow-queries-hours-select"
               aria-label={t("lookbackLabel")}
             >
-              <SelectValue />
+              <SelectValue>{t("hoursOption", { hours: trendHours })}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {LOOKBACK_HOURS.map((h) => (
@@ -440,6 +596,28 @@ export function DBDiagSlowQueriesTab({
           {t("refresh")}
         </Button>
       </div>
+
+      {/* Live Probe Error Alert (always visible on error, never silently hidden by fallback) */}
+      {topQuery.isError ? (
+        <div
+          role="alert"
+          data-testid="slow-queries-live-error"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/35 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+        >
+          <span>
+            {topQuery.error instanceof ApiError
+              ? controlledErrorCopy(tErrors, topQuery.error)
+              : tErrors("unexpected")}
+          </span>
+          {usingOverviewFallback ? (
+            <span className="text-muted-foreground">
+              {t("fallbackNotice", {
+                time: formatDateTime(overview.capturedAt, locale),
+              })}
+            </span>
+          ) : null}
+        </div>
+      ) : null}
 
       {/* Summary Cards */}
       <div
@@ -483,19 +661,21 @@ export function DBDiagSlowQueriesTab({
             <span>
               {effectiveTrendDigest
                 ? t("trends.digestHeading", {
-                    digest: effectiveTrendDigest.slice(0, 16),
+                    digest: effectiveTrendSchema
+                      ? `${effectiveTrendSchema}.${effectiveTrendDigest.slice(0, 16)}`
+                      : effectiveTrendDigest.slice(0, 16),
                     hours: trendHours,
                   })
                 : t("trends.instanceHeading", { hours: trendHours })}
             </span>
           </div>
-          {selectedDigest && !redactedByScope ? (
+          {selectedDrilldown && !redactedByScope ? (
             <Button
               type="button"
               size="sm"
               variant="ghost"
               className="h-6 px-2 text-xs"
-              onClick={() => setSelectedDigest("")}
+              onClick={() => setSelectedDrilldown(null)}
               data-testid="slow-queries-clear-digest-drilldown"
             >
               <X className="mr-1 size-3" aria-hidden />
@@ -549,19 +729,15 @@ export function DBDiagSlowQueriesTab({
           <Shield className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
           <span>{t("redactedNotice")}</span>
         </div>
-      ) : showTopError ? (
-        <p role="alert" className="text-sm text-destructive">
-          {topQuery.error instanceof ApiError
-            ? controlledErrorCopy(tErrors, topQuery.error)
-            : tErrors("unexpected")}
-        </p>
       ) : topQuery.isPending && items.length === 0 ? (
         <div className="space-y-2">
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
       ) : items.length === 0 ? (
-        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        !topQuery.isError ? (
+          <p className="text-sm text-muted-foreground">{t("empty")}</p>
+        ) : null
       ) : (
         <div className="overflow-x-auto rounded-lg border border-border">
           <Table data-testid="db-diag-slow-digests-table">
@@ -580,19 +756,21 @@ export function DBDiagSlowQueriesTab({
             </TableHeader>
             <TableBody>
               {items.map((item, idx) => {
-                const isSelected = selectedDigest === item.digest;
+                const isSelected =
+                  selectedDrilldown?.digest === item.digest &&
+                  selectedDrilldown?.schemaName === item.schemaName;
                 const shareWidth = Math.min(
                   100,
                   Math.max(2, item.latencySharePct),
                 );
                 const queryHref = `/query?targetId=${resourceId}`;
+                const rowKey = `${item.schemaName}:${item.digest}`;
                 return (
                   <TableRow
-                    key={`${item.schemaName}:${item.digest}:${idx}`}
+                    key={`${rowKey}:${idx}`}
                     data-testid={`slow-query-row-${item.digest}`}
-                    className={
-                      isSelected ? "bg-primary/5" : undefined
-                    }
+                    data-selected={isSelected ? "true" : "false"}
+                    className={isSelected ? "bg-primary/5" : undefined}
                   >
                     <TableCell className="font-mono text-xs">
                       {item.schemaName || "—"}
@@ -601,13 +779,21 @@ export function DBDiagSlowQueriesTab({
                       <div className="flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() =>
-                            setSelectedDigest((cur) =>
-                              cur === item.digest ? "" : item.digest,
+                            setSelectedDrilldown((cur) =>
+                              cur &&
+                              cur.digest === item.digest &&
+                              cur.schemaName === item.schemaName
+                                ? null
+                                : {
+                                    digest: item.digest,
+                                    schemaName: item.schemaName,
+                                  },
                             )
                           }
                           data-testid={`slow-query-trend-btn-${item.digest}`}
-                          className="font-mono text-[11px] text-primary underline-offset-2 hover:underline"
+                          className="break-all text-left font-mono text-[11px] text-primary underline-offset-2 hover:underline"
                           title={t("actions.inspectTrend")}
                         >
                           {item.digest}
@@ -653,7 +839,7 @@ export function DBDiagSlowQueriesTab({
                         </div>
                       ) : null}
                     </TableCell>
-                    <TableCell className="min-w-[170px] font-mono text-xs tabular-nums space-y-1">
+                    <TableCell className="min-w-[170px] space-y-1 font-mono text-xs tabular-nums">
                       <div>
                         {formatMs(item.totalLatencyMs)} /{" "}
                         {formatMs(item.avgLatencyMs)} /{" "}
@@ -712,12 +898,9 @@ export function DBDiagSlowQueriesTab({
                           data-testid={`slow-query-workbench-btn-${item.digest}`}
                         >
                           {t("actions.analyzeInWorkbench")}
-                          <ExternalLink
-                            className="ml-1 size-3"
-                            aria-hidden
-                          />
+                          <ExternalLink className="ml-1 size-3" aria-hidden />
                         </Link>
-                        {canDraftIndex ? (
+                        {canDraftIndex && !usingOverviewFallback ? (
                           <Button
                             type="button"
                             size="sm"
@@ -740,23 +923,25 @@ export function DBDiagSlowQueriesTab({
         </div>
       )}
 
-      {topQuery.data?.capturedAt ? (
+      {topData?.capturedAt && !topQuery.isError ? (
         <p className="text-right text-[11px] text-muted-foreground">
           {t("capturedAt", {
-            time: formatDateTime(topQuery.data.capturedAt, locale),
+            time: formatDateTime(topData.capturedAt, locale),
           })}
         </p>
       ) : null}
 
       <DBDiagIndexDraftDialog
-        open={draftItem !== null}
+        open={effectiveDraftItem !== null}
         onOpenChange={(open) => {
           if (!open) setDraftItem(null);
         }}
         resourceId={resourceId}
+        targetGeneration={targetGeneration}
         resourceName={overview.resourceName}
         engine={overview.engine}
-        item={draftItem}
+        canDraftIndex={canDraftIndex && !redactedByScope && !hardRefusal}
+        item={effectiveDraftItem}
       />
     </div>
   );

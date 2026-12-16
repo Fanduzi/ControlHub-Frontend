@@ -31,33 +31,37 @@ export type DBDiagIndexDraftDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   resourceId: number;
+  targetGeneration: number;
   resourceName: string;
   engine: DBDiagEngine;
+  canDraftIndex: boolean;
   item: DBSlowQueryTopItem | null;
 };
 
-function defaultIndexDDL(engine: DBDiagEngine, schemaName: string): string {
+function exampleIndexDDL(engine: DBDiagEngine, schemaName: string): string {
   if (engine === "postgresql") {
     const safeSchema = schemaName.trim() || "public";
-    return `CREATE INDEX CONCURRENTLY idx_slow_opt_1 ON ${safeSchema}.target_table (column_name);`;
+    return `CREATE INDEX CONCURRENTLY idx_orders_customer ON ${safeSchema}.orders (customer_id);`;
   }
-  return "ALTER TABLE target_table ADD INDEX idx_slow_opt_1 (column_name);";
+  return "ALTER TABLE orders ADD INDEX idx_orders_customer (customer_id);";
 }
 
-function defaultRollbackDDL(engine: DBDiagEngine, schemaName: string): string {
+function exampleRollbackDDL(engine: DBDiagEngine, schemaName: string): string {
   if (engine === "postgresql") {
     const safeSchema = schemaName.trim() || "public";
-    return `DROP INDEX CONCURRENTLY IF EXISTS ${safeSchema}.idx_slow_opt_1;`;
+    return `DROP INDEX CONCURRENTLY IF EXISTS ${safeSchema}.idx_orders_customer;`;
   }
-  return "ALTER TABLE target_table DROP INDEX idx_slow_opt_1;";
+  return "ALTER TABLE orders DROP INDEX idx_orders_customer;";
 }
 
 export function DBDiagIndexDraftDialog({
   open,
   onOpenChange,
   resourceId,
+  targetGeneration,
   resourceName,
   engine,
+  canDraftIndex,
   item,
 }: DBDiagIndexDraftDialogProps) {
   const t = useTranslations("dbDiagnostics.insights.slowDigests.draftDialog");
@@ -77,26 +81,37 @@ export function DBDiagIndexDraftDialog({
 
   const sessionGenRef = useRef(0);
   const itemKey = item ? `${item.schemaName}:${item.digest}` : "";
+  const effectiveOpen = open && canDraftIndex && item !== null;
 
   useEffect(() => {
     sessionGenRef.current += 1;
-    if (!open || !item) {
+    if (!effectiveOpen || !item) {
+      setSubmitting(false);
+      setResult(null);
+      setErrorMessage(null);
       return;
     }
     const rawSchema = item.schemaName?.trim() ?? "";
     setDatabaseName(isPG ? "" : rawSchema);
     setSchemaName(isPG ? rawSchema || "public" : "");
     setTitle("");
-    setSql(defaultIndexDDL(engine, rawSchema));
-    setRollbackPlan(defaultRollbackDDL(engine, rawSchema));
+    setSql("");
+    setRollbackPlan("");
     setSubmitting(false);
     setErrorMessage(null);
     setResult(null);
-  }, [open, resourceId, engine, isPG, itemKey, item]);
+  }, [effectiveOpen, resourceId, targetGeneration, engine, isPG, itemKey, item]);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) {
+      return;
+    }
+    onOpenChange(next);
+  };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!item || submitting) return;
+    if (!item || !canDraftIndex || submitting) return;
 
     const trimmedDB = databaseName.trim();
     const trimmedSchema = schemaName.trim();
@@ -150,11 +165,12 @@ export function DBDiagIndexDraftDialog({
       : engine === "tidb"
         ? "tidb_native_ddl"
         : "mysql_inplace";
+  const rawSchema = item?.schemaName?.trim() ?? "";
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={effectiveOpen} onOpenChange={handleOpenChange}>
       <DialogContent
-        className="max-w-2xl"
+        className="max-h-[90vh] overflow-y-auto sm:max-w-2xl"
         data-testid="db-diag-index-draft-dialog"
       >
         <DialogHeader>
@@ -166,8 +182,8 @@ export function DBDiagIndexDraftDialog({
         </DialogHeader>
 
         {item ? (
-          <div className="space-y-4">
-            <div className="rounded-lg border border-border bg-muted/20 p-3 text-xs space-y-1.5">
+          <div className="min-w-0 space-y-4">
+            <div className="min-w-0 space-y-1.5 rounded-lg border border-border bg-muted/20 p-3 text-xs">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold text-foreground">
                   {resourceName}
@@ -178,12 +194,12 @@ export function DBDiagIndexDraftDialog({
                 <Badge variant="secondary" className="font-mono text-[11px]">
                   {suggestedModeLabel}
                 </Badge>
-                <span className="font-mono text-[11px] text-muted-foreground">
+                <span className="break-all font-mono text-[11px] text-muted-foreground">
                   {item.digest}
                 </span>
               </div>
               {item.digestText ? (
-                <p className="line-clamp-2 font-mono text-[11px] text-muted-foreground">
+                <p className="line-clamp-2 break-words font-mono text-[11px] text-muted-foreground">
                   {item.digestText}
                 </p>
               ) : null}
@@ -204,9 +220,7 @@ export function DBDiagIndexDraftDialog({
               >
                 <div className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                  <span>
-                    {t("createdHeading", { id: result.change.id })}
-                  </span>
+                  <span>{t("createdHeading", { id: result.change.id })}</span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
                   <Badge variant="outline">{result.change.status}</Badge>
@@ -224,7 +238,7 @@ export function DBDiagIndexDraftDialog({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => onOpenChange(false)}
+                    onClick={() => handleOpenChange(false)}
                   >
                     {t("close")}
                   </Button>
@@ -239,11 +253,11 @@ export function DBDiagIndexDraftDialog({
                 </DialogFooter>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="space-y-3">
+              <form onSubmit={handleSubmit} className="min-w-0 space-y-3">
                 <div
                   className={`grid gap-3 ${isPG ? "sm:grid-cols-2" : "grid-cols-1"}`}
                 >
-                  <div className="space-y-1">
+                  <div className="min-w-0 space-y-1">
                     <label
                       htmlFor="slow-idx-db-name"
                       className="text-xs font-medium text-foreground"
@@ -260,7 +274,7 @@ export function DBDiagIndexDraftDialog({
                     />
                   </div>
                   {isPG ? (
-                    <div className="space-y-1">
+                    <div className="min-w-0 space-y-1">
                       <label
                         htmlFor="slow-idx-schema-name"
                         className="text-xs font-medium text-foreground"
@@ -279,7 +293,7 @@ export function DBDiagIndexDraftDialog({
                   ) : null}
                 </div>
 
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <label
                     htmlFor="slow-idx-title"
                     className="text-xs font-medium text-foreground"
@@ -296,7 +310,7 @@ export function DBDiagIndexDraftDialog({
                   />
                 </div>
 
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <label
                     htmlFor="slow-idx-sql"
                     className="text-xs font-medium text-foreground"
@@ -309,6 +323,7 @@ export function DBDiagIndexDraftDialog({
                     rows={4}
                     className="font-mono text-xs"
                     value={sql}
+                    placeholder={exampleIndexDDL(engine, rawSchema)}
                     onChange={(e) => setSql(e.target.value)}
                     disabled={submitting}
                   />
@@ -317,7 +332,7 @@ export function DBDiagIndexDraftDialog({
                   </p>
                 </div>
 
-                <div className="space-y-1">
+                <div className="min-w-0 space-y-1">
                   <label
                     htmlFor="slow-idx-rollback"
                     className="text-xs font-medium text-foreground"
@@ -330,6 +345,7 @@ export function DBDiagIndexDraftDialog({
                     rows={2}
                     className="font-mono text-xs"
                     value={rollbackPlan}
+                    placeholder={exampleRollbackDDL(engine, rawSchema)}
                     onChange={(e) => setRollbackPlan(e.target.value)}
                     disabled={submitting}
                   />
@@ -349,7 +365,7 @@ export function DBDiagIndexDraftDialog({
                   <Button
                     type="button"
                     variant="outline"
-                    onClick={() => onOpenChange(false)}
+                    onClick={() => handleOpenChange(false)}
                     disabled={submitting}
                   >
                     {t("cancel")}

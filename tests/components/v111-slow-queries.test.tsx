@@ -31,6 +31,7 @@ vi.mock("@/services/db-slow-queries", async () => {
   };
 });
 
+import { ApiError } from "@/services/api-client";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 import { DBDiagSlowQueriesTab } from "@/components/db-diagnostics/db-diag-slow-queries-tab";
@@ -251,6 +252,13 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
     expect(
       await screen.findByTestId("slow-query-row-dig-orders-001"),
     ).toBeInTheDocument();
+    // Closed selects display localized labels rather than raw option values.
+    expect(screen.getByTestId("slow-queries-sort-select")).toHaveTextContent(
+      "总耗时优先",
+    );
+    expect(screen.getByTestId("slow-queries-hours-select")).toHaveTextContent(
+      "24 小时",
+    );
     expect(
       screen.getByTestId("slow-query-risk-dig-orders-001-full_table_scan"),
     ).toHaveTextContent("全表扫描");
@@ -265,12 +273,16 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
     const wbLink = screen.getByTestId("slow-query-workbench-btn-dig-orders-001");
     expect(wbLink).toHaveAttribute("href", "/query?targetId=42");
 
-    // Click digest to drill down trends
+    // Click digest to drill down trends with both digest and schema
     await user.click(screen.getByTestId("slow-query-trend-btn-dig-orders-001"));
     await waitFor(() => {
       expect(mockTrends).toHaveBeenCalledWith(
         42,
-        expect.objectContaining({ digest: "dig-orders-001", hours: 24 }),
+        expect.objectContaining({
+          digest: "dig-orders-001",
+          schema: "orders",
+          hours: 24,
+        }),
         expect.anything(),
       );
     });
@@ -368,7 +380,9 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
     expect(dbInput).toHaveValue("orders");
 
     const sqlInput = screen.getByTestId("slow-idx-sql-input");
-    await user.clear(sqlInput);
+    expect(sqlInput).toHaveValue("");
+    const rollbackInput = screen.getByTestId("slow-idx-rollback-input");
+    expect(rollbackInput).toHaveValue("");
     await user.type(
       sqlInput,
       "ALTER TABLE orders ADD INDEX idx_customer_id (customer_id);",
@@ -377,14 +391,11 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
     await user.click(screen.getByTestId("db-diag-index-draft-submit"));
 
     await waitFor(() => {
-      expect(mockDraft).toHaveBeenCalledWith(
-        42,
-        expect.objectContaining({
-          databaseName: "orders",
-          digest: "dig-orders-001",
-          sql: "ALTER TABLE orders ADD INDEX idx_customer_id (customer_id);",
-        }),
-      );
+      expect(mockDraft).toHaveBeenCalledWith(42, {
+        databaseName: "orders",
+        digest: "dig-orders-001",
+        sql: "ALTER TABLE orders ADD INDEX idx_customer_id (customer_id);",
+      });
     });
 
     expect(
@@ -441,8 +452,10 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
       await screen.findByTestId("slow-query-draft-index-btn-1234567890"),
     );
     expect(screen.getByTestId("slow-idx-schema-input")).toHaveValue("public");
-    expect(screen.getByTestId("slow-idx-sql-input")).toHaveValue(
-      "CREATE INDEX CONCURRENTLY idx_slow_opt_1 ON public.target_table (column_name);",
+    expect(screen.getByTestId("slow-idx-sql-input")).toHaveValue("");
+    expect(screen.getByTestId("slow-idx-sql-input")).toHaveAttribute(
+      "placeholder",
+      expect.stringContaining("CREATE INDEX CONCURRENTLY"),
     );
     unmount();
 
@@ -469,5 +482,79 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
     expect(
       screen.queryByTestId("db-diag-slow-digests-table"),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows live error and suppresses overview rows on 409 target drift, and renders '—' headline after a trailing counter reset", async () => {
+    const overviewWithRow = buildOverview({
+      slowDigests: {
+        status: "available",
+        items: [
+          {
+            schemaName: "orders",
+            digest: "stale-overview-dig",
+            digestText: "SELECT 1",
+            textUnavailable: false,
+            countStar: 10,
+            totalLatencyMs: 50,
+            avgLatencyMs: 5,
+            maxLatencyMs: 10,
+            rowsExamined: 10,
+            rowsSent: 10,
+            createdTmpDiskTables: 0,
+            fullScanCount: 0,
+          },
+        ],
+      },
+    });
+    mockTop.mockRejectedValueOnce(new ApiError(409, "db_diag_target_drift"));
+
+    const { unmount } = renderTab({
+      overview: overviewWithRow,
+      canDraftIndex: true,
+    });
+
+    expect(
+      await screen.findByTestId("slow-queries-live-error"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("db-diag-slow-digests-table"),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    // Trailing counter reset shows "—" headline instead of stale pre-reset value.
+    mockTop.mockResolvedValueOnce(buildTopResponse());
+    mockTrends.mockResolvedValue(
+      buildTrendsResponse({
+        points: [
+          {
+            capturedAt: "2026-12-16T07:55:00Z",
+            digestCount: 1,
+            deltaCountStar: 35,
+            deltaTotalLatencyMs: 420,
+            deltaRowsExamined: 100,
+            deltaFullScanCount: 0,
+            cumulativeTotalLatencyMs: 1000,
+            cumulativeCountStar: 100,
+            counterResetDetected: false,
+          },
+          {
+            capturedAt: "2026-12-16T08:05:00Z",
+            digestCount: 1,
+            deltaCountStar: null,
+            deltaTotalLatencyMs: null,
+            deltaRowsExamined: null,
+            deltaFullScanCount: null,
+            cumulativeTotalLatencyMs: 15,
+            cumulativeCountStar: 2,
+            counterResetDetected: true,
+          },
+        ],
+      }),
+    );
+
+    renderTab({ overview: buildOverview(), canDraftIndex: true });
+    expect(
+      await screen.findByTestId("slow-trend-headline-Δ Total Latency"),
+    ).toHaveTextContent("—");
   });
 });

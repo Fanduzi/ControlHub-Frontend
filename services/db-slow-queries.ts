@@ -33,18 +33,52 @@ export type DBSlowQueriesTrendsQuery = {
 export const dbSlowQueriesQueryKeys = {
   top: (
     resourceId: number,
+    targetGeneration: number,
     sortBy: DBSlowQuerySortBy,
     schema: string,
     limit: number,
   ) =>
-    ["db-diagnostics", "target", resourceId, "slow-queries", "top", sortBy, schema, limit] as const,
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "gen",
+      targetGeneration,
+      "slow-queries",
+      "top",
+      sortBy,
+      schema,
+      limit,
+    ] as const,
   trends: (
     resourceId: number,
+    targetGeneration: number,
     hours: number,
     digest: string,
     schema: string,
   ) =>
-    ["db-diagnostics", "target", resourceId, "slow-queries", "trends", hours, digest, schema] as const,
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "gen",
+      targetGeneration,
+      "slow-queries",
+      "trends",
+      hours,
+      digest,
+      schema,
+    ] as const,
+  trendsPrefix: (resourceId: number, targetGeneration: number) =>
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "gen",
+      targetGeneration,
+      "slow-queries",
+      "trends",
+    ] as const,
 };
 
 export function getDatabaseSlowQueriesTop(
