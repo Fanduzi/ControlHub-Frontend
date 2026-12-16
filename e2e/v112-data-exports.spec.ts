@@ -17,12 +17,12 @@ async function installV112MockRoutes(page: Page) {
     targetResourceId: 101,
     targetDisplayName: "prod-mysql-01",
     targetEnvironment: "production",
-    targetTier: "tier1",
+    targetTier: "production",
     engine: "mysql",
     databaseName: "orders",
     statement: "SELECT id, email FROM orders ORDER BY id",
     statementSha256: "a".repeat(64),
-    statementPreview: "SELECT id, email FROM orders ORDER BY id",
+    statementPreview: "SELECT id, email FROM orders...",
     specSha256: "b".repeat(64),
     format: "csv",
     maxRows: 5000,
@@ -95,8 +95,10 @@ async function installV112MockRoutes(page: Page) {
           {
             resourceId: 101,
             resourceName: "prod-mysql-01",
+            displayName: "prod-mysql-01",
             resourceType: "database_instance",
             readiness: "ready",
+            missingFields: [],
             connectionContext: {
               environment: "production",
               owner: "payments",
@@ -139,8 +141,11 @@ async function installV112MockRoutes(page: Page) {
     }
 
     if (path === "/data-exports" && method === "GET") {
+      // Realistic list payload: omits full `statement` (detail GET provides it).
+      const { statement: _omitted, ...listItem } = ticketState;
+      void _omitted;
       return json(200, {
-        items: [ticketState],
+        items: [listItem],
         pagination: {
           page: 1,
           pageSize: 20,
@@ -165,31 +170,22 @@ async function installV112MockRoutes(page: Page) {
         canApprove: false,
         canCancel: false,
         canRevoke: true,
-        canDownload: true,
+        canDownload: false,
         requiresStepUpTotp: false,
         version: 2,
       };
       return json(200, ticketState);
     }
 
-    if (path === "/data-exports/91/download" && method === "GET") {
+    if (path === "/data-exports/91/revoke" && method === "POST") {
       ticketState = {
         ...ticketState,
-        status: "consumed",
-        downloadCount: 1,
-        canDownload: false,
+        status: "revoked",
         canRevoke: false,
+        canDownload: false,
         version: 3,
       };
-      return route.fulfill({
-        status: 200,
-        contentType: "application/zip",
-        headers: {
-          "Content-Disposition": 'attachment; filename="controlhub-export-91.zip"',
-          "X-ControlHub-Export-SHA256": "d".repeat(64),
-        },
-        body: Buffer.from("PK\x05\x06" + "\x00".repeat(18), "binary"),
-      });
+      return json(200, ticketState);
     }
 
     return json(200, { items: [] });
@@ -198,7 +194,7 @@ async function installV112MockRoutes(page: Page) {
 
 for (const locale of ["en", "zh-CN"] as const) {
   test.describe(`v1.12.0 Governed Data Export Tickets (${locale})`, () => {
-    test(`walks /query/exports list -> detail -> Step-Up TOTP approve -> ZIP download -> consumed (${locale})`, async ({
+    test(`walks /query/exports list -> full detail -> Step-Up TOTP approve -> requester-only guard -> admin revoke (${locale})`, async ({
       page,
       baseURL,
     }) => {
@@ -223,12 +219,17 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(page.getByTestId("export-row-91")).toBeVisible();
       await page.getByTestId("open-export-detail-91").click();
 
-      await expect(page.getByTestId("approve-data-export")).toBeVisible();
+      await expect(page.getByTestId("detail-full-statement")).toContainText(
+        "SELECT id, email FROM orders ORDER BY id",
+      );
+      await expect(page.getByTestId("approve-data-export")).toBeEnabled();
       await page.locator("#data-export-totp-code").fill("654321");
       await page.getByTestId("approve-data-export").click();
 
-      await expect(page.getByTestId("download-data-export")).toBeVisible();
-      await page.getByTestId("download-data-export").click();
+      // Admin approving another requester's ticket sees requester-only notice + Revoke, never Download!
+      await expect(page.getByTestId("download-data-export")).toHaveCount(0);
+      await expect(page.getByTestId("revoke-data-export")).toBeVisible();
+      await page.getByTestId("revoke-data-export").click();
       await expect(page.getByTestId("detail-export-feedback")).toBeVisible();
 
       assertClean(consoleMessages, networkErrors);

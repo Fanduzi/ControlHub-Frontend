@@ -24,6 +24,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError } from "@/services/api-client";
 import { createDataExport } from "@/services/data-exports";
+import { getQueryTargets } from "@/services/query-targets";
 import type {
   DataExportFormat,
   DataExportTicket,
@@ -38,20 +39,16 @@ export function isDataExportTargetEligible(target: QueryTarget): boolean {
   return SUPPORTED_EXPORT_ENGINES.has(engine) && target.readiness === "ready";
 }
 
-function isProductionTarget(target: QueryTarget | undefined): boolean {
-  if (!target) return false;
-  const env = target.connectionContext.environment.trim().toLowerCase();
-  return env === "production" || env === "prod";
+export function formatTargetOptionLabel(target: QueryTarget): string {
+  return `${target.resourceName} (${target.connectionContext.engine.toUpperCase()} · ${target.connectionContext.environment})`;
 }
 
 function defaultScopeForTarget(target: QueryTarget | undefined): {
   databaseName: string;
   schemaName: string;
-  defaultMaxRows: string;
 } {
-  const defaultMaxRows = isProductionTarget(target) ? "5000" : "10000";
   if (!target) {
-    return { databaseName: "", schemaName: "", defaultMaxRows };
+    return { databaseName: "", schemaName: "" };
   }
   const engine = target.connectionContext.engine.toLowerCase();
   if (engine === "postgresql") {
@@ -61,16 +58,16 @@ function defaultScopeForTarget(target: QueryTarget | undefined): {
     return {
       databaseName: firstConn?.database ?? "",
       schemaName: firstConn?.defaultSchema || "public",
-      defaultMaxRows,
     };
   }
-  return { databaseName: "", schemaName: "", defaultMaxRows };
+  return { databaseName: "", schemaName: "" };
 }
 
 type CreateDataExportDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   targets: readonly QueryTarget[];
+  targetsLoaded?: boolean;
   initialDraft?: DataExportWorkbenchDraft | null;
   onCreated: (ticket: DataExportTicket) => void;
 };
@@ -79,21 +76,36 @@ export function CreateDataExportDialog({
   open,
   onOpenChange,
   targets,
+  targetsLoaded = true,
   initialDraft,
   onCreated,
 }: CreateDataExportDialogProps) {
   const t = useTranslations("dataExports");
   const tErrors = useTranslations("errors");
-  const eligibleTargets = useMemo(
-    () => targets.filter(isDataExportTargetEligible),
-    [targets],
-  );
+
+  const [resolvedDraftTarget, setResolvedDraftTarget] =
+    useState<QueryTarget | null>(null);
+  const [resolvingDraftTarget, setResolvingDraftTarget] = useState(false);
+  const [draftTargetUnavailable, setDraftTargetUnavailable] = useState(false);
+
+  const eligibleTargets = useMemo(() => {
+    const map = new Map<number, QueryTarget>();
+    for (const item of targets) {
+      if (isDataExportTargetEligible(item)) {
+        map.set(item.resourceId, item);
+      }
+    }
+    if (resolvedDraftTarget && isDataExportTargetEligible(resolvedDraftTarget)) {
+      map.set(resolvedDraftTarget.resourceId, resolvedDraftTarget);
+    }
+    return Array.from(map.values());
+  }, [targets, resolvedDraftTarget]);
 
   const [targetResourceId, setTargetResourceId] = useState<string>("");
   const [databaseName, setDatabaseName] = useState<string>("");
   const [schemaName, setSchemaName] = useState<string>("");
   const [format, setFormat] = useState<DataExportFormat>("csv");
-  const [maxRows, setMaxRows] = useState<string>("10000");
+  const [maxRows, setMaxRows] = useState<string>("");
   const [maxDownloads, setMaxDownloads] = useState<string>("1");
   const [ttlHours, setTtlHours] = useState<string>("24");
   const [statement, setStatement] = useState<string>("");
@@ -101,6 +113,7 @@ export function CreateDataExportDialog({
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const submitGenRef = useRef(0);
+  const initializedOpenRef = useRef(false);
 
   const selectedTarget = useMemo(
     () =>
@@ -111,55 +124,150 @@ export function CreateDataExportDialog({
   );
   const isPostgres =
     selectedTarget?.connectionContext.engine.toLowerCase() === "postgresql";
-  const isProd = isProductionTarget(selectedTarget);
-  const maxRowsCeiling = isProd ? 10000 : 50000;
 
+  // Reset form state cleanly on open/close, and resolve missing draft target by ID
+  // instead of ever silently falling back to an unrelated target.
   useEffect(() => {
     if (!open) {
+      initializedOpenRef.current = false;
       submitGenRef.current += 1;
       setSubmitting(false);
       setErrorMessage(null);
+      setResolvedDraftTarget(null);
+      setResolvingDraftTarget(false);
+      setDraftTargetUnavailable(false);
       return;
     }
-    setErrorMessage(null);
-    const matched = initialDraft
-      ? eligibleTargets.find(
-          (item) => item.resourceId === initialDraft.targetResourceId,
-        )
-      : undefined;
-    const chosen = matched ?? eligibleTargets[0];
-    const defaults = defaultScopeForTarget(chosen);
 
-    if (chosen) {
-      setTargetResourceId(String(chosen.resourceId));
-      setDatabaseName(
-        matched && initialDraft?.databaseName
-          ? initialDraft.databaseName
-          : defaults.databaseName,
-      );
-      setSchemaName(
-        chosen.connectionContext.engine.toLowerCase() === "postgresql"
-          ? matched && initialDraft?.schemaName
-            ? initialDraft.schemaName
-            : defaults.schemaName
-          : "",
-      );
-      setMaxRows(defaults.defaultMaxRows);
-    } else {
+    if (!initializedOpenRef.current) {
+      initializedOpenRef.current = true;
+      setErrorMessage(null);
+      setFormat("csv");
+      setMaxRows("");
+      setMaxDownloads("1");
+      setTtlHours("24");
+      setStatement(initialDraft?.statement ?? "");
+      setReason("");
+      setResolvedDraftTarget(null);
+      setDraftTargetUnavailable(false);
+
+      if (!initialDraft) {
+        const first = targets.find(isDataExportTargetEligible);
+        if (first) {
+          const defaults = defaultScopeForTarget(first);
+          setTargetResourceId(String(first.resourceId));
+          setDatabaseName(defaults.databaseName);
+          setSchemaName(defaults.schemaName);
+        } else {
+          setTargetResourceId("");
+          setDatabaseName("");
+          setSchemaName("");
+        }
+        return;
+      }
+
+      // Draft handoff: bind ONLY if exact target is eligible; never redirect to another target!
       setTargetResourceId("");
       setDatabaseName("");
       setSchemaName("");
-      setMaxRows("10000");
     }
-    setFormat("csv");
-    setMaxDownloads("1");
-    setTtlHours("24");
-    setStatement(initialDraft?.statement ?? "");
-    setReason("");
-  }, [open, initialDraft, eligibleTargets]);
+  }, [open, initialDraft, targets]);
+
+  // For blank new tickets opened before targets finish loading, populate first eligible target once.
+  useEffect(() => {
+    if (!open || initialDraft || targetResourceId !== "") return;
+    const first = eligibleTargets[0];
+    if (!first) return;
+    const defaults = defaultScopeForTarget(first);
+    setTargetResourceId(String(first.resourceId));
+    setDatabaseName(defaults.databaseName);
+    setSchemaName(defaults.schemaName);
+  }, [open, initialDraft, targetResourceId, eligibleTargets]);
+
+  // Bind or look up the exact target requested by a Query Workbench draft.
+  useEffect(() => {
+    if (!open || !initialDraft) return;
+    const wantedId = initialDraft.targetResourceId;
+
+    const applyDraftMatch = (matched: QueryTarget) => {
+      const defaults = defaultScopeForTarget(matched);
+      const isPg = matched.connectionContext.engine.toLowerCase() === "postgresql";
+      if (isPg && initialDraft.databaseName) {
+        const hasEnabledConn = matched.connections?.some(
+          (c) => c.enabled && c.database === initialDraft.databaseName,
+        );
+        if (matched.connections && matched.connections.length > 0 && !hasEnabledConn) {
+          setTargetResourceId("");
+          setDatabaseName("");
+          setSchemaName("");
+          setDraftTargetUnavailable(true);
+          return;
+        }
+      }
+      setDraftTargetUnavailable(false);
+      setTargetResourceId(String(matched.resourceId));
+      setDatabaseName(initialDraft.databaseName || defaults.databaseName);
+      setSchemaName(
+        isPg ? initialDraft.schemaName || defaults.schemaName : "",
+      );
+    };
+
+    const existing = targets.find((item) => item.resourceId === wantedId);
+    if (existing) {
+      if (isDataExportTargetEligible(existing)) {
+        setResolvingDraftTarget(false);
+        applyDraftMatch(existing);
+      } else {
+        setResolvingDraftTarget(false);
+        setTargetResourceId("");
+        setDatabaseName("");
+        setSchemaName("");
+        setDraftTargetUnavailable(true);
+      }
+      return;
+    }
+
+    if (!targetsLoaded) {
+      setResolvingDraftTarget(true);
+      return;
+    }
+
+    const controller = new AbortController();
+    setResolvingDraftTarget(true);
+    setDraftTargetUnavailable(false);
+    void getQueryTargets({ targetId: wantedId }, { signal: controller.signal })
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        const found = res.items.find((item) => item.resourceId === wantedId);
+        if (found && isDataExportTargetEligible(found)) {
+          setResolvedDraftTarget(found);
+          applyDraftMatch(found);
+        } else {
+          setTargetResourceId("");
+          setDatabaseName("");
+          setSchemaName("");
+          setDraftTargetUnavailable(true);
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setTargetResourceId("");
+        setDatabaseName("");
+        setSchemaName("");
+        setDraftTargetUnavailable(true);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setResolvingDraftTarget(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [open, initialDraft, targets, targetsLoaded]);
 
   function handleTargetChange(nextId: string) {
     setTargetResourceId(nextId);
+    setDraftTargetUnavailable(false);
     setErrorMessage(null);
     const next = eligibleTargets.find(
       (item) => String(item.resourceId) === nextId,
@@ -167,7 +275,6 @@ export function CreateDataExportDialog({
     const defaults = defaultScopeForTarget(next);
     setDatabaseName(defaults.databaseName);
     setSchemaName(defaults.schemaName);
-    setMaxRows(defaults.defaultMaxRows);
   }
 
   function handlePostgresDatabaseChange(nextDb: string) {
@@ -182,7 +289,7 @@ export function CreateDataExportDialog({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (submitting) return;
+    if (submitting || resolvingDraftTarget) return;
     setErrorMessage(null);
 
     const parsedTargetId = Number(targetResourceId);
@@ -215,19 +322,19 @@ export function CreateDataExportDialog({
       return;
     }
 
-    const parsedMaxRows = Number(maxRows);
+    const trimmedMaxRows = maxRows.trim();
+    let parsedMaxRows: number | undefined;
+    if (trimmedMaxRows !== "") {
+      const n = Number(trimmedMaxRows);
+      if (!Number.isInteger(n) || n < 1 || n > 50000) {
+        setErrorMessage(t("create.maxRowsHintBoth"));
+        return;
+      }
+      parsedMaxRows = n;
+    }
+
     const parsedMaxDownloads = Number(maxDownloads);
     const parsedTtlHours = Number(ttlHours);
-    if (
-      !Number.isInteger(parsedMaxRows) ||
-      parsedMaxRows < 1 ||
-      parsedMaxRows > maxRowsCeiling
-    ) {
-      setErrorMessage(
-        isProd ? t("create.maxRowsHintProd") : t("create.maxRowsHintNonProd"),
-      );
-      return;
-    }
     if (
       !Number.isInteger(parsedMaxDownloads) ||
       parsedMaxDownloads < 1 ||
@@ -254,7 +361,7 @@ export function CreateDataExportDialog({
         ...(isPostgres ? { schemaName: trimmedSchema } : {}),
         statement: trimmedSql,
         format,
-        maxRows: parsedMaxRows,
+        ...(parsedMaxRows !== undefined ? { maxRows: parsedMaxRows } : {}),
         maxDownloads: parsedMaxDownloads,
         ttlHours: parsedTtlHours,
         reason: trimmedReason,
@@ -279,6 +386,12 @@ export function CreateDataExportDialog({
       ? selectedTarget.connections.filter((c) => c.enabled && c.database)
       : [];
 
+  const formatDisplayLabel =
+    format === "json" ? t("create.formatJson") : t("create.formatCsv");
+  const targetDisplayLabel = selectedTarget
+    ? formatTargetOptionLabel(selectedTarget)
+    : t("create.targetPlaceholder");
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
@@ -287,7 +400,7 @@ export function CreateDataExportDialog({
           <DialogDescription>{t("create.description")}</DialogDescription>
         </DialogHeader>
 
-        {eligibleTargets.length === 0 ? (
+        {eligibleTargets.length === 0 && !resolvingDraftTarget ? (
           <div className="space-y-4 py-2">
             <p className="rounded-md border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
               {t("create.noTargets")}
@@ -304,6 +417,25 @@ export function CreateDataExportDialog({
           </div>
         ) : (
           <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+            {resolvingDraftTarget ? (
+              <div
+                role="status"
+                className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+              >
+                {t("create.resolvingDraftTarget")}
+              </div>
+            ) : null}
+
+            {draftTargetUnavailable ? (
+              <div
+                role="alert"
+                data-testid="draft-target-unavailable"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-200"
+              >
+                {t("create.draftTargetUnavailable")}
+              </div>
+            ) : null}
+
             {errorMessage ? (
               <div
                 role="alert"
@@ -327,13 +459,16 @@ export function CreateDataExportDialog({
                   onValueChange={(value) => {
                     if (value) handleTargetChange(value);
                   }}
-                  disabled={submitting}
+                  disabled={submitting || resolvingDraftTarget}
                 >
                   <SelectTrigger
                     id="data-export-target"
                     aria-label={t("create.targetLabel")}
+                    className="w-full"
                   >
-                    <SelectValue placeholder={t("create.targetPlaceholder")} />
+                    <SelectValue placeholder={t("create.targetPlaceholder")}>
+                      {targetDisplayLabel}
+                    </SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {eligibleTargets.map((target) => (
@@ -341,9 +476,7 @@ export function CreateDataExportDialog({
                         key={target.resourceId}
                         value={String(target.resourceId)}
                       >
-                        {target.resourceName} (
-                        {target.connectionContext.engine.toUpperCase()} ·{" "}
-                        {target.connectionContext.environment})
+                        {formatTargetOptionLabel(target)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -368,10 +501,13 @@ export function CreateDataExportDialog({
                     <SelectTrigger
                       id="data-export-database"
                       aria-label={t("create.databaseLabel")}
+                      className="w-full"
                     >
                       <SelectValue
                         placeholder={t("create.databasePlaceholder")}
-                      />
+                      >
+                        {databaseName || t("create.databasePlaceholder")}
+                      </SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       {pgConnections.map((conn) => (
@@ -430,8 +566,9 @@ export function CreateDataExportDialog({
                     <SelectTrigger
                       id="data-export-format"
                       aria-label={t("create.formatLabel")}
+                      className="w-full"
                     >
-                      <SelectValue />
+                      <SelectValue>{formatDisplayLabel}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="csv">
@@ -466,8 +603,9 @@ export function CreateDataExportDialog({
                   <SelectTrigger
                     id="data-export-format-pg"
                     aria-label={t("create.formatLabel")}
+                    className="w-full"
                   >
-                    <SelectValue />
+                    <SelectValue>{formatDisplayLabel}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="csv">
@@ -493,13 +631,13 @@ export function CreateDataExportDialog({
                   id="data-export-max-rows"
                   type="number"
                   min={1}
-                  max={maxRowsCeiling}
+                  max={50000}
                   step={1}
                   value={maxRows}
                   onChange={(e) => setMaxRows(e.target.value)}
+                  placeholder="5000 / 10000"
                   disabled={submitting}
                   className="tabular-nums"
-                  required
                 />
               </div>
 
@@ -547,9 +685,7 @@ export function CreateDataExportDialog({
             </div>
 
             <p className="text-xs text-muted-foreground">
-              {isProd
-                ? t("create.maxRowsHintProd")
-                : t("create.maxRowsHintNonProd")}
+              {t("create.maxRowsHintBoth")}
             </p>
 
             <div className="space-y-1.5">
@@ -604,7 +740,7 @@ export function CreateDataExportDialog({
               </Button>
               <Button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || resolvingDraftTarget}
                 aria-busy={submitting}
                 data-testid="submit-data-export"
               >

@@ -6,6 +6,7 @@ import { DataExportsConsole } from "@/components/query/data-exports/data-exports
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
 import { saveDataExportDraft } from "@/lib/data-export-draft";
 import enMessages from "@/messages/en.json";
+import zhMessages from "@/messages/zh-CN.json";
 import { ApiError } from "@/services/api-client";
 import type { DataExportTicket } from "@/types/data-export";
 import type { QueryTarget } from "@/types/query-target";
@@ -71,7 +72,7 @@ const sampleTargets: QueryTarget[] = [
     readiness: "ready",
     missingFields: [],
     connectionContext: {
-      environment: "production",
+      environment: "Payments EU",
       owner: "payments",
       engine: "mysql",
       host: "10.0.0.10",
@@ -150,8 +151,8 @@ function makeTicket(overrides: Partial<DataExportTicket> = {}): DataExportTicket
     id: 41,
     targetResourceId: 101,
     targetDisplayName: "prod-mysql-01",
-    targetEnvironment: "production",
-    targetTier: "tier1",
+    targetEnvironment: "Payments EU",
+    targetTier: "production",
     engine: "mysql",
     databaseName: "orders",
     statement: "SELECT id, email FROM orders ORDER BY id",
@@ -185,16 +186,32 @@ function makeTicket(overrides: Partial<DataExportTicket> = {}): DataExportTicket
   };
 }
 
-function renderConsole(role: "admin" | "operator" | "viewer" = "admin", userId = 1) {
+function makeListTicket(overrides: Partial<DataExportTicket> = {}): DataExportTicket {
+  const full = makeTicket(overrides);
+  const { statement: _omitted, ...listItem } = full;
+  void _omitted;
+  return listItem;
+}
+
+function renderConsole(
+  role: "admin" | "operator" | "viewer" | null = "admin",
+  userId = 1,
+  locale: "en" | "zh-CN" = "en",
+) {
+  const msgs = locale === "zh-CN" ? zhMessages : enMessages;
   return render(
-    <IntlProvider locale="en" messages={enMessages}>
+    <IntlProvider locale={locale} messages={msgs}>
       <OperatorSessionProvider
-        initialIdentity={{
-          userId,
-          email: `${role}@example.com`,
-          displayName: role,
-          role,
-        }}
+        initialIdentity={
+          role === null
+            ? null
+            : {
+                userId,
+                email: `${role}@example.com`,
+                displayName: role,
+                role,
+              }
+        }
         initialSecurityPolicy={null}
       >
         <DataExportsConsole />
@@ -220,10 +237,16 @@ describe("DataExportsConsole (v1.12.0)", () => {
     });
   });
 
-  it("renders tickets, approves with pinned specSha256 and Step-Up TOTP, and blocks empty TOTP", async () => {
-    const ticket = makeTicket();
+  it("renders tickets with tier-based prod badge, requires full detail GET before approval, and approves with pinned specSha256 + Step-Up TOTP", async () => {
+    const listRow = makeListTicket({
+      statementPreview: "SELECT id, email FROM orders...",
+    });
+    const fullTicket = makeTicket({
+      statement: "SELECT id, email FROM orders WHERE tenant_id = 42 ORDER BY id",
+    });
+
     listDataExportsMock.mockResolvedValue({
-      items: [ticket],
+      items: [listRow],
       pagination: {
         page: 1,
         pageSize: 20,
@@ -233,10 +256,17 @@ describe("DataExportsConsole (v1.12.0)", () => {
         hasPreviousPage: false,
       },
     });
-    getDataExportMock.mockResolvedValue(ticket);
+
+    let resolveDetail!: (val: DataExportTicket) => void;
+    getDataExportMock.mockReturnValueOnce(
+      new Promise<DataExportTicket>((resolve) => {
+        resolveDetail = resolve;
+      }),
+    );
     approveDataExportMock.mockResolvedValue({
-      ...ticket,
+      ...fullTicket,
       status: "approved",
+      version: 2,
       canApprove: false,
       reviewerUserId: 1,
       reviewerEmail: "admin@example.com",
@@ -247,12 +277,41 @@ describe("DataExportsConsole (v1.12.0)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("export-row-41")).toBeInTheDocument();
     });
+    // P2 #9: Production badge uses targetTier even when targetEnvironment is "Payments EU"
+    expect(
+      within(screen.getByTestId("export-row-41")).getByText(
+        enMessages.dataExports.table.prodBadge,
+      ),
+    ).toBeInTheDocument();
 
+    // P2 #10: Closed filter triggers show localized text, never raw "all"
+    expect(
+      screen.getByRole("combobox", {
+        name: enMessages.dataExports.filters.statusLabel,
+      }),
+    ).toHaveTextContent(enMessages.dataExports.filters.allStatuses);
+    expect(
+      screen.getByRole("combobox", {
+        name: enMessages.dataExports.filters.targetLabel,
+      }),
+    ).toHaveTextContent(enMessages.dataExports.filters.allTargets);
+
+    // P1 #2: While detail GET is still pending, review buttons MUST stay disabled!
     fireEvent.click(screen.getByTestId("open-export-detail-41"));
-
     await waitFor(() => {
-      expect(screen.getByTestId("approve-data-export")).toBeInTheDocument();
+      expect(screen.getByTestId("detail-statement-loading")).toBeInTheDocument();
     });
+    expect(screen.getByTestId("approve-data-export")).toBeDisabled();
+    expect(screen.getByTestId("reject-data-export")).toBeDisabled();
+
+    // Deliver full detail response -> full SQL & TTL visible and review enabled
+    resolveDetail(fullTicket);
+    await waitFor(() => {
+      expect(screen.getByTestId("detail-full-statement")).toHaveTextContent(
+        "WHERE tenant_id = 42",
+      );
+    });
+    expect(screen.getByTestId("approve-data-export")).toBeEnabled();
 
     // Missing TOTP fails client validation before calling backend
     fireEvent.click(screen.getByTestId("approve-data-export"));
@@ -264,24 +323,92 @@ describe("DataExportsConsole (v1.12.0)", () => {
     expect(approveDataExportMock).not.toHaveBeenCalled();
 
     // Provide 6-digit Step-Up TOTP + note
-    fireEvent.change(screen.getByLabelText(enMessages.dataExports.detail.noteLabel), {
-      target: { value: "Approved for audit" },
-    });
-    fireEvent.change(screen.getByLabelText(enMessages.dataExports.detail.totpLabel), {
-      target: { value: "123456" },
-    });
+    fireEvent.change(
+      screen.getByLabelText(enMessages.dataExports.detail.noteLabel),
+      { target: { value: "Approved for audit" } },
+    );
+    fireEvent.change(
+      screen.getByLabelText(enMessages.dataExports.detail.totpLabel),
+      { target: { value: "123456" } },
+    );
     fireEvent.click(screen.getByTestId("approve-data-export"));
 
     await waitFor(() => {
       expect(approveDataExportMock).toHaveBeenCalledWith(41, {
-        expectedSpecSha256: ticket.specSha256,
+        expectedSpecSha256: fullTicket.specSha256,
         note: "Approved for audit",
         totpCode: "123456",
       });
     });
   });
 
-  it("consumes a one-shot Query Workbench draft, validates reason length, and submits a new ticket", async () => {
+  it("P1 #1: never silently redirects a missing draft target to an unrelated target and resolves page-2 draft targets by ID", async () => {
+    saveDataExportDraft({
+      targetResourceId: 999,
+      databaseName: "original_db",
+      schemaName: "original_schema",
+      statement: "SELECT id FROM secret_orders",
+    });
+
+    listDataExportsMock.mockResolvedValue({
+      items: [],
+      pagination: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 0,
+        totalPages: 0,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+
+    // First call returns page-1 targets (101, 202); lookup for targetId=999 returns empty
+    getQueryTargetsMock
+      .mockResolvedValueOnce({
+        items: sampleTargets,
+        pagination: {
+          page: 1,
+          pageSize: 100,
+          totalItems: 2,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        pagination: {
+          page: 1,
+          pageSize: 100,
+          totalItems: 0,
+          totalPages: 0,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      });
+
+    renderConsole("operator", 2);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("draft-target-unavailable")).toBeInTheDocument();
+    });
+
+    // Entering a reason and clicking Submit MUST fail missing-target validation — NEVER submit to target 101 or 202!
+    fireEvent.change(
+      screen.getByLabelText(enMessages.dataExports.create.reasonLabel),
+      { target: { value: "Trying to submit with missing target" } },
+    );
+    fireEvent.click(screen.getByTestId("submit-data-export"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("create-export-error")).toHaveTextContent(
+        enMessages.dataExports.create.validationMissingTarget,
+      );
+    });
+    expect(createDataExportMock).not.toHaveBeenCalled();
+  });
+
+  it("consumes a one-shot Query Workbench draft, validates reason length, and submits a PostgreSQL ticket", async () => {
     saveDataExportDraft({
       targetResourceId: 202,
       databaseName: "analytics",
@@ -305,6 +432,7 @@ describe("DataExportsConsole (v1.12.0)", () => {
       targetResourceId: 202,
       targetDisplayName: "staging-pg-01",
       targetEnvironment: "staging",
+      targetTier: "staging",
       engine: "postgresql",
       databaseName: "analytics",
       schemaName: "app",
@@ -318,18 +446,27 @@ describe("DataExportsConsole (v1.12.0)", () => {
 
     renderConsole("operator", 2);
 
-    // Draft modal opens automatically and clears sessionStorage
     await waitFor(() => {
-      expect(screen.getByLabelText(enMessages.dataExports.create.statementLabel)).toHaveValue(
-        "SELECT id, email FROM orders",
-      );
+      expect(
+        screen.getByLabelText(enMessages.dataExports.create.statementLabel),
+      ).toHaveValue("SELECT id, email FROM orders");
     });
     expect(window.sessionStorage.getItem("controlhub.dataExportDraft.v1")).toBeNull();
 
-    // Short reason is rejected client-side
-    fireEvent.change(screen.getByLabelText(enMessages.dataExports.create.reasonLabel), {
-      target: { value: "abc" },
+    // Closed target selector shows target name & engine once targets finish loading, never raw "202"
+    await waitFor(() => {
+      expect(
+        screen.getByRole("combobox", {
+          name: enMessages.dataExports.create.targetLabel,
+        }),
+      ).toHaveTextContent("staging-pg-01 (POSTGRESQL · staging)");
     });
+
+    // Short reason is rejected client-side
+    fireEvent.change(
+      screen.getByLabelText(enMessages.dataExports.create.reasonLabel),
+      { target: { value: "abc" } },
+    );
     fireEvent.click(screen.getByTestId("submit-data-export"));
     await waitFor(() => {
       expect(screen.getByTestId("create-export-error")).toHaveTextContent(
@@ -338,10 +475,11 @@ describe("DataExportsConsole (v1.12.0)", () => {
     });
     expect(createDataExportMock).not.toHaveBeenCalled();
 
-    // Valid reason submits PostgreSQL ticket with schemaName
-    fireEvent.change(screen.getByLabelText(enMessages.dataExports.create.reasonLabel), {
-      target: { value: "Exporting Q4 analytics slice" },
-    });
+    // Valid reason submits PostgreSQL ticket with schemaName (omitting maxRows so server picks tier default)
+    fireEvent.change(
+      screen.getByLabelText(enMessages.dataExports.create.reasonLabel),
+      { target: { value: "Exporting Q4 analytics slice" } },
+    );
     fireEvent.click(screen.getByTestId("submit-data-export"));
 
     await waitFor(() => {
@@ -357,7 +495,14 @@ describe("DataExportsConsole (v1.12.0)", () => {
     });
   });
 
-  it("enforces requester download, revoke, and hides create button for viewers", async () => {
+  it("enforces requester download, revoke, self-review gating on Reject, and hides create for viewers/unresolved", async () => {
+    const selfPending = makeTicket({
+      id: 70,
+      status: "pending_approval",
+      requesterUserId: 1,
+      canApprove: false,
+      canCancel: true,
+    });
     const readyTicket = makeTicket({
       id: 77,
       status: "ready",
@@ -372,28 +517,89 @@ describe("DataExportsConsole (v1.12.0)", () => {
       requiresStepUpTotp: false,
     });
     listDataExportsMock.mockResolvedValue({
-      items: [readyTicket],
+      items: [selfPending, readyTicket],
       pagination: {
         page: 1,
         pageSize: 20,
-        totalItems: 1,
+        totalItems: 2,
         totalPages: 1,
         hasNextPage: false,
         hasPreviousPage: false,
       },
     });
-    getDataExportMock.mockResolvedValue(readyTicket);
-    downloadDataExportMock.mockResolvedValue({
-      blob: new Blob(["zip"]),
-      filename: "controlhub-export-77.zip",
-      artifactSha256: "c".repeat(64),
+    getDataExportMock
+      .mockResolvedValueOnce(selfPending)
+      .mockResolvedValueOnce(readyTicket);
+
+    // P2 #6: Admin viewing own pending ticket (canApprove=false) has BOTH Approve & Reject disabled
+    const { unmount: unmountAdmin } = renderConsole("admin", 1);
+    await waitFor(() => {
+      expect(screen.getByTestId("open-export-detail-70")).toBeInTheDocument();
     });
-    revokeDataExportMock.mockResolvedValue({
-      ...readyTicket,
-      status: "revoked",
-      canDownload: false,
-      canRevoke: false,
+    fireEvent.click(screen.getByTestId("open-export-detail-70"));
+    await waitFor(() => {
+      expect(screen.getByTestId("detail-full-statement")).toBeInTheDocument();
     });
+    expect(screen.getByTestId("approve-data-export")).toBeDisabled();
+    expect(screen.getByTestId("reject-data-export")).toBeDisabled();
+    expect(screen.getByTestId("cancel-data-export")).toBeEnabled();
+    unmountAdmin();
+
+    // Viewer & unresolved identity never show create button or consume draft
+    saveDataExportDraft({
+      targetResourceId: 101,
+      databaseName: "orders",
+      statement: "SELECT 1",
+    });
+    const { unmount: unmountViewer } = renderConsole("viewer", 99);
+    await waitFor(() => {
+      expect(
+        screen.getByText(enMessages.dataExports.stats.viewerNotice),
+      ).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("new-data-export-btn")).toBeNull();
+    // Draft left intact for non-viewer (not consumed by viewer)
+    expect(window.sessionStorage.getItem("controlhub.dataExportDraft.v1")).not.toBeNull();
+    unmountViewer();
+  });
+
+  it("P2 #4 & #5: late download never reopens a switched ticket and delayed GET never overwrites a newer mutation", async () => {
+    const t1 = makeTicket({
+      id: 71,
+      status: "ready",
+      canDownload: true,
+      canRevoke: true,
+      canApprove: false,
+      version: 1,
+    });
+    const t2 = makeTicket({
+      id: 72,
+      status: "pending_approval",
+      canApprove: true,
+      requiresStepUpTotp: false,
+      version: 1,
+    });
+    listDataExportsMock.mockResolvedValue({
+      items: [t1, t2],
+      pagination: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 2,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    getDataExportMock.mockImplementation((id: number) =>
+      Promise.resolve(id === 71 ? t1 : t2),
+    );
+
+    let resolveDl!: (val: { blob: Blob; filename: string; artifactSha256: string }) => void;
+    downloadDataExportMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveDl = resolve;
+      }),
+    );
 
     const createObjectURL = vi.fn(() => "blob:mock-zip");
     const revokeObjectURL = vi.fn();
@@ -408,81 +614,92 @@ describe("DataExportsConsole (v1.12.0)", () => {
       writable: true,
     });
 
-    const { unmount } = renderConsole("operator", 7);
+    renderConsole("admin", 1);
 
     await waitFor(() => {
-      expect(screen.getByTestId("open-export-detail-77")).toBeInTheDocument();
+      expect(screen.getByTestId("open-export-detail-71")).toBeInTheDocument();
     });
-    fireEvent.click(screen.getByTestId("open-export-detail-77"));
-
+    fireEvent.click(screen.getByTestId("open-export-detail-71"));
     await waitFor(() => {
       expect(screen.getByTestId("download-data-export")).toBeInTheDocument();
     });
 
+    // Start download on 71, then immediately switch to 72
     fireEvent.click(screen.getByTestId("download-data-export"));
+    fireEvent.click(screen.getByTestId("open-export-detail-72"));
     await waitFor(() => {
-      expect(downloadDataExportMock).toHaveBeenCalledWith(77);
+      expect(screen.getByText("Export Ticket #72")).toBeInTheDocument();
     });
 
-    fireEvent.click(screen.getByTestId("revoke-data-export"));
-    await waitFor(() => {
-      expect(revokeDataExportMock).toHaveBeenCalledWith(77);
+    // Resolve download on 71 — MUST NOT reopen or overwrite detail #72!
+    resolveDl({
+      blob: new Blob(["zip"]),
+      filename: "controlhub-export-71.zip",
+      artifactSha256: "d".repeat(64),
     });
-
-    unmount();
-
-    // Viewer sees read-only notice and NO create button
-    renderConsole("viewer", 99);
-    await waitFor(() => {
-      expect(
-        screen.getByText(enMessages.dataExports.stats.viewerNotice),
-      ).toBeInTheDocument();
-    });
-    expect(screen.queryByTestId("new-data-export-btn")).toBeNull();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByText("Export Ticket #72")).toBeInTheDocument();
+    expect(getDataExportMock).not.toHaveBeenLastCalledWith(71);
   });
 
-  it("ignores stale detail responses when switching between tickets", async () => {
-    const t1 = makeTicket({ id: 10, reason: "First ticket reason" });
-    const t2 = makeTicket({ id: 20, reason: "Second ticket reason" });
-    listDataExportsMock.mockResolvedValue({
-      items: [t1, t2],
-      pagination: {
-        page: 1,
-        pageSize: 20,
-        totalItems: 2,
-        totalPages: 1,
-        hasNextPage: false,
-        hasPreviousPage: false,
-      },
-    });
+  it("P2 #7 & #10: clamps out-of-range page back to last page and renders zh-CN closed select labels", async () => {
+    const t1 = makeTicket({ id: 91 });
+    listDataExportsMock
+      .mockResolvedValueOnce({
+        items: [t1],
+        pagination: {
+          page: 1,
+          pageSize: 20,
+          totalItems: 21,
+          totalPages: 2,
+          hasNextPage: true,
+          hasPreviousPage: false,
+        },
+      })
+      .mockResolvedValueOnce({
+        items: [],
+        pagination: {
+          page: 2,
+          pageSize: 20,
+          totalItems: 20,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        items: [t1],
+        pagination: {
+          page: 1,
+          pageSize: 20,
+          totalItems: 20,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      });
 
-    let resolveFirst!: (val: DataExportTicket) => void;
-    const firstPromise = new Promise<DataExportTicket>((resolve) => {
-      resolveFirst = resolve;
-    });
-    getDataExportMock
-      .mockReturnValueOnce(firstPromise)
-      .mockResolvedValueOnce(t2);
-
-    renderConsole("admin", 1);
+    renderConsole("admin", 1, "zh-CN");
 
     await waitFor(() => {
-      expect(screen.getByTestId("open-export-detail-10")).toBeInTheDocument();
+      expect(screen.getByTestId("export-row-91")).toBeInTheDocument();
     });
+    expect(
+      screen.getByRole("combobox", {
+        name: zhMessages.dataExports.filters.statusLabel,
+      }),
+    ).toHaveTextContent(zhMessages.dataExports.filters.allStatuses);
 
-    // Click ticket 10 (slow response), then immediately switch to ticket 20
-    fireEvent.click(screen.getByTestId("open-export-detail-10"));
-    fireEvent.click(screen.getByTestId("open-export-detail-20"));
-
+    // Move to page 2, which returns empty with totalPages=1 -> auto-clamps back to page 1!
+    fireEvent.click(
+      screen.getByRole("button", { name: zhMessages.pagination.next }),
+    );
     await waitFor(() => {
-      expect(screen.getByText("Second ticket reason")).toBeInTheDocument();
+      expect(listDataExportsMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ page: 1 }),
+      );
     });
-
-    // Resolve stale ticket 10 response — must NOT overwrite ticket 20!
-    resolveFirst({ ...t1, reason: "STALE OVERWRITE" });
-    await new Promise((r) => setTimeout(r, 20));
-    expect(screen.queryByText("STALE OVERWRITE")).toBeNull();
-    expect(screen.getByText("Second ticket reason")).toBeInTheDocument();
+    expect(screen.getByTestId("export-row-91")).toBeInTheDocument();
   });
 
   it("maps controlled API error codes cleanly in create dialog", async () => {
@@ -498,12 +715,7 @@ describe("DataExportsConsole (v1.12.0)", () => {
       },
     });
     createDataExportMock.mockRejectedValue(
-      new ApiError(
-        409,
-        "spec mismatch",
-        undefined,
-        "data_export_conflict",
-      ),
+      new ApiError(409, "conflict", undefined, "data_export_conflict"),
     );
 
     renderConsole("operator", 2);

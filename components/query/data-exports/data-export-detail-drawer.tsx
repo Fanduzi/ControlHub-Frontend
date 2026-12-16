@@ -77,22 +77,22 @@ function isPurgedTerminalStatus(status: DataExportStatus): boolean {
 type DataExportDetailDrawerProps = {
   open: boolean;
   ticket: DataExportTicket | null;
+  detailReady: boolean;
   loading: boolean;
   loadError: string | null;
   isAdmin: boolean;
-  currentUserId?: number;
   onOpenChange: (open: boolean) => void;
-  onRefresh: () => void;
+  onRefresh: (ticketId: number) => void;
   onMutated: (updated: DataExportTicket) => void;
 };
 
 export function DataExportDetailDrawer({
   open,
   ticket,
+  detailReady,
   loading,
   loadError,
   isAdmin,
-  currentUserId,
   onOpenChange,
   onRefresh,
   onMutated,
@@ -131,13 +131,15 @@ export function DataExportDetailDrawer({
     };
   }, []);
 
-  const isRequester =
-    ticket !== null &&
-    currentUserId !== undefined &&
-    ticket.requesterUserId === currentUserId;
   const showReviewSection =
     ticket !== null && ticket.status === "pending_approval" && isAdmin;
-  const canApprove = Boolean(ticket?.canApprove);
+  const fullStatementLoaded =
+    detailReady &&
+    ticket !== null &&
+    typeof ticket.statement === "string" &&
+    ticket.statement.length > 0;
+  // Backend forbids self-review (both approve AND reject) and requires full SQL inspection.
+  const canReviewNow = Boolean(fullStatementLoaded && ticket?.canApprove);
   const needsStepUpTotp = Boolean(ticket?.requiresStepUpTotp || stepUpPrompted);
   const canCancel = Boolean(ticket?.canCancel);
   const canDownload = Boolean(ticket?.canDownload);
@@ -165,6 +167,9 @@ export function DataExportDetailDrawer({
     successMsg: (updated: DataExportTicket) => string,
   ) {
     if (!ticket || actionPending) return;
+    if ((kind === "approve" || kind === "reject") && !canReviewNow) {
+      return;
+    }
     if (kind === "approve" && needsStepUpTotp) {
       if (!/^\d{6}$/.test(totpCode.trim())) {
         setActionError(t("detail.validationTotpRequired"));
@@ -229,7 +234,7 @@ export function DataExportDetailDrawer({
       if (activeTicketIdRef.current === actingId) {
         setActionFeedback(t("detail.downloadedSuccess", { filename }));
       }
-      onRefresh();
+      onRefresh(actingId);
     } catch (err) {
       if (activeTicketIdRef.current === actingId) {
         setActionError(
@@ -281,9 +286,21 @@ export function DataExportDetailDrawer({
           {loadError ? (
             <div
               role="alert"
-              className="rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-800 dark:text-rose-200"
+              data-testid="detail-load-error"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-rose-800 dark:text-rose-200"
             >
-              {loadError}
+              <span>{loadError}</span>
+              {ticket ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => onRefresh(ticket.id)}
+                  disabled={loading}
+                >
+                  {t("detail.retryLoad")}
+                </Button>
+              ) : null}
             </div>
           ) : null}
 
@@ -341,7 +358,7 @@ export function DataExportDetailDrawer({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={onRefresh}
+                    onClick={() => onRefresh(ticket.id)}
                     disabled={loading || actionPending !== null}
                   >
                     <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
@@ -394,6 +411,14 @@ export function DataExportDetailDrawer({
                 </div>
                 <div>
                   <dt className="text-muted-foreground">
+                    {t("detail.ttlHours")}
+                  </dt>
+                  <dd className="mt-0.5 font-mono tabular-nums text-foreground">
+                    {t("detail.ttlHoursValue", { hours: ticket.ttlHours })}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-muted-foreground">
                     {t("detail.artifactSize")}
                   </dt>
                   <dd className="mt-0.5 font-mono tabular-nums text-foreground">
@@ -402,14 +427,16 @@ export function DataExportDetailDrawer({
                       : "—"}
                   </dd>
                 </div>
-                <div>
-                  <dt className="text-muted-foreground">
-                    {t("detail.expiresAt")}
-                  </dt>
-                  <dd className="mt-0.5 tabular-nums text-foreground">
-                    {formatTimestamp(ticket.expiresAt)}
-                  </dd>
-                </div>
+                {ticket.expiresAt ? (
+                  <div>
+                    <dt className="text-muted-foreground">
+                      {t("detail.expiresAt")}
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums text-foreground">
+                      {formatTimestamp(ticket.expiresAt)}
+                    </dd>
+                  </div>
+                ) : null}
               </dl>
 
               <div className="space-y-1.5">
@@ -425,9 +452,22 @@ export function DataExportDetailDrawer({
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   {t("detail.statementTitle")}
                 </h3>
-                <pre className="max-h-56 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs text-foreground">
-                  {ticket.statement || ticket.statementPreview}
-                </pre>
+                {fullStatementLoaded ? (
+                  <pre
+                    data-testid="detail-full-statement"
+                    className="max-h-56 overflow-auto rounded-md border border-border bg-muted/30 p-3 font-mono text-xs text-foreground"
+                  >
+                    {ticket.statement}
+                  </pre>
+                ) : (
+                  <div
+                    role="status"
+                    data-testid="detail-statement-loading"
+                    className="rounded-md border border-dashed border-border bg-muted/20 p-3 text-xs text-muted-foreground"
+                  >
+                    {loadError ? loadError : t("detail.previewLoadingNotice")}
+                  </div>
+                )}
               </div>
 
               <div className="rounded-md border border-border bg-muted/20 p-3 text-xs">
@@ -541,7 +581,7 @@ export function DataExportDetailDrawer({
                     </p>
                   </div>
 
-                  {!canApprove && isRequester ? (
+                  {!ticket.canApprove ? (
                     <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
                       <ShieldAlert
                         className="mt-0.5 size-4 shrink-0"
@@ -564,11 +604,11 @@ export function DataExportDetailDrawer({
                       value={decisionNote}
                       onChange={(e) => setDecisionNote(e.target.value)}
                       placeholder={t("detail.notePlaceholder")}
-                      disabled={actionPending !== null}
+                      disabled={!canReviewNow || actionPending !== null}
                     />
                   </div>
 
-                  {needsStepUpTotp && canApprove ? (
+                  {needsStepUpTotp && ticket.canApprove ? (
                     <div className="space-y-1.5">
                       <label
                         htmlFor="data-export-totp-code"
@@ -584,7 +624,7 @@ export function DataExportDetailDrawer({
                         value={totpCode}
                         onChange={(e) => setTotpCode(e.target.value)}
                         placeholder={t("detail.totpPlaceholder")}
-                        disabled={actionPending !== null}
+                        disabled={!canReviewNow || actionPending !== null}
                         className="max-w-48 font-mono tabular-nums"
                       />
                       <p className="text-xs text-muted-foreground">
@@ -597,7 +637,7 @@ export function DataExportDetailDrawer({
                     <Button
                       type="button"
                       size="sm"
-                      disabled={!canApprove || actionPending !== null}
+                      disabled={!canReviewNow || actionPending !== null}
                       aria-busy={actionPending === "approve"}
                       data-testid="approve-data-export"
                       onClick={() =>
@@ -627,7 +667,7 @@ export function DataExportDetailDrawer({
                       type="button"
                       size="sm"
                       variant="destructive"
-                      disabled={actionPending !== null}
+                      disabled={!canReviewNow || actionPending !== null}
                       aria-busy={actionPending === "reject"}
                       data-testid="reject-data-export"
                       onClick={() =>

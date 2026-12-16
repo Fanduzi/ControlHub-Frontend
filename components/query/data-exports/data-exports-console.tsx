@@ -8,7 +8,7 @@ import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Select,
@@ -33,6 +33,7 @@ import type { PageInfo } from "@/types/resource";
 
 import {
   CreateDataExportDialog,
+  formatTargetOptionLabel,
   isDataExportTargetEligible,
 } from "./create-data-export-dialog";
 import {
@@ -56,17 +57,22 @@ const STATUS_FILTER_OPTIONS: readonly DataExportStatus[] = [
 
 const PAGE_SIZE = 20;
 
+function isWriterRole(role: string | undefined): boolean {
+  return role === "admin" || role === "editor" || role === "operator";
+}
+
 export function DataExportsConsole() {
   const t = useTranslations("dataExports");
   const tErrors = useTranslations("errors");
   const tPagination = useTranslations("pagination");
-  const { identity } = useOperatorSession();
+  const { identity, loading: sessionLoading } = useOperatorSession();
 
-  const isAdmin = identity?.role === "admin";
-  const isViewer = identity?.role === "viewer";
-  const currentUserId = identity?.userId;
+  const isAdmin = !sessionLoading && identity?.role === "admin";
+  const isViewer = !sessionLoading && identity?.role === "viewer";
+  const canSubmit = !sessionLoading && isWriterRole(identity?.role);
 
   const [targets, setTargets] = useState<QueryTarget[]>([]);
+  const [targetsLoaded, setTargetsLoaded] = useState(false);
   const [items, setItems] = useState<DataExportTicket[]>([]);
   const [pagination, setPagination] = useState<PageInfo>({
     page: 1,
@@ -80,6 +86,7 @@ export function DataExportsConsole() {
   const [targetFilter, setTargetFilter] = useState<string>("all");
   const [mineOnly, setMineOnly] = useState(false);
   const [page, setPage] = useState(1);
+  const [listRefreshTick, setListRefreshTick] = useState(0);
 
   const [loading, setLoading] = useState(true);
   const [listError, setListError] = useState<string | null>(null);
@@ -92,6 +99,9 @@ export function DataExportsConsole() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [selectedTicket, setSelectedTicket] =
     useState<DataExportTicket | null>(null);
+  const [detailLoadedForId, setDetailLoadedForId] = useState<number | null>(
+    null,
+  );
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -105,22 +115,30 @@ export function DataExportsConsole() {
     [targets],
   );
 
+  const triggerListRefresh = useCallback(() => {
+    setListRefreshTick((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     const controller = new AbortController();
     void getQueryTargets({ pageSize: 100 }, { signal: controller.signal })
       .then((res) => {
         if (!controller.signal.aborted) {
           setTargets(res.items);
+          setTargetsLoaded(true);
         }
       })
       .catch(() => {
-        // Non-fatal: target filter still works by server response.
+        if (!controller.signal.aborted) {
+          setTargetsLoaded(true);
+        }
       });
     return () => controller.abort();
   }, []);
 
+  // Consume one-shot workbench draft ONLY after identity resolves to a writer role.
   useEffect(() => {
-    if (draftConsumedRef.current || isViewer) {
+    if (sessionLoading || !canSubmit || draftConsumedRef.current) {
       return;
     }
     draftConsumedRef.current = true;
@@ -129,50 +147,63 @@ export function DataExportsConsole() {
       setPendingDraft(draft);
       setCreateOpen(true);
     }
-  }, [isViewer]);
+  }, [sessionLoading, canSubmit]);
 
-  const loadList = useCallback(async () => {
+  // Close create dialog automatically if operator role loses write permission.
+  useEffect(() => {
+    if (!canSubmit && createOpen) {
+      setCreateOpen(false);
+      setPendingDraft(null);
+    }
+  }, [canSubmit, createOpen]);
+
+  useEffect(() => {
+    const controller = new AbortController();
     const gen = ++listReqGenRef.current;
     setLoading(true);
     setListError(null);
-    try {
-      const res = await listDataExports({
-        status:
-          statusFilter !== "all"
-            ? (statusFilter as DataExportStatus)
-            : undefined,
-        targetResourceId:
-          targetFilter !== "all" ? Number(targetFilter) : undefined,
-        mine: mineOnly ? true : undefined,
-        page,
-        pageSize: PAGE_SIZE,
-      });
-      if (listReqGenRef.current !== gen) return;
-      setItems(res.items);
-      setPagination(res.pagination);
-    } catch (err) {
-      if (listReqGenRef.current !== gen) return;
-      setListError(
-        controlledErrorCopy(tErrors, err instanceof ApiError ? err : {}),
-      );
-    } finally {
-      if (listReqGenRef.current === gen) {
+    void listDataExports({
+      status:
+        statusFilter !== "all"
+          ? (statusFilter as DataExportStatus)
+          : undefined,
+      targetResourceId:
+        targetFilter !== "all" ? Number(targetFilter) : undefined,
+      mine: mineOnly ? true : undefined,
+      page,
+      pageSize: PAGE_SIZE,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (controller.signal.aborted || listReqGenRef.current !== gen) return;
+        // Clamp out-of-range page (e.g. removing the last row on page 2) instead
+        // of stranding the operator on an empty page with hidden pagination.
+        if (
+          res.items.length === 0 &&
+          res.pagination.totalPages > 0 &&
+          page > res.pagination.totalPages
+        ) {
+          setPage(res.pagination.totalPages);
+          return;
+        }
+        setItems(res.items);
+        setPagination(res.pagination);
         setLoading(false);
-      }
-    }
-  }, [statusFilter, targetFilter, mineOnly, page, tErrors]);
+      })
+      .catch((err) => {
+        if (controller.signal.aborted || listReqGenRef.current !== gen) return;
+        setListError(
+          controlledErrorCopy(tErrors, err instanceof ApiError ? err : {}),
+        );
+        setLoading(false);
+      });
 
-  useEffect(() => {
-    void loadList();
-  }, [loadList]);
+    return () => controller.abort();
+  }, [statusFilter, targetFilter, mineOnly, page, listRefreshTick, tErrors]);
 
-  const loadDetail = useCallback(
-    async (id: number, seed?: DataExportTicket) => {
-      selectedIdRef.current = id;
-      setSelectedId(id);
-      if (seed) {
-        setSelectedTicket(seed);
-      }
+  const fetchDetailForActive = useCallback(
+    async (id: number) => {
+      if (selectedIdRef.current !== id) return;
       const gen = ++detailReqGenRef.current;
       setDetailLoading(true);
       setDetailError(null);
@@ -181,7 +212,13 @@ export function DataExportsConsole() {
         if (detailReqGenRef.current !== gen || selectedIdRef.current !== id) {
           return;
         }
-        setSelectedTicket(fresh);
+        setSelectedTicket((prev) => {
+          if (prev && prev.id === fresh.id && fresh.version < prev.version) {
+            return prev;
+          }
+          return fresh;
+        });
+        setDetailLoadedForId(id);
       } catch (err) {
         if (detailReqGenRef.current !== gen || selectedIdRef.current !== id) {
           return;
@@ -198,8 +235,36 @@ export function DataExportsConsole() {
     [tErrors],
   );
 
-  // Gentle auto-refresh when viewing an approved/running ticket so the operator
-  // observes the background worker transition into ready/failed automatically.
+  const openDetail = useCallback(
+    (id: number, seed?: DataExportTicket) => {
+      selectedIdRef.current = id;
+      setSelectedId(id);
+      const seedHasFullStatement =
+        seed !== undefined &&
+        typeof seed.statement === "string" &&
+        seed.statement.length > 0;
+      setSelectedTicket(seed ?? null);
+      setDetailLoadedForId(seedHasFullStatement ? id : null);
+      setDetailError(null);
+      void fetchDetailForActive(id);
+    },
+    [fetchDetailForActive],
+  );
+
+  // Refresh detail ONLY if the operator is still viewing that exact ticket,
+  // while always refreshing the list under current active filters/page.
+  const refreshDetailIfStillOpen = useCallback(
+    (expectedId: number) => {
+      triggerListRefresh();
+      if (selectedIdRef.current === expectedId) {
+        void fetchDetailForActive(expectedId);
+      }
+    },
+    [fetchDetailForActive, triggerListRefresh],
+  );
+
+  // Sequential polling (schedules next tick only AFTER prior GET settles) so slow
+  // responses never pile up or discard each other while ticket is approved/running.
   const selectedStatus = selectedTicket?.status;
   useEffect(() => {
     if (
@@ -208,12 +273,28 @@ export function DataExportsConsole() {
     ) {
       return;
     }
-    const timer = window.setInterval(() => {
-      void loadDetail(selectedId);
-      void loadList();
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [selectedId, selectedStatus, loadDetail, loadList]);
+    let cancelled = false;
+    let timerId: number | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      timerId = window.setTimeout(async () => {
+        if (cancelled || selectedIdRef.current !== selectedId) return;
+        await fetchDetailForActive(selectedId);
+        if (cancelled || selectedIdRef.current !== selectedId) return;
+        triggerListRefresh();
+        scheduleNext();
+      }, 3000);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) {
+        window.clearTimeout(timerId);
+      }
+    };
+  }, [selectedId, selectedStatus, fetchDetailForActive, triggerListRefresh]);
 
   const pendingCount = useMemo(
     () => items.filter((item) => item.status === "pending_approval").length,
@@ -230,6 +311,7 @@ export function DataExportsConsole() {
       detailReqGenRef.current += 1;
       setSelectedId(null);
       setSelectedTicket(null);
+      setDetailLoadedForId(null);
       setDetailError(null);
       setDetailLoading(false);
     }
@@ -239,8 +321,8 @@ export function DataExportsConsole() {
     setPendingDraft(null);
     setBannerMessage(t("create.submittedSuccess", { id: created.id }));
     setPage(1);
-    void loadList();
-    void loadDetail(created.id, created);
+    triggerListRefresh();
+    openDetail(created.id, created);
   }
 
   function handleTicketMutated(updated: DataExportTicket) {
@@ -248,10 +330,38 @@ export function DataExportsConsole() {
       prev.map((item) => (item.id === updated.id ? updated : item)),
     );
     if (selectedIdRef.current === updated.id) {
-      setSelectedTicket(updated);
+      // Invalidate any older in-flight detail GET so it cannot overwrite this mutation.
+      detailReqGenRef.current += 1;
+      setDetailLoading(false);
+      setDetailError(null);
+      setSelectedTicket((prev) => {
+        if (prev && prev.id === updated.id && updated.version < prev.version) {
+          return prev;
+        }
+        return updated;
+      });
+      if (typeof updated.statement === "string" && updated.statement.length > 0) {
+        setDetailLoadedForId(updated.id);
+      }
     }
-    void loadList();
+    triggerListRefresh();
   }
+
+  const statusFilterLabel =
+    statusFilter === "all"
+      ? t("filters.allStatuses")
+      : t(`status.${statusFilter as DataExportStatus}`);
+
+  const selectedFilterTarget = useMemo(
+    () =>
+      eligibleTargets.find(
+        (target) => String(target.resourceId) === targetFilter,
+      ),
+    [eligibleTargets, targetFilter],
+  );
+  const targetFilterLabel = selectedFilterTarget
+    ? formatTargetOptionLabel(selectedFilterTarget)
+    : t("filters.allTargets");
 
   return (
     <div className="space-y-6">
@@ -261,26 +371,24 @@ export function DataExportsConsole() {
         description={t("description")}
         actions={
           <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              render={<Link href="/query" />}
+            <Link
+              href="/query"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
             >
               <Terminal className="mr-1.5 size-3.5" aria-hidden />
               {t("actions.openWorkbench")}
-            </Button>
+            </Link>
             <Button
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void loadList()}
+              onClick={triggerListRefresh}
               disabled={loading}
             >
               <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
               {t("actions.refresh")}
             </Button>
-            {!isViewer ? (
+            {canSubmit ? (
               <Button
                 type="button"
                 size="sm"
@@ -366,8 +474,9 @@ export function DataExportsConsole() {
             <SelectTrigger
               id="export-filter-status"
               aria-label={t("filters.statusLabel")}
+              className="w-full"
             >
-              <SelectValue />
+              <SelectValue>{statusFilterLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t("filters.allStatuses")}</SelectItem>
@@ -399,8 +508,9 @@ export function DataExportsConsole() {
             <SelectTrigger
               id="export-filter-target"
               aria-label={t("filters.targetLabel")}
+              className="w-full"
             >
-              <SelectValue />
+              <SelectValue>{targetFilterLabel}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">{t("filters.allTargets")}</SelectItem>
@@ -409,7 +519,7 @@ export function DataExportsConsole() {
                   key={target.resourceId}
                   value={String(target.resourceId)}
                 >
-                  {target.resourceName} ({target.connectionContext.engine})
+                  {formatTargetOptionLabel(target)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -445,7 +555,7 @@ export function DataExportsConsole() {
           description={t("table.emptyDescription")}
           icon={<Download className="size-8" aria-hidden />}
           action={
-            !isViewer ? (
+            canSubmit ? (
               <Button
                 type="button"
                 size="sm"
@@ -484,9 +594,7 @@ export function DataExportsConsole() {
             </thead>
             <tbody className="divide-y divide-border">
               {items.map((ticket) => {
-                const isProd =
-                  ticket.targetEnvironment.toLowerCase() === "production" ||
-                  ticket.targetEnvironment.toLowerCase() === "prod";
+                const isProd = ticket.targetTier === "production";
                 return (
                   <tr
                     key={ticket.id}
@@ -574,7 +682,7 @@ export function DataExportsConsole() {
                         size="sm"
                         variant="outline"
                         data-testid={`open-export-detail-${ticket.id}`}
-                        onClick={() => void loadDetail(ticket.id, ticket)}
+                        onClick={() => openDetail(ticket.id, ticket)}
                       >
                         {t("actions.viewDetail")}
                       </Button>
@@ -615,33 +723,31 @@ export function DataExportsConsole() {
         </div>
       )}
 
-      <CreateDataExportDialog
-        open={createOpen}
-        onOpenChange={(nextOpen) => {
-          setCreateOpen(nextOpen);
-          if (!nextOpen) {
-            setPendingDraft(null);
-          }
-        }}
-        targets={targets}
-        initialDraft={pendingDraft}
-        onCreated={handleTicketCreated}
-      />
+      {canSubmit ? (
+        <CreateDataExportDialog
+          open={createOpen}
+          onOpenChange={(nextOpen) => {
+            setCreateOpen(nextOpen);
+            if (!nextOpen) {
+              setPendingDraft(null);
+            }
+          }}
+          targets={targets}
+          targetsLoaded={targetsLoaded}
+          initialDraft={pendingDraft}
+          onCreated={handleTicketCreated}
+        />
+      ) : null}
 
       <DataExportDetailDrawer
         open={selectedId !== null}
         ticket={selectedTicket}
+        detailReady={selectedId !== null && detailLoadedForId === selectedId}
         loading={detailLoading}
         loadError={detailError}
         isAdmin={isAdmin}
-        currentUserId={currentUserId}
         onOpenChange={handleCloseDrawer}
-        onRefresh={() => {
-          if (selectedId !== null) {
-            void loadDetail(selectedId);
-            void loadList();
-          }
-        }}
+        onRefresh={refreshDetailIfStillOpen}
         onMutated={handleTicketMutated}
       />
     </div>

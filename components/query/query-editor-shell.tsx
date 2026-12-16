@@ -697,8 +697,10 @@ export function QueryEditorShell({
                   onFormat={isNativeCommandTarget ? undefined : () => void execution.handleFormat()}
                   onRequestExport={
                     !execution.templateMode &&
-                    actions?.explain === true &&
-                    operatorIdentity?.role !== "viewer" &&
+                    actions?.run === true &&
+                    (operatorIdentity?.role === "admin" ||
+                      operatorIdentity?.role === "editor" ||
+                      operatorIdentity?.role === "operator") &&
                     activeWorksheet.statement.trim() !== "" &&
                     (worksheetTarget?.connectionContext.engine === "mysql" ||
                       worksheetTarget?.connectionContext.engine === "tidb" ||
