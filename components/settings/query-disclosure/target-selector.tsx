@@ -9,11 +9,15 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import { cn } from "@/lib/utils";
 import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";
 
 type DisclosureTargetSelectorProps = {
   readonly targetList: readonly QueryTarget[];
+  readonly readyCount?: number;
+  readonly readyOnly?: boolean;
+  readonly onToggleReadyOnly?: () => void;
   readonly selectedTarget: QueryTarget | undefined;
   readonly targetSearch: string;
   readonly targetPageInfo: PageInfo;
@@ -26,6 +30,9 @@ type DisclosureTargetSelectorProps = {
 
 export function DisclosureTargetSelector({
   targetList,
+  readyCount = 0,
+  readyOnly = false,
+  onToggleReadyOnly,
   selectedTarget,
   targetSearch,
   targetPageInfo,
@@ -39,14 +46,36 @@ export function DisclosureTargetSelector({
   const tCommon = useTranslations("common");
 
   return (
-    <div className="flex items-center gap-3">
+    <div className="flex flex-wrap items-start gap-3">
       <label
         htmlFor="disclosure-target-select"
-        className="text-sm font-medium text-foreground"
+        className="pt-1.5 text-sm font-medium text-foreground"
       >
         {t("targetLabel")}
       </label>
-      <div className="w-[280px] space-y-2">
+      <div className="w-[340px] max-w-full space-y-2">
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-muted-foreground">
+            {t("readyTargetSummary", { count: readyCount })}
+          </span>
+          {onToggleReadyOnly ? (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={readyOnly}
+              data-testid="disclosure-ready-only-toggle"
+              onClick={onToggleReadyOnly}
+              className={cn(
+                "rounded-md border px-2 py-0.5 text-xs font-medium transition-colors",
+                readyOnly
+                  ? "border-emerald-600/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                  : "border-border bg-background text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t("readyOnlyToggle")}
+            </button>
+          ) : null}
+        </div>
         <Command shouldFilter={false} className="rounded-lg border border-input">
           <CommandInput
             id="disclosure-target-select"
@@ -62,17 +91,40 @@ export function DisclosureTargetSelector({
                 {tCommon("noResults")}
               </p>
             ) : (
-              targetList.map((target) => (
-                <CommandItem
-                  key={target.resourceId}
-                  value={target.displayName}
-                  forceMount
-                  onSelect={() => onSelectTarget(target.resourceId)}
-                  className="cursor-default rounded px-2 py-1.5 text-sm data-[selected=true]:bg-muted"
-                >
-                  {target.displayName}
-                </CommandItem>
-              ))
+              targetList.map((target) => {
+                const isReady = target.readiness === "ready";
+                const isSelected = selectedTarget?.resourceId === target.resourceId;
+                return (
+                  <CommandItem
+                    key={target.resourceId}
+                    value={target.displayName}
+                    forceMount
+                    onSelect={() => onSelectTarget(target.resourceId)}
+                    className={cn(
+                      "flex cursor-default items-center justify-between gap-2 rounded px-2 py-1.5 text-sm data-[selected=true]:bg-muted",
+                      isSelected && "bg-primary/10 font-medium text-foreground",
+                    )}
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span
+                        aria-hidden="true"
+                        title={isReady ? t("targetReadyHint") : t("targetNotReadyHint")}
+                        className={cn(
+                          "size-2 shrink-0 rounded-full",
+                          isReady ? "bg-emerald-500" : "bg-muted-foreground/40",
+                        )}
+                      />
+                      <span className="truncate">{target.displayName}</span>
+                    </span>
+                    <span
+                      aria-hidden="true"
+                      className="shrink-0 font-mono text-[10px] uppercase text-muted-foreground"
+                    >
+                      {target.connectionContext.engine}
+                    </span>
+                  </CommandItem>
+                );
+              })
             )}
           </CommandList>
         </Command>

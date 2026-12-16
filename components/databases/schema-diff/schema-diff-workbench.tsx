@@ -625,10 +625,16 @@ export function SchemaDiffWorkbench() {
     });
     setDraftError(null);
     setDraftTitle(
-      `Schema diff: ${stmt.operationKind} on ${stmt.tableName}`.slice(0, 240),
+      t("draftAtomicTitle", {
+        operation: stmt.operationKind,
+        table: stmt.tableName,
+      }).slice(0, 240),
     );
     setDraftDescription(
-      `Synthesized from live Schema Diff (${diffResult.source.database} -> ${diffResult.target.database}).`,
+      t("draftAtomicDescription", {
+        source: diffResult.source.database,
+        target: diffResult.target.database,
+      }),
     );
     setDraftRollbackPlan("");
     setDraftRiskLevel(stmt.risky ? "high" : "medium");
@@ -657,10 +663,15 @@ export function SchemaDiffWorkbench() {
     });
     setDraftError(null);
     setDraftTitle(
-      `Schema diff: combined ALTER on ${td.tableName}`.slice(0, 240),
+      t("draftCombinedTitle", {
+        table: td.tableName,
+      }).slice(0, 240),
     );
     setDraftDescription(
-      `Combined per-table repair ALTER synthesized from live Schema Diff (${diffResult.source.database} -> ${diffResult.target.database}).`,
+      t("draftCombinedDescription", {
+        source: diffResult.source.database,
+        target: diffResult.target.database,
+      }),
     );
     setDraftRollbackPlan("");
     setDraftRiskLevel(

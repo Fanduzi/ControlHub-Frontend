@@ -13,12 +13,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
+import { listChangeSqlPrechecks } from "@/services/change-sql-prechecks";
 import {
   compileChangeSQLExecutionPlan,
   listDBExecutionCredentials,
   sqlExecutionQueryKeys,
 } from "@/services/sql-execution";
-import type { ChangeRequest } from "@/types/change";
+import type { ChangeRequest, ChangeType } from "@/types/change";
 import {
   getCompatibleModesForEngine,
   isDmlExecutionMode,
@@ -45,6 +46,33 @@ function parseOptionalInt(value: string): number | undefined {
   if (!trimmed) return undefined;
   const parsed = Number(trimmed);
   return Number.isSafeInteger(parsed) ? parsed : undefined;
+}
+
+export function defaultSqlExecModeForChange(
+  changeType: ChangeType,
+  engine?: string | null,
+  allowedModes?: readonly SQLExecMode[],
+): SQLExecMode {
+  const normalizedEngine = (engine ?? "").trim().toLowerCase();
+  const isDdl = changeType === "database_ddl";
+  const preferred: SQLExecMode = isDdl
+    ? normalizedEngine === "postgresql"
+      ? "pg_safe_ddl"
+      : normalizedEngine === "tidb"
+        ? "tidb_native_ddl"
+        : "mysql_inplace"
+    : "dml_single_tx";
+
+  if (!allowedModes || allowedModes.length === 0) {
+    return preferred;
+  }
+  if (allowedModes.includes(preferred)) {
+    return preferred;
+  }
+  const matchingCategory = allowedModes.find((mode) =>
+    isDdl ? !isDmlExecutionMode(mode) : isDmlExecutionMode(mode),
+  );
+  return matchingCategory ?? allowedModes[0]!;
 }
 
 export function SqlExecPlanCard({
@@ -81,11 +109,45 @@ export function SqlExecPlanCard({
     });
   }, [credsQuery.data?.items, change.resourceId]);
 
+  const prechecksQuery = useQuery({
+    queryKey: ["change-sql-prechecks", change.id, 1],
+    enabled: canMutate && isDraft && latestPrecheck !== null,
+    queryFn: ({ signal }) =>
+      listChangeSqlPrechecks(change.id, { page: 1, pageSize: 20 }, { signal }),
+    retry: false,
+  });
+
+  const latestFullPrecheck = useMemo(() => {
+    const items = prechecksQuery.data?.items ?? [];
+    if (!latestPrecheck) return null;
+    return items.find((item) => item.id === latestPrecheck.id) ?? items[0] ?? null;
+  }, [prechecksQuery.data?.items, latestPrecheck]);
+
+  const precheckDatabase = (
+    latestFullPrecheck?.databaseName ||
+    latestFullPrecheck?.impact?.databaseName ||
+    ""
+  ).trim();
+  const precheckSchema = (
+    latestFullPrecheck?.schemaName ||
+    latestFullPrecheck?.impact?.schemaName ||
+    ""
+  ).trim();
+  const precheckEngine =
+    latestFullPrecheck?.impact?.targetEngine ??
+    latestFullPrecheck?.engine ??
+    latestPrecheck?.engine ??
+    null;
+
   const [credentialId, setCredentialId] = useState("");
-  const [databaseName, setDatabaseName] = useState("");
-  const [schemaName, setSchemaName] = useState("");
-  const [executionMode, setExecutionMode] =
-    useState<SQLExecMode>("dml_single_tx");
+  const [databaseName, setDatabaseName] = useState(precheckDatabase);
+  const [schemaName, setSchemaName] = useState(precheckSchema);
+  const [executionMode, setExecutionMode] = useState<SQLExecMode>(() =>
+    defaultSqlExecModeForChange(change.changeType, precheckEngine),
+  );
+  const userTouchedDbRef = useRef(false);
+  const userTouchedSchemaRef = useRef(false);
+  const userTouchedModeRef = useRef(false);
   const [inlineSql, setInlineSql] = useState("");
   const [maxAffectedRows, setMaxAffectedRows] = useState("1000");
   const [statementTimeoutSec, setStatementTimeoutSec] = useState("30");
@@ -108,6 +170,9 @@ export function SqlExecPlanCard({
   const compileAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
+    userTouchedDbRef.current = false;
+    userTouchedSchemaRef.current = false;
+    userTouchedModeRef.current = false;
     return () => {
       compileGenRef.current += 1;
       compileAbortRef.current?.abort();
@@ -122,6 +187,34 @@ export function SqlExecPlanCard({
     [matchingCredentials, credentialId],
   );
 
+  // Hydrate database/schema/mode from the latest attached precheck while untouched.
+  useEffect(() => {
+    if (!isDraft) return;
+    if (!userTouchedDbRef.current && precheckDatabase) {
+      setDatabaseName(precheckDatabase);
+    }
+    if (!userTouchedSchemaRef.current && precheckSchema) {
+      setSchemaName(precheckSchema);
+    }
+    if (!userTouchedModeRef.current) {
+      const targetEngine = selectedCred?.engine ?? precheckEngine;
+      setExecutionMode(
+        defaultSqlExecModeForChange(
+          change.changeType,
+          targetEngine,
+          selectedCred?.allowedModes,
+        ),
+      );
+    }
+  }, [
+    isDraft,
+    change.changeType,
+    precheckDatabase,
+    precheckSchema,
+    precheckEngine,
+    selectedCred,
+  ]);
+
   // Auto-select first matching credential when loaded and untouched
   useEffect(() => {
     if (!isDraft || credentialId !== "" || matchingCredentials.length === 0) {
@@ -129,16 +222,35 @@ export function SqlExecPlanCard({
     }
     const first = matchingCredentials[0]!;
     setCredentialId(String(first.id));
-    if (!databaseName && first.allowedDatabases.length > 0) {
-      setDatabaseName(first.allowedDatabases[0]!);
+    if (!userTouchedDbRef.current) {
+      if (
+        precheckDatabase &&
+        (first.allowedDatabases.length === 0 ||
+          first.allowedDatabases.includes(precheckDatabase))
+      ) {
+        setDatabaseName(precheckDatabase);
+      } else if (!databaseName && first.allowedDatabases.length > 0) {
+        setDatabaseName(first.allowedDatabases[0]!);
+      }
     }
-    if (
-      first.allowedModes.length > 0 &&
-      !first.allowedModes.includes(executionMode)
-    ) {
-      setExecutionMode(first.allowedModes[0]!);
+    if (!userTouchedModeRef.current) {
+      setExecutionMode(
+        defaultSqlExecModeForChange(
+          change.changeType,
+          first.engine || precheckEngine,
+          first.allowedModes,
+        ),
+      );
     }
-  }, [isDraft, credentialId, matchingCredentials, databaseName, executionMode]);
+  }, [
+    isDraft,
+    credentialId,
+    matchingCredentials,
+    databaseName,
+    precheckDatabase,
+    precheckEngine,
+    change.changeType,
+  ]);
 
   const availableModes = useMemo<readonly SQLExecMode[]>(() => {
     if (selectedCred) {
@@ -341,14 +453,27 @@ export function SqlExecPlanCard({
                       (c) => String(c.id) === nextId,
                     );
                     if (nextCred) {
-                      if (nextCred.allowedDatabases.length > 0) {
+                      if (
+                        !userTouchedDbRef.current &&
+                        precheckDatabase &&
+                        (nextCred.allowedDatabases.length === 0 ||
+                          nextCred.allowedDatabases.includes(precheckDatabase))
+                      ) {
+                        setDatabaseName(precheckDatabase);
+                      } else if (nextCred.allowedDatabases.length > 0) {
                         setDatabaseName(nextCred.allowedDatabases[0]!);
                       }
                       if (
                         nextCred.allowedModes.length > 0 &&
                         !nextCred.allowedModes.includes(executionMode)
                       ) {
-                        setExecutionMode(nextCred.allowedModes[0]!);
+                        setExecutionMode(
+                          defaultSqlExecModeForChange(
+                            change.changeType,
+                            nextCred.engine || precheckEngine,
+                            nextCred.allowedModes,
+                          ),
+                        );
                       }
                     }
                   }}
@@ -398,9 +523,10 @@ export function SqlExecPlanCard({
                 data-testid="sql-exec-plan-mode-select"
                 aria-label={t("modeLabel")}
                 value={executionMode}
-                onChange={(e) =>
-                  setExecutionMode(e.target.value as SQLExecMode)
-                }
+                onChange={(e) => {
+                  userTouchedModeRef.current = true;
+                  setExecutionMode(e.target.value as SQLExecMode);
+                }}
                 disabled={submitting}
                 className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
               >
@@ -421,7 +547,10 @@ export function SqlExecPlanCard({
                 aria-label={t("databaseLabel")}
                 list={`sql-exec-dbs-${change.id}`}
                 value={databaseName}
-                onChange={(e) => setDatabaseName(e.target.value)}
+                onChange={(e) => {
+                  userTouchedDbRef.current = true;
+                  setDatabaseName(e.target.value);
+                }}
                 placeholder={t("databasePlaceholder")}
                 disabled={submitting}
                 className="h-8 text-xs"
@@ -444,7 +573,10 @@ export function SqlExecPlanCard({
                   data-testid="sql-exec-plan-schema-input"
                   aria-label={t("schemaLabel")}
                   value={schemaName}
-                  onChange={(e) => setSchemaName(e.target.value)}
+                  onChange={(e) => {
+                    userTouchedSchemaRef.current = true;
+                    setSchemaName(e.target.value);
+                  }}
                   placeholder={t("schemaPlaceholder")}
                   disabled={submitting}
                   className="h-8 text-xs"

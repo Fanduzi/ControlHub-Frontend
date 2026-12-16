@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "use-intl";
-import { Lock, TriangleAlert } from "lucide-react";
+import { Lock, Shield, TriangleAlert } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
@@ -9,6 +9,8 @@ import { executeErrorCopyCode } from "@/components/query/query-result-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { buildQueryErrorContext } from "@/lib/agent-context";
+import { useAdminRole } from "@/lib/auth-role";
+import Link from "@/lib/link";
 import { QueryExecuteError, isRetryableControlledErrorCode } from "@/services/query-executions";
 
 export function ExecuteErrorPanel({
@@ -33,8 +35,20 @@ export function ExecuteErrorPanel({
   templateMode?: boolean;
 }) {
   const t = useTranslations("queryWorkbench");
+  const isAdmin = useAdminRole();
   const copyCode = executeErrorCopyCode(error.code);
   const showRetry = isRetryableControlledErrorCode(error.code);
+  const isDisclosureBlocked = error.code === "query_result_disclosure_blocked";
+  const disclosureHref = (() => {
+    const params = new URLSearchParams({
+      targetId: String(targetId),
+      catalog: "1",
+    });
+    if (database && database.trim()) {
+      params.set("database", database.trim());
+    }
+    return `/settings/query-disclosure-policies?${params.toString()}`;
+  })();
   const validationCopy =
     engine === "redis"
       ? "editor.redisValidationFailed"
@@ -53,7 +67,27 @@ export function ExecuteErrorPanel({
           ? t(validationCopy)
           : t(`error.${copyCode}`)}
       </p>
-      <div className="flex flex-wrap items-start gap-2">
+      {isDisclosureBlocked ? (
+        <p
+          data-testid="query-error-disclosure-hint"
+          className="text-xs leading-5 text-muted-foreground"
+        >
+          {isAdmin === true
+            ? t("error.disclosureBlockedAdminHint")
+            : t("error.disclosureBlockedNonAdminHint")}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        {isDisclosureBlocked && isAdmin === true ? (
+          <Link
+            href={disclosureHref}
+            data-testid="query-error-configure-disclosure"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            <Shield className="size-3.5 shrink-0 text-primary" aria-hidden />
+            {t("error.configureDisclosurePolicies")}
+          </Link>
+        ) : null}
         {showRetry ? (
           <Button type="button" size="sm" variant="outline" onClick={onRetry}>
             {t("error.retry")}

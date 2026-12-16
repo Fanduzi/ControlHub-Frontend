@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { AlertTriangle, CheckCircle2, Loader2, Shield } from "lucide-react";
 
@@ -69,15 +69,38 @@ export function QueryDisclosureSettings({
   const [targetPageInfo, setTargetPageInfo] = useState<PageInfo>(pageInfo);
   const [prevServerProps, setPrevServerProps] = useState({ targets, pageInfo });
   const [targetSearch, setTargetSearch] = useState("");
+  const [readyOnly, setReadyOnly] = useState(false);
   if (prevServerProps.targets !== targets || prevServerProps.pageInfo !== pageInfo) {
     setPrevServerProps({ targets, pageInfo });
     setTargetList(targets);
     setTargetPageInfo(pageInfo);
     setTargetSearch("");
   }
+  const displayedTargets = useMemo(() => {
+    const ordered = [...targetList].sort((a, b) => {
+      if (initialTargetId !== undefined) {
+        if (a.resourceId === initialTargetId && b.resourceId !== initialTargetId) {
+          return -1;
+        }
+        if (b.resourceId === initialTargetId && a.resourceId !== initialTargetId) {
+          return 1;
+        }
+      }
+      const aReady = a.readiness === "ready" ? 0 : 1;
+      const bReady = b.readiness === "ready" ? 0 : 1;
+      return aReady - bReady;
+    });
+    return readyOnly
+      ? ordered.filter((target) => target.readiness === "ready")
+      : ordered;
+  }, [targetList, readyOnly, initialTargetId]);
+  const readyCount = useMemo(
+    () => targetList.filter((target) => target.readiness === "ready").length,
+    [targetList],
+  );
   const selectedTargetId =
     explicitSelectedTargetId ??
-    (isAdmin && targetList.length > 0 ? targetList[0].resourceId : null);
+    (isAdmin && displayedTargets.length > 0 ? displayedTargets[0].resourceId : null);
   const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetLoadError, setTargetLoadError] = useState<string | null>(null);
 
@@ -343,7 +366,10 @@ export function QueryDisclosureSettings({
       )}
 
       <DisclosureTargetSelector
-        targetList={targetList}
+        targetList={displayedTargets}
+        readyCount={readyCount}
+        readyOnly={readyOnly}
+        onToggleReadyOnly={() => setReadyOnly((prev) => !prev)}
         selectedTarget={selectedTarget}
         targetSearch={targetSearch}
         targetPageInfo={targetPageInfo}
