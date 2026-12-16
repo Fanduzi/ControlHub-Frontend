@@ -10,7 +10,11 @@ import {
   useSchemaCatalogVersion,
   type SchemaCatalog,
 } from "@/lib/schema-catalog";
-import type { Worksheet, WorksheetSession } from "@/lib/worksheet-session";
+import {
+  DEFAULT_STATEMENT,
+  type Worksheet,
+  type WorksheetSession,
+} from "@/lib/worksheet-session";
 import type { ObjectSummary } from "@/types/query-schema";
 import type { QueryTarget } from "@/types/query-target";
 
@@ -24,6 +28,7 @@ export function useEditorSchemaMetadata({
   pendingInsertEvent,
   onInsertConsumed,
   onActiveDatabaseChange,
+  workspaceHydrated = true,
 }: {
   session: WorksheetSession;
   schemaStore: SchemaCatalog;
@@ -34,6 +39,7 @@ export function useEditorSchemaMetadata({
   pendingInsertEvent?: { id: number; object: ObjectSummary } | null;
   onInsertConsumed?: () => void;
   onActiveDatabaseChange?: (database: string | null) => void;
+  workspaceHydrated?: boolean;
 }) {
   const [metadataRetryKey, setMetadataRetryKey] = useState(0);
   const catalogVersion = useSchemaCatalogVersion(schemaStore);
@@ -153,16 +159,53 @@ export function useEditorSchemaMetadata({
     worksheetTarget?.availableActions.run,
   ]);
 
+  // Track worksheets whose previously bound PG database vanished so sole-DB
+  // auto-selection never overrides reconcileConnection or enters a render loop.
+  const reconciledRemovedRef = useRef<Set<string>>(new Set());
+
   // Restored/persisted PostgreSQL context is revalidated against the live
   // connection enumeration: a vanished or disabled connection stops the
-  // worksheet's context instead of silently falling back.
+  // worksheet's context instead of silently falling back. Only genuinely
+  // unbound fresh/empty worksheets auto-select a sole enabled database.
   useEffect(() => {
     if (!isPostgresTarget || pgConnections.length === 0) return;
-    session.reconcileConnection(
-      activeWorksheet.id,
-      pgConnections.map((row) => row.database),
+    const liveDatabases = pgConnections.map((row) => row.database);
+    const scopeKey = `${activeWorksheet.id}:${activeWorksheet.targetResourceId}`;
+
+    if (activeWorksheet.activeDatabase !== null) {
+      if (!liveDatabases.includes(activeWorksheet.activeDatabase)) {
+        reconciledRemovedRef.current.add(scopeKey);
+      }
+      session.reconcileConnection(activeWorksheet.id, liveDatabases);
+      return;
+    }
+
+    if (!workspaceHydrated) return;
+    if (reconciledRemovedRef.current.has(scopeKey)) return;
+
+    const trimmedStatement = activeWorksheet.statement.trim();
+    const isFreshEmptyWorksheet =
+      !activeWorksheet.isDirty &&
+      (trimmedStatement === "" || trimmedStatement === DEFAULT_STATEMENT.trim());
+    if (!isFreshEmptyWorksheet) return;
+
+    const enabledConnections = pgConnections.filter(
+      (row) => row.enabled !== false && row.database.trim() !== "",
     );
-  }, [activeWorksheet.id, isPostgresTarget, pgConnections, session]);
+    if (enabledConnections.length === 1) {
+      session.selectConnection(activeWorksheet.id, enabledConnections[0]!.database);
+    }
+  }, [
+    activeWorksheet.id,
+    activeWorksheet.targetResourceId,
+    activeWorksheet.activeDatabase,
+    activeWorksheet.isDirty,
+    activeWorksheet.statement,
+    isPostgresTarget,
+    pgConnections,
+    session,
+    workspaceHydrated,
+  ]);
 
   useEffect(() => {
     if (isPostgresTarget) return;
@@ -247,8 +290,9 @@ export function useEditorSchemaMetadata({
   }
 
   useEffect(() => {
+    if (!workspaceHydrated) return;
     onActiveDatabaseChange?.(activeWorksheet.activeDatabase);
-  }, [activeWorksheet.activeDatabase, onActiveDatabaseChange]);
+  }, [activeWorksheet.activeDatabase, onActiveDatabaseChange, workspaceHydrated]);
 
   return {
     isPostgresTarget,

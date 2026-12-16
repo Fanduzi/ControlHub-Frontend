@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import ConsoleLoading from "@/app/(console)/loading";
 import { AuditTable } from "@/components/audits/audit-table";
 import { PageHeader } from "@/components/blocks/page-header";
+import { useOptionalEnvironment } from "@/components/providers/environment-provider";
 import { resolveEnvironmentSlugToId } from "@/lib/environment-params";
 import { parseAuditListSearchParams } from "@/lib/list-page-search-params";
 import {
@@ -20,12 +21,14 @@ export default function AuditsPage() {
   const t = useTranslations();
   const searchParams = useSearchParams();
   const queryString = searchParams.toString();
-  const storedEnvId =
-    readStoredEnvironmentId() ??
-    parseEnvironmentId(readCookieValue(ENVIRONMENT_STORAGE_KEY));
+  const envContext = useOptionalEnvironment();
+  const activeEnvironmentId = envContext
+    ? envContext.currentEnvironmentId
+    : (readStoredEnvironmentId() ??
+      parseEnvironmentId(readCookieValue(ENVIRONMENT_STORAGE_KEY)));
 
   const query = useQuery({
-    queryKey: ["audits", queryString, storedEnvId],
+    queryKey: ["audits", queryString, activeEnvironmentId],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const parsedParams = await parseAuditListSearchParams(
@@ -33,7 +36,7 @@ export default function AuditsPage() {
       );
       const persistedEnvironmentId = parsedParams.environmentSlug
         ? null
-        : storedEnvId;
+        : activeEnvironmentId;
       const params = await resolveEnvironmentSlugToId(
         persistedEnvironmentId === null
           ? parsedParams

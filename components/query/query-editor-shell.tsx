@@ -18,6 +18,10 @@ import {
   setMaxRows as persistMaxRows,
 } from "@/lib/query-editor-preferences";
 import { saveDataExportDraft } from "@/lib/data-export-draft";
+import {
+  clearQueryWorkbenchHandoff,
+  peekQueryWorkbenchHandoff,
+} from "@/lib/query-workbench-handoff";
 import { useRouter } from "@/lib/router";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
@@ -85,6 +89,16 @@ type QueryEditorShellProps = {
   /** Object-tree insert-name requests routed through the workbench. */
   pendingInsertEvent?: { id: number; object: ObjectSummary } | null;
   onInsertConsumed?: () => void;
+  /** Optional URL/storage SQL handoff (e.g. from Slow Queries) — never auto-executes. */
+  initialSqlHandoff?: {
+    id?: number;
+    targetId: number;
+    database?: string;
+    schema?: string;
+    sql?: string;
+    handoffToken?: string;
+  } | null;
+  onHandoffConsumed?: (id: number) => void;
 };
 
 export function QueryEditorShell({
@@ -104,6 +118,8 @@ export function QueryEditorShell({
   onChooseTarget,
   pendingInsertEvent,
   onInsertConsumed,
+  initialSqlHandoff,
+  onHandoffConsumed,
 }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
   const router = useRouter();
@@ -177,6 +193,185 @@ export function QueryEditorShell({
     activeTarget,
     explicitActiveTarget,
   });
+
+  // Hydrate slow-query / deep-link SQL & database handoff once workspace
+  // hydration settles so late GET /query-workspace never overwrites the draft.
+  // Strictly NEVER auto-executes and NEVER mutates an existing draft at tab capacity!
+  type PendingHandoff = {
+    readonly id: number;
+    readonly targetId: number;
+    readonly database?: string;
+    readonly schema?: string;
+    readonly sql?: string;
+    readonly handoffToken?: string;
+  };
+  const [blockedHandoff, setBlockedHandoff] = useState<PendingHandoff | null>(null);
+  const handoffConsumedKeyRef = useRef<string | null>(null);
+
+  const applyPendingHandoff = useCallback(
+    (handoff: PendingHandoff): boolean => {
+      const storageHandoff = handoff.handoffToken
+        ? peekQueryWorkbenchHandoff({
+            targetId: handoff.targetId,
+            token: handoff.handoffToken,
+            requireTokenMatch: true,
+          })
+        : null;
+
+      const resolvedSql = storageHandoff?.sql ?? handoff.sql;
+      const resolvedDatabase = storageHandoff?.database ?? handoff.database;
+      const resolvedSchema = storageHandoff?.schema ?? handoff.schema;
+
+      if (!resolvedSql && !resolvedDatabase && !resolvedSchema) {
+        if (handoff.handoffToken) {
+          clearQueryWorkbenchHandoff(handoff.handoffToken);
+        }
+        setBlockedHandoff(null);
+        onHandoffConsumed?.(handoff.id);
+        return true;
+      }
+
+      const currentWs = session.active;
+      const targetMatchesCurrent =
+        currentWs.targetResourceId === handoff.targetId;
+      const existingTargetWs = targetMatchesCurrent
+        ? currentWs
+        : session.list.find((w) => w.targetResourceId === handoff.targetId);
+      const hasCustomSql =
+        currentWs.statement.trim() !== "" &&
+        currentWs.statement.trim() !== DEFAULT_STATEMENT.trim();
+      const needsNewTab =
+        !existingTargetWs ||
+        (Boolean(resolvedSql) && (!targetMatchesCurrent || hasCustomSql));
+
+      let wsId = existingTargetWs?.id ?? session.activeId;
+      let createdWs: (typeof session.list)[number] | null = null;
+      let openedNewTab = false;
+      if (needsNewTab) {
+        const created = session.add(handoff.targetId);
+        if (!created) {
+          // Strictly abort at MAX_WORKSHEETS before mutating any existing tab
+          // (including DB-only links for a different target) or clearing
+          // sessionStorage; keep the handoff pending for retry.
+          setWorksheetLimitReached(true);
+          setBlockedHandoff({
+            id: handoff.id,
+            targetId: handoff.targetId,
+            ...(resolvedDatabase ? { database: resolvedDatabase } : {}),
+            ...(resolvedSchema ? { schema: resolvedSchema } : {}),
+            ...(resolvedSql ? { sql: resolvedSql } : {}),
+            ...(handoff.handoffToken
+              ? { handoffToken: handoff.handoffToken }
+              : {}),
+          });
+          return false;
+        }
+        createdWs = created;
+        wsId = created.id;
+        openedNewTab = true;
+      } else if (existingTargetWs && existingTargetWs.id !== session.activeId) {
+        session.activate(existingTargetWs.id);
+      }
+
+      const targetRecord = targetsByIdRef.current.get(handoff.targetId);
+      const targetIsPg = targetRecord?.connectionContext.engine === "postgresql";
+      const targetWs =
+        createdWs ??
+        session.list.find((w) => w.id === wsId) ??
+        existingTargetWs;
+      if (!targetWs || targetWs.targetResourceId !== handoff.targetId) {
+        return false;
+      }
+      let mutated = openedNewTab;
+
+      if (resolvedDatabase) {
+        if (targetIsPg) {
+          const pgConns = targetRecord?.connections ?? [];
+          const databaseValid =
+            pgConns.length === 0 ||
+            pgConns.some(
+              (row) => row.enabled !== false && row.database === resolvedDatabase,
+            );
+          if (databaseValid) {
+            // Preserve activeSchema when the worksheet is already on the same PG database,
+            // and re-apply resolvedSchema whenever selectConnection switches databases.
+            const changedDatabase =
+              openedNewTab || targetWs.activeDatabase !== resolvedDatabase;
+            if (changedDatabase) {
+              session.selectConnection(wsId, resolvedDatabase);
+              mutated = true;
+            }
+            if (
+              resolvedSchema &&
+              (changedDatabase || targetWs.activeSchema !== resolvedSchema)
+            ) {
+              session.selectSchema(wsId, resolvedSchema);
+              mutated = true;
+            }
+          }
+        } else if (openedNewTab || targetWs.activeDatabase !== resolvedDatabase) {
+          session.setActiveDatabase(resolvedDatabase);
+          mutated = true;
+        }
+      } else if (
+        targetIsPg &&
+        resolvedSchema &&
+        (openedNewTab || targetWs.activeSchema !== resolvedSchema)
+      ) {
+        session.selectSchema(wsId, resolvedSchema);
+        mutated = true;
+      }
+
+      if (resolvedSql && targetWs.statement !== resolvedSql) {
+        session.editStatementFor(wsId, resolvedSql);
+        mutated = true;
+      }
+
+      if (handoff.handoffToken) {
+        clearQueryWorkbenchHandoff(handoff.handoffToken);
+      }
+      setBlockedHandoff(null);
+      setWorksheetLimitReached(false);
+      if (mutated) {
+        persistence.markLocalWorkspaceChanged();
+      }
+      if (resolvedSql) {
+        setActiveTab("worksheet");
+      }
+      onHandoffConsumed?.(handoff.id);
+      return true;
+    },
+    [onHandoffConsumed, persistence, session],
+  );
+
+  useEffect(() => {
+    if (!persistence.workspaceHydrated) return;
+    if (!initialSqlHandoff) return;
+    if (initialSqlHandoff.targetId !== activeTarget.resourceId) return;
+
+    const handoffId = initialSqlHandoff.id ?? 0;
+    const handoffKey = `${handoffId}:${initialSqlHandoff.targetId}:${initialSqlHandoff.handoffToken ?? ""}:${initialSqlHandoff.database ?? ""}:${initialSqlHandoff.schema ?? ""}:${initialSqlHandoff.sql ?? ""}`;
+    if (handoffConsumedKeyRef.current === handoffKey) return;
+    handoffConsumedKeyRef.current = handoffKey;
+
+    applyPendingHandoff({
+      id: handoffId,
+      targetId: initialSqlHandoff.targetId,
+      ...(initialSqlHandoff.database
+        ? { database: initialSqlHandoff.database }
+        : {}),
+      ...(initialSqlHandoff.schema ? { schema: initialSqlHandoff.schema } : {}),
+      ...(initialSqlHandoff.sql ? { sql: initialSqlHandoff.sql } : {}),
+      ...(initialSqlHandoff.handoffToken
+        ? { handoffToken: initialSqlHandoff.handoffToken }
+        : {}),
+    });
+  }, [
+    activeTarget.resourceId,
+    applyPendingHandoff,
+    initialSqlHandoff,
+    persistence.workspaceHydrated,
+  ]);
 
   useEffect(() => {
     pagingTargetsRef.current = new Set(
@@ -268,6 +463,7 @@ export function QueryEditorShell({
     pendingInsertEvent,
     onInsertConsumed,
     onActiveDatabaseChange,
+    workspaceHydrated: persistence.workspaceHydrated,
   });
 
   const sqlFile = useSqlFileAndCopilot({
@@ -513,6 +709,23 @@ export function QueryEditorShell({
         workspaceConflict={persistence.workspaceConflict}
         workspaceProblem={persistence.workspaceProblem}
         worksheetLimitReached={worksheetLimitReached}
+        handoffLimitBlocked={blockedHandoff !== null}
+        onRetryBlockedHandoff={
+          blockedHandoff ? () => void applyPendingHandoff(blockedHandoff) : undefined
+        }
+        onDismissBlockedHandoff={
+          blockedHandoff
+            ? () => {
+                if (blockedHandoff.handoffToken) {
+                  clearQueryWorkbenchHandoff(blockedHandoff.handoffToken);
+                }
+                const dismissedId = blockedHandoff.id;
+                setBlockedHandoff(null);
+                setWorksheetLimitReached(false);
+                onHandoffConsumed?.(dismissedId);
+              }
+            : undefined
+        }
         sqlFileNotice={sqlFile.sqlFileNotice}
         activeWorksheet={activeWorksheet}
         onReloadWorkspace={() => void persistence.loadWorkspace(true)}

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import ConsoleLoading from "@/app/(console)/loading";
 import { PageHeader } from "@/components/blocks/page-header";
 import { DatabaseTable } from "@/components/databases/database-table";
+import { DBOnboardingHubTrigger } from "@/components/settings/db-onboarding-hub-entry";
 import { resolveEnvironmentSlugToId } from "@/lib/environment-params";
 import Link from "@/lib/link";
 import { parseResourceListSearchParams } from "@/lib/list-page-search-params";
@@ -84,14 +85,17 @@ export default function DatabasesPage() {
           title={t("pages.databases.title")}
           description={t("pages.databases.description")}
         />
-        <Link
-          href="/databases/schema-diff"
-          data-testid="databases-schema-diff-link"
-          className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
-        >
-          <ArrowRightLeft className="size-3.5" aria-hidden />
-          {t("pages.databases.schemaDiffButton")}
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <DBOnboardingHubTrigger />
+          <Link
+            href="/databases/schema-diff"
+            data-testid="databases-schema-diff-link"
+            className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground"
+          >
+            <ArrowRightLeft className="size-3.5" aria-hidden />
+            {t("pages.databases.schemaDiffButton")}
+          </Link>
+        </div>
       </div>
 
       <div className="flex items-center gap-6 rounded-xl border border-border bg-card px-4 py-3">

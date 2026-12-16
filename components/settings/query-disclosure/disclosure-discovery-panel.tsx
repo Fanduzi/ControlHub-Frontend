@@ -421,6 +421,20 @@ export function DisclosureDiscoveryPanel({
             </div>
           ) : null}
 
+          {scanResult.summary.unconfiguredBlockedCount > 0 ? (
+            <div
+              data-testid="discovery-unconfigured-blocked-notice"
+              className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span>
+                {t("unconfiguredBlockedHint", {
+                  count: scanResult.summary.unconfiguredBlockedCount,
+                })}
+              </span>
+            </div>
+          ) : null}
+
           {scanResult.items.length === 0 ? (
             <p className="text-xs text-muted-foreground">
               {t("noSensitiveFound")}

@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronRight } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import ConsoleLoading from "@/app/(console)/loading";
@@ -12,6 +13,7 @@ import { CiIntegrationsEntry } from "@/components/settings/ci-integrations/ci-in
 import { ComplianceEntry } from "@/components/settings/compliance/compliance-entry";
 import { DBDiagnosticsEntry } from "@/components/settings/db-diagnostics/db-diagnostics-entry";
 import { DBExecutionEntry } from "@/components/settings/db-execution/db-execution-entry";
+import { DBOnboardingHubEntry } from "@/components/settings/db-onboarding-hub-entry";
 import { GitOpsSqlEntry } from "@/components/settings/gitops-sql/gitops-sql-entry";
 import { GovernanceWebhooksEntry } from "@/components/settings/governance-webhooks-entry";
 import { ImCallbacksEntry } from "@/components/settings/im-callbacks/im-callbacks-entry";
@@ -28,6 +30,7 @@ import { TeamMembersEntry } from "@/components/settings/team-members-entry";
 import { ThemeToggle } from "@/components/settings/theme-toggle";
 import { WorkbookEnginesEntry } from "@/components/settings/workbook-engines/workbook-engines-entry";
 import { Badge } from "@/components/ui/badge";
+import { useAdminRole } from "@/lib/auth-role";
 import { ApiError } from "@/services/api-client";
 import {
   listDictionaries,
@@ -59,6 +62,7 @@ function getDictionaryValueLabel(t: Translator, value: string): string {
 
 export default function SettingsPage() {
   const t = useTranslations();
+  const isAdmin = useAdminRole();
 
   const query = useQuery({
     queryKey: ["settings"],
@@ -150,29 +154,128 @@ export default function SettingsPage() {
 
       <AccountSecuritySection />
 
-      <DetailPanel
-        title={t("pages.settings.queryCredentials.sectionTitle")}
-        description={t("pages.settings.queryCredentials.sectionDescription")}
-      >
-        <div className="grid gap-3 lg:grid-cols-2">
-          <SecurityPolicyEntry />
-          <ComplianceEntry />
-          <DBDiagnosticsEntry />
-          <DBExecutionEntry />
-          <TeamMembersEntry />
-          <TeamsEntry />
-          <WorkbookEnginesEntry />
-          <AlertIntegrationsEntry />
-          <GovernanceWebhooksEntry />
-          <ImCallbacksEntry />
-          <CiIntegrationsEntry />
-          <GitOpsSqlEntry />
-          <QueryCredentialEntry />
-          <QueryDisclosureEntry />
-          <QueryApprovalEntry />
-          <MachinePrincipalEntry />
-        </div>
-      </DetailPanel>
+      {isAdmin === false ? (
+        <>
+          <DetailPanel
+            title={t("pages.settings.sections.personalAccess.title")}
+            description={t("pages.settings.sections.personalAccess.description")}
+          >
+            <div className="grid gap-3 lg:grid-cols-2">
+              <MachinePrincipalEntry />
+              <QueryApprovalEntry />
+            </div>
+          </DetailPanel>
+
+          <details
+            data-testid="settings-admin-collapsed-section"
+            className="group rounded-xl border border-border bg-card px-5 py-4"
+          >
+            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+              <span className="flex items-center gap-2">
+                <ChevronRight
+                  aria-hidden="true"
+                  className="size-4 shrink-0 transition-[rotate] duration-[var(--motion-micro)] group-open:rotate-90"
+                />
+                {t("pages.settings.sections.adminCollapsedSummary")}
+              </span>
+              <Badge variant="outline" className="text-[11px]">
+                {t("pages.settings.sections.adminOnlyBadge")}
+              </Badge>
+            </summary>
+            <div className="mt-4 space-y-6">
+              <DetailPanel
+                title={t("pages.settings.sections.databaseGovernance.title")}
+                description={t("pages.settings.sections.databaseGovernance.description")}
+              >
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <DBOnboardingHubEntry />
+                  <QueryCredentialEntry />
+                  <QueryDisclosureEntry />
+                  <DBDiagnosticsEntry />
+                  <DBExecutionEntry />
+                  <WorkbookEnginesEntry />
+                  <GitOpsSqlEntry />
+                </div>
+              </DetailPanel>
+
+              <DetailPanel
+                title={t("pages.settings.sections.identityAndSecurity.title")}
+                description={t("pages.settings.sections.identityAndSecurity.description")}
+              >
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <SecurityPolicyEntry />
+                  <ComplianceEntry />
+                  <TeamMembersEntry />
+                  <TeamsEntry />
+                </div>
+              </DetailPanel>
+
+              <DetailPanel
+                title={t("pages.settings.sections.integrationsAndSystem.title")}
+                description={t("pages.settings.sections.integrationsAndSystem.description")}
+              >
+                <div className="grid gap-3 lg:grid-cols-2">
+                  <AlertIntegrationsEntry />
+                  <GovernanceWebhooksEntry />
+                  <ImCallbacksEntry />
+                  <CiIntegrationsEntry />
+                </div>
+              </DetailPanel>
+            </div>
+          </details>
+        </>
+      ) : (
+        <>
+          <DetailPanel
+            title={t("pages.settings.sections.accountAndSecurity.title")}
+            description={t("pages.settings.sections.accountAndSecurity.description")}
+          >
+            <div className="grid gap-3 lg:grid-cols-2">
+              <SecurityPolicyEntry />
+              <ComplianceEntry />
+            </div>
+          </DetailPanel>
+
+          <DetailPanel
+            title={t("pages.settings.sections.databaseGovernance.title")}
+            description={t("pages.settings.sections.databaseGovernance.description")}
+          >
+            <div className="grid gap-3 lg:grid-cols-2">
+              <DBOnboardingHubEntry />
+              <QueryCredentialEntry />
+              <QueryDisclosureEntry />
+              <QueryApprovalEntry />
+              <DBDiagnosticsEntry />
+              <DBExecutionEntry />
+              <WorkbookEnginesEntry />
+              <GitOpsSqlEntry />
+            </div>
+          </DetailPanel>
+
+          <DetailPanel
+            title={t("pages.settings.sections.identityAndAccess.title")}
+            description={t("pages.settings.sections.identityAndAccess.description")}
+          >
+            <div className="grid gap-3 lg:grid-cols-2">
+              <TeamMembersEntry />
+              <TeamsEntry />
+              <MachinePrincipalEntry />
+            </div>
+          </DetailPanel>
+
+          <DetailPanel
+            title={t("pages.settings.sections.integrationsAndSystem.title")}
+            description={t("pages.settings.sections.integrationsAndSystem.description")}
+          >
+            <div className="grid gap-3 lg:grid-cols-2">
+              <AlertIntegrationsEntry />
+              <GovernanceWebhooksEntry />
+              <ImCallbacksEntry />
+              <CiIntegrationsEntry />
+            </div>
+          </DetailPanel>
+        </>
+      )}
 
       <SystemDiagnosticsSection />
 

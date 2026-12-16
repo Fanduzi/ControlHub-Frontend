@@ -631,3 +631,40 @@
     outline-offset: 2px;
   }
 }
+
+/* ReactFlow dark/light theme control alignment */
+.react-flow__controls {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  box-shadow: 0 1px 3px oklch(0 0 0 / 0.12);
+}
+
+.react-flow__controls-button {
+  background: var(--card);
+  color: var(--foreground);
+  border-bottom-color: var(--border);
+}
+
+.react-flow__controls-button:hover {
+  background: var(--muted);
+}
+
+.react-flow__controls-button svg {
+  fill: currentColor;
+}
+
+.dark .react-flow__controls {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+.dark .react-flow__controls-button {
+  background: var(--card);
+  color: var(--foreground);
+  border-bottom-color: var(--border);
+}
+
+.dark .react-flow__controls-button:hover {
+  background: var(--accent);
+}

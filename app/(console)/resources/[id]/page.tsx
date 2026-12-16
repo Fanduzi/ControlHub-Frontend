@@ -28,6 +28,7 @@ import { ResourceDetailEditButton } from "@/components/resources/resource-detail
 import { ResourceProbeConfigCard } from "@/components/resources/resource-probe-config-card";
 import { ResourcesBreadcrumbLink } from "@/components/resources/resources-breadcrumb-link";
 import { ServiceInvestigationPanel } from "@/components/resources/service-investigation-panel";
+import { DBOnboardingHubTrigger } from "@/components/settings/db-onboarding-hub-entry";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import {
   Breadcrumb,
@@ -247,6 +248,9 @@ export default function ResourceDetailPage() {
                   {t("pages.resourceDetail.diagnostics")}
                 </Link>
               )}
+            {isDatabaseInstance && !resource.isArchived && (
+              <DBOnboardingHubTrigger resourceId={resource.id} />
+            )}
             <ResourceBlastRadiusButton
               resourceId={resource.id}
               resourceLabel={resource.displayName}

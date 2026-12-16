@@ -143,7 +143,11 @@ export function DBDiagFlavorBadge({
 }) {
   const flavorLabel = formatServerFlavorLabel(flavor, engine);
   const trimmedVersion = version.trim();
-  const display = trimmedVersion ? `${flavorLabel} ${trimmedVersion}` : flavorLabel;
+  const display = trimmedVersion
+    ? trimmedVersion.toLowerCase().startsWith(flavorLabel.toLowerCase())
+      ? trimmedVersion
+      : `${flavorLabel} ${trimmedVersion}`
+    : flavorLabel;
   return (
     <Badge
       variant="secondary"

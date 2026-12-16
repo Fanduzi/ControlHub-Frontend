@@ -52,6 +52,7 @@ export function WorksheetActionToolbar({
   onCancel,
   cancellation,
   previewProvenance,
+  pgDatabaseUnselected = false,
 }: {
   runButtonRef: RefObject<HTMLButtonElement | null>;
   explainTriggerRef: RefObject<HTMLButtonElement | null>;
@@ -82,29 +83,46 @@ export function WorksheetActionToolbar({
   onCancel: () => void;
   cancellation: CancellationState;
   previewProvenance: PreviewProvenance | null;
+  pgDatabaseUnselected?: boolean;
 }) {
   const t = useTranslations("queryWorkbench");
+  const runTooltip = pgDatabaseUnselected
+    ? t("editor.selectPgDatabaseHint")
+    : runScopeLabel;
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2 border-b border-border p-3">
-      <Button
-        ref={runButtonRef}
-        type="button"
-        size="sm"
-        disabled={!canRun}
-        aria-busy={isExecuting}
-        onClick={onRun}
-        title={runScopeLabel}
-        aria-description={runScopeLabel}
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 border-b border-border px-3 py-1.5">
+      <span
+        className="inline-flex items-center gap-1.5"
+        title={pgDatabaseUnselected ? runTooltip : undefined}
       >
-        <IconMorph
-          active={isExecuting}
-          className="size-3.5"
-          idleIcon={<Play className="size-3.5" />}
-          activeIcon={<Loader2 className="size-3.5 animate-spin" />}
-        />
-        {t("editor.runReady")}
-      </Button>
+        <Button
+          ref={runButtonRef}
+          type="button"
+          size="sm"
+          disabled={!canRun}
+          aria-busy={isExecuting}
+          onClick={onRun}
+          title={runTooltip}
+          aria-description={runTooltip}
+        >
+          <IconMorph
+            active={isExecuting}
+            className="size-3.5"
+            idleIcon={<Play className="size-3.5" />}
+            activeIcon={<Loader2 className="size-3.5 animate-spin" />}
+          />
+          {t("editor.runReady")}
+        </Button>
+        {pgDatabaseUnselected && !isExecuting ? (
+          <span
+            data-testid="pg-select-db-hint"
+            className="text-xs font-medium text-amber-700 dark:text-amber-300"
+          >
+            {t("editor.selectPgDatabaseHint")}
+          </span>
+        ) : null}
+      </span>
       {batchAvailable && (
         <Button
           type="button"
@@ -238,7 +256,7 @@ export function WorksheetActionToolbar({
             disabled={batch?.phase === "running"}
             aria-invalid={!draftResult.valid || undefined}
             aria-describedby={!draftResult.valid ? "max-rows-range-error" : undefined}
-            className="h-8 w-20 tabular-nums"
+            className="h-7 w-20 tabular-nums"
           />
           {!draftResult.valid && (
             <p id="max-rows-range-error" role="alert" className="ch-arrival ml-1 text-xs text-rose-800 dark:text-rose-300">

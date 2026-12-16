@@ -99,19 +99,39 @@ export function ChangeExecutionKindBadge({
   className?: string;
 }) {
   const t = useTranslations("changes.executionKinds");
-  if (executionKind !== "managed_sql") return null;
+  const effectiveKind: ChangeExecutionKind =
+    executionKind === "managed_sql" ? "managed_sql" : "manual";
   return (
     <Badge
       variant="outline"
       data-testid="change-execution-kind-badge"
+      data-execution-kind={effectiveKind}
       className={cn(
-        "border-primary/45 bg-primary/10 font-mono text-[11px] text-primary",
+        effectiveKind === "managed_sql"
+          ? "border-primary/45 bg-primary/10 font-mono text-[11px] text-primary"
+          : "border-border bg-muted/50 font-mono text-[11px] text-muted-foreground",
         className,
       )}
     >
-      {t("managed_sql")}
+      {t(effectiveKind)}
     </Badge>
   );
+}
+
+export function formatChangeActor(
+  userId: number | null | undefined,
+  displayName?: string | null,
+  email?: string | null,
+): string {
+  const name = displayName?.trim() || "";
+  const mail = email?.trim() || "";
+  if (name && mail && name.toLowerCase() !== mail.toLowerCase()) {
+    return `${name} (${mail})`;
+  }
+  if (name) return name;
+  if (mail) return mail;
+  if (typeof userId === "number" && userId > 0) return `#${userId}`;
+  return "—";
 }
 
 export function GovernanceWindowKindBadge({
@@ -161,6 +181,62 @@ export function isGovernanceWindowActive(
   nowMs = Date.now(),
 ): boolean {
   return getGovernanceWindowState(window, nowMs) === "active";
+}
+
+/** Converts an ISO timestamp to `YYYY-MM-DDTHH:mm` in local browser time for datetime-local inputs. */
+export function isoToLocalDateTimeInput(iso?: string | null): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return "";
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** Parses a `YYYY-MM-DDTHH:mm` local browser datetime-local input back to RFC 3339 (`...Z`). */
+export function localDateTimeInputToIso(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  // If value already includes a timezone offset or Z, parse directly.
+  if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(trimmed)) {
+    const ms = Date.parse(trimmed);
+    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+  }
+  const match = trimmed.match(
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/,
+  );
+  if (!match) return null;
+  const [, y, mo, da, h, mi, s] = match;
+  const year = Number(y);
+  const month = Number(mo);
+  const day = Number(da);
+  const hour = Number(h);
+  const minute = Number(mi);
+  const second = s ? Number(s) : 0;
+  const date = new Date(year, month - 1, day, hour, minute, second, 0);
+  const ms = date.getTime();
+  if (!Number.isFinite(ms)) return null;
+  // Reject invalid calendar dates (e.g. Feb 30) and nonexistent DST spring-forward
+  // gap wall-clock times where JS Date silently rolls forward by 1 hour.
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day ||
+    date.getHours() !== hour ||
+    date.getMinutes() !== minute ||
+    date.getSeconds() !== second
+  ) {
+    return null;
+  }
+  return date.toISOString();
+}
+
+export function getBrowserTimeZoneLabel(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "Local";
+  } catch {
+    return "Local";
+  }
 }
 
 /** Converts an ISO timestamp to `YYYY-MM-DDTHH:mm` in UTC for form inputs. */

@@ -283,6 +283,7 @@ export function ReadyWorksheet({
         onCancel={onCancel}
         cancellation={cancellation}
         previewProvenance={previewProvenance}
+        pgDatabaseUnselected={engine === "postgresql" && activeDatabase === null}
       />
 
       {cancellation.phase === "resolved" ? (

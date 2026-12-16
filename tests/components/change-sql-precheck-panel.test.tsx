@@ -379,7 +379,7 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
       },
     });
 
-    // Non-admin reviewer sees Admin-required alert and disabled Approve button
+    // Non-admin reviewer sees Admin-required alert + read-only waiting notice, and Approve/Reject buttons are hidden
     const { rerender } = render(
       <IntlProvider locale="en" messages={enMessages}>
         <ChangeApproveControls
@@ -395,9 +395,13 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
     expect(
       screen.getByTestId("change-critical-sql-admin-required"),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("change-action-approve")).toBeDisabled();
+    expect(
+      screen.getByTestId("change-approval-readonly-notice"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("change-action-approve")).toBeNull();
+    expect(screen.queryByTestId("change-action-reject")).toBeNull();
 
-    // Admin who authored the precheck sees Separation-of-Duties notice and cannot self-approve
+    // Admin who authored the precheck sees Separation-of-Duties notice and Approve/Reject buttons are hidden
     rerender(
       <IntlProvider locale="en" messages={enMessages}>
         <ChangeApproveControls
@@ -413,7 +417,11 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
     expect(
       screen.getByTestId("change-sod-precheck-author-notice"),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("change-action-approve")).toBeDisabled();
+    expect(
+      screen.getByTestId("change-approval-readonly-notice"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("change-action-approve")).toBeNull();
+    expect(screen.queryByTestId("change-action-reject")).toBeNull();
 
     // Different Admin must tick the critical SQL acknowledgement checkbox before approving
     rerender(

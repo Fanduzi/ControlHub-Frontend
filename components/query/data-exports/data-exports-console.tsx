@@ -7,6 +7,7 @@ import { Download, Plus, RefreshCw, Shield, Terminal } from "lucide-react";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -108,6 +109,8 @@ export function DataExportsConsole() {
   const listReqGenRef = useRef(0);
   const detailReqGenRef = useRef(0);
   const selectedIdRef = useRef<number | null>(null);
+  const selectedStatusRef = useRef<DataExportStatus | null>(null);
+  selectedStatusRef.current = selectedTicket?.status ?? null;
   const draftConsumedRef = useRef(false);
 
   const eligibleTargets = useMemo(
@@ -115,6 +118,7 @@ export function DataExportsConsole() {
     [targets],
   );
 
+  const invalidatePendingApprovals = useInvalidatePendingApprovals();
   const triggerListRefresh = useCallback(() => {
     setListRefreshTick((n) => n + 1);
   }, []);
@@ -212,6 +216,14 @@ export function DataExportsConsole() {
         if (detailReqGenRef.current !== gen || selectedIdRef.current !== id) {
           return;
         }
+        const prevStatus = selectedStatusRef.current;
+        if (
+          prevStatus !== null &&
+          prevStatus !== fresh.status &&
+          (fresh.status === "ready" || fresh.status === "failed")
+        ) {
+          invalidatePendingApprovals();
+        }
         setSelectedTicket((prev) => {
           if (prev && prev.id === fresh.id && fresh.version < prev.version) {
             return prev;
@@ -232,7 +244,7 @@ export function DataExportsConsole() {
         }
       }
     },
-    [tErrors],
+    [invalidatePendingApprovals, tErrors],
   );
 
   const openDetail = useCallback(
@@ -322,6 +334,7 @@ export function DataExportsConsole() {
     setBannerMessage(t("create.submittedSuccess", { id: created.id }));
     setPage(1);
     triggerListRefresh();
+    invalidatePendingApprovals();
     openDetail(created.id, created);
   }
 
@@ -345,6 +358,7 @@ export function DataExportsConsole() {
       }
     }
     triggerListRefresh();
+    invalidatePendingApprovals();
   }
 
   const statusFilterLabel =

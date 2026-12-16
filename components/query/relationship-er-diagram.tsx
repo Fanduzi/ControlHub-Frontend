@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { useTheme } from "next-themes";
 import {
   Background,
   Controls,
@@ -141,6 +142,9 @@ export default function RelationshipERDiagram({
   response,
   onSelectTable,
 }: RelationshipERDiagramProps) {
+  const { resolvedTheme } = useTheme();
+  const isDark = resolvedTheme === "dark";
+
   const { nodes, edges } = useMemo(() => {
     const byId = new Map<string, RelationshipMapNode>();
     byId.set(response.root.id, response.root);
@@ -184,14 +188,14 @@ export default function RelationshipERDiagram({
       (id) => byId.has(id) && !inboundIds.has(id),
     );
     const maxRows = Math.max(1, leftNodes.length, rightNodes.length);
-    const rowGap = 155;
+    const rowGap = 175;
     const centerY = ((maxRows - 1) * rowGap) / 2;
 
     const flowNodes: ERNodeType[] = [
       {
         id: response.root.id,
         type: "erTable",
-        position: { x: 330, y: Math.max(20, centerY + 20) },
+        position: { x: 430, y: Math.max(20, centerY + 20) },
         data: {
           table: response.root,
           isRoot: true,
@@ -220,7 +224,7 @@ export default function RelationshipERDiagram({
       flowNodes.push({
         id,
         type: "erTable",
-        position: { x: 640, y: 20 + idx * rowGap },
+        position: { x: 840, y: 20 + idx * rowGap },
         data: {
           table,
           isRoot: false,
@@ -243,7 +247,20 @@ export default function RelationshipERDiagram({
           target: e.targetId,
           type: "smoothstep",
           label,
-          labelStyle: { fontSize: 10, fontFamily: "ui-monospace, monospace" },
+          labelShowBg: true,
+          labelBgPadding: [6, 3] as [number, number],
+          labelBgBorderRadius: 4,
+          labelBgStyle: {
+            fill: isDark ? "oklch(0.24 0.012 257.42)" : "oklch(0.99 0.002 247.86)",
+            stroke: isDark ? "oklch(1 0 0 / 18%)" : "oklch(0.86 0.008 255.34)",
+            strokeWidth: 1,
+          },
+          labelStyle: {
+            fontSize: 10,
+            fontFamily: "ui-monospace, monospace",
+            fill: isDark ? "oklch(0.93 0.004 247.86)" : "oklch(0.25 0.017 262.17)",
+            fontWeight: 500,
+          },
           style: {
             stroke: isInbound ? "var(--chart-1, #2563eb)" : "var(--chart-2, #7c3aed)",
             strokeWidth: 1.5,
@@ -257,17 +274,18 @@ export default function RelationshipERDiagram({
       });
 
     return { nodes: flowNodes, edges: flowEdges };
-  }, [response, onSelectTable]);
+  }, [response, onSelectTable, isDark]);
 
   return (
     <div
       data-testid="relationship-er-diagram"
-      className="h-[360px] w-full overflow-hidden rounded-lg border border-border bg-muted/10"
+      className="h-[400px] w-full overflow-hidden rounded-lg border border-border bg-muted/10"
     >
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
+        colorMode={isDark ? "dark" : "light"}
         fitView
         fitViewOptions={{ padding: 0.2 }}
         nodesDraggable

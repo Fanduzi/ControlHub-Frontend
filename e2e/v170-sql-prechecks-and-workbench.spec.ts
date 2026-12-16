@@ -767,11 +767,14 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
         await expect(
           page.getByTestId("sql-precheck-pending-notice"),
         ).toBeVisible();
-        // Editor cannot self-approve their own critical precheck
+        // Editor cannot self-approve their own critical precheck; approve button is hidden behind read-only notice
         await expect(
           page.getByTestId("change-sod-precheck-author-notice"),
         ).toBeVisible();
-        await expect(page.getByTestId("change-action-approve")).toBeDisabled();
+        await expect(
+          page.getByTestId("change-approval-readonly-notice"),
+        ).toBeVisible();
+        await expect(page.getByTestId("change-action-approve")).toHaveCount(0);
 
         // Switch actor to independent Global Admin
         mockState.role = "admin";
@@ -871,17 +874,12 @@ test.describe("v1.7.0 SQL Change Prechecks, /changes/:id & Query Workbench Upgra
       );
       expect(executePostRequests).toBe(execBeforeSnippetActions);
 
+      // Open in New Tab auto-closes the drawer and grows worksheet tabs by +1 without auto-executing
       await page
         .getByTestId(`team-snippet-open-tab-${createdSnippetId}`)
         .click();
-      await expect(page.getByTestId("team-snippets-feedback")).toContainText(
-        "not executed",
-      );
-      expect(executePostRequests).toBe(execBeforeSnippetActions);
-
-      // Close drawer & assert relative tab growth (+1 from Open in New Tab)
-      await page.keyboard.press("Escape");
       await expect(worksheetTabs).toHaveCount(tabsBeforeDuplicate + 1);
+      expect(executePostRequests).toBe(execBeforeSnippetActions);
 
       // Multi-tab Duplicate -> relative growth (+2 total)
       await page.getByTestId("worksheet-tab-actions-trigger").click();

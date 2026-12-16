@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowRightLeft,
   BellRing,
   BookOpenCheck,
   CalendarClock,
@@ -15,6 +16,7 @@ import {
   Radar,
   Settings,
   ServerCog,
+  ShieldCheck,
   Siren,
   SquareTerminal,
   KeyRound,
@@ -47,7 +49,9 @@ export type ConsoleSectionId =
   | "databases"
   | "topology"
   | "query"
+  | "schemaDiff"
   | "dataExports"
+  | "queryApprovals"
   | "investigations"
   | "audits"
   | "alertIntegrations"
@@ -183,11 +187,26 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         supportsEnvironment: true,
       },
       {
+        id: "schemaDiff",
+        group: "workbench",
+        href: "/databases/schema-diff",
+        icon: ArrowRightLeft,
+        supportsEnvironment: false,
+      },
+      {
         id: "dataExports",
         group: "workbench",
         href: "/query/exports",
         icon: Download,
         supportsEnvironment: false,
+      },
+      {
+        id: "queryApprovals",
+        group: "workbench",
+        href: "/settings/query-approvals",
+        icon: ShieldCheck,
+        supportsEnvironment: false,
+        adminOnly: true,
       },
       {
         id: "investigations",

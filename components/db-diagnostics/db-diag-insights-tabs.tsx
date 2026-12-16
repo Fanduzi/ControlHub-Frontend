@@ -240,7 +240,7 @@ export function DBDiagInsightsTabs({
 
         {activeTab === "history" ? (
           <div role="tabpanel" data-testid="db-diag-tabpanel-history">
-            <DBDiagHistoryTab resourceId={resourceId} />
+            <DBDiagHistoryTab resourceId={resourceId} engine={overview.engine} />
           </div>
         ) : null}
 

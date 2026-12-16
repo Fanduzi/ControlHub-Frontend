@@ -3,7 +3,7 @@
 import type * as React from "react";
 import { useId, useRef } from "react";
 import { useTranslations } from "use-intl";
-import { ArrowDown, ArrowDownUp, ArrowUp, BarChart3 } from "lucide-react";
+import { ArrowDown, ArrowDownUp, ArrowUp, BarChart3, Lock } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import type { ResultPageSort } from "@/lib/query-result-page-view";
@@ -24,17 +24,28 @@ import type { QueryExecuteResponse, QueryResultCellValue } from "@/types/query-e
 export function ResultCell({
   value,
   truncated,
+  displayMode,
   nullMarkerLabel,
   cellTruncatedLabel,
 }: {
   value: QueryResultCellValue;
   truncated?: boolean;
+  displayMode?: "raw_copy_allowed" | "masked_no_copy" | "blocked";
   nullMarkerLabel: string;
   cellTruncatedLabel: string;
 }) {
+  const isMasked = displayMode === "masked_no_copy" || displayMode === "blocked";
   const rendered =
     value === null ? (
       <span className="min-w-0 truncate font-mono italic text-muted-foreground">{nullMarkerLabel}</span>
+    ) : isMasked ? (
+      <span
+        data-testid="cell-masked-badge"
+        className="inline-flex min-w-0 max-w-full items-center gap-1 rounded border border-amber-500/35 bg-amber-500/10 px-1.5 py-0 font-mono text-[11px] text-amber-900 dark:text-amber-200"
+      >
+        <Lock className="size-2.5 shrink-0 opacity-75" aria-hidden="true" />
+        <span className="truncate">{String(value)}</span>
+      </span>
     ) : typeof value === "boolean" ? (
       <span className="min-w-0 truncate font-mono text-foreground">{value ? "true" : "false"}</span>
     ) : (
@@ -354,6 +365,7 @@ export function ResultGridTable({
                       <ResultCell
                         value={cell}
                         truncated={isCellTruncated(rowIndex, cellIndex)}
+                        displayMode={columns[cellIndex]?.displayMode}
                         nullMarkerLabel={nullMarkerLabel}
                         cellTruncatedLabel={cellTruncatedLabel}
                       />

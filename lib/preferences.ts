@@ -57,6 +57,6 @@ export function persistEnvironmentId(id: number | null): void {
     document.cookie = `${ENVIRONMENT_STORAGE_KEY}=${id}; Path=/; Max-Age=31536000; SameSite=Lax`;
   } else {
     window.localStorage.removeItem(ENVIRONMENT_STORAGE_KEY);
-    document.cookie = `${ENVIRONMENT_STORAGE_KEY}=; Path=/; Max-Age=0; SameSite=Lax`;
+    document.cookie = `${ENVIRONMENT_STORAGE_KEY}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; SameSite=Lax`;
   }
 }

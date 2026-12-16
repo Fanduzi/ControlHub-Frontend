@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 import ConsoleLoading from "@/app/(console)/loading";
 import { PageHeader } from "@/components/blocks/page-header";
 import { OverviewContent } from "@/components/overview/overview-content";
+import { useOptionalEnvironment } from "@/components/providers/environment-provider";
 import { resolveEnvironmentSlugToId } from "@/lib/environment-params";
 import {
   ENVIRONMENT_STORAGE_KEY,
@@ -18,9 +19,11 @@ export default function OverviewPage() {
   const t = useTranslations("pages.overview");
   const searchParams = useSearchParams();
   const environmentSlug = searchParams.get("environment")?.trim() || undefined;
-  const persistedEnvironmentId =
-    readStoredEnvironmentId() ??
-    parseEnvironmentId(readCookieValue(ENVIRONMENT_STORAGE_KEY));
+  const envContext = useOptionalEnvironment();
+  const persistedEnvironmentId = envContext
+    ? envContext.currentEnvironmentId
+    : (readStoredEnvironmentId() ??
+      parseEnvironmentId(readCookieValue(ENVIRONMENT_STORAGE_KEY)));
 
   const query = useQuery({
     queryKey: ["overview", environmentSlug ?? null, persistedEnvironmentId],

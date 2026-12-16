@@ -41,6 +41,7 @@ import { useAdminRole } from "@/lib/auth-role";
 
 type QueryGovernancePanelProps = {
   target: QueryTarget;
+  inline?: boolean;
 };
 
 function derivePrimaryBlocker(
@@ -56,7 +57,10 @@ function derivePrimaryBlocker(
   return null;
 }
 
-export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
+export function QueryGovernancePanel({
+  target,
+  inline = false,
+}: QueryGovernancePanelProps) {
   const t = useTranslations("queryWorkbench");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
@@ -82,7 +86,10 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
     <TooltipProvider>
       <section
         aria-label={t("governance.title")}
-        className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3 py-1.5"
+        className={cn(
+          "flex flex-wrap items-center gap-1.5",
+          !inline && "gap-2 border-b border-border bg-muted/20 px-3 py-1.5",
+        )}
       >
         {blocker && (
           <Badge

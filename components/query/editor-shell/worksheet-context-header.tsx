@@ -80,7 +80,7 @@ export function WorksheetSectionHeader({
               }}
               onClick={() => onSelectTab(tab.id)}
               className={cn(
-                "border-b-2 px-3 py-2 text-sm transition-colors",
+                "border-b-2 px-3 py-1.5 text-sm transition-colors",
                 active
                   ? "border-primary text-foreground"
                   : "border-transparent text-muted-foreground hover:text-foreground",
@@ -187,29 +187,6 @@ export function TargetContextControls({
 
   return (
     <>
-      <QueryGovernancePanel target={worksheetTarget} />
-      {isRedisTarget && worksheetTarget.availableActions.redisKeySearch && (
-        <div className="border-b border-border px-3 py-2">
-          <RedisKeySearch
-            key={`${activeWorksheet.id}/${activeWorksheet.targetResourceId}`}
-            targetId={activeWorksheet.targetResourceId}
-            onOpenKey={onOpenRedisKey}
-          />
-        </div>
-      )}
-      {worksheetTarget.availableActions.mongoPaging && (
-        <label
-          className="flex items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground"
-          title={t("mongoPaging.hint")}
-        >
-          <input
-            type="checkbox"
-            checked={mongoPagingEnabled}
-            onChange={(event) => onMongoPagingChange(event.target.checked)}
-          />
-          {t("mongoPaging.label")}
-        </label>
-      )}
       {!isRedisTarget && (
         <QueryObjectQuickNavigator
           catalog={schemaStore}
@@ -222,79 +199,104 @@ export function TargetContextControls({
           onInsertObject={onInsertQuickObject}
         />
       )}
-      {isPostgresTarget ? (
-        <div
-          className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-1.5"
-          data-testid="pg-context-bar"
-        >
-          <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
-            <span className="shrink-0">{t("schema.connectionLabel")}</span>
-            <select
-              value={activeWorksheet.activeDatabase ?? ""}
-              onChange={(event) => onDatabaseSelect(event.target.value)}
-              aria-label={t("schema.connectionLabel")}
-              data-testid="pg-connection-select"
-              className="h-8 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm"
-            >
-              <option value="" disabled>
-                {t("schema.connectionPlaceholder")}
-              </option>
-              {pgConnections.map((row) => (
-                <option key={row.database} value={row.database} disabled={row.enabled === false}>
-                  {row.database}
-                  {row.enabled === false ? ` (${t("schema.connectionDisabledBadge")})` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
-          {activeWorksheet.activeDatabase ? (
+      <div className="flex min-w-0 max-w-full flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-border bg-muted/15 px-3 py-1">
+        {isPostgresTarget ? (
+          <div
+            className="flex min-w-0 max-w-full flex-wrap items-center gap-2"
+            data-testid="pg-context-bar"
+          >
             <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="shrink-0">{t("schema.schemaLabel")}</span>
+              <span className="shrink-0">{t("schema.connectionLabel")}</span>
               <select
-                value={activeWorksheet.activeSchema ?? ""}
-                onChange={(event) =>
-                  onSchemaSelect(event.target.value === "" ? null : event.target.value)
-                }
-                aria-label={t("schema.schemaLabel")}
-                data-testid="pg-schema-select"
-                disabled={activeSchemaListing.status === "loading"}
-                className="h-8 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-sm"
+                value={activeWorksheet.activeDatabase ?? ""}
+                onChange={(event) => onDatabaseSelect(event.target.value)}
+                aria-label={t("schema.connectionLabel")}
+                data-testid="pg-connection-select"
+                className="h-7 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-xs"
               >
-                <option value="">
-                  {t("schema.schemaDefault", {
-                    schema: activeConnection?.defaultSchema ?? "",
-                  })}
+                <option value="" disabled>
+                  {t("schema.connectionPlaceholder")}
                 </option>
-                {activeSchemaListing.items.map((schema) => (
-                  <option key={schema} value={schema}>
-                    {schema}
+                {pgConnections.map((row) => (
+                  <option key={row.database} value={row.database} disabled={row.enabled === false}>
+                    {row.database}
+                    {row.enabled === false ? ` (${t("schema.connectionDisabledBadge")})` : ""}
                   </option>
                 ))}
-                {activeWorksheet.activeSchema !== null &&
-                activeSchemaListing.status === "ready" &&
-                !activeSchemaListing.items.includes(activeWorksheet.activeSchema) ? (
-                  <option value={activeWorksheet.activeSchema} disabled>
-                    {t("schema.schemaMissingOption", { schema: activeWorksheet.activeSchema })}
-                  </option>
-                ) : null}
               </select>
             </label>
-          ) : null}
-        </div>
-      ) : effectiveCompletionDatabase ? (
-        <div
-          className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
-          data-testid="mysql-context-bar"
-        >
-          <span
-            className="min-w-0 max-w-full truncate"
-            title={t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}
+            {activeWorksheet.activeDatabase ? (
+              <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="shrink-0">{t("schema.schemaLabel")}</span>
+                <select
+                  value={activeWorksheet.activeSchema ?? ""}
+                  onChange={(event) =>
+                    onSchemaSelect(event.target.value === "" ? null : event.target.value)
+                  }
+                  aria-label={t("schema.schemaLabel")}
+                  data-testid="pg-schema-select"
+                  disabled={activeSchemaListing.status === "loading"}
+                  className="h-7 min-w-0 max-w-full truncate rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="">
+                    {t("schema.schemaDefault", {
+                      schema: activeConnection?.defaultSchema ?? "",
+                    })}
+                  </option>
+                  {activeSchemaListing.items.map((schema) => (
+                    <option key={schema} value={schema}>
+                      {schema}
+                    </option>
+                  ))}
+                  {activeWorksheet.activeSchema !== null &&
+                  activeSchemaListing.status === "ready" &&
+                  !activeSchemaListing.items.includes(activeWorksheet.activeSchema) ? (
+                    <option value={activeWorksheet.activeSchema} disabled>
+                      {t("schema.schemaMissingOption", { schema: activeWorksheet.activeSchema })}
+                    </option>
+                  ) : null}
+                </select>
+              </label>
+            ) : null}
+          </div>
+        ) : effectiveCompletionDatabase ? (
+          <div
+            className="flex min-w-0 max-w-full flex-wrap items-center gap-2 text-xs text-muted-foreground"
+            data-testid="mysql-context-bar"
           >
-            {t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}
-          </span>
-          <span>{t("schema.mysqlDatabaseHint")}</span>
+            <span
+              className="min-w-0 max-w-full truncate font-medium text-foreground"
+              title={t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}
+            >
+              {t("schema.mysqlDatabase", { database: effectiveCompletionDatabase })}
+            </span>
+            <span className="hidden xl:inline">{t("schema.mysqlDatabaseHint")}</span>
+          </div>
+        ) : null}
+        <QueryGovernancePanel target={worksheetTarget} inline />
+      </div>
+      {isRedisTarget && worksheetTarget.availableActions.redisKeySearch && (
+        <div className="border-b border-border px-3 py-1.5">
+          <RedisKeySearch
+            key={`${activeWorksheet.id}/${activeWorksheet.targetResourceId}`}
+            targetId={activeWorksheet.targetResourceId}
+            onOpenKey={onOpenRedisKey}
+          />
         </div>
-      ) : null}
+      )}
+      {worksheetTarget.availableActions.mongoPaging && (
+        <label
+          className="flex items-center gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
+          title={t("mongoPaging.hint")}
+        >
+          <input
+            type="checkbox"
+            checked={mongoPagingEnabled}
+            onChange={(event) => onMongoPagingChange(event.target.checked)}
+          />
+          {t("mongoPaging.label")}
+        </label>
+      )}
     </>
   );
 }

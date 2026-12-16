@@ -81,6 +81,9 @@ type DraftSnapshot =
     };
 
 function isSQLSchemaDiffTarget(target: QueryTarget): boolean {
+  if (target.capability.queryKind !== "sql") {
+    return false;
+  }
   const engine = target.connectionContext.engine.toLowerCase();
   return (
     engine === "mysql" ||
@@ -140,6 +143,7 @@ function isInteractiveInputFocused(): boolean {
 
 export function SchemaDiffWorkbench() {
   const t = useTranslations("schemaDiff");
+  const tRisks = useTranslations("changes.riskLevels");
   const tErrors = useTranslations("errors");
   const session = useOperatorSession();
   const role = session.loading ? null : (session.identity?.role ?? null);
@@ -232,11 +236,26 @@ export function SchemaDiffWorkbench() {
     ])
       .then(([sqlTargets, teamsRes]) => {
         if (!active) return;
-        setTargets(sqlTargets);
+        const sortedTargets = [...sqlTargets].sort((a, b) => {
+          const aReady = a.readiness === "ready" ? 0 : 1;
+          const bReady = b.readiness === "ready" ? 0 : 1;
+          if (aReady !== bReady) return aReady - bReady;
+          return a.displayName.localeCompare(b.displayName);
+        });
+        setTargets(sortedTargets);
         setTeams(teamsRes.items);
-        if (sqlTargets.length > 0) {
-          const src = sqlTargets[0];
-          const dst = sqlTargets.length > 1 ? sqlTargets[1] : sqlTargets[0];
+        if (sortedTargets.length > 0) {
+          const src = sortedTargets[0];
+          const sameEngineReady = sortedTargets.find(
+            (candidate) =>
+              candidate.resourceId !== src.resourceId &&
+              candidate.readiness === "ready" &&
+              candidate.connectionContext.engine.toLowerCase() ===
+                src.connectionContext.engine.toLowerCase(),
+          );
+          const dst =
+            sameEngineReady ??
+            (sortedTargets.length > 1 ? sortedTargets[1] : sortedTargets[0]);
           const srcDb = defaultDatabaseForTarget(src);
           const dstDb = defaultDatabaseForTarget(dst);
           setSourceTargetId(src.resourceId);
@@ -1573,10 +1592,10 @@ export function SchemaDiffWorkbench() {
                     }
                     className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                   >
-                    <option value="low">low</option>
-                    <option value="medium">medium</option>
-                    <option value="high">high</option>
-                    <option value="critical">critical</option>
+                    <option value="low">{tRisks("low")}</option>
+                    <option value="medium">{tRisks("medium")}</option>
+                    <option value="high">{tRisks("high")}</option>
+                    <option value="critical">{tRisks("critical")}</option>
                   </select>
                 </label>
                 {teams.length > 0 ? (

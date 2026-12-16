@@ -56,13 +56,19 @@ export function SqlExecPlanSummary({
           {plan.schemaName ? `.${plan.schemaName}` : ""} ·{" "}
           {plan.targetEnvironmentTier}
         </div>
-        <div>
-          {t("boundsSummary", {
-            maxRows: plan.bounds.maxAffectedRows,
-            timeout: plan.bounds.statementTimeoutSec,
-            batch: plan.bounds.batchSize,
-            lag: plan.bounds.maxLagMs,
-          })}
+        <div data-testid="sql-exec-plan-bounds-summary">
+          {plan.executionMode === "dml_single_tx" ||
+          (plan.bounds.batchSize <= 0 && plan.bounds.maxLagMs <= 0)
+            ? t("boundsSummarySingleTx", {
+                maxRows: plan.bounds.maxAffectedRows,
+                timeout: plan.bounds.statementTimeoutSec,
+              })
+            : t("boundsSummary", {
+                maxRows: plan.bounds.maxAffectedRows,
+                timeout: plan.bounds.statementTimeoutSec,
+                batch: plan.bounds.batchSize,
+                lag: plan.bounds.maxLagMs,
+              })}
         </div>
       </div>
 

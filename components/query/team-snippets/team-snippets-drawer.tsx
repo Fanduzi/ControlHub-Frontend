@@ -649,6 +649,7 @@ export function TeamSnippetsDrawer({
                               setFeedback(
                                 t("openedTabFeedback", { name: snippet.name }),
                               );
+                              setOpen(false);
                             }
                           }}
                         >

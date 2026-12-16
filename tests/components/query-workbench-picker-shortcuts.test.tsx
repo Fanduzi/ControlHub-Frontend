@@ -434,7 +434,14 @@ describe("QueryWorkbench target picker search", () => {
       .mockResolvedValueOnce({ items: [mysqlTarget], pageInfo: { page: 2, pageSize: 50, totalItems: 51, totalPages: 2, hasPreviousPage: true, hasNextPage: false } })
       .mockResolvedValueOnce({ items: [mysqlTarget], pageInfo: { page: 1, pageSize: 50, totalItems: 1, totalPages: 1, hasPreviousPage: false, hasNextPage: false } });
 
-    renderWorkbench(buildTargets(), enMessages, EMPTY_FILTERS, 7);
+    renderWorkbench(buildTargets(), enMessages, EMPTY_FILTERS, 7, undefined, {
+      page: 1,
+      pageSize: 50,
+      totalItems: 51,
+      totalPages: 2,
+      hasPreviousPage: false,
+      hasNextPage: true,
+    });
     openConnections();
     await user.click(screen.getByRole("button", { name: "Load all engines" }));
 
@@ -460,7 +467,14 @@ describe("QueryWorkbench target picker search", () => {
     const user = userEvent.setup();
     mockGetQueryTargets.mockRejectedValue(new Error("network"));
 
-    renderWorkbench(buildTargets(), enMessages, EMPTY_FILTERS, 7);
+    renderWorkbench(buildTargets(), enMessages, EMPTY_FILTERS, 7, undefined, {
+      page: 1,
+      pageSize: 50,
+      totalItems: 51,
+      totalPages: 2,
+      hasPreviousPage: false,
+      hasNextPage: true,
+    });
     openConnections();
     await user.click(screen.getByRole("button", { name: "Load all engines" }));
 

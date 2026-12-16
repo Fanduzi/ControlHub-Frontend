@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 import { PanelLeftClose, PanelLeft } from "lucide-react";
 
 import { useEnvironment } from "@/components/providers/environment-provider";
+import { useOptionalPendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { useAdminRole } from "@/lib/auth-role";
 import {
   getConsoleSectionId,
@@ -30,6 +31,7 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
   const t = useTranslations();
   const searchParams = useSearchParams();
   const isAdmin = useAdminRole();
+  const pendingApprovals = useOptionalPendingApprovals();
   const { environments, currentEnvironmentId } = useEnvironment();
   const urlEnvironmentSlug = searchParams.get("environment");
   const validatedEnvironmentSlug = environments.find(
@@ -86,8 +88,25 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
                 {group.items.map((item) => {
                   const active = activeSectionId === item.id;
                   const Icon = item.icon;
-                  const title = t(`navigation.${item.id}.title`);
-                  const description = t(`navigation.${item.id}.description`);
+                  const title =
+                    item.id === "machinePrincipals" && isAdmin === false
+                      ? t("navigation.machinePrincipals.personalTitle")
+                      : t(`navigation.${item.id}.title`);
+                  const description =
+                    item.id === "machinePrincipals" && isAdmin === false
+                      ? t("navigation.machinePrincipals.personalDescription")
+                      : t(`navigation.${item.id}.description`);
+                  const badgeCount =
+                    item.id === "changes"
+                      ? (pendingApprovals?.pendingChanges ?? 0)
+                      : item.id === "dataExports"
+                        ? (pendingApprovals?.pendingDataExports ?? 0) +
+                          (!pendingApprovals?.isAdmin
+                            ? (pendingApprovals?.readyDataExports ?? 0)
+                            : 0)
+                        : item.id === "queryApprovals"
+                          ? (pendingApprovals?.pendingQueryAccess ?? 0)
+                          : 0;
 
                   const href = item.supportsEnvironment
                     ? (() => {
@@ -111,7 +130,7 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
                       title={collapsed ? undefined : description}
                       onClick={onNavigate}
                       className={cn(
-                        "ch-interactive flex rounded-md border",
+                        "ch-interactive relative flex rounded-md border",
                         collapsed
                           ? "items-center justify-center p-2"
                           : "items-center gap-2.5 px-2.5 py-1.5",
@@ -122,10 +141,26 @@ export function Sidebar({ pathname, collapsed = false, onToggleCollapse, onNavig
                     >
                       <Icon className="size-4 shrink-0 text-primary" />
                       {!collapsed && (
-                        <span className="min-w-0 truncate text-sm font-medium leading-5">
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium leading-5">
                           {title}
                         </span>
                       )}
+                      {badgeCount > 0 ? (
+                        collapsed ? (
+                          <span
+                            data-testid={`sidebar-badge-${item.id}`}
+                            className="absolute top-1 right-1 size-1.5 rounded-full bg-amber-500"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <span
+                            data-testid={`sidebar-badge-${item.id}`}
+                            className="ml-auto inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-amber-700 dark:text-amber-300"
+                          >
+                            {badgeCount > 99 ? "99+" : badgeCount}
+                          </span>
+                        )
+                      ) : null}
                     </Link>
                   );
 

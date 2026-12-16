@@ -47,9 +47,10 @@ import {
   rewrapAllVaultSecrets,
   runKmsSelfTest,
 } from "@/services/kms-security";
-import type {
-  KmsSelfTestResponse,
-  UnifiedVaultRewrapResult,
+import {
+  VAULT_SEALED_SECRET_TABLES,
+  type KmsSelfTestResponse,
+  type UnifiedVaultRewrapResult,
 } from "@/types/kms-security";
 
 /**
@@ -125,9 +126,14 @@ export function SecurityKmsPanel() {
     }
   }
 
+  const status = statusQuery.data;
+  const tableCount = status?.tables.length ?? VAULT_SEALED_SECRET_TABLES.length;
+  const panelTitle = t("title", { count: tableCount });
+  const panelDescription = t("description", { count: tableCount });
+
   if (isAdmin === null) {
     return (
-      <DetailPanel title={t("title")} description={t("description")}>
+      <DetailPanel title={panelTitle} description={panelDescription}>
         <Skeleton className="h-32 w-full" />
       </DetailPanel>
     );
@@ -135,14 +141,14 @@ export function SecurityKmsPanel() {
 
   if (!isAdmin) {
     return (
-      <DetailPanel title={t("title")} description={t("description")}>
+      <DetailPanel title={panelTitle} description={panelDescription}>
         <div
           role="status"
           data-testid="kms-security-restricted"
           className="flex items-start gap-2.5 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm text-muted-foreground"
         >
           <Shield className="mt-0.5 size-4 shrink-0" aria-hidden />
-          <p>{t("restricted")}</p>
+          <p>{t("restricted", { count: tableCount })}</p>
         </div>
       </DetailPanel>
     );
@@ -150,7 +156,7 @@ export function SecurityKmsPanel() {
 
   if (mfaEnrollmentRequired) {
     return (
-      <DetailPanel title={t("title")} description={t("description")}>
+      <DetailPanel title={panelTitle} description={panelDescription}>
         <div
           role="status"
           className="flex items-start gap-2.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-900 dark:text-amber-200"
@@ -161,8 +167,6 @@ export function SecurityKmsPanel() {
       </DetailPanel>
     );
   }
-
-  const status = statusQuery.data;
 
   function providerDisplayName(provider: string): string {
     const key = `providers.${provider}`;
@@ -177,8 +181,8 @@ export function SecurityKmsPanel() {
   return (
     <div data-testid="security-kms-panel">
       <DetailPanel
-        title={t("title")}
-        description={t("description")}
+        title={panelTitle}
+        description={panelDescription}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -224,8 +228,8 @@ export function SecurityKmsPanel() {
               <KeyRound className="mr-1.5 size-3.5" aria-hidden />
               <StablePendingLabel
                 pending={rewrapping}
-                idle={t("actions.rewrapAll")}
-                pendingLabel={t("actions.rewrappingAll")}
+                idle={t("actions.rewrapAll", { count: tableCount })}
+                pendingLabel={t("actions.rewrappingAll", { count: tableCount })}
               />
             </Button>
           </div>
@@ -439,7 +443,11 @@ export function SecurityKmsPanel() {
               >
                 <div className="flex items-center gap-2 text-sm font-medium">
                   <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                  <span>{t("rewrapResult.title")}</span>
+                  <span>
+                    {t("rewrapResult.title", {
+                      count: rewrapResult.tables.length || tableCount,
+                    })}
+                  </span>
                 </div>
                 <p className="text-xs">
                   {t("rewrapResult.summary", {
@@ -490,10 +498,10 @@ export function SecurityKmsPanel() {
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
                   <h3 className="text-sm font-semibold text-foreground">
-                    {t("inventory.title")}
+                    {t("inventory.title", { count: tableCount })}
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    {t("inventory.description")}
+                    {t("inventory.description", { count: tableCount })}
                   </p>
                 </div>
                 <span className="font-mono text-xs tabular-nums text-muted-foreground">
@@ -525,7 +533,9 @@ export function SecurityKmsPanel() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {status.tables.map((row) => (
+                    {status.tables.map((row) => {
+                      const displayLabel = tableDisplayName(row.table);
+                      return (
                       <TableRow
                         key={row.table}
                         data-testid={`kms-table-row-${row.table}`}
@@ -533,11 +543,13 @@ export function SecurityKmsPanel() {
                         <TableCell>
                           <div className="flex flex-col">
                             <span className="text-xs font-medium text-foreground">
-                              {tableDisplayName(row.table)}
+                              {displayLabel}
                             </span>
-                            <span className="font-mono text-[11px] text-muted-foreground">
-                              {row.table}
-                            </span>
+                            {displayLabel !== row.table ? (
+                              <span className="font-mono text-[11px] text-muted-foreground">
+                                {row.table}
+                              </span>
+                            ) : null}
                           </div>
                         </TableCell>
                         <TableCell className="text-right font-mono text-xs tabular-nums">
@@ -577,10 +589,11 @@ export function SecurityKmsPanel() {
                           )}
                         </TableCell>
                       </TableRow>
-                    ))}
+                      );
+                    })}
                     <TableRow className="bg-muted/25 font-medium">
                       <TableCell className="text-xs text-foreground">
-                        {t("inventory.totalsRowLabel")}
+                        {t("inventory.totalsRowLabel", { count: tableCount })}
                       </TableCell>
                       <TableCell className="text-right font-mono text-xs tabular-nums">
                         {status.totalSecrets}
@@ -609,9 +622,12 @@ export function SecurityKmsPanel() {
       >
         <AlertDialogContent data-testid="kms-vault-rewrap-dialog">
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("rewrapDialog.title")}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {t("rewrapDialog.title", { count: tableCount })}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {t("rewrapDialog.description", {
+                count: tableCount,
                 keyId: status?.primaryKeyId ?? "",
                 envelopeVersion: status?.activeEnvelopeVersion ?? "",
               })}
@@ -631,7 +647,7 @@ export function SecurityKmsPanel() {
             >
               <StablePendingLabel
                 pending={rewrapping}
-                idle={t("rewrapDialog.confirm")}
+                idle={t("rewrapDialog.confirm", { count: tableCount })}
                 pendingLabel={t("rewrapDialog.rewrapping")}
               />
             </AlertDialogAction>

@@ -120,6 +120,24 @@ export type DBExecCredentialListResponse = {
   items: DBExecCredential[];
 };
 
+export type ScopedDBExecCredential = {
+  id: number;
+  name: string;
+  resourceId: number;
+  resourceName?: string;
+  engine: DBExecEngine;
+  allowedDatabases: string[];
+  allowedModes: SQLExecMode[];
+  maxDmlRowsPerChange: number;
+  enabled: boolean;
+  boundHost?: string;
+  boundPort?: number;
+};
+
+export type ScopedDBExecCredentialListResponse = {
+  items: ScopedDBExecCredential[];
+};
+
 export type DBExecCredentialCreateRequest = {
   name: string;
   resourceId: number;

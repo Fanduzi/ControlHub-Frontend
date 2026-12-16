@@ -2,10 +2,12 @@
 
 import type * as React from "react";
 import { useEffect, useId, useRef, useState } from "react";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 import { TriangleAlert } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { formatDateTime } from "@/lib/format";
 import { normalizeExecuteResponse } from "@/lib/query-result-envelope";
 import type { RelatedRecordsState, WorksheetBatchResult } from "@/lib/worksheet-session";
 import type { QueryExecuteResponse } from "@/types/query-execution";
@@ -115,6 +117,8 @@ export function ExecuteResult({
   resultDiffContext?: ResultDiffContext;
 }) {
   const t = useTranslations("queryWorkbench");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
 
   const normalized = normalizeExecuteResponse(result);
   if (!normalized.ok) {
@@ -135,10 +139,10 @@ export function ExecuteResult({
   const safeResult = normalized.response;
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-1.5">
       <dl
         key={`result-meta-${safeResult.executionId}`}
-        className="ch-result-fresh flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md px-1 py-0.5 text-xs tabular-nums text-muted-foreground"
+        className="ch-result-fresh flex flex-wrap items-center gap-x-4 gap-y-0.5 rounded-md px-1 py-0.5 text-xs tabular-nums text-muted-foreground"
       >
         <dd>{t("result.rowCount", { count: safeResult.rowCount })}</dd>
         <dd>{t("result.durationMs", { count: safeResult.durationMs })}</dd>
@@ -152,8 +156,8 @@ export function ExecuteResult({
         <dd>
           {t("result.executionIdLabel")} {safeResult.executionId}
         </dd>
-        <dd>
-          {t("result.executedAtLabel")} {safeResult.executedAt}
+        <dd title={safeResult.executedAt} data-testid="result-executed-at">
+          {t("result.executedAtLabel")} {formatDateTime(safeResult.executedAt, locale)}
         </dd>
       </dl>
 

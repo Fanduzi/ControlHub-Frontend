@@ -90,6 +90,54 @@ const KNOWN_AUDIT_EVENT_TYPES = [
   "machine_principal.created",
   "machine_credential.rotated",
   "machine_credential.revoked",
+  "data_export.submitted",
+  "data_export.approved",
+  "data_export.rejected",
+  "data_export.cancelled",
+  "data_export.revoked",
+  "data_export.ready",
+  "data_export.failed",
+  "data_export.downloaded",
+  "change.created",
+  "change.updated",
+  "change.submitted",
+  "change.approved",
+  "change.rejected",
+  "change.started",
+  "change.completed",
+  "change.cancelled",
+  "change.sql_precheck.attached",
+  "change.sql_execution_plan.compiled",
+  "change.sql_execution.admitted",
+  "change.sql_execution.control",
+  "change.sql_execution.cutover_approved",
+  "change.sql_execution.rolled_back",
+  "change.sql_execution.reconciled",
+  "query.disclosure_policy.created",
+  "query.disclosure_policy.updated",
+  "query.disclosure_policy.deleted",
+  "query.disclosure_policy.bulk_updated",
+  "query.schema.diff.computed",
+  "workbook_engine.config_created",
+  "workbook_engine.config_updated",
+  "gitops.sql_revision.adopted",
+  "db_diag.credential.created",
+  "db_diag.credential.updated",
+  "db_diag.target.created",
+  "db_exec.credential.created",
+  "db_exec.credential.updated",
+  "incident.created",
+  "incident.acknowledged",
+  "incident.resolved",
+  "runbook.created",
+  "runbook.published",
+  "runbook.execution.created",
+  "scheduled_job.created",
+  "scheduled_job.triggered",
+  "team.created",
+  "team.updated",
+  "security_policy.updated",
+  "security.kms.self_test",
 ] as const;
 
 const KNOWN_AUDIT_RESULTS = [
@@ -246,9 +294,44 @@ export function AuditTable({
     }),
     columnHelper.accessor("actorLabel", {
       header: t("common.fields.actor"),
-      cell: (info) => (
-        <span className="text-sm text-muted-foreground">{info.getValue()}</span>
-      ),
+      cell: (info) => {
+        const row = info.row.original;
+        const primary = info.getValue();
+        const isSystem =
+          (row.actor === null ||
+            (row.actor === undefined && row.actorUserId === null)) &&
+          !row.actorEmail &&
+          (!primary || primary === "—");
+        if (isSystem) {
+          return (
+            <span
+              data-testid={`audit-actor-system-${row.id}`}
+              className="text-sm italic text-muted-foreground"
+            >
+              {t("tables.audits.systemWorker")}
+            </span>
+          );
+        }
+        const email = row.actorEmail?.trim() || "";
+        const showSecondaryEmail =
+          email.length > 0 &&
+          email.toLowerCase() !== primary.trim().toLowerCase();
+        return (
+          <div className="min-w-0">
+            <span className="block truncate text-sm text-muted-foreground">
+              {primary}
+            </span>
+            {showSecondaryEmail ? (
+              <span
+                data-testid={`audit-actor-email-${row.id}`}
+                className="block truncate font-mono text-[11px] text-muted-foreground/80"
+              >
+                {email}
+              </span>
+            ) : null}
+          </div>
+        );
+      },
     }),
     columnHelper.accessor("environmentLabel", {
       header: t("common.fields.environment"),

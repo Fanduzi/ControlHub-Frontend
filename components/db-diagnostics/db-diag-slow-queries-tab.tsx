@@ -5,10 +5,16 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Activity,
   AlertTriangle,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
   ExternalLink,
   RefreshCw,
   Search,
   Shield,
+  Terminal,
   Wrench,
   X,
 } from "lucide-react";
@@ -34,9 +40,12 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
+import { useRouter } from "@/lib/router";
+import { saveQueryWorkbenchHandoff } from "@/lib/query-workbench-handoff";
 import { ApiError } from "@/services/api-client";
 import { dbDiagnosticsQueryKeys } from "@/services/db-diagnostics";
 import {
@@ -49,6 +58,7 @@ import type {
   DBDiagSlowDigestItem,
 } from "@/types/db-diagnostics";
 import type {
+  DBSlowQueryDraftIndexResponse,
   DBSlowQueryRiskTag,
   DBSlowQuerySortBy,
   DBSlowQueryTopItem,
@@ -66,6 +76,31 @@ const SORT_OPTIONS: readonly DBSlowQuerySortBy[] = [
 ];
 
 const LOOKBACK_HOURS: readonly number[] = [6, 24, 72, 168];
+
+const SYSTEM_SCHEMAS = new Set([
+  "mysql",
+  "information_schema",
+  "performance_schema",
+  "sys",
+  "pg_catalog",
+  "pg_toast",
+]);
+
+function isIndexDraftEligibleItem(item: DBSlowQueryTopItem): boolean {
+  const schema = (item.schemaName || "").trim().toLowerCase();
+  if (schema && SYSTEM_SCHEMAS.has(schema)) {
+    return false;
+  }
+  const sql = (item.digestText || "").trim();
+  if (!sql) return true;
+  const cleaned = sql.replace(/^(?:\/\*[\s\S]*?\*\/\s*|--[^\n]*\n\s*)+/, "");
+  return /^(?:SELECT|UPDATE|DELETE|WITH)\b/i.test(cleaned);
+}
+
+function formatShortDigest(digest: string): string {
+  const trimmed = digest.trim();
+  return trimmed.length > 10 ? `${trimmed.slice(0, 10)}…` : trimmed;
+}
 
 type SelectedDigestDrilldown = {
   digest: string;
@@ -246,19 +281,27 @@ export function DBDiagSlowQueriesTab({
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const router = useRouter();
   const queryClient = useQueryClient();
 
   const targetGeneration = overview.targetGeneration;
   const [sortBy, setSortBy] = useState<DBSlowQuerySortBy>("total_latency");
   const [schemaInput, setSchemaInput] = useState("");
   const [submittedSchema, setSubmittedSchema] = useState("");
+  const [includeSystem, setIncludeSystem] = useState(false);
   const [trendHours, setTrendHours] = useState<number>(24);
   const [selectedDrilldown, setSelectedDrilldown] =
     useState<SelectedDigestDrilldown | null>(null);
   const [draftItem, setDraftItem] = useState<DBSlowQueryTopItem | null>(null);
+  const [lastCreatedDraft, setLastCreatedDraft] =
+    useState<DBSlowQueryDraftIndexResponse | null>(null);
+  const [expandedDigests, setExpandedDigests] = useState<Record<string, boolean>>({});
+  const [copiedDigest, setCopiedDigest] = useState<string | null>(null);
+  const [copiedPgGuide, setCopiedPgGuide] = useState(false);
   const lastPersistedAtRef = useRef<number>(0);
 
-  const isDefaultView = sortBy === "total_latency" && submittedSchema === "";
+  const isDefaultView =
+    sortBy === "total_latency" && submittedSchema === "" && !includeSystem;
   const limit = 20;
 
   const topQuery = useQuery({
@@ -268,6 +311,7 @@ export function DBDiagSlowQueriesTab({
       sortBy,
       submittedSchema,
       limit,
+      includeSystem,
     ),
     queryFn: ({ signal }) =>
       getDatabaseSlowQueriesTop(
@@ -276,6 +320,7 @@ export function DBDiagSlowQueriesTab({
           sortBy,
           schema: submittedSchema || undefined,
           limit,
+          ...(includeSystem ? { includeSystem: true } : {}),
         },
         { signal },
       ),
@@ -577,6 +622,18 @@ export function DBDiagSlowQueriesTab({
           </Select>
         </div>
 
+        <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs text-foreground">
+          <input
+            type="checkbox"
+            data-testid="slow-queries-include-system"
+            checked={includeSystem}
+            disabled={redactedByScope}
+            onChange={(e) => setIncludeSystem(e.target.checked)}
+            className="size-3.5 accent-primary"
+          />
+          <span>{t("includeSystemToggle")}</span>
+        </label>
+
         <Button
           type="button"
           size="sm"
@@ -616,6 +673,108 @@ export function DBDiagSlowQueriesTab({
               })}
             </span>
           ) : null}
+        </div>
+      ) : null}
+
+      {/* Persistent banner after creating an index draft */}
+      {lastCreatedDraft ? (
+        <div
+          role="status"
+          data-testid="slow-query-created-draft-banner"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-800 dark:text-emerald-200"
+        >
+          <span className="flex items-center gap-2 font-medium">
+            <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+            {t("createdDraftBanner", {
+              key:
+                lastCreatedDraft.change.changeKey ||
+                `#${lastCreatedDraft.change.id}`,
+            })}
+          </span>
+          <div className="flex items-center gap-2">
+            <Link
+              href={lastCreatedDraft.reviewPath}
+              data-testid="slow-query-created-draft-link"
+              className="inline-flex items-center gap-1 font-semibold underline underline-offset-2"
+            >
+              {t("createdDraftReviewCta")}
+              <ExternalLink className="size-3" aria-hidden />
+            </Link>
+            <button
+              type="button"
+              aria-label={t("dismissBanner")}
+              onClick={() => setLastCreatedDraft(null)}
+              className="rounded p-0.5 hover:bg-emerald-500/15"
+            >
+              <X className="size-3.5" aria-hidden />
+            </button>
+          </div>
+        </div>
+      ) : null}
+
+      {/* PostgreSQL pg_stat_statements actionable setup guide */}
+      {overview.engine === "postgresql" &&
+      (capabilityStatus === "unsupported" ||
+        capabilityStatus === "disabled") ? (
+        <div
+          data-testid="slow-queries-pg-setup-guide"
+          className="space-y-2.5 rounded-lg border border-amber-500/35 bg-amber-500/5 p-4 text-xs"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <Terminal
+                className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                aria-hidden
+              />
+              <div>
+                <p className="font-semibold text-foreground">
+                  {t("pgSetupGuide.title")}
+                </p>
+                <p className="mt-0.5 text-muted-foreground">
+                  {t("pgSetupGuide.description")}
+                </p>
+              </div>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-7 shrink-0 gap-1 px-2 text-xs"
+              onClick={() => {
+                void copyToClipboard(
+                  "shared_preload_libraries = 'pg_stat_statements'\nCREATE EXTENSION IF NOT EXISTS pg_stat_statements;",
+                ).then((ok) => {
+                  if (ok) {
+                    setCopiedPgGuide(true);
+                    window.setTimeout(() => setCopiedPgGuide(false), 1800);
+                  }
+                });
+              }}
+            >
+              {copiedPgGuide ? (
+                <Check className="size-3" aria-hidden />
+              ) : (
+                <Copy className="size-3" aria-hidden />
+              )}
+              {copiedPgGuide
+                ? t("pgSetupGuide.copied")
+                : t("pgSetupGuide.copyCommands")}
+            </Button>
+          </div>
+          <ol className="list-decimal space-y-1.5 pl-5 text-muted-foreground">
+            <li>
+              {t("pgSetupGuide.step1")}{" "}
+              <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                shared_preload_libraries = &apos;pg_stat_statements&apos;
+              </code>
+            </li>
+            <li>
+              {t("pgSetupGuide.step2")}{" "}
+              <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-foreground">
+                CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+              </code>
+            </li>
+          </ol>
         </div>
       ) : null}
 
@@ -763,8 +922,22 @@ export function DBDiagSlowQueriesTab({
                   100,
                   Math.max(2, item.latencySharePct),
                 );
-                const queryHref = `/query?targetId=${resourceId}`;
+                const queryParams = new URLSearchParams({
+                  targetId: String(resourceId),
+                });
+                if (item.schemaName) {
+                  queryParams.set("database", item.schemaName);
+                }
+                const queryHref = `/query?${queryParams.toString()}`;
                 const rowKey = `${item.schemaName}:${item.digest}`;
+                const isExpanded = Boolean(expandedDigests[rowKey]);
+                const canDraftThisRow =
+                  canDraftIndex &&
+                  !usingOverviewFallback &&
+                  isIndexDraftEligibleItem(item);
+                const hasLongSql = Boolean(
+                  item.digestText && item.digestText.length > 96,
+                );
                 return (
                   <TableRow
                     key={`${rowKey}:${idx}`}
@@ -793,10 +966,10 @@ export function DBDiagSlowQueriesTab({
                             )
                           }
                           data-testid={`slow-query-trend-btn-${item.digest}`}
-                          className="break-all text-left font-mono text-[11px] text-primary underline-offset-2 hover:underline"
-                          title={t("actions.inspectTrend")}
+                          className="rounded border border-primary/25 bg-primary/5 px-1.5 py-0.5 text-left font-mono text-[11px] text-primary transition-colors hover:bg-primary/15"
+                          title={`${t("actions.inspectTrend")} (${item.digest})`}
                         >
-                          {item.digest}
+                          {formatShortDigest(item.digest)}
                         </button>
                         {item.counterResetDetected ? (
                           <Badge
@@ -808,9 +981,77 @@ export function DBDiagSlowQueriesTab({
                         ) : null}
                       </div>
                       {item.digestText ? (
-                        <p className="line-clamp-2 font-mono text-xs text-foreground">
-                          {item.digestText}
-                        </p>
+                        <div className="space-y-1">
+                          {isExpanded ? (
+                            <pre
+                              data-testid={`slow-query-full-sql-${item.digest}`}
+                              className="max-h-56 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-muted/30 p-2 font-mono text-[11px] text-foreground"
+                            >
+                              {item.digestText}
+                            </pre>
+                          ) : (
+                            <p className="line-clamp-2 break-words font-mono text-xs text-foreground">
+                              {item.digestText}
+                            </p>
+                          )}
+                          <div className="flex flex-wrap items-center gap-2">
+                            {hasLongSql ? (
+                              <button
+                                type="button"
+                                data-testid={`slow-query-expand-sql-${item.digest}`}
+                                onClick={() =>
+                                  setExpandedDigests((prev) => ({
+                                    ...prev,
+                                    [rowKey]: !prev[rowKey],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-primary hover:underline"
+                              >
+                                {isExpanded ? (
+                                  <>
+                                    <ChevronUp className="size-3" aria-hidden />
+                                    {t("actions.collapseSql")}
+                                  </>
+                                ) : (
+                                  <>
+                                    <ChevronDown className="size-3" aria-hidden />
+                                    {t("actions.expandSql")}
+                                  </>
+                                )}
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              data-testid={`slow-query-copy-sql-${item.digest}`}
+                              onClick={() => {
+                                void copyToClipboard(item.digestText!).then(
+                                  (ok) => {
+                                    if (ok) {
+                                      setCopiedDigest(rowKey);
+                                      window.setTimeout(
+                                        () =>
+                                          setCopiedDigest((cur) =>
+                                            cur === rowKey ? null : cur,
+                                          ),
+                                        1800,
+                                      );
+                                    }
+                                  },
+                                );
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
+                            >
+                              {copiedDigest === rowKey ? (
+                                <Check className="size-3 text-emerald-600" aria-hidden />
+                              ) : (
+                                <Copy className="size-3" aria-hidden />
+                              )}
+                              {copiedDigest === rowKey
+                                ? t("actions.copiedSql")
+                                : t("actions.copySql")}
+                            </button>
+                          </div>
+                        </div>
                       ) : item.textUnavailable ? (
                         <Badge variant="outline" className="text-[10px]">
                           {t("textUnavailable")}
@@ -894,13 +1135,38 @@ export function DBDiagSlowQueriesTab({
                       <div className="flex flex-wrap justify-end gap-1.5">
                         <Link
                           href={queryHref}
+                          onClick={(e) => {
+                            if (
+                              !item.digestText ||
+                              e.metaKey ||
+                              e.ctrlKey ||
+                              e.shiftKey ||
+                              e.altKey ||
+                              e.button !== 0
+                            ) {
+                              return;
+                            }
+                            e.preventDefault();
+                            const token = saveQueryWorkbenchHandoff({
+                              targetId: resourceId,
+                              ...(item.schemaName
+                                ? { database: item.schemaName }
+                                : {}),
+                              sql: item.digestText,
+                            });
+                            const handoffParams = new URLSearchParams(
+                              queryParams.toString(),
+                            );
+                            handoffParams.set("handoff", token);
+                            router.push(`/query?${handoffParams.toString()}`);
+                          }}
                           className={`${buttonVariants({ variant: "outline", size: "sm" })} h-7 px-2 text-xs`}
                           data-testid={`slow-query-workbench-btn-${item.digest}`}
                         >
                           {t("actions.analyzeInWorkbench")}
                           <ExternalLink className="ml-1 size-3" aria-hidden />
                         </Link>
-                        {canDraftIndex && !usingOverviewFallback ? (
+                        {canDraftThisRow ? (
                           <Button
                             type="button"
                             size="sm"
@@ -942,6 +1208,7 @@ export function DBDiagSlowQueriesTab({
         engine={overview.engine}
         canDraftIndex={canDraftIndex && !redactedByScope && !hardRefusal}
         item={effectiveDraftItem}
+        onCreated={(resp) => setLastCreatedDraft(resp)}
       />
     </div>
   );

@@ -62,6 +62,7 @@ export function QueryObjectExplorer({
   const [queries, setQueries] = useState<ReadonlyMap<string, ObjectScopeQueryState>>(new Map());
   const [inspectorKey, setInspectorKey] = useState<string | null>(null);
   const [inspectorDetail, setInspectorDetail] = useState<ObjectDetailResponse | null>(null);
+  const [inspectorInitialMode, setInspectorInitialMode] = useState<"details" | "er">("details");
   const [inspectTriggerElement, setInspectTriggerElement] = useState<HTMLButtonElement | null>(null);
   const [pendingObjectAction, setPendingObjectAction] = useState<{
     readonly object: ObjectSummary;
@@ -513,6 +514,12 @@ export function QueryObjectExplorer({
           detail={detail}
           canPreview={object.kind === "table" && Boolean(onPreviewRequest)}
           onInspect={(trigger) => {
+            setInspectorInitialMode("details");
+            performObjectAction(object, "inspect", detail);
+            setInspectTriggerElement(trigger);
+          }}
+          onOpenERDiagram={(trigger) => {
+            setInspectorInitialMode("er");
             performObjectAction(object, "inspect", detail);
             setInspectTriggerElement(trigger);
           }}
@@ -620,12 +627,14 @@ export function QueryObjectExplorer({
       {inspectorDetail ? (
         typeof window === "undefined" || typeof window.matchMedia === "function" ? (
           <QueryObjectInspector
-            key={`${targetId}-${inspectorDetail.database}-${inspectorDetail.name}-${inspectorDetail.kind}`}
+            key={`${targetId}-${inspectorDetail.database}-${inspectorDetail.name}-${inspectorDetail.kind}-${inspectorInitialMode}`}
             open={inspectorKey !== null}
             onClose={closeInspector}
             detail={inspectorDetail}
             triggerElement={inspectTriggerElement}
             targetId={targetId}
+            initialView={inspectorInitialMode === "er" ? "relationships" : "details"}
+            initialRelationshipViewMode={inspectorInitialMode === "er" ? "graph" : "list"}
           />
         ) : (
           <div role="dialog" aria-label={t("schema.inspectorTitle", { name: inspectorDetail.name })}>

@@ -1,7 +1,16 @@
 "use client";
 
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { CheckCircle2, ExternalLink, ShieldAlert, Wrench } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  CheckCircle2,
+  Columns3,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  ShieldAlert,
+  Wrench,
+} from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -18,9 +27,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { formatLabel } from "@/lib/format";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
 import { createDatabaseSlowQueryIndexDraft } from "@/services/db-slow-queries";
+import { getObjectDetails, getSchemaSchemas } from "@/services/query-schema";
 import type { DBDiagEngine } from "@/types/db-diagnostics";
 import type {
   DBSlowQueryDraftIndexResponse,
@@ -36,7 +47,16 @@ export type DBDiagIndexDraftDialogProps = {
   engine: DBDiagEngine;
   canDraftIndex: boolean;
   item: DBSlowQueryTopItem | null;
+  onCreated?: (resp: DBSlowQueryDraftIndexResponse) => void;
 };
+
+function inferTableNameFromDigest(sqlText?: string | null): string {
+  if (!sqlText) return "";
+  const match = sqlText.match(
+    /\b(?:FROM|UPDATE|INTO|JOIN)\s+[`"]?(?:[a-zA-Z0-9_$]+[`"]?\.[`"]?)?([a-zA-Z0-9_$]+)[`"]?/i,
+  );
+  return match?.[1] ?? "";
+}
 
 function exampleIndexDDL(engine: DBDiagEngine, schemaName: string): string {
   if (engine === "postgresql") {
@@ -63,13 +83,17 @@ export function DBDiagIndexDraftDialog({
   engine,
   canDraftIndex,
   item,
+  onCreated,
 }: DBDiagIndexDraftDialogProps) {
   const t = useTranslations("dbDiagnostics.insights.slowDigests.draftDialog");
+  const tSqlModes = useTranslations("sqlExecution.modes");
+  const tChanges = useTranslations("changes");
   const tErrors = useTranslations("errors");
   const isPG = engine === "postgresql";
 
   const [databaseName, setDatabaseName] = useState("");
   const [schemaName, setSchemaName] = useState("");
+  const [tableName, setTableName] = useState("");
   const [title, setTitle] = useState("");
   const [sql, setSql] = useState("");
   const [rollbackPlan, setRollbackPlan] = useState("");
@@ -92,8 +116,12 @@ export function DBDiagIndexDraftDialog({
       return;
     }
     const rawSchema = item.schemaName?.trim() ?? "";
-    setDatabaseName(isPG ? "" : rawSchema);
-    setSchemaName(isPG ? rawSchema || "public" : "");
+    const inferredTable = inferTableNameFromDigest(item.digestText);
+    // PostgreSQL slow-query collector populates `schemaName` with `pg_database.datname`,
+    // so prefill the database field with `rawSchema` and default the namespace to `public`.
+    setDatabaseName(rawSchema);
+    setSchemaName(isPG ? "public" : "");
+    setTableName(inferredTable);
     setTitle("");
     setSql("");
     setRollbackPlan("");
@@ -101,6 +129,60 @@ export function DBDiagIndexDraftDialog({
     setErrorMessage(null);
     setResult(null);
   }, [effectiveOpen, resourceId, targetGeneration, engine, isPG, itemKey, item]);
+
+  const trimmedDb = databaseName.trim();
+  const trimmedSchemaForLookup = schemaName.trim();
+  const trimmedTable = tableName.trim();
+
+  const pgSchemasQuery = useQuery({
+    queryKey: [
+      "slow-query-index-draft",
+      "pg-schemas",
+      resourceId,
+      trimmedDb,
+    ],
+    enabled: effectiveOpen && !result && isPG && Boolean(trimmedDb),
+    retry: false,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      getSchemaSchemas(resourceId, {
+        database: trimmedDb,
+        pageSize: 100,
+        signal,
+      }),
+  });
+  const availablePgSchemas = (pgSchemasQuery.data?.items ?? []).map(
+    (s) => s.name,
+  );
+
+  const tableSchemaQuery = useQuery({
+    queryKey: [
+      "slow-query-index-draft",
+      "table-schema",
+      resourceId,
+      trimmedDb,
+      isPG ? trimmedSchemaForLookup : "",
+      trimmedTable,
+    ],
+    enabled:
+      effectiveOpen &&
+      !result &&
+      Boolean(trimmedDb) &&
+      Boolean(trimmedTable) &&
+      (!isPG || Boolean(trimmedSchemaForLookup)),
+    retry: false,
+    staleTime: 60_000,
+    queryFn: ({ signal }) =>
+      getObjectDetails(resourceId, {
+        database: trimmedDb,
+        ...(isPG && trimmedSchemaForLookup
+          ? { schema: trimmedSchemaForLookup }
+          : {}),
+        name: trimmedTable,
+        kind: "table",
+        signal,
+      }),
+  });
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) {
@@ -135,16 +217,29 @@ export function DBDiagIndexDraftDialog({
     setErrorMessage(null);
 
     try {
+      const effectiveTitle =
+        title.trim() ||
+        t("autoTitle", {
+          table: trimmedTable || trimmedDB,
+          digest: item.digest.slice(0, 10),
+        });
+      const effectiveDescription = t("autoDescription", {
+        resource: resourceName,
+        database: trimmedDB,
+        digest: item.digest.slice(0, 12),
+      });
       const resp = await createDatabaseSlowQueryIndexDraft(resourceId, {
         databaseName: trimmedDB,
         ...(isPG ? { schemaName: trimmedSchema } : {}),
         ...(item.digest ? { digest: item.digest } : {}),
-        ...(title.trim() ? { title: title.trim() } : {}),
+        title: effectiveTitle,
+        description: effectiveDescription,
         sql: trimmedSQL,
         ...(rollbackPlan.trim() ? { rollbackPlan: rollbackPlan.trim() } : {}),
       });
       if (sessionGenRef.current !== myGen) return;
       setResult(resp);
+      onCreated?.(resp);
     } catch (err) {
       if (sessionGenRef.current !== myGen) return;
       setErrorMessage(
@@ -159,13 +254,18 @@ export function DBDiagIndexDraftDialog({
     }
   };
 
-  const suggestedModeLabel =
+  const suggestedModeKey =
     engine === "postgresql"
       ? "pg_safe_ddl"
       : engine === "tidb"
         ? "tidb_native_ddl"
         : "mysql_inplace";
-  const rawSchema = item?.schemaName?.trim() ?? "";
+  const localizeMode = (mode: string) =>
+    tSqlModes.has(mode) ? tSqlModes(mode) : mode;
+  const localizeChangeStatus = (status: string) =>
+    tChanges.has(`statuses.${status}`) ? tChanges(`statuses.${status}`) : status;
+  const localizeRisk = (risk: string) =>
+    tChanges.has(`riskLevels.${risk}`) ? tChanges(`riskLevels.${risk}`) : risk;
 
   return (
     <Dialog open={effectiveOpen} onOpenChange={handleOpenChange}>
@@ -188,18 +288,23 @@ export function DBDiagIndexDraftDialog({
                 <span className="font-semibold text-foreground">
                   {resourceName}
                 </span>
-                <Badge variant="outline" className="font-mono text-[11px]">
-                  {engine}
+                <Badge variant="outline" className="text-[11px]">
+                  {formatLabel(engine)}
                 </Badge>
-                <Badge variant="secondary" className="font-mono text-[11px]">
-                  {suggestedModeLabel}
+                <Badge variant="secondary" className="text-[11px]">
+                  {localizeMode(suggestedModeKey)}
                 </Badge>
-                <span className="break-all font-mono text-[11px] text-muted-foreground">
-                  {item.digest}
+                <span
+                  className="font-mono text-[11px] text-muted-foreground"
+                  title={item.digest}
+                >
+                  {item.digest.length > 12
+                    ? `${item.digest.slice(0, 12)}…`
+                    : item.digest}
                 </span>
               </div>
               {item.digestText ? (
-                <p className="line-clamp-2 break-words font-mono text-[11px] text-muted-foreground">
+                <p className="line-clamp-3 break-words font-mono text-[11px] text-muted-foreground">
                   {item.digestText}
                 </p>
               ) : null}
@@ -220,15 +325,23 @@ export function DBDiagIndexDraftDialog({
               >
                 <div className="flex items-center gap-2 font-medium text-emerald-700 dark:text-emerald-300">
                   <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                  <span>{t("createdHeading", { id: result.change.id })}</span>
+                  <span>
+                    {t("createdHeading", {
+                      id: result.change.changeKey || `#${result.change.id}`,
+                    })}
+                  </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <Badge variant="outline">{result.change.status}</Badge>
-                  <Badge variant="secondary" className="font-mono">
-                    {result.suggestedExecutionMode}
+                  <Badge variant="outline">
+                    {localizeChangeStatus(result.change.status)}
+                  </Badge>
+                  <Badge variant="secondary">
+                    {localizeMode(result.suggestedExecutionMode)}
                   </Badge>
                   <Badge variant="outline">
-                    {t("precheckRisk", { risk: result.precheck.riskLevel })}
+                    {t("precheckRisk", {
+                      risk: localizeRisk(result.precheck.riskLevel),
+                    })}
                   </Badge>
                 </div>
                 <p className="text-xs text-muted-foreground">
@@ -284,11 +397,103 @@ export function DBDiagIndexDraftDialog({
                       <Input
                         id="slow-idx-schema-name"
                         data-testid="slow-idx-schema-input"
+                        list={
+                          availablePgSchemas.length > 0
+                            ? "slow-idx-pg-schemas"
+                            : undefined
+                        }
                         value={schemaName}
                         onChange={(e) => setSchemaName(e.target.value)}
                         placeholder="public"
                         disabled={submitting}
                       />
+                      {availablePgSchemas.length > 0 ? (
+                        <datalist id="slow-idx-pg-schemas">
+                          {availablePgSchemas.map((name) => (
+                            <option key={name} value={name} />
+                          ))}
+                        </datalist>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+
+                <div className="min-w-0 space-y-2 rounded-lg border border-border bg-muted/15 p-3">
+                  <div className="flex flex-wrap items-end gap-2">
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <label
+                        htmlFor="slow-idx-table-name"
+                        className="text-xs font-medium text-foreground"
+                      >
+                        {t("tablePreviewLabel")}
+                      </label>
+                      <Input
+                        id="slow-idx-table-name"
+                        data-testid="slow-idx-table-input"
+                        value={tableName}
+                        onChange={(e) => setTableName(e.target.value)}
+                        placeholder={t("tablePreviewPlaceholder")}
+                        className="h-8 font-mono text-xs"
+                        disabled={submitting}
+                      />
+                    </div>
+                  </div>
+                  {tableSchemaQuery.isFetching ? (
+                    <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                      <Loader2 className="size-3 animate-spin" aria-hidden />
+                      {t("tablePreviewLoading")}
+                    </p>
+                  ) : tableSchemaQuery.data ? (
+                    <div
+                      data-testid="slow-idx-table-schema-preview"
+                      className="space-y-2 text-[11px]"
+                    >
+                      <div className="space-y-1">
+                        <p className="flex items-center gap-1 font-medium text-foreground">
+                          <Columns3 className="size-3 text-primary" aria-hidden />
+                          {t("tablePreviewColumns", {
+                            count: tableSchemaQuery.data.columns.length,
+                          })}
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {tableSchemaQuery.data.columns.slice(0, 24).map((col) => (
+                            <span
+                              key={col.name}
+                              className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-foreground"
+                            >
+                              {col.name}{" "}
+                              <span className="text-muted-foreground">
+                                ({col.databaseType})
+                              </span>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <p className="flex items-center gap-1 font-medium text-foreground">
+                          <KeyRound className="size-3 text-primary" aria-hidden />
+                          {t("tablePreviewIndexes", {
+                            count: tableSchemaQuery.data.indexes.length,
+                          })}
+                        </p>
+                        {tableSchemaQuery.data.indexes.length === 0 ? (
+                          <p className="text-muted-foreground">
+                            {t("tablePreviewNoIndexes")}
+                          </p>
+                        ) : (
+                          <ul className="space-y-0.5 font-mono text-[10px] text-muted-foreground">
+                            {tableSchemaQuery.data.indexes.map((idx) => (
+                              <li key={idx.name}>
+                                <span className="text-foreground">
+                                  {idx.name}
+                                </span>{" "}
+                                ({idx.columns.join(", ")})
+                                {idx.unique ? " [UNIQUE]" : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
                     </div>
                   ) : null}
                 </div>
@@ -323,7 +528,7 @@ export function DBDiagIndexDraftDialog({
                     rows={4}
                     className="font-mono text-xs"
                     value={sql}
-                    placeholder={exampleIndexDDL(engine, rawSchema)}
+                    placeholder={exampleIndexDDL(engine, schemaName)}
                     onChange={(e) => setSql(e.target.value)}
                     disabled={submitting}
                   />
@@ -345,7 +550,7 @@ export function DBDiagIndexDraftDialog({
                     rows={2}
                     className="font-mono text-xs"
                     value={rollbackPlan}
-                    placeholder={exampleRollbackDDL(engine, rawSchema)}
+                    placeholder={exampleRollbackDDL(engine, schemaName)}
                     onChange={(e) => setRollbackPlan(e.target.value)}
                     disabled={submitting}
                   />

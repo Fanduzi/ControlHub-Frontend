@@ -91,7 +91,11 @@ export function QueryConnectionNavigator({
       onFilterChange={onFilterChange}
       onSelect={onSelect}
       onLoadMore={onLoadMore}
-      onLoadAllEngines={onLoadAllEngines}
+      onLoadAllEngines={
+        pageInfo.hasNextPage || targets.length < pageInfo.totalItems
+          ? onLoadAllEngines
+          : undefined
+      }
       loadingEngines={loadingEngines}
       targetLoadError={targetLoadError}
       searchError={searchError}

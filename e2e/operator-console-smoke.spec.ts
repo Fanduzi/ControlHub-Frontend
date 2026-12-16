@@ -112,7 +112,7 @@ test.describe("Operator console smoke", () => {
     await page.locator('a[href="/settings"]').first().click();
 
     await expect(
-      page.locator("h1", { hasText: /Reference dictionaries/i })
+      page.locator("h1", { hasText: /Workspace settings/i })
     ).toBeVisible();
     await expect(
       page.locator("h3", { hasText: /Appearance/i })

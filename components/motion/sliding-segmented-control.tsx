@@ -166,7 +166,7 @@ export function SlidingSegmentedControl({
       data-testid={dataTestId}
       data-slot="sliding-segmented-control"
       className={cn(
-        "relative inline-flex items-center rounded-lg border border-border bg-muted/40 p-0.5",
+        "relative inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5 dark:bg-muted/30",
         className,
       )}
     >
@@ -180,7 +180,7 @@ export function SlidingSegmentedControl({
             height: `${indicator.rect.height}px`,
           }}
           className={cn(
-            "pointer-events-none absolute top-0 left-0 rounded-md bg-background shadow-xs ring-1 ring-border/70",
+            "pointer-events-none absolute top-0 left-0 rounded-md bg-card shadow-xs ring-1 ring-border/80 dark:bg-accent dark:ring-foreground/15",
             indicator.animate &&
               "transition-[translate] duration-[var(--motion-enter-fast)] ease-[var(--ease-in-out-spatial)] motion-reduce:transition-none",
             indicatorClassName,

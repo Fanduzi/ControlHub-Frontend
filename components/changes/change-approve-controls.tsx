@@ -3,7 +3,12 @@
 import { useEffect, useState } from "react";
 import {
   AlertOctagon,
+  AlertTriangle,
+  Check,
   CheckCircle2,
+  Copy,
+  Loader2,
+  RefreshCw,
   ShieldAlert,
   ShieldBan,
   XCircle,
@@ -14,6 +19,7 @@ import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { copyToClipboard } from "@/lib/clipboard";
 import type {
   ChangeRequest,
   ChangeRequestApproveRequest,
@@ -24,9 +30,12 @@ export type ChangeApproveControlsProps = {
   change: ChangeRequest;
   isAdmin: boolean;
   currentUserId?: number;
+  currentUserEmail?: string;
   busyAction: string | null;
   latestExecutionPlan?: ChangeSQLExecutionPlan | null;
   planLoading?: boolean;
+  planError?: boolean;
+  onRetryPlan?: () => void;
   onApprove: (input: ChangeRequestApproveRequest) => void;
   onReject: (reason?: string) => void;
 };
@@ -40,9 +49,12 @@ export function ChangeApproveControls({
   change,
   isAdmin,
   currentUserId,
+  currentUserEmail,
   busyAction,
   latestExecutionPlan = null,
   planLoading = false,
+  planError = false,
+  onRetryPlan,
   onApprove,
   onReject,
 }: ChangeApproveControlsProps) {
@@ -58,6 +70,8 @@ export function ChangeApproveControls({
   const [approvalTtlHours, setApprovalTtlHours] = useState("24");
   const [ackCriticalSql, setAckCriticalSql] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copyFailedUrl, setCopyFailedUrl] = useState<string | null>(null);
 
   // Reset acknowledgement whenever the record or latest precheck ID changes
   // so an acknowledgement for an older precheck can never bleed into a newer one.
@@ -65,10 +79,21 @@ export function ChangeApproveControls({
     setAckCriticalSql(false);
     setRejectReason("");
     setApprovalTtlHours("24");
+    setCopiedLink(false);
+    setCopyFailedUrl(null);
   }, [change.id, latestPrecheckId]);
 
+  const normalizedUserEmail = currentUserEmail?.trim().toLowerCase() || "";
+  const normalizedRequesterEmail =
+    change.requesterEmail?.trim().toLowerCase() || "";
+  const isRequesterSelfByEmail =
+    normalizedUserEmail.length > 0 &&
+    normalizedRequesterEmail.length > 0 &&
+    normalizedUserEmail === normalizedRequesterEmail;
+
   const isRequesterSelf =
-    currentUserId !== undefined && change.requesterUserId === currentUserId;
+    (currentUserId !== undefined && change.requesterUserId === currentUserId) ||
+    isRequesterSelfByEmail;
   const isPrecheckAuthorSelf =
     currentUserId !== undefined &&
     latestPrecheck !== null &&
@@ -81,14 +106,47 @@ export function ChangeApproveControls({
   const sodBlocked =
     isRequesterSelf || isPrecheckAuthorSelf || isPlanAuthorSelf;
 
+  // Fail-closed SoD gating: never expose Approve OR Reject while Managed SQL
+  // plan authorship is still loading, failed to load, or when numeric operator
+  // identity is unavailable to verify precheck/plan authorship.
+  const planAuthorshipLoading = isManagedSql && planLoading;
+  const planAuthorshipError = isManagedSql && !planLoading && planError;
+  const authorshipUnverified =
+    isAdmin &&
+    !sodBlocked &&
+    currentUserId === undefined &&
+    (isManagedSql || latestPrecheck !== null || latestExecutionPlan !== null);
+
+  const canActOnApproval =
+    isAdmin &&
+    !sodBlocked &&
+    !planAuthorshipLoading &&
+    !planAuthorshipError &&
+    !authorshipUnverified;
+
   const managedSqlPlanBlocked =
-    isManagedSql && (planLoading || !latestExecutionPlan || planRejected);
+    isManagedSql &&
+    (planLoading || planError || !latestExecutionPlan || planRejected);
 
   const approveDisabled =
     busyAction !== null ||
-    sodBlocked ||
+    !canActOnApproval ||
     managedSqlPlanBlocked ||
     (hasCriticalSql && (!isAdmin || !ackCriticalSql));
+
+  async function handleCopyChangeLink() {
+    if (typeof window === "undefined") return;
+    const url = `${window.location.origin}/changes/${change.id}`;
+    const ok = await copyToClipboard(url);
+    if (ok) {
+      setCopyFailedUrl(null);
+      setCopiedLink(true);
+      window.setTimeout(() => setCopiedLink(false), 2500);
+    } else {
+      setCopiedLink(false);
+      setCopyFailedUrl(url);
+    }
+  }
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
@@ -108,9 +166,36 @@ export function ChangeApproveControls({
 
       {isManagedSql ? (
         planLoading ? (
-          <p className="text-xs text-muted-foreground">
+          <p
+            data-testid="change-approval-authorship-loading"
+            className="flex items-center gap-1.5 text-xs text-muted-foreground"
+          >
+            <Loader2 className="size-3.5 animate-spin" aria-hidden />
             {t("managedSqlApprovalPlanLoading")}
           </p>
+        ) : planError ? (
+          <div
+            role="alert"
+            data-testid="change-approval-authorship-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-xs font-medium text-destructive"
+          >
+            <span className="flex items-center gap-1.5">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+              {t("managedSqlApprovalPlanLoadError")}
+            </span>
+            {onRetryPlan ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="change-approval-authorship-retry"
+                onClick={onRetryPlan}
+              >
+                <RefreshCw className="mr-1 size-3" aria-hidden />
+                {t("retryAuthorshipCheck")}
+              </Button>
+            ) : null}
+          </div>
         ) : !latestExecutionPlan ? (
           <div
             role="alert"
@@ -217,86 +302,138 @@ export function ChangeApproveControls({
         )
       ) : null}
 
-      <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1">
-          <label
-            htmlFor={`change-approval-ttl-${change.id}`}
-            className="text-[11px] font-medium text-muted-foreground"
-          >
-            {t("fields.approvalTtlHours")}
-          </label>
-          <Input
-            id={`change-approval-ttl-${change.id}`}
-            type="number"
-            min={1}
-            max={168}
-            value={approvalTtlHours}
-            onChange={(e) => setApprovalTtlHours(e.target.value)}
-            className="h-8 w-28"
-            disabled={busyAction !== null}
-          />
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          data-testid="change-action-approve"
-          disabled={approveDisabled}
-          onClick={() => {
-            const ttl = Number.parseInt(approvalTtlHours, 10);
-            onApprove({
-              ...(Number.isInteger(ttl) && ttl >= 1 && ttl <= 168
-                ? { approvalTtlHours: ttl }
-                : {}),
-              ...(hasCriticalSql && isAdmin && ackCriticalSql && latestPrecheck
-                ? {
-                    acknowledgeCriticalSql: true,
-                    criticalPrecheckId: latestPrecheck.id,
-                  }
-                : {}),
-              ...(isManagedSql && latestExecutionPlan
-                ? {
-                    expectedPrecheckId: latestExecutionPlan.precheckId,
-                    expectedPlanSha256: latestExecutionPlan.planSha256,
-                  }
-                : {}),
-            });
-          }}
-        >
-          <CheckCircle2 className="mr-1.5 size-3.5" aria-hidden />
-          <StablePendingLabel
-            pending={busyAction === "approve"}
-            idle={t("actions.approve")}
-            pendingLabel={t("actions.approving")}
-          />
-        </Button>
-      </div>
+      {canActOnApproval ? (
+        <>
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="space-y-1">
+              <label
+                htmlFor={`change-approval-ttl-${change.id}`}
+                className="text-[11px] font-medium text-muted-foreground"
+              >
+                {t("fields.approvalTtlHours")}
+              </label>
+              <Input
+                id={`change-approval-ttl-${change.id}`}
+                type="number"
+                min={1}
+                max={168}
+                value={approvalTtlHours}
+                onChange={(e) => setApprovalTtlHours(e.target.value)}
+                className="h-8 w-28"
+                disabled={busyAction !== null}
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              data-testid="change-action-approve"
+              disabled={approveDisabled}
+              onClick={() => {
+                const ttl = Number.parseInt(approvalTtlHours, 10);
+                onApprove({
+                  ...(Number.isInteger(ttl) && ttl >= 1 && ttl <= 168
+                    ? { approvalTtlHours: ttl }
+                    : {}),
+                  ...(hasCriticalSql &&
+                  isAdmin &&
+                  ackCriticalSql &&
+                  latestPrecheck
+                    ? {
+                        acknowledgeCriticalSql: true,
+                        criticalPrecheckId: latestPrecheck.id,
+                      }
+                    : {}),
+                  ...(isManagedSql && latestExecutionPlan
+                    ? {
+                        expectedPrecheckId: latestExecutionPlan.precheckId,
+                        expectedPlanSha256: latestExecutionPlan.planSha256,
+                      }
+                    : {}),
+                });
+              }}
+            >
+              <CheckCircle2 className="mr-1.5 size-3.5" aria-hidden />
+              <StablePendingLabel
+                pending={busyAction === "approve"}
+                idle={t("actions.approve")}
+                pendingLabel={t("actions.approving")}
+              />
+            </Button>
+          </div>
 
-      <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
-        <Input
-          aria-label={t("fields.rejectionReason")}
-          data-testid="change-reject-reason-input"
-          value={rejectReason}
-          onChange={(e) => setRejectReason(e.target.value)}
-          placeholder={t("placeholders.rejectionReason")}
-          className="h-8 min-w-[200px] flex-1"
-          disabled={busyAction !== null}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          data-testid="change-action-reject"
-          disabled={busyAction !== null}
-          onClick={() => onReject(rejectReason.trim() || undefined)}
+          <div className="flex flex-wrap items-end gap-2 border-t border-border pt-3">
+            <Input
+              aria-label={t("fields.rejectionReason")}
+              data-testid="change-reject-reason-input"
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder={t("placeholders.rejectionReason")}
+              className="h-8 min-w-[200px] flex-1"
+              disabled={busyAction !== null}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="change-action-reject"
+              disabled={busyAction !== null}
+              onClick={() => onReject(rejectReason.trim() || undefined)}
+            >
+              <XCircle className="mr-1.5 size-3.5" aria-hidden />
+              <StablePendingLabel
+                pending={busyAction === "reject"}
+                idle={t("actions.reject")}
+                pendingLabel={t("actions.rejecting")}
+              />
+            </Button>
+          </div>
+        </>
+      ) : planAuthorshipLoading || planAuthorshipError ? null : (
+        <div
+          role="status"
+          data-testid="change-approval-readonly-notice"
+          className="space-y-2 rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs text-muted-foreground"
         >
-          <XCircle className="mr-1.5 size-3.5" aria-hidden />
-          <StablePendingLabel
-            pending={busyAction === "reject"}
-            idle={t("actions.reject")}
-            pendingLabel={t("actions.rejecting")}
-          />
-        </Button>
-      </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {sodBlocked
+                ? t("approvalWaitingSodNotice")
+                : authorshipUnverified
+                  ? t("approvalAuthorshipUnverifiedNotice")
+                  : t("approvalWaitingAdminNotice")}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="change-copy-approval-link"
+              onClick={() => void handleCopyChangeLink()}
+            >
+              {copiedLink ? (
+                <Check className="mr-1 size-3 text-emerald-600" aria-hidden />
+              ) : (
+                <Copy className="mr-1 size-3" aria-hidden />
+              )}
+              {copiedLink ? t("copiedChangeLink") : t("copyChangeLink")}
+            </Button>
+          </div>
+          {copyFailedUrl ? (
+            <div className="space-y-1">
+              <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                {t("copyChangeLinkFallback")}
+              </p>
+              <Input
+                readOnly
+                value={copyFailedUrl}
+                aria-label={t("copyChangeLink")}
+                data-testid="change-copy-approval-link-fallback"
+                onFocus={(e) => e.currentTarget.select()}
+                className="h-7 font-mono text-[11px]"
+              />
+            </div>
+          ) : null}
+        </div>
+      )}
     </div>
   );
 }

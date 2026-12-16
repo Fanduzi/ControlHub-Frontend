@@ -15,6 +15,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { PENDING_APPROVALS_QUERY_KEY } from "@/components/providers/pending-approvals-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -51,6 +52,7 @@ import {
   ChangeRiskBadge,
   ChangeStatusBadge,
   ChangeTypeBadge,
+  formatChangeActor,
 } from "./change-badges";
 import { ChangeApproveControls } from "./change-approve-controls";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
@@ -81,6 +83,7 @@ export function ChangeDetailSheet({
   const queryClient = useQueryClient();
   const session = useOperatorSession();
   const currentUserId = session.identity?.userId;
+  const currentUserEmail = session.identity?.email;
   const effectiveCanMutate = canMutate && !session.loading;
   const effectiveIsAdmin = isAdmin && !session.loading;
 
@@ -155,6 +158,7 @@ export function ChangeDetailSheet({
           queryKey: ["change-detail", targetChangeId],
         }),
         queryClient.invalidateQueries({ queryKey: ["changes"] }),
+        queryClient.invalidateQueries({ queryKey: PENDING_APPROVALS_QUERY_KEY }),
       ]);
       if (cycle !== actionCycleRef.current) return;
       setFreezeBlockedHint(false);
@@ -259,15 +263,23 @@ export function ChangeDetailSheet({
                     <span className="font-medium text-foreground">
                       {t("fields.requester")}:{" "}
                     </span>
-                    #{change.requesterUserId}
+                    {formatChangeActor(
+                      change.requesterUserId,
+                      change.requesterDisplayName,
+                      change.requesterEmail,
+                    )}
                   </div>
                   {change.approvedAt ? (
                     <div>
                       <span className="font-medium text-foreground">
                         {t("fields.approved")}:{" "}
                       </span>
-                      #{change.approvedByUserId} ·{" "}
-                      {formatDateTime(change.approvedAt, locale)}
+                      {formatChangeActor(
+                        change.approvedByUserId,
+                        change.approverDisplayName,
+                        change.approverEmail,
+                      )}{" "}
+                      · {formatDateTime(change.approvedAt, locale)}
                     </div>
                   ) : null}
                   {change.approvedSqlPrecheckId ? (
@@ -310,7 +322,9 @@ export function ChangeDetailSheet({
                         href={`/resources/${change.resourceId}`}
                         className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                       >
-                        #{change.resourceId}
+                        {change.resourceDisplayName ||
+                          change.resourceName ||
+                          `#${change.resourceId}`}
                         <ExternalLink className="size-3" aria-hidden />
                       </Link>
                     </div>
@@ -422,9 +436,16 @@ export function ChangeDetailSheet({
                       change={change}
                       isAdmin={effectiveIsAdmin}
                       currentUserId={currentUserId}
+                      currentUserEmail={currentUserEmail}
                       busyAction={busyAction}
                       latestExecutionPlan={latestApprovalPlan}
-                      planLoading={isManagedSql && approvalPlanQuery.isPending}
+                      planLoading={
+                        isManagedSql &&
+                        (approvalPlanQuery.isPending ||
+                          approvalPlanQuery.isFetching)
+                      }
+                      planError={isManagedSql && approvalPlanQuery.isError}
+                      onRetryPlan={() => void approvalPlanQuery.refetch()}
                       onApprove={(input) =>
                         void runAction(
                           change.id,

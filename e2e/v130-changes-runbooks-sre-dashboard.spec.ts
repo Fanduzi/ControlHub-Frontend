@@ -15,8 +15,6 @@ import {
   assertClean,
   collectConsoleMessages,
   collectNetworkErrors,
-  takeExpectedConsoleStatusError,
-  takeExpectedNetworkError,
 } from "./harness/console-guards";
 
 test.use({ trace: "off", screenshot: "off", video: "off" });
@@ -63,8 +61,8 @@ test.describe("v1.3.0 Change Center, Governed Runbooks, Incident Suggested SOPs 
 
     const editorContext = await browser.newContext({ baseURL: BASE_ORIGIN });
     const editorPage = await editorContext.newPage();
-    let editorConsole = collectConsoleMessages(editorPage);
-    let editorNetwork = collectNetworkErrors(editorPage);
+    const editorConsole = collectConsoleMessages(editorPage);
+    const editorNetwork = collectNetworkErrors(editorPage);
 
     try {
       await editorContext.addCookies([
@@ -200,30 +198,20 @@ test.describe("v1.3.0 Change Center, Governed Runbooks, Incident Suggested SOPs 
       const editorSheet = editorPage.getByTestId("change-detail-sheet");
       await expect(editorSheet).toBeVisible({ timeout: 15_000 });
       await editorSheet.getByTestId("change-action-submit").click();
+      // UI hides Approve/Reject buttons for the requester (fail-closed SoD)
+      await expect(
+        editorSheet.getByTestId("change-approval-readonly-notice"),
+      ).toBeVisible({ timeout: 15_000 });
       await expect(
         editorSheet.getByTestId("change-action-approve"),
-      ).toBeVisible({ timeout: 15_000 });
+      ).toHaveCount(0);
 
-      // Attempt self-approval -> cleanly rejected with 403 self_approval_forbidden
+      // Server-side SoD still strictly enforces 403 self_approval_forbidden
       const selfApproveUrl = `${BASE_ORIGIN}/api/proxy/changes/${createdChange.id}/approve`;
-      const selfApproveRespPromise = editorPage.waitForResponse(
-        (res) =>
-          res.request().method() === "POST" &&
-          res.url().endsWith(`/api/proxy/changes/${createdChange.id}/approve`),
-      );
-      await editorSheet.getByTestId("change-action-approve").click();
-      const selfApproveResp = await selfApproveRespPromise;
-      expect(selfApproveResp.status()).toBe(403);
-      await expect(
-        editorSheet.getByTestId("change-detail-error"),
-      ).toBeVisible();
-
-      editorNetwork = takeExpectedNetworkError(editorNetwork, {
-        method: "POST",
-        url: selfApproveUrl,
-        status: 403,
+      const selfApproveResp = await editorPage.request.post(selfApproveUrl, {
+        data: {},
       });
-      editorConsole = takeExpectedConsoleStatusError(editorConsole, 403);
+      expect(selfApproveResp.status()).toBe(403);
 
       // Admin approves the editor's change request cleanly!
       await page.goto(`/changes?changeId=${createdChange.id}`);
