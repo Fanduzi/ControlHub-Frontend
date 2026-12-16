@@ -29,6 +29,7 @@ import {
 import {
   applyWorksheetFormat,
   editWorksheetStatement,
+  editWorksheetStatementById,
   loadWorksheetSavedStatement,
   reconcileWorksheetConnection,
   replaceWorksheetStatement,
@@ -412,6 +413,10 @@ export class WorksheetSession {
 
   editStatement(statement: string): void {
     editWorksheetStatement(this.runtime, statement);
+  }
+
+  editStatementFor(worksheetId: string, statement: string): void {
+    editWorksheetStatementById(this.runtime, worksheetId, statement);
   }
 
   replaceStatement(

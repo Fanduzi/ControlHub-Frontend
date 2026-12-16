@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { ExplainVisualTree } from "@/components/query/explain-visual-tree";
 import { buildQueryExplainContext } from "@/lib/agent-context";
 import { cn } from "@/lib/utils";
 import type { ExplainState } from "@/lib/worksheet-session";
@@ -67,7 +68,7 @@ export function ExplainPanel({
 }) {
   const t = useTranslations("queryWorkbench");
   const closeRef = useRef<HTMLButtonElement>(null);
-  const [view, setView] = useState<"cards" | "text" | "summary">("cards");
+  const [view, setView] = useState<"cards" | "tree" | "text" | "summary">("cards");
   const supportsSummary = state.response?.engine === "mysql" || state.response?.engine === "postgresql";
   const activeView = view === "summary" && !supportsSummary ? "cards" : view;
   const [branches, setBranches] = useState(() => ({ plan: state.response, collapsed: new Set<string>() }));
@@ -142,6 +143,21 @@ export function ExplainPanel({
                 onClick={() => setView("cards")}
               >
                 {t("explain.viewCards")}
+              </button>
+              <button
+                type="button"
+                data-segment-key="tree"
+                data-testid="explain-view-tree"
+                className={cn(
+                  "ch-interactive relative z-10 rounded-sm px-2 py-0.5",
+                  activeView === "tree"
+                    ? "font-medium text-foreground"
+                    : "text-muted-foreground hover:text-foreground",
+                )}
+                aria-pressed={activeView === "tree"}
+                onClick={() => setView("tree")}
+              >
+                {t("explain.viewTree")}
               </button>
               <button
                 type="button"
@@ -306,6 +322,8 @@ export function ExplainPanel({
 
           {state.response.nodes.length === 0 ? (
             <p className="text-sm text-muted-foreground">{t("explain.emptyNodes")}</p>
+          ) : activeView === "tree" ? (
+            <ExplainVisualTree response={state.response} />
           ) : activeView === "summary" ? (
             <ExplainSummaryTable nodes={state.response.nodes} />
           ) : (() => {

@@ -71,7 +71,7 @@ export function createSqlCompletionSource(
   const scopedDialect: IdentifierDialect | null =
     normalizedEngine === "postgresql"
       ? "postgresql"
-      : normalizedEngine === "mysql"
+      : normalizedEngine === "mysql" || normalizedEngine === "tidb"
         ? "mysql"
         : null;
   return (ctx: CompletionContext) => {

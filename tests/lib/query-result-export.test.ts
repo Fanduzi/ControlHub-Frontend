@@ -4,6 +4,7 @@ import type { QueryResultCellValue, QueryResultColumn } from "@/types/query-exec
 import {
   isQueryResultExportable,
   serializeQueryResultJson,
+  serializeQueryResultMarkdown,
 } from "@/lib/query-result-export";
 import { serializeQueryResultCsv } from "@/lib/query-result-csv";
 
@@ -148,5 +149,30 @@ describe("shared whole-page export gate", () => {
         "plain",
       ].join("\r\n") + "\r\n",
     );
+  });
+
+  it("serializes a governed GFM Markdown table and shares the exact fail-closed export gate", () => {
+    const columns = [col("id"), col("note|a"), col("bio")];
+    const rows: QueryResultCellValue[][] = [
+      [1, "a|b\\c", "line1\nline2\r\nline3"],
+      [2, null, ""],
+    ];
+    const matrix = rows.map(() => [false, false, false]);
+
+    expect(serializeQueryResultMarkdown(columns, rows, matrix)).toBe(
+      [
+        "| id | note\\|a | bio |",
+        "| --- | --- | --- |",
+        "| 1 | a\\|b\\\\c | line1<br>line2<br>line3 |",
+        "| 2 | NULL |  |",
+      ].join("\n") + "\n",
+    );
+
+    // Identical fail-closed refusal on restricted columns, truncated cells, and corrupt matrices.
+    for (const c of cases) {
+      expect(() =>
+        serializeQueryResultMarkdown(c.columns, c.rows, c.matrix as never),
+      ).toThrow(/Cannot export result/);
+    }
   });
 });

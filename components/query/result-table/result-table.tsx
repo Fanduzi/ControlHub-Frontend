@@ -19,7 +19,11 @@ import {
   type QueryResultDensity,
 } from "@/lib/query-editor-preferences";
 import { serializeQueryResultCsv } from "@/lib/query-result-csv";
-import { isQueryResultExportable, serializeQueryResultJson } from "@/lib/query-result-export";
+import {
+  isQueryResultExportable,
+  serializeQueryResultJson,
+  serializeQueryResultMarkdown,
+} from "@/lib/query-result-export";
 import {
   viewQueryResultPage,
   type ResultPageFilter,
@@ -473,18 +477,35 @@ export function ResultTable({
     }
   }
 
-  function handleExport(format: "csv" | "json") {
+  function handleExport(format: "csv" | "json" | "markdown") {
     if (!exportEnabled || !pageExportable) return;
     let text: string;
     try {
-      const serialize = format === "csv" ? serializeQueryResultCsv : serializeQueryResultJson;
+      const serialize =
+        format === "csv"
+          ? serializeQueryResultCsv
+          : format === "json"
+            ? serializeQueryResultJson
+            : serializeQueryResultMarkdown;
       text = serialize(columns, deliveredRows, deliveredTruncation);
     } catch {
-      showFeedback(t(format === "csv" ? "result.exportCsvBlocked" : "result.exportJsonBlocked"), "error");
+      const blockedKey =
+        format === "csv"
+          ? "result.exportCsvBlocked"
+          : format === "json"
+            ? "result.exportJsonBlocked"
+            : "result.exportMarkdownBlocked";
+      showFeedback(t(blockedKey), "error");
       return;
     }
-    const mime = format === "csv" ? "text/csv;charset=utf-8" : "application/json;charset=utf-8";
-    downloadTextFile(text, `query-results.${format}`, mime);
+    const mime =
+      format === "csv"
+        ? "text/csv;charset=utf-8"
+        : format === "json"
+          ? "application/json;charset=utf-8"
+          : "text/markdown;charset=utf-8";
+    const ext = format === "markdown" ? "md" : format;
+    downloadTextFile(text, `query-results.${ext}`, mime);
   }
 
   async function handleCopy(format: ResultCopyFormat = "tsv") {

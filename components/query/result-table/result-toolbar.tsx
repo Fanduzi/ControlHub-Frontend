@@ -88,7 +88,7 @@ export type ResultTableToolbarProps = {
   navigationCapability?: NavigationCapability;
   relatedRecordsTriggerRef?: React.RefObject<HTMLButtonElement | null>;
   onCopy: (format?: ResultCopyFormat) => void;
-  onExport: (format: "csv" | "json") => void;
+  onExport: (format: "csv" | "json" | "markdown") => void;
   onToggleFreezeFirst: () => void;
   onToggleColumn: (index: number) => void;
   onToggleHideAllNull: () => void;
@@ -281,6 +281,21 @@ export function ResultTableToolbar({
         >
           <Download className="size-3.5" aria-hidden />
           {t("result.exportJson")}
+        </Button>
+      )}
+      {exportEnabled && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onExport("markdown")}
+          disabled={!pageExportable}
+          title={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
+          aria-label={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
+          data-testid="export-markdown"
+        >
+          <Download className="size-3.5" aria-hidden />
+          {t("result.exportMarkdown")}
         </Button>
       )}
       {pageViewEnabled && columns.length > 1 && (

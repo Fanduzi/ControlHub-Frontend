@@ -3,7 +3,7 @@
 import type { RefObject } from "react";
 import { useId } from "react";
 import { useTranslations } from "use-intl";
-import { Download, FileUp, Loader2 } from "lucide-react";
+import { Columns2, Download, FileUp, Loader2 } from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { TeamSnippetsDrawer } from "@/components/query/team-snippets/team-snippets-drawer";
@@ -116,6 +116,8 @@ export function WorksheetTabBar({
   onChooseSqlFile,
   onSqlFileInputChange,
   onDownloadSqlDraft,
+  splitOpen = false,
+  onToggleSplit,
 }: {
   worksheets: readonly Worksheet[];
   activeWorksheet: Worksheet;
@@ -149,6 +151,8 @@ export function WorksheetTabBar({
   onChooseSqlFile: () => void;
   onSqlFileInputChange: (file: File | null) => void;
   onDownloadSqlDraft: () => void;
+  splitOpen?: boolean;
+  onToggleSplit?: () => void;
 }) {
   const t = useTranslations("queryWorkbench");
   const sqlFileHintId = useId();
@@ -272,6 +276,22 @@ export function WorksheetTabBar({
         onCloseOtherTabs={onCloseOtherTabs}
         onCloseTabsToRight={onCloseTabsToRight}
       />
+      {onToggleSplit ? (
+        <Button
+          type="button"
+          variant={splitOpen ? "secondary" : "ghost"}
+          size="sm"
+          className="shrink-0"
+          aria-pressed={splitOpen}
+          aria-label={t("split.toggle")}
+          title={t("split.toggle")}
+          data-testid="toggle-split-pane"
+          onClick={onToggleSplit}
+        >
+          <Columns2 aria-hidden="true" />
+          <span className="hidden md:inline">{t("split.toggle")}</span>
+        </Button>
+      ) : null}
       {showSqlFilePicker && (
         <TeamSnippetsDrawer
           open={teamSnippetsOpen}
