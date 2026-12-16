@@ -7336,6 +7336,77 @@
         "safeNote": "仅展示规范化语句摘要与聚合性能指标，绝不采集原始 SQL 参数字面量。",
         "textUnavailable": "摘要文本不可用",
         "empty": "当前目标暂无慢查询摘要数据。",
+        "snapshotRecorded": "已记录趋势快照",
+        "sortLabel": "排序维度",
+        "sortOptions": {
+          "total_latency": "总耗时优先",
+          "avg_latency": "平均耗时优先",
+          "count": "执行次数优先",
+          "rows_examined": "扫描行数优先",
+          "full_scan": "全表扫描优先"
+        },
+        "schemaPlaceholder": "按数据库/Schema 筛选...",
+        "applyFilter": "筛选",
+        "clearFilter": "清除筛选",
+        "lookbackLabel": "趋势窗口",
+        "hoursOption": "{hours} 小时",
+        "refresh": "实时刷新",
+        "redactedNotice": "受限非管理员视角下，整实例慢查询摘要明细已按权限边界脱敏，上方聚合指标仍可查看。",
+        "counterResetBadge": "计数已重置",
+        "capturedAt": "采集时间：{time}",
+        "summary": {
+          "totalLatency": "Top SQL 总耗时",
+          "totalExecutions": "Top SQL 执行总次数",
+          "fullScanDigests": "含全表扫描摘要数"
+        },
+        "trends": {
+          "instanceHeading": "实例慢查询增量趋势（近 {hours} 小时）",
+          "digestHeading": "摘要 {digest} 增量趋势（近 {hours} 小时）",
+          "backToInstance": "返回实例趋势",
+          "deltaLatency": "增量总耗时",
+          "deltaExecutions": "增量执行次数",
+          "resetDetected": "检测到统计重置或重启，已跳过负向增量。",
+          "empty": "该时间窗口暂无慢查询快照。刷新 Top SQL 或等待定时巡检即可生成趋势。"
+        },
+        "riskTags": {
+          "full_table_scan": "全表扫描",
+          "temp_disk_table": "磁盘临时表",
+          "high_rows_examined": "高扫描行比",
+          "high_avg_latency": "高平均延迟",
+          "high_call_volume": "高频调用",
+          "low_cache_hit_ratio": "低缓存命中",
+          "high_cop_tasks": "高 Coprocessor 任务"
+        },
+        "actions": {
+          "inspectTrend": "点击下钻查看该摘要趋势",
+          "analyzeInWorkbench": "工作台分析",
+          "draftIndex": "发起加索引草稿"
+        },
+        "draftDialog": {
+          "title": "发起加索引优化变更草稿",
+          "description": "基于当前慢查询摘要创建受控 managed_sql database_ddl 变更草稿，并自动绑定静态预检证据。",
+          "governanceNote": "本操作仅生成变更草稿与静态预检，绝不自动审批或直接执行 SQL；后续须在变更详情页完成审批与受控在线 DDL 执行。",
+          "databaseLabel": "目标数据库",
+          "databasePlaceholder": "例如 orders",
+          "schemaLabel": "目标 Schema（PostgreSQL）",
+          "titleLabel": "变更标题（可选）",
+          "titlePlaceholder": "留空将自动按数据库与摘要生成",
+          "sqlLabel": "单条加索引 DDL 语句",
+          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB：仅允许单条 ALTER TABLE ... ADD INDEX 或 CREATE INDEX 语句。",
+          "sqlHintPG": "PostgreSQL：仅允许单条无锁 CREATE [UNIQUE] INDEX CONCURRENTLY 语句。",
+          "rollbackLabel": "回滚 SQL（可选）",
+          "databaseRequired": "请填写目标数据库名称。",
+          "schemaRequired": "PostgreSQL 目标必须填写 Schema 名称。",
+          "sqlRequired": "请填写加索引 DDL 语句。",
+          "cancel": "取消",
+          "submit": "创建变更草稿",
+          "submitting": "正在创建草稿...",
+          "createdHeading": "已创建变更草稿 #{id}",
+          "precheckRisk": "静态预检风险：{risk}",
+          "createdNextStep": "请前往变更详情页查看预检发现、执行只读影响评估并提交双人审批。",
+          "close": "关闭",
+          "openChangeDetail": "前往变更详情"
+        },
         "columns": {
           "schema": "数据库",
           "digest": "语句摘要",
@@ -7343,7 +7414,8 @@
           "latency": "总耗时 / 平均 / 最大",
           "rows": "扫描行 / 返回行",
           "tmpFullScan": "磁盘临时表 / 全表扫描",
-          "engineExtra": "引擎指标"
+          "engineExtra": "引擎指标",
+          "actions": "操作"
         }
       },
       "history": {

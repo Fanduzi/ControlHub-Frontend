@@ -7336,6 +7336,77 @@
         "safeNote": "Only normalized statement digests and aggregate counters are shown; raw SQL literals are never collected.",
         "textUnavailable": "Digest text unavailable",
         "empty": "No slow digests returned for this target.",
+        "snapshotRecorded": "Snapshot recorded",
+        "sortLabel": "Sort by",
+        "sortOptions": {
+          "total_latency": "Total Latency",
+          "avg_latency": "Avg Latency",
+          "count": "Executions",
+          "rows_examined": "Rows Examined",
+          "full_scan": "Full Scans"
+        },
+        "schemaPlaceholder": "Filter by schema...",
+        "applyFilter": "Apply",
+        "clearFilter": "Clear filter",
+        "lookbackLabel": "Trend window",
+        "hoursOption": "{hours}h",
+        "refresh": "Refresh",
+        "redactedNotice": "Whole-instance slow query digest details are redacted for scoped non-admin operators. Aggregate counts above remain visible.",
+        "counterResetBadge": "Counter reset",
+        "capturedAt": "Captured at {time}",
+        "summary": {
+          "totalLatency": "Top SQL Total Latency",
+          "totalExecutions": "Top SQL Executions",
+          "fullScanDigests": "Full-Scan Digests"
+        },
+        "trends": {
+          "instanceHeading": "Instance Slow Query Δ Trend ({hours}h)",
+          "digestHeading": "Digest {digest} Δ Trend ({hours}h)",
+          "backToInstance": "Instance trend",
+          "deltaLatency": "Δ Total Latency",
+          "deltaExecutions": "Δ Executions",
+          "resetDetected": "Stats reset detected; non-monotonic delta omitted.",
+          "empty": "No slow query snapshots recorded for this window yet. Refresh Top SQL or wait for a scheduled sweep."
+        },
+        "riskTags": {
+          "full_table_scan": "Full Scan",
+          "temp_disk_table": "Tmp Disk Table",
+          "high_rows_examined": "High Rows Examined",
+          "high_avg_latency": "High Avg Latency",
+          "high_call_volume": "High Call Volume",
+          "low_cache_hit_ratio": "Low Cache Hit",
+          "high_cop_tasks": "High Cop Tasks"
+        },
+        "actions": {
+          "inspectTrend": "Inspect trend for this digest",
+          "analyzeInWorkbench": "Workbench",
+          "draftIndex": "Draft Index"
+        },
+        "draftDialog": {
+          "title": "Draft Index Optimization Change",
+          "description": "Creates a governed managed_sql database_ddl change draft and immutable lint precheck linked to this slow digest.",
+          "governanceNote": "This creates a draft change request with static lint precheck only. SQL is never auto-approved or auto-executed here.",
+          "databaseLabel": "Target Database",
+          "databasePlaceholder": "e.g. orders",
+          "schemaLabel": "Target Schema (PostgreSQL)",
+          "titleLabel": "Change Title (Optional)",
+          "titlePlaceholder": "Leave blank to generate from database and digest",
+          "sqlLabel": "Single-Statement Index DDL",
+          "sqlHintMySQL": "MySQL / Percona / MariaDB / TiDB: single ALTER TABLE ... ADD INDEX or CREATE INDEX statement only.",
+          "sqlHintPG": "PostgreSQL: single CREATE [UNIQUE] INDEX CONCURRENTLY statement only.",
+          "rollbackLabel": "Rollback SQL (Optional)",
+          "databaseRequired": "Target database name is required.",
+          "schemaRequired": "Target PostgreSQL schema name is required.",
+          "sqlRequired": "Index DDL statement is required.",
+          "cancel": "Cancel",
+          "submit": "Create Draft Change",
+          "submitting": "Creating draft...",
+          "createdHeading": "Change draft #{id} created",
+          "precheckRisk": "Precheck risk: {risk}",
+          "createdNextStep": "Review lint findings, run optional live impact inspection, obtain approval, and execute via governed online DDL.",
+          "close": "Close",
+          "openChangeDetail": "Open Change Detail"
+        },
         "columns": {
           "schema": "Schema",
           "digest": "Digest",
@@ -7343,7 +7414,8 @@
           "latency": "Total / Avg / Max Latency",
           "rows": "Rows Examined / Sent",
           "tmpFullScan": "Tmp Disk / Full Scans",
-          "engineExtra": "Engine Metrics"
+          "engineExtra": "Engine Metrics",
+          "actions": "Actions"
         }
       },
       "history": {
