@@ -1,5 +1,6 @@
 "use client";
 
+import { GitFork } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@/components/ui/button";
@@ -28,6 +29,7 @@ type ObjectDetailPreviewProps = {
   readonly detail: ObjectDetailResponse;
   readonly canPreview: boolean;
   readonly onInspect: (trigger: HTMLButtonElement) => void;
+  readonly onOpenERDiagram?: (trigger: HTMLButtonElement) => void;
   readonly onPreview: () => void;
   readonly onInsertObject?: (object: ObjectSummary) => void;
 };
@@ -37,6 +39,7 @@ export function ObjectDetailPreview({
   detail,
   canPreview,
   onInspect,
+  onOpenERDiagram,
   onPreview,
   onInsertObject,
 }: ObjectDetailPreviewProps) {
@@ -46,6 +49,8 @@ export function ObjectDetailPreview({
     (detail.foreignKeys ?? []).flatMap((foreignKey) => foreignKey.columns),
   );
   const columnsTruncated = detail.truncated?.columns === true;
+  const canViewER =
+    object.kind === "table" && !detail.truncated?.foreignKeys && Boolean(onOpenERDiagram);
 
   return (
     <>
@@ -80,7 +85,7 @@ export function ObjectDetailPreview({
           <li className="text-muted-foreground">{t("schema.inspectorTruncatedColumns")}</li>
         ) : null}
       </ul>
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-1.5">
         <Button
           type="button"
           variant="outline"
@@ -91,6 +96,19 @@ export function ObjectDetailPreview({
         >
           {t("schema.inspect")}
         </Button>
+        {canViewER && onOpenERDiagram ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-1 gap-1"
+            data-testid="object-er-diagram-button"
+            onClick={(event) => onOpenERDiagram(event.currentTarget)}
+          >
+            <GitFork className="size-3" aria-hidden />
+            {t("schema.erDiagramButton")}
+          </Button>
+        ) : null}
         {canPreview ? (
           <Button
             type="button"

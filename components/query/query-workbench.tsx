@@ -82,6 +82,9 @@ export function QueryWorkbench({
   }
 
   const aiExecutionId = parseAIExecutionId(targetState.searchParams.get("aiExecutionId"));
+  const urlHandoffSql = targetState.searchParams.get("sql")?.trim() || null;
+  const urlHandoffDatabase = targetState.searchParams.get("database")?.trim() || null;
+  const urlHandoffSchema = targetState.searchParams.get("schema")?.trim() || null;
   const hasEditor =
     activeTarget &&
     !(activeTarget.availableActions.clickHousePreview && !activeTarget.availableActions.run);
@@ -221,6 +224,16 @@ export function QueryWorkbench({
                   pendingInsertEvent={pendingInsertEvent}
                   onInsertConsumed={() => setPendingInsertEvent(null)}
                   onChooseTarget={() => setNavigatorOpenRequest((v) => v + 1)}
+                  initialSqlHandoff={
+                    urlHandoffSql || urlHandoffDatabase
+                      ? {
+                          targetId: activeTarget.resourceId,
+                          ...(urlHandoffDatabase ? { database: urlHandoffDatabase } : {}),
+                          ...(urlHandoffSchema ? { schema: urlHandoffSchema } : {}),
+                          ...(urlHandoffSql ? { sql: urlHandoffSql } : {}),
+                        }
+                      : null
+                  }
                 />
               </div>
             </div>

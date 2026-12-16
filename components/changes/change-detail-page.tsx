@@ -61,6 +61,7 @@ import {
   ChangeRiskBadge,
   ChangeStatusBadge,
   ChangeTypeBadge,
+  formatChangeActor,
 } from "./change-badges";
 import { ChangeFormDialog } from "./change-form-dialog";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
@@ -88,6 +89,7 @@ export function ChangeDetailView() {
   const canMutate = role === "admin" || role === "editor";
   const isAdmin = role === "admin";
   const currentUserId = session.identity?.userId;
+  const currentUserEmail = session.identity?.email;
 
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -182,13 +184,12 @@ export function ChangeDetailView() {
 
   const change = query.data;
   const isManagedSql = change.executionKind === "managed_sql";
+  const isSqlChangeType =
+    change.changeType === "database_ddl" ||
+    change.changeType === "database_dml";
   const canOptInManagedSql =
-    !isManagedSql &&
-    canMutate &&
-    change.status === "draft" &&
-    (change.changeType === "database_ddl" ||
-      change.changeType === "database_dml");
-  const showManagedSqlPanel = isManagedSql || managedSqlOptIn;
+    !isManagedSql && canMutate && change.status === "draft" && isSqlChangeType;
+  const showManagedSqlPanel = isManagedSql || managedSqlOptIn || isSqlChangeType;
   const latestApprovalPlan = approvalPlanQuery.data?.items[0] ?? null;
 
   async function runAction(
@@ -333,15 +334,23 @@ export function ChangeDetailView() {
                 <span className="font-medium text-foreground">
                   {t("fields.requester")}:{" "}
                 </span>
-                #{change.requesterUserId}
+                {formatChangeActor(
+                  change.requesterUserId,
+                  change.requesterDisplayName,
+                  change.requesterEmail,
+                )}
               </div>
               {change.approvedAt ? (
                 <div>
                   <span className="font-medium text-foreground">
                     {t("fields.approved")}:{" "}
                   </span>
-                  #{change.approvedByUserId} ·{" "}
-                  {formatDateTime(change.approvedAt, locale)}
+                  {formatChangeActor(
+                    change.approvedByUserId,
+                    change.approverDisplayName,
+                    change.approverEmail,
+                  )}{" "}
+                  · {formatDateTime(change.approvedAt, locale)}
                 </div>
               ) : null}
               {change.approvedSqlPrecheckId ? (
@@ -383,7 +392,9 @@ export function ChangeDetailView() {
                     href={`/resources/${change.resourceId}`}
                     className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                   >
-                    #{change.resourceId}
+                    {change.resourceDisplayName ||
+                      change.resourceName ||
+                      `#${change.resourceId}`}
                     <ExternalLink className="size-3" aria-hidden />
                   </Link>
                 </div>
@@ -459,6 +470,7 @@ export function ChangeDetailView() {
                   change={change}
                   isAdmin={isAdmin}
                   currentUserId={currentUserId}
+                  currentUserEmail={currentUserEmail}
                   busyAction={busyAction}
                   latestExecutionPlan={latestApprovalPlan}
                   planLoading={isManagedSql && approvalPlanQuery.isPending}
@@ -672,6 +684,15 @@ export function ChangeDetailView() {
         </div>
 
         <div className="space-y-4">
+          <ChangeSqlPrecheckPanel
+            key={change.id}
+            change={change}
+            canMutate={canMutate}
+            onPrecheckAttached={() => {
+              void query.refetch();
+            }}
+          />
+
           {showManagedSqlPanel ? (
             <Suspense fallback={<Skeleton className="h-44 w-full" />}>
               <ChangeSqlExecutionPanel
@@ -701,15 +722,6 @@ export function ChangeDetailView() {
               </Button>
             </div>
           ) : null}
-
-          <ChangeSqlPrecheckPanel
-            key={change.id}
-            change={change}
-            canMutate={canMutate}
-            onPrecheckAttached={() => {
-              void query.refetch();
-            }}
-          />
         </div>
       </div>
 

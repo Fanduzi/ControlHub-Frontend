@@ -10,6 +10,7 @@ export type AuditChange = {
 export type AuditEvent = {
   id: number;
   actorUserId: number | null;
+  actorEmail?: string | null;
   actor?: {
     kind: "user" | "machine";
     displayName: string;

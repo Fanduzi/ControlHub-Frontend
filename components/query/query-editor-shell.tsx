@@ -18,6 +18,7 @@ import {
   setMaxRows as persistMaxRows,
 } from "@/lib/query-editor-preferences";
 import { saveDataExportDraft } from "@/lib/data-export-draft";
+import { consumeQueryWorkbenchHandoff } from "@/lib/query-workbench-handoff";
 import { useRouter } from "@/lib/router";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
@@ -85,6 +86,13 @@ type QueryEditorShellProps = {
   /** Object-tree insert-name requests routed through the workbench. */
   pendingInsertEvent?: { id: number; object: ObjectSummary } | null;
   onInsertConsumed?: () => void;
+  /** Optional URL/storage SQL handoff (e.g. from Slow Queries) — never auto-executes. */
+  initialSqlHandoff?: {
+    targetId: number;
+    database?: string;
+    schema?: string;
+    sql?: string;
+  } | null;
 };
 
 export function QueryEditorShell({
@@ -104,6 +112,7 @@ export function QueryEditorShell({
   onChooseTarget,
   pendingInsertEvent,
   onInsertConsumed,
+  initialSqlHandoff,
 }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
   const router = useRouter();
@@ -177,6 +186,75 @@ export function QueryEditorShell({
     activeTarget,
     explicitActiveTarget,
   });
+
+  // Hydrate slow-query / deep-link SQL & database handoff once workspace
+  // hydration settles so late GET /query-workspace never overwrites the draft.
+  // Strictly NEVER auto-executes!
+  const handoffConsumedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!persistence.workspaceHydrated) return;
+    const storageHandoff = consumeQueryWorkbenchHandoff(activeTarget.resourceId);
+    const effectiveHandoff = storageHandoff
+      ? {
+          targetId: storageHandoff.targetId,
+          database: storageHandoff.database ?? initialSqlHandoff?.database,
+          schema: storageHandoff.schema ?? initialSqlHandoff?.schema,
+          sql: storageHandoff.sql,
+        }
+      : initialSqlHandoff &&
+          initialSqlHandoff.targetId === activeTarget.resourceId &&
+          (initialSqlHandoff.sql || initialSqlHandoff.database)
+        ? initialSqlHandoff
+        : null;
+    if (!effectiveHandoff) return;
+
+    const handoffKey = `${effectiveHandoff.targetId}:${effectiveHandoff.database ?? ""}:${effectiveHandoff.schema ?? ""}:${effectiveHandoff.sql ?? ""}`;
+    if (handoffConsumedKeyRef.current === handoffKey) return;
+    handoffConsumedKeyRef.current = handoffKey;
+
+    const targetIsPg =
+      targetsByIdRef.current.get(effectiveHandoff.targetId)?.connectionContext
+        .engine === "postgresql";
+
+    let wsId = session.activeId;
+    const currentWs = session.active;
+    const hasCustomSql =
+      currentWs.statement.trim() !== "" &&
+      currentWs.statement.trim() !== DEFAULT_STATEMENT.trim();
+
+    if (
+      effectiveHandoff.sql &&
+      (currentWs.targetResourceId !== effectiveHandoff.targetId || hasCustomSql)
+    ) {
+      const created = session.add(effectiveHandoff.targetId);
+      if (created) {
+        wsId = created.id;
+      }
+    }
+
+    if (effectiveHandoff.database) {
+      if (targetIsPg) {
+        session.selectConnection(wsId, effectiveHandoff.database);
+        if (effectiveHandoff.schema) {
+          session.selectSchema(wsId, effectiveHandoff.schema);
+        }
+      } else {
+        session.setActiveDatabase(effectiveHandoff.database);
+      }
+    }
+
+    if (effectiveHandoff.sql) {
+      session.editStatementFor(wsId, effectiveHandoff.sql);
+    }
+
+    persistence.markLocalWorkspaceChanged();
+    setActiveTab("worksheet");
+  }, [
+    activeTarget.resourceId,
+    initialSqlHandoff,
+    persistence,
+    session,
+  ]);
 
   useEffect(() => {
     pagingTargetsRef.current = new Set(

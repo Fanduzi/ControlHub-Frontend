@@ -22,6 +22,7 @@ import type {
   DBExecCredentialListResponse,
   DBExecCredentialTestResult,
   DBExecCredentialUpdateRequest,
+  ScopedDBExecCredentialListResponse,
 } from "@/types/sql-execution";
 
 type RequestOptions = {
@@ -37,6 +38,8 @@ function assertPositiveSafeId(id: number, label: string): number {
 
 export const sqlExecutionQueryKeys = {
   adminCredentials: () => ["sql-execution", "admin", "credentials"] as const,
+  scopedCredentials: (resourceId: number | null = null) =>
+    ["sql-execution", "scoped", "credentials", resourceId] as const,
   adminRunners: () => ["sql-execution", "admin", "ddl-runners"] as const,
   plans: (changeId: number, page = 1, pageSize = 20) =>
     ["sql-execution", "change", changeId, "plans", page, pageSize] as const,
@@ -47,6 +50,22 @@ export const sqlExecutionQueryKeys = {
   changeAll: (changeId: number) =>
     ["sql-execution", "change", changeId] as const,
 };
+
+// --- Operator-scoped Execution Credentials (editor & admin) ---
+
+export function listScopedDBExecutionCredentials(
+  resourceId?: number | null,
+  options?: RequestOptions,
+): Promise<ScopedDBExecCredentialListResponse> {
+  const qs =
+    resourceId !== undefined && resourceId !== null
+      ? `?resourceId=${assertPositiveSafeId(resourceId, "resourceId")}`
+      : "";
+  return apiClient<ScopedDBExecCredentialListResponse>(
+    `/db-execution-credentials${qs}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
 
 // --- Admin Execution Credentials ---
 

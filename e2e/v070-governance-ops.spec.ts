@@ -209,6 +209,11 @@ test.describe("v0.7.0 Governance operations, audit export, diagnostics, and webh
       });
 
       await editorPage.goto("/settings");
+      const adminCollapsed = editorPage.getByTestId(
+        "settings-admin-collapsed-section",
+      );
+      await expect(adminCollapsed).toBeVisible({ timeout: 15_000 });
+      await adminCollapsed.locator("summary").click();
       await expect(
         editorPage.getByText("Governance webhooks"),
       ).toBeVisible({ timeout: 15_000 });

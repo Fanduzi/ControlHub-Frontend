@@ -71,10 +71,7 @@ export function DBExecutionSettingsPage() {
             </Link>
           }
         />
-        <DetailPanel
-          title={t("restrictedTitle")}
-          description={t("restrictedDescription")}
-        >
+        <DetailPanel title={t("restrictedTitle")}>
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Shield className="size-4 shrink-0" aria-hidden />
             {t("restrictedDescription")}

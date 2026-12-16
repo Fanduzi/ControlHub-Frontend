@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import {
   parseOperatorIdentity,
   seedOperatorSession,
@@ -263,7 +264,13 @@ export default function LoginPage() {
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-muted/30 px-4 py-10">
+    <main className="relative flex min-h-screen items-center justify-center bg-muted/30 px-4 py-10">
+      <div
+        className="absolute top-4 right-4 z-10"
+        data-testid="login-language-switcher"
+      >
+        <LanguageSwitcher />
+      </div>
       <div className="grid w-full max-w-5xl gap-6 lg:grid-cols-[1.15fr_0.85fr]">
         <section className="rounded-lg border border-border bg-card px-6 py-8">
           <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-primary">

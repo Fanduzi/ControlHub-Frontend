@@ -33,6 +33,37 @@ function formatColType(meta?: SchemaDiffColumnMeta): string {
   return meta.columnType || meta.dataType || "";
 }
 
+function dedupeColumnChanges(
+  changes: readonly string[] | undefined,
+  dstType: string,
+  srcType: string,
+): string[] {
+  if (!changes || changes.length === 0) return [];
+  const hasTypeArrow = Boolean(dstType && srcType && dstType !== srcType);
+  const normDst = dstType.trim().toLowerCase();
+  const normSrc = srcType.trim().toLowerCase();
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of changes) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const lowered = trimmed.toLowerCase();
+    // Skip duplicate type-change summaries when dstType → srcType is already shown
+    if (
+      hasTypeArrow &&
+      (lowered.startsWith("type:") || lowered.startsWith("columntype:")) &&
+      lowered.includes(normDst) &&
+      lowered.includes(normSrc)
+    ) {
+      continue;
+    }
+    if (seen.has(lowered)) continue;
+    seen.add(lowered);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 function renderSegments(
   segments: InlineDiffSegment[],
   tone: "add" | "del",
@@ -425,6 +456,14 @@ export function SqlCodeDiffView({
                 {tableDiff.columnDiffs.map((col) => {
                   const srcType = formatColType(col.source);
                   const dstType = formatColType(col.target);
+                  const extraChanges = dedupeColumnChanges(
+                    col.changes,
+                    dstType,
+                    srcType,
+                  );
+                  const statusLabel = t.has(`itemStatuses.${col.status}`)
+                    ? t(`itemStatuses.${col.status}`)
+                    : col.status;
                   return (
                     <span
                       key={col.columnName}
@@ -433,8 +472,8 @@ export function SqlCodeDiffView({
                       <span className="font-semibold text-foreground">
                         {col.columnName}
                       </span>
-                      <span className="text-muted-foreground">
-                        [{col.status}]
+                      <span className="font-sans text-muted-foreground">
+                        [{statusLabel}]
                       </span>
                       {srcType || dstType ? (
                         <span className="text-muted-foreground">
@@ -443,9 +482,9 @@ export function SqlCodeDiffView({
                             : srcType || dstType}
                         </span>
                       ) : null}
-                      {col.changes && col.changes.length > 0 ? (
+                      {extraChanges.length > 0 ? (
                         <span className="text-muted-foreground">
-                          · {col.changes.join(", ")}
+                          · {extraChanges.join(", ")}
                         </span>
                       ) : null}
                     </span>
@@ -461,24 +500,29 @@ export function SqlCodeDiffView({
                 {t("indexesLabel")}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                {tableDiff.indexDiffs.map((idx) => (
-                  <span
-                    key={idx.indexName}
-                    className="inline-flex flex-wrap items-center gap-1 rounded border border-border bg-background px-2 py-0.5 font-mono text-[11px]"
-                  >
-                    <span className="font-semibold text-foreground">
-                      {idx.indexName}
-                    </span>
-                    <span className="text-muted-foreground">
-                      [{idx.status}]
-                    </span>
-                    {idx.changes && idx.changes.length > 0 ? (
-                      <span className="text-muted-foreground">
-                        · {idx.changes.join(", ")}
+                {tableDiff.indexDiffs.map((idx) => {
+                  const idxStatusLabel = t.has(`itemStatuses.${idx.status}`)
+                    ? t(`itemStatuses.${idx.status}`)
+                    : idx.status;
+                  return (
+                    <span
+                      key={idx.indexName}
+                      className="inline-flex flex-wrap items-center gap-1 rounded border border-border bg-background px-2 py-0.5 font-mono text-[11px]"
+                    >
+                      <span className="font-semibold text-foreground">
+                        {idx.indexName}
                       </span>
-                    ) : null}
-                  </span>
-                ))}
+                      <span className="font-sans text-muted-foreground">
+                        [{idxStatusLabel}]
+                      </span>
+                      {idx.changes && idx.changes.length > 0 ? (
+                        <span className="text-muted-foreground">
+                          · {idx.changes.join(", ")}
+                        </span>
+                      ) : null}
+                    </span>
+                  );
+                })}
               </div>
             </div>
           ) : null}

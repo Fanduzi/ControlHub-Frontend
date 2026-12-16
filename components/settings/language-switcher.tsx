@@ -51,6 +51,7 @@ export function LanguageSwitcher() {
         "transition-opacity duration-[var(--motion-micro)]",
         isPending && "opacity-75",
       )}
+      indicatorClassName="bg-primary ring-0 shadow-xs dark:bg-primary"
       role="group"
     >
       {localeOptions.map((option) => {
@@ -65,7 +66,7 @@ export function LanguageSwitcher() {
             className={cn(
               "ch-interactive relative z-10 h-8 min-w-10 rounded-md border-transparent px-2.5 font-mono text-[11px] font-semibold uppercase tracking-[0.16em]",
               active
-                ? "bg-transparent text-primary shadow-none hover:bg-transparent"
+                ? "bg-transparent text-primary-foreground shadow-none hover:bg-transparent hover:text-primary-foreground"
                 : "bg-transparent text-muted-foreground hover:bg-transparent hover:text-foreground",
             )}
             onClick={() => handleLocaleChange(option.value)}

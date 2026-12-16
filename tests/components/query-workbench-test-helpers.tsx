@@ -83,12 +83,13 @@ export function renderWorkbench(
   initialFilters: WorkbenchFilters = EMPTY_FILTERS,
   environmentId?: number,
   initialActiveTargetId?: number | null,
+  pageInfoOverride?: PageInfo,
 ) {
   return render(
     <IntlProvider locale="en" messages={messages}>
       <QueryWorkbench
         targets={targets}
-        pageInfo={pageInfoFor(targets)}
+        pageInfo={pageInfoOverride ?? pageInfoFor(targets)}
         initialFilters={initialFilters}
         environmentId={environmentId}
         initialActiveTargetId={initialActiveTargetId}

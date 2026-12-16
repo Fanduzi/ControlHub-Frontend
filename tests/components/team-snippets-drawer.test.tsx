@@ -149,6 +149,13 @@ describe("TeamSnippetsDrawer", () => {
     await user.click(screen.getByTestId("team-snippet-open-tab-2"));
     expect(onOpenTab).toHaveBeenCalledWith(TEAM_SNIPPET);
 
+    // Drawer auto-closes after Open in New Tab; reopen to create a global snippet
+    await waitFor(() => {
+      expect(screen.queryByTestId("team-snippet-new-button")).toBeNull();
+    });
+    await user.click(screen.getByTestId("team-snippets-trigger"));
+    expect(await screen.findByTestId("team-snippet-new-button")).toBeInTheDocument();
+
     // Global admin sees New Snippet & Global toggle
     await user.click(screen.getByTestId("team-snippet-new-button"));
     expect(screen.getByTestId("team-snippet-global-toggle")).toBeInTheDocument();

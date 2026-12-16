@@ -62,7 +62,7 @@ function AppShellFrame({ children }: AppShellProps) {
         } as React.CSSProperties
       }
     >
-      <div className="hidden min-w-0 lg:block">
+      <div className="hidden min-w-0 lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto">
         <Sidebar
           pathname={pathname}
           collapsed={effectiveCollapsed}

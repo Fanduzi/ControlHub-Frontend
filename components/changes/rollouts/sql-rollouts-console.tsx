@@ -478,16 +478,23 @@ export function SqlRolloutsConsole() {
             {t("refresh")}
           </Button>
           {canMutate && activeTab === "runs" ? (
-            <Button
-              type="button"
-              size="sm"
-              data-testid="rollouts-new-run-button"
-              disabled={pipelines.length === 0}
-              onClick={openCreateRunDialog}
+            <span
+              className="inline-flex"
+              title={
+                pipelines.length === 0 ? t("newRunNoPipelineHint") : undefined
+              }
             >
-              <Plus className="mr-1.5 size-3.5" aria-hidden />
-              {t("newRun")}
-            </Button>
+              <Button
+                type="button"
+                size="sm"
+                data-testid="rollouts-new-run-button"
+                disabled={pipelines.length === 0}
+                onClick={openCreateRunDialog}
+              >
+                <Plus className="mr-1.5 size-3.5" aria-hidden />
+                {t("newRun")}
+              </Button>
+            </span>
           ) : null}
           {canMutate && activeTab === "pipelines" ? (
             <Button
@@ -512,7 +519,14 @@ export function SqlRolloutsConsole() {
         </div>
       ) : activeTab === "runs" ? (
         runs.length === 0 ? (
-          <EmptyState title={t("noRuns")} description={t("description")} />
+          <EmptyState
+            title={t("noRuns")}
+            description={
+              pipelines.length === 0
+                ? t("newRunNoPipelineHint")
+                : t("description")
+            }
+          />
         ) : (
           <div className="space-y-3" data-testid="rollouts-runs-list">
             {runs.map((run) => (

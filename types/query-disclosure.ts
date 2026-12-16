@@ -54,3 +54,35 @@ export type DisclosureCatalog = {
 export type DisclosurePolicyListResponse = {
   readonly items: DisclosurePolicy[];
 };
+
+/**
+ * One column mutation in `PUT /query-disclosure-policies/bulk`.
+ * Mode `"blocked"` deletes any existing policy row (fail-closed absent=blocked).
+ */
+export type DisclosurePolicyBulkItem = {
+  readonly objectName: string;
+  readonly columnName: string;
+  readonly mode: ResultDisclosureMode;
+};
+
+/**
+ * Request body for `PUT /query-disclosure-policies/bulk` (1..200 unique items).
+ */
+export type DisclosurePolicyBulkRequest = {
+  readonly targetResourceId: number;
+  readonly databaseName: string;
+  readonly schemaName?: string;
+  readonly items: readonly DisclosurePolicyBulkItem[];
+};
+
+/**
+ * Response body for `PUT /query-disclosure-policies/bulk`.
+ */
+export type DisclosurePolicyBulkResponse = {
+  readonly targetResourceId: number;
+  readonly databaseName: string;
+  readonly schemaName?: string;
+  readonly upserted: number;
+  readonly deleted: number;
+  readonly total: number;
+};

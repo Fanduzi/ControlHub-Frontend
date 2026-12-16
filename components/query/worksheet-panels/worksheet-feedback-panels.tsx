@@ -56,6 +56,62 @@ export function ExecuteErrorPanel({
         ? "editor.mongoValidationFailed"
         : null;
 
+  const rawDetailMessage = error.message?.trim() || "";
+  const safeValidationDetail = (() => {
+    if (error.code !== "validation_failed" || !rawDetailMessage) return null;
+    const colOnTable = rawDetailMessage.match(
+      /unknown column "([^"]{1,128})" on table "([^"]{1,128})"/i,
+    );
+    if (colOnTable) {
+      return t("error.unknownColumnOnTable", {
+        column: colOnTable[1]!,
+        table: colOnTable[2]!,
+      });
+    }
+    const unknownCol = rawDetailMessage.match(
+      /unknown column "([^"]{1,128})"/i,
+    );
+    if (unknownCol) {
+      return t("error.unknownColumn", { column: unknownCol[1]! });
+    }
+    if (/unknown column referenced in query/i.test(rawDetailMessage)) {
+      return t("error.unknownColumnGeneric");
+    }
+    const unknownTbl = rawDetailMessage.match(
+      /unknown (?:table|relation) "([^"]{1,128})"/i,
+    );
+    if (unknownTbl) {
+      return t("error.unknownTable", { table: unknownTbl[1]! });
+    }
+    const syntaxNear = rawDetailMessage.match(
+      /syntax error at or near "([^"]{1,64})"/i,
+    );
+    if (syntaxNear) {
+      return t("error.syntaxErrorNear", { token: syntaxNear[1]! });
+    }
+    return null;
+  })();
+
+  const blockedColumnEntries = isDisclosureBlocked && error.details
+    ? Object.entries(error.details).filter(([key]) => key.trim().length > 0)
+    : [];
+
+  function disclosureReasonLabel(reason: string): string {
+    switch (reason) {
+      case "missing_policy":
+        return t("error.disclosureReasonMissingPolicy");
+      case "clause_requires_raw":
+        return t("error.disclosureReasonClauseRequiresRaw");
+      case "invalid_policy":
+        return t("error.disclosureReasonInvalidPolicy");
+      case "blocked_policy":
+      case "blocked":
+        return t("error.disclosureReasonBlocked");
+      default:
+        return t("error.disclosureReasonBlocked");
+    }
+  }
+
   return (
     <div
       role="alert"
@@ -67,6 +123,39 @@ export function ExecuteErrorPanel({
           ? t(validationCopy)
           : t(`error.${copyCode}`)}
       </p>
+      {safeValidationDetail ? (
+        <p
+          data-testid="query-error-detail"
+          className="rounded border border-rose-500/25 bg-background/80 px-2.5 py-1.5 font-mono text-xs text-foreground"
+        >
+          {safeValidationDetail}
+        </p>
+      ) : null}
+      {isDisclosureBlocked && blockedColumnEntries.length > 0 ? (
+        <div
+          data-testid="query-error-blocked-columns"
+          className="space-y-1.5 rounded-md border border-rose-500/25 bg-background/80 p-2.5"
+        >
+          <p className="text-[11px] font-medium text-muted-foreground">
+            {t("error.disclosureBlockedColumnsLabel")}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {blockedColumnEntries.map(([column, reason]) => (
+              <Badge
+                key={column}
+                variant="outline"
+                data-testid={`query-error-blocked-col-${column}`}
+                className="gap-1.5 border-rose-500/40 bg-rose-500/10 font-mono text-[11px] text-rose-900 dark:text-rose-200"
+              >
+                <span className="font-semibold">{column}</span>
+                <span className="font-sans text-[10px] opacity-85">
+                  ({disclosureReasonLabel(reason)})
+                </span>
+              </Badge>
+            ))}
+          </div>
+        </div>
+      ) : null}
       {isDisclosureBlocked ? (
         <p
           data-testid="query-error-disclosure-hint"

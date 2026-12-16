@@ -237,12 +237,13 @@ export function DBExecCredentialsTab({
                         {cred.enabled ? t("enabledBadge") : t("disabledBadge")}
                       </Badge>
                       <Badge variant="outline" className="font-mono text-[11px]">
-                        {t("policyVersionLabel", {
-                          version: cred.policyVersion,
-                        })}
-                      </Badge>
-                      <Badge variant="outline" className="font-mono text-[11px]">
-                        {t("versionLabel", { version: cred.version })}
+                        {cred.policyVersion === cred.version
+                          ? t("policyVersionLabel", {
+                              version: cred.policyVersion,
+                            })
+                          : `${t("policyVersionLabel", {
+                              version: cred.policyVersion,
+                            })} · ${t("versionLabel", { version: cred.version })}`}
                       </Badge>
                     </div>
                     <p className="font-mono text-xs text-muted-foreground">

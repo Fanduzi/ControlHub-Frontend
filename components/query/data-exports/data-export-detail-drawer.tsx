@@ -109,11 +109,14 @@ export function DataExportDetailDrawer({
   const [copiedSha, setCopiedSha] = useState(false);
   const activeTicketIdRef = useRef<number | null>(null);
   const copyTimerRef = useRef<number | null>(null);
+  const prevStatusRef = useRef<DataExportStatus | null>(null);
 
   const ticketId = ticket?.id ?? null;
+  const ticketStatus = ticket?.status ?? null;
 
   useEffect(() => {
     activeTicketIdRef.current = open ? ticketId : null;
+    prevStatusRef.current = ticketStatus;
     setDecisionNote("");
     setTotpCode("");
     setStepUpPrompted(false);
@@ -121,7 +124,23 @@ export function DataExportDetailDrawer({
     setActionError(null);
     setActionFeedback(null);
     setCopiedSha(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, ticketId]);
+
+  // Clear stale green approval/queue banner once background polling advances the
+  // ticket into a settled state (`ready` or `failed`).
+  useEffect(() => {
+    const prev = prevStatusRef.current;
+    prevStatusRef.current = ticketStatus;
+    if (
+      prev !== null &&
+      prev !== ticketStatus &&
+      (prev === "approved" || prev === "running") &&
+      (ticketStatus === "ready" || ticketStatus === "failed")
+    ) {
+      setActionFeedback(null);
+    }
+  }, [ticketStatus]);
 
   useEffect(() => {
     return () => {

@@ -410,7 +410,19 @@ export function DBDiagLocksPanel({
                                   ) : null}
                                 </div>
                               ) : (
-                                <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+                                <span
+                                  data-testid={`db-diag-readonly-reason-${session.sessionId}`}
+                                  title={
+                                    !canSoftCancel
+                                      ? t("readonlyReasons.viewerRole")
+                                      : !remediationAvailable
+                                        ? t("readonlyReasons.remediationUnavailable")
+                                        : !session.actionable
+                                          ? t("readonlyReasons.systemOrIdle")
+                                          : t("readonlyReasons.noHandle")
+                                  }
+                                  className="inline-flex cursor-help items-center gap-1 text-xs text-muted-foreground underline decoration-dotted underline-offset-2"
+                                >
                                   {session.isRootBlocker ? (
                                     <ShieldAlert
                                       className="size-3.5 text-amber-600"

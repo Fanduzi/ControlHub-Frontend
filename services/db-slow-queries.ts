@@ -22,6 +22,7 @@ export type DBSlowQueriesTopQuery = {
   sortBy?: DBSlowQuerySortBy;
   schema?: string;
   limit?: number;
+  includeSystem?: boolean;
 };
 
 export type DBSlowQueriesTrendsQuery = {
@@ -37,6 +38,7 @@ export const dbSlowQueriesQueryKeys = {
     sortBy: DBSlowQuerySortBy,
     schema: string,
     limit: number,
+    includeSystem = false,
   ) =>
     [
       "db-diagnostics",
@@ -49,6 +51,7 @@ export const dbSlowQueriesQueryKeys = {
       sortBy,
       schema,
       limit,
+      includeSystem,
     ] as const,
   trends: (
     resourceId: number,
@@ -96,6 +99,9 @@ export function getDatabaseSlowQueriesTop(
   }
   if (query?.limit !== undefined) {
     params.set("limit", String(query.limit));
+  }
+  if (query?.includeSystem) {
+    params.set("includeSystem", "true");
   }
   const qs = params.toString();
   return apiClient<DBSlowQueryTopResponse>(

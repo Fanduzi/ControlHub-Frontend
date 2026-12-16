@@ -17,6 +17,7 @@ import { listChangeSqlPrechecks } from "@/services/change-sql-prechecks";
 import {
   compileChangeSQLExecutionPlan,
   listDBExecutionCredentials,
+  listScopedDBExecutionCredentials,
   sqlExecutionQueryKeys,
 } from "@/services/sql-execution";
 import type { ChangeRequest, ChangeType } from "@/types/change";
@@ -26,6 +27,7 @@ import {
   SQL_EXEC_MODES,
   type ChangeSQLExecutionPlan,
   type ChangeSQLExecutionPlanCreateRequest,
+  type ScopedDBExecCredential,
   type SQLExecLagCheckMode,
   type SQLExecMode,
 } from "@/types/sql-execution";
@@ -92,11 +94,45 @@ export function SqlExecPlanCard({
   const latestPlan = plans[0] ?? null;
 
   const credsQuery = useQuery({
-    queryKey: sqlExecutionQueryKeys.adminCredentials(),
-    enabled: isAdmin && canMutate && isDraft,
-    queryFn: ({ signal }) => listDBExecutionCredentials({ signal }),
+    queryKey: [
+      ...sqlExecutionQueryKeys.scopedCredentials(change.resourceId ?? null),
+      isAdmin ? "admin" : "operator",
+    ],
+    enabled: canMutate && isDraft,
+    queryFn: async ({ signal }) => {
+      try {
+        if (typeof listScopedDBExecutionCredentials === "function") {
+          const scoped = await listScopedDBExecutionCredentials(
+            change.resourceId ?? undefined,
+            { signal },
+          );
+          if (
+            scoped &&
+            Array.isArray(scoped.items) &&
+            (scoped.items.length > 0 || !isAdmin)
+          ) {
+            return { items: scoped.items, fallback404: false };
+          }
+        }
+      } catch (err) {
+        const is404 = err instanceof ApiError && err.status === 404;
+        if (!isAdmin) {
+          return { items: [] as ScopedDBExecCredential[], fallback404: is404 };
+        }
+      }
+      if (isAdmin && typeof listDBExecutionCredentials === "function") {
+        const adminRes = await listDBExecutionCredentials({ signal });
+        return {
+          items: (adminRes?.items ?? []) as ScopedDBExecCredential[],
+          fallback404: false,
+        };
+      }
+      return { items: [] as ScopedDBExecCredential[], fallback404: false };
+    },
     retry: false,
   });
+
+  const scopedEndpoint404 = credsQuery.data?.fallback404 ?? false;
 
   const matchingCredentials = useMemo(() => {
     const all = credsQuery.data?.items ?? [];
@@ -164,7 +200,11 @@ export function SqlExecPlanCard({
   const [allowOnMaster, setAllowOnMaster] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<{
+    summary: string;
+    detail?: string | null;
+    details?: Record<string, string> | null;
+  } | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const compileGenRef = useRef(0);
   const compileAbortRef = useRef<AbortController | null>(null);
@@ -348,17 +388,17 @@ export function SqlExecPlanCard({
 
     const parsedCredId = Number(credentialId.trim());
     if (!Number.isSafeInteger(parsedCredId) || parsedCredId < 1) {
-      setFormError(t("validation.credentialRequired"));
+      setFormError({ summary: t("validation.credentialRequired") });
       return;
     }
     const trimmedDb = databaseName.trim();
     if (!trimmedDb) {
-      setFormError(t("validation.databaseRequired"));
+      setFormError({ summary: t("validation.databaseRequired") });
       return;
     }
     const trimmedInlineSql = inlineSql.trim();
     if (!latestPrecheck && !trimmedInlineSql) {
-      setFormError(t("validation.sqlOrPrecheckRequired"));
+      setFormError({ summary: t("validation.sqlOrPrecheckRequired") });
       return;
     }
 
@@ -368,7 +408,7 @@ export function SqlExecPlanCard({
       lagCheckMode === "required" &&
       (parsedMaxLag === undefined || parsedMaxLag <= 0)
     ) {
-      setFormError(t("validation.maxLagRequiredPositive"));
+      setFormError({ summary: t("validation.maxLagRequiredPositive") });
       return;
     }
 
@@ -444,11 +484,27 @@ export function SqlExecPlanCard({
       onPlanCompiled(created);
     } catch (err) {
       if (gen !== compileGenRef.current || controller.signal.aborted) return;
-      setFormError(
-        err instanceof ApiError
-          ? controlledErrorCopy(tErrors, err)
-          : tErrors("unexpected"),
-      );
+      if (err instanceof ApiError) {
+        const localized = controlledErrorCopy(tErrors, err);
+        const rawMessage = err.message?.trim() || "";
+        const showDetail =
+          (err.code === "sql_exec_plan_rejected" ||
+            err.status === 422 ||
+            err.status === 400) &&
+          rawMessage.length > 0 &&
+          rawMessage !== localized &&
+          !rawMessage.startsWith("API request failed");
+        setFormError({
+          summary: localized,
+          detail: showDetail ? rawMessage : null,
+          details:
+            err.details && Object.keys(err.details).length > 0
+              ? err.details
+              : null,
+        });
+      } else {
+        setFormError({ summary: tErrors("unexpected") });
+      }
     } finally {
       if (gen === compileGenRef.current) {
         setSubmitting(false);
@@ -499,7 +555,7 @@ export function SqlExecPlanCard({
               <span className="font-medium text-foreground">
                 {t("credentialLabel")}
               </span>
-              {isAdmin && matchingCredentials.length > 0 ? (
+              {matchingCredentials.length > 0 ? (
                 <select
                   data-testid="sql-exec-plan-credential-select"
                   aria-label={t("credentialLabel")}
@@ -544,7 +600,9 @@ export function SqlExecPlanCard({
                         }
                       }
 
-                      if (!nextEffectiveAllowed.includes(effectiveExecutionMode)) {
+                      if (
+                        !nextEffectiveAllowed.includes(effectiveExecutionMode)
+                      ) {
                         setExecutionMode(
                           defaultSqlExecModeForChange(
                             change.changeType,
@@ -558,14 +616,31 @@ export function SqlExecPlanCard({
                   className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
                 >
                   <option value="">{t("selectCredential")}</option>
-                  {matchingCredentials.map((cred) => (
-                    <option key={cred.id} value={String(cred.id)}>
-                      {cred.name} ({cred.engine} · {cred.boundHost}:
-                      {cred.boundPort})
-                    </option>
-                  ))}
+                  {matchingCredentials.map((cred) => {
+                    const dbSummary =
+                      cred.allowedDatabases.length > 0
+                        ? cred.allowedDatabases.slice(0, 3).join(", ") +
+                          (cred.allowedDatabases.length > 3 ? "…" : "")
+                        : "*";
+                    const modeSummary = cred.allowedModes
+                      .slice(0, 3)
+                      .map((m) => tModes(m))
+                      .join("/");
+                    const endpointSuffix =
+                      cred.boundHost && cred.boundPort
+                        ? ` · ${cred.boundHost}:${cred.boundPort}`
+                        : "";
+                    return (
+                      <option key={cred.id} value={String(cred.id)}>
+                        {cred.name} ({cred.engine}
+                        {endpointSuffix} · DB: {dbSummary} · {modeSummary})
+                      </option>
+                    );
+                  })}
                 </select>
-              ) : (
+              ) : credsQuery.isPending ? (
+                <Skeleton className="h-8 w-full" />
+              ) : scopedEndpoint404 && !isAdmin ? (
                 <div className="space-y-1">
                   <Input
                     data-testid="sql-exec-plan-credential-input"
@@ -578,17 +653,25 @@ export function SqlExecPlanCard({
                     disabled={submitting}
                     className="h-8 text-xs"
                   />
-                  {isAdmin && !credsQuery.isPending ? (
-                    <p className="text-[11px] text-muted-foreground">
+                </div>
+              ) : (
+                <div
+                  data-testid="sql-exec-plan-no-credentials"
+                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-[11px] text-amber-900 dark:text-amber-200"
+                >
+                  {isAdmin ? (
+                    <>
                       {t("noCredentialsHint")}{" "}
                       <Link
                         href="/settings/db-execution"
-                        className="font-medium text-primary hover:underline"
+                        className="font-medium text-primary underline underline-offset-2"
                       >
                         {t("configureCredentialsLink")}
                       </Link>
-                    </p>
-                  ) : null}
+                    </>
+                  ) : (
+                    <span>{t("editorNoCredentialsHint")}</span>
+                  )}
                 </div>
               )}
             </label>
@@ -714,13 +797,30 @@ export function SqlExecPlanCard({
           />
 
           {formError ? (
-            <p
+            <div
               role="alert"
               data-testid="sql-exec-plan-error"
-              className="rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-xs font-medium text-destructive"
+              className="space-y-1 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
             >
-              {formError}
-            </p>
+              <p className="font-medium">{formError.summary}</p>
+              {formError.detail ? (
+                <p
+                  data-testid="sql-exec-plan-error-detail"
+                  className="font-mono text-[11px] leading-relaxed text-destructive/90"
+                >
+                  {formError.detail}
+                </p>
+              ) : null}
+              {formError.details ? (
+                <ul className="list-disc space-y-0.5 pl-4 font-mono text-[11px] text-destructive/90">
+                  {Object.entries(formError.details).map(([field, reason]) => (
+                    <li key={field}>
+                      {field}: {reason}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           ) : null}
 
           {feedback ? (

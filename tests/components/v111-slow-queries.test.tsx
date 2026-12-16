@@ -269,9 +269,9 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
       screen.getByTestId("slow-queries-snapshot-persisted"),
     ).toBeInTheDocument();
 
-    // Workbench link targets /query?targetId=42
+    // Workbench link targets /query?targetId=42&database=orders
     const wbLink = screen.getByTestId("slow-query-workbench-btn-dig-orders-001");
-    expect(wbLink).toHaveAttribute("href", "/query?targetId=42");
+    expect(wbLink).toHaveAttribute("href", "/query?targetId=42&database=orders");
 
     // Click digest to drill down trends with both digest and schema
     await user.click(screen.getByTestId("slow-query-trend-btn-dig-orders-001"));
@@ -391,11 +391,16 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
     await user.click(screen.getByTestId("db-diag-index-draft-submit"));
 
     await waitFor(() => {
-      expect(mockDraft).toHaveBeenCalledWith(42, {
-        databaseName: "orders",
-        digest: "dig-orders-001",
-        sql: "ALTER TABLE orders ADD INDEX idx_customer_id (customer_id);",
-      });
+      expect(mockDraft).toHaveBeenCalledWith(
+        42,
+        expect.objectContaining({
+          databaseName: "orders",
+          digest: "dig-orders-001",
+          sql: "ALTER TABLE orders ADD INDEX idx_customer_id (customer_id);",
+          title: expect.stringContaining("orders"),
+          description: expect.stringContaining("orders-mysql-01"),
+        }),
+      );
     });
 
     expect(

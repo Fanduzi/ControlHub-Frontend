@@ -428,7 +428,7 @@ describe("v1.9.0 Managed SQL Execution & Rollback Console", () => {
       unknown
     >;
     expect(sentPayload.changeType).toBe("database_dml");
-    expect("executionKind" in sentPayload).toBe(false);
+    expect(sentPayload.executionKind).toBe("managed_sql");
     expect(onSaved).toHaveBeenCalledWith(
       expect.objectContaining({ id: 77 }),
       "created",
@@ -524,7 +524,11 @@ describe("v1.9.0 Managed SQL Execution & Rollback Console", () => {
     expect(
       await screen.findByTestId("change-sod-plan-author-notice"),
     ).toBeInTheDocument();
-    expect(screen.getByTestId("change-action-approve")).toBeDisabled();
+    expect(
+      screen.getByTestId("change-approval-readonly-notice"),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId("change-action-approve")).toBeNull();
+    expect(screen.queryByTestId("change-action-reject")).toBeNull();
     unmount();
 
     // 2. Independent reviewer binds BOTH expectedPrecheckId and expectedPlanSha256

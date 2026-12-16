@@ -164,6 +164,23 @@ export function useEditorSchemaMetadata({
     );
   }, [activeWorksheet.id, isPostgresTarget, pgConnections, session]);
 
+  // Auto-select the sole enabled PostgreSQL database when no database is pinned yet.
+  useEffect(() => {
+    if (!isPostgresTarget || activeWorksheet.activeDatabase !== null) return;
+    const enabledConnections = pgConnections.filter(
+      (row) => row.enabled !== false && row.database.trim() !== "",
+    );
+    if (enabledConnections.length === 1) {
+      session.selectConnection(activeWorksheet.id, enabledConnections[0]!.database);
+    }
+  }, [
+    activeWorksheet.id,
+    activeWorksheet.activeDatabase,
+    isPostgresTarget,
+    pgConnections,
+    session,
+  ]);
+
   useEffect(() => {
     if (isPostgresTarget) return;
     const targetId = activeWorksheet.targetResourceId;

@@ -12,6 +12,9 @@ export const VAULT_SEALED_SECRET_TABLES = [
   "runbook_targets",
   "im_callback_configs",
   "ci_integrations",
+  "db_diagnostic_credentials",
+  "db_execution_credentials",
+  "gitops_sql_integrations",
 ] as const;
 
 export type VaultSealedSecretTable =

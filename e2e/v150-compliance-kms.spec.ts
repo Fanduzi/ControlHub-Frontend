@@ -270,7 +270,7 @@ test.describe("v1.5.0 Compliance Audit Center & External KMS Security UI", () =>
 
     await page.goto("/settings/security");
     await expect(page.getByTestId("security-kms-panel")).toContainText(
-      "外部信封 KMS 与 7 张密钥表重加密",
+      /外部信封 KMS 与 \d+ 张密钥表重加密/,
       { timeout: 15_000 },
     );
 

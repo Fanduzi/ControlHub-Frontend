@@ -164,17 +164,28 @@ export function ResultTableToolbar({
     name.toLowerCase().includes(columnNeedle) ? [index] : [],
   );
 
+  const copyButtonTitle = (() => {
+    if (copyRefusal) {
+      if (isMultiCell) return t("result.copyRangeBlocked");
+      return copyRefusal === "truncated"
+        ? t("result.copyCellTruncatedBlocked")
+        : t("result.copyCellDisclosureBlocked");
+    }
+    return t("result.gridSelectionHelp");
+  })();
+
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-1.5">
       <Button
         type="button"
         size="sm"
         variant="outline"
         disabled={(!range && !selectedHeader) || copyRefusal !== null}
         onClick={() => onCopy()}
-        title={t(isMultiCell && copyRefusal ? "result.copyRangeBlocked" : "result.gridSelectionHelp")}
+        title={copyButtonTitle}
         aria-label={copyButtonAriaLabel}
         data-testid="copy-selection"
+        className="h-7 px-2 text-xs"
       >
         <CopyMorphIcon copied={copyFeedback?.type === "success"} />
         {t(isMultiCell ? "result.copyRange" : "result.copyCellValue")}
@@ -187,6 +198,7 @@ export function ResultTableToolbar({
           disabled={copyRefusal !== null}
           title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
           onClick={() => onCopy("markdown")}
+          className="h-7 px-2 text-xs"
         >
           {t("result.copyRangeMarkdown")}
         </Button>
@@ -199,6 +211,7 @@ export function ResultTableToolbar({
           disabled={copyRefusal !== null}
           title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
           onClick={() => onCopy("csv")}
+          className="h-7 px-2 text-xs"
         >
           {t("result.copyRangeCsv")}
         </Button>
@@ -211,6 +224,7 @@ export function ResultTableToolbar({
           disabled={copyRefusal !== null}
           title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
           onClick={() => onCopy("json")}
+          className="h-7 px-2 text-xs"
         >
           {t("result.copyRangeJson")}
         </Button>
@@ -229,6 +243,7 @@ export function ResultTableToolbar({
                 : undefined
           }
           onClick={() => onCopy("sqlIn")}
+          className="h-7 px-2 text-xs"
         >
           {t("result.copyRangeSqlIn")}
         </Button>
@@ -254,49 +269,50 @@ export function ResultTableToolbar({
         />
       )}
       {exportEnabled && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => onExport("csv")}
-          disabled={!pageExportable}
-          title={!pageExportable ? t("result.exportCsvBlocked") : undefined}
-          aria-label={!pageExportable ? t("result.exportCsvBlocked") : undefined}
-          data-testid="export-csv"
-        >
-          <Download className="size-3.5" aria-hidden />
-          {t("result.exportCsv")}
-        </Button>
-      )}
-      {exportEnabled && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => onExport("json")}
-          disabled={!pageExportable}
-          title={!pageExportable ? t("result.exportJsonBlocked") : undefined}
-          aria-label={!pageExportable ? t("result.exportJsonBlocked") : undefined}
-          data-testid="export-json"
-        >
-          <Download className="size-3.5" aria-hidden />
-          {t("result.exportJson")}
-        </Button>
-      )}
-      {exportEnabled && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => onExport("markdown")}
-          disabled={!pageExportable}
-          title={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
-          aria-label={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
-          data-testid="export-markdown"
-        >
-          <Download className="size-3.5" aria-hidden />
-          {t("result.exportMarkdown")}
-        </Button>
+        <div className="inline-flex items-center gap-1">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onExport("csv")}
+            disabled={!pageExportable}
+            title={!pageExportable ? t("result.exportCsvBlocked") : undefined}
+            aria-label={!pageExportable ? t("result.exportCsvBlocked") : undefined}
+            data-testid="export-csv"
+            className="h-7 px-2 text-xs"
+          >
+            <Download className="size-3" aria-hidden />
+            {t("result.exportCsv")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onExport("json")}
+            disabled={!pageExportable}
+            title={!pageExportable ? t("result.exportJsonBlocked") : undefined}
+            aria-label={!pageExportable ? t("result.exportJsonBlocked") : undefined}
+            data-testid="export-json"
+            className="h-7 px-2 text-xs"
+          >
+            <Download className="size-3" aria-hidden />
+            {t("result.exportJson")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onExport("markdown")}
+            disabled={!pageExportable}
+            title={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
+            aria-label={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
+            data-testid="export-markdown"
+            className="h-7 px-2 text-xs"
+          >
+            <Download className="size-3" aria-hidden />
+            {t("result.exportMarkdown")}
+          </Button>
+        </div>
       )}
       {pageViewEnabled && columns.length > 1 && (
         <>
@@ -307,6 +323,7 @@ export function ResultTableToolbar({
             disabled={transposed}
             aria-pressed={freezeFirst}
             onClick={onToggleFreezeFirst}
+            className="h-7 px-2 text-xs"
           >
             {t("result.freezeFirstColumn")}
           </Button>
@@ -318,6 +335,7 @@ export function ResultTableToolbar({
               aria-pressed={hideAllNullActive}
               data-testid="toggle-hide-all-null"
               onClick={onToggleHideAllNull}
+              className="h-7 px-2 text-xs"
             >
               {t("result.hideAllNullToggle", { count: toggleableAllNullCount })}
             </Button>
@@ -329,7 +347,16 @@ export function ResultTableToolbar({
               if (open) setColumnSearch("");
             }}
           >
-            <PopoverTrigger render={<Button type="button" size="sm" variant="outline" />}>
+            <PopoverTrigger
+              render={
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2 text-xs"
+                />
+              }
+            >
               {t("result.visibleColumns")}
               <ChevronDown
                 className={cn(
@@ -461,6 +488,7 @@ export function ResultTableToolbar({
             aria-pressed={transposed}
             data-testid="toggle-transpose-view"
             onClick={onToggleTransposed}
+            className="h-7 px-2 text-xs"
           >
             {t("result.transposeView")}
           </Button>
@@ -555,46 +583,54 @@ export function ResultPageFilterBar({
   const t = useTranslations("queryWorkbench");
 
   return (
-    <div className="space-y-1.5 rounded-md border border-border bg-muted/20 px-2.5 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs font-medium">{t("result.pageView")}</span>
-        <select
-          aria-label={t("result.filterColumn")}
-          value={filter?.column ?? ""}
-          onChange={(event) => {
-            const value = event.target.value;
-            onFilterChange(value === "" ? null : { column: Number(value), text: "" });
-          }}
-          className="h-8 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
-        >
-          <option value="">{t("result.filterColumn")}</option>
-          {filterableColumns.map((index) => (
-            <option key={index} value={index}>
-              {columnLabel(index)}
-            </option>
-          ))}
-        </select>
-        <Input
-          aria-label={t("result.filterContains")}
-          placeholder={t("result.filterContains")}
-          disabled={filter === null}
-          value={filter?.text ?? ""}
-          onChange={(event) => {
-            if (!filter) return;
-            onFilterChange({ ...filter, text: event.target.value });
-          }}
-          className="w-44 max-w-full"
-        />
-        <Button type="button" size="sm" variant="ghost" onClick={onResetPageView}>
-          {t("result.resetPageView")}
-        </Button>
-        {filter?.text ? (
-          <span role="status" className="text-xs tabular-nums text-muted-foreground">
-            {t("result.pageMatchCount", { visible: visibleRowCount, delivered: deliveredRowCount })}
-          </span>
-        ) : null}
-      </div>
-      <p className="text-xs text-muted-foreground">{t("result.pageViewHelp")}</p>
+    <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
+      <span
+        className="text-xs font-medium text-muted-foreground"
+        title={t("result.pageViewHelp")}
+      >
+        {t("result.pageView")}
+      </span>
+      <select
+        aria-label={t("result.filterColumn")}
+        value={filter?.column ?? ""}
+        onChange={(event) => {
+          const value = event.target.value;
+          onFilterChange(value === "" ? null : { column: Number(value), text: "" });
+        }}
+        className="h-7 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs"
+      >
+        <option value="">{t("result.filterColumn")}</option>
+        {filterableColumns.map((index) => (
+          <option key={index} value={index}>
+            {columnLabel(index)}
+          </option>
+        ))}
+      </select>
+      <Input
+        aria-label={t("result.filterContains")}
+        placeholder={t("result.filterContains")}
+        disabled={filter === null}
+        value={filter?.text ?? ""}
+        onChange={(event) => {
+          if (!filter) return;
+          onFilterChange({ ...filter, text: event.target.value });
+        }}
+        className="h-7 w-44 max-w-full text-xs"
+      />
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        onClick={onResetPageView}
+        className="h-7 px-2 text-xs"
+      >
+        {t("result.resetPageView")}
+      </Button>
+      {filter?.text ? (
+        <span role="status" className="text-xs tabular-nums text-muted-foreground">
+          {t("result.pageMatchCount", { visible: visibleRowCount, delivered: deliveredRowCount })}
+        </span>
+      ) : null}
     </div>
   );
 }

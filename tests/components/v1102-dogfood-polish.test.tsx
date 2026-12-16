@@ -108,6 +108,7 @@ vi.mock("@/services/query-targets", () => ({
 
 const listChangeSqlPrechecksMock = vi.hoisted(() => vi.fn());
 const listDBExecutionCredentialsMock = vi.hoisted(() => vi.fn());
+const listScopedDBExecutionCredentialsMock = vi.hoisted(() => vi.fn());
 const compileChangeSQLExecutionPlanMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/services/change-sql-prechecks", () => ({
@@ -123,6 +124,8 @@ vi.mock("@/services/sql-execution", async () => {
     ...actual,
     listDBExecutionCredentials: (...args: unknown[]) =>
       listDBExecutionCredentialsMock(...args),
+    listScopedDBExecutionCredentials: (...args: unknown[]) =>
+      listScopedDBExecutionCredentialsMock(...args),
     compileChangeSQLExecutionPlan: (...args: unknown[]) =>
       compileChangeSQLExecutionPlanMock(...args),
   };
@@ -613,6 +616,22 @@ describe("v1.10.2 dogfood polish regressions (A1–A6)", () => {
       updatedAt: "2026-12-16T00:00:00Z",
     };
 
+    listScopedDBExecutionCredentialsMock.mockResolvedValueOnce({
+      items: [
+        {
+          id: 15,
+          name: "pg-finance-dml",
+          resourceId: 30,
+          resourceName: "pg-prod-01",
+          engine: "postgresql",
+          allowedDatabases: ["billing_db"],
+          allowedModes: ["dml_single_tx"],
+          maxDmlRowsPerChange: 1000,
+          enabled: true,
+        },
+      ],
+    });
+
     const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const { unmount } = render(
       <QueryClientProvider client={qc1}>
@@ -636,8 +655,10 @@ describe("v1.10.2 dogfood polish regressions (A1–A6)", () => {
       expect(screen.getByTestId("sql-exec-plan-schema-input")).toHaveValue(
         "finance",
       );
+      expect(screen.getByTestId("sql-exec-plan-credential-select")).toHaveValue(
+        "15",
+      );
     });
-    await user.type(screen.getByTestId("sql-exec-plan-credential-input"), "15");
     await user.click(screen.getByTestId("sql-exec-plan-compile-button"));
     await waitFor(() => {
       expect(compileChangeSQLExecutionPlanMock).toHaveBeenCalledWith(

@@ -22,7 +22,10 @@ import {
   dbDiagnosticsQueryKeys,
   getDatabaseDiagnosticsHistory,
 } from "@/services/db-diagnostics";
-import type { DBDiagSnapshotRecord } from "@/types/db-diagnostics";
+import type {
+  DBDiagEngine,
+  DBDiagSnapshotRecord,
+} from "@/types/db-diagnostics";
 import {
   DBDiagStatusBadge,
   formatMs,
@@ -98,7 +101,13 @@ function SnapshotSparkline({
   );
 }
 
-export function DBDiagHistoryTab({ resourceId }: { resourceId: number }) {
+export function DBDiagHistoryTab({
+  resourceId,
+  engine,
+}: {
+  resourceId: number;
+  engine?: DBDiagEngine;
+}) {
   const t = useTranslations("dbDiagnostics.insights.history");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
@@ -133,6 +142,8 @@ export function DBDiagHistoryTab({ resourceId }: { resourceId: number }) {
   if (!historyQuery.data || historyQuery.data.items.length === 0) {
     return <p className="text-sm text-muted-foreground">{t("empty")}</p>;
   }
+
+  const showPgMetrics = engine === "postgresql";
 
   return (
     <div className="space-y-4">
@@ -171,7 +182,9 @@ export function DBDiagHistoryTab({ resourceId }: { resourceId: number }) {
               <TableHead>{t("columns.maxTrxAge")}</TableHead>
               <TableHead>{t("columns.replLag")}</TableHead>
               <TableHead>{t("columns.deadlockDelta")}</TableHead>
-              <TableHead>{t("columns.pgMetrics")}</TableHead>
+              {showPgMetrics ? (
+                <TableHead>{t("columns.pgMetrics")}</TableHead>
+              ) : null}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -198,12 +211,14 @@ export function DBDiagHistoryTab({ resourceId }: { resourceId: number }) {
                 <TableCell className="font-mono text-xs tabular-nums">
                   {snap.deadlockDelta ?? "—"}
                 </TableCell>
-                <TableCell className="font-mono text-xs tabular-nums">
-                  {snap.pgXidFreezeRatioPct !== null ||
-                  snap.pgInactiveSlotCount !== null
-                    ? `${formatPct(snap.pgXidFreezeRatioPct)} / ${snap.pgInactiveSlotCount ?? "—"}`
-                    : "—"}
-                </TableCell>
+                {showPgMetrics ? (
+                  <TableCell className="font-mono text-xs tabular-nums">
+                    {snap.pgXidFreezeRatioPct !== null ||
+                    snap.pgInactiveSlotCount !== null
+                      ? `${formatPct(snap.pgXidFreezeRatioPct)} / ${snap.pgInactiveSlotCount ?? "—"}`
+                      : "—"}
+                  </TableCell>
+                ) : null}
               </TableRow>
             ))}
           </TableBody>

@@ -111,7 +111,8 @@ function toAuditEventViewModel(
 
   return {
     ...event,
-    actorLabel: event.actor?.displayName || "—",
+    actorEmail: event.actorEmail ?? null,
+    actorLabel: event.actor?.displayName || event.actorEmail || "—",
     targetResourceName: target?.displayName ?? (event.targetResourceId === null ? "—" : String(event.targetResourceId)),
     environmentLabel: target
       ? (environmentMap.get(target.environmentId) ?? String(target.environmentId))

@@ -2,10 +2,20 @@
 
 import Link from "@/lib/link";
 import { useMemo, useState } from "react";
-import { useTranslations } from "use-intl";
+import {
+  ArrowRight,
+  ArrowRightLeft,
+  Download,
+  GitPullRequestArrow,
+  ShieldCheck,
+  SquareTerminal,
+} from "lucide-react";
+import { useLocale, useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { StatusBadge } from "@/components/blocks/status-badge";
+import { useOptionalPendingApprovals } from "@/components/providers/pending-approvals-provider";
+import { useAdminRole } from "@/lib/auth-role";
 import { formatLabel } from "@/lib/format";
 import { buildDatabaseOperationalSignal } from "@/lib/database-operational-signal";
 import { buildStatusReasonKey } from "@/lib/diagnostic-copy";
@@ -69,6 +79,7 @@ function computeMetrics(resources: ResourceListViewModel[]): OverviewMetrics {
 function buildAttentionReason(
   resource: ResourceListViewModel,
   t: ReturnType<typeof useTranslations>,
+  locale: string,
 ): string {
   if (
     resource.resourceType === "database_cluster" ||
@@ -115,7 +126,8 @@ function buildAttentionReason(
   ) {
     reasons.push(localizeStatusReason("lifecycleStatus", resource.lifecycleStatus));
   }
-  return reasons.join("，") || t("statusValues.unknown");
+  const separator = locale.startsWith("zh") ? "，" : ", ";
+  return reasons.join(separator) || t("statusValues.unknown");
 }
 
 function attentionRowColor(resource: ResourceListViewModel): string {
@@ -131,6 +143,9 @@ export function OverviewContent({
   hasMissingHealthObservation: missingHealthOverride,
 }: OverviewContentProps) {
   const t = useTranslations();
+  const locale = useLocale();
+  const isAdmin = useAdminRole();
+  const pendingApprovals = useOptionalPendingApprovals();
   const [isAttentionExpanded, setIsAttentionExpanded] = useState(false);
 
   const missingHealthObservation =
@@ -157,8 +172,173 @@ export function OverviewContent({
   const barTotal = metrics.critical + metrics.warning + metrics.pending;
   const barRemainder = Math.max(0, metrics.total - barTotal);
 
+  const adminPendingTotal = pendingApprovals?.totalActionable ?? 0;
+  const devActiveTotal =
+    (pendingApprovals?.pendingChanges ?? 0) +
+    (pendingApprovals?.pendingDataExports ?? 0) +
+    (pendingApprovals?.readyDataExports ?? 0) +
+    (pendingApprovals?.pendingQueryAccess ?? 0);
+
   return (
     <div className="space-y-6">
+      {isAdmin === true ? (
+        <DetailPanel
+          title={t("pages.overview.roleInbox.adminTitle")}
+          description={t("pages.overview.roleInbox.adminDescription")}
+          actions={
+            adminPendingTotal > 0 ? (
+              <span
+                data-testid="overview-admin-pending-total"
+                className="inline-flex items-center rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300"
+              >
+                {t("pages.overview.roleInbox.pendingBadge", {
+                  count: adminPendingTotal,
+                })}
+              </span>
+            ) : null
+          }
+        >
+          <div
+            data-testid="overview-admin-pending-inbox"
+            className="grid gap-3 sm:grid-cols-3"
+          >
+            <Link
+              href="/changes"
+              className="group flex items-center justify-between rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <GitPullRequestArrow className="size-3.5 text-primary" aria-hidden />
+                  {t("pages.overview.roleInbox.sqlChanges")}
+                </p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {pendingApprovals?.pendingChanges ?? 0}
+                </p>
+              </div>
+              <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+            </Link>
+
+            <Link
+              href="/query/exports"
+              className="group flex items-center justify-between rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <Download className="size-3.5 text-primary" aria-hidden />
+                  {t("pages.overview.roleInbox.dataExports")}
+                </p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {pendingApprovals?.pendingDataExports ?? 0}
+                </p>
+              </div>
+              <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+            </Link>
+
+            <Link
+              href="/settings/query-approvals"
+              className="group flex items-center justify-between rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+                  <ShieldCheck className="size-3.5 text-primary" aria-hidden />
+                  {t("pages.overview.roleInbox.queryAccess")}
+                </p>
+                <p className="mt-1 text-2xl font-semibold tabular-nums text-foreground">
+                  {pendingApprovals?.pendingQueryAccess ?? 0}
+                </p>
+              </div>
+              <ArrowRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+            </Link>
+          </div>
+        </DetailPanel>
+      ) : isAdmin === false ? (
+        <DetailPanel
+          title={t("pages.overview.roleInbox.developerTitle")}
+          description={t("pages.overview.roleInbox.developerDescription")}
+          actions={
+            <Link
+              href="/changes"
+              data-testid="overview-developer-active-requests"
+              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <span>{t("pages.overview.roleInbox.myActiveRequests")}</span>
+              <span className="font-mono font-semibold tabular-nums text-primary">
+                {devActiveTotal}
+              </span>
+            </Link>
+          }
+        >
+          <div
+            data-testid="overview-developer-quick-access"
+            className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"
+          >
+            <Link
+              href="/query"
+              className="group flex items-center justify-between rounded-lg border border-border bg-background px-3.5 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                  <SquareTerminal className="size-4 text-primary" aria-hidden />
+                  {t("navigation.query.title")}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {t("pages.overview.roleInbox.quickQueryHint")}
+                </p>
+              </div>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+            </Link>
+
+            <Link
+              href="/databases/schema-diff"
+              className="group flex items-center justify-between rounded-lg border border-border bg-background px-3.5 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                  <ArrowRightLeft className="size-4 text-primary" aria-hidden />
+                  {t("navigation.schemaDiff.title")}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {t("pages.overview.roleInbox.quickSchemaDiffHint")}
+                </p>
+              </div>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+            </Link>
+
+            <Link
+              href="/query/exports"
+              className="group flex items-center justify-between rounded-lg border border-border bg-background px-3.5 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                  <Download className="size-4 text-primary" aria-hidden />
+                  {t("navigation.dataExports.title")}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {t("pages.overview.roleInbox.quickExportsHint")}
+                </p>
+              </div>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+            </Link>
+
+            <Link
+              href="/changes"
+              className="group flex items-center justify-between rounded-lg border border-border bg-background px-3.5 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
+            >
+              <div className="min-w-0">
+                <p className="flex items-center gap-1.5 text-sm font-medium text-foreground">
+                  <GitPullRequestArrow className="size-4 text-primary" aria-hidden />
+                  {t("pages.overview.roleInbox.newSqlChange")}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                  {t("pages.overview.roleInbox.quickChangesHint")}
+                </p>
+              </div>
+              <ArrowRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden />
+            </Link>
+          </div>
+        </DetailPanel>
+      ) : null}
+
       {/* Posture: 4-column segmented grid + proportional bar */}
       <DetailPanel
         title={t("pages.overview.posture.title")}
@@ -320,7 +500,7 @@ export function OverviewContent({
                       </div>
                     </td>
                     <td className="max-w-[200px] truncate px-3 py-2 text-muted-foreground">
-                      {buildAttentionReason(resource, t)}
+                      {buildAttentionReason(resource, t, locale)}
                     </td>
                   </tr>
                 ))}

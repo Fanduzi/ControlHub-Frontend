@@ -52,7 +52,31 @@ export function formatRelativeDateTime(value: string | Date, locale?: AppLocale)
   return formatDateTime(isoString, locale);
 }
 
+const CANONICAL_LABELS: Record<string, string> = {
+  mysql: "MySQL",
+  mariadb: "MariaDB",
+  postgresql: "PostgreSQL",
+  postgres: "PostgreSQL",
+  clickhouse: "ClickHouse",
+  tidb: "TiDB",
+  tikv: "TiKV",
+  pd: "PD",
+  proxysql: "ProxySQL",
+  mongodb: "MongoDB",
+  redis: "Redis",
+  elasticsearch: "Elasticsearch",
+  opensearch: "OpenSearch",
+  sqlite: "SQLite",
+  starrocks: "StarRocks",
+  doris: "Doris",
+  milvus: "Milvus",
+};
+
 export function formatLabel(value: string) {
+  const canonical = CANONICAL_LABELS[value.trim().toLowerCase()];
+  if (canonical) {
+    return canonical;
+  }
   return value
     .replaceAll("_", " ")
     .replaceAll("-", " ")

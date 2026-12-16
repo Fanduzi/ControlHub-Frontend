@@ -36,10 +36,32 @@ import {
 } from "@/components/ui/select";
 import { useEnvironment } from "@/components/providers/environment-provider";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { useOptionalPendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { getConsoleNavigationItem } from "@/lib/navigation";
 import { useAdminRole } from "@/lib/auth-role";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
+import Link from "@/lib/link";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
+
+function deriveOperatorInitials(
+  operator: OperatorSessionIdentity | null,
+): string {
+  const displayName = operator?.displayName?.trim();
+  if (displayName) {
+    const parts = displayName.split(/\s+/).filter(Boolean);
+    if (parts.length >= 2) {
+      return `${Array.from(parts[0]!)[0] ?? ""}${Array.from(parts[parts.length - 1]!)[0] ?? ""}`.toUpperCase();
+    }
+    return Array.from(displayName).slice(0, 2).join("").toUpperCase();
+  }
+  const email = operator?.email?.trim();
+  if (email) {
+    const local = email.split("@")[0] ?? email;
+    const cleaned = local.replace(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "") || local;
+    return Array.from(cleaned).slice(0, 2).join("").toUpperCase();
+  }
+  return "CH";
+}
 
 const CreateResourceSheetLazy = lazy(() =>
   import("@/components/resources/create-resource-sheet").then((mod) => ({
@@ -70,6 +92,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   const [fetchedOperator, setFetchedOperator] = useState<OperatorSessionIdentity | null>(null);
   const operator = operatorSession.provided ? operatorSession.identity : fetchedOperator;
   const isAdmin = useAdminRole();
+  const pendingApprovals = useOptionalPendingApprovals();
   const byoa = useByoaCopilotStatus();
   const byoaStreaming =
     byoa.turnStatus === "starting" || byoa.turnStatus === "streaming";
@@ -146,6 +169,8 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
     : t("common.brand");
   const operatorName = operator?.displayName || operator?.email || "—";
   const operatorRole = operator?.role || "—";
+  const operatorInitials = deriveOperatorInitials(operator);
+  const totalNotifications = pendingApprovals?.totalActionable ?? 0;
   const supportsEnvironment = section?.supportsEnvironment || pathname === "/settings/query-disclosure-policies";
   const { environments, currentEnvironmentId, setEnvironmentId } =
     useEnvironment();
@@ -268,14 +293,19 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         >
           <SelectTrigger
             aria-label={t("shell.environmentPlaceholder")}
-            className="h-8 min-w-28 border-border text-xs"
+            className="h-8 min-w-28 gap-1.5 border-border text-xs"
           >
-            {hasUnknownEnvironmentSlug
-              ? t("common.unknown")
-              : selectedEnvironmentId !== null
-                ? (environments.find((e) => e.id === selectedEnvironmentId)
-                    ?.name ?? String(selectedEnvironmentId))
-                : t("environments.all")}
+            <span className="text-[11px] font-normal text-muted-foreground">
+              {t("shell.environmentPrefix")}:
+            </span>
+            <span>
+              {hasUnknownEnvironmentSlug
+                ? t("common.unknown")
+                : selectedEnvironmentId !== null
+                  ? (environments.find((e) => e.id === selectedEnvironmentId)
+                      ?.name ?? String(selectedEnvironmentId))
+                  : t("environments.all")}
+            </span>
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{t("environments.all")}</SelectItem>
@@ -304,19 +334,96 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               <Button
                 variant="outline"
                 size="icon-sm"
+                className="relative"
                 aria-label={t("shell.notifications")}
+                data-testid="topbar-notifications-trigger"
               />
             }
           >
             <Bell className="size-4" />
+            {totalNotifications > 0 ? (
+              <span
+                data-testid="topbar-notifications-badge"
+                className="absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[10px] font-semibold leading-4 text-white"
+              >
+                {totalNotifications > 99 ? "99+" : totalNotifications}
+              </span>
+            ) : null}
           </PopoverTrigger>
-          <PopoverContent align="end" side="bottom" sideOffset={8}>
+          <PopoverContent align="end" side="bottom" sideOffset={8} className="w-80">
             <PopoverHeader>
-              <PopoverTitle>{t("shell.notifications")}</PopoverTitle>
+              <PopoverTitle>
+                {pendingApprovals?.isAdmin
+                  ? t("shell.notificationsAdminTitle")
+                  : t("shell.notifications")}
+              </PopoverTitle>
             </PopoverHeader>
-            <p className="py-4 text-center text-sm text-muted-foreground">
-              {t("shell.noNotifications")}
-            </p>
+            {totalNotifications > 0 && pendingApprovals ? (
+              <div className="mt-2 divide-y divide-border" data-testid="topbar-notifications-list">
+                {pendingApprovals.pendingChanges > 0 ? (
+                  <Link
+                    href="/changes"
+                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                  >
+                    <span className="text-foreground">
+                      {pendingApprovals.isAdmin
+                        ? t("shell.notificationPendingChanges")
+                        : t("shell.notificationMyPendingChanges")}
+                    </span>
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                      {pendingApprovals.pendingChanges}
+                    </span>
+                  </Link>
+                ) : null}
+                {pendingApprovals.pendingDataExports > 0 ? (
+                  <Link
+                    href="/query/exports"
+                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                  >
+                    <span className="text-foreground">
+                      {pendingApprovals.isAdmin
+                        ? t("shell.notificationPendingExports")
+                        : t("shell.notificationMyPendingExports")}
+                    </span>
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                      {pendingApprovals.pendingDataExports}
+                    </span>
+                  </Link>
+                ) : null}
+                {!pendingApprovals.isAdmin && pendingApprovals.readyDataExports > 0 ? (
+                  <Link
+                    href="/query/exports"
+                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                  >
+                    <span className="text-foreground">
+                      {t("shell.notificationMyReadyExports")}
+                    </span>
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                      {pendingApprovals.readyDataExports}
+                    </span>
+                  </Link>
+                ) : null}
+                {pendingApprovals.pendingQueryAccess > 0 ? (
+                  <Link
+                    href="/settings/query-approvals"
+                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                  >
+                    <span className="text-foreground">
+                      {pendingApprovals.isAdmin
+                        ? t("shell.notificationPendingQueryAccess")
+                        : t("shell.notificationMyPendingQueryAccess")}
+                    </span>
+                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                      {pendingApprovals.pendingQueryAccess}
+                    </span>
+                  </Link>
+                ) : null}
+              </div>
+            ) : (
+              <p className="py-4 text-center text-sm text-muted-foreground">
+                {t("shell.noNotifications")}
+              </p>
+            )}
           </PopoverContent>
         </Popover>
       </div>
@@ -356,7 +463,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         >
           <Avatar className="size-6 rounded-md border border-border">
             <AvatarFallback className="rounded-md bg-primary/10 text-[11px] font-semibold text-foreground">
-              CH
+              {operatorInitials}
             </AvatarFallback>
           </Avatar>
           <div className="hidden text-left sm:block">

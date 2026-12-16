@@ -137,6 +137,12 @@ export type ChangeRequest = {
   environmentTier?: string | null;
   owningTeamSlug?: string | null;
   owningTeamName?: string | null;
+  requesterEmail?: string | null;
+  requesterDisplayName?: string | null;
+  approverEmail?: string | null;
+  approverDisplayName?: string | null;
+  resourceName?: string | null;
+  resourceDisplayName?: string | null;
 };
 
 export type ChangeRequestListParams = {
@@ -161,6 +167,7 @@ export type ChangeRequestCreateRequest = {
   title: string;
   description: string;
   changeType: ChangeType;
+  executionKind?: ChangeExecutionKind;
   riskLevel: ChangeRiskLevel;
   resourceId?: number | null;
   scopeEnvironmentId?: number | null;

@@ -61,6 +61,7 @@ type CapabilityEntry = {
 
 function buildCapabilityEntries(
   capabilities: DBDiagCapabilities,
+  engine: DBDiagEngine,
 ): CapabilityEntry[] {
   const entries: CapabilityEntry[] = [
     { key: "sessions", status: capabilities.sessions },
@@ -68,8 +69,10 @@ function buildCapabilityEntries(
     { key: "replication", status: capabilities.replication },
     { key: "deadlocks", status: capabilities.deadlocks },
     { key: "slowDigests", status: capabilities.slowDigests },
-    { key: "galera", status: capabilities.galera },
   ];
+  if (engine === "mysql") {
+    entries.push({ key: "galera", status: capabilities.galera });
+  }
   if (capabilities.slots !== undefined) {
     entries.push({ key: "slots", status: capabilities.slots });
   }
@@ -320,7 +323,7 @@ export function DatabaseDiagnosticsPage() {
                   engine={overview.engine}
                   testId="db-diag-flavor-badge"
                 />
-                {overview.replication.galera?.active ? (
+                {overview.engine === "mysql" && overview.replication.galera?.active ? (
                   <Badge
                     variant="secondary"
                     data-testid="db-diag-galera-badge"
@@ -371,7 +374,7 @@ export function DatabaseDiagnosticsPage() {
                 data-testid="db-diag-capabilities-strip"
                 className="flex flex-wrap gap-1.5"
               >
-                {buildCapabilityEntries(overview.capabilities).map((entry) => (
+                {buildCapabilityEntries(overview.capabilities, overview.engine).map((entry) => (
                   <DBDiagCapabilityBadge
                     key={entry.key}
                     label={t(`capabilityPanels.${entry.key}`)}

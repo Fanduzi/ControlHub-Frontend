@@ -621,7 +621,7 @@ export function ResultTable({
   }
 
   return (
-    <div className="space-y-2" data-density={density}>
+    <div className="space-y-1.5" data-density={density}>
       <ResultTableToolbar
         columns={columns}
         deliveredRows={deliveredRows}

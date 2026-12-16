@@ -136,21 +136,37 @@ export function groupTargetsByEnvironmentAndCluster(
   }
 
   return [...byEnv.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([environment, clusters]) => ({
-      environment,
-      clusters: [...clusters.entries()]
-        .map(([clusterName, targets]) => ({
+    .map(([environment, clusters]) => {
+      const sortedClusters = [...clusters.entries()]
+        .map(([clusterName, clusterTargets]) => ({
           clusterName,
-          targets: sortTargetsForPicker(targets),
+          targets: sortTargetsForPicker(clusterTargets),
         }))
         .sort((a, b) => {
           const aHasReady = a.targets.some((t) => t.readiness === "ready") ? 0 : 1;
           const bHasReady = b.targets.some((t) => t.readiness === "ready") ? 0 : 1;
           if (aHasReady !== bHasReady) return aHasReady - bHasReady;
           return (a.clusterName ?? "").localeCompare(b.clusterName ?? "");
-        }),
-    }));
+        });
+      return {
+        environment,
+        clusters: sortedClusters,
+      };
+    })
+    .sort((a, b) => {
+      const aHasReady = a.clusters.some((c) =>
+        c.targets.some((t) => t.readiness === "ready"),
+      )
+        ? 0
+        : 1;
+      const bHasReady = b.clusters.some((c) =>
+        c.targets.some((t) => t.readiness === "ready"),
+      )
+        ? 0
+        : 1;
+      if (aHasReady !== bHasReady) return aHasReady - bHasReady;
+      return a.environment.localeCompare(b.environment);
+    });
 }
 
 /**

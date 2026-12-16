@@ -597,7 +597,7 @@ describe("ResourceTable", () => {
     renderTable();
 
     await user.click(screen.getByRole("button", { name: "Resource subtype" }));
-    await user.click(await screen.findByRole("menuitemcheckbox", { name: "Mysql" }));
+    await user.click(await screen.findByRole("menuitemcheckbox", { name: "MySQL" }));
 
     expect(replace).toHaveBeenLastCalledWith(
       "/resources?environmentId=1&page=1&resourceSubtype=mysql",
@@ -611,7 +611,7 @@ describe("ResourceTable", () => {
 
     await user.click(screen.getByRole("button", { name: "Resource subtype" }));
 
-    expect(await screen.findByRole("menuitemcheckbox", { name: "Postgres" })).toBeInTheDocument();
+    expect(await screen.findByRole("menuitemcheckbox", { name: "PostgreSQL" })).toBeInTheDocument();
   });
 
   it("updates archiveFilter to includeArchived in the URL when archive filter changes", async () => {

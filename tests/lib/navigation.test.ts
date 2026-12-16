@@ -11,18 +11,27 @@ import {
 } from "@/lib/navigation";
 
 describe("console navigation", () => {
-  it("offers data exports and saved investigations to every operator between query and audits", () => {
+  it("offers schema diff, data exports, query approvals (admin-only), and saved investigations in workbench between query and audits", () => {
     const ids = consoleNavigation.map((item) => item.id);
+    const schemaDiff = consoleNavigation.find((item) => item.id === "schemaDiff");
     const dataExports = consoleNavigation.find((item) => item.id === "dataExports");
+    const queryApprovals = consoleNavigation.find((item) => item.id === "queryApprovals");
     const investigations = consoleNavigation.find((item) => item.id === "investigations");
 
-    expect(ids.indexOf("dataExports")).toBe(ids.indexOf("query") + 1);
-    expect(ids.indexOf("investigations")).toBe(ids.indexOf("dataExports") + 1);
+    expect(ids.indexOf("schemaDiff")).toBe(ids.indexOf("query") + 1);
+    expect(ids.indexOf("dataExports")).toBe(ids.indexOf("schemaDiff") + 1);
+    expect(ids.indexOf("queryApprovals")).toBe(ids.indexOf("dataExports") + 1);
+    expect(ids.indexOf("investigations")).toBe(ids.indexOf("queryApprovals") + 1);
     expect(ids.indexOf("investigations")).toBe(ids.indexOf("audits") - 1);
+    expect(schemaDiff).toMatchObject({ href: "/databases/schema-diff", supportsEnvironment: false });
+    expect(schemaDiff?.adminOnly).toBeUndefined();
     expect(dataExports).toMatchObject({ href: "/query/exports", supportsEnvironment: false });
     expect(dataExports?.adminOnly).toBeUndefined();
+    expect(queryApprovals).toMatchObject({ href: "/settings/query-approvals", supportsEnvironment: false, adminOnly: true });
     expect(investigations).toMatchObject({ href: "/investigations", supportsEnvironment: false });
     expect(investigations?.adminOnly).toBeUndefined();
+    expect(getConsoleSectionId("/databases/schema-diff")).toBe("schemaDiff");
+    expect(getConsoleSectionId("/settings/query-approvals")).toBe("queryApprovals");
     expect(getConsoleSectionId("/query/exports")).toBe("dataExports");
     expect(getConsoleSectionId("/query")).toBe("query");
   });

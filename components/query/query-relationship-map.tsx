@@ -26,6 +26,7 @@ type QueryRelationshipMapProps = {
   readonly schema?: string;
   readonly name: string;
   readonly onBack: () => void;
+  readonly initialViewMode?: "list" | "graph";
 };
 
 type RelationshipMapState =
@@ -216,10 +217,11 @@ export function QueryRelationshipMap({
   schema,
   name,
   onBack,
+  initialViewMode = "list",
 }: QueryRelationshipMapProps) {
   const t = useTranslations("queryWorkbench");
   const [state, setState] = useState<RelationshipMapState>({ status: "idle" });
-  const [viewMode, setViewMode] = useState<"list" | "graph">("list");
+  const [viewMode, setViewMode] = useState<"list" | "graph">(initialViewMode);
   const [focusedTable, setFocusedTable] = useState<{
     propKey: string;
     database: string;

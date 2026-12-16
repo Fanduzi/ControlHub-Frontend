@@ -1,10 +1,19 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronsUpDown, Database, Loader2, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Button } from "@/components/ui/button";
+import {
+  Command,
+  CommandEmpty,
+  CommandGroup,
+  CommandInput,
+  CommandItem,
+  CommandList,
+} from "@/components/ui/command";
 import {
   Dialog,
   DialogContent,
@@ -14,10 +23,18 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { localizeResourceType } from "@/lib/resource-summary";
+import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import { createChange, patchChange } from "@/services/changes";
+import { listResources } from "@/services/resources";
 import type {
   ChangeExecutionKind,
   ChangeRequest,
@@ -28,8 +45,9 @@ import type { Resource } from "@/types/resource";
 import type { Environment } from "@/types/settings";
 import type { TeamSummary } from "@/types/team";
 import {
-  isoToUtcDateTimeInput,
-  utcDateTimeInputToIso,
+  getBrowserTimeZoneLabel,
+  isoToLocalDateTimeInput,
+  localDateTimeInputToIso,
 } from "./change-badges";
 
 const CHANGE_TYPES: readonly ChangeType[] = [
@@ -76,6 +94,7 @@ export function ChangeFormDialog({
   const tTypes = useTranslations("changes.types");
   const tRisks = useTranslations("changes.riskLevels");
   const tErrors = useTranslations("errors");
+  const tRoot = useTranslations();
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -86,17 +105,32 @@ export function ChangeFormDialog({
   const [scopeEnvironmentId, setScopeEnvironmentId] = useState("");
   const [owningTeamId, setOwningTeamId] = useState("");
   const [resourceId, setResourceId] = useState("");
+  const [resourcePickerOpen, setResourcePickerOpen] = useState(false);
+  const [resourceQuery, setResourceQuery] = useState("");
+  const [remoteResources, setRemoteResources] = useState<Resource[]>([]);
+  const [resourceSearching, setResourceSearching] = useState(false);
   const [linkedIncidentId, setLinkedIncidentId] = useState("");
-  const [plannedStartUtc, setPlannedStartUtc] = useState("");
-  const [plannedEndUtc, setPlannedEndUtc] = useState("");
+  const [plannedStartLocal, setPlannedStartLocal] = useState("");
+  const [plannedEndLocal, setPlannedEndLocal] = useState("");
   const [rollbackPlan, setRollbackPlan] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const openTokenRef = useRef(0);
+  const userTouchedExecKindRef = useRef(false);
+  const resourceSearchAbortRef = useRef<AbortController | null>(null);
+  const resourceSearchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const localTzLabel = useMemo(() => getBrowserTimeZoneLabel(), []);
+  const isSqlChangeType =
+    changeType === "database_ddl" || changeType === "database_dml";
 
   useEffect(() => {
     openTokenRef.current += 1;
     setSubmitting(false);
+    userTouchedExecKindRef.current = false;
+    setResourcePickerOpen(false);
+    setResourceQuery("");
+    setRemoteResources([]);
     if (!open) return;
     setFormError(null);
     if (editing) {
@@ -113,8 +147,8 @@ export function ChangeFormDialog({
       setLinkedIncidentId(
         editing.linkedIncidentId ? String(editing.linkedIncidentId) : "",
       );
-      setPlannedStartUtc(isoToUtcDateTimeInput(editing.plannedStartAt));
-      setPlannedEndUtc(isoToUtcDateTimeInput(editing.plannedEndAt));
+      setPlannedStartLocal(isoToLocalDateTimeInput(editing.plannedStartAt));
+      setPlannedEndLocal(isoToLocalDateTimeInput(editing.plannedEndAt));
       setRollbackPlan(editing.rollbackPlan ?? "");
     } else {
       const now = new Date();
@@ -129,8 +163,8 @@ export function ChangeFormDialog({
       setOwningTeamId("");
       setResourceId("");
       setLinkedIncidentId("");
-      setPlannedStartUtc(isoToUtcDateTimeInput(start.toISOString()));
-      setPlannedEndUtc(isoToUtcDateTimeInput(end.toISOString()));
+      setPlannedStartLocal(isoToLocalDateTimeInput(start.toISOString()));
+      setPlannedEndLocal(isoToLocalDateTimeInput(end.toISOString()));
       setRollbackPlan("");
     }
   }, [editing, open]);
@@ -138,8 +172,97 @@ export function ChangeFormDialog({
   useEffect(() => {
     return () => {
       openTokenRef.current += 1;
+      resourceSearchAbortRef.current?.abort();
+      if (resourceSearchTimerRef.current) {
+        clearTimeout(resourceSearchTimerRef.current);
+      }
     };
   }, []);
+
+  // Optional live search supplement when searching resources inside combobox.
+  function handleResourceQueryChange(nextQuery: string) {
+    setResourceQuery(nextQuery);
+    if (resourceSearchTimerRef.current) {
+      clearTimeout(resourceSearchTimerRef.current);
+    }
+    resourceSearchAbortRef.current?.abort();
+    const trimmed = nextQuery.trim();
+    if (trimmed.length < 2) {
+      setRemoteResources([]);
+      setResourceSearching(false);
+      return;
+    }
+    resourceSearchTimerRef.current = setTimeout(async () => {
+      const controller = new AbortController();
+      resourceSearchAbortRef.current = controller;
+      setResourceSearching(true);
+      try {
+        const res = await listResources({
+          q: trimmed,
+          pageSize: 30,
+          ...(isSqlChangeType ? { resourceType: ["database_instance"] } : {}),
+          ...(scopeEnvironmentId ? { environmentId: Number(scopeEnvironmentId) } : {}),
+        });
+        if (!controller.signal.aborted) {
+          setRemoteResources(res.items ?? []);
+        }
+      } catch {
+        if (!controller.signal.aborted) setRemoteResources([]);
+      } finally {
+        if (!controller.signal.aborted) setResourceSearching(false);
+      }
+    }, 250);
+  }
+
+  const allCandidateResources = useMemo(() => {
+    const map = new Map<number, Resource>();
+    for (const r of resources ?? []) map.set(r.id, r);
+    for (const r of remoteResources) map.set(r.id, r);
+    const merged = Array.from(map.values());
+    const envNum = scopeEnvironmentId ? Number(scopeEnvironmentId) : null;
+    const scoped = envNum
+      ? merged.filter((r) => r.environmentId === envNum)
+      : merged;
+    const base = scoped.length > 0 ? scoped : merged;
+    const q = resourceQuery.trim().toLowerCase();
+    const filtered = q
+      ? base.filter((r) => {
+          const haystack = `${r.displayName} ${r.name} ${r.resourceType} ${r.resourceSubtype ?? ""}`.toLowerCase();
+          return haystack.includes(q);
+        })
+      : base;
+
+    if (!isSqlChangeType) return filtered;
+
+    // For database_ddl / database_dml, prioritize database_instance resources
+    // (show database_instance first; keep non-DB only if user explicitly searches for them or none exist).
+    const dbInstances = filtered.filter(
+      (r) => r.resourceType === "database_instance",
+    );
+    const otherResources = filtered.filter(
+      (r) => r.resourceType !== "database_instance",
+    );
+    if (dbInstances.length > 0 && q.length === 0) {
+      return dbInstances;
+    }
+    return [...dbInstances, ...otherResources];
+  }, [
+    resources,
+    remoteResources,
+    scopeEnvironmentId,
+    resourceQuery,
+    isSqlChangeType,
+  ]);
+
+  const selectedResource = useMemo(() => {
+    if (!resourceId) return null;
+    const numericId = Number(resourceId);
+    return (
+      resources.find((r) => r.id === numericId) ??
+      remoteResources.find((r) => r.id === numericId) ??
+      null
+    );
+  }, [resourceId, resources, remoteResources]);
 
   function handleDialogOpenChange(
     nextOpen: boolean,
@@ -166,15 +289,17 @@ export function ChangeFormDialog({
       return;
     }
 
-    const startIso = plannedStartUtc
-      ? utcDateTimeInputToIso(plannedStartUtc)
+    const startIso = plannedStartLocal
+      ? localDateTimeInputToIso(plannedStartLocal)
       : null;
-    const endIso = plannedEndUtc ? utcDateTimeInputToIso(plannedEndUtc) : null;
-    if (plannedStartUtc && !startIso) {
+    const endIso = plannedEndLocal
+      ? localDateTimeInputToIso(plannedEndLocal)
+      : null;
+    if (plannedStartLocal && !startIso) {
       setFormError(t("validation.invalidSchedule"));
       return;
     }
-    if (plannedEndUtc && !endIso) {
+    if (plannedEndLocal && !endIso) {
       setFormError(t("validation.invalidSchedule"));
       return;
     }
@@ -208,6 +333,9 @@ export function ChangeFormDialog({
           title: title.trim(),
           description: description.trim(),
           changeType,
+          ...(changeType === "database_dml" || changeType === "database_ddl"
+            ? { executionKind: submitExecutionKind }
+            : {}),
           riskLevel,
           scopeEnvironmentId: scopeEnvironmentId
             ? Number(scopeEnvironmentId)
@@ -288,7 +416,20 @@ export function ChangeFormDialog({
                 id="change-type"
                 data-testid="change-type-select"
                 value={changeType}
-                onChange={(e) => setChangeType(e.target.value as ChangeType)}
+                onChange={(e) => {
+                  const nextType = e.target.value as ChangeType;
+                  setChangeType(nextType);
+                  if (!editing && !userTouchedExecKindRef.current) {
+                    if (
+                      nextType === "database_dml" ||
+                      nextType === "database_ddl"
+                    ) {
+                      setExecutionKind("managed_sql");
+                    } else {
+                      setExecutionKind("manual");
+                    }
+                  }
+                }}
                 disabled={submitting}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
               >
@@ -338,9 +479,10 @@ export function ChangeFormDialog({
                 id="change-execution-kind"
                 data-testid="change-execution-kind-select"
                 value={executionKind}
-                onChange={(e) =>
-                  setExecutionKind(e.target.value as ChangeExecutionKind)
-                }
+                onChange={(e) => {
+                  userTouchedExecKindRef.current = true;
+                  setExecutionKind(e.target.value as ChangeExecutionKind);
+                }}
                 disabled={submitting}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
               >
@@ -435,21 +577,156 @@ export function ChangeFormDialog({
                 >
                   {t("fields.resource")}
                 </label>
-                <select
-                  id="change-resource"
-                  data-testid="change-resource-select"
-                  value={resourceId}
-                  onChange={(e) => setResourceId(e.target.value)}
-                  disabled={submitting}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="">{t("options.noResource")}</option>
-                  {resources.map((res) => (
-                    <option key={res.id} value={String(res.id)}>
-                      {res.displayName || res.name}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center gap-1">
+                  <Popover
+                    open={resourcePickerOpen}
+                    onOpenChange={setResourcePickerOpen}
+                  >
+                    <PopoverTrigger
+                      render={
+                        <Button
+                          id="change-resource"
+                          type="button"
+                          variant="outline"
+                          role="combobox"
+                          aria-expanded={resourcePickerOpen}
+                          data-testid="change-resource-select"
+                          disabled={submitting}
+                          className="h-9 w-full justify-between px-2.5 text-sm font-normal"
+                        />
+                      }
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 truncate">
+                        {selectedResource ? (
+                          <>
+                            {selectedResource.resourceType ===
+                            "database_instance" ? (
+                              <Database
+                                className="size-3.5 shrink-0 text-primary"
+                                aria-hidden
+                              />
+                            ) : null}
+                            <span className="truncate">
+                              {selectedResource.displayName ||
+                                selectedResource.name}
+                            </span>
+                          </>
+                        ) : (
+                          <span className="text-muted-foreground">
+                            {isSqlChangeType
+                              ? t("placeholders.searchDatabaseResource")
+                              : t("options.noResource")}
+                          </span>
+                        )}
+                      </span>
+                      <ChevronsUpDown
+                        className="ml-1.5 size-3.5 shrink-0 opacity-50"
+                        aria-hidden
+                      />
+                    </PopoverTrigger>
+                    <PopoverContent
+                      align="start"
+                      sideOffset={4}
+                      className="w-[320px] p-0"
+                    >
+                      <Command shouldFilter={false}>
+                        <CommandInput
+                          data-testid="change-resource-search-input"
+                          placeholder={
+                            isSqlChangeType
+                              ? t("placeholders.searchDatabaseResource")
+                              : t("placeholders.searchResource")
+                          }
+                          value={resourceQuery}
+                          onValueChange={handleResourceQueryChange}
+                        />
+                        <CommandList>
+                          {resourceSearching ? (
+                            <div className="flex items-center gap-2 border-b border-border/50 px-3 py-1.5 text-xs text-muted-foreground">
+                              <Loader2 className="size-3 animate-spin" />
+                              <span>{tRoot("common.loading")}</span>
+                            </div>
+                          ) : null}
+                          <CommandEmpty>
+                            {tRoot("common.noResults")}
+                          </CommandEmpty>
+                          <CommandGroup>
+                            <CommandItem
+                              value="__none__"
+                              onSelect={() => {
+                                setResourceId("");
+                                setResourcePickerOpen(false);
+                              }}
+                            >
+                              <Check
+                                className={cn(
+                                  "mr-1.5 size-3.5",
+                                  resourceId === ""
+                                    ? "opacity-100"
+                                    : "opacity-0",
+                                )}
+                              />
+                              <span className="text-muted-foreground">
+                                {t("options.noResource")}
+                              </span>
+                            </CommandItem>
+                            {allCandidateResources.map((res) => (
+                              <CommandItem
+                                key={res.id}
+                                value={String(res.id)}
+                                data-testid={`change-resource-option-${res.id}`}
+                                onSelect={() => {
+                                  setResourceId(String(res.id));
+                                  if (!scopeEnvironmentId && res.environmentId) {
+                                    setScopeEnvironmentId(
+                                      String(res.environmentId),
+                                    );
+                                  }
+                                  setResourcePickerOpen(false);
+                                }}
+                              >
+                                <Check
+                                  className={cn(
+                                    "mr-1.5 size-3.5 shrink-0",
+                                    resourceId === String(res.id)
+                                      ? "opacity-100"
+                                      : "opacity-0",
+                                  )}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate font-medium">
+                                    {res.displayName || res.name}
+                                  </div>
+                                  <div className="truncate text-[11px] text-muted-foreground">
+                                    {localizeResourceType(
+                                      res.resourceType,
+                                      tRoot,
+                                    )}
+                                    {res.resourceSubtype
+                                      ? ` · ${res.resourceSubtype}`
+                                      : ""}
+                                  </div>
+                                </div>
+                              </CommandItem>
+                            ))}
+                          </CommandGroup>
+                        </CommandList>
+                      </Command>
+                    </PopoverContent>
+                  </Popover>
+                  {resourceId ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t("options.noResource")}
+                      disabled={submitting}
+                      onClick={() => setResourceId("")}
+                    >
+                      <X className="size-3.5" aria-hidden />
+                    </Button>
+                  ) : null}
+                </div>
               </div>
 
               <div className="space-y-1.5">
@@ -473,40 +750,48 @@ export function ChangeFormDialog({
             </div>
           ) : null}
 
-          <div className="grid gap-3 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label
-                htmlFor="change-planned-start"
-                className="text-xs font-medium text-foreground"
-              >
-                {t("fields.plannedStartUtc")}
-              </label>
-              <Input
-                id="change-planned-start"
-                data-testid="change-planned-start-input"
-                type="datetime-local"
-                value={plannedStartUtc}
-                onChange={(e) => setPlannedStartUtc(e.target.value)}
-                disabled={submitting}
-              />
-            </div>
+          <div className="space-y-1.5">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="change-planned-start"
+                  className="text-xs font-medium text-foreground"
+                >
+                  {t("fields.plannedStartLocal", { tz: localTzLabel })}
+                </label>
+                <Input
+                  id="change-planned-start"
+                  data-testid="change-planned-start-input"
+                  type="datetime-local"
+                  value={plannedStartLocal}
+                  onChange={(e) => setPlannedStartLocal(e.target.value)}
+                  disabled={submitting}
+                />
+              </div>
 
-            <div className="space-y-1.5">
-              <label
-                htmlFor="change-planned-end"
-                className="text-xs font-medium text-foreground"
-              >
-                {t("fields.plannedEndUtc")}
-              </label>
-              <Input
-                id="change-planned-end"
-                data-testid="change-planned-end-input"
-                type="datetime-local"
-                value={plannedEndUtc}
-                onChange={(e) => setPlannedEndUtc(e.target.value)}
-                disabled={submitting}
-              />
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="change-planned-end"
+                  className="text-xs font-medium text-foreground"
+                >
+                  {t("fields.plannedEndLocal", { tz: localTzLabel })}
+                </label>
+                <Input
+                  id="change-planned-end"
+                  data-testid="change-planned-end-input"
+                  type="datetime-local"
+                  value={plannedEndLocal}
+                  onChange={(e) => setPlannedEndLocal(e.target.value)}
+                  disabled={submitting}
+                />
+              </div>
             </div>
+            <p
+              data-testid="change-timezone-hint"
+              className="text-[11px] text-muted-foreground"
+            >
+              {t("localTimeHint", { tz: localTzLabel })}
+            </p>
           </div>
 
           <div className="space-y-1.5">

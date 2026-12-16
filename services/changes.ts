@@ -152,6 +152,12 @@ export function createChange(
     changeType: input.changeType,
     riskLevel: input.riskLevel,
   };
+  if (
+    input.executionKind &&
+    (input.changeType === "database_dml" || input.changeType === "database_ddl")
+  ) {
+    body.executionKind = input.executionKind;
+  }
   if (input.resourceId) body.resourceId = input.resourceId;
   if (input.scopeEnvironmentId) {
     body.scopeEnvironmentId = input.scopeEnvironmentId;

@@ -2,6 +2,8 @@ import { apiClient } from "@/services/api-client";
 import type {
   DisclosureCatalog,
   DisclosurePolicy,
+  DisclosurePolicyBulkRequest,
+  DisclosurePolicyBulkResponse,
   DisclosurePolicyScope,
   DisclosurePolicyListResponse,
   DisclosurePolicyUpsertRequest,
@@ -67,5 +69,18 @@ export async function deleteDisclosurePolicy(scope: DisclosurePolicyScope): Prom
   if (scope.schemaName !== undefined && scope.schemaName !== "") params.set("schemaName", scope.schemaName);
   await apiClient(`/query-disclosure-policies?${params.toString()}`, {
     method: "DELETE",
+  });
+}
+
+/**
+ * Atomically upsert/delete up to 200 disclosure policies for one database/schema
+ * scope (`mode: "blocked"` deletes any existing row). Admin-only.
+ */
+export async function bulkUpsertDisclosurePolicies(
+  input: DisclosurePolicyBulkRequest,
+): Promise<DisclosurePolicyBulkResponse> {
+  return apiClient<DisclosurePolicyBulkResponse>("/query-disclosure-policies/bulk", {
+    method: "PUT",
+    body: JSON.stringify(input),
   });
 }

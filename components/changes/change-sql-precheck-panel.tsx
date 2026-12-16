@@ -124,8 +124,9 @@ export function ChangeSqlPrecheckPanel({
   const targetsQuery = useQuery({
     queryKey: ["sql-precheck-targets"],
     enabled:
-      canMutate &&
-      (change.status === "draft" || change.status === "pending_approval"),
+      Boolean(change.resourceId) ||
+      (canMutate &&
+        (change.status === "draft" || change.status === "pending_approval")),
     queryFn: async ({ signal }) => {
       try {
         const res = await getQueryTargets({ page: 1, pageSize: 100 }, { signal });
@@ -380,6 +381,35 @@ export function ChangeSqlPrecheckPanel({
   const lockedSha =
     latestAttached?.sqlSha256 ?? change.latestSqlPrecheck?.sqlSha256 ?? "";
 
+  const resolvedChangeResourceName = useMemo(() => {
+    if (!change.resourceId) return null;
+    return (
+      change.resourceDisplayName ||
+      change.resourceName ||
+      compatibleTargets.find((item) => item.resourceId === change.resourceId)
+        ?.displayName ||
+      `Resource #${change.resourceId}`
+    );
+  }, [
+    change.resourceId,
+    change.resourceDisplayName,
+    change.resourceName,
+    compatibleTargets,
+  ]);
+
+  const resolvePrecheckTargetName = (targetResId: number | null) => {
+    if (!targetResId) return null;
+    if (change.resourceId && targetResId === change.resourceId) {
+      return resolvedChangeResourceName;
+    }
+    return (
+      targetsQuery.data?.find((item) => item.resourceId === targetResId)
+        ?.displayName ?? `Resource #${targetResId}`
+    );
+  };
+
+  const showEditorForm = isDraft || isPendingApproval;
+
   return (
     <section
       data-testid="change-sql-precheck-panel"
@@ -424,182 +454,195 @@ export function ChangeSqlPrecheckPanel({
             </p>
           ) : null}
 
-          <div className="grid gap-2.5 sm:grid-cols-2">
-            <label className="space-y-1 text-xs">
-              <span className="font-medium text-foreground">{t("engineLabel")}</span>
-              <select
-                data-testid="sql-precheck-engine-select"
-                aria-label={t("engineLabel")}
-                value={engine}
-                disabled={busyMode !== null || isSqlLockedToLatest}
-                onChange={(e) => {
-                  const nextEngine = e.target.value as SQLPrecheckEngine;
-                  invalidatePendingLint();
-                  setEngine(nextEngine);
-                  setPanelError(null);
-                  if (nextEngine !== "postgresql") {
-                    setSchema("");
-                  }
-                }}
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
-              >
-                <option value="mysql">{t("engineMysql")}</option>
-                <option value="postgresql">{t("enginePostgresql")}</option>
-              </select>
-            </label>
-
-            <label className="space-y-1 text-xs">
-              <span className="font-medium text-foreground">{t("targetLabel")}</span>
-              <select
-                data-testid="sql-precheck-target-select"
-                aria-label={t("targetLabel")}
-                value={effectiveTargetId}
-                disabled={busyMode !== null || !canAttach}
-                onChange={(e) => {
-                  setTargetResourceId(e.target.value);
-                  setDatabase("");
-                  setSchema("");
-                }}
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
-              >
-                <option value="">{t("targetNone")}</option>
-                {change.resourceId ? (
-                  <option value={String(change.resourceId)}>
-                    {compatibleTargets.find(
-                      (item) => item.resourceId === change.resourceId,
-                    )?.displayName ?? `Resource #${change.resourceId}`}
-                  </option>
-                ) : (
-                  compatibleTargets.map((target) => (
-                    <option
-                      key={target.resourceId}
-                      value={String(target.resourceId)}
-                    >
-                      {target.displayName} ({target.connectionContext.engine} ·{" "}
-                      {target.connectionContext.environment})
-                    </option>
-                  ))
-                )}
-              </select>
-              {change.resourceId ? (
-                <span className="block text-[11px] text-muted-foreground">
-                  {t("targetLockedHint", { id: change.resourceId })}
-                </span>
-              ) : null}
-            </label>
-          </div>
-
-          {effectiveTargetId ? (
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <label className="space-y-1 text-xs">
-                <span className="font-medium text-foreground">
-                  {t("databaseLabel")}
-                </span>
-                <Input
-                  data-testid="sql-precheck-database-input"
-                  value={database}
-                  disabled={busyMode !== null || !canAttach}
-                  onChange={(e) => setDatabase(e.target.value)}
-                  placeholder={t("databasePlaceholder")}
-                  className="h-8 text-xs"
-                />
-              </label>
-              {engine === "postgresql" ? (
+          {showEditorForm ? (
+            <>
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 <label className="space-y-1 text-xs">
                   <span className="font-medium text-foreground">
-                    {t("schemaLabel")}
+                    {t("engineLabel")}
                   </span>
-                  <Input
-                    data-testid="sql-precheck-schema-input"
-                    value={schema}
-                    disabled={busyMode !== null || !canAttach}
-                    onChange={(e) => setSchema(e.target.value)}
-                    placeholder={t("schemaPlaceholder")}
-                    className="h-8 text-xs"
-                  />
+                  <select
+                    data-testid="sql-precheck-engine-select"
+                    aria-label={t("engineLabel")}
+                    value={engine}
+                    disabled={busyMode !== null || isSqlLockedToLatest}
+                    onChange={(e) => {
+                      const nextEngine = e.target.value as SQLPrecheckEngine;
+                      invalidatePendingLint();
+                      setEngine(nextEngine);
+                      setPanelError(null);
+                      if (nextEngine !== "postgresql") {
+                        setSchema("");
+                      }
+                    }}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                  >
+                    <option value="mysql">{t("engineMysql")}</option>
+                    <option value="postgresql">{t("enginePostgresql")}</option>
+                  </select>
                 </label>
+
+                <label className="space-y-1 text-xs">
+                  <span className="font-medium text-foreground">
+                    {t("targetLabel")}
+                  </span>
+                  <select
+                    data-testid="sql-precheck-target-select"
+                    aria-label={t("targetLabel")}
+                    value={effectiveTargetId}
+                    disabled={busyMode !== null || !canAttach}
+                    onChange={(e) => {
+                      setTargetResourceId(e.target.value);
+                      setDatabase("");
+                      setSchema("");
+                    }}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                  >
+                    <option value="">{t("targetNone")}</option>
+                    {change.resourceId ? (
+                      <option value={String(change.resourceId)}>
+                        {resolvedChangeResourceName}
+                      </option>
+                    ) : (
+                      compatibleTargets.map((target) => (
+                        <option
+                          key={target.resourceId}
+                          value={String(target.resourceId)}
+                        >
+                          {target.displayName} ({target.connectionContext.engine}{" "}
+                          · {target.connectionContext.environment})
+                        </option>
+                      ))
+                    )}
+                  </select>
+                  {change.resourceId ? (
+                    <span className="block text-[11px] text-muted-foreground">
+                      {t("targetLockedHint", {
+                        id: resolvedChangeResourceName ?? `#${change.resourceId}`,
+                      })}
+                    </span>
+                  ) : null}
+                </label>
+              </div>
+
+              {effectiveTargetId ? (
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <label className="space-y-1 text-xs">
+                    <span className="font-medium text-foreground">
+                      {t("databaseLabel")}
+                    </span>
+                    <Input
+                      data-testid="sql-precheck-database-input"
+                      value={database}
+                      disabled={busyMode !== null || !canAttach}
+                      onChange={(e) => setDatabase(e.target.value)}
+                      placeholder={t("databasePlaceholder")}
+                      className="h-8 text-xs"
+                    />
+                  </label>
+                  {engine === "postgresql" ? (
+                    <label className="space-y-1 text-xs">
+                      <span className="font-medium text-foreground">
+                        {t("schemaLabel")}
+                      </span>
+                      <Input
+                        data-testid="sql-precheck-schema-input"
+                        value={schema}
+                        disabled={busyMode !== null || !canAttach}
+                        onChange={(e) => setSchema(e.target.value)}
+                        placeholder={t("schemaPlaceholder")}
+                        className="h-8 text-xs"
+                      />
+                    </label>
+                  ) : null}
+                </div>
               ) : null}
-            </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-xs">
+                  <label
+                    htmlFor={`sql-precheck-editor-${change.id}`}
+                    className="font-medium text-foreground"
+                  >
+                    {t("sqlLabel")}
+                  </label>
+                  <span
+                    data-testid="sql-precheck-byte-counter"
+                    className={
+                      bytesExceeded
+                        ? "font-medium tabular-nums text-destructive"
+                        : "tabular-nums text-muted-foreground"
+                    }
+                  >
+                    {t("byteCounter", {
+                      bytes: byteCount.toLocaleString(),
+                      max: MAX_SQL_PRECHECK_BYTES.toLocaleString(),
+                    })}
+                  </span>
+                </div>
+                <Textarea
+                  id={`sql-precheck-editor-${change.id}`}
+                  data-testid="sql-precheck-sql-input"
+                  value={sqlText}
+                  readOnly={isSqlLockedToLatest}
+                  disabled={busyMode !== null}
+                  onChange={(e) => {
+                    invalidatePendingLint();
+                    setSqlText(e.target.value);
+                    setPanelError(null);
+                  }}
+                  placeholder={t("sqlPlaceholder")}
+                  rows={5}
+                  className="font-mono text-xs"
+                />
+                {bytesExceeded ? (
+                  <p
+                    role="alert"
+                    className="text-xs font-medium text-destructive"
+                  >
+                    {t("byteLimitExceeded")}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-testid="sql-precheck-lint-button"
+                  disabled={busyMode !== null || sqlEmpty || bytesExceeded}
+                  onClick={() => void handleLintPreview()}
+                >
+                  <Sparkles className="mr-1.5 size-3.5" aria-hidden />
+                  <StablePendingLabel
+                    pending={busyMode === "lint"}
+                    idle={t("lintPreview")}
+                    pendingLabel={t("linting")}
+                  />
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  data-testid="sql-precheck-attach-button"
+                  disabled={
+                    busyMode !== null || !canAttach || sqlEmpty || bytesExceeded
+                  }
+                  onClick={() => void handleAttachPrecheck()}
+                >
+                  <StablePendingLabel
+                    pending={busyMode === "attach"}
+                    idle={
+                      isPendingApproval
+                        ? t("rerunLivePrecheck")
+                        : t("attachPrecheck")
+                    }
+                    pendingLabel={t("attaching")}
+                  />
+                </Button>
+              </div>
+            </>
           ) : null}
-
-          <div className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <label
-                htmlFor={`sql-precheck-editor-${change.id}`}
-                className="font-medium text-foreground"
-              >
-                {t("sqlLabel")}
-              </label>
-              <span
-                data-testid="sql-precheck-byte-counter"
-                className={
-                  bytesExceeded
-                    ? "font-medium tabular-nums text-destructive"
-                    : "tabular-nums text-muted-foreground"
-                }
-              >
-                {t("byteCounter", {
-                  bytes: byteCount.toLocaleString(),
-                  max: MAX_SQL_PRECHECK_BYTES.toLocaleString(),
-                })}
-              </span>
-            </div>
-            <Textarea
-              id={`sql-precheck-editor-${change.id}`}
-              data-testid="sql-precheck-sql-input"
-              value={sqlText}
-              readOnly={isSqlLockedToLatest}
-              disabled={busyMode !== null}
-              onChange={(e) => {
-                invalidatePendingLint();
-                setSqlText(e.target.value);
-                setPanelError(null);
-              }}
-              placeholder={t("sqlPlaceholder")}
-              rows={5}
-              className="font-mono text-xs"
-            />
-            {bytesExceeded ? (
-              <p role="alert" className="text-xs font-medium text-destructive">
-                {t("byteLimitExceeded")}
-              </p>
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              data-testid="sql-precheck-lint-button"
-              disabled={busyMode !== null || sqlEmpty || bytesExceeded}
-              onClick={() => void handleLintPreview()}
-            >
-              <Sparkles className="mr-1.5 size-3.5" aria-hidden />
-              <StablePendingLabel
-                pending={busyMode === "lint"}
-                idle={t("lintPreview")}
-                pendingLabel={t("linting")}
-              />
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              data-testid="sql-precheck-attach-button"
-              disabled={
-                busyMode !== null || !canAttach || sqlEmpty || bytesExceeded
-              }
-              onClick={() => void handleAttachPrecheck()}
-            >
-              <StablePendingLabel
-                pending={busyMode === "attach"}
-                idle={
-                  isPendingApproval ? t("rerunLivePrecheck") : t("attachPrecheck")
-                }
-                pendingLabel={t("attaching")}
-              />
-            </Button>
-          </div>
         </div>
       )}
 
@@ -671,6 +714,50 @@ export function ChangeSqlPrecheckPanel({
               SHA-256: {selectedPrecheck.sqlSha256.slice(0, 12)}
             </span>
           </div>
+          {(selectedPrecheck.targetResourceId ||
+            selectedPrecheck.databaseName ||
+            selectedPrecheck.impact?.databaseName) ? (
+            <div
+              data-testid="sql-precheck-active-target"
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground"
+            >
+              {selectedPrecheck.targetResourceId ? (
+                <span>
+                  <span className="font-medium text-foreground">
+                    {t("evidenceTargetLabel")}:{" "}
+                  </span>
+                  {resolvePrecheckTargetName(selectedPrecheck.targetResourceId)}
+                </span>
+              ) : null}
+              {selectedPrecheck.databaseName ||
+              selectedPrecheck.impact?.databaseName ? (
+                <span className="font-mono">
+                  <span className="font-sans font-medium text-foreground">
+                    {t("evidenceDatabaseLabel")}:{" "}
+                  </span>
+                  {selectedPrecheck.databaseName ||
+                    selectedPrecheck.impact?.databaseName}
+                  {selectedPrecheck.schemaName ||
+                  selectedPrecheck.impact?.schemaName
+                    ? `.${selectedPrecheck.schemaName || selectedPrecheck.impact?.schemaName}`
+                    : ""}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+          {selectedPrecheck.sqlText ? (
+            <div className="space-y-1">
+              <p className="text-[11px] font-medium text-muted-foreground">
+                {t("attachedSqlLabel")}
+              </p>
+              <pre
+                data-testid="sql-precheck-active-sql"
+                className="max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-border/80 bg-background p-2.5 font-mono text-xs text-foreground"
+              >
+                {selectedPrecheck.sqlText}
+              </pre>
+            </div>
+          ) : null}
           <SqlPrecheckFindingsList
             findings={selectedPrecheck.findings}
             truncated={selectedPrecheck.findingsTruncated}

@@ -40,6 +40,8 @@ type QueryObjectInspectorProps = {
   readonly detail: ObjectDetailResponse;
   readonly triggerElement: HTMLButtonElement | null;
   readonly targetId: number;
+  readonly initialView?: "details" | "relationships";
+  readonly initialRelationshipViewMode?: "list" | "graph";
 };
 
 /* ------------------------------------------------------------------ */
@@ -413,6 +415,8 @@ export function QueryObjectInspector({
   detail,
   triggerElement,
   targetId,
+  initialView = "details",
+  initialRelationshipViewMode = "list",
 }: QueryObjectInspectorProps) {
   const t = useTranslations("queryWorkbench");
   const isMobile = useMediaQuery("(max-width: 767px)");
@@ -421,7 +425,7 @@ export function QueryObjectInspector({
   const [definitionState, setDefinitionState] = useState<DefinitionState>({ status: "idle" });
   const definitionGeneration = useRef(0);
   const definitionControllerRef = useRef<AbortController | null>(null);
-  const [view, setView] = useState<"details" | "relationships">("details");
+  const [view, setView] = useState<"details" | "relationships">(initialView);
   const relationshipsTriggerRef = useRef<HTMLButtonElement>(null);
   const focusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const viewRef = useRef(view);
@@ -559,6 +563,7 @@ export function QueryObjectInspector({
                 schema={detail.schema}
                 name={detail.name}
                 onBack={handleBackToDetails}
+                initialViewMode={initialRelationshipViewMode}
               />
             ) : (
               <>
@@ -634,6 +639,7 @@ export function QueryObjectInspector({
             schema={detail.schema}
             name={detail.name}
             onBack={handleBackToDetails}
+            initialViewMode={initialRelationshipViewMode}
           />
         ) : (
           <>

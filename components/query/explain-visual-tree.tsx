@@ -460,7 +460,11 @@ export function ExplainVisualTree({
                 {t("explain.tree.accessLabel")}
               </dt>
               <dd className="font-mono text-foreground">
-                {t(`explain.access.${selectedNode.access}`)}
+                {selectedNode.operation !== "table_access" &&
+                selectedNode.operation !== "index_access" &&
+                selectedNode.access === "unknown"
+                  ? "—"
+                  : t(`explain.access.${selectedNode.access}`)}
               </dd>
             </div>
             <div>

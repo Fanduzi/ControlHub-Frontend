@@ -405,6 +405,19 @@ export function QueryDisclosureSettings({
           initiallyOpen={openCatalog && selectedTarget.resourceId === initialTargetId}
           policies={loading || error || policyPage?.targetId !== selectedTargetId ? null : policies}
           onSelect={openCatalogColumn}
+          onBulkSaved={(result) => {
+            setFeedback({
+              type: "success",
+              message: t("bulkSaveSuccess", {
+                upserted: result.upserted,
+                deleted: result.deleted,
+                total: result.total,
+              }),
+            });
+            if (selectedTargetId !== null) {
+              void fetchPolicies(selectedTargetId);
+            }
+          }}
         />
       )}
 
