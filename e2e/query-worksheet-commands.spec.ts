@@ -293,6 +293,7 @@ test("worksheet commands are absent outside /query", async ({ page }) => {
   await openQueryWorkbench(page);
   await page.goto("/resources");
   await expect(page).toHaveURL(/\/resources/);
+  await expect(page.locator("main")).toBeVisible({ timeout: 10_000 });
 
   await page.keyboard.press("Control+k");
   const palette = commandPalette(page);

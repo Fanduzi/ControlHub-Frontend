@@ -110,9 +110,15 @@ async function runSql(page: Page, sql: string): Promise<PlaywrightRequest> {
   );
   await page.getByRole("button", { name: /^(run|执行)$/i }).click();
   const res = await responsePromise;
-  const payload = (await res.json()) as { executionId?: string };
-  if (typeof payload.executionId === "string" && payload.executionId.length > 0) {
-    await expect(page.getByText(payload.executionId, { exact: false })).toBeVisible({
+  const payload = (await res.json()) as { executionId?: string | number };
+  if (
+    (typeof payload.executionId === "string" ||
+      typeof payload.executionId === "number") &&
+    String(payload.executionId).length > 0
+  ) {
+    await expect(
+      page.getByText(`Execution ${payload.executionId}`, { exact: false }),
+    ).toBeVisible({
       timeout: 15_000,
     });
   }

@@ -48,8 +48,11 @@ test.describe("v1.5.0 Compliance Audit Center & External KMS Security UI", () =>
 
     await loginViaUI(page, "editor");
 
-    // Settings hub hides admin Compliance link and shows non-admin guidance
+    // Settings hub collapses admin cards for non-admin and hides Compliance link
     await page.goto("/settings");
+    const adminCollapsed = page.getByTestId("settings-admin-collapsed-section");
+    await expect(adminCollapsed).toBeVisible({ timeout: 15_000 });
+    await adminCollapsed.locator("summary").click();
     await expect(
       page.getByTestId("settings-compliance-non-admin"),
     ).toBeVisible({ timeout: 15_000 });

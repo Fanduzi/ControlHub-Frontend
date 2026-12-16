@@ -105,7 +105,7 @@ for (const scenario of ["complete", "rejected", "cancelled"] as const) {
     const statements = [
       "select id, name from tidb_e2e.items where id = 1;",
       scenario === "cancelled" ? `select id, note from tidb_e2e.slow_items where note <> '${marker}' order by md5(note);`
-        : scenario === "rejected" ? "select id, absent_policy from tidb_e2e.items;"
+        : scenario === "rejected" ? "select order_id, payment from tidb_e2e.handoff_orders;"
         : "select id, name from tidb_e2e.items where id = 2;",
       "select id, name from tidb_e2e.items where id = 3;",
     ];

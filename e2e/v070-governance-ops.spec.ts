@@ -215,7 +215,7 @@ test.describe("v0.7.0 Governance operations, audit export, diagnostics, and webh
       await expect(adminCollapsed).toBeVisible({ timeout: 15_000 });
       await adminCollapsed.locator("summary").click();
       await expect(
-        editorPage.getByText("Governance webhooks"),
+        adminCollapsed.getByText("Governance webhooks", { exact: true }),
       ).toBeVisible({ timeout: 15_000 });
       await expect(
         editorPage.getByRole("heading", { name: "System diagnostics" }),
