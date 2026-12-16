@@ -442,8 +442,7 @@ export function ChangeDetailSheet({
                       planLoading={
                         isManagedSql &&
                         (approvalPlanQuery.isPending ||
-                          (approvalPlanQuery.isFetching &&
-                            !approvalPlanQuery.data))
+                          approvalPlanQuery.isFetching)
                       }
                       planError={isManagedSql && approvalPlanQuery.isError}
                       onRetryPlan={() => void approvalPlanQuery.refetch()}

@@ -477,8 +477,7 @@ export function ChangeDetailView() {
                   latestExecutionPlan={latestApprovalPlan}
                   planLoading={
                     isManagedSql &&
-                    (approvalPlanQuery.isPending ||
-                      (approvalPlanQuery.isFetching && !approvalPlanQuery.data))
+                    (approvalPlanQuery.isPending || approvalPlanQuery.isFetching)
                   }
                   planError={isManagedSql && approvalPlanQuery.isError}
                   onRetryPlan={() => void approvalPlanQuery.refetch()}

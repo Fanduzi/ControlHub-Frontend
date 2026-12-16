@@ -232,20 +232,27 @@ export function QueryEditorShell({
       }
 
       const currentWs = session.active;
+      const targetMatchesCurrent =
+        currentWs.targetResourceId === handoff.targetId;
+      const existingTargetWs = targetMatchesCurrent
+        ? currentWs
+        : session.list.find((w) => w.targetResourceId === handoff.targetId);
       const hasCustomSql =
         currentWs.statement.trim() !== "" &&
         currentWs.statement.trim() !== DEFAULT_STATEMENT.trim();
       const needsNewTab =
-        Boolean(resolvedSql) &&
-        (currentWs.targetResourceId !== handoff.targetId || hasCustomSql);
+        !existingTargetWs ||
+        (Boolean(resolvedSql) && (!targetMatchesCurrent || hasCustomSql));
 
-      let wsId = session.activeId;
+      let wsId = existingTargetWs?.id ?? session.activeId;
+      let createdWs: (typeof session.list)[number] | null = null;
       let openedNewTab = false;
       if (needsNewTab) {
         const created = session.add(handoff.targetId);
         if (!created) {
           // Strictly abort at MAX_WORKSHEETS before mutating any existing tab
-          // or clearing sessionStorage; keep the handoff pending for retry.
+          // (including DB-only links for a different target) or clearing
+          // sessionStorage; keep the handoff pending for retry.
           setWorksheetLimitReached(true);
           setBlockedHandoff({
             id: handoff.id,
@@ -259,13 +266,22 @@ export function QueryEditorShell({
           });
           return false;
         }
+        createdWs = created;
         wsId = created.id;
         openedNewTab = true;
+      } else if (existingTargetWs && existingTargetWs.id !== session.activeId) {
+        session.activate(existingTargetWs.id);
       }
 
       const targetRecord = targetsByIdRef.current.get(handoff.targetId);
       const targetIsPg = targetRecord?.connectionContext.engine === "postgresql";
-      const targetWs = session.list.find((w) => w.id === wsId) ?? session.active;
+      const targetWs =
+        createdWs ??
+        session.list.find((w) => w.id === wsId) ??
+        existingTargetWs;
+      if (!targetWs || targetWs.targetResourceId !== handoff.targetId) {
+        return false;
+      }
       let mutated = openedNewTab;
 
       if (resolvedDatabase) {
@@ -277,24 +293,30 @@ export function QueryEditorShell({
               (row) => row.enabled !== false && row.database === resolvedDatabase,
             );
           if (databaseValid) {
-            // Preserve activeSchema when the worksheet is already on the same PG database!
-            if (targetWs.activeDatabase !== resolvedDatabase) {
+            // Preserve activeSchema when the worksheet is already on the same PG database,
+            // and re-apply resolvedSchema whenever selectConnection switches databases.
+            const changedDatabase =
+              openedNewTab || targetWs.activeDatabase !== resolvedDatabase;
+            if (changedDatabase) {
               session.selectConnection(wsId, resolvedDatabase);
               mutated = true;
             }
-            if (resolvedSchema && targetWs.activeSchema !== resolvedSchema) {
+            if (
+              resolvedSchema &&
+              (changedDatabase || targetWs.activeSchema !== resolvedSchema)
+            ) {
               session.selectSchema(wsId, resolvedSchema);
               mutated = true;
             }
           }
-        } else if (targetWs.activeDatabase !== resolvedDatabase) {
+        } else if (openedNewTab || targetWs.activeDatabase !== resolvedDatabase) {
           session.setActiveDatabase(resolvedDatabase);
           mutated = true;
         }
       } else if (
         targetIsPg &&
         resolvedSchema &&
-        targetWs.activeSchema !== resolvedSchema
+        (openedNewTab || targetWs.activeSchema !== resolvedSchema)
       ) {
         session.selectSchema(wsId, resolvedSchema);
         mutated = true;
