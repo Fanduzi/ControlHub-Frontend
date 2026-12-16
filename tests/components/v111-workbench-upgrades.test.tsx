@@ -1,6 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CompletionContext } from "@codemirror/autocomplete";
+import { EditorSelection } from "@codemirror/state";
 import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -479,7 +480,7 @@ describe("v1.11.0 Wave 3 Query Workbench Upgrades", () => {
           { name: "phone", databaseType: "VARCHAR", nullable: true, displayMode: "masked_no_copy" as const, copyAllowed: false },
           { name: "secret", databaseType: "VARCHAR", nullable: true, displayMode: "blocked" as const, copyAllowed: false },
         ],
-        rows: [[42, "13800138000", "super-secret"]],
+        rows: [[42, "[MASKED]", "super-secret"]],
         cellTruncated: [[false, false, false]],
         rowCount: 1,
         truncated: false,
@@ -508,7 +509,7 @@ describe("v1.11.0 Wave 3 Query Workbench Upgrades", () => {
 
     const pane = screen.getByTestId("split-worksheet-pane");
     expect(pane).toHaveTextContent("42");
-    expect(pane).not.toHaveTextContent("13800138000");
+    expect(pane).not.toHaveTextContent("[MASKED]");
     expect(pane).not.toHaveTextContent("super-secret");
 
     // Error state renders only the controlled error code.
@@ -535,5 +536,226 @@ describe("v1.11.0 Wave 3 Query Workbench Upgrades", () => {
     );
     expect(screen.getByRole("alert")).toHaveTextContent("query_timeout");
     expect(screen.getByRole("alert")).not.toHaveTextContent("Raw backend detail");
+
+    // Unknown backend error codes are mapped via executeErrorCopyCode -> "unavailable".
+    const unknownErrWs = {
+      ...ws,
+      result: null,
+      error: new QueryExecuteError(500, "brand_new_backend_code", "Raw detail"),
+    };
+    rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SplitWorksheetPane
+          secondaryWorksheet={unknownErrWs}
+          candidateWorksheets={[unknownErrWs]}
+          secondaryTarget={buildReadyTarget()}
+          themePreference="system"
+          editorHeight={200}
+          onSelectSecondary={() => {}}
+          onEditStatement={() => {}}
+          onSwapPanes={() => {}}
+          onPromoteToPrimary={() => {}}
+          onCloseSplit={() => {}}
+        />
+      </IntlProvider>,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("unavailable");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("brand_new_backend_code");
+  });
+
+  it("D4: SplitWorksheetPane validates result envelopes (legacy null empty rows, invalid matrix refusal, truncated cells)", () => {
+    const session = new WorksheetSession({ initialTargetId: 30 });
+    // 1. Legacy empty response with rows: null, rowCount: 0 must not throw.
+    const legacyEmptyWs = {
+      ...session.active,
+      id: "ws-empty",
+      name: "Legacy Empty",
+      result: {
+        executionId: 203,
+        targetResourceId: 30,
+        engine: "mysql",
+        status: "success" as const,
+        columns: [
+          { name: "id", databaseType: "INT", nullable: false, displayMode: "raw_copy_allowed" as const, copyAllowed: true },
+        ],
+        rows: null as unknown as QueryExecuteResponse["rows"],
+        cellTruncated: [],
+        rowCount: 0,
+        truncated: false,
+        limitApplied: 100,
+        durationMs: 3,
+        executedAt: "2026-12-16T00:00:00Z",
+      },
+    };
+
+    const { rerender } = render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SplitWorksheetPane
+          secondaryWorksheet={legacyEmptyWs}
+          candidateWorksheets={[legacyEmptyWs]}
+          secondaryTarget={buildReadyTarget()}
+          themePreference="system"
+          editorHeight={200}
+          onSelectSecondary={() => {}}
+          onEditStatement={() => {}}
+          onSwapPanes={() => {}}
+          onPromoteToPrimary={() => {}}
+          onCloseSplit={() => {}}
+        />
+      </IntlProvider>,
+    );
+    expect(screen.getByTestId("split-worksheet-pane")).toBeInTheDocument();
+    expect(screen.queryByTestId("split-pane-invalid-result")).not.toBeInTheDocument();
+
+    // 2. Non-empty page missing cellTruncated matrix must be refused fail-closed.
+    const missingMatrixWs = {
+      ...legacyEmptyWs,
+      result: {
+        ...legacyEmptyWs.result,
+        rows: [[99]],
+        rowCount: 1,
+        cellTruncated: undefined,
+      },
+    };
+    rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SplitWorksheetPane
+          secondaryWorksheet={missingMatrixWs}
+          candidateWorksheets={[missingMatrixWs]}
+          secondaryTarget={buildReadyTarget()}
+          themePreference="system"
+          editorHeight={200}
+          onSelectSecondary={() => {}}
+          onEditStatement={() => {}}
+          onSwapPanes={() => {}}
+          onPromoteToPrimary={() => {}}
+          onCloseSplit={() => {}}
+        />
+      </IntlProvider>,
+    );
+    expect(screen.getByTestId("split-pane-invalid-result")).toBeInTheDocument();
+    expect(screen.getByTestId("split-worksheet-pane")).not.toHaveTextContent("99");
+
+    // 3. Truncated cell displays both truncated page notice and per-cell truncated badge.
+    const truncatedWs = {
+      ...legacyEmptyWs,
+      result: {
+        ...legacyEmptyWs.result,
+        rows: [["long-val"]],
+        rowCount: 1,
+        cellTruncated: [[true]],
+      },
+    };
+    rerender(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SplitWorksheetPane
+          secondaryWorksheet={truncatedWs}
+          candidateWorksheets={[truncatedWs]}
+          secondaryTarget={buildReadyTarget()}
+          themePreference="system"
+          editorHeight={200}
+          onSelectSecondary={() => {}}
+          onEditStatement={() => {}}
+          onSwapPanes={() => {}}
+          onPromoteToPrimary={() => {}}
+          onCloseSplit={() => {}}
+        />
+      </IntlProvider>,
+    );
+    expect(screen.getByTestId("split-pane-truncated-notice")).toBeInTheDocument();
+    expect(screen.getByTestId("split-cell-truncated-0-0")).toBeInTheDocument();
+  });
+
+  it("D4: WorksheetSession.addBackground appends a secondary sheet without clearing active template inputs or aborting a running batch", () => {
+    let signalAborted = false;
+    const execute = vi.fn().mockImplementation((_targetId, _req, signal?: AbortSignal) => {
+      signal?.addEventListener("abort", () => {
+        signalAborted = true;
+      });
+      return new Promise(() => {});
+    });
+    const session = new WorksheetSession({
+      initialTargetId: 30,
+      engineFor: () => "mysql",
+      ports: { execute },
+    });
+    const primaryId = session.activeId;
+    const batchSql = "SELECT 1; SELECT 2;";
+    session.editStatement(batchSql);
+    session.setParameterValue("tenant_id", "acme-42");
+    const baseState = sqlWorksheetState(batchSql, "mysql");
+    const selectedState = baseState.update({
+      selection: EditorSelection.single(0, batchSql.length),
+    }).state;
+    void session.runSelectedSqlBatch(selectedState);
+    expect(session.activeBatch?.phase).toBe("running");
+
+    const secondary = session.addBackground(30);
+    expect(secondary).not.toBeNull();
+    expect(secondary!.id).not.toBe(primaryId);
+    expect(session.activeId).toBe(primaryId);
+    expect(session.active.parameterValues.tenant_id).toBe("acme-42");
+    expect(session.activeBatch?.phase).toBe("running");
+    expect(signalAborted).toBe(false);
+  });
+
+  it("D2: ExplainVisualTree and ExplainPanel cards safely render explicit OpenAPI null estimates without throwing", async () => {
+    const user = userEvent.setup();
+    const nullableResponse: ExplainResponse = {
+      ...buildExplainResponse(),
+      nodes: [
+        {
+          id: "null-1",
+          parentId: null,
+          operation: "table_access",
+          access: "full_scan",
+          label: "Null Estimate Scan",
+          relation: "events",
+          estimatedRows: null,
+          startupCost: null,
+          totalCost: null,
+          usesIndex: null,
+        },
+        {
+          id: "undef-2",
+          parentId: "null-1",
+          operation: "index_access",
+          access: "index",
+          label: "Omitted Estimate Scan",
+          relation: "accounts",
+        },
+      ],
+    };
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <ExplainPanel
+          state={{
+            status: "ready",
+            requestGeneration: 1,
+            statementIdentity: "stmt-null",
+            targetId: 30,
+            response: nullableResponse,
+            errorCode: null,
+          }}
+          targetId={30}
+          targetEngine="mysql"
+          isSqlInsertTarget
+          database="shop"
+          schema={null}
+          onClose={() => {}}
+          onRetry={() => {}}
+        />
+      </IntlProvider>,
+    );
+
+    // Cards view renders without throwing on explicit nulls.
+    expect(screen.getByTestId("explain-nodes")).toHaveTextContent("Null Estimate Scan");
+
+    // Tree view & inspector render "—" without calling .toLocaleString() / .toFixed() on null.
+    await user.click(screen.getByTestId("explain-view-tree"));
+    expect(screen.getByTestId("explain-tree-node-null-1")).toBeInTheDocument();
+    expect(screen.getByTestId("explain-tree-node-undef-2")).toBeInTheDocument();
+    expect(screen.getByTestId("explain-tree-inspector")).toHaveTextContent("—");
   });
 });

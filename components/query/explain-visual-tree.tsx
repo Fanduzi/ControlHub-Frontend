@@ -61,7 +61,7 @@ type NodeSeverity = "critical" | "warning" | "good" | "neutral";
 function classifyNodeSeverity(node: ExplainNode): NodeSeverity {
   if (
     node.access === "full_scan" ||
-    (node.estimatedRows !== undefined && node.estimatedRows >= 100_000)
+    (node.estimatedRows != null && node.estimatedRows >= 100_000)
   ) {
     return "critical";
   }
@@ -252,10 +252,10 @@ function VisualTreeBranch({
             </div>
 
             <div className="flex items-center gap-2 font-mono text-[11px] tabular-nums text-muted-foreground">
-              {node.totalCost !== undefined ? (
+              {node.totalCost != null ? (
                 <span>cost {node.totalCost.toFixed(1)}</span>
               ) : null}
-              {node.estimatedRows !== undefined ? (
+              {node.estimatedRows != null ? (
                 <span>
                   {t("explain.estimatedRowsLabel")}:{" "}
                   {node.estimatedRows.toLocaleString()}
@@ -338,10 +338,10 @@ export function ExplainVisualTree({
     let maxCost = 0;
     let maxRows = 0;
     for (const n of response.nodes) {
-      if (n.totalCost !== undefined && n.totalCost > maxCost) {
+      if (n.totalCost != null && n.totalCost > maxCost) {
         maxCost = n.totalCost;
       }
-      if (n.estimatedRows !== undefined && n.estimatedRows > maxRows) {
+      if (n.estimatedRows != null && n.estimatedRows > maxRows) {
         maxRows = n.estimatedRows;
       }
     }
@@ -468,7 +468,7 @@ export function ExplainVisualTree({
                 {t("explain.estimatedRowsLabel")}
               </dt>
               <dd className="font-mono tabular-nums text-foreground">
-                {selectedNode.estimatedRows !== undefined
+                {selectedNode.estimatedRows != null
                   ? selectedNode.estimatedRows.toLocaleString()
                   : "—"}
               </dd>
@@ -478,7 +478,7 @@ export function ExplainVisualTree({
                 {t("explain.summary.totalCost")}
               </dt>
               <dd className="font-mono tabular-nums text-foreground">
-                {selectedNode.totalCost !== undefined
+                {selectedNode.totalCost != null
                   ? `${(selectedNode.startupCost ?? selectedNode.totalCost).toFixed(2)}..${selectedNode.totalCost.toFixed(2)}`
                   : "—"}
               </dd>

@@ -391,8 +391,8 @@ export type ExplainNode = {
   parentId?: string | null;
   operation: ExplainNodeOperation;
   access: ExplainNodeAccess;
-  estimatedRows?: number;
-  usesIndex?: boolean;
+  estimatedRows?: number | null;
+  usesIndex?: boolean | null;
   /** Engine planner-vocabulary node name (PostgreSQL "Node Type"), never user data. */
   label?: string;
   /** Relation/table the node accesses (backend-bounded identifier, decision D-01). */
@@ -400,8 +400,8 @@ export type ExplainNode = {
   /** Index the node uses (backend-bounded identifier, decision D-01). */
   index?: string;
   /** Planner scalar cost estimates (PostgreSQL Startup/Total Cost). */
-  startupCost?: number;
-  totalCost?: number;
+  startupCost?: number | null;
+  totalCost?: number | null;
 };
 
 /** One backend-derived risk signal with a finite severity. */

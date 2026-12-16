@@ -460,20 +460,17 @@ export function QueryEditorShell({
       setActiveTab("worksheet");
       return;
     }
-    const prevActiveId = activeWorksheetId;
-    const created = session.add(activeWorksheet.targetResourceId);
+    const created = session.addBackground(activeWorksheet.targetResourceId);
     if (!created) {
       setWorksheetLimitReached(true);
       return;
     }
     persistence.markLocalWorkspaceChanged();
-    session.activate(prevActiveId);
     setSplitWorksheetId(created.id);
     setActiveTab("worksheet");
   }, [
     secondaryWorksheet,
     otherWorksheets,
-    activeWorksheetId,
     session,
     activeWorksheet.targetResourceId,
     persistence,

@@ -346,11 +346,11 @@ export function ExplainPanel({
                   ? `${node.relation ? ` on ${node.relation}` : ""}${node.index ? ` using ${node.index}` : ""}`
                   : `${node.relation ? ` ${node.relation}` : ""}${node.index ? ` (${node.index})` : ""}`;
                 const meta = [
-                  node.totalCost !== undefined
+                  node.totalCost != null
                     ? `cost=${(node.startupCost ?? node.totalCost).toFixed(2)}..${node.totalCost.toFixed(2)}`
                     : null,
                   node.primaryKeyGranules ? t("explain.primaryKeyGranules", node.primaryKeyGranules) : null,
-                  node.estimatedRows !== undefined ? `rows=${node.estimatedRows}` : null,
+                  node.estimatedRows != null ? `rows=${node.estimatedRows}` : null,
                 ].filter(Boolean).join(" ");
                 return `${"  ".repeat(depth)}${name}${ref}${meta ? `  (${meta})` : ""}`;
               });
@@ -433,7 +433,7 @@ export function ExplainPanel({
                         node.operation === "index_access" ? (
                           <Badge variant="secondary">{t(`explain.access.${node.access}`)}</Badge>
                         ) : null}
-                        {node.totalCost !== undefined ? (
+                        {node.totalCost != null ? (
                           <span className="text-xs tabular-nums text-muted-foreground">
                             cost={(node.startupCost ?? node.totalCost).toFixed(2)}..{node.totalCost.toFixed(2)}
                           </span>
@@ -441,12 +441,12 @@ export function ExplainPanel({
                         {node.primaryKeyGranules && (
                           <span className="text-xs tabular-nums text-muted-foreground">{t("explain.primaryKeyGranules", node.primaryKeyGranules)}</span>
                         )}
-                        {node.estimatedRows !== undefined ? (
+                        {node.estimatedRows != null ? (
                           <span className="text-xs tabular-nums text-muted-foreground">
                             {t("explain.estimatedRowsLabel")}: {node.estimatedRows}
                           </span>
                         ) : null}
-                        {node.usesIndex !== undefined ? (
+                        {node.usesIndex != null ? (
                           <span className="text-xs text-muted-foreground">
                             {t("explain.usesIndexLabel")}:{" "}
                             {node.usesIndex

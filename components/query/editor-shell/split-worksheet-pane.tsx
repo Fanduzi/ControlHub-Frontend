@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowLeftRight, Columns2, Maximize2, X } from "lucide-react";
+import { ArrowLeftRight, Columns2, Maximize2, TriangleAlert, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { executeErrorCopyCode } from "@/components/query/result-table/result-helpers";
 import { SqlCodeEditor } from "@/components/query/sql-code-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { QueryEditorThemePreference } from "@/lib/query-editor-preferences";
+import { normalizeExecuteResponse } from "@/lib/query-result-envelope";
 import type { Worksheet } from "@/lib/worksheet-session";
 import type { QueryTarget } from "@/types/query-target";
 
@@ -47,8 +49,15 @@ export function SplitWorksheetPane({
 }: SplitWorksheetPaneProps) {
   const t = useTranslations("queryWorkbench");
   const engine = secondaryTarget?.connectionContext.engine ?? "mysql";
-  const result = secondaryWorksheet.result;
-  const previewRows = result ? result.rows.slice(0, MAX_PREVIEW_ROWS) : [];
+  const normalizedResult = secondaryWorksheet.result
+    ? normalizeExecuteResponse(secondaryWorksheet.result)
+    : null;
+  const safeResult =
+    normalizedResult && normalizedResult.ok ? normalizedResult.response : null;
+  const previewRows = safeResult ? safeResult.rows.slice(0, MAX_PREVIEW_ROWS) : [];
+  const hasTruncatedCells = safeResult
+    ? safeResult.cellTruncated.some((row) => row.some((flag) => flag))
+    : false;
 
   return (
     <aside
@@ -142,29 +151,53 @@ export function SplitWorksheetPane({
             role="alert"
             className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive"
           >
-            {t("split.errorStatus", { code: secondaryWorksheet.error.code })}
+            {t("split.errorStatus", {
+              code: executeErrorCopyCode(secondaryWorksheet.error.code),
+            })}
           </p>
-        ) : result ? (
+        ) : normalizedResult && !normalizedResult.ok ? (
+          <div
+            role="alert"
+            data-testid="split-pane-invalid-result"
+            className="rounded-md border border-rose-500/40 bg-rose-500/5 px-2.5 py-2 text-xs"
+          >
+            <p className="flex items-center gap-1.5 font-semibold text-rose-800 dark:text-rose-300">
+              <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+              {t("error.internal_error")}
+            </p>
+            <p className="mt-0.5 text-muted-foreground">
+              {normalizedResult.error}
+            </p>
+          </div>
+        ) : safeResult ? (
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
               <span>
                 {t("split.resultSummary", {
-                  rows: result.rowCount,
-                  durationMs: result.durationMs,
+                  rows: safeResult.rowCount,
+                  durationMs: safeResult.durationMs,
                 })}
               </span>
-              {result.rows.length > MAX_PREVIEW_ROWS ? (
+              {safeResult.rows.length > MAX_PREVIEW_ROWS ? (
                 <span className="text-[11px]">
                   {t("split.previewCapped", { shown: MAX_PREVIEW_ROWS })}
                 </span>
               ) : null}
             </div>
-            {result.columns.length > 0 && previewRows.length > 0 ? (
+            {hasTruncatedCells ? (
+              <p
+                data-testid="split-pane-truncated-notice"
+                className="rounded-md border border-amber-600/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+              >
+                {t("result.truncatedPageNotice")}
+              </p>
+            ) : null}
+            {safeResult.columns.length > 0 && previewRows.length > 0 ? (
               <div className="max-h-56 overflow-auto rounded-md border border-border bg-background">
                 <Table className="text-xs">
                   <TableHeader>
                     <TableRow className="bg-muted/20">
-                      {result.columns.map((col, idx) => (
+                      {safeResult.columns.map((col, idx) => (
                         <TableHead
                           key={`${col.name}:${idx}`}
                           className="whitespace-nowrap font-mono text-[11px]"
@@ -177,11 +210,13 @@ export function SplitWorksheetPane({
                   <TableBody>
                     {previewRows.map((row, rIdx) => (
                       <TableRow key={rIdx}>
-                        {result.columns.map((col, cIdx) => {
+                        {safeResult.columns.map((col, cIdx) => {
                           const rawVal = row[cIdx];
                           const isRestricted =
                             col.displayMode !== "raw_copy_allowed" ||
                             !col.copyAllowed;
+                          const isCellTruncated =
+                            safeResult.cellTruncated[rIdx]?.[cIdx] === true;
                           return (
                             <TableCell
                               key={cIdx}
@@ -205,7 +240,18 @@ export function SplitWorksheetPane({
                                   NULL
                                 </span>
                               ) : (
-                                String(rawVal)
+                                <span className="inline-flex items-center gap-1">
+                                  <span>{String(rawVal)}</span>
+                                  {isCellTruncated ? (
+                                    <Badge
+                                      variant="outline"
+                                      data-testid={`split-cell-truncated-${rIdx}-${cIdx}`}
+                                      className="border-amber-500/40 bg-amber-500/10 px-1 py-0 text-[9px] text-amber-800 dark:text-amber-300"
+                                    >
+                                      {t("result.cellTruncated")}
+                                    </Badge>
+                                  ) : null}
+                                </span>
                               )}
                             </TableCell>
                           );

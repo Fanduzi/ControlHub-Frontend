@@ -199,6 +199,19 @@ export class WorksheetSession {
     return next ? this.appendWorksheet(next.worksheet, next.index) : null;
   }
 
+  /**
+   * Append a new worksheet without activating it or discarding the active
+   * worksheet's in-flight batch, template inputs, or field errors.
+   */
+  addBackground(targetResourceId: number): Worksheet | null {
+    const next = this.newWorksheet(targetResourceId);
+    if (!next) return null;
+    this.nextIndex = next.index;
+    this.worksheets = [...this.worksheets, next.worksheet];
+    this.notify();
+    return next.worksheet;
+  }
+
   private hasWorksheetName(candidate: string, excludeId?: string): boolean {
     const normalized = candidate.trim().toLowerCase();
     return this.worksheets.some(
