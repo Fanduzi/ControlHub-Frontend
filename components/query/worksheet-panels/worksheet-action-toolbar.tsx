@@ -2,7 +2,7 @@
 
 import type { RefObject } from "react";
 import { useTranslations } from "use-intl";
-import { ChevronDown, ChevronUp, Loader2, Play, SearchCode } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, Loader2, Play, SearchCode } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
 import { IconMorph } from "@/components/motion/icon-morph";
@@ -41,6 +41,7 @@ export function WorksheetActionToolbar({
   explainButtonDisabled,
   onExplain,
   onFormat,
+  onRequestExport,
   templateMode,
   statementPosition,
   engine,
@@ -70,6 +71,7 @@ export function WorksheetActionToolbar({
   explainButtonDisabled: boolean;
   onExplain: () => void;
   onFormat?: () => void;
+  onRequestExport?: () => void;
   templateMode: boolean;
   statementPosition: SqlStatementPosition | null;
   engine?: string;
@@ -150,6 +152,19 @@ export function WorksheetActionToolbar({
           disabled={isExecuting || explainLoading}
         >
           {t("editor.format")}
+        </Button>
+      )}
+      {onRequestExport && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={onRequestExport}
+          disabled={isExecuting || explainLoading}
+          data-testid="request-data-export"
+        >
+          <Download className="size-3.5" aria-hidden />
+          {t("editor.requestExport")}
         </Button>
       )}
       {!templateMode && statementPosition !== null && statementPosition.total >= 2 && (

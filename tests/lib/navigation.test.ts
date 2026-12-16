@@ -11,14 +11,20 @@ import {
 } from "@/lib/navigation";
 
 describe("console navigation", () => {
-  it("offers saved investigations to every operator between query and audits", () => {
+  it("offers data exports and saved investigations to every operator between query and audits", () => {
     const ids = consoleNavigation.map((item) => item.id);
+    const dataExports = consoleNavigation.find((item) => item.id === "dataExports");
     const investigations = consoleNavigation.find((item) => item.id === "investigations");
 
-    expect(ids.indexOf("investigations")).toBe(ids.indexOf("query") + 1);
+    expect(ids.indexOf("dataExports")).toBe(ids.indexOf("query") + 1);
+    expect(ids.indexOf("investigations")).toBe(ids.indexOf("dataExports") + 1);
     expect(ids.indexOf("investigations")).toBe(ids.indexOf("audits") - 1);
+    expect(dataExports).toMatchObject({ href: "/query/exports", supportsEnvironment: false });
+    expect(dataExports?.adminOnly).toBeUndefined();
     expect(investigations).toMatchObject({ href: "/investigations", supportsEnvironment: false });
     expect(investigations?.adminOnly).toBeUndefined();
+    expect(getConsoleSectionId("/query/exports")).toBe("dataExports");
+    expect(getConsoleSectionId("/query")).toBe("query");
   });
 
   it("organizes entries into typed domain groups that flatten to consoleNavigation in order", () => {

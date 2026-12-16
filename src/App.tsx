@@ -47,6 +47,7 @@ const ResourceDetailPage = lazy(
   () => import("@/app/(console)/resources/[id]/page"),
 );
 const QueryWorkbenchPage = lazy(() => import("@/app/(console)/query/page"));
+const DataExportsPage = lazy(() => import("@/app/(console)/query/exports/page"));
 const TopologyPage = lazy(() => import("@/app/(console)/topology/page"));
 const AuditsPage = lazy(() => import("@/app/(console)/audits/page"));
 const InvestigationsPage = lazy(
@@ -136,6 +137,7 @@ export function AppRoutes() {
           <Route path="/resources" element={<ResourcesPage />} />
           <Route path="/resources/:id" element={<ResourceDetailPage />} />
           <Route path="/query" element={<QueryWorkbenchPage />} />
+          <Route path="/query/exports" element={<DataExportsPage />} />
           <Route path="/topology" element={<TopologyPage />} />
           <Route path="/audits" element={<AuditsPage />} />
           <Route path="/investigations" element={<InvestigationsPage />} />

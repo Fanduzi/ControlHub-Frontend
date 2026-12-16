@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(206);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(211);
 
     expect(
       controlledErrorCopy(translator(en), {

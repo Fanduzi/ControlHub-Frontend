@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Clock,
   Database,
+  Download,
   FileSearch,
   Gauge,
   GitPullRequestArrow,
@@ -46,6 +47,7 @@ export type ConsoleSectionId =
   | "databases"
   | "topology"
   | "query"
+  | "dataExports"
   | "investigations"
   | "audits"
   | "alertIntegrations"
@@ -179,6 +181,13 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/query",
         icon: SquareTerminal,
         supportsEnvironment: true,
+      },
+      {
+        id: "dataExports",
+        group: "workbench",
+        href: "/query/exports",
+        icon: Download,
+        supportsEnvironment: false,
       },
       {
         id: "investigations",

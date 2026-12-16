@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 import { useTheme } from "next-themes";
 import type { EditorView } from "@codemirror/view";
 
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { QueryHistoryPanel } from "@/components/query/query-history-panel";
 import { QuerySavedStatements } from "@/components/query/query-saved-statements";
 import { ReadyWorksheet } from "@/components/query/query-worksheet-panels";
@@ -16,6 +17,8 @@ import {
   normalizeMaxRows,
   setMaxRows as persistMaxRows,
 } from "@/lib/query-editor-preferences";
+import { saveDataExportDraft } from "@/lib/data-export-draft";
+import { useRouter } from "@/lib/router";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
 import type { ClickHouseWorksheetCatalog } from "@/lib/use-clickhouse-worksheet-catalog";
@@ -103,6 +106,8 @@ export function QueryEditorShell({
   onInsertConsumed,
 }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
+  const router = useRouter();
+  const { identity: operatorIdentity } = useOperatorSession();
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
   const [mongoPagedWorksheet, setMongoPagedWorksheet] = useState<Pick<
@@ -690,6 +695,30 @@ export function QueryEditorShell({
                   onExplain={execution.handleExplain}
                   onCloseExplain={() => session.closeExplain()}
                   onFormat={isNativeCommandTarget ? undefined : () => void execution.handleFormat()}
+                  onRequestExport={
+                    !execution.templateMode &&
+                    actions?.run === true &&
+                    (operatorIdentity?.role === "admin" ||
+                      operatorIdentity?.role === "editor" ||
+                      operatorIdentity?.role === "operator") &&
+                    activeWorksheet.statement.trim() !== "" &&
+                    (worksheetTarget?.connectionContext.engine === "mysql" ||
+                      worksheetTarget?.connectionContext.engine === "tidb" ||
+                      worksheetTarget?.connectionContext.engine === "postgresql")
+                      ? () => {
+                          saveDataExportDraft({
+                            targetResourceId: activeWorksheet.targetResourceId,
+                            databaseName: activeWorksheet.activeDatabase ?? undefined,
+                            schemaName:
+                              worksheetTarget.connectionContext.engine === "postgresql"
+                                ? (metadata.resolvedSchema ?? undefined)
+                                : undefined,
+                            statement: activeWorksheet.statement,
+                          });
+                          router.push("/query/exports");
+                        }
+                      : undefined
+                  }
                   onEditorView={(view) => {
                     editorViewRef.current = view;
                   }}
