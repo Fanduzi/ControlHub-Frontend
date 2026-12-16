@@ -206,6 +206,12 @@ export const KNOWN_CREDENTIAL_STATES = new Set<string>([
   "secret_missing",
   "secret_resolved",
   "binding_mismatch",
+  "invalid_ref",
+  "missing_metadata",
+  "unsupported_target",
+  "incomplete_connection",
+  "disabled",
+  "policy_blocked",
 ]);
 
 /** Known backend missingFields values. */

@@ -82,7 +82,7 @@ export function QueryGovernancePanel({ target }: QueryGovernancePanelProps) {
     <TooltipProvider>
       <section
         aria-label={t("governance.title")}
-        className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3 py-2"
+        className="flex flex-wrap items-center gap-2 border-b border-border bg-muted/20 px-3 py-1.5"
       >
         {blocker && (
           <Badge

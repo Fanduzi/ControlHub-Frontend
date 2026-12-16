@@ -68,10 +68,12 @@ export function WorksheetTargetPill({
       variant="outline"
       aria-hidden="true"
       data-testid={`ws-tab-target-pill-${worksheet.id}`}
-      className="ml-1.5 max-w-[130px] truncate px-1 py-0 font-mono text-[10px] font-normal leading-tight text-muted-foreground"
+      className="ml-1.5 max-w-[160px] overflow-hidden px-1.5 py-0 font-mono text-[10px] font-normal leading-tight text-muted-foreground"
       title={`${target.connectionContext.engine} · ${target.displayName}`}
     >
-      {engineLabel} · {target.displayName}
+      <span className="truncate">
+        {engineLabel} · {target.displayName}
+      </span>
     </Badge>
   );
 }

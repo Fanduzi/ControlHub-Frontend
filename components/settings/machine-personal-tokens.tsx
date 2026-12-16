@@ -17,6 +17,7 @@ import {
 import { copyToClipboard } from "@/lib/clipboard";
 import {
   getMachinePrincipalCopy,
+  localizeMcpHardDeniedReason,
   machineCredentialStatus,
   type MachinePrincipalCopy,
 } from "@/lib/machine-principal-copy";
@@ -755,7 +756,9 @@ export function MachinePersonalTokens() {
                 </span>
               ) : null}
               <span className="text-muted-foreground">
-                {capabilities.disclaimer}
+                {locale === "en" && capabilities.disclaimer
+                  ? capabilities.disclaimer
+                  : copy.mcpCapabilitiesDisclaimer}
               </span>
             </div>
             <div className="grid gap-3 lg:grid-cols-2">
@@ -812,7 +815,12 @@ export function MachinePersonalTokens() {
                         {item.action}
                       </span>
                       <span className="block text-[11px] text-muted-foreground">
-                        {item.reason}
+                        {localizeMcpHardDeniedReason(
+                          locale,
+                          copy,
+                          item.action,
+                          item.reason,
+                        )}
                       </span>
                     </li>
                   ))}

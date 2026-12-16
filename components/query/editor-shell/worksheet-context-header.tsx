@@ -91,27 +91,29 @@ export function WorksheetSectionHeader({
           );
         })}
       </div>
-      <PersonalQueryHistory
-        key={aiExecutionId ?? "recent"}
-        initialExecutionId={aiExecutionId}
-        activeTargetId={activeTargetResourceId}
-        canImport={canImportReview}
-        onImport={onImportReview}
-      />
-      <div className="hidden min-w-0 flex-wrap items-center gap-2 pr-3 text-xs text-muted-foreground sm:flex">
-        <Badge
-          variant="outline"
-          className="gap-1 border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
-        >
-          <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
-          {t("editor.readonlyBadge")}
-        </Badge>
-        {!isRedisTarget && (
-          <>
-            <span>{t("editor.timeout")}</span>
-            <span>{t("editor.maxRows")}</span>
-          </>
-        )}
+      <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 pr-3">
+        <PersonalQueryHistory
+          key={aiExecutionId ?? "recent"}
+          initialExecutionId={aiExecutionId}
+          activeTargetId={activeTargetResourceId}
+          canImport={canImportReview}
+          onImport={onImportReview}
+        />
+        <div className="hidden min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground sm:flex">
+          <Badge
+            variant="outline"
+            className="gap-1 border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+          >
+            <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
+            {t("editor.readonlyBadge")}
+          </Badge>
+          {!isRedisTarget && (
+            <>
+              <span>{t("editor.timeout")}</span>
+              <span>{t("editor.maxRows")}</span>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -222,7 +224,7 @@ export function TargetContextControls({
       )}
       {isPostgresTarget ? (
         <div
-          className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-2"
+          className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-1.5"
           data-testid="pg-context-bar"
         >
           <label className="flex min-w-0 max-w-full items-center gap-1.5 text-xs text-muted-foreground">
@@ -281,7 +283,7 @@ export function TargetContextControls({
         </div>
       ) : effectiveCompletionDatabase ? (
         <div
-          className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs text-muted-foreground"
+          className="flex min-w-0 max-w-full flex-wrap items-center gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground"
           data-testid="mysql-context-bar"
         >
           <span

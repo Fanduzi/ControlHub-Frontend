@@ -78,6 +78,14 @@ const english = {
   mcpCapabilitiesHardDeniedTitle: "Permanently human-only (hard-denied for all MCP tokens)",
   mcpCapabilitiesScopeBadge: "Scope",
   mcpCapabilitiesNonProdOnly: "Non-production SQL only",
+  mcpCapabilitiesDisclaimer: "Capabilities reflect granted credential scopes only and never imply access to specific CMDB resources, databases, or production targets.",
+  mcpHardDeniedChangeApprove: "Two-person human approval and separation of duties are strictly enforced in ControlHub Console.",
+  mcpHardDeniedSqlExecutionAdmit: "Managed SQL DML/DDL execution requires human approval and fresh Step-Up TOTP in ControlHub Console.",
+  mcpHardDeniedSqlExecutionRollback: "SQL rollback and binlog flashback apply require explicit human authorization in ControlHub Console.",
+  mcpHardDeniedSqlRolloutExecute: "Progressive multi-stage SQL rollouts and canary promotions are strictly human-controlled.",
+  mcpHardDeniedQueryAccessApprove: "Temporary query access requests require human admin review in ControlHub Console (agent-origin requests cannot use IM one-click approval).",
+  mcpHardDeniedQueryDisclosureWrite: "Column masking and result disclosure policies can only be modified by human admins in ControlHub Console.",
+  mcpHardDeniedSqlProdDraft: "Personal machine tokens are restricted to non-production SQL targets for drafts, prechecks, and schema diffs.",
   mcpCapabilitiesEnabled: "Available",
   mcpCapabilitiesRequiresScope: "Opt-in scope required",
   personalScopeRequired: "Select at least one scope.",
@@ -183,6 +191,14 @@ const chinese = {
   mcpCapabilitiesHardDeniedTitle: "永久禁止（所有 MCP 令牌硬性拒绝，仅限 Web 人工操作）",
   mcpCapabilitiesScopeBadge: "所需权限",
   mcpCapabilitiesNonProdOnly: "SQL 类操作仅限非生产环境",
+  mcpCapabilitiesDisclaimer: "能力矩阵仅反映凭证已授予的权限范围，绝不代表已获得特定 CMDB 资源、数据库或生产目标的访问权限。",
+  mcpHardDeniedChangeApprove: "双人人工审批与职责分离红线严格限定在 ControlHub Web 控制台内执行。",
+  mcpHardDeniedSqlExecutionAdmit: "受管 SQL DML/DDL 变更执行必须经人工审批并在 Web 控制台完成实时 Step-Up TOTP 二次验证。",
+  mcpHardDeniedSqlExecutionRollback: "SQL 回滚与 Binlog 闪回应用必须由人工在 Web 控制台显式授权执行。",
+  mcpHardDeniedSqlRolloutExecute: "多阶段渐进式 SQL 发布与灰度放行严格由人工控制。",
+  mcpHardDeniedQueryAccessApprove: "临时 JIT 查询授权申请须由管理员在 Web 控制台人工审批（智能体发起的申请禁止 IM 一键审批）。",
+  mcpHardDeniedQueryDisclosureWrite: "字段脱敏与查询结果披露策略仅限管理员在 Web 控制台内修改。",
+  mcpHardDeniedSqlProdDraft: "个人机器令牌仅限对非生产环境 SQL 目标执行草稿创建、只读预检与表结构对比。",
   mcpCapabilitiesEnabled: "可用",
   mcpCapabilitiesRequiresScope: "需显式勾选权限",
   personalScopeRequired: "请至少选择一个范围。",
@@ -220,4 +236,27 @@ export type MachinePrincipalCopy = Record<keyof typeof english, string>;
 
 export function getMachinePrincipalCopy(locale: string): MachinePrincipalCopy {
   return locale === "en" ? english : chinese;
+}
+
+const KNOWN_HARD_DENIED_COPY_KEYS: Record<string, keyof MachinePrincipalCopy> = {
+  "change.approve": "mcpHardDeniedChangeApprove",
+  "change.sql_execution.admit": "mcpHardDeniedSqlExecutionAdmit",
+  "change.sql_execution.rollback": "mcpHardDeniedSqlExecutionRollback",
+  "sql_rollout.execute": "mcpHardDeniedSqlRolloutExecute",
+  "query_access_request.approve": "mcpHardDeniedQueryAccessApprove",
+  "query_disclosure_policy.write": "mcpHardDeniedQueryDisclosureWrite",
+  "sql_change.production_draft": "mcpHardDeniedSqlProdDraft",
+};
+
+export function localizeMcpHardDeniedReason(
+  locale: string,
+  copy: MachinePrincipalCopy,
+  action: string,
+  fallbackReason: string,
+): string {
+  if (locale === "en") {
+    return fallbackReason || (KNOWN_HARD_DENIED_COPY_KEYS[action] ? copy[KNOWN_HARD_DENIED_COPY_KEYS[action]] : "");
+  }
+  const key = KNOWN_HARD_DENIED_COPY_KEYS[action];
+  return key ? copy[key] : fallbackReason;
 }

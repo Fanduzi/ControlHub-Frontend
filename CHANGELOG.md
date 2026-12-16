@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.2] - 2026-12-16
+
+### Changed
+- **Dogfood UX Polish across Navigation, Query Workbench, SQL Changes, Schema Diff, MCP & Disclosure Policies**:
+  - Compacted expanded sidebar navigation into single-line links with hover tooltips (`components/app-shell/sidebar.tsx`) so all console sections fit comfortably on standard desktop viewports without losing collapsed tooltips or active route styling.
+  - Enhanced `query_result_disclosure_blocked` error panels in Query Workbench (`worksheet-feedback-panels.tsx`) with clear fail-closed explanation copy and a direct admin shortcut to `/settings/query-disclosure-policies?targetId=...&database=...&catalog=1`.
+  - Fixed `KNOWN_CREDENTIAL_STATES` in `lib/query-target-display.ts` so `missing_metadata`, `invalid_ref`, `unsupported_target`, `incomplete_connection`, `disabled`, and `policy_blocked` render localized labels instead of raw English strings, aligned `PersonalQueryHistory` cleanly on the right of the worksheet header, tightened governance/context bar density, and fixed `WorksheetTargetPill` truncation.
+  - Pre-filled `SqlExecPlanCard` database, schema, and default DDL/DML execution mode (`mysql_inplace`, `pg_safe_ddl`, `tidb_native_ddl`, or credential-allowed DDL fallback) from the change type and latest attached SQL precheck without overwriting user edits.
+  - Localized Schema Diff default change draft title/description and MCP Capabilities disclaimer & hard-denied reasons in Chinese (`messages/zh-CN.json`, `lib/machine-principal-copy.ts`).
+  - Added ready-targets-first ordering, ready status dots, and a **Ready only** filter toggle to Result Disclosure Policies target selection (`query-disclosure-settings.tsx`, `target-selector.tsx`).
+
 ## [1.10.1] - 2026-12-15
 
 ### Added

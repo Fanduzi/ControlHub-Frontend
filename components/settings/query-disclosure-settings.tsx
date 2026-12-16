@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 import { AlertTriangle, CheckCircle2, Loader2, Shield } from "lucide-react";
 
@@ -69,21 +69,53 @@ export function QueryDisclosureSettings({
   const [targetPageInfo, setTargetPageInfo] = useState<PageInfo>(pageInfo);
   const [prevServerProps, setPrevServerProps] = useState({ targets, pageInfo });
   const [targetSearch, setTargetSearch] = useState("");
+  const [readyOnly, setReadyOnly] = useState(false);
   if (prevServerProps.targets !== targets || prevServerProps.pageInfo !== pageInfo) {
     setPrevServerProps({ targets, pageInfo });
     setTargetList(targets);
     setTargetPageInfo(pageInfo);
     setTargetSearch("");
   }
-  const selectedTargetId =
-    explicitSelectedTargetId ??
-    (isAdmin && targetList.length > 0 ? targetList[0].resourceId : null);
+  const displayedTargets = useMemo(() => {
+    const ordered = [...targetList].sort((a, b) => {
+      if (initialTargetId !== undefined) {
+        if (a.resourceId === initialTargetId && b.resourceId !== initialTargetId) {
+          return -1;
+        }
+        if (b.resourceId === initialTargetId && a.resourceId !== initialTargetId) {
+          return 1;
+        }
+      }
+      const aReady = a.readiness === "ready" ? 0 : 1;
+      const bReady = b.readiness === "ready" ? 0 : 1;
+      return aReady - bReady;
+    });
+    return readyOnly
+      ? ordered.filter((target) => target.readiness === "ready")
+      : ordered;
+  }, [targetList, readyOnly, initialTargetId]);
+  const readyCount = useMemo(
+    () => targetList.filter((target) => target.readiness === "ready").length,
+    [targetList],
+  );
+  const hasVisibleExplicitSelection =
+    explicitSelectedTargetId !== null &&
+    displayedTargets.some(
+      (target) => target.resourceId === explicitSelectedTargetId,
+    );
+  const selectedTargetId = hasVisibleExplicitSelection
+    ? explicitSelectedTargetId
+    : isAdmin && displayedTargets.length > 0
+      ? displayedTargets[0].resourceId
+      : null;
   const [targetsLoading, setTargetsLoading] = useState(false);
   const [targetLoadError, setTargetLoadError] = useState<string | null>(null);
+  const targetLoadAttemptRef = useRef(0);
 
   const loadTargetPage = useCallback(
     async (page: number, q = targetSearch) => {
       if (environmentId === null) return;
+      const attempt = ++targetLoadAttemptRef.current;
       setTargetsLoading(true);
       setTargetLoadError(null);
       try {
@@ -93,12 +125,16 @@ export function QueryDisclosureSettings({
           ...(q.trim() && { q: q.trim() }),
           ...(typeof environmentId === "number" && { environmentId }),
         });
+        if (attempt !== targetLoadAttemptRef.current) return;
         setTargetList(response.items);
         setTargetPageInfo(response.pageInfo);
       } catch {
+        if (attempt !== targetLoadAttemptRef.current) return;
         setTargetLoadError(t("targetLoadError"));
       } finally {
-        setTargetsLoading(false);
+        if (attempt === targetLoadAttemptRef.current) {
+          setTargetsLoading(false);
+        }
       }
     },
     [environmentId, t, targetPageInfo.pageSize, targetSearch],
@@ -318,8 +354,9 @@ export function QueryDisclosureSettings({
   }
 
   const selectedTarget =
-    targetList.find((target) => target.resourceId === selectedTargetId) ??
-    targets.find((target) => target.resourceId === selectedTargetId);
+    selectedTargetId !== null
+      ? displayedTargets.find((target) => target.resourceId === selectedTargetId)
+      : undefined;
 
   return (
     <div className="space-y-6">
@@ -343,7 +380,10 @@ export function QueryDisclosureSettings({
       )}
 
       <DisclosureTargetSelector
-        targetList={targetList}
+        targetList={displayedTargets}
+        readyCount={readyCount}
+        readyOnly={readyOnly}
+        onToggleReadyOnly={() => setReadyOnly((prev) => !prev)}
         selectedTarget={selectedTarget}
         targetSearch={targetSearch}
         targetPageInfo={targetPageInfo}
