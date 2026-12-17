@@ -26,17 +26,32 @@ export type ObjectSummary = {
   readonly kind: ObjectKind;
 };
 
+export type SchemaCatalogMatchReadiness =
+  | QueryTargetReadiness
+  | "metadata_only";
+
+export type SchemaCatalogMatchEngine =
+  | "mysql"
+  | "tidb"
+  | "postgresql"
+  | "unknown"
+  | (string & {});
+
 export type SchemaCatalogMatch = {
   targetId: number;
   displayName: string;
-  engine: "mysql" | "tidb" | "postgresql";
+  engine: SchemaCatalogMatchEngine;
   environment: string;
-  readiness: QueryTargetReadiness;
+  readiness: SchemaCatalogMatchReadiness;
   database: string;
   schema?: string;
   object: string;
   kind: ObjectKind;
   column?: string;
+  comment?: string;
+  businessNote?: string;
+  tags?: string[];
+  isFavorite?: boolean;
 };
 
 export type SchemaCatalogSearchResponse = {

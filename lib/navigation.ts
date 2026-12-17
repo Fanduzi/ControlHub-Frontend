@@ -2,6 +2,7 @@ import {
   Activity,
   ArrowRightLeft,
   BellRing,
+  BookMarked,
   BookOpenCheck,
   CalendarClock,
   Clock,
@@ -50,6 +51,7 @@ export type ConsoleSectionId =
   | "databases"
   | "topology"
   | "query"
+  | "dataDictionary"
   | "schemaDiff"
   | "dataExports"
   | "queryApprovals"
@@ -187,6 +189,13 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/query",
         icon: SquareTerminal,
         supportsEnvironment: true,
+      },
+      {
+        id: "dataDictionary",
+        group: "workbench",
+        href: "/databases/dictionary",
+        icon: BookMarked,
+        supportsEnvironment: false,
       },
       {
         id: "schemaDiff",

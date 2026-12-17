@@ -11,18 +11,22 @@ import {
 } from "@/lib/navigation";
 
 describe("console navigation", () => {
-  it("offers schema diff, data exports, query approvals (admin-only), and saved investigations in workbench between query and audits", () => {
+  it("offers data dictionary, schema diff, data exports, query approvals (admin-only), and saved investigations in workbench between query and audits", () => {
     const ids = consoleNavigation.map((item) => item.id);
+    const dataDictionary = consoleNavigation.find((item) => item.id === "dataDictionary");
     const schemaDiff = consoleNavigation.find((item) => item.id === "schemaDiff");
     const dataExports = consoleNavigation.find((item) => item.id === "dataExports");
     const queryApprovals = consoleNavigation.find((item) => item.id === "queryApprovals");
     const investigations = consoleNavigation.find((item) => item.id === "investigations");
 
-    expect(ids.indexOf("schemaDiff")).toBe(ids.indexOf("query") + 1);
+    expect(ids.indexOf("dataDictionary")).toBe(ids.indexOf("query") + 1);
+    expect(ids.indexOf("schemaDiff")).toBe(ids.indexOf("dataDictionary") + 1);
     expect(ids.indexOf("dataExports")).toBe(ids.indexOf("schemaDiff") + 1);
     expect(ids.indexOf("queryApprovals")).toBe(ids.indexOf("dataExports") + 1);
     expect(ids.indexOf("investigations")).toBe(ids.indexOf("queryApprovals") + 1);
     expect(ids.indexOf("investigations")).toBe(ids.indexOf("audits") - 1);
+    expect(dataDictionary).toMatchObject({ href: "/databases/dictionary", supportsEnvironment: false });
+    expect(dataDictionary?.adminOnly).toBeUndefined();
     expect(schemaDiff).toMatchObject({ href: "/databases/schema-diff", supportsEnvironment: false });
     expect(schemaDiff?.adminOnly).toBeUndefined();
     expect(dataExports).toMatchObject({ href: "/query/exports", supportsEnvironment: false });
@@ -30,6 +34,7 @@ describe("console navigation", () => {
     expect(queryApprovals).toMatchObject({ href: "/settings/query-approvals", supportsEnvironment: false, adminOnly: true });
     expect(investigations).toMatchObject({ href: "/investigations", supportsEnvironment: false });
     expect(investigations?.adminOnly).toBeUndefined();
+    expect(getConsoleSectionId("/databases/dictionary")).toBe("dataDictionary");
     expect(getConsoleSectionId("/databases/schema-diff")).toBe("schemaDiff");
     expect(getConsoleSectionId("/settings/query-approvals")).toBe("queryApprovals");
     expect(getConsoleSectionId("/query/exports")).toBe("dataExports");

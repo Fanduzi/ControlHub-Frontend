@@ -8,10 +8,20 @@ import messages from "@/messages/en.json";
 
 let isAdmin = true;
 let pathname = "/overview";
-const { listResourcesMock, listEnvironmentsMock, routerPushMock } = vi.hoisted(() => ({
+const {
+  listResourcesMock,
+  listEnvironmentsMock,
+  routerPushMock,
+  searchDataDictionaryMock,
+} = vi.hoisted(() => ({
   listResourcesMock: vi.fn(),
   listEnvironmentsMock: vi.fn(),
   routerPushMock: vi.fn(),
+  searchDataDictionaryMock: vi.fn(),
+}));
+
+vi.mock("@/services/data-dictionary", () => ({
+  searchDataDictionary: searchDataDictionaryMock,
 }));
 
 vi.mock("@/lib/auth-role", () => ({
@@ -61,6 +71,14 @@ describe("CommandPalette", () => {
       { id: 7, name: "Production", slug: "production", description: "", createdAt: "2026-01-01T00:00:00Z" },
     ]);
     routerPushMock.mockReset();
+    searchDataDictionaryMock.mockReset();
+    searchDataDictionaryMock.mockResolvedValue({
+      items: [],
+      skipped: [],
+      targetsChecked: 0,
+      targetLimit: 20,
+      truncated: false,
+    });
   });
 
   it("blocks the command shortcut while the BYOA modal owns focus", () => {
@@ -209,5 +227,148 @@ describe("CommandPalette", () => {
     await waitFor(() => expect(received).toEqual(["history"]));
     expect(routerPushMock).not.toHaveBeenCalled();
     window.removeEventListener("query-worksheet-command", listener);
+  });
+
+  it("runs debounced cancelable data dictionary search for queries >= 2 chars, caps to 6 results, and navigates to /databases/dictionary", async () => {
+    listResourcesMock.mockResolvedValue({
+      items: [],
+      pageInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
+    });
+    searchDataDictionaryMock.mockResolvedValue({
+      items: Array.from({ length: 8 }, (_, idx) => ({
+        targetId: 12,
+        displayName: "Shop Prod",
+        engine: "mysql" as const,
+        environment: "staging",
+        readiness: "ready" as const,
+        database: "shop_demo",
+        object: `orders_${idx}`,
+        kind: "table" as const,
+        column: idx === 0 ? "status" : undefined,
+        businessNote:
+          idx === 0 ? "0=Pending, 1=Paid, 2=Refunded" : `Table note ${idx}`,
+        isFavorite: idx === 0,
+      })),
+      skipped: [],
+      targetsChecked: 1,
+      targetLimit: 20,
+      truncated: false,
+    });
+    const user = userEvent.setup();
+
+    renderPalette();
+    const input = screen.getByPlaceholderText(
+      "Search resources, owners, hostname, IP, IDs",
+    );
+    await user.type(input, "s");
+    await waitFor(() =>
+      expect(listResourcesMock).toHaveBeenCalledWith({ q: "s", pageSize: 10 }),
+    );
+    expect(searchDataDictionaryMock).not.toHaveBeenCalled();
+
+    await user.type(input, "tatus");
+    await waitFor(() => {
+      expect(searchDataDictionaryMock).toHaveBeenCalledWith(
+        "status",
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    expect(
+      await screen.findByText("Data Dictionary (Tables / Columns / Notes)"),
+    ).toBeVisible();
+    expect(screen.getByText("shop_demo.orders_0.status")).toBeVisible();
+    expect(screen.getByText("0=Pending, 1=Paid, 2=Refunded")).toBeVisible();
+    // Capped at top 6 results
+    expect(screen.getByText("shop_demo.orders_5")).toBeVisible();
+    expect(screen.queryByText("shop_demo.orders_6")).not.toBeInTheDocument();
+
+    await user.click(screen.getByText("shop_demo.orders_0.status"));
+    await waitFor(() => {
+      expect(routerPushMock).toHaveBeenCalledWith(
+        "/databases/dictionary?q=status&targetId=12&database=shop_demo&table=orders_0&column=status",
+      );
+    });
+  });
+
+  it("aborts superseded dictionary searches and ignores late responses", async () => {
+    listResourcesMock.mockResolvedValue({
+      items: [],
+      pageInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
+    });
+    const signals: AbortSignal[] = [];
+    let resolveFirst!: (val: unknown) => void;
+    searchDataDictionaryMock
+      .mockImplementationOnce(
+        (_q: string, opts?: { signal?: AbortSignal }) => {
+          if (opts?.signal) signals.push(opts.signal);
+          return new Promise((resolve) => {
+            resolveFirst = resolve;
+          });
+        },
+      )
+      .mockImplementationOnce(
+        (_q: string, opts?: { signal?: AbortSignal }) => {
+          if (opts?.signal) signals.push(opts.signal);
+          return Promise.resolve({
+            items: [
+              {
+                targetId: 12,
+                displayName: "Shop Prod",
+                engine: "mysql",
+                environment: "staging",
+                readiness: "ready",
+                database: "shop_demo",
+                object: "payments",
+                kind: "table",
+                businessNote: "Latest payment ledger",
+              },
+            ],
+            skipped: [],
+            targetsChecked: 1,
+            targetLimit: 20,
+            truncated: false,
+          });
+        },
+      );
+
+    const user = userEvent.setup();
+    renderPalette();
+    const input = screen.getByPlaceholderText(
+      "Search resources, owners, hostname, IP, IDs",
+    );
+
+    await user.type(input, "ord");
+    await waitFor(() => expect(searchDataDictionaryMock).toHaveBeenCalledTimes(1));
+    await user.clear(input);
+    await user.type(input, "pay");
+    await waitFor(() => expect(searchDataDictionaryMock).toHaveBeenCalledTimes(2));
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(await screen.findByText("shop_demo.payments")).toBeVisible();
+
+    resolveFirst({
+      items: [
+        {
+          targetId: 12,
+          displayName: "Shop Prod",
+          engine: "mysql",
+          environment: "staging",
+          readiness: "ready",
+          database: "shop_demo",
+          object: "stale_orders",
+          kind: "table",
+        },
+      ],
+      skipped: [],
+      targetsChecked: 1,
+      targetLimit: 20,
+      truncated: false,
+    });
+
+    await waitFor(() => {
+      expect(screen.queryByText("shop_demo.stale_orders")).not.toBeInTheDocument();
+      expect(screen.getByText("shop_demo.payments")).toBeVisible();
+    });
   });
 });
