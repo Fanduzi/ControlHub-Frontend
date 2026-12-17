@@ -53,6 +53,7 @@ vi.mock("@/services/changes", () => ({
 }));
 
 vi.mock("@/services/resources", () => ({
+  getResourceById: vi.fn().mockResolvedValue(null),
   listResources: (...args: unknown[]) => listResourcesMock(...args),
   listAllResources: (...args: unknown[]) => listAllResourcesMock(...args),
 }));

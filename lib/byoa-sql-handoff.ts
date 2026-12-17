@@ -11,10 +11,18 @@ export interface PendingSqlQueryBinding {
   schema?: string | null;
 }
 
+export interface PendingChangeDraftMeta {
+  title?: string | null;
+  targetId?: number | null;
+  database?: string | null;
+  executionKind?: "managed_sql" | "manual" | null;
+}
+
 export interface PendingSqlHandoff {
   sql: string;
   ts: number;
   queryBinding?: PendingSqlQueryBinding;
+  changeMeta?: PendingChangeDraftMeta;
 }
 
 export function scopedPendingQuerySqlKey(scope: string): string {
@@ -51,11 +59,50 @@ function sanitizePendingQueryBinding(
   };
 }
 
+function sanitizePendingChangeMeta(
+  raw: unknown,
+): PendingChangeDraftMeta | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Partial<PendingChangeDraftMeta>;
+  const out: PendingChangeDraftMeta = {};
+  if (candidate.targetId !== undefined && candidate.targetId !== null) {
+    if (
+      typeof candidate.targetId !== "number" ||
+      !Number.isSafeInteger(candidate.targetId) ||
+      candidate.targetId <= 0
+    ) {
+      return null;
+    }
+    out.targetId = candidate.targetId;
+  }
+  if (candidate.title !== undefined && candidate.title !== null) {
+    if (typeof candidate.title !== "string") return null;
+    const trimmedTitle = candidate.title.trim().slice(0, 200);
+    if (trimmedTitle) out.title = trimmedTitle;
+  }
+  if (candidate.database !== undefined && candidate.database !== null) {
+    if (typeof candidate.database !== "string") return null;
+    const trimmedDb = candidate.database.trim().slice(0, 128);
+    if (trimmedDb) out.database = trimmedDb;
+  }
+  if (candidate.executionKind !== undefined && candidate.executionKind !== null) {
+    if (
+      candidate.executionKind !== "managed_sql" &&
+      candidate.executionKind !== "manual"
+    ) {
+      return null;
+    }
+    out.executionKind = candidate.executionKind;
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 function saveScopedPendingSql(
   keyFn: (scope: string) => string,
   sql: string,
   scope: string | null,
   queryBinding?: PendingSqlQueryBinding | null,
+  changeMeta?: PendingChangeDraftMeta | null,
 ): boolean {
   if (typeof window === "undefined" || !scope) return false;
   const trimmed = sql.trim();
@@ -71,11 +118,19 @@ function saveScopedPendingSql(
     if (!parsedBinding) return false;
     sanitizedBinding = parsedBinding;
   }
+  let sanitizedChangeMeta: PendingChangeDraftMeta | undefined;
+  if (changeMeta !== undefined && changeMeta !== null) {
+    const parsedMeta = sanitizePendingChangeMeta(changeMeta);
+    if (parsedMeta) {
+      sanitizedChangeMeta = parsedMeta;
+    }
+  }
   try {
     const payload: PendingSqlHandoff = {
       sql: trimmed,
       ts: Date.now(),
       ...(sanitizedBinding ? { queryBinding: sanitizedBinding } : {}),
+      ...(sanitizedChangeMeta ? { changeMeta: sanitizedChangeMeta } : {}),
     };
     window.sessionStorage.setItem(keyFn(scope), JSON.stringify(payload));
     return true;
@@ -136,10 +191,18 @@ function readScopedPendingSql(
       }
       queryBinding = sanitized;
     }
+    let changeMeta: PendingChangeDraftMeta | undefined;
+    if ("changeMeta" in parsed && parsed.changeMeta !== undefined) {
+      const sanitizedMeta = sanitizePendingChangeMeta(parsed.changeMeta);
+      if (sanitizedMeta) {
+        changeMeta = sanitizedMeta;
+      }
+    }
     return {
       sql: trimmed,
       ts: parsed.ts,
       ...(queryBinding ? { queryBinding } : {}),
+      ...(changeMeta ? { changeMeta } : {}),
     };
   } catch {
     removeScopedStorageKey(storageKey);
@@ -175,8 +238,15 @@ export function consumePendingQuerySql(
 export function savePendingChangeSql(
   sql: string,
   scope: string | null,
+  changeMeta?: PendingChangeDraftMeta | null,
 ): boolean {
-  return saveScopedPendingSql(scopedPendingChangeSqlKey, sql, scope);
+  return saveScopedPendingSql(
+    scopedPendingChangeSqlKey,
+    sql,
+    scope,
+    undefined,
+    changeMeta,
+  );
 }
 
 export function consumePendingChangeSql(

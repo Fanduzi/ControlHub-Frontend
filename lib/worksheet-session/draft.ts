@@ -50,6 +50,7 @@ export function editWorksheetStatementById(
           templateStatementId: null,
           templateFieldErrors: {},
           result: null,
+          executedClickHouseGeneration: undefined,
           error: null,
           errorScope: null,
         }
@@ -90,6 +91,7 @@ export function replaceWorksheetStatement(
     templateFieldErrors: {},
     formatError,
     result: null,
+    executedClickHouseGeneration: undefined,
     error: null,
     errorScope: null,
     isDirty: true,
@@ -145,7 +147,13 @@ export function setWorksheetParameterValue(
   if (clickHouse) rt.abortInflight(ws.id);
   rt.patch(ws.id, {
     ...(clickHouse
-      ? { result: null, resultPagination: null, currentPage: 1, resultGeneration: undefined }
+      ? {
+          result: null,
+          resultPagination: null,
+          currentPage: 1,
+          resultGeneration: undefined,
+          executedClickHouseGeneration: undefined,
+        }
       : {}),
     parameterValues: { ...ws.parameterValues, [name]: value },
     templateFieldErrors,

@@ -14,6 +14,79 @@ export function isSupportedDBDiagEngine(
   return value === "mysql" || value === "tidb" || value === "postgresql";
 }
 
+export function isPostgresDiagEngine(
+  value: string | null | undefined,
+): boolean {
+  const normalized = (value ?? "").trim().toLowerCase();
+  return normalized === "postgresql" || normalized === "postgres";
+}
+
+export type PGMaintenanceSeverity = "healthy" | "warning" | "critical";
+export type PGMaintenanceRecommendedAction =
+  | ""
+  | "vacuum_analyze"
+  | "review_index";
+
+export interface PGMaintenanceAdvisorSummary {
+  tablesAnalyzed: number;
+  bloatWarningCount: number;
+  bloatCriticalCount: number;
+  unusedIndexCount: number;
+  unusedIndexReclaimableBytes: number;
+  seqScanHotspotCount: number;
+}
+
+export interface PGTableMaintenanceItem {
+  schemaName: string;
+  tableName: string;
+  liveTuples: number;
+  deadTuples: number;
+  deadTupleRatioPct: number;
+  tableSizeBytes: number;
+  seqScan: number;
+  idxScan: number;
+  lastVacuumAt: string | null;
+  lastAutovacuumAt: string | null;
+  lastAnalyzeAt: string | null;
+  severity: PGMaintenanceSeverity;
+  recommendedAction: PGMaintenanceRecommendedAction;
+  suggestedSql: string;
+}
+
+export interface PGUnusedIndexItem {
+  schemaName: string;
+  tableName: string;
+  indexName: string;
+  indexSizeBytes: number;
+  idxScan: number;
+  isUnique: boolean;
+  isPrimary: boolean;
+  suggestedSql: string;
+}
+
+export interface PGSeqScanHotspotItem {
+  schemaName: string;
+  tableName: string;
+  liveTuples: number;
+  seqScan: number;
+  idxScan: number;
+  seqScanPct: number;
+  tableSizeBytes: number;
+  guidance: string;
+}
+
+export interface PGMaintenanceAdvisorResponse {
+  databaseId: number;
+  databaseName: string;
+  engine: string;
+  collectedAt: string;
+  detailRedactedByScope: boolean;
+  summary: PGMaintenanceAdvisorSummary;
+  tables: PGTableMaintenanceItem[];
+  unusedIndexes: PGUnusedIndexItem[];
+  seqScanHotspots: PGSeqScanHotspotItem[];
+}
+
 export type DBDiagCredentialKind = "diagnostic_ro" | "remediation_kill";
 
 export const DB_DIAG_CREDENTIAL_KINDS: readonly DBDiagCredentialKind[] = [

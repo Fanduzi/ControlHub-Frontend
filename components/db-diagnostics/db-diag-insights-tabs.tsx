@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Shield } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -25,7 +25,10 @@ import {
   dbDiagnosticsQueryKeys,
   listDatabaseRemediations,
 } from "@/services/db-diagnostics";
-import type { DBDiagOverviewResponse } from "@/types/db-diagnostics";
+import {
+  isPostgresDiagEngine,
+  type DBDiagOverviewResponse,
+} from "@/types/db-diagnostics";
 import {
   DBDiagCapabilityBadge,
   remediationStatusToneClass,
@@ -33,9 +36,16 @@ import {
 import { DBDiagHistoryTab } from "./db-diag-history-tab";
 import { DBDiagSlowQueriesTab } from "./db-diag-slow-queries-tab";
 
+const DBDiagPGAdvisorTab = lazy(() =>
+  import("./db-diag-pg-advisor-tab").then((mod) => ({
+    default: mod.DBDiagPGAdvisorTab,
+  })),
+);
+
 export type DBDiagInsightsTabId =
   | "deadlocks"
   | "slowDigests"
+  | "pgMaintenance"
   | "history"
   | "remediations";
 
@@ -60,13 +70,23 @@ export function DBDiagInsightsTabs({
   const [remediationsPage, setRemediationsPage] = useState(1);
   const pageSize = 20;
 
+  const isPostgres = isPostgresDiagEngine(overview.engine);
+  const effectiveActiveTab: DBDiagInsightsTabId =
+    !isPostgres && activeTab === "pgMaintenance" ? "deadlocks" : activeTab;
+
+  useEffect(() => {
+    if (!isPostgres && activeTab === "pgMaintenance") {
+      setActiveTab("deadlocks");
+    }
+  }, [isPostgres, activeTab]);
+
   const remediationsQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.remediations(
       resourceId,
       remediationsPage,
       pageSize,
     ),
-    enabled: activeTab === "remediations",
+    enabled: effectiveActiveTab === "remediations",
     queryFn: ({ signal }) =>
       listDatabaseRemediations(
         resourceId,
@@ -76,16 +96,13 @@ export function DBDiagInsightsTabs({
     retry: false,
   });
 
-  const tabs: readonly DBDiagInsightsTabId[] = [
-    "deadlocks",
-    "slowDigests",
-    "history",
-    "remediations",
-  ];
+  const tabs: readonly DBDiagInsightsTabId[] = isPostgres
+    ? ["deadlocks", "slowDigests", "pgMaintenance", "history", "remediations"]
+    : ["deadlocks", "slowDigests", "history", "remediations"];
   const { deadlocks } = overview;
 
   return (
-    <DetailPanel title={t(`tabs.${activeTab}`)}>
+    <DetailPanel title={t(`tabs.${effectiveActiveTab}`)}>
       <div className="space-y-4" data-testid="db-diag-insights-panel">
         <div
           role="tablist"
@@ -93,7 +110,7 @@ export function DBDiagInsightsTabs({
           className="flex flex-wrap gap-1.5 border-b border-border pb-3"
         >
           {tabs.map((tabId) => {
-            const selected = activeTab === tabId;
+            const selected = effectiveActiveTab === tabId;
             return (
               <button
                 key={tabId}
@@ -114,7 +131,7 @@ export function DBDiagInsightsTabs({
           })}
         </div>
 
-        {activeTab === "deadlocks" ? (
+        {effectiveActiveTab === "deadlocks" ? (
           <div
             role="tabpanel"
             data-testid="db-diag-tabpanel-deadlocks"
@@ -229,7 +246,7 @@ export function DBDiagInsightsTabs({
           </div>
         ) : null}
 
-        {activeTab === "slowDigests" ? (
+        {effectiveActiveTab === "slowDigests" ? (
           <DBDiagSlowQueriesTab
             key={`${resourceId}:${overview.targetGeneration}`}
             resourceId={resourceId}
@@ -238,13 +255,32 @@ export function DBDiagInsightsTabs({
           />
         ) : null}
 
-        {activeTab === "history" ? (
+        {effectiveActiveTab === "pgMaintenance" && isPostgres ? (
+          <Suspense
+            fallback={
+              <div className="space-y-3" data-testid="pg-advisor-suspense">
+                <Skeleton className="h-20 w-full" />
+                <Skeleton className="h-44 w-full" />
+              </div>
+            }
+          >
+            <DBDiagPGAdvisorTab
+              key={`${resourceId}:${overview.targetGeneration}`}
+              resourceId={resourceId}
+              targetGeneration={overview.targetGeneration}
+              canCreateChange={canDraftIndex}
+              overviewRedactedByScope={overview.detailRedactedByScope}
+            />
+          </Suspense>
+        ) : null}
+
+        {effectiveActiveTab === "history" ? (
           <div role="tabpanel" data-testid="db-diag-tabpanel-history">
             <DBDiagHistoryTab resourceId={resourceId} engine={overview.engine} />
           </div>
         ) : null}
 
-        {activeTab === "remediations" ? (
+        {effectiveActiveTab === "remediations" ? (
           <div
             role="tabpanel"
             data-testid="db-diag-tabpanel-remediations"

@@ -171,8 +171,9 @@ export function ChangesPage() {
           sql: pending.sql,
           description: pending.sql,
           changeType: inferSqlChangeType(pending.sql),
-          executionKind: "managed_sql",
-          title: t("form.aiSqlDraftDefaultTitle"),
+          executionKind: pending.changeMeta?.executionKind ?? "managed_sql",
+          title: pending.changeMeta?.title?.trim() || t("form.aiSqlDraftDefaultTitle"),
+          ...(pending.changeMeta?.targetId ? { resourceId: pending.changeMeta.targetId } : {}),
         });
       } else {
         setPrefillDraft(null);
