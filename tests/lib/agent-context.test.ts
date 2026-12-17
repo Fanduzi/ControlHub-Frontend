@@ -7,6 +7,7 @@ import {
   buildControlHubCodexTomlSnippet,
   buildControlHubMcpConfigSnippet,
   buildControlHubShellEnvSnippet,
+  buildPageAssistantContext,
   buildQueryErrorContext,
   buildQueryExecutionContext,
   buildQueryExplainContext,
@@ -576,6 +577,39 @@ describe("lib/agent-context", () => {
     expect(shellEnv).toBe(
       "export CONTROLHUB_MCP_URL='https://api.ops.example.com'\nexport CONTROLHUB_PERSONAL_TOKEN='chmp_fixture.token'",
     );
+  });
+
+  it("builds a bounded page_assistant context envelope and strips secret-like patterns", () => {
+    const envelope = buildPageAssistantContext({
+      origin: "https://console.example.com",
+      path: "/overview?token=chmp_secret#section",
+      environment: { id: 3 },
+      pageTitle: "Overview",
+      environmentName: "Production",
+      summary: "password=leaked-value",
+      recommendedMcpTools: ["list_targets", "describe_table", "bad tool!", "list_targets"],
+    });
+
+    expect(envelope).toEqual({
+      schema: AGENT_CONTEXT_SCHEMA_V1,
+      kind: "page_assistant",
+      origin: "https://console.example.com",
+      path: "/overview",
+      environment: { id: 3 },
+      subject: {
+        pageTitle: "Overview",
+        environmentName: "Production",
+      },
+      recommendedMcpTools: ["list_targets", "describe_table"],
+    });
+    expect("summary" in envelope.subject).toBe(false);
+
+    const fallback = buildPageAssistantContext({
+      path: "//evil.example/steal",
+      pageTitle: "ControlHub",
+    });
+    expect(fallback.path).toBe("/overview");
+    expect(fallback.recommendedMcpTools).toContain("list_targets");
   });
 
   it("maintains EN and zh-CN i18n parity for common.agentContext", () => {

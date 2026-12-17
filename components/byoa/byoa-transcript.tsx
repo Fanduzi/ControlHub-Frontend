@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Sparkles } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, Copy, Database, FileCode2, GitPullRequestArrow, Loader2, Sparkles } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
@@ -10,14 +10,17 @@ import {
 } from "@/components/byoa/byoa-copilot-provider";
 import { resolveContextKind, translateBridgeError, useTemporaryCopied } from "@/components/byoa/byoa-pairing-panel";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useWalkthrough } from "@/components/walkthrough/walkthrough-provider";
 import { getWalkthroughGuide } from "@/components/walkthrough/walkthrough-registry";
 import { BRIDGE_ACTION_ALLOWED_MCP_TOOLS, filterBridgeMcpTools } from "@/lib/agent-bridge-client";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
+import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import { parseAssistantActionChips } from "@/lib/ai-custom-client";
-import { extractSqlProposals, type ByoaSqlDialect } from "@/lib/byoa-sql-extract";
+import { extractSqlDraftBlocks, extractSqlProposals, type ByoaSqlDialect } from "@/lib/byoa-sql-extract";
+import { savePendingChangeSql, savePendingQuerySql } from "@/lib/byoa-sql-handoff";
 import { useRouter } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
@@ -98,25 +101,108 @@ function SqlProposalCard({
 }
 
 function TranscriptMessageCard({
-  message, canInsertSql, isOnQueryWorkbench, onInsertSql, onDismissMobileDrawer,
+  message, canInsertSql, isOnQueryWorkbench, hasQueryWorkbenchHandler, operatorScope, onInsertSql, onInsertQuerySql, onDismissMobileDrawer,
 }: {
-  message: ByoaTranscriptMessage; canInsertSql: boolean; isOnQueryWorkbench: boolean; onInsertSql: QueryInsertHandler; onDismissMobileDrawer: () => void;
+  message: ByoaTranscriptMessage; canInsertSql: boolean; isOnQueryWorkbench: boolean;
+  hasQueryWorkbenchHandler: boolean; operatorScope: string | null; onInsertSql: QueryInsertHandler;
+  onInsertQuerySql: (sql: string, queryBinding?: QueryLocalBinding | null) => QueryInsertResult; onDismissMobileDrawer: () => void;
 }) {
   const t = useTranslations("byoa");
   const tAi = useTranslations("aiAssistant");
   const router = useRouter();
   const { startWalkthrough } = useWalkthrough();
   const [reasoningOpen, setReasoningOpen] = useState(false);
+  const [workbenchInserted, setWorkbenchInserted] = useState(false);
+  const [workbenchError, setWorkbenchError] = useState<
+    Exclude<QueryInsertResult, { ok: true }>["reason"] | "handoff_failed" | null
+  >(null);
   const { queryBinding } = message;
 
   const parsedContent = useMemo(
-    () => (message.role === "assistant" ? parseAssistantActionChips(message.content) : { cleanText: message.content, chips: [] }),
+    () =>
+      message.role === "assistant"
+        ? parseAssistantActionChips(message.content)
+        : { cleanText: message.content, chips: [], sqlDrafts: [] },
     [message.content, message.role],
   );
   const sqlProposals = useMemo(
     () => (message.role === "assistant" && queryBinding !== undefined ? extractSqlProposals(parsedContent.cleanText, toSqlDialect(queryBinding?.engine)) : []),
     [parsedContent.cleanText, message.role, queryBinding],
   );
+  const sqlDraftBlocks = useMemo(
+    () =>
+      message.role === "assistant"
+        ? extractSqlDraftBlocks(parsedContent.cleanText, {
+            dialect: toSqlDialect(queryBinding?.engine),
+            extraSqlDrafts: parsedContent.sqlDrafts,
+          })
+        : [],
+    [parsedContent.cleanText, parsedContent.sqlDrafts, message.role, queryBinding],
+  );
+  const tagOnlySqlPreviews = useMemo(
+    () =>
+      parsedContent.sqlDrafts.filter(
+        (sql) => !parsedContent.cleanText.includes(sql) && !sqlProposals.includes(sql),
+      ),
+    [parsedContent.cleanText, parsedContent.sqlDrafts, sqlProposals],
+  );
+  const firstReadOnlySql = sqlDraftBlocks.find((b) => b.kind === "readonly")?.sql ?? null;
+  const firstChangeSql =
+    sqlDraftBlocks.find((b) => b.kind === "change")?.sql ??
+    sqlDraftBlocks[0]?.sql ??
+    null;
+
+  function handleSendToWorkbench(sql: string) {
+    if (queryBinding !== undefined) {
+      if (!queryBinding) {
+        setWorkbenchError("target_mismatch");
+        return;
+      }
+      if (hasQueryWorkbenchHandler) {
+        const result = onInsertSql({ ...queryBinding, sql });
+        if (result.ok) {
+          setWorkbenchError(null);
+          setWorkbenchInserted(true);
+        } else {
+          setWorkbenchError(result.reason);
+        }
+        return;
+      }
+      if (!savePendingQuerySql(sql, operatorScope, queryBinding)) {
+        setWorkbenchError("handoff_failed");
+        return;
+      }
+      setWorkbenchError(null);
+      router.push("/query");
+      return;
+    }
+
+    if (hasQueryWorkbenchHandler) {
+      const result = onInsertQuerySql(sql);
+      if (result.ok) {
+        setWorkbenchError(null);
+        setWorkbenchInserted(true);
+      } else {
+        setWorkbenchError(result.reason);
+      }
+      return;
+    }
+    if (!savePendingQuerySql(sql, operatorScope)) {
+      setWorkbenchError("handoff_failed");
+      return;
+    }
+    setWorkbenchError(null);
+    router.push("/query");
+  }
+
+  function handleDraftChange(sql: string) {
+    if (!savePendingChangeSql(sql, operatorScope)) {
+      setWorkbenchError("handoff_failed");
+      return;
+    }
+    setWorkbenchError(null);
+    router.push("/changes?newChange=1");
+  }
 
   if (message.role === "user") {
     return (
@@ -237,12 +323,72 @@ function TranscriptMessageCard({
 
       {errorText ? <p role="alert" className="text-xs text-destructive">{errorText}</p> : null}
 
+      {tagOnlySqlPreviews.map((sql) => (
+        <div
+          key={`${message.id}:tag:${sql}`}
+          data-testid="byoa-sql-draft-card"
+          className="overflow-hidden rounded-lg border border-border bg-background/90"
+        >
+          <div className="flex items-center gap-1.5 border-b border-border bg-muted/40 px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+            <FileCode2 className="size-3.5 text-primary" aria-hidden="true" />
+            {t("sqlProposal.badge")}
+          </div>
+          <pre className="max-h-40 overflow-auto px-2.5 py-2 font-mono text-xs leading-relaxed text-foreground"><code>{sql}</code></pre>
+        </div>
+      ))}
+
       {sqlProposals.map((sql) => (
         <SqlProposalCard
           key={`${message.id}:${sql}`} sql={sql} queryBinding={queryBinding ?? null}
           canInsertSql={canInsertSql && Boolean(queryBinding)} isOnQueryWorkbench={isOnQueryWorkbench} onInsert={onInsertSql}
         />
       ))}
+
+      {firstReadOnlySql || firstChangeSql ? (
+        <div className="space-y-1.5 pt-1" data-testid="byoa-sql-handoff-actions">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {firstReadOnlySql ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="byoa-insert-sql-workbench"
+                onClick={() => handleSendToWorkbench(firstReadOnlySql)}
+                className="h-6 gap-1 border-primary/35 bg-primary/8 px-2 text-[11px] font-medium text-primary hover:bg-primary/15"
+              >
+                {workbenchInserted ? (
+                  <Check className="size-3 text-[var(--status-success)]" aria-hidden="true" />
+                ) : (
+                  <Database className="size-3" aria-hidden="true" />
+                )}
+                {workbenchInserted
+                  ? tAi("sqlHandoff.insertedWorkbench")
+                  : tAi("sqlHandoff.insertWorkbench")}
+              </Button>
+            ) : null}
+            {firstChangeSql ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="byoa-draft-change-sql"
+                onClick={() => handleDraftChange(firstChangeSql)}
+                className="h-6 gap-1 border-amber-500/35 bg-amber-500/8 px-2 text-[11px] font-medium text-amber-800 hover:bg-amber-500/15 dark:text-amber-300"
+              >
+                <GitPullRequestArrow className="size-3" aria-hidden="true" />
+                {tAi("sqlHandoff.draftChange")}
+              </Button>
+            ) : null}
+          </div>
+          {workbenchError ? (
+            <p role="alert" data-testid="byoa-sql-workbench-error" className="text-[11px] text-amber-800 dark:text-amber-300">
+              {workbenchError === "handoff_failed"
+                ? tAi("sqlHandoff.saveFailed")
+                : t(INSERT_ERROR_KEY[workbenchError])}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -250,7 +396,9 @@ function TranscriptMessageCard({
 export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean }) {
   const t = useTranslations("byoa");
   const tAi = useTranslations("aiAssistant");
-  const { open, setOpen, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, canInsertSql, insertSqlIntoWorksheet, resolveApproval } = useByoaCopilot();
+  const { identity } = useOperatorSession();
+  const operatorScope = deriveOperatorStorageScope(identity);
+  const { open, setOpen, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, isOnQueryWorkbench: hasQueryWorkbenchHandler, canInsertSql, insertSqlIntoWorksheet, insertQuerySql, resolveApproval } = useByoaCopilot();
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
   const last = messages.at(-1);
@@ -272,7 +420,7 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
       onScroll={(e) => { const el = e.currentTarget; nearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 48; }}
       className="flex min-h-[140px] flex-1 flex-col gap-3 overflow-y-auto overscroll-contain p-4"
     >
-      {action && contextEnvelope ? (
+      {action && contextEnvelope && action !== "console_assistant" ? (
         <section data-testid="byoa-attached-context-card" className="shrink-0 space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
@@ -303,17 +451,12 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
             </div>
           ) : null}
         </section>
-      ) : engineMode === "local-agent" ? (
-        <section data-testid="byoa-unattached-guidance" className="shrink-0 space-y-2.5 rounded-lg border border-dashed border-border bg-muted/25 p-4 text-xs">
-          <h3 className="text-sm font-semibold text-foreground">{t("context.emptyTitle")}</h3>
-          <p className="leading-relaxed text-muted-foreground">{t("context.emptyDescription")}</p>
-          <ul className="list-disc space-y-1.5 pl-4 text-muted-foreground">
-            <li>{t("context.surfaceQuery")}</li>
-            <li>{t("context.surfaceInvestigation")}</li>
-            <li>{t("context.surfaceTopology")}</li>
-          </ul>
+      ) : engineMode === "local-agent" && messages.length === 0 ? (
+        <section data-testid="byoa-local-welcome" className="shrink-0 space-y-2 rounded-lg border border-dashed border-primary/30 bg-primary/5 p-4 text-xs">
+          <h3 className="text-sm font-semibold text-foreground">{tAi("localWelcomeTitle")}</h3>
+          <p className="leading-relaxed text-muted-foreground">{tAi("localWelcomeDescription")}</p>
         </section>
-      ) : messages.length === 0 ? (
+      ) : engineMode === "custom-api" && messages.length === 0 ? (
         <section data-testid="byoa-custom-welcome" className="shrink-0 space-y-2 rounded-lg border border-dashed border-primary/30 bg-primary/5 p-4 text-xs">
           <h3 className="text-sm font-semibold text-foreground">{tAi("customWelcomeTitle")}</h3>
           <p className="leading-relaxed text-muted-foreground">{tAi("customWelcomeDescription")}</p>
@@ -322,7 +465,17 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
 
       <div className="shrink-0 space-y-2.5" data-testid="byoa-transcript">
         {messages.map((message) => (
-          <TranscriptMessageCard key={message.id} message={message} canInsertSql={canInsertSql} isOnQueryWorkbench={onQueryWorkbench} onInsertSql={insertSqlIntoWorksheet} onDismissMobileDrawer={() => setOpen(false)} />
+          <TranscriptMessageCard
+            key={message.id}
+            message={message}
+            canInsertSql={canInsertSql}
+            isOnQueryWorkbench={onQueryWorkbench}
+            hasQueryWorkbenchHandler={hasQueryWorkbenchHandler}
+            operatorScope={operatorScope}
+            onInsertSql={insertSqlIntoWorksheet}
+            onInsertQuerySql={insertQuerySql}
+            onDismissMobileDrawer={() => setOpen(false)}
+          />
         ))}
       </div>
 

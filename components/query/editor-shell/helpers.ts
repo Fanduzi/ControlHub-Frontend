@@ -10,6 +10,7 @@ export type SqlFileNotice =
   | SqlFileError
   | "context"
   | "capacity"
+  | "targetMismatch"
   | "opened"
   | "downloadUnavailable";
 

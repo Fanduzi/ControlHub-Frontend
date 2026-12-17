@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { extractSqlProposals, isReadOnlySqlProposal } from "@/lib/byoa-sql-extract";
+import {
+  extractSqlDraftBlocks,
+  extractSqlProposals,
+  inferSqlChangeType,
+  isReadOnlySqlProposal,
+} from "@/lib/byoa-sql-extract";
 
 describe("lib/byoa-sql-extract", () => {
   describe("isReadOnlySqlProposal", () => {
@@ -111,6 +116,33 @@ describe("lib/byoa-sql-extract", () => {
         "SHOW search_path",
         "DESC orders",
       ]);
+    });
+  });
+
+  describe("extractSqlDraftBlocks & inferSqlChangeType (v1.13.1 SQL Draft Loop)", () => {
+    it("extracts and classifies both [[SQL_DRAFT:...]] tags and SQL fenced blocks (readonly vs change)", () => {
+      const md = [
+        "Here is a read-only check:",
+        "[[SQL_DRAFT:SELECT id, status FROM orders LIMIT 10;]]",
+        "And a schema migration:",
+        "```sql",
+        "ALTER TABLE orders ADD INDEX idx_status (status);",
+        "```",
+        "And a DML fix:",
+        "```mysql",
+        "UPDATE orders SET status = 'archived' WHERE id = 42;",
+        "```",
+      ].join("\n");
+
+      expect(extractSqlDraftBlocks(md)).toEqual([
+        { sql: "SELECT id, status FROM orders LIMIT 10;", kind: "readonly" },
+        { sql: "ALTER TABLE orders ADD INDEX idx_status (status);", kind: "change" },
+        { sql: "UPDATE orders SET status = 'archived' WHERE id = 42;", kind: "change" },
+      ]);
+      expect(inferSqlChangeType("ALTER TABLE orders ADD COLUMN note TEXT;")).toBe("database_ddl");
+      expect(inferSqlChangeType("CREATE INDEX idx_a ON orders(a);")).toBe("database_ddl");
+      expect(inferSqlChangeType("UPDATE orders SET status = 'done' WHERE id = 1;")).toBe("database_dml");
+      expect(inferSqlChangeType("DELETE FROM audit_tmp WHERE id < 5;")).toBe("database_dml");
     });
   });
 });

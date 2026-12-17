@@ -7,8 +7,10 @@ import {
   BridgeClientError,
   cancelBridgeTurn,
   checkBridgeHealth,
+  clearBridgeMcp,
   clearPersistedBridgeToken,
   closeBridgeSession,
+  configureBridgeMcp,
   createBridgeSession,
   disconnectBridge,
   filterBridgeMcpTools,
@@ -20,6 +22,7 @@ import {
   pairBridge,
   rescanBridgeCapabilities,
   resolveBridgeApproval,
+  resolveRealtimeMcpTargetOrigin,
   savePersistedBridgeToken,
   startBridgeTurn,
   streamBridgeEvents,
@@ -408,6 +411,146 @@ describe("lib/agent-bridge-client", () => {
       expect(events).toEqual([
         expect.objectContaining({ seq: 1, type: "turn.delta", payload: { delta: "from-pi" } }),
       ]);
+    });
+  });
+
+  describe("v1.13.1 AI Assistant 2.1 bridge MCP & console_assistant extensions", () => {
+    it("allows all 36 governed MCP tools for console_assistant and filters unknown tools out", () => {
+      expect(BRIDGE_ACTION_ALLOWED_MCP_TOOLS.console_assistant).toHaveLength(36);
+      expect(
+        filterBridgeMcpTools("console_assistant", [
+          "get_mcp_capabilities",
+          "run_readonly_query",
+          "create_sql_change_draft",
+          "diff_database_schema",
+          "drop_all_tables",
+        ]),
+      ).toEqual([
+        "get_mcp_capabilities",
+        "run_readonly_query",
+        "create_sql_change_draft",
+        "diff_database_schema",
+      ]);
+    });
+
+    it("configures and clears live bridge MCP via POST/DELETE /v1/mcp/configure", async () => {
+      const configuredCaps: BridgeCapabilities = {
+        ...VALID_CAPS,
+        bridgeVersion: "v1.13.1",
+        mcpConfigured: true,
+        mcpToolCount: 36,
+        mcpBinaryAvailable: true,
+        mcpUnavailableReason: "",
+      };
+      const clearedCaps: BridgeCapabilities = {
+        ...VALID_CAPS,
+        bridgeVersion: "v1.13.1",
+        mcpConfigured: false,
+        mcpToolCount: 0,
+        mcpBinaryAvailable: true,
+        mcpUnavailableReason: "missing_token",
+      };
+      const fetchImpl = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json(configuredCaps))
+        .mockResolvedValueOnce(Response.json(clearedCaps));
+
+      const enabled = await configureBridgeMcp(
+        "http://127.0.0.1:4318",
+        "tok_live",
+        {
+          mcpUrl: "http://127.0.0.1:18780",
+          personalToken: "chmp_test_live.secret",
+          allowInsecureLoopback: true,
+        },
+        { fetchImpl },
+      );
+      expect(enabled.mcpConfigured).toBe(true);
+      expect(enabled.mcpToolCount).toBe(36);
+      expect(enabled.mcpBinaryAvailable).toBe(true);
+      expect(fetchImpl).toHaveBeenNthCalledWith(
+        1,
+        "http://127.0.0.1:4318/v1/mcp/configure",
+        expect.objectContaining({
+          method: "POST",
+          credentials: "omit",
+          headers: expect.objectContaining({
+            Authorization: "Bearer tok_live",
+            "Content-Type": "application/json",
+          }),
+        }),
+      );
+      expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toEqual({
+        mcpUrl: "http://127.0.0.1:18780",
+        personalToken: "chmp_test_live.secret",
+        allowInsecureLoopback: true,
+      });
+
+      const disabled = await clearBridgeMcp("http://127.0.0.1:4318", "tok_live", { fetchImpl });
+      expect(disabled.mcpConfigured).toBe(false);
+      expect(disabled.mcpUnavailableReason).toBe("missing_token");
+      expect(fetchImpl).toHaveBeenNthCalledWith(
+        2,
+        "http://127.0.0.1:4318/v1/mcp/configure",
+        expect.objectContaining({
+          method: "DELETE",
+          headers: expect.objectContaining({ Authorization: "Bearer tok_live" }),
+        }),
+      );
+    });
+
+    it("resolves realtime MCP target origins safely (HTTPS, numeric loopback HTTP, localhost->127.0.0.1, rejects remote HTTP)", () => {
+      expect(resolveRealtimeMcpTargetOrigin("https://console.example.com")).toEqual({
+        mcpUrl: "https://console.example.com",
+        allowInsecureLoopback: false,
+      });
+      expect(resolveRealtimeMcpTargetOrigin("http://127.0.0.1:18780")).toEqual({
+        mcpUrl: "http://127.0.0.1:18780",
+        allowInsecureLoopback: true,
+      });
+      expect(resolveRealtimeMcpTargetOrigin("http://localhost:3100")).toEqual({
+        mcpUrl: "http://127.0.0.1:3100",
+        allowInsecureLoopback: true,
+      });
+      expect(resolveRealtimeMcpTargetOrigin("http://[::1]:18780")).toEqual({
+        mcpUrl: "http://[::1]:18780",
+        allowInsecureLoopback: true,
+      });
+      expect(resolveRealtimeMcpTargetOrigin("http://192.168.1.50:8080")).toBeNull();
+      expect(resolveRealtimeMcpTargetOrigin("http://console.internal:8080")).toBeNull();
+    });
+
+    it("always derives no-arg realtime MCP target origin from window.location.origin and ignores conflicting VITE_CONTROLHUB_MCP_URL", () => {
+      const originalLocation = window.location;
+      vi.stubEnv("VITE_CONTROLHUB_MCP_URL", "https://other-deployment.example.com");
+      const setWindowOrigin = (origin: string) => {
+        Object.defineProperty(window, "location", {
+          configurable: true,
+          value: { ...originalLocation, origin },
+        });
+      };
+
+      try {
+        setWindowOrigin("http://localhost:3100");
+        expect(resolveRealtimeMcpTargetOrigin()).toEqual({
+          mcpUrl: "http://127.0.0.1:3100",
+          allowInsecureLoopback: true,
+        });
+
+        setWindowOrigin("https://live-console.example.com");
+        expect(resolveRealtimeMcpTargetOrigin()).toEqual({
+          mcpUrl: "https://live-console.example.com",
+          allowInsecureLoopback: false,
+        });
+
+        setWindowOrigin("http://192.168.1.50:8080");
+        expect(resolveRealtimeMcpTargetOrigin()).toBeNull();
+      } finally {
+        Object.defineProperty(window, "location", {
+          configurable: true,
+          value: originalLocation,
+        });
+        vi.unstubAllEnvs();
+      }
     });
   });
 });

@@ -67,10 +67,19 @@ const RISK_LEVELS: readonly ChangeRiskLevel[] = [
   "critical",
 ];
 
+export type ChangeFormInitialDraft = {
+  title?: string;
+  description?: string;
+  changeType?: ChangeType;
+  executionKind?: ChangeExecutionKind;
+  sql?: string;
+};
+
 export type ChangeFormDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   editing: ChangeRequest | null;
+  initialDraft?: ChangeFormInitialDraft | null;
   environments: Environment[];
   teams: TeamSummary[];
   resources: Resource[];
@@ -85,6 +94,7 @@ export function ChangeFormDialog({
   open,
   onOpenChange,
   editing,
+  initialDraft = null,
   environments,
   teams,
   resources,
@@ -165,10 +175,10 @@ export function ChangeFormDialog({
       const now = new Date();
       const start = new Date(now.getTime() + 60 * 60 * 1000);
       const end = new Date(now.getTime() + 3 * 60 * 60 * 1000);
-      setTitle("");
-      setDescription("");
-      setChangeType("deployment");
-      setExecutionKind("manual");
+      setTitle(initialDraft?.title ?? "");
+      setDescription(initialDraft?.description ?? initialDraft?.sql ?? "");
+      setChangeType(initialDraft?.changeType ?? "deployment");
+      setExecutionKind(initialDraft?.executionKind ?? "manual");
       setRiskLevel("medium");
       setScopeEnvironmentId("");
       setOwningTeamId("");
@@ -180,7 +190,7 @@ export function ChangeFormDialog({
       setRollbackPlan("");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, open]);
+  }, [editing, initialDraft, open]);
 
   useEffect(() => {
     return () => {
@@ -535,6 +545,14 @@ export function ChangeFormDialog({
           ) : null}
 
           <div className="space-y-1.5">
+            {!editing && initialDraft?.sql ? (
+              <p
+                data-testid="change-ai-sql-draft-notice"
+                className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+              >
+                {t("aiSqlDraftNotice")}
+              </p>
+            ) : null}
             <label
               htmlFor="change-description"
               className="text-xs font-medium text-foreground"

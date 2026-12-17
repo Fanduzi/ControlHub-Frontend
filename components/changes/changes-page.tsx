@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarRange,
@@ -36,6 +36,9 @@ import {
 } from "@/components/ui/table";
 import { useDebounceCallback } from "@/hooks/use-debounce";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
+import { inferSqlChangeType } from "@/lib/byoa-sql-extract";
+import { consumePendingChangeSql } from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
@@ -60,7 +63,10 @@ import {
   mapChangesAndWindowsToCalendarItems,
 } from "./change-badges";
 import { ChangeDetailSheet } from "./change-detail-sheet";
-import { ChangeFormDialog } from "./change-form-dialog";
+import {
+  ChangeFormDialog,
+  type ChangeFormInitialDraft,
+} from "./change-form-dialog";
 import { GovernanceWindowsPanel } from "./governance-windows-panel";
 
 type ChangesTab = "requests" | "calendar" | "windows";
@@ -133,9 +139,15 @@ export function ChangesPage() {
   const [editingChange, setEditingChange] = useState<ChangeRequest | null>(
     null,
   );
+  const [prefillDraft, setPrefillDraft] =
+    useState<ChangeFormInitialDraft | null>(null);
   const [selectedCalendarWindow, setSelectedCalendarWindow] =
     useState<ChangeCalendarItem | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+
+  const operatorScope = deriveOperatorStorageScope(session.identity);
+  const wantsNewChange = searchParams.get("newChange") === "1";
+  const handledNewChangeRef = useRef(false);
 
   useEffect(() => {
     if (urlChangeId) {
@@ -143,6 +155,35 @@ export function ChangesPage() {
       setDetailOpen(true);
     }
   }, [urlChangeId]);
+
+  useEffect(() => {
+    if (!wantsNewChange) {
+      handledNewChangeRef.current = false;
+      return;
+    }
+    if (session.loading || handledNewChangeRef.current) return;
+    handledNewChangeRef.current = true;
+    const pending = consumePendingChangeSql(operatorScope);
+    if (canMutate) {
+      setEditingChange(null);
+      if (pending) {
+        setPrefillDraft({
+          sql: pending.sql,
+          description: pending.sql,
+          changeType: inferSqlChangeType(pending.sql),
+          executionKind: "managed_sql",
+          title: t("form.aiSqlDraftDefaultTitle"),
+        });
+      } else {
+        setPrefillDraft(null);
+      }
+      setFormOpen(true);
+    }
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.delete("newChange");
+    const qs = nextParams.toString();
+    router.replace(qs ? `/changes?${qs}` : "/changes");
+  }, [wantsNewChange, session.loading, operatorScope, canMutate, searchParams, router, t]);
 
   const refsQuery = useQuery({
     queryKey: ["changes-reference-data"],
@@ -373,6 +414,7 @@ export function ChangesPage() {
                 data-testid="change-create-button"
                 onClick={() => {
                   setEditingChange(null);
+                  setPrefillDraft(null);
                   setFormOpen(true);
                 }}
               >
@@ -722,8 +764,12 @@ export function ChangesPage() {
 
       <ChangeFormDialog
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={(nextOpen) => {
+          setFormOpen(nextOpen);
+          if (!nextOpen) setPrefillDraft(null);
+        }}
         editing={editingChange}
+        initialDraft={prefillDraft}
         environments={environments}
         teams={teams}
         resources={resources}
