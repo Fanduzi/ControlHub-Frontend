@@ -708,9 +708,14 @@ export class SchemaCatalog {
         releaseIfAborted();
         return;
       }
+      const hadVisibleNotes = entry.items.length > 0 || prevStatus === "ready";
       entry.items = [];
       entry.status = "error";
       entry.fetchedAt = Date.now();
+      if (hadVisibleNotes) {
+        this.completionMemo = null;
+        this.notify();
+      }
     } finally {
       options.signal?.removeEventListener("abort", releaseIfAborted);
     }
@@ -731,7 +736,12 @@ export class SchemaCatalog {
     activeSchema?: string,
     postgres = false,
   ): SchemaNamespace | undefined {
-    const key = `${postgres ? "pg" : "db"}:${targetId ?? ""}:${activeDatabase ?? ""}:${activeSchema ?? ""}`;
+    const key = JSON.stringify([
+      postgres ? "pg" : "db",
+      targetId ?? null,
+      activeDatabase ?? null,
+      activeSchema ?? "",
+    ]);
     if (
       this.completionMemo &&
       this.completionMemo.key === key &&
@@ -1017,6 +1027,7 @@ export class SchemaCatalog {
 
   private notify(): void {
     this.version += 1;
+    this.completionMemo = null;
     for (const listener of this.listeners) listener();
   }
 }

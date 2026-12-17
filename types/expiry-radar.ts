@@ -1,4 +1,5 @@
 import type { PageInfo, ResourceType } from "@/types/resource";
+import type { QueryAccessRequestKind } from "@/types/query-access-request";
 
 export type ExpiryItemKind =
   | "tls_cert"
@@ -55,7 +56,7 @@ export type ExpiryRadarCredentialMetadata = {
 };
 
 export type ExpiryRadarQueryGrantMetadata = {
-  grantKind: "target_access" | "export_exception" | "disclosure_reveal";
+  grantKind: QueryAccessRequestKind;
   databaseName: string;
   approvedDurationMinutes: number;
 };

@@ -85,6 +85,7 @@ export type ResultTableToolbarProps = {
   resultDiffContext?: ResultDiffContext;
   exportEnabled: boolean;
   pageExportable: boolean;
+  pageExportBlockedByReveal?: boolean;
   pageViewEnabled: boolean;
   freezeFirst: boolean;
   transposed: boolean;
@@ -139,6 +140,7 @@ export function ResultTableToolbar({
   resultDiffContext,
   exportEnabled,
   pageExportable,
+  pageExportBlockedByReveal = false,
   pageViewEnabled,
   freezeFirst,
   transposed,
@@ -281,8 +283,24 @@ export function ResultTableToolbar({
             variant="outline"
             onClick={() => onExport("csv")}
             disabled={!pageExportable}
-            title={!pageExportable ? t("result.exportCsvBlocked") : undefined}
-            aria-label={!pageExportable ? t("result.exportCsvBlocked") : undefined}
+            title={
+              !pageExportable
+                ? t(
+                    pageExportBlockedByReveal
+                      ? "result.exportCsvBlockedReveal"
+                      : "result.exportCsvBlocked",
+                  )
+                : undefined
+            }
+            aria-label={
+              !pageExportable
+                ? t(
+                    pageExportBlockedByReveal
+                      ? "result.exportCsvBlockedReveal"
+                      : "result.exportCsvBlocked",
+                  )
+                : undefined
+            }
             data-testid="export-csv"
             className="h-7 px-2 text-xs"
           >
@@ -295,8 +313,24 @@ export function ResultTableToolbar({
             variant="outline"
             onClick={() => onExport("json")}
             disabled={!pageExportable}
-            title={!pageExportable ? t("result.exportJsonBlocked") : undefined}
-            aria-label={!pageExportable ? t("result.exportJsonBlocked") : undefined}
+            title={
+              !pageExportable
+                ? t(
+                    pageExportBlockedByReveal
+                      ? "result.exportJsonBlockedReveal"
+                      : "result.exportJsonBlocked",
+                  )
+                : undefined
+            }
+            aria-label={
+              !pageExportable
+                ? t(
+                    pageExportBlockedByReveal
+                      ? "result.exportJsonBlockedReveal"
+                      : "result.exportJsonBlocked",
+                  )
+                : undefined
+            }
             data-testid="export-json"
             className="h-7 px-2 text-xs"
           >
@@ -309,8 +343,24 @@ export function ResultTableToolbar({
             variant="outline"
             onClick={() => onExport("markdown")}
             disabled={!pageExportable}
-            title={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
-            aria-label={!pageExportable ? t("result.exportMarkdownBlocked") : undefined}
+            title={
+              !pageExportable
+                ? t(
+                    pageExportBlockedByReveal
+                      ? "result.exportMarkdownBlockedReveal"
+                      : "result.exportMarkdownBlocked",
+                  )
+                : undefined
+            }
+            aria-label={
+              !pageExportable
+                ? t(
+                    pageExportBlockedByReveal
+                      ? "result.exportMarkdownBlockedReveal"
+                      : "result.exportMarkdownBlocked",
+                  )
+                : undefined
+            }
             data-testid="export-markdown"
             className="h-7 px-2 text-xs"
           >
@@ -575,6 +625,7 @@ export function ResultPageFilterBar({
   visibleRowCount,
   deliveredRowCount,
   filterInputRef,
+  filterOperatorRef,
   onFilterChange,
   onResetPageView,
 }: {
@@ -584,6 +635,7 @@ export function ResultPageFilterBar({
   visibleRowCount: number;
   deliveredRowCount: number;
   filterInputRef?: React.RefObject<HTMLInputElement | null>;
+  filterOperatorRef?: React.RefObject<HTMLSelectElement | null>;
   onFilterChange: (next: ResultPageFilter | null) => void;
   onResetPageView: () => void;
 }) {
@@ -631,6 +683,7 @@ export function ResultPageFilterBar({
         ))}
       </select>
       <select
+        ref={filterOperatorRef}
         aria-label={t("result.filterOperator")}
         data-testid="result-filter-operator"
         value={operator}

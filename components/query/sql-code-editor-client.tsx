@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import CodeMirror from "@uiw/react-codemirror";
 import { sql } from "@codemirror/lang-sql";
-import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import {
+  autocompletion,
+  closeCompletion,
+  type CompletionContext,
+  type CompletionResult,
+} from "@codemirror/autocomplete";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { Decoration, EditorView, keymap, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { Prec, RangeSetBuilder, type Extension } from "@codemirror/state";
@@ -34,6 +39,7 @@ import {
   buildColumnCompletionsForDot,
   parseActiveStatement,
   extractTableAliases,
+  type CompletionFormatOptions,
   type SchemaNamespace,
   type TableColumnFetcher,
 } from "@/lib/query-sql-completion";
@@ -54,6 +60,10 @@ export type SqlCodeEditorProps = {
   height?: number;
   schemaNamespace?: SchemaNamespace;
   columnFetcher?: TableColumnFetcher;
+  /** Unambiguous scope identity key; changing it immediately closes open completion popups. */
+  completionScopeKey?: string;
+  /** Localized prefix for team business notes in completion tooltips. */
+  businessNotePrefix?: string;
   /** Reports what Run would execute (selection/current statement/document). */
   onRunScopeChange?: (scope: WorksheetRunScope) => void;
   /** Reports 1-based cursor statement position when ≥2 SQL statements exist. */
@@ -67,6 +77,7 @@ export function createSqlCompletionSource(
   ns: SchemaNamespace | undefined,
   fetcher: TableColumnFetcher | undefined,
   engine: string | undefined = "mysql",
+  formatOptions?: CompletionFormatOptions,
 ): (ctx: CompletionContext) => CompletionResult | Promise<CompletionResult | null> | null {
   const normalizedEngine = engine?.trim().toLowerCase();
   const scopedDialect: IdentifierDialect | null =
@@ -77,7 +88,7 @@ export function createSqlCompletionSource(
         : null;
   return (ctx: CompletionContext) => {
     if (scopedDialect !== null) {
-      return scopedCompletion(ctx, ns, fetcher, scopedDialect);
+      return scopedCompletion(ctx, ns, fetcher, scopedDialect, formatOptions);
     }
     const dotMatch = ctx.matchBefore(/[\w`]+\.[\w`]*/);
     if (dotMatch) {
@@ -102,6 +113,8 @@ export function createSqlCompletionSource(
               tableColMeta && Object.hasOwn(tableColMeta, col)
                 ? tableColMeta[col]
                 : undefined,
+              undefined,
+              formatOptions,
             ),
           ),
           validFor: /[\w`]*/,
@@ -112,7 +125,7 @@ export function createSqlCompletionSource(
         return { from, options: [], validFor: /[\w`]*/ };
       }
 
-      return buildColumnCompletionsForDot(prefix, ns, fetcher, aliases).then(
+      return buildColumnCompletionsForDot(prefix, ns, fetcher, aliases, formatOptions).then(
         (cols) => ({
           from,
           options: cols as import("@codemirror/autocomplete").Completion[],
@@ -124,7 +137,7 @@ export function createSqlCompletionSource(
     const options: import("@codemirror/autocomplete").Completion[] = [];
 
     if (ns) {
-      options.push(...buildTableCompletions(ns));
+      options.push(...buildTableCompletions(ns, formatOptions));
       options.push(...buildDatabaseQualifiedCompletions(ns));
     }
 
@@ -147,6 +160,7 @@ function scopedCompletion(
   ns: SchemaNamespace | undefined,
   fetcher: TableColumnFetcher | undefined,
   dialect: IdentifierDialect,
+  formatOptions?: CompletionFormatOptions,
 ): CompletionResult | Promise<CompletionResult | null> | null {
   const word = ctx.matchBefore(/[\w$]*/);
   const site = sqlCompletionSite(
@@ -190,11 +204,16 @@ function scopedCompletion(
               ? tableColMeta[name]
               : undefined;
           return [
-            buildColumnCompletion(name, meta, {
-              label,
-              ...(column.quoted ? { displayLabel: name } : {}),
-              apply,
-            }),
+            buildColumnCompletion(
+              name,
+              meta,
+              {
+                label,
+                ...(column.quoted ? { displayLabel: name } : {}),
+                apply,
+              },
+              formatOptions,
+            ),
           ];
         }),
       };
@@ -215,7 +234,7 @@ function scopedCompletion(
 
   const options: import("@codemirror/autocomplete").Completion[] = [];
   if (ns) {
-    options.push(...buildTableCompletions(ns));
+    options.push(...buildTableCompletions(ns, formatOptions));
     options.push(...buildDatabaseQualifiedCompletions(ns));
   }
   if (scope?.relationPosition && scope.ctes.size > 0) {
@@ -453,6 +472,8 @@ export function SqlCodeEditorClient({
   height,
   schemaNamespace,
   columnFetcher,
+  completionScopeKey,
+  businessNotePrefix,
   onRunScopeChange,
   onStatementPositionChange,
 }: SqlCodeEditorProps) {
@@ -460,6 +481,8 @@ export function SqlCodeEditorClient({
   const onEditorViewRef = useRef(onEditorView);
   onEditorViewRef.current = onEditorView;
   const resolvedTheme = resolveEditorTheme(themePreference);
+  const effectiveScopeKey = completionScopeKey ?? (engine ?? "");
+  const prevScopeKeyRef = useRef(effectiveScopeKey);
 
   const handleCreateEditor = useCallback((view: EditorView) => {
     viewRef.current = view;
@@ -473,11 +496,29 @@ export function SqlCodeEditorClient({
     };
   }, []);
 
+  useEffect(() => {
+    if (prevScopeKeyRef.current === effectiveScopeKey) return;
+    prevScopeKeyRef.current = effectiveScopeKey;
+    if (viewRef.current) {
+      closeCompletion(viewRef.current);
+    }
+  }, [effectiveScopeKey]);
+
+  const completionFormatOptions = useMemo<CompletionFormatOptions | undefined>(
+    () => (businessNotePrefix !== undefined ? { businessNotePrefix } : undefined),
+    [businessNotePrefix],
+  );
+
   const sqlCompletionSource = useCallback(
     (ctx: CompletionContext) => engine === "clickhouse"
-      ? clickHouseCompletions(ctx, schemaNamespace)
-      : createSqlCompletionSource(schemaNamespace, columnFetcher, engine)(ctx),
-    [engine, schemaNamespace, columnFetcher],
+      ? clickHouseCompletions(ctx, schemaNamespace, completionFormatOptions)
+      : createSqlCompletionSource(
+          schemaNamespace,
+          columnFetcher,
+          engine,
+          completionFormatOptions,
+        )(ctx),
+    [engine, schemaNamespace, columnFetcher, completionFormatOptions],
   );
 
   const extensions = useMemo(() => {

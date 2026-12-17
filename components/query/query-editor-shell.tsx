@@ -960,16 +960,18 @@ export function QueryEditorShell({
           ? targetsByIdRef.current.get(payload.targetResourceId)
           : undefined) ?? worksheetTarget;
       if (!targetRecord || !targetRecord.availableActions.run) return;
+      const nonEmpty = (value: string | null | undefined): string | undefined =>
+        value !== undefined && value !== null && value.length > 0 ? value : undefined;
       const databaseName =
-        payload.databaseName?.trim() ||
-        activeWorksheet.result?.context?.database?.trim() ||
-        activeWorksheet.activeDatabase?.trim() ||
-        metadata.effectiveCompletionDatabase?.trim() ||
+        nonEmpty(payload.databaseName) ??
+        nonEmpty(activeWorksheet.result?.context?.database) ??
+        nonEmpty(activeWorksheet.activeDatabase) ??
+        nonEmpty(metadata.effectiveCompletionDatabase) ??
         "";
       const schemaName =
-        payload.schemaName?.trim() ||
-        activeWorksheet.result?.context?.schema?.trim() ||
-        (metadata.isPostgresTarget ? (metadata.resolvedSchema?.trim() ?? "") : "");
+        nonEmpty(payload.schemaName) ??
+        nonEmpty(activeWorksheet.result?.context?.schema) ??
+        (metadata.isPostgresTarget ? (nonEmpty(metadata.resolvedSchema) ?? "") : "");
       setRevealRequestDialog({
         target: targetRecord,
         databaseName,

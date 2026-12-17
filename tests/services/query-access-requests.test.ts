@@ -31,6 +31,9 @@ function makeRequest(
     targetDisplayName: "Local MySQL Query Dev",
     targetEngine: "mysql",
     databaseName: "",
+    schemaName: "",
+    objectName: "",
+    columnName: "",
     requesterUserId: 3,
     requesterEmail: "editor@example.invalid",
     reason: "Inspect order anomalies",
@@ -250,14 +253,14 @@ describe("query access requests service", () => {
     await expect(approveQueryAccessRequest(42)).rejects.toBe(selfApproval);
   });
 
-  it("POSTs disclosure_reveal with column scope fields (schemaName, objectName, columnName) and 15/30/60/240 duration", async () => {
+  it("POSTs disclosure_reveal preserving verbatim quoted identifiers (including spaces) and explicit empty schemaName", async () => {
     const created = makeRequest({
       id: 77,
       kind: "disclosure_reveal",
-      databaseName: "app",
-      schemaName: "public",
-      objectName: "customers",
-      columnName: "phone",
+      databaseName: " app ",
+      schemaName: " public ",
+      objectName: " customers ",
+      columnName: " phone ",
       requestedDurationMinutes: 30,
     });
     mockApiClient.mockResolvedValueOnce(created);
@@ -269,7 +272,7 @@ describe("query access requests service", () => {
       schemaName: " public ",
       objectName: " customers ",
       columnName: " phone ",
-      reason: "Verify customer callback number for incident #99",
+      reason: "  Verify customer callback number for incident #99  ",
       requestedDurationMinutes: 30,
     });
     expect(res).toBe(created);
@@ -279,12 +282,45 @@ describe("query access requests service", () => {
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({
       targetResourceId: 22,
       kind: "disclosure_reveal",
-      databaseName: "app",
-      schemaName: "public",
-      objectName: "customers",
-      columnName: "phone",
+      databaseName: " app ",
+      schemaName: " public ",
+      objectName: " customers ",
+      columnName: " phone ",
       reason: "Verify customer callback number for incident #99",
       requestedDurationMinutes: 30,
+    });
+
+    // MySQL/TiDB disclosure_reveal sends explicit empty string for schemaName
+    mockApiClient.mockResolvedValueOnce(
+      makeRequest({
+        id: 78,
+        kind: "disclosure_reveal",
+        databaseName: "archive",
+        schemaName: "",
+        objectName: "customers",
+        columnName: "email",
+        requestedDurationMinutes: 15,
+      }),
+    );
+    await createQueryAccessRequest({
+      targetResourceId: 22,
+      kind: "disclosure_reveal",
+      databaseName: "archive",
+      objectName: "customers",
+      columnName: "email",
+      reason: "Audit cross-DB email",
+      requestedDurationMinutes: 15,
+    });
+    const [, secondInit] = mockApiClient.mock.calls[1]!;
+    expect(JSON.parse((secondInit as RequestInit).body as string)).toEqual({
+      targetResourceId: 22,
+      kind: "disclosure_reveal",
+      databaseName: "archive",
+      schemaName: "",
+      objectName: "customers",
+      columnName: "email",
+      reason: "Audit cross-DB email",
+      requestedDurationMinutes: 15,
     });
   });
 });

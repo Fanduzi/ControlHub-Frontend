@@ -1,7 +1,7 @@
 "use client";
 
 import type * as React from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "use-intl";
 import { ArrowDown, ArrowDownUp, ArrowUp, BarChart3, Eye, Lock, ShieldCheck, Sigma } from "lucide-react";
 
@@ -16,7 +16,11 @@ import {
 } from "@/lib/query-result-range";
 import { cn } from "@/lib/utils";
 import type { QueryExecuteResponse, QueryResultCellValue } from "@/types/query-execution";
-import type { DisclosureRevealTarget } from "./result-helpers";
+import {
+  extractDisclosureRevealTarget,
+  isColumnRevealGranted,
+  type DisclosureRevealTarget,
+} from "./result-helpers";
 
 /**
  * Render one JSON-safe cell. SQL NULL is preserved as an explicit, localized
@@ -195,26 +199,37 @@ export function ResultGridTable({
   const suppressNextClickRef = useRef(false);
   const rowCount = rows.length;
 
+  const endCellDrag = useCallback((allowClickSuppression: boolean) => {
+    if (!isDraggingRef.current) return;
+    isDraggingRef.current = false;
+    setIsDraggingCells(false);
+    if (allowClickSuppression && dragMovedRef.current) {
+      suppressNextClickRef.current = true;
+      queueMicrotask(() => {
+        suppressNextClickRef.current = false;
+      });
+    } else {
+      suppressNextClickRef.current = false;
+    }
+    dragAnchorRef.current = null;
+    dragMovedRef.current = false;
+  }, []);
+
   useEffect(() => {
     if (!isDraggingCells) return;
-    const handleWindowMouseUp = () => {
-      if (!isDraggingRef.current) return;
-      isDraggingRef.current = false;
-      setIsDraggingCells(false);
-      if (dragMovedRef.current) {
-        suppressNextClickRef.current = true;
-        queueMicrotask(() => {
-          suppressNextClickRef.current = false;
-        });
-      }
-      dragAnchorRef.current = null;
-      dragMovedRef.current = false;
-    };
-    window.addEventListener("mouseup", handleWindowMouseUp);
+    const handleDragEnd = () => endCellDrag(true);
+    const handleDragCancel = () => endCellDrag(false);
+    window.addEventListener("mouseup", handleDragEnd);
+    window.addEventListener("pointerup", handleDragEnd);
+    window.addEventListener("pointercancel", handleDragCancel);
+    window.addEventListener("blur", handleDragCancel);
     return () => {
-      window.removeEventListener("mouseup", handleWindowMouseUp);
+      window.removeEventListener("mouseup", handleDragEnd);
+      window.removeEventListener("pointerup", handleDragEnd);
+      window.removeEventListener("pointercancel", handleDragCancel);
+      window.removeEventListener("blur", handleDragCancel);
     };
-  }, [isDraggingCells]);
+  }, [isDraggingCells, endCellDrag]);
 
   return (
     <div
@@ -268,8 +283,7 @@ export function ResultGridTable({
                   : direction === "descending"
                     ? t("result.sortOriginal", { name: column.name })
                     : t("result.sortAscending", { name: column.name });
-              const hasRevealGrant =
-                typeof column.revealGrantId === "number" && column.revealGrantId > 0;
+              const hasRevealGrant = isColumnRevealGranted(column);
               const revealGrantTooltip = hasRevealGrant
                 ? column.revealGrantExpiresAt
                   ? t("result.revealGrantExpiresTooltip", {
@@ -290,12 +304,16 @@ export function ResultGridTable({
                   aria-label={column.name}
                   aria-sort={direction}
                   aria-keyshortcuts={
-                    sortable ? "Shift+ArrowLeft Shift+ArrowRight Shift+Enter" : "Shift+ArrowLeft Shift+ArrowRight"
+                    sortable
+                      ? "Shift+ArrowLeft Shift+ArrowRight Shift+Enter Control+Space"
+                      : pageViewEnabled
+                        ? "Shift+ArrowLeft Shift+ArrowRight Control+Space"
+                        : "Shift+ArrowLeft Shift+ArrowRight"
                   }
                   aria-description={t("result.columnWidth", { width: displayedWidth(colIndex) })}
                   data-frozen-column={frozen ? "" : undefined}
                   className={cn(
-                    "group/th cursor-default select-none font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
+                    "group/th cursor-default select-none align-top font-medium focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
                     densityClass,
                     "pr-5",
                     frozen
@@ -304,22 +322,16 @@ export function ResultGridTable({
                     isSelected && "ring-2 ring-inset ring-ring",
                   )}
                 >
-                  <div className="flex min-w-0 items-center justify-between gap-1">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <span className="truncate">{column.name}</span>
-                      {hasRevealGrant ? (
-                        <Badge
-                          variant="outline"
-                          data-testid={`column-reveal-grant-badge-${colIndex}`}
-                          title={revealGrantTooltip}
-                          className="shrink-0 gap-1 border-amber-500/50 bg-amber-500/15 px-1.5 py-0 text-[10px] font-medium normal-case tracking-normal text-amber-900 dark:text-amber-200"
-                        >
-                          <ShieldCheck className="size-2.5 shrink-0" aria-hidden="true" />
-                          {t("result.revealGrantActiveBadge")}
-                        </Badge>
-                      ) : null}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-0.5">
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex min-w-0 items-center justify-between gap-1">
+                      <span
+                        data-testid={`column-header-name-${colIndex}`}
+                        title={column.name}
+                        className="min-w-0 flex-1 truncate"
+                      >
+                        {column.name}
+                      </span>
+                      <div className="flex shrink-0 items-center gap-0.5">
                       {pageViewEnabled && onSelectColumn && rowCount > 0 && (
                         <button
                           type="button"
@@ -328,7 +340,7 @@ export function ResultGridTable({
                           title={t("result.selectColumnForStats", { name: column.name })}
                           data-testid={`select-column-${colIndex}`}
                           className={cn(
-                            "ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
+                            "ch-interactive inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
                             selectedWholeColumn === colIndex
                               ? "bg-primary/10 text-primary opacity-100"
                               : !(isSelected || isActive) &&
@@ -338,7 +350,11 @@ export function ResultGridTable({
                             event.stopPropagation();
                             onSelectColumn(colIndex);
                           }}
-                          onKeyDown={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.stopPropagation();
+                            }
+                          }}
                         >
                           <Sigma className="size-3.5" aria-hidden />
                         </button>
@@ -351,7 +367,7 @@ export function ResultGridTable({
                           title={t("result.columnProfileFor", { name: column.name })}
                           data-testid={`column-profile-header-${colIndex}`}
                           className={cn(
-                            "ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
+                            "ch-interactive inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
                             !(isSelected || isActive) &&
                               "opacity-0 group-hover/th:opacity-100 group-focus-within/th:opacity-100",
                           )}
@@ -359,7 +375,11 @@ export function ResultGridTable({
                             event.stopPropagation();
                             onOpenColumnProfile(colIndex);
                           }}
-                          onKeyDown={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.stopPropagation();
+                            }
+                          }}
                         >
                           <BarChart3 className="size-3.5" aria-hidden />
                         </button>
@@ -371,19 +391,40 @@ export function ResultGridTable({
                           aria-label={sortLabel}
                           title={sortLabel}
                           className={cn(
-                            "ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
+                            "ch-interactive inline-flex size-5 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring",
                             direction && "bg-primary/10 text-primary",
                           )}
                           onClick={(event) => {
                             event.stopPropagation();
                             onCycleSort(colIndex);
                           }}
-                          onKeyDown={(event) => event.stopPropagation()}
+                          onKeyDown={(event) => {
+                            if (event.key === "Enter" || event.key === " ") {
+                              event.stopPropagation();
+                            }
+                          }}
                         >
                           <SortIcon className="size-3.5" aria-hidden />
                         </button>
                       )}
                     </div>
+                  </div>
+                  {hasRevealGrant ? (
+                    <div
+                      data-testid={`column-reveal-grant-row-${colIndex}`}
+                      className="flex min-w-0 items-center"
+                    >
+                      <Badge
+                        variant="outline"
+                        data-testid={`column-reveal-grant-badge-${colIndex}`}
+                        title={revealGrantTooltip}
+                        className="max-w-full gap-1 overflow-hidden border-amber-500/50 bg-amber-500/15 px-1.5 py-0 text-[10px] font-medium normal-case tracking-normal text-amber-900 dark:text-amber-200"
+                      >
+                        <ShieldCheck className="size-2.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{t("result.revealGrantActiveBadge")}</span>
+                      </Badge>
+                    </div>
+                  ) : null}
                   </div>
                   <span
                     aria-hidden="true"
@@ -474,8 +515,12 @@ export function ResultGridTable({
                         setIsDraggingCells(true);
                         onCellDragStart(rowIndex, cellIndex);
                       }}
-                      onMouseEnter={() => {
+                      onMouseEnter={(event) => {
                         if (!isDraggingRef.current || !onCellDragMove) return;
+                        if ((event.buttons & 1) === 0) {
+                          endCellDrag(false);
+                          return;
+                        }
                         const anchor = dragAnchorRef.current;
                         if (!anchor || anchor.row !== rowIndex || anchor.col !== cellIndex) {
                           dragMovedRef.current = true;
@@ -504,15 +549,9 @@ export function ResultGridTable({
                     >
                       {(() => {
                         const col = columns[cellIndex];
-                        const sourceTable = col?.sourceTable?.trim();
-                        const sourceColumn = col?.sourceColumn?.trim();
-                        const sourceSchema = col?.sourceSchema?.trim();
-                        const canRequestReveal = Boolean(
-                          onRequestDisclosureReveal &&
-                            col?.displayMode === "masked_no_copy" &&
-                            sourceTable &&
-                            sourceColumn,
-                        );
+                        const revealTarget = onRequestDisclosureReveal
+                          ? extractDisclosureRevealTarget(col)
+                          : null;
                         return (
                           <ResultCell
                             value={cell}
@@ -521,20 +560,15 @@ export function ResultGridTable({
                             nullMarkerLabel={nullMarkerLabel}
                             cellTruncatedLabel={cellTruncatedLabel}
                             onRequestReveal={
-                              canRequestReveal && sourceTable && sourceColumn
-                                ? () =>
-                                    onRequestDisclosureReveal?.({
-                                      ...(sourceSchema ? { schemaName: sourceSchema } : {}),
-                                      objectName: sourceTable,
-                                      columnName: sourceColumn,
-                                    })
+                              revealTarget
+                                ? () => onRequestDisclosureReveal?.(revealTarget)
                                 : undefined
                             }
                             requestRevealLabel={
-                              canRequestReveal ? t("result.requestReveal") : undefined
+                              revealTarget ? t("result.requestReveal") : undefined
                             }
                             requestRevealAriaLabel={
-                              canRequestReveal && col
+                              revealTarget && col
                                 ? t("result.requestRevealFor", { name: col.name })
                                 : undefined
                             }

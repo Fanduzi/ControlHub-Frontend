@@ -6,6 +6,7 @@ import { ensureSyntaxTree } from "@codemirror/language";
 import {
   buildColumnCompletion,
   buildTableCompletions,
+  type CompletionFormatOptions,
   type SchemaNamespace,
 } from "@/lib/query-sql-completion";
 import { clickHouseEditorDialect } from "@/lib/sql-run-scope";
@@ -33,6 +34,7 @@ const keywords = [
 export function clickHouseCompletions(
   ctx: CompletionContext,
   ns?: SchemaNamespace,
+  options?: CompletionFormatOptions,
 ): CompletionResult | null {
   const { state, pos } = ctx;
   // Keep completion work bounded to the backend's worksheet statement budget.
@@ -98,7 +100,7 @@ export function clickHouseCompletions(
   if (inTableSlot)
     return {
       ...range,
-      options: buildTableCompletions(ns),
+      options: buildTableCompletions(ns, options),
     };
   if (!source || !["Identifier", "QuotedIdentifier"].includes(source.name))
     return fallback;
@@ -137,6 +139,8 @@ export function clickHouseCompletions(
           tableColMeta && Object.hasOwn(tableColMeta, label)
             ? tableColMeta[label]
             : undefined,
+          undefined,
+          options,
         ),
       ),
       ...keywords,

@@ -220,4 +220,122 @@ describe("useWorksheetSchemaAdapter", () => {
     expect(result.current.namespace).toBeDefined();
     expect(result.current.namespace?.tableNotes).toBeUndefined();
   });
+
+  it("keys PostgreSQL completionNamespace memo unambiguously so colon-bearing scopes never collide", async () => {
+    const makeNote = (
+      id: number,
+      database: string,
+      schema: string,
+      businessNote: string,
+    ): SchemaCatalogNote => ({
+      id,
+      resourceId: 5,
+      database,
+      schema,
+      table: "orders",
+      column: "",
+      businessNote,
+      tags: [],
+      createdAt: "2026-12-17T00:00:00Z",
+      updatedAt: "2026-12-17T00:00:00Z",
+    });
+
+    const listNotes = vi.fn(async (params: { resourceId?: number; database?: string; schema?: string }) => {
+      if (params.database === "sales:west" && params.schema === "public") {
+        return { items: [makeNote(1, "sales:west", "public", "West region orders")] };
+      }
+      if (params.database === "sales" && params.schema === "west:public") {
+        return { items: [makeNote(2, "sales", "west:public", "Legacy west:public orders")] };
+      }
+      return { items: [] };
+    });
+
+    const catalog = new SchemaCatalog(
+      createFetch({
+        getObjects: async (_targetId, params) => ({
+          items: [
+            {
+              database: params.database,
+              schema: params.schema ?? "",
+              name: "orders",
+              kind: "table" as const,
+            },
+          ],
+          pageInfo: pageInfo(),
+        }),
+        listNotes,
+      }),
+    );
+
+    // Warm both colon-bearing scopes before reading either at the same catalog version
+    await catalog.ensureObjects(5, "sales:west", {
+      page: 1,
+      pageSize: COMPLETION_PAGE_SIZE,
+      schema: "public",
+    });
+    await catalog.ensureObjects(5, "sales", {
+      page: 1,
+      pageSize: COMPLETION_PAGE_SIZE,
+      schema: "west:public",
+    });
+    await catalog.ensureNotes(5, "sales:west", { schema: "public" });
+    await catalog.ensureNotes(5, "sales", { schema: "west:public" });
+
+    const versionBefore = catalog.getSnapshot();
+    const firstNs = catalog.completionNamespace(5, "sales:west", "public", true);
+    const secondNs = catalog.completionNamespace(5, "sales", "west:public", true);
+    expect(catalog.getSnapshot()).toBe(versionBefore);
+
+    expect(firstNs).not.toBe(secondNs);
+    expect(firstNs?.tableNotes?.orders?.businessNote).toBe("West region orders");
+    expect(secondNs?.tableNotes?.orders?.businessNote).toBe("Legacy west:public orders");
+  });
+
+  it("invalidates completionNamespace memo and notifies subscribers when a post-TTL note refresh fails", async () => {
+    const note: SchemaCatalogNote = {
+      id: 10,
+      resourceId: 7,
+      database: "shop",
+      schema: "public",
+      table: "orders",
+      column: "",
+      businessNote: "Stale order note",
+      tags: ["core"],
+      createdAt: "2026-12-17T00:00:00Z",
+      updatedAt: "2026-12-17T00:00:00Z",
+    };
+
+    const listNotes = vi
+      .fn<NonNullable<SchemaCatalogFetch["listNotes"]>>()
+      .mockResolvedValueOnce({ items: [note] })
+      .mockRejectedValueOnce(new Error("notes backend unavailable"));
+
+    let now = 1_700_000_000_000;
+    const dateNowSpy = vi.spyOn(Date, "now").mockImplementation(() => now);
+    try {
+      const catalog = new SchemaCatalog(createFetch({ listNotes }));
+      await catalog.ensureNotes(7, "shop", { schema: "public" });
+
+      expect(catalog.getNotes(7, "shop", "public")).toHaveLength(1);
+      expect(
+        catalog.completionNamespace(7, "shop", "public", true)?.tableNotes?.orders?.businessNote,
+      ).toBe("Stale order note");
+
+      const listener = vi.fn();
+      const unsubscribe = catalog.subscribe(listener);
+
+      // Advance past the 5-minute positive TTL and trigger a refresh that fails
+      now += 5 * 60 * 1000 + 1;
+      await catalog.ensureNotes(7, "shop", { schema: "public" });
+
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(catalog.getNotes(7, "shop", "public")).toEqual([]);
+      expect(
+        catalog.completionNamespace(7, "shop", "public", true)?.tableNotes,
+      ).toBeUndefined();
+      unsubscribe();
+    } finally {
+      dateNowSpy.mockRestore();
+    }
+  });
 });

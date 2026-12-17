@@ -93,6 +93,12 @@ export const FORBIDDEN_KEYWORDS: readonly string[] = [
 // Completion builders
 // ────────────────────────────────────────────────────────────
 
+export const DEFAULT_BUSINESS_NOTE_PREFIX = "Business note: ";
+
+export type CompletionFormatOptions = {
+  readonly businessNotePrefix?: string;
+};
+
 /**
  * Format SQL comment, team business note, and tags into a single completion info string.
  * Returns undefined when no non-empty metadata is available.
@@ -105,15 +111,17 @@ export function formatCompletionNoteInfo(
         readonly tags?: readonly string[];
       }
     | undefined,
+  options?: CompletionFormatOptions,
 ): string | undefined {
   if (!meta) return undefined;
   const comment = meta.comment?.trim() ?? "";
   const businessNote = meta.businessNote?.trim() ?? "";
   const tags = (meta.tags ?? []).map((tag) => tag.trim()).filter(Boolean);
+  const notePrefix = options?.businessNotePrefix ?? DEFAULT_BUSINESS_NOTE_PREFIX;
 
   const teamParts: string[] = [];
   if (businessNote) {
-    teamParts.push(`业务备注：${businessNote}`);
+    teamParts.push(`${notePrefix}${businessNote}`);
   }
   if (tags.length > 0) {
     teamParts.push(tags.map((tag) => `[${tag}]`).join(" "));
@@ -133,9 +141,10 @@ export function buildColumnCompletion(
   columnName: string,
   meta?: SchemaColumnNote,
   overrides?: Partial<Completion>,
+  options?: CompletionFormatOptions,
 ): Completion {
   const detail = meta?.dataType?.trim() || "column";
-  const info = formatCompletionNoteInfo(meta);
+  const info = formatCompletionNoteInfo(meta, options);
   return {
     label: columnName,
     type: "field",
@@ -154,13 +163,16 @@ export function buildKeywordCompletions(): Completion[] {
 }
 
 /** Build table/view completions from schema namespace. */
-export function buildTableCompletions(ns: SchemaNamespace): Completion[] {
+export function buildTableCompletions(
+  ns: SchemaNamespace,
+  options?: CompletionFormatOptions,
+): Completion[] {
   return ns.tables.map((t) => {
     const meta =
       ns.tableNotes && Object.hasOwn(ns.tableNotes, t.name)
         ? ns.tableNotes[t.name]
         : undefined;
-    const info = formatCompletionNoteInfo(meta);
+    const info = formatCompletionNoteInfo(meta, options);
     return {
       label: t.name,
       type: t.kind === "view" ? "view" : "table",
@@ -192,6 +204,7 @@ export async function buildColumnCompletionsForDot(
   ns: SchemaNamespace,
   fetcher: TableColumnFetcher,
   aliases?: Readonly<Record<string, string>>,
+  options?: CompletionFormatOptions,
 ): Promise<readonly Completion[]> {
   const tableName = aliases?.[prefix] ?? prefix;
   const tableColumnsMeta =
@@ -204,6 +217,8 @@ export async function buildColumnCompletionsForDot(
       tableColumnsMeta && Object.hasOwn(tableColumnsMeta, col)
         ? tableColumnsMeta[col]
         : undefined,
+      undefined,
+      options,
     );
 
   const loaded = ns.loadedColumns?.[tableName];

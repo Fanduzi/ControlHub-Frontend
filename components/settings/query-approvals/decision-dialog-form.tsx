@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { AlertCircle, Loader2 } from "lucide-react";
 
+import { AccessRequestScopeChips } from "@/components/query/access-request-scope-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
@@ -17,7 +18,6 @@ import {
   revokeQueryAccessRequest,
 } from "@/services/query-access-requests";
 import {
-  formatAccessRequestScope,
   QUERY_ACCESS_DURATION_OPTIONS,
   QUERY_DISCLOSURE_REVEAL_DURATION_OPTIONS,
   type QueryAccessDurationMinutes,
@@ -57,7 +57,6 @@ export function DecisionDialogForm({
         ? decision.request.requestedDurationMinutes
         : approvalDurationOptions[approvalDurationOptions.length - 1]!,
     );
-  const requestScope = formatAccessRequestScope(decision.request);
   const [decisionNote, setDecisionNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -141,14 +140,13 @@ export function DecisionDialogForm({
           <Badge variant="outline" className="text-[11px]">
             {t(`kind.${decision.request.kind}`)}
           </Badge>
-          {requestScope ? (
-            <span
-              data-testid="query-approval-decision-scope"
-              className="font-mono text-muted-foreground"
-            >
-              {requestScope}
-            </span>
-          ) : null}
+          <AccessRequestScopeChips
+            databaseName={decision.request.databaseName}
+            schemaName={decision.request.schemaName}
+            objectName={decision.request.objectName}
+            columnName={decision.request.columnName}
+            testId="query-approval-decision-scope"
+          />
         </div>
         <p className="text-muted-foreground">
           {t("fields.requester")}: {decision.request.requesterEmail}

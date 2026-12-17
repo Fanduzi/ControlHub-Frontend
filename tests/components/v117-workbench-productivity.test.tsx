@@ -1,10 +1,18 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CompletionContext } from "@codemirror/autocomplete";
+import { MemoryRouter, useLocation } from "react-router";
 import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const roleState = { isAdmin: true as boolean | null };
+
+vi.mock("@/app/(console)/layout", async () => {
+  const { Outlet } = await vi.importActual<typeof import("react-router")>("react-router");
+  return {
+    default: () => <Outlet />,
+  };
+});
 
 vi.mock("@/lib/auth-role", () => ({
   useAdminRole: () => roleState.isAdmin,
@@ -128,10 +136,12 @@ vi.mock("@/components/query/sql-code-editor", () => ({
   ),
 }));
 
+import { QueryAccessRequestDialog } from "@/components/query/query-access-request-dialog";
 import { QueryEditorShell } from "@/components/query/query-editor-shell";
 import { ResultTable } from "@/components/query/result-table/result-table";
 import { createSqlCompletionSource } from "@/components/query/sql-code-editor-client";
 import { QueryApprovalsPage } from "@/components/settings/query-approvals-page";
+import { AppRoutes } from "@/src/App";
 import { copyToClipboard } from "@/lib/clipboard";
 import type { SchemaNamespace } from "@/lib/query-sql-completion";
 import { SchemaCatalog } from "@/lib/schema-catalog";
@@ -258,7 +268,7 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
         },
       };
 
-      // Table completion in FROM clause
+      // Table completion in FROM clause (English default prefix)
       const tableDoc = "SELECT * FROM ord";
       const tableRes = (await createSqlCompletionSource(ns, undefined, "mysql")(
         new CompletionContext(sqlWorksheetState(tableDoc, "mysql"), tableDoc.length, true),
@@ -266,23 +276,39 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       expect(tableRes?.options.find((o) => o.label === "orders")).toMatchObject({
         label: "orders",
         detail: "table",
+        info: "Business note: 交易主表 · [核心业务]",
+      });
+
+      // Localized Chinese prefix
+      const zhTableRes = (await createSqlCompletionSource(ns, undefined, "mysql", {
+        businessNotePrefix: "业务备注：",
+      })(
+        new CompletionContext(sqlWorksheetState(tableDoc, "mysql"), tableDoc.length, true),
+      )) as { options: Array<{ label: string; detail?: string; info?: string }> } | null;
+      expect(zhTableRes?.options.find((o) => o.label === "orders")).toMatchObject({
+        label: "orders",
+        detail: "table",
         info: "业务备注：交易主表 · [核心业务]",
       });
 
       // Alias dot completion in MySQL
       const aliasDoc = "SELECT o.st FROM orders o WHERE o.st";
-      const aliasRes = (await createSqlCompletionSource(ns, undefined, "mysql")(
+      const aliasRes = (await createSqlCompletionSource(ns, undefined, "mysql", {
+        businessNotePrefix: "Business note: ",
+      })(
         new CompletionContext(sqlWorksheetState(aliasDoc, "mysql"), aliasDoc.length, true),
       )) as { options: Array<{ label: string; detail?: string; info?: string }> } | null;
       expect(aliasRes?.options.find((o) => o.label === "status")).toMatchObject({
         label: "status",
         detail: "TINYINT",
-        info: "Order lifecycle state\n业务备注：0=待支付, 1=已支付 · [核心业务]",
+        info: "Order lifecycle state\nBusiness note: 0=待支付, 1=已支付 · [核心业务]",
       });
 
       // Schema-qualified PG completion
       const pgDoc = "SELECT o.st FROM public.orders o WHERE o.st";
-      const pgRes = (await createSqlCompletionSource(ns, undefined, "postgresql")(
+      const pgRes = (await createSqlCompletionSource(ns, undefined, "postgresql", {
+        businessNotePrefix: "业务备注：",
+      })(
         new CompletionContext(sqlWorksheetState(pgDoc, "postgresql"), pgDoc.length, true),
       )) as { options: Array<{ label: string; detail?: string; info?: string }> } | null;
       expect(pgRes?.options.find((o) => o.label === "status")).toMatchObject({
@@ -329,9 +355,9 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       const cell = (r: number, c: number) => within(bodyRows[r]!).getAllByRole("cell")[c]!;
 
       // Drag from (0,0) to (1,1): values [10, 2, 20, 4] -> sum=36, avg=9, min=2, max=20
-      fireEvent.mouseDown(cell(0, 0), { button: 0 });
-      fireEvent.mouseEnter(cell(0, 1));
-      fireEvent.mouseEnter(cell(1, 1));
+      fireEvent.mouseDown(cell(0, 0), { button: 0, buttons: 1 });
+      fireEvent.mouseEnter(cell(0, 1), { buttons: 1 });
+      fireEvent.mouseEnter(cell(1, 1), { buttons: 1 });
       fireEvent.mouseUp(window);
 
       const stats = screen.getByTestId("result-selection-stats");
@@ -344,8 +370,166 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       expect(stats).toHaveTextContent("Max 20");
 
       // Post-mouseup mouseEnter must NOT mutate the rectangular selection
-      fireEvent.mouseEnter(cell(2, 2));
+      fireEvent.mouseEnter(cell(2, 2), { buttons: 1 });
       expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("4 cells (2 × 2)");
+    });
+
+    it("cancels pointer-drag selection cleanly on window.blur, pointercancel, or when buttons === 0", () => {
+      renderIntl(
+        <ResultTable
+          columns={[col("amount", "INT"), col("qty", "INT")]}
+          rows={[
+            [10, 2],
+            [20, 4],
+            [30, 6],
+          ]}
+          cellTruncated={[
+            [false, false],
+            [false, false],
+            [false, false],
+          ]}
+          exportEnabled={false}
+          pageViewEnabled
+        />,
+      );
+
+      const grid = screen.getByRole("grid");
+      const bodyRows = within(grid).getAllByRole("row").slice(1);
+      const cell = (r: number, c: number) => within(bodyRows[r]!).getAllByRole("cell")[c]!;
+
+      // 1. window.blur without mouseup stops drag tracking
+      fireEvent.mouseDown(cell(0, 0), { button: 0, buttons: 1 });
+      fireEvent.mouseEnter(cell(0, 1), { buttons: 1 });
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("2 cells (1 × 2)");
+      fireEvent.blur(window);
+      fireEvent.mouseEnter(cell(2, 1), { buttons: 1 });
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("2 cells (1 × 2)");
+
+      // 2. mouseEnter with buttons === 0 (primary button released off-window) aborts drag
+      fireEvent.mouseDown(cell(0, 0), { button: 0, buttons: 1 });
+      fireEvent.mouseEnter(cell(1, 0), { buttons: 1 });
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("2 cells (2 × 1)");
+      fireEvent.mouseEnter(cell(2, 1), { buttons: 0 });
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("2 cells (2 × 1)");
+      fireEvent.mouseEnter(cell(2, 1), { buttons: 1 });
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("2 cells (2 × 1)");
+
+      // 3. pointercancel aborts drag cleanly
+      fireEvent.mouseDown(cell(0, 0), { button: 0, buttons: 1 });
+      fireEvent.mouseEnter(cell(0, 1), { buttons: 1 });
+      fireEvent(window, new Event("pointercancel"));
+      fireEvent.mouseEnter(cell(2, 1), { buttons: 1 });
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("2 cells (1 × 2)");
+    });
+
+    it("moves focus into grid when clicking select-column so Ctrl+C, Escape, Cmd+F and Ctrl+Space work immediately", async () => {
+      const user = userEvent.setup();
+      renderIntl(
+        <ResultTable
+          columns={[col("amount", "INT"), col("memo", "VARCHAR")]}
+          rows={[
+            [10, "a"],
+            [20, "b"],
+            [30, "c"],
+          ]}
+          cellTruncated={[
+            [false, false],
+            [false, false],
+            [false, false],
+          ]}
+          exportEnabled={false}
+          pageViewEnabled
+        />,
+      );
+
+      const grid = screen.getByRole("grid");
+      const firstBodyCell = within(within(grid).getAllByRole("row")[1]!).getAllByRole("cell")[0]!;
+
+      // Clicking select-column-0 moves focus into the selected column cell
+      await user.click(screen.getByTestId("select-column-0"));
+      expect(document.activeElement).toBe(firstBodyCell);
+
+      // Ctrl+C copies the selected column immediately from the focused cell
+      fireEvent.keyDown(document.activeElement!, { key: "c", ctrlKey: true });
+      await screen.findByText("Copied");
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("10\n20\n30");
+
+      // Cmd+F immediately focuses the quick filter input
+      fireEvent.keyDown(document.activeElement!, { key: "f", metaKey: true });
+      expect(document.activeElement).toBe(screen.getByTestId("result-filter-input"));
+
+      // Re-select column and press Escape immediately to clear selection
+      await user.click(screen.getByTestId("select-column-0"));
+      expect(screen.getByTestId("result-selection-stats")).toBeInTheDocument();
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(screen.queryByTestId("result-selection-stats")).toBeNull();
+
+      // Keyboard path: Ctrl+Space from column header selects the whole column
+      const amountHeader = screen.getByRole("columnheader", { name: "amount" });
+      act(() => {
+        amountHeader.focus();
+      });
+      fireEvent.keyDown(amountHeader, { key: " ", code: "Space", ctrlKey: true });
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("Sum 60");
+    });
+
+    it("never mutates an active IS NULL filter or copies wrong rows when pressing Ctrl+F or Cmd+F", async () => {
+      const user = userEvent.setup();
+      renderIntl(
+        <ResultTable
+          columns={[col("amount", "INT"), col("memo", "VARCHAR")]}
+          rows={[
+            [10, "x"],
+            [20, null],
+            [30, null],
+          ]}
+          cellTruncated={[
+            [false, false],
+            [false, false],
+            [false, false],
+          ]}
+          exportEnabled={false}
+          pageViewEnabled
+        />,
+      );
+
+      const columnSelect = screen.getByTestId("result-filter-column");
+      const operatorSelect = screen.getByTestId("result-filter-operator");
+      await user.selectOptions(columnSelect, "1");
+      await user.selectOptions(operatorSelect, "is_null");
+
+      // Select amount column across the 2 matching rows (20, 30 -> sum 50)
+      await user.click(screen.getByTestId("select-column-0"));
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("Sum 50");
+
+      // Ctrl+F keeps IS NULL untouched, focuses operator select, and preserves filtered rows & selection
+      fireEvent.keyDown(document.activeElement!, { key: "f", ctrlKey: true });
+      expect(operatorSelect).toHaveValue("is_null");
+      expect(document.activeElement).toBe(operatorSelect);
+      expect(screen.getByTestId("result-selection-stats")).toHaveTextContent("Sum 50");
+
+      // Cmd+F also preserves IS NULL and never retargets row indices
+      const grid = screen.getByRole("grid");
+      const firstVisibleCell = within(within(grid).getAllByRole("row")[1]!).getAllByRole("cell")[0]!;
+      act(() => {
+        firstVisibleCell.focus();
+      });
+      fireEvent.keyDown(firstVisibleCell, { key: "f", metaKey: true });
+      expect(operatorSelect).toHaveValue("is_null");
+      expect(document.activeElement).toBe(operatorSelect);
+
+      // Copying after Ctrl/Cmd+F copies the filtered values 20\n30 — NEVER 10\n20
+      act(() => {
+        firstVisibleCell.focus();
+      });
+      fireEvent.keyDown(firstVisibleCell, { key: "c", ctrlKey: true });
+      await screen.findByText("Copied");
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("20\n30");
+
+      // Explicitly changing operator from is_null -> contains clears selection so stale rows cannot be copied
+      await user.selectOptions(operatorSelect, "contains");
+      expect(screen.queryByTestId("result-selection-stats")).toBeNull();
+      expect(screen.getByTestId("copy-selection")).toBeDisabled();
     });
 
     it("supports 1-click whole-column header stats while preserving header click copy and fail-closed masked/truncated refusal", async () => {
@@ -561,10 +745,15 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
         expect(screen.getByRole("grid")).toBeInTheDocument();
       });
 
-      // Active temporary plaintext grant shows amber shield pill in column header with expiry tooltip
+      // Active temporary plaintext grant shows amber shield pill in stacked sub-row with revealed-at-execution tooltip
       const revealBadge = screen.getByTestId("column-reveal-grant-badge-4");
       expect(revealBadge).toHaveTextContent("限时明文");
-      expect(revealBadge).toHaveAttribute("title", expect.stringContaining("限时明文授权中"));
+      expect(revealBadge).toHaveAttribute("title", expect.stringContaining("执行时按限时明文授权返回"));
+      const headerName = screen.getByTestId("column-header-name-4");
+      expect(headerName).toHaveTextContent("email");
+      expect(headerName).toHaveClass("min-w-0", "flex-1", "truncate");
+      expect(screen.getByTestId("column-reveal-grant-row-4")).toContainElement(revealBadge);
+      expect(screen.getByTestId("column-reveal-grant-row-4")).not.toContainElement(headerName);
 
       // ONLY `phone` (masked_no_copy + sourceTable + sourceColumn) renders inline `申请临时明文` button.
       // `secret_no_provenance` (missing provenance) and `blocked_col` (blocked) MUST NOT render it!
@@ -594,6 +783,7 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
           targetResourceId: 30,
           kind: "disclosure_reveal",
           databaseName: "shop",
+          schemaName: "",
           objectName: "customers",
           columnName: "phone",
           reason: "核对客诉工单回访号码",
@@ -606,7 +796,335 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       expect(within(notice).getByRole("link")).toHaveAttribute("href", "/settings/query-approvals");
     });
 
-    it("renders disclosure_reveal scope badge and enforces bounded 15/30/60/240 approval durations in QueryApprovalsPage", async () => {
+    it("uses canonical column.sourceDatabase for cross-DB queries and preserves verbatim quoted PG identifiers & delimited scope chips", async () => {
+      const user = userEvent.setup();
+      const target = buildReadyTarget({
+        resourceId: 31,
+        displayName: "Prod PG",
+        connectionContext: {
+          environment: "Production",
+          owner: "Platform",
+          engine: "postgresql",
+          host: "127.0.0.1",
+          port: 5432,
+        },
+        connections: [
+          {
+            database: "shop",
+            defaultSchema: "public",
+            enabled: true,
+            environmentPolicy: "all_environments",
+            runtime: "secret_resolved",
+          },
+        ],
+      });
+
+      const executeResult: QueryExecuteResponse = {
+        executionId: 5002,
+        status: "success",
+        targetResourceId: 31,
+        engine: "postgresql",
+        context: { database: "shop", schema: "public" },
+        columns: [
+          col("email", "TEXT", {
+            displayMode: "masked_no_copy",
+            copyAllowed: false,
+            sourceDatabase: "archive",
+            sourceSchema: "billing",
+            sourceTable: "customers",
+            sourceColumn: "email",
+          }),
+          col(" phone ", "TEXT", {
+            displayMode: "masked_no_copy",
+            copyAllowed: false,
+            sourceDatabase: " sales.west ",
+            sourceSchema: " public ",
+            sourceTable: " a.b ",
+            sourceColumn: " phone ",
+          }),
+        ],
+        rows: [["[MASKED]", "[MASKED]"]],
+        rowCount: 1,
+        cellTruncated: [[false, false]],
+        truncated: false,
+        durationMs: 9,
+        limitApplied: 100,
+        executedAt: "2026-12-17T12:00:00Z",
+      };
+      mockExecuteQueryTarget.mockResolvedValueOnce(executeResult);
+      mockCreateAccess
+        .mockResolvedValueOnce(
+          makeAccessRequest({
+            id: 903,
+            targetResourceId: 31,
+            databaseName: "archive",
+            schemaName: "billing",
+            objectName: "customers",
+            columnName: "email",
+            requestedDurationMinutes: 30,
+          }),
+        )
+        .mockResolvedValueOnce(
+          makeAccessRequest({
+            id: 904,
+            targetResourceId: 31,
+            databaseName: " sales.west ",
+            schemaName: " public ",
+            objectName: " a.b ",
+            columnName: " phone ",
+            requestedDurationMinutes: 30,
+          }),
+        );
+
+      renderIntl(
+        <QueryEditorShell
+          targets={[target]}
+          activeTarget={target}
+          targetSelectionVersion={1}
+          onActiveTargetChange={() => {}}
+          schemaStore={new SchemaCatalog()}
+        />,
+        "en",
+      );
+
+      await user.click(screen.getByRole("button", { name: /^Run$/ }));
+      await waitFor(() => {
+        expect(screen.getByRole("grid")).toBeInTheDocument();
+      });
+
+      const revealButtons = screen.getAllByTestId("cell-request-reveal");
+      expect(revealButtons).toHaveLength(2);
+
+      // 1. Cross-database query prefers canonical column.sourceDatabase ("archive") over browsing DB ("shop")
+      await user.click(revealButtons[0]!);
+      let dialog = await screen.findByTestId("query-access-request-dialog");
+      expect(within(dialog).getByTestId("query-access-database")).toHaveValue("archive");
+      expect(within(dialog).getByTestId("query-access-schema")).toHaveValue("billing");
+      expect(within(dialog).getByText(/Scoped strictly to your account/)).toBeVisible();
+      await user.type(within(dialog).getByTestId("query-access-reason"), "Check cross-db email");
+      await user.click(within(dialog).getByTestId("query-access-submit"));
+      await waitFor(() => {
+        expect(mockCreateAccess).toHaveBeenNthCalledWith(1, {
+          targetResourceId: 31,
+          kind: "disclosure_reveal",
+          databaseName: "archive",
+          schemaName: "billing",
+          objectName: "customers",
+          columnName: "email",
+          reason: "Check cross-db email",
+          requestedDurationMinutes: 30,
+        });
+      });
+
+      // 2. Quoted PostgreSQL identifiers preserve leading/trailing whitespace verbatim and render distinct chips
+      await user.click(revealButtons[1]!);
+      dialog = await screen.findByTestId("query-access-request-dialog");
+      expect(within(dialog).getByTestId("query-access-database")).toHaveValue(" sales.west ");
+      expect(within(dialog).getByTestId("query-access-schema")).toHaveValue(" public ");
+      expect(within(dialog).getByTestId("query-access-object")).toHaveValue(" a.b ");
+      expect(within(dialog).getByTestId("query-access-column")).toHaveValue(" phone ");
+
+      const scopeChips = within(dialog).getByTestId("query-access-reveal-scope");
+      expect(scopeChips.querySelector('[data-scope-segment="database"] code')?.textContent).toBe(
+        " sales.west ",
+      );
+      expect(scopeChips.querySelector('[data-scope-segment="schema"] code')?.textContent).toBe(
+        " public ",
+      );
+      expect(scopeChips.querySelector('[data-scope-segment="object"] code')?.textContent).toBe(
+        " a.b ",
+      );
+      expect(scopeChips.querySelector('[data-scope-segment="column"] code')?.textContent).toBe(
+        " phone ",
+      );
+
+      await user.type(within(dialog).getByTestId("query-access-reason"), "Inspect quoted column");
+      await user.click(within(dialog).getByTestId("query-access-submit"));
+      await waitFor(() => {
+        expect(mockCreateAccess).toHaveBeenNthCalledWith(2, {
+          targetResourceId: 31,
+          kind: "disclosure_reveal",
+          databaseName: " sales.west ",
+          schemaName: " public ",
+          objectName: " a.b ",
+          columnName: " phone ",
+          reason: "Inspect quoted column",
+          requestedDurationMinutes: 30,
+        });
+      });
+    });
+
+    it("requires non-empty databaseName on disclosure_reveal while keeping optional database on target_access", async () => {
+      const user = userEvent.setup();
+      const target = buildReadyTarget({ resourceId: 32, displayName: "Shop MySQL" });
+
+      renderIntl(
+        <QueryAccessRequestDialog
+          open
+          onOpenChange={() => {}}
+          fixedTarget={target}
+          defaultKind="disclosure_reveal"
+          defaultDatabaseName=""
+          defaultObjectName="customers"
+          defaultColumnName="phone"
+        />,
+        "en",
+      );
+
+      const dialog = screen.getByTestId("query-access-request-dialog");
+      // Reveal dialog labels database as required, not optional
+      expect(within(dialog).getByLabelText("Database name")).toHaveAttribute(
+        "placeholder",
+        "e.g. shop (required)",
+      );
+      await user.type(within(dialog).getByTestId("query-access-reason"), "Check ticket #123");
+      // Empty databaseName keeps submit disabled for disclosure_reveal
+      expect(within(dialog).getByTestId("query-access-submit")).toBeDisabled();
+
+      // Switching to ordinary target_access restores optional database behavior
+      await user.selectOptions(within(dialog).getByTestId("query-access-kind"), "target_access");
+      expect(within(dialog).getByLabelText("Database name (optional)")).toHaveAttribute(
+        "placeholder",
+        "Leave blank to cover the target",
+      );
+      expect(within(dialog).getByTestId("query-access-submit")).toBeEnabled();
+
+      // Switching back to disclosure_reveal requires databaseName again
+      await user.selectOptions(within(dialog).getByTestId("query-access-kind"), "disclosure_reveal");
+      expect(within(dialog).getByTestId("query-access-submit")).toBeDisabled();
+
+      await user.type(within(dialog).getByTestId("query-access-database"), "shop");
+      expect(within(dialog).getByTestId("query-access-submit")).toBeEnabled();
+    });
+
+    it("maintains reveal grant badge and inline request-reveal parity inside QueryResultTransposedView", async () => {
+      const user = userEvent.setup();
+      const onReveal = vi.fn();
+
+      renderIntl(
+        <ResultTable
+          targetId={44}
+          columns={[
+            col("email", "VARCHAR", {
+              displayMode: "raw_copy_allowed",
+              copyAllowed: true,
+              revealGrantId: 88,
+              revealGrantExpiresAt: "2026-12-17T12:30:00Z",
+            }),
+            col("phone", "VARCHAR", {
+              displayMode: "masked_no_copy",
+              copyAllowed: false,
+              sourceDatabase: "archive",
+              sourceSchema: "public",
+              sourceTable: "customers",
+              sourceColumn: " phone ",
+            }),
+            col("blocked_ssn", "VARCHAR", {
+              displayMode: "blocked",
+              copyAllowed: false,
+              sourceTable: "customers",
+              sourceColumn: "ssn",
+            }),
+          ]}
+          rows={[["alice@example.invalid", "[MASKED]", "[blocked]"]]}
+          cellTruncated={[[false, false, false]]}
+          exportEnabled={false}
+          pageViewEnabled
+          onRequestDisclosureReveal={onReveal}
+        />,
+        "zh-CN",
+      );
+
+      await user.click(screen.getByTestId("toggle-transpose-view"));
+      const transposedGrid = screen.getByTestId("result-transposed-grid");
+
+      // Revealed column badge appears in transposed Field header with revealed-at-execution tooltip
+      const transposedBadge = within(transposedGrid).getByTestId("column-reveal-grant-badge-0");
+      expect(transposedBadge).toHaveTextContent("限时明文");
+      expect(transposedBadge).toHaveAttribute(
+        "title",
+        expect.stringContaining("执行时按限时明文授权返回"),
+      );
+
+      // Masked column with provenance renders inline reveal trigger (blocked column does not)
+      const revealButtons = within(transposedGrid).getAllByTestId("cell-request-reveal");
+      expect(revealButtons).toHaveLength(1);
+      expect(revealButtons[0]).toHaveTextContent("申请临时明文");
+
+      await user.click(revealButtons[0]!);
+      expect(onReveal).toHaveBeenCalledWith({
+        targetResourceId: 44,
+        databaseName: "archive",
+        schemaName: "public",
+        objectName: "customers",
+        columnName: " phone ",
+      });
+    });
+
+    it("blocks CSV/JSON/Markdown local page downloads when any column has revealGrantId > 0 while keeping cell copy available", async () => {
+      const user = userEvent.setup();
+      renderIntl(
+        <ResultTable
+          columns={[
+            col("id", "BIGINT"),
+            col("email", "VARCHAR", {
+              displayMode: "raw_copy_allowed",
+              copyAllowed: true,
+              revealGrantId: 88,
+              revealGrantExpiresAt: "2026-12-17T12:30:00Z",
+            }),
+          ]}
+          rows={[[1, "alice@example.invalid"]]}
+          cellTruncated={[[false, false]]}
+          exportEnabled
+          pageViewEnabled
+        />,
+        "en",
+      );
+
+      const csvBtn = screen.getByTestId("export-csv");
+      const jsonBtn = screen.getByTestId("export-json");
+      const mdBtn = screen.getByTestId("export-markdown");
+      expect(csvBtn).toBeDisabled();
+      expect(jsonBtn).toBeDisabled();
+      expect(mdBtn).toBeDisabled();
+      expect(csvBtn).toHaveAttribute("title", expect.stringContaining("temporary plaintext reveal"));
+      expect(jsonBtn).toHaveAttribute("title", expect.stringContaining("temporary plaintext reveal"));
+      expect(mdBtn).toHaveAttribute("title", expect.stringContaining("temporary plaintext reveal"));
+      expect(screen.getByTestId("reveal-export-blocked-notice")).toHaveTextContent(
+        /Copying individual cells remains available/,
+      );
+
+      // Ordinary clipboard copy of revealed plaintext cell remains enabled
+      const revealedCell = screen.getByRole("cell", { name: "alice@example.invalid" });
+      await user.click(revealedCell);
+      await user.click(screen.getByTestId("copy-selection"));
+      expect(mockCopyToClipboard).toHaveBeenCalledWith("alice@example.invalid");
+    });
+
+    it("redirects /query-access cleanly to /settings/query-approvals", async () => {
+      mockListAccess.mockResolvedValue({ items: [] });
+      function LocationDisplay() {
+        const loc = useLocation();
+        return <div data-testid="current-pathname">{loc.pathname}</div>;
+      }
+      render(
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/query-access"]}>
+            <AppRoutes />
+            <LocationDisplay />
+          </MemoryRouter>
+        </IntlProvider>,
+      );
+
+      await waitFor(() => {
+        expect(screen.getByTestId("current-pathname")).toHaveTextContent(
+          "/settings/query-approvals",
+        );
+      });
+    });
+
+    it("renders disclosure_reveal delimited scope chips and enforces bounded 15/30/60/240 approval durations in QueryApprovalsPage", async () => {
       const user = userEvent.setup();
       roleState.isAdmin = true;
 
@@ -614,10 +1132,10 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
         id: 951,
         kind: "disclosure_reveal",
         targetEngine: "postgresql",
-        databaseName: "app",
+        databaseName: "a.b",
         schemaName: "public",
-        objectName: "customers",
-        columnName: "phone",
+        objectName: "c",
+        columnName: " phone ",
         requestedDurationMinutes: 30,
       });
       const activeReveal = makeAccessRequest({
@@ -645,16 +1163,18 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
 
       const row = await screen.findByTestId("query-approval-row-951");
       expect(within(row).getByText("临时明文查看")).toBeVisible();
-      expect(within(row).getByTestId("query-approval-scope-951")).toHaveTextContent(
-        "app.public.customers.phone",
-      );
+      const rowScope = within(row).getByTestId("query-approval-scope-951");
+      expect(rowScope.querySelector('[data-scope-segment="database"] code')?.textContent).toBe("a.b");
+      expect(rowScope.querySelector('[data-scope-segment="schema"] code')?.textContent).toBe("public");
+      expect(rowScope.querySelector('[data-scope-segment="object"] code')?.textContent).toBe("c");
+      expect(rowScope.querySelector('[data-scope-segment="column"] code')?.textContent).toBe(" phone ");
       expect(within(row).getByText(/30 分钟/)).toBeVisible();
 
       // Open Approve dialog: duration picker is bounded to <= requestedDurationMinutes (15, 30)
       await user.click(within(row).getByTestId("query-approval-approve-951"));
-      expect(screen.getByTestId("query-approval-decision-scope")).toHaveTextContent(
-        "app.public.customers.phone",
-      );
+      const decisionScope = screen.getByTestId("query-approval-decision-scope");
+      expect(decisionScope.querySelector('[data-scope-segment="database"] code')?.textContent).toBe("a.b");
+      expect(decisionScope.querySelector('[data-scope-segment="column"] code')?.textContent).toBe(" phone ");
       const approveDuration = screen.getByTestId("query-approval-duration");
       const approveValues = Array.from(approveDuration.querySelectorAll("option")).map((o) => o.value);
       expect(approveValues).toEqual(["15", "30"]);

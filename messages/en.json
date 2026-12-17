@@ -2618,7 +2618,8 @@
       "closeOtherTabs": "Close other tabs",
       "closeTabsToRight": "Close tabs to the right",
       "closeManyTitle": "Close multiple worksheets?",
-      "closeManyDescription": "{count} worksheet(s) have unsaved changes. Closing them will discard those drafts."
+      "closeManyDescription": "{count} worksheet(s) have unsaved changes. Closing them will discard those drafts.",
+      "completionBusinessNotePrefix": "Business note: "
     },
     "workspace": {
       "reload": "Reload workspace",
@@ -2695,6 +2696,10 @@
       "exportCsvBlocked": "CSV export unavailable: the current page contains protected, masked, truncated, or invalid values",
       "exportJsonBlocked": "JSON export unavailable: the current page contains protected, truncated, or invalid values",
       "exportMarkdownBlocked": "Markdown export unavailable: the current page contains protected, truncated, or invalid values",
+      "exportCsvBlockedReveal": "CSV download unavailable: results containing temporary plaintext reveal cannot be exported",
+      "exportJsonBlockedReveal": "JSON download unavailable: results containing temporary plaintext reveal cannot be exported",
+      "exportMarkdownBlockedReveal": "Markdown download unavailable: results containing temporary plaintext reveal cannot be exported",
+      "revealExportBlockedNotice": "Local CSV/JSON/Markdown downloads are disabled because this result includes temporary plaintext reveal columns. Copying individual cells remains available.",
       "maskedBadge": "Masked",
       "blockedBadge": "Blocked",
       "viewCellValue": "View value",
@@ -2845,8 +2850,8 @@
       "requestReveal": "Request reveal",
       "requestRevealFor": "Request temporary plaintext for {name}",
       "revealGrantActiveBadge": "Temp plaintext",
-      "revealGrantExpiresTooltip": "Temporary plaintext active · Expires {expiresAt}",
-      "revealGrantActiveTooltip": "Audited temporary plaintext grant active",
+      "revealGrantExpiresTooltip": "Revealed at execution under a temporary plaintext grant · Grant expires {expiresAt}",
+      "revealGrantActiveTooltip": "Revealed at execution under an audited temporary plaintext grant",
       "revealRequestSubmitted": "Temporary plaintext reveal request submitted. Re-run the query after approval.",
       "dismissNotice": "Dismiss"
     },
@@ -4165,13 +4170,16 @@
       "kindLabel": "Request type",
       "databaseLabel": "Database name (optional)",
       "databasePlaceholder": "Leave blank to cover the target",
+      "revealDatabaseLabel": "Database name",
+      "revealDatabasePlaceholder": "e.g. shop (required)",
+      "revealDatabaseRequired": "Enter the database name before submitting.",
       "durationLabel": "Requested duration",
       "reasonLabel": "Business reason",
       "reasonPlaceholder": "Explain why access or export exception is needed…",
       "reasonRequired": "Enter a reason before submitting.",
       "targetRequired": "Select a target before submitting.",
       "revealTitle": "Request temporary plaintext reveal",
-      "revealDescription": "Request a time-bounded, audited temporary plaintext grant for a masked column. Scoped strictly to your session and automatically re-masked on expiry.",
+      "revealDescription": "Request a time-bounded, audited temporary plaintext grant for a masked column. Scoped strictly to your account; new queries after expiry or revocation return masked values again.",
       "revealScopeLabel": "Target column",
       "schemaLabel": "Schema (optional)",
       "schemaPlaceholder": "e.g. public (PG)",
@@ -4204,6 +4212,12 @@
       "confirmReject": "Confirm rejection",
       "confirmRevoke": "Confirm revocation",
       "submitting": "Submitting…"
+    },
+    "scopeSegments": {
+      "database": "DB",
+      "schema": "Schema",
+      "object": "Table",
+      "column": "Column"
     },
     "agentOriginBadge": "Agent-origin"
   },

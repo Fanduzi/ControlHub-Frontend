@@ -486,7 +486,7 @@ describe("business notes & DB comment enrichment (v1.17.0)", () => {
       label: "orders",
       type: "table",
       detail: "table",
-      info: "业务备注：核心交易订单主表，按月归档 · [核心业务] [交易]",
+      info: "Business note: 核心交易订单主表，按月归档 · [核心业务] [交易]",
     });
     expect(view).toMatchObject({
       label: "v_active_orders",
@@ -494,6 +494,12 @@ describe("business notes & DB comment enrichment (v1.17.0)", () => {
       detail: "view",
     });
     expect(view?.info).toBeUndefined();
+
+    // Localized Chinese prefix
+    const zhCompletions = buildTableCompletions(ns, { businessNotePrefix: "业务备注：" });
+    expect(zhCompletions.find((c) => c.label === "orders")).toMatchObject({
+      info: "业务备注：核心交易订单主表，按月归档 · [核心业务] [交易]",
+    });
   });
 
   it("enriches column completions for table. and alias. with dataType, SQL comment, businessNote, and tags", async () => {
@@ -529,13 +535,13 @@ describe("business notes & DB comment enrichment (v1.17.0)", () => {
       label: "status",
       type: "field",
       detail: "TINYINT",
-      info: "Order status code\n业务备注：0=待支付, 1=已支付, 2=已退款 · [核心业务]",
+      info: "Order status code\nBusiness note: 0=待支付, 1=已支付, 2=已退款 · [核心业务]",
     });
     expect(totalOpt).toMatchObject({
       label: "total_cents",
       type: "field",
       detail: "column",
-      info: "业务备注：订单总金额（分）",
+      info: "Business note: 订单总金额（分）",
     });
   });
 
@@ -553,7 +559,9 @@ describe("business notes & DB comment enrichment (v1.17.0)", () => {
       },
     };
     const fetcher = vi.fn(async () => ["status", "created_at"]);
-    const cols = await buildColumnCompletionsForDot("orders", ns, fetcher);
+    const cols = await buildColumnCompletionsForDot("orders", ns, fetcher, undefined, {
+      businessNotePrefix: "业务备注：",
+    });
     expect(cols.find((c) => c.label === "status")).toMatchObject({
       label: "status",
       detail: "column",

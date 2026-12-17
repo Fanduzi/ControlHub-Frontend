@@ -49,19 +49,51 @@ export function durationOptionsForKind(
     : QUERY_ACCESS_DURATION_OPTIONS;
 }
 
+export type AccessRequestScopeSegmentKind =
+  | "database"
+  | "schema"
+  | "object"
+  | "column";
+
+export type AccessRequestScopeSegment = {
+  readonly kind: AccessRequestScopeSegmentKind;
+  readonly value: string;
+};
+
+/**
+ * Return ordered non-empty scope segments preserving exact verbatim identifier
+ * values (including leading/trailing whitespace and dots).
+ */
+export function getAccessRequestScopeSegments(scope: {
+  readonly databaseName?: string;
+  readonly schemaName?: string;
+  readonly objectName?: string;
+  readonly columnName?: string;
+}): AccessRequestScopeSegment[] {
+  const segments: AccessRequestScopeSegment[] = [];
+  if (scope.databaseName !== undefined && scope.databaseName.length > 0) {
+    segments.push({ kind: "database", value: scope.databaseName });
+  }
+  if (scope.schemaName !== undefined && scope.schemaName.length > 0) {
+    segments.push({ kind: "schema", value: scope.schemaName });
+  }
+  if (scope.objectName !== undefined && scope.objectName.length > 0) {
+    segments.push({ kind: "object", value: scope.objectName });
+  }
+  if (scope.columnName !== undefined && scope.columnName.length > 0) {
+    segments.push({ kind: "column", value: scope.columnName });
+  }
+  return segments;
+}
+
 export function formatAccessRequestScope(scope: {
   readonly databaseName?: string;
   readonly schemaName?: string;
   readonly objectName?: string;
   readonly columnName?: string;
 }): string {
-  return [
-    scope.databaseName?.trim(),
-    scope.schemaName?.trim(),
-    scope.objectName?.trim(),
-    scope.columnName?.trim(),
-  ]
-    .filter((segment): segment is string => Boolean(segment))
+  return getAccessRequestScopeSegments(scope)
+    .map((segment) => segment.value)
     .join(".");
 }
 
@@ -80,9 +112,9 @@ export type QueryAccessRequest = {
   targetDisplayName: string;
   targetEngine: string;
   databaseName: string;
-  schemaName?: string;
-  objectName?: string;
-  columnName?: string;
+  schemaName: string;
+  objectName: string;
+  columnName: string;
   requesterUserId: number;
   requesterEmail: string;
   actorMachinePrincipalId?: number | null;
@@ -112,16 +144,28 @@ export type QueryAccessRequestListParams = {
   targetResourceId?: number;
 };
 
-export type CreateQueryAccessRequestInput = {
+export type CreateStandardQueryAccessRequestInput = {
   targetResourceId: number;
-  kind: QueryAccessRequestKind;
+  kind: "target_access" | "export_exception";
   databaseName?: string;
-  schemaName?: string;
-  objectName?: string;
-  columnName?: string;
   reason: string;
-  requestedDurationMinutes: QueryAccessDurationMinutes;
+  requestedDurationMinutes: QueryAccessStandardDurationMinutes;
 };
+
+export type CreateDisclosureRevealRequestInput = {
+  targetResourceId: number;
+  kind: "disclosure_reveal";
+  databaseName: string;
+  schemaName?: string;
+  objectName: string;
+  columnName: string;
+  reason: string;
+  requestedDurationMinutes: QueryDisclosureRevealDurationMinutes;
+};
+
+export type CreateQueryAccessRequestInput =
+  | CreateStandardQueryAccessRequestInput
+  | CreateDisclosureRevealRequestInput;
 
 export type ApproveQueryAccessRequestInput = {
   approvedDurationMinutes?: QueryAccessDurationMinutes;

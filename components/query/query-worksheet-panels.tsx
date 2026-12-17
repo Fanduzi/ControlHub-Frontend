@@ -497,6 +497,14 @@ export function ReadyWorksheet({
           height={editorHeight}
           schemaNamespace={engine === "clickhouse" ? clickHouseNamespace : namespace}
           columnFetcher={engine === "clickhouse" ? undefined : columnFetcher}
+          completionScopeKey={JSON.stringify([
+            targetId,
+            engine ?? "",
+            completionDatabase ?? "",
+            engine === "postgresql" ? (activeSchema ?? "") : "",
+            engine === "clickhouse" ? (clickHouseGeneration ?? "") : "",
+          ])}
+          businessNotePrefix={t("editor.completionBusinessNotePrefix")}
           onRunScopeChange={setRunScope}
           onStatementPositionChange={setStatementPosition}
         />

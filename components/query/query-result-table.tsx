@@ -198,10 +198,10 @@ export function ExecuteResult({
             ? (target) =>
                 onRequestDisclosureReveal({
                   targetResourceId: safeResult.targetResourceId,
-                  ...(safeResult.context?.database
+                  ...(safeResult.context?.database && safeResult.context.database.length > 0
                     ? { databaseName: safeResult.context.database }
                     : {}),
-                  ...(safeResult.context?.schema
+                  ...(safeResult.context?.schema && safeResult.context.schema.length > 0
                     ? { schemaName: safeResult.context.schema }
                     : {}),
                   ...target,

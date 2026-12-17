@@ -26,6 +26,19 @@ function normalizeBoundedText(
   return Array.from(value.trim()).slice(0, maxLength).join("");
 }
 
+/**
+ * Bound a SQL identifier to max runes without trimming leading or trailing
+ * whitespace, preserving verbatim quoted identifiers such as PostgreSQL
+ * `" phone "`.
+ */
+function boundVerbatimIdentifier(
+  value: string | undefined,
+  maxLength: number,
+): string {
+  if (!value) return "";
+  return Array.from(value).slice(0, maxLength).join("");
+}
+
 function buildListPath(params: QueryAccessRequestListParams = {}): string {
   const searchParams = new URLSearchParams();
   if (params.scope) {
@@ -62,25 +75,50 @@ export function createQueryAccessRequest(
   input: CreateQueryAccessRequestInput,
   options?: RequestOptions,
 ): Promise<QueryAccessRequest> {
-  const databaseName = normalizeBoundedText(
-    input.databaseName,
-    MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH,
-  );
-  const schemaName = normalizeBoundedText(
-    input.schemaName,
-    MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
-  );
-  const objectName = normalizeBoundedText(
-    input.objectName,
-    MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
-  );
-  const columnName = normalizeBoundedText(
-    input.columnName,
-    MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
-  );
   const reason = normalizeBoundedText(
     input.reason,
     MAX_QUERY_ACCESS_REASON_LENGTH,
+  );
+
+  if (input.kind === "disclosure_reveal") {
+    const databaseName = boundVerbatimIdentifier(
+      input.databaseName,
+      MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH,
+    );
+    const schemaName = boundVerbatimIdentifier(
+      input.schemaName,
+      MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
+    );
+    const objectName = boundVerbatimIdentifier(
+      input.objectName,
+      MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
+    );
+    const columnName = boundVerbatimIdentifier(
+      input.columnName,
+      MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
+    );
+
+    const body: Record<string, unknown> = {
+      targetResourceId: input.targetResourceId,
+      kind: input.kind,
+      databaseName,
+      schemaName,
+      objectName,
+      columnName,
+      reason,
+      requestedDurationMinutes: input.requestedDurationMinutes,
+    };
+
+    return apiClient<QueryAccessRequest>("/query-access-requests", {
+      method: "POST",
+      body: JSON.stringify(body),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    });
+  }
+
+  const databaseName = normalizeBoundedText(
+    input.databaseName,
+    MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH,
   );
 
   const body: Record<string, unknown> = {
@@ -91,15 +129,6 @@ export function createQueryAccessRequest(
   };
   if (databaseName) {
     body.databaseName = databaseName;
-  }
-  if (schemaName) {
-    body.schemaName = schemaName;
-  }
-  if (objectName) {
-    body.objectName = objectName;
-  }
-  if (columnName) {
-    body.columnName = columnName;
   }
 
   return apiClient<QueryAccessRequest>("/query-access-requests", {

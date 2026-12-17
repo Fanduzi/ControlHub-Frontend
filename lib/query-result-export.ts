@@ -3,15 +3,33 @@ import type { QueryResultCellValue, QueryResultColumn } from "@/types/query-exec
 const REFUSAL = "Cannot export result";
 
 /**
+ * Returns true when any delivered column was elevated to plaintext via a
+ * temporary `disclosure_reveal` grant. Temporary plaintext is strictly
+ * excluded from local CSV/JSON/Markdown page exports.
+ */
+export function hasTemporaryRevealGrant(
+  columns: readonly QueryResultColumn[],
+): boolean {
+  return (
+    Array.isArray(columns) &&
+    columns.some(
+      (column) =>
+        typeof column?.revealGrantId === "number" && column.revealGrantId > 0,
+    )
+  );
+}
+
+/**
  * Whole-page export eligibility, mirroring the backend DecideCSVExport
  * contract: every delivered column must be raw_copy_allowed with
- * copyAllowed=true; the truncation matrix is required evidence for a
- * non-empty page (a zero-row page may carry a null/undefined or empty matrix,
- * while a residual non-empty matrix is corrupt evidence); every row must be
- * exactly column-width with JSON-safe scalar cells; and no delivered cell may
- * be truncated. There is no masked/blocked placeholder export and no
- * tolerance for missing or surplus cells — structural gaps refuse the whole
- * page rather than degrade into unchecked output.
+ * copyAllowed=true and must NOT carry an active temporary disclosure_reveal
+ * grant; the truncation matrix is required evidence for a non-empty page (a
+ * zero-row page may carry a null/undefined or empty matrix, while a residual
+ * non-empty matrix is corrupt evidence); every row must be exactly
+ * column-width with JSON-safe scalar cells; and no delivered cell may be
+ * truncated. There is no masked/blocked placeholder export and no tolerance
+ * for missing or surplus cells — structural gaps refuse the whole page rather
+ * than degrade into unchecked output.
  */
 export function assertQueryResultExportable(
   columns: readonly QueryResultColumn[],
@@ -24,6 +42,9 @@ export function assertQueryResultExportable(
   for (const column of columns) {
     if (column?.displayMode !== "raw_copy_allowed" || column?.copyAllowed !== true) {
       throw new Error(`${REFUSAL}: a column is not copyable`);
+    }
+    if (typeof column.revealGrantId === "number" && column.revealGrantId > 0) {
+      throw new Error(`${REFUSAL}: temporary plaintext reveal results cannot be exported`);
     }
     if (typeof column.name !== "string" || column.name.length === 0) {
       throw new Error(`${REFUSAL}: invalid column name`);
