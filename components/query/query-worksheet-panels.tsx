@@ -1,7 +1,8 @@
 "use client";
 
-import { lazy, Suspense, useRef, useState } from "react";
+import { lazy, Suspense, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
+import { TriangleAlert } from "lucide-react";
 import { useTranslations } from "use-intl";
 import type { EditorView } from "@codemirror/view";
 
@@ -26,6 +27,10 @@ import {
   QUERY_RESULT_PAGE_SIZES,
   type QueryEditorThemePreference,
 } from "@/lib/query-editor-preferences";
+import {
+  normalizeExecuteResponse,
+  type NormalizedExecuteResponse,
+} from "@/lib/query-result-envelope";
 import type { SchemaNamespace } from "@/lib/query-sql-completion";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
 import type { SqlStatementPosition, WorksheetRunScope } from "@/lib/sql-run-scope";
@@ -42,6 +47,7 @@ import type {
 import type { QueryExecuteError } from "@/services/query-executions";
 import type { QueryExecutePaginationResponse, QueryExecuteResponse } from "@/types/query-execution";
 import type { QuerySavedStatementParameterDefinition } from "@/types/query-saved-statement";
+import type { RedisKeyObservation } from "./redis-workbench-helper";
 import {
   getEngineQuickSnippets,
   type EngineQuickSnippet,
@@ -70,6 +76,18 @@ const ClickHouseWorkbenchHelper = lazy(() =>
   })),
 );
 
+function hasRedisStructuredShape(result: NormalizedExecuteResponse): boolean {
+  const colNames = result.columns.map((c) => c.name.toLowerCase());
+  if (colNames.includes("field") && colNames.includes("value")) return true;
+  if (colNames.includes("index") && colNames.includes("value")) return true;
+  if (colNames.includes("rank") && colNames.includes("member")) return true;
+  if (colNames.length === 1 && colNames[0] === "member") return true;
+  if (colNames.includes("duration_us") && colNames.includes("command_name")) {
+    return false;
+  }
+  return colNames.includes("value");
+}
+
 export {
   ExecuteErrorPanel,
   getEngineQuickSnippets,
@@ -82,6 +100,7 @@ export {
 export function ReadyWorksheet({
   worksheetId,
   statement,
+  executedStatement,
   onStatementChange,
   parameters,
   parameterValues,
@@ -142,6 +161,7 @@ export function ReadyWorksheet({
 }: {
   worksheetId: string;
   statement: string;
+  executedStatement?: string | null;
   onStatementChange: (value: string) => void;
   parameters: readonly QuerySavedStatementParameterDefinition[];
   parameterValues: Record<string, string>;
@@ -225,11 +245,22 @@ export function ReadyWorksheet({
   const [maxRowsDraft, setMaxRowsDraft] = useState(() => String(maxRows));
   const [draftSource, setDraftSource] = useState({ worksheetId, maxRows });
   const [statementPosition, setStatementPosition] = useState<SqlStatementPosition | null>(null);
-  const [helperScope, setHelperScope] = useState({ worksheetId, engine });
+  const [helperScope, setHelperScope] = useState({ worksheetId, targetId, engine });
   const [redisStructuredView, setRedisStructuredView] = useState(false);
   const [mongoViewMode, setMongoViewMode] = useState<"table" | "tree">("table");
-  if (helperScope.worksheetId !== worksheetId || helperScope.engine !== engine) {
-    setHelperScope({ worksheetId, engine });
+  // Lifted above the conditional `result &&` unmount boundary so observed Redis
+  // TYPE/TTL snapshots survive the loading transition within the same worksheet
+  // and target, without ever leaking across worksheets or targets.
+  const redisObservationStoreRef = useRef<Map<string, RedisKeyObservation>>(
+    new Map(),
+  );
+  const recordedRedisExecsRef = useRef<Set<string>>(new Set());
+  if (
+    helperScope.worksheetId !== worksheetId ||
+    helperScope.targetId !== targetId ||
+    helperScope.engine !== engine
+  ) {
+    setHelperScope({ worksheetId, targetId, engine });
     setRedisStructuredView(false);
     setMongoViewMode("table");
   }
@@ -245,6 +276,17 @@ export function ReadyWorksheet({
   const redis = engine === "redis";
   const mongo = engine === "mongodb";
   const clickhouse = engine === "clickhouse";
+  const normalizedResultEnvelope = useMemo(
+    () => (result ? normalizeExecuteResponse(result) : null),
+    [result],
+  );
+  const safeResult = normalizedResultEnvelope?.ok
+    ? normalizedResultEnvelope.response
+    : null;
+  const redisShowingStructured =
+    redis &&
+    redisStructuredView &&
+    Boolean(safeResult && hasRedisStructuredShape(safeResult));
   const quickSnippets = getEngineQuickSnippets(engine);
   const canRun = runEnabled && (redis || draftResult.valid);
   const statementLabel = t(redis ? "editor.redisCommandLabel" : "editor.statementLabel");
@@ -557,18 +599,37 @@ export function ReadyWorksheet({
               schema={errorScope ? errorScope.schema : activeSchema}
               templateMode={templateMode}
             />
-          ) : result ? (
+          ) : result && normalizedResultEnvelope && !normalizedResultEnvelope.ok ? (
+            <div
+              role="alert"
+              data-testid="result-envelope-error"
+              className="rounded-lg border border-rose-500/40 bg-rose-500/5 p-3"
+            >
+              <p className="flex items-center gap-2 text-sm font-semibold text-rose-800 dark:text-rose-300">
+                <TriangleAlert className="size-4 shrink-0" aria-hidden />
+                {t("error.internal_error")}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                <span className="font-medium">{t("error.detailLabel")}: </span>
+                {normalizedResultEnvelope.error}
+              </p>
+            </div>
+          ) : safeResult ? (
             <>
               {redis ? (
                 <Suspense fallback={null}>
                   <div className="mb-2">
                     <RedisWorkbenchHelper
                       section="result"
+                      worksheetId={worksheetId}
                       statement={statement}
+                      executedStatement={executedStatement ?? null}
                       onStatementChange={onStatementChange}
-                      result={result}
+                      result={safeResult}
                       targetId={targetId}
-                      structuredViewOpen={redisStructuredView}
+                      observationStore={redisObservationStoreRef.current}
+                      recordedExecutions={recordedRedisExecsRef.current}
+                      structuredViewOpen={redisShowingStructured}
                       onStructuredViewOpenChange={setRedisStructuredView}
                     />
                   </div>
@@ -580,7 +641,7 @@ export function ReadyWorksheet({
                       section="result"
                       statement={statement}
                       onStatementChange={onStatementChange}
-                      result={result}
+                      result={safeResult}
                       viewMode={mongoViewMode}
                       onViewModeChange={setMongoViewMode}
                     />
@@ -592,16 +653,16 @@ export function ReadyWorksheet({
                     <ClickHouseWorkbenchHelper
                       section="profile"
                       onStatementChange={onStatementChange}
-                      result={result}
-                      resultPagination={resultPagination ?? result.pagination ?? null}
+                      result={safeResult}
+                      resultPagination={resultPagination ?? safeResult.pagination ?? null}
                       clickHouseGeneration={clickHouseGeneration}
                     />
                   </div>
                 </Suspense>
               ) : null}
-              {!(redis && redisStructuredView) && !(mongo && mongoViewMode === "tree") ? (
+              {!redisShowingStructured && !(mongo && mongoViewMode === "tree") ? (
                 <ExecuteResult
-                  result={result}
+                  result={safeResult}
                   exportEnabled={exportEnabled}
                   resultDiffContext={resultDiffContext}
                   navigationCapability={

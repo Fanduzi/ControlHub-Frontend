@@ -1,7 +1,14 @@
 "use client";
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronsUpDown, Database, Loader2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  ChevronsUpDown,
+  Database,
+  Loader2,
+  X,
+} from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -34,7 +41,7 @@ import { localizeResourceType } from "@/lib/resource-summary";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import { createChange, patchChange } from "@/services/changes";
-import { listResources } from "@/services/resources";
+import { getResourceById, listResources } from "@/services/resources";
 import type {
   ChangeExecutionKind,
   ChangeRequest,
@@ -118,6 +125,12 @@ export function ChangeFormDialog({
   const [resourceId, setResourceId] = useState("");
   const [selectedResourceRecord, setSelectedResourceRecord] =
     useState<Resource | null>(null);
+  const [resolvingResourceId, setResolvingResourceId] = useState<string | null>(
+    null,
+  );
+  const [unresolvedResourceId, setUnresolvedResourceId] = useState<
+    string | null
+  >(null);
   const [resourcePickerOpen, setResourcePickerOpen] = useState(false);
   const [resourceQuery, setResourceQuery] = useState("");
   const [remoteResources, setRemoteResources] = useState<Resource[]>([]);
@@ -148,6 +161,8 @@ export function ChangeFormDialog({
     setResourcePickerOpen(false);
     setResourceQuery("");
     setRemoteResources([]);
+    setResolvingResourceId(null);
+    setUnresolvedResourceId(null);
     if (!open) return;
     setFormError(null);
     if (editing) {
@@ -296,6 +311,62 @@ export function ChangeFormDialog({
       null
     );
   }, [resourceId, selectedResourceRecord, resources, remoteResources]);
+
+  // Resolve a prefilled or saved resourceId absent from the initial page of 100 resources.
+  useEffect(() => {
+    if (!open || !resourceId || selectedResource) {
+      setResolvingResourceId(null);
+      if (!resourceId || selectedResource) {
+        setUnresolvedResourceId(null);
+      }
+      return;
+    }
+    const numericId = Number(resourceId);
+    if (!Number.isSafeInteger(numericId) || numericId <= 0) {
+      setResolvingResourceId(null);
+      setUnresolvedResourceId(resourceId);
+      return;
+    }
+
+    let cancelled = false;
+    const token = openTokenRef.current;
+    setResolvingResourceId(resourceId);
+    setUnresolvedResourceId(null);
+
+    void getResourceById(numericId)
+      .then((detail) => {
+        if (cancelled || openTokenRef.current !== token) return;
+        if (detail?.resource) {
+          setSelectedResourceRecord(detail.resource);
+          setUnresolvedResourceId(null);
+        } else {
+          setUnresolvedResourceId(resourceId);
+        }
+      })
+      .catch(() => {
+        if (cancelled || openTokenRef.current !== token) return;
+        setUnresolvedResourceId(resourceId);
+      })
+      .finally(() => {
+        if (!cancelled && openTokenRef.current === token) {
+          setResolvingResourceId(null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [open, resourceId, selectedResource]);
+
+  const isResolvingSelectedResource =
+    Boolean(resourceId) &&
+    !selectedResource &&
+    resolvingResourceId === resourceId;
+  const isUnresolvedSelectedResource =
+    Boolean(resourceId) &&
+    !selectedResource &&
+    !isResolvingSelectedResource &&
+    unresolvedResourceId === resourceId;
 
   function handleDialogOpenChange(
     nextOpen: boolean,
@@ -680,6 +751,30 @@ export function ChangeFormDialog({
                                 selectedResource.name}
                             </span>
                           </>
+                        ) : isResolvingSelectedResource ? (
+                          <span
+                            data-testid="change-resource-resolving"
+                            className="inline-flex items-center gap-1.5 font-mono text-foreground"
+                          >
+                            <Loader2
+                              className="size-3 shrink-0 animate-spin text-muted-foreground"
+                              aria-hidden
+                            />
+                            <span>#{resourceId}</span>
+                          </span>
+                        ) : resourceId ? (
+                          <span
+                            data-testid="change-resource-unresolved-label"
+                            className="inline-flex items-center gap-1.5 truncate font-mono text-amber-800 dark:text-amber-300"
+                          >
+                            <AlertTriangle
+                              className="size-3.5 shrink-0"
+                              aria-hidden
+                            />
+                            <span className="truncate">
+                              {t("unresolvedResourceLabel", { id: resourceId })}
+                            </span>
+                          </span>
                         ) : (
                           <span className="text-muted-foreground">
                             {isSqlChangeType
@@ -795,12 +890,29 @@ export function ChangeFormDialog({
                       onClick={() => {
                         setResourceId("");
                         setSelectedResourceRecord(null);
+                        setResolvingResourceId(null);
+                        setUnresolvedResourceId(null);
                       }}
                     >
                       <X className="size-3.5" aria-hidden />
                     </Button>
                   ) : null}
                 </div>
+                {isUnresolvedSelectedResource ? (
+                  <p
+                    role="alert"
+                    data-testid="change-resource-unresolved-warning"
+                    className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+                  >
+                    <AlertTriangle
+                      className="mt-0.5 size-3.5 shrink-0"
+                      aria-hidden
+                    />
+                    <span>
+                      {t("unresolvedResourceWarning", { id: resourceId })}
+                    </span>
+                  </p>
+                ) : null}
               </div>
 
               <div className="space-y-1.5">

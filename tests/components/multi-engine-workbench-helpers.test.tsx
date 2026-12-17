@@ -43,9 +43,11 @@ import {
   buildRedisCommandTemplate,
   extractRedisKeyFromStatement,
   formatRedisTtl,
+  hasUnsafeJsonNumber,
   RedisWorkbenchHelper,
 } from "@/components/query/redis-workbench-helper";
 import { SchemaCatalog } from "@/lib/schema-catalog";
+import { WorksheetSession } from "@/lib/worksheet-session";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 import type { QueryExecuteResponse } from "@/types/query-execution";
@@ -120,6 +122,10 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
         "session:user:42",
       );
       expect(extractRedisKeyFromStatement("SLOWLOG GET 10")).toBeNull();
+      // Backend redisKeyPattern rejects dotted keys such as order.1
+      expect(extractRedisKeyFromStatement("GET order.1")).toBeNull();
+      expect(extractRedisKeyFromStatement("order.1")).toBeNull();
+      expect(buildRedisCommandTemplate("GET", "order.1")).toBe("GET <key>");
       expect(buildRedisCommandTemplate("ZRANGE", "lb:daily")).toBe(
         "ZRANGE lb:daily 0 19 WITHSCORES",
       );
@@ -248,8 +254,8 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
                 },
               ],
               rows: [
-                ["region", "ap-east"],
-                ["email", "a***@example.com"],
+                ["region", "[MASKED]"],
+                ["email", "[MASKED]"],
               ],
               rowCount: 2,
               cellTruncated: [
@@ -266,8 +272,89 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
         "hash",
       );
       expect(screen.getByText("region")).toBeVisible();
-      expect(screen.getByText("ap-east")).toBeVisible();
+      expect(screen.getAllByText("[MASKED]").length).toBe(2);
       expect(screen.queryByRole("button", { name: "复制值" })).toBeNull();
+    });
+
+    it("labels HGET as hash (not string), shows truncation warning on capped hash, and preserves 64-bit JSON integers on display & copy", async () => {
+      const user = userEvent.setup();
+      expect(hasUnsafeJsonNumber('{"id":9007199254740993}')).toBe(true);
+      expect(hasUnsafeJsonNumber('{"id":101,"note":"9007199254740993"}')).toBe(
+        false,
+      );
+
+      const largeJson = '{"id":9007199254740993}';
+      const { rerender } = render(
+        wrapIntl(
+          <RedisWorkbenchHelper
+            statement="HGET user:profile:9 payload"
+            executedStatement="HGET user:profile:9 payload"
+            onStatementChange={vi.fn()}
+            targetId={7}
+            structuredViewOpen
+            result={buildResult({
+              executionId: 1010,
+              rows: [[largeJson]],
+            })}
+          />,
+        ),
+      );
+
+      // HGET returns single `value` column but MUST report `hash`, NOT `string`!
+      expect(screen.getByTestId("redis-meta-type")).toHaveAttribute(
+        "data-redis-type",
+        "hash",
+      );
+      // Exact raw JSON shown without rounding 9007199254740993 -> 9007199254740992
+      expect(screen.getByTestId("redis-structured-raw-json")).toHaveTextContent(
+        largeJson,
+      );
+      await user.click(screen.getByTestId("redis-copy-structured-btn"));
+      expect(mockCopyToClipboard).toHaveBeenLastCalledWith(largeJson);
+
+      // Capped HGETALL shows truncation notice AND copies exact raw string for large IDs
+      rerender(
+        wrapIntl(
+          <RedisWorkbenchHelper
+            statement="HGETALL user:profile:9"
+            executedStatement="HGETALL user:profile:9"
+            onStatementChange={vi.fn()}
+            targetId={7}
+            structuredViewOpen
+            result={buildResult({
+              executionId: 1011,
+              truncated: true,
+              limitApplied: 50,
+              columns: [
+                {
+                  name: "field",
+                  databaseType: "string",
+                  nullable: false,
+                  displayMode: "raw_copy_allowed",
+                  copyAllowed: true,
+                },
+                {
+                  name: "value",
+                  databaseType: "string",
+                  nullable: true,
+                  displayMode: "raw_copy_allowed",
+                  copyAllowed: true,
+                },
+              ],
+              rows: [["payload", largeJson]],
+              rowCount: 1,
+              cellTruncated: [[false, false]],
+            })}
+          />,
+        ),
+      );
+
+      expect(
+        screen.getByTestId("redis-structured-truncated-notice"),
+      ).toBeVisible();
+      expect(screen.getByText(largeJson)).toBeVisible();
+      await user.click(screen.getByTestId("redis-hash-copy-0"));
+      expect(mockCopyToClipboard).toHaveBeenLastCalledWith(largeJson);
     });
   });
 
@@ -296,22 +383,23 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
 
       await user.click(screen.getByTestId("mongo-template-filterByField"));
       expect(onStatementChange).toHaveBeenLastCalledWith(
-        'db.orders.find({"<field>": "<value>"}).limit(20)',
+        'db.orders.find({"<field>": "<value>"})',
       );
 
       await user.click(screen.getByTestId("mongo-template-projectFields"));
       expect(onStatementChange).toHaveBeenLastCalledWith(
-        'db.orders.find({"<field>": "<value>"}, {"<field>": 1, "created_at": 1}).limit(20)',
+        'db.orders.find({"<field>": "<value>"}, {"<field>": 1, "created_at": 1})',
       );
 
       await user.click(screen.getByTestId("mongo-template-sortLatest"));
       expect(onStatementChange).toHaveBeenLastCalledWith(
-        'db.orders.find({"<field>": "<value>"}).sort({"created_at": -1}).limit(20)',
+        'db.orders.find({"<field>": "<value>"}).sort({"created_at": -1})',
       );
+      expect(screen.getByTestId("mongo-max-rows-hint")).toBeVisible();
 
       await user.click(screen.getByTestId("mongo-template-countDocs"));
       expect(onStatementChange).toHaveBeenLastCalledWith(
-        expect.stringContaining('db.orders.aggregate(['),
+        'db.orders.aggregate([{"$match": {"<field>": {"$eq": "<value>"}}}, {"$group": {"_id": null, "count": {"$sum": 1}}}, {"$limit": 1}])',
       );
     });
 
@@ -405,13 +493,89 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
               ...mongoResult,
               executionId: 2002,
               columns: mongoResult.columns.map((col, idx) =>
-                idx === 2 ? { ...col, copyAllowed: false } : col,
+                idx === 2
+                  ? { ...col, displayMode: "masked_no_copy", copyAllowed: false }
+                  : col,
               ),
+              rows: [
+                ["6760a1b2c3d4e5f607080901", "paid", "[MASKED]"],
+                ["6760a1b2c3d4e5f607080902", "pending", "[MASKED]"],
+              ],
             }}
           />,
         ),
       );
       expect(screen.getByTestId("mongo-copy-doc-0")).toBeDisabled();
+    });
+
+    it("tags cellTruncated fields instead of null, shows truncation notices, disables copy on truncated rows, and expands deep l1.l2.l3 nodes after Collapse All", async () => {
+      const user = userEvent.setup();
+      const deepTruncatedResult = buildResult({
+        executionId: 2010,
+        engine: "mongodb",
+        truncated: true,
+        limitApplied: 50,
+        columns: [
+          {
+            name: "_id",
+            databaseType: "bson",
+            nullable: false,
+            displayMode: "raw_copy_allowed",
+            copyAllowed: true,
+          },
+          {
+            name: "payload",
+            databaseType: "bson",
+            nullable: true,
+            displayMode: "raw_copy_allowed",
+            copyAllowed: true,
+          },
+        ],
+        rows: [
+          ["doc-truncated", null],
+          ["doc-deep", '{"l1":{"l2":{"l3":"deep-leaf-value"}}}'],
+        ],
+        rowCount: 2,
+        cellTruncated: [
+          [false, true],
+          [false, false],
+        ],
+      });
+
+      render(
+        wrapIntl(
+          <MongoWorkbenchHelper
+            statement="db.orders.find({})"
+            onStatementChange={vi.fn()}
+            viewMode="tree"
+            result={deepTruncatedResult}
+          />,
+        ),
+      );
+
+      // Page and cell truncation banners both appear in Document Tree view
+      expect(screen.getByTestId("mongo-tree-truncated-notice")).toBeVisible();
+      expect(
+        screen.getByTestId("mongo-tree-cell-truncated-notice"),
+      ).toBeVisible();
+
+      // Truncated field tagged [已截断], NOT rendered as ordinary null; copy disabled on row 0, enabled on row 1
+      expect(screen.getByTestId("mongo-doc-truncated-0")).toBeVisible();
+      expect(
+        screen.getByTestId("json-tree-truncated-$.payload"),
+      ).toHaveTextContent("[已截断]");
+      expect(screen.getByTestId("mongo-copy-doc-0")).toBeDisabled();
+      expect(screen.getByTestId("mongo-copy-doc-1")).toBeEnabled();
+
+      // P2 #9: Expand All -> Collapse All -> Expand All MUST expand deep payload.l1.l2.l3!
+      await user.click(screen.getByTestId("mongo-tree-expand-all"));
+      expect(screen.getByText(/deep-leaf-value/)).toBeVisible();
+
+      await user.click(screen.getByTestId("mongo-tree-collapse-all"));
+      expect(screen.queryByText(/deep-leaf-value/)).toBeNull();
+
+      await user.click(screen.getByTestId("mongo-tree-expand-all"));
+      expect(screen.getByText(/deep-leaf-value/)).toBeVisible();
     });
   });
 
@@ -483,7 +647,7 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
         "185 ms",
       );
       expect(screen.getByTestId("clickhouse-profile-budget")).toHaveTextContent(
-        "/ 64.0 KB budget",
+        /Est\. row payload .* \(64\.0 KB cap\)/,
       );
       expect(
         screen.getByTestId("clickhouse-profile-truncation"),
@@ -495,94 +659,148 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
         screen.getByTestId("clickhouse-profile-generation"),
       ).toHaveTextContent("Gen gen-202612");
 
-      // Click analytical templates
-      await user.click(screen.getByTestId("clickhouse-template-topPartitions"));
+      // Click parser-valid analytical templates over unqualified user tables
+      await user.click(screen.getByTestId("clickhouse-template-topRows"));
       expect(onStatementChange).toHaveBeenLastCalledWith(
-        expect.stringContaining("FROM system.parts"),
+        "SELECT id, created_at\nFROM <table_name>\nORDER BY created_at DESC\nLIMIT 50",
       );
 
-      await user.click(screen.getByTestId("clickhouse-template-hourlyTrend"));
+      await user.click(screen.getByTestId("clickhouse-template-groupCount"));
       expect(onStatementChange).toHaveBeenLastCalledWith(
-        expect.stringContaining("toStartOfHour(<time_col>)"),
+        "SELECT status, count() AS total\nFROM <table_name>\nGROUP BY status\nORDER BY total DESC\nLIMIT 50",
       );
 
-      await user.click(
-        screen.getByTestId("clickhouse-template-systemTablesCheck"),
-      );
+      await user.click(screen.getByTestId("clickhouse-template-hourlyBucket"));
       expect(onStatementChange).toHaveBeenLastCalledWith(
-        expect.stringContaining("FROM system.tables"),
+        "SELECT hour_bucket, count() AS events\nFROM <table_name>\nGROUP BY hour_bucket\nORDER BY hour_bucket DESC\nLIMIT 50",
       );
+    });
+
+    it("captures executedClickHouseGeneration per delivered execution so refreshing target generation never relabels retained results", async () => {
+      let currentTargetGeneration = "gen-v1-alpha";
+      const execute = vi.fn().mockResolvedValue(
+        buildResult({
+          executionId: 3100,
+          engine: "clickhouse",
+          columns: [
+            {
+              name: "id",
+              databaseType: "UInt64",
+              nullable: false,
+              displayMode: "raw_copy_allowed",
+              copyAllowed: true,
+            },
+          ],
+          rows: [[1]],
+          rowCount: 1,
+          cellTruncated: [[false]],
+        }),
+      );
+      const session = new WorksheetSession({
+        initialTargetId: 9,
+        engineFor: () => "clickhouse",
+        generationFor: () => currentTargetGeneration,
+        clickHousePagingFor: () => false,
+        ports: { execute },
+      });
+      session.editStatement("SELECT id FROM events LIMIT 10");
+      await session.run();
+      expect(session.active.executedClickHouseGeneration).toBe("gen-v1-alpha");
+
+      // Target metadata later refreshes to gen-v2-beta without re-running
+      currentTargetGeneration = "gen-v2-beta";
+      expect(session.active.executedClickHouseGeneration).toBe("gen-v1-alpha");
     });
   });
 
-  describe("Lazy engine helper mounting in ReadyWorksheet", () => {
-    function renderWorksheet(engine: string, result: QueryExecuteResponse | null = null) {
-      return render(
-        wrapIntl(
-          <ReadyWorksheet
-            worksheetId={`ws-${engine}`}
-            statement={engine === "redis" ? "GET demo:key:1" : "SELECT 1"}
-            onStatementChange={vi.fn()}
-            parameters={[]}
-            parameterValues={{}}
-            onParameterValueChange={vi.fn()}
-            templateMode={false}
-            templateFieldErrors={{}}
-            maxRows={100}
-            onMaxRowsChange={vi.fn()}
-            onMaxRowsDraftValidityChange={vi.fn()}
-            runEnabled
-            isExecuting={false}
-            onRun={vi.fn()}
-            onRunBatch={vi.fn().mockResolvedValue(true)}
-            batch={null}
-            onCancel={vi.fn()}
-            onRefreshCancellation={vi.fn()}
-            cancellation={{ phase: "idle" }}
-            explainEnabled={false}
-            explainState={{
-              status: "idle",
-              requestGeneration: 0,
-              statementIdentity: null,
-              targetId: null,
-              response: null,
-              errorCode: null,
-            }}
-            onExplain={vi.fn()}
-            onCloseExplain={vi.fn()}
-            formatError={null}
-            engine={engine}
-            clickHouseGeneration={engine === "clickhouse" ? "ch-gen-01" : undefined}
-            themePreference="light"
-            editorHeight={200}
-            onEditorResizePointerDown={vi.fn()}
-            onEditorResizeHandleRef={vi.fn()}
-            onEditorResizeCommit={vi.fn()}
-            result={result}
-            error={null}
-            errorScope={null}
-            isSqlInsertTarget={engine !== "redis" && engine !== "mongodb"}
-            schemaStore={new SchemaCatalog()}
-            targetId={7}
-            activeDatabase={null}
-            completionDatabase={null}
-            activeSchema={null}
-            metadataError={false}
-            onRetryMetadata={vi.fn()}
-            previewProvenance={null}
-            relatedRecords={{ status: "idle", generation: 0 }}
-            onRelatedRecordsNavigate={vi.fn()}
-            onCloseRelatedRecords={vi.fn()}
-            currentPage={1}
-            resultPagination={null}
-            pageSize={50}
-            onNextPage={vi.fn()}
-            onPreviousPage={vi.fn()}
-            onPageSizeChange={vi.fn()}
-            exportEnabled={false}
-          />,
-        ),
+  describe("Lazy engine helper mounting & worksheet-level regressions in ReadyWorksheet", () => {
+    function buildWorksheetElement(options: {
+      engine: string;
+      worksheetId?: string;
+      targetId?: number;
+      statement?: string;
+      executedStatement?: string | null;
+      result?: QueryExecuteResponse | null;
+      clickHouseGeneration?: string;
+    }) {
+      const {
+        engine,
+        worksheetId = `ws-${engine}`,
+        targetId = 7,
+        statement = engine === "redis" ? "GET demo:key:1" : "SELECT 1",
+        executedStatement = statement,
+        result = null,
+        clickHouseGeneration = engine === "clickhouse" ? "ch-gen-01" : undefined,
+      } = options;
+      return wrapIntl(
+        <ReadyWorksheet
+          worksheetId={worksheetId}
+          statement={statement}
+          executedStatement={executedStatement}
+          onStatementChange={vi.fn()}
+          parameters={[]}
+          parameterValues={{}}
+          onParameterValueChange={vi.fn()}
+          templateMode={false}
+          templateFieldErrors={{}}
+          maxRows={100}
+          onMaxRowsChange={vi.fn()}
+          onMaxRowsDraftValidityChange={vi.fn()}
+          runEnabled
+          isExecuting={false}
+          onRun={vi.fn()}
+          onRunBatch={vi.fn().mockResolvedValue(true)}
+          batch={null}
+          onCancel={vi.fn()}
+          onRefreshCancellation={vi.fn()}
+          cancellation={{ phase: "idle" }}
+          explainEnabled={false}
+          explainState={{
+            status: "idle",
+            requestGeneration: 0,
+            statementIdentity: null,
+            targetId: null,
+            response: null,
+            errorCode: null,
+          }}
+          onExplain={vi.fn()}
+          onCloseExplain={vi.fn()}
+          formatError={null}
+          engine={engine}
+          clickHouseGeneration={clickHouseGeneration}
+          themePreference="light"
+          editorHeight={200}
+          onEditorResizePointerDown={vi.fn()}
+          onEditorResizeHandleRef={vi.fn()}
+          onEditorResizeCommit={vi.fn()}
+          result={result}
+          error={null}
+          errorScope={null}
+          isSqlInsertTarget={engine !== "redis" && engine !== "mongodb"}
+          schemaStore={new SchemaCatalog()}
+          targetId={targetId}
+          activeDatabase={null}
+          completionDatabase={null}
+          activeSchema={null}
+          metadataError={false}
+          onRetryMetadata={vi.fn()}
+          previewProvenance={null}
+          relatedRecords={{ status: "idle", generation: 0 }}
+          onRelatedRecordsNavigate={vi.fn()}
+          onCloseRelatedRecords={vi.fn()}
+          currentPage={1}
+          resultPagination={null}
+          pageSize={50}
+          onNextPage={vi.fn()}
+          onPreviousPage={vi.fn()}
+          onPageSizeChange={vi.fn()}
+          exportEnabled={false}
+        />,
       );
+    }
+
+    function renderWorksheet(engine: string, result: QueryExecuteResponse | null = null) {
+      return render(buildWorksheetElement({ engine, result }));
     }
 
     it("mounts only the active engine helper lazily and omits helpers on MySQL", async () => {
@@ -618,6 +836,202 @@ describe("v1.16.0 Multi-Datasource Workbench Helpers", () => {
         expect(screen.queryByTestId("mongo-filter-helper")).toBeNull();
         expect(screen.queryByTestId("clickhouse-template-helper")).toBeNull();
       });
+    });
+
+    it("attributes Redis metadata to executedStatement, retains TTL snapshot across loading unmount, isolates worksheets, and falls back to table grid for SLOWLOG + target switch", async () => {
+      const user = userEvent.setup();
+      const ttlResult = buildResult({
+        executionId: 4001,
+        columns: [
+          {
+            name: "ttl_seconds",
+            databaseType: "integer",
+            nullable: false,
+            displayMode: "raw_copy_allowed",
+            copyAllowed: true,
+          },
+        ],
+        rows: [[750]],
+      });
+      const getFirstResult = buildResult({
+        executionId: 4002,
+        rows: [['{"orderId":101}']],
+      });
+      const slowlogResult = buildResult({
+        executionId: 4003,
+        columns: [
+          {
+            name: "id",
+            databaseType: "integer",
+            nullable: false,
+            displayMode: "raw_copy_allowed",
+            copyAllowed: true,
+          },
+          {
+            name: "timestamp_utc",
+            databaseType: "string",
+            nullable: false,
+            displayMode: "raw_copy_allowed",
+            copyAllowed: true,
+          },
+          {
+            name: "duration_us",
+            databaseType: "integer",
+            nullable: false,
+            displayMode: "raw_copy_allowed",
+            copyAllowed: true,
+          },
+          {
+            name: "command_name",
+            databaseType: "string",
+            nullable: false,
+            displayMode: "raw_copy_allowed",
+            copyAllowed: true,
+          },
+        ],
+        rows: [[11, "2026-12-17T08:00:00Z", 4200, "HGETALL"]],
+        rowCount: 1,
+        cellTruncated: [[false, false, false, false]],
+      });
+
+      // 1. Run `TTL first` on ws-1 / target 7
+      const { rerender } = render(
+        buildWorksheetElement({
+          engine: "redis",
+          worksheetId: "ws-1",
+          targetId: 7,
+          statement: "TTL first",
+          executedStatement: "TTL first",
+          result: ttlResult,
+        }),
+      );
+
+      expect(await screen.findByTestId("redis-meta-key")).toHaveTextContent("first");
+      expect(screen.getByTestId("redis-meta-ttl")).toHaveTextContent("12m 30s");
+
+      // 2. Edit draft to `TTL second` without running: strip MUST stay attributed to `first`!
+      rerender(
+        buildWorksheetElement({
+          engine: "redis",
+          worksheetId: "ws-1",
+          targetId: 7,
+          statement: "TTL second",
+          executedStatement: "TTL first",
+          result: ttlResult,
+        }),
+      );
+      expect(screen.getByTestId("redis-preserved-key-hint")).toHaveTextContent(
+        "second",
+      );
+      expect(screen.getByTestId("redis-meta-key")).toHaveTextContent("first");
+      expect(screen.getByTestId("redis-meta-ttl")).toHaveTextContent("12m 30s");
+
+      // 3. Loading transition clears `result` (unmounting result helper), then `GET first` delivers:
+      //    remembered TTL snapshot for `first` survives inside ws-1!
+      rerender(
+        buildWorksheetElement({
+          engine: "redis",
+          worksheetId: "ws-1",
+          targetId: 7,
+          statement: "GET first",
+          executedStatement: "TTL first",
+          result: null,
+        }),
+      );
+      rerender(
+        buildWorksheetElement({
+          engine: "redis",
+          worksheetId: "ws-1",
+          targetId: 7,
+          statement: "GET first",
+          executedStatement: "GET first",
+          result: getFirstResult,
+        }),
+      );
+      expect(await screen.findByTestId("redis-meta-key")).toHaveTextContent("first");
+      expect(screen.getByTestId("redis-meta-type")).toHaveAttribute(
+        "data-redis-type",
+        "string",
+      );
+      expect(screen.getByTestId("redis-meta-ttl")).toHaveTextContent("12m 30s");
+
+      // 4. Switch to structured view on GET first, then run SLOWLOG GET 1:
+      //    table grid MUST render SLOWLOG rows instead of hiding everything!
+      await user.click(screen.getByTestId("redis-structured-toggle"));
+      expect(screen.getByTestId("redis-structured-viewer")).toBeVisible();
+
+      rerender(
+        buildWorksheetElement({
+          engine: "redis",
+          worksheetId: "ws-1",
+          targetId: 7,
+          statement: "SLOWLOG GET 1",
+          executedStatement: "SLOWLOG GET 1",
+          result: slowlogResult,
+        }),
+      );
+      expect(screen.queryByTestId("redis-structured-viewer")).toBeNull();
+      expect(screen.getByText("4200")).toBeVisible();
+      expect(screen.getAllByText("HGETALL").length).toBeGreaterThanOrEqual(2);
+
+      // 5. Same-engine retarget (targetId 7 -> 8) resets structured view mode AND isolates metadata
+      rerender(
+        buildWorksheetElement({
+          engine: "redis",
+          worksheetId: "ws-1",
+          targetId: 8,
+          statement: "GET first",
+          executedStatement: "GET first",
+          result: buildResult({ executionId: 4004, targetResourceId: 8 }),
+        }),
+      );
+      expect(screen.queryByTestId("redis-structured-viewer")).toBeNull();
+      expect(screen.queryByTestId("redis-meta-ttl")).toBeNull();
+
+      // 6. Switching to ws-2 on target 7 NEVER leaks ws-1's observed TTL for `first`
+      rerender(
+        buildWorksheetElement({
+          engine: "redis",
+          worksheetId: "ws-2",
+          targetId: 7,
+          statement: "GET first",
+          executedStatement: "GET first",
+          result: buildResult({ executionId: 4005, targetResourceId: 7 }),
+        }),
+      );
+      expect(screen.queryByTestId("redis-meta-ttl")).toBeNull();
+    });
+
+    it("normalizes responses once and fails closed on malformed envelopes before mounting alternate views", async () => {
+      const malformedResult = buildResult({
+        executionId: 5001,
+        engine: "mongodb",
+        columns: [
+          {
+            name: "secret",
+            databaseType: "bson",
+            nullable: true,
+            displayMode: "masked_no_copy",
+            copyAllowed: false,
+          },
+        ],
+        // Non-masked leak violates normalizeExecuteResponse contract!
+        rows: [["leaked-plaintext"]],
+        rowCount: 1,
+        cellTruncated: [[false]],
+      });
+
+      render(
+        buildWorksheetElement({
+          engine: "mongodb",
+          statement: "db.orders.find({})",
+          result: malformedResult,
+        }),
+      );
+
+      expect(screen.getByTestId("result-envelope-error")).toBeVisible();
+      expect(screen.queryByText("leaked-plaintext")).toBeNull();
+      expect(screen.queryByTestId("mongo-result-helper")).toBeNull();
     });
   });
 });

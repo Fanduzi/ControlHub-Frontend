@@ -80,6 +80,7 @@ export interface PGMaintenanceAdvisorResponse {
   databaseName: string;
   engine: string;
   collectedAt: string;
+  detailRedactedByScope: boolean;
   summary: PGMaintenanceAdvisorSummary;
   tables: PGTableMaintenanceItem[];
   unusedIndexes: PGUnusedIndexItem[];

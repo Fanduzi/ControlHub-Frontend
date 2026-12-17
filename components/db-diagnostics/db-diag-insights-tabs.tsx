@@ -269,6 +269,7 @@ export function DBDiagInsightsTabs({
               resourceId={resourceId}
               targetGeneration={overview.targetGeneration}
               canCreateChange={canDraftIndex}
+              overviewRedactedByScope={overview.detailRedactedByScope}
             />
           </Suspense>
         ) : null}

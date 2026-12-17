@@ -24,28 +24,28 @@ import type {
 export const CLICKHOUSE_BYTE_BUDGET_BYTES = 64 * 1024;
 
 export type ClickHouseTemplateId =
-  | "topPartitions"
-  | "hourlyTrend"
-  | "systemTablesCheck";
+  | "topRows"
+  | "groupCount"
+  | "hourlyBucket";
 
 export const CLICKHOUSE_ANALYTICAL_TEMPLATES: ReadonlyArray<{
   readonly id: ClickHouseTemplateId;
   readonly statement: string;
 }> = [
   {
-    id: "topPartitions",
+    id: "topRows",
     statement:
-      "SELECT\n  partition,\n  count() AS part_count,\n  sum(rows) AS total_rows,\n  sum(bytes_on_disk) AS bytes_on_disk\nFROM system.parts\nWHERE active = 1\nGROUP BY partition\nORDER BY bytes_on_disk DESC\nLIMIT 20",
+      "SELECT id, created_at\nFROM <table_name>\nORDER BY created_at DESC\nLIMIT 50",
   },
   {
-    id: "hourlyTrend",
+    id: "groupCount",
     statement:
-      "SELECT\n  toStartOfHour(<time_col>) AS hour_bucket,\n  count() AS row_count\nFROM <table>\nWHERE <time_col> >= now() - INTERVAL 24 HOUR\nGROUP BY hour_bucket\nORDER BY hour_bucket DESC\nLIMIT 48",
+      "SELECT status, count() AS total\nFROM <table_name>\nGROUP BY status\nORDER BY total DESC\nLIMIT 50",
   },
   {
-    id: "systemTablesCheck",
+    id: "hourlyBucket",
     statement:
-      "SELECT\n  database,\n  name,\n  engine,\n  total_rows,\n  total_bytes\nFROM system.tables\nWHERE database NOT IN ('system', 'INFORMATION_SCHEMA', 'information_schema')\nORDER BY total_bytes DESC\nLIMIT 30",
+      "SELECT hour_bucket, count() AS events\nFROM <table_name>\nGROUP BY hour_bucket\nORDER BY hour_bucket DESC\nLIMIT 50",
   },
 ];
 

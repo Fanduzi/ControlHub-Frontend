@@ -2321,7 +2321,8 @@
       "commandBarLabel": "只读命令助手",
       "commandChipAria": "插入 Redis 只读命令 {command}",
       "typeLabel": "类型",
-      "ttlLabel": "TTL",
+      "ttlLabel": "TTL 快照",
+      "ttlObservedAt": "观测于 {time}",
       "ttlNeverExpires": "永不过期",
       "ttlMissing": "键不存在",
       "itemsSummary": "{count} 项 · {ms} ms",
@@ -2329,6 +2330,8 @@
       "tableView": "表格视图",
       "structuredView": "结构化视图",
       "structuredJsonTitle": "JSON 结构树视图",
+      "exactRawJsonNotice": "含大整数，已保留原始 JSON 文本",
+      "truncatedResultNotice": "结果已达到上限（{limit}），仅展示部分数据。",
       "structuredHashTitle": "Hash 字段键值视图（{count} 个字段）",
       "structuredListTitle": "List 列表项视图（{count} 项）",
       "structuredZSetTitle": "ZSet 有序集合视图（{count} 个成员）",
@@ -2342,10 +2345,11 @@
     "mongoHelper": {
       "filterHelperLabel": "只读筛选模板",
       "templateAria": "插入 MongoDB 模板：{name}",
+      "maxRowsHint": "返回行数由工作台「最大行数」控制",
       "templates": {
         "filterByField": "按字段筛选",
         "projectFields": "投影指定字段",
-        "sortLatest": "按时间倒序 Top 20",
+        "sortLatest": "按时间倒序",
         "countDocs": "统计文档数"
       },
       "documentCount": "{count} 条文档",
@@ -2358,19 +2362,21 @@
       "documentLabel": "文档 #{number}",
       "copyDocument": "复制文档 JSON",
       "copyDisallowed": "结果包含受限列，已禁止复制整条文档。",
+      "copyDisabledTruncated": "该文档包含已截断字段，已禁止复制不完整文档。",
+      "truncatedResultNotice": "结果已达到上限（{limit}），仅展示部分文档。",
       "copied": "已复制"
     },
     "clickHouseHelper": {
       "templatesLabel": "分析 SQL 模板",
       "templateAria": "插入 ClickHouse 模板：{name}",
       "templates": {
-        "topPartitions": "Top 分区统计",
-        "hourlyTrend": "按小时聚合趋势",
-        "systemTablesCheck": "系统表只读检查"
+        "topRows": "Top 排行查询",
+        "groupCount": "分组计数统计",
+        "hourlyBucket": "时间分桶聚合"
       },
       "profileTitle": "ClickHouse 执行画像",
       "rowsPill": "返回 {rows} / 上限 {limit} 行",
-      "byteBudgetPill": "负载 {used} / {budget}",
+      "byteBudgetPill": "预估行载荷 {used}（响应上限 {budget}）",
       "truncatedBadge": "结果已截断",
       "completeBadge": "完整结果",
       "pagePill": "第 {page} 页 · {pageSize} 行/页",
@@ -5679,6 +5685,8 @@
       "managedSqlDraftHint": "创建草稿后，系统将自动打开变更详情页中的受控 SQL 执行控制台，供您附加 SQL 预检并编译不可变执行计划。",
       "aiSqlDraftDefaultTitle": "AI SQL 变更草稿",
       "aiSqlDraftNotice": "已自动填入 AI 助手生成的受控 SQL 草稿，请确认变更标题与目标数据库实例后创建。",
+      "unresolvedResourceLabel": "资源 #{id}（未解析）",
+      "unresolvedResourceWarning": "未能从 CMDB 解析预填资源 #{id}。请重新搜索选择有效目标资源，或点击清除后再提交。",
       "validation": {
         "titleRequired": "请填写变更标题。",
         "descriptionRequired": "请填写变更描述。",
@@ -7785,6 +7793,7 @@
         "retry": "重试",
         "targetUnreachable": "无法连接目标 PostgreSQL 实例，请检查网络连通性与只读诊断凭据后重试。",
         "handoffFailed": "无法写入会话交接缓存，请检查浏览器存储权限后重试。",
+        "redactedNotice": "受限非管理员视角下，整实例表膨胀、冗余索引与全表扫描明细已按权限边界脱敏，上方聚合指标仍可查看。",
         "viewerReadonlyHint": "当前为只读角色（Viewer），需 Editor 或 Admin 权限方可发起变更单。",
         "vacuumChangeTitle": "PostgreSQL 表维护：VACUUM ANALYZE {table}",
         "dropIndexChangeTitle": "PostgreSQL 清理冗余索引：{index}（{table}）",
@@ -7835,6 +7844,8 @@
           "description": "识别大表上顺序扫描远高于索引扫描的热点，可一键跳转 SQL 工作台运行 EXPLAIN 深入分析。",
           "empty": "未发现全表扫描热点。",
           "defaultGuidance": "建议检查高频查询过滤条件并评估补充合适索引。",
+          "guidanceNoIndexScans": "该大表尚未记录到任何索引扫描；建议在工作台结合 EXPLAIN 检查高频 WHERE/JOIN 过滤条件，并评估通过受控 CREATE INDEX CONCURRENTLY 变更补充选择性索引。",
+          "guidanceSeqDominated": "该大表顺序扫描次数超过索引扫描 3 倍以上；建议在工作台结合 EXPLAIN 排查未命中索引的 WHERE/JOIN 谓词，并评估通过受控 DDL 变更补充选择性索引。",
           "columns": {
             "table": "Schema.表名",
             "liveTuples": "活元组数",

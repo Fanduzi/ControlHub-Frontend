@@ -9,6 +9,7 @@ import {
   Copy,
   Filter,
   Table as TableIcon,
+  TriangleAlert,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -17,6 +18,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { copyToClipboard } from "@/lib/clipboard";
 import {
+  normalizeExecuteResponse,
+  type NormalizedExecuteResponse,
+} from "@/lib/query-result-envelope";
+import {
+  formatJsonPathSegment,
   parseResultJsonTree,
   searchJsonTree,
   type JsonTreeParseResult,
@@ -47,11 +53,11 @@ export function buildMongoTemplateStatement(
   const col = existingCollection?.trim() || "<collection>";
   switch (id) {
     case "filterByField":
-      return `db.${col}.find({"<field>": "<value>"}).limit(20)`;
+      return `db.${col}.find({"<field>": "<value>"})`;
     case "projectFields":
-      return `db.${col}.find({"<field>": "<value>"}, {"<field>": 1, "created_at": 1}).limit(20)`;
+      return `db.${col}.find({"<field>": "<value>"}, {"<field>": 1, "created_at": 1})`;
     case "sortLatest":
-      return `db.${col}.find({"<field>": "<value>"}).sort({"created_at": -1}).limit(20)`;
+      return `db.${col}.find({"<field>": "<value>"}).sort({"created_at": -1})`;
     case "countDocs":
       return `db.${col}.aggregate([{"$match": {"<field>": {"$eq": "<value>"}}}, {"$group": {"_id": null, "count": {"$sum": 1}}}, {"$limit": 1}])`;
   }
@@ -70,6 +76,10 @@ export interface MongoDocumentRow {
   jsonText: string;
   tree: JsonTreeParseResult | null;
   copyAllowed: boolean;
+  hasTruncatedCell: boolean;
+  truncatedFields: readonly string[];
+  truncatedPaths: ReadonlySet<string>;
+  copyDisabledReason: "restricted" | "truncated" | null;
 }
 
 function maybeParseNestedJson(value: unknown): unknown {
@@ -88,7 +98,7 @@ function maybeParseNestedJson(value: unknown): unknown {
 }
 
 export function buildMongoResultDocuments(
-  result: QueryExecuteResponse | null | undefined,
+  result: NormalizedExecuteResponse | null | undefined,
 ): MongoDocumentRow[] {
   if (!result || result.rows.length === 0) return [];
 
@@ -98,12 +108,25 @@ export function buildMongoResultDocuments(
 
   return result.rows.map((row, rowIndex) => {
     const doc: Record<string, unknown> = {};
+    const truncatedFields: string[] = [];
+    const truncatedPaths = new Set<string>();
+    const rowTruncatedFlags = result.cellTruncated[rowIndex];
+
     for (let colIdx = 0; colIdx < result.columns.length; colIdx += 1) {
       const col = result.columns[colIdx]!;
-      doc[col.name] = maybeParseNestedJson(row[colIdx] ?? null);
+      const isTruncated = rowTruncatedFlags?.[colIdx] === true;
+      if (isTruncated) {
+        truncatedFields.push(col.name);
+        truncatedPaths.add(formatJsonPathSegment("$", col.name));
+        doc[col.name] = null;
+      } else {
+        doc[col.name] = maybeParseNestedJson(row[colIdx] ?? null);
+      }
     }
 
-    const rawId = doc._id ?? doc.id;
+    const idTruncated =
+      truncatedFields.includes("_id") || truncatedFields.includes("id");
+    const rawId = idTruncated ? undefined : (doc._id ?? doc.id);
     const idPreview =
       rawId !== undefined && rawId !== null
         ? typeof rawId === "object"
@@ -113,13 +136,23 @@ export function buildMongoResultDocuments(
 
     const jsonText = JSON.stringify(doc, null, 2);
     const tree = parseResultJsonTree(jsonText);
+    const hasTruncatedCell = truncatedFields.length > 0;
+    const copyDisabledReason: "restricted" | "truncated" | null = !allCopyAllowed
+      ? "restricted"
+      : hasTruncatedCell
+        ? "truncated"
+        : null;
 
     return {
       index: rowIndex,
       idPreview,
       jsonText,
       tree,
-      copyAllowed: allCopyAllowed,
+      copyAllowed: allCopyAllowed && !hasTruncatedCell,
+      hasTruncatedCell,
+      truncatedFields,
+      truncatedPaths,
+      copyDisabledReason,
     };
   });
 }
@@ -144,6 +177,8 @@ export function MongoWorkbenchHelper({
   onViewModeChange,
 }: MongoWorkbenchHelperProps) {
   const t = useTranslations("queryWorkbench.mongoHelper");
+  const tResult = useTranslations("queryWorkbench.result");
+  const tError = useTranslations("queryWorkbench.error");
   const [internalViewMode, setInternalViewMode] = useState<"table" | "tree">(
     "table",
   );
@@ -157,10 +192,20 @@ export function MongoWorkbenchHelper({
   const [copiedDocIdx, setCopiedDocIdx] = useState<number | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const executionId = result?.executionId ?? null;
-  const [prevExecId, setPrevExecId] = useState(executionId);
-  if (prevExecId !== executionId) {
-    setPrevExecId(executionId);
+  const normalizedEnvelope = useMemo(
+    () => (result ? normalizeExecuteResponse(result) : null),
+    [result],
+  );
+  const safeResult = normalizedEnvelope?.ok
+    ? normalizedEnvelope.response
+    : null;
+
+  const executionKey = safeResult
+    ? `${safeResult.executionId}:${safeResult.executedAt}`
+    : "none";
+  const [prevExecKey, setPrevExecKey] = useState(executionKey);
+  if (prevExecKey !== executionKey) {
+    setPrevExecKey(executionKey);
     setCollapsedDocIndices(new Set());
     setExpandSignal(null);
   }
@@ -183,7 +228,14 @@ export function MongoWorkbenchHelper({
   }
 
   const existingCollection = extractMongoCollectionFromStatement(statement);
-  const documents = useMemo(() => buildMongoResultDocuments(result), [result]);
+  const documents = useMemo(
+    () => buildMongoResultDocuments(safeResult),
+    [safeResult],
+  );
+  const hasPageTruncation = Boolean(safeResult?.truncated);
+  const hasCellTruncation = Boolean(
+    safeResult?.cellTruncated.some((row) => row.some(Boolean)),
+  );
 
   function handleExpandAll() {
     setCollapsedDocIndices(new Set());
@@ -202,6 +254,10 @@ export function MongoWorkbenchHelper({
   }
 
   function toggleDocumentCard(index: number) {
+    const openingCollapsed = collapsedDocIndices.has(index);
+    if (openingCollapsed && expandSignal?.mode === "collapse") {
+      setExpandSignal(null);
+    }
     setCollapsedDocIndices((prev) => {
       const next = new Set(prev);
       if (next.has(index)) {
@@ -264,10 +320,31 @@ export function MongoWorkbenchHelper({
               </button>
             );
           })}
+          <span
+            data-testid="mongo-max-rows-hint"
+            className="ml-auto text-[11px] text-muted-foreground"
+          >
+            {t("maxRowsHint")}
+          </span>
         </div>
       ) : null}
 
-      {showResult && result ? (
+      {showResult && result && normalizedEnvelope && !normalizedEnvelope.ok ? (
+        <div
+          role="alert"
+          data-testid="mongo-result-envelope-error"
+          className="rounded-lg border border-rose-500/40 bg-rose-500/5 p-3"
+        >
+          <p className="flex items-center gap-2 text-sm font-semibold text-rose-800 dark:text-rose-300">
+            <TriangleAlert className="size-4 shrink-0" aria-hidden />
+            {tError("internal_error")}
+          </p>
+          <p className="text-sm text-muted-foreground">
+            <span className="font-medium">{tError("detailLabel")}: </span>
+            {normalizedEnvelope.error}
+          </p>
+        </div>
+      ) : showResult && safeResult ? (
         <div data-testid="mongo-result-helper" className="space-y-2">
           <div
             data-testid="mongo-result-toolbar"
@@ -275,9 +352,19 @@ export function MongoWorkbenchHelper({
           >
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <Badge variant="outline" className="font-mono text-[11px]">
-                {t("documentCount", { count: result.rowCount })}
+                {t("documentCount", { count: safeResult.rowCount })}
               </Badge>
-              <span className="tabular-nums">{result.durationMs} ms</span>
+              <span className="tabular-nums">{safeResult.durationMs} ms</span>
+              {hasPageTruncation ? (
+                <Badge
+                  variant="outline"
+                  data-testid="mongo-meta-truncated"
+                  className="gap-1 border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                >
+                  <TriangleAlert className="size-3" aria-hidden />
+                  {tResult("truncated")}
+                </Badge>
+              ) : null}
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -344,19 +431,48 @@ export function MongoWorkbenchHelper({
               data-testid="mongo-document-tree-view"
               className="space-y-2.5"
             >
+              {hasPageTruncation ? (
+                <p
+                  role="status"
+                  data-testid="mongo-tree-truncated-notice"
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300"
+                >
+                  <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                  {t("truncatedResultNotice", {
+                    limit: safeResult.limitApplied,
+                  })}
+                </p>
+              ) : null}
+              {hasCellTruncation ? (
+                <p
+                  role="status"
+                  data-testid="mongo-tree-cell-truncated-notice"
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-600/40 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-800 dark:text-amber-300"
+                >
+                  <TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+                  {tResult("truncatedPageNotice")}
+                </p>
+              ) : null}
               {documents.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-border bg-muted/15 px-4 py-6 text-center text-xs text-muted-foreground">
                   {t("emptyDocuments")}
                 </div>
               ) : (
                 documents.map((doc) => {
+                  const cardKey = `${executionKey}:${doc.index}`;
                   const expanded = !collapsedDocIndices.has(doc.index);
                   const emptySearch = doc.tree
                     ? searchJsonTree(doc.tree.root, "")
                     : null;
+                  const copyTitle =
+                    doc.copyDisabledReason === "truncated"
+                      ? t("copyDisabledTruncated")
+                      : doc.copyDisabledReason === "restricted"
+                        ? t("copyDisallowed")
+                        : t("copyDocument");
                   return (
                     <div
-                      key={doc.index}
+                      key={cardKey}
                       data-testid={`mongo-doc-card-${doc.index}`}
                       className="rounded-lg border border-border bg-background"
                     >
@@ -390,6 +506,16 @@ export function MongoWorkbenchHelper({
                               _id: {doc.idPreview}
                             </Badge>
                           ) : null}
+                          {doc.hasTruncatedCell ? (
+                            <Badge
+                              variant="outline"
+                              data-testid={`mongo-doc-truncated-${doc.index}`}
+                              className="gap-1 border-amber-500/40 bg-amber-500/10 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                            >
+                              <TriangleAlert className="size-3" aria-hidden />
+                              {tResult("cellTruncated")}
+                            </Badge>
+                          ) : null}
                         </button>
 
                         <Button
@@ -398,11 +524,7 @@ export function MongoWorkbenchHelper({
                           variant="ghost"
                           data-testid={`mongo-copy-doc-${doc.index}`}
                           disabled={!doc.copyAllowed}
-                          title={
-                            doc.copyAllowed
-                              ? t("copyDocument")
-                              : t("copyDisallowed")
-                          }
+                          title={copyTitle}
                           onClick={() => void handleCopyDocument(doc)}
                           className="h-6 px-2 text-xs"
                         >
@@ -424,17 +546,30 @@ export function MongoWorkbenchHelper({
                         <div className="p-2.5">
                           {doc.tree && emptySearch ? (
                             <QueryResultJsonTree
+                              key={cardKey}
                               tree={doc.tree}
                               searchQuery=""
                               searchResult={emptySearch}
                               copyAllowed={doc.copyAllowed}
                               expandSignal={expandSignal}
+                              truncatedPaths={doc.truncatedPaths}
+                              truncatedLabel={`[${tResult("cellTruncated")}]`}
                               hideControls
                             />
                           ) : (
-                            <pre className="overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted/30 p-2 font-mono text-xs text-foreground">
-                              {doc.jsonText}
-                            </pre>
+                            <div className="space-y-1.5">
+                              {doc.hasTruncatedCell ? (
+                                <p className="text-xs font-medium text-amber-800 dark:text-amber-300">
+                                  [{tResult("cellTruncated")}]{" "}
+                                  {doc.truncatedFields.join(", ")}
+                                </p>
+                              ) : null}
+                              <pre
+                                className={`overflow-x-auto whitespace-pre-wrap break-all rounded bg-muted/30 p-2 font-mono text-xs text-foreground${!doc.copyAllowed ? " select-none" : ""}`}
+                              >
+                                {doc.jsonText}
+                              </pre>
+                            </div>
                           )}
                         </div>
                       ) : null}

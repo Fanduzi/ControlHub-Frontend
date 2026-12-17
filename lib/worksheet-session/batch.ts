@@ -58,6 +58,7 @@ export async function runSelectedWorksheetSqlBatch(
     result: null,
     resultPagination: null,
     resultGeneration: undefined,
+    executedClickHouseGeneration: undefined,
     currentPage: 1,
     executedStatement: null,
     error: null,

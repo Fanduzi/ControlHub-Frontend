@@ -125,6 +125,7 @@ export async function applyWorksheetPage(
     ) {
       rt.guardedPatch(worksheetId, requestId, {
         result: null,
+        executedClickHouseGeneration: undefined,
         error: new QueryExecuteError(
           0,
           "internal_error",
@@ -139,6 +140,7 @@ export async function applyWorksheetPage(
       currentPage: response.pagination?.page ?? page,
       resultPagination: response.pagination ?? null,
       resultGeneration: response.pagination ? generation : undefined,
+      executedClickHouseGeneration: engine === "clickhouse" ? generation : undefined,
       // The statement bound to a delivered result — only now does it become
       // what paging re-sends. Template runs leave no ad-hoc statement.
       executedStatement: templateStatementId === null ? statement : null,
@@ -178,6 +180,7 @@ export async function applyWorksheetPage(
     rt.guardedPatch(worksheetId, requestId, {
       result: null,
       resultPagination: null,
+      executedClickHouseGeneration: undefined,
       error: templateError,
       errorScope: templateError ? errorScope : null,
       ...(templateStatementId !== null ? { templateFieldErrors: templateError?.details ?? {} } : {}),

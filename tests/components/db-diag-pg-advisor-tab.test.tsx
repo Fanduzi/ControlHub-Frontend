@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useRef, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,6 +61,7 @@ vi.mock("@/lib/clipboard", () => ({
   copyToClipboard: vi.fn().mockResolvedValue(true),
 }));
 
+import { ByoaCopilotProvider } from "@/components/byoa/byoa-copilot-provider";
 import { DBDiagInsightsTabs } from "@/components/db-diagnostics/db-diag-insights-tabs";
 import {
   buildSeqScanExplainSql,
@@ -67,6 +69,7 @@ import {
   formatAdvisorBytes,
 } from "@/components/db-diagnostics/db-diag-pg-advisor-tab";
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
+import { useSqlFileAndCopilot } from "@/components/query/editor-shell/use-sql-file-and-copilot";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import { inferSqlChangeType } from "@/lib/byoa-sql-extract";
 import {
@@ -74,6 +77,7 @@ import {
   consumePendingQuerySql,
 } from "@/lib/byoa-sql-handoff";
 import { AppNavigationProvider } from "@/lib/router";
+import type { WorksheetSession } from "@/lib/worksheet-session";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 import { ApiError } from "@/services/api-client";
@@ -82,6 +86,7 @@ import type {
   PGMaintenanceAdvisorResponse,
 } from "@/types/db-diagnostics";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
+import type { QueryTarget } from "@/types/query-target";
 
 const EDITOR_OPERATOR: OperatorSessionIdentity = {
   userId: 101,
@@ -114,9 +119,10 @@ function buildAdvisorResponse(
 ): PGMaintenanceAdvisorResponse {
   return {
     databaseId: 42,
-    databaseName: "orders_prod",
+    databaseName: "v1160-orders-pg-staging",
     engine: "postgresql",
     collectedAt: "2026-12-17T08:30:00Z",
+    detailRedactedByScope: false,
     summary: {
       tablesAnalyzed: 28,
       bloatWarningCount: 2,
@@ -321,7 +327,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(formatAdvisorBytes(15_728_640)).toBe("15.0 MB");
     expect(formatAdvisorBytes(2_147_483_648)).toBe("2.0 GB");
     expect(buildSeqScanExplainSql("public", 'odd"table')).toBe(
-      'EXPLAIN SELECT * FROM "public"."odd""table" LIMIT 50;',
+      'SELECT * FROM "public"."odd""table" LIMIT 50;',
     );
     expect(inferSqlChangeType('VACUUM (ANALYZE) "public"."orders";')).toBe(
       "database_ddl",
@@ -393,7 +399,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       screen.queryByTestId("pg-advisor-vacuum-btn-public.users"),
     ).toBeNull();
 
-    // 1. VACUUM ANALYZE change handoff -> /changes?newChange=1
+    // 1. VACUUM ANALYZE change handoff -> /changes?newChange=1 (governed manual change)
     await user.click(screen.getByTestId("pg-advisor-vacuum-btn-public.orders"));
     expect(screen.getByTestId("current-location")).toHaveTextContent(
       "/changes?newChange=1",
@@ -402,11 +408,12 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(vacuumPending?.sql).toBe('VACUUM (ANALYZE) "public"."orders";');
     expect(vacuumPending?.changeMeta).toEqual({
       targetId: 42,
-      database: "orders_prod",
+      database: "v1160-orders-pg-staging",
       title: "PostgreSQL 表维护：VACUUM ANALYZE public.orders",
+      executionKind: "manual",
     });
 
-    // 2. DROP INDEX CONCURRENTLY change handoff -> /changes?newChange=1
+    // 2. DROP INDEX CONCURRENTLY change handoff -> /changes?newChange=1 (managed_sql)
     await user.click(
       screen.getByTestId("pg-advisor-drop-index-btn-public.idx_orders_legacy_ref"),
     );
@@ -417,23 +424,28 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(dropPending?.sql).toBe(
       'DROP INDEX CONCURRENTLY IF EXISTS "public"."idx_orders_legacy_ref";',
     );
-    expect(dropPending?.changeMeta?.targetId).toBe(42);
+    expect(dropPending?.changeMeta).toEqual({
+      targetId: 42,
+      database: "v1160-orders-pg-staging",
+      title: "PostgreSQL 清理冗余索引：idx_orders_legacy_ref（public.orders）",
+      executionKind: "managed_sql",
+    });
 
-    // 3. Seq-scan hotspot handoff -> /query with pending query SQL + binding
+    // 3. Seq-scan hotspot handoff -> /query with bare GuardPG-compatible SELECT and schema only (no CMDB label as DB)
     await user.click(
       screen.getByTestId("pg-advisor-analyze-btn-public.order_line_items"),
     );
     expect(screen.getByTestId("current-location")).toHaveTextContent(
-      "/query?targetId=42&database=orders_prod&schema=public",
+      "/query?targetId=42&schema=public",
     );
     const queryPending = consumePendingQuerySql(EDITOR_SCOPE);
     expect(queryPending?.sql).toBe(
-      'EXPLAIN SELECT * FROM "public"."order_line_items" LIMIT 50;',
+      'SELECT * FROM "public"."order_line_items" LIMIT 50;',
     );
+    expect(queryPending?.sql.startsWith("EXPLAIN")).toBe(false);
     expect(queryPending?.queryBinding).toEqual({
       targetId: 42,
       engine: "postgresql",
-      database: "orders_prod",
       schema: "public",
     });
   });
@@ -550,13 +562,14 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     });
   });
 
-  it("renders clean empty states and recovers cleanly from API error on Retry", async () => {
+  it("renders clean empty states and recovers cleanly from real 502 db_diag_unreachable error on Retry", async () => {
     const user = userEvent.setup();
     mockGetAdvisor.mockRejectedValueOnce(
-      new ApiError(502, "unreachable", undefined, "db_diag_target_unreachable"),
+      new ApiError(502, "unreachable", undefined, "db_diag_unreachable"),
     );
     mockGetAdvisor.mockResolvedValueOnce(
       buildAdvisorResponse({
+        detailRedactedByScope: false,
         summary: {
           tablesAnalyzed: 12,
           bloatWarningCount: 0,
@@ -584,6 +597,243 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     ).toHaveTextContent("未发现冗余索引");
     expect(screen.getByTestId("pg-advisor-seq-scans-empty")).toHaveTextContent(
       "未发现全表扫描热点",
+    );
+  });
+
+  it("renders KPI summary + scope-redaction notice without misleading empty states when detailRedactedByScope is true or overview is redacted", async () => {
+    mockGetAdvisor.mockResolvedValueOnce(
+      buildAdvisorResponse({
+        detailRedactedByScope: true,
+        summary: {
+          tablesAnalyzed: 18,
+          bloatWarningCount: 1,
+          bloatCriticalCount: 1,
+          unusedIndexCount: 2,
+          unusedIndexReclaimableBytes: 8_388_608,
+          seqScanHotspotCount: 1,
+        },
+        tables: [],
+        unusedIndexes: [],
+        seqScanHotspots: [],
+      }),
+    );
+
+    const { unmount } = renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />);
+
+    expect(await screen.findByTestId("pg-advisor-kpi-strip")).toBeVisible();
+    expect(screen.getByTestId("pg-advisor-kpi-bloat")).toHaveTextContent("2");
+    expect(screen.getByTestId("pg-advisor-kpi-unused-indexes")).toHaveTextContent("2");
+    expect(screen.getByTestId("pg-advisor-kpi-seq-scans")).toHaveTextContent("1");
+    expect(screen.getByTestId("pg-advisor-redacted-banner")).toBeVisible();
+
+    // Must NEVER render misleading empty states or action buttons when redacted
+    expect(screen.queryByTestId("pg-advisor-tables-empty")).toBeNull();
+    expect(screen.queryByTestId("pg-advisor-unused-indexes-empty")).toBeNull();
+    expect(screen.queryByTestId("pg-advisor-seq-scans-empty")).toBeNull();
+    expect(screen.queryByTestId("pg-advisor-tables-section")).toBeNull();
+    unmount();
+
+    // Parent overview redaction also hides advisor details and actions immediately
+    mockGetAdvisor.mockResolvedValueOnce(buildAdvisorResponse());
+    renderWithProviders(
+      <DBDiagPGAdvisorTab resourceId={42} overviewRedactedByScope />,
+    );
+    expect(await screen.findByTestId("pg-advisor-redacted-banner")).toBeVisible();
+    expect(screen.queryByTestId("pg-advisor-vacuum-btn-public.orders")).toBeNull();
+    expect(
+      screen.queryByTestId("pg-advisor-drop-index-btn-public.idx_orders_legacy_ref"),
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("pg-advisor-analyze-btn-public.order_line_items"),
+    ).toBeNull();
+  });
+
+  it("clears stale advisor rows and action buttons after hard refusals (403/404/409/400/422) while keeping transient 502 retryable", async () => {
+    const refusals = [
+      new ApiError(403, "mfa required", undefined, "mfa_enrollment_required"),
+      new ApiError(404, "not found", undefined, "db_diag_target_not_found"),
+      new ApiError(409, "drift", undefined, "db_diag_target_drift"),
+      new ApiError(400, "invalid", undefined, "validation_failed"),
+      new ApiError(422, "overprivileged", undefined, "db_diag_credential_overprivileged"),
+    ];
+
+    for (const refusal of refusals) {
+      const user = userEvent.setup();
+      mockGetAdvisor.mockResolvedValueOnce(buildAdvisorResponse());
+      mockGetAdvisor.mockRejectedValueOnce(refusal);
+
+      const { unmount } = renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />);
+      expect(
+        await screen.findByTestId("pg-advisor-vacuum-btn-public.orders"),
+      ).toBeVisible();
+
+      await user.click(screen.getByTestId("pg-advisor-refresh-btn"));
+
+      expect(await screen.findByTestId("pg-advisor-error")).toBeVisible();
+      expect(screen.queryByTestId("pg-advisor-vacuum-btn-public.orders")).toBeNull();
+      expect(
+        screen.queryByTestId("pg-advisor-drop-index-btn-public.idx_orders_legacy_ref"),
+      ).toBeNull();
+      expect(
+        screen.queryByTestId("pg-advisor-analyze-btn-public.order_line_items"),
+      ).toBeNull();
+      unmount();
+    }
+
+    // Transient 502 on refresh keeps the alert retryable cleanly
+    const user = userEvent.setup();
+    mockGetAdvisor.mockResolvedValueOnce(buildAdvisorResponse());
+    mockGetAdvisor.mockRejectedValueOnce(
+      new ApiError(502, "unreachable", undefined, "db_diag_unreachable"),
+    );
+    mockGetAdvisor.mockResolvedValueOnce(buildAdvisorResponse());
+    renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />);
+    expect(
+      await screen.findByTestId("pg-advisor-vacuum-btn-public.orders"),
+    ).toBeVisible();
+    await user.click(screen.getByTestId("pg-advisor-refresh-btn"));
+    expect(await screen.findByTestId("pg-advisor-error")).toBeVisible();
+    await user.click(screen.getByTestId("pg-advisor-retry-btn"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("pg-advisor-error")).toBeNull(),
+    );
+  });
+
+  it("localizes sequential-scan hotspot guidance cleanly in zh-CN and en based on idxScan", async () => {
+    const hotspotsResp = buildAdvisorResponse({
+      seqScanHotspots: [
+        {
+          schemaName: "public",
+          tableName: "no_idx_table",
+          liveTuples: 100_000,
+          seqScan: 500,
+          idxScan: 0,
+          seqScanPct: 100,
+          tableSizeBytes: 50_000_000,
+          guidance: "English server text that should be localized",
+        },
+        {
+          schemaName: "public",
+          tableName: "seq_heavy_table",
+          liveTuples: 200_000,
+          seqScan: 900,
+          idxScan: 40,
+          seqScanPct: 95.7,
+          tableSizeBytes: 80_000_000,
+          guidance: "English server text that should be localized",
+        },
+      ],
+    });
+    mockGetAdvisor.mockResolvedValue(hotspotsResp);
+
+    const { unmount } = renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />, {
+      locale: "zh-CN",
+    });
+    expect(await screen.findByText(/尚未记录到任何索引扫描/)).toBeVisible();
+    expect(screen.getByText(/顺序扫描次数超过索引扫描 3 倍以上/)).toBeVisible();
+    expect(screen.queryByText(/English server text/)).toBeNull();
+    unmount();
+
+    renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />, {
+      locale: "en",
+    });
+    expect(
+      await screen.findByText(/No index scans recorded on this large table/i),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/Sequential scans outnumber index scans by more than 3x/i),
+    ).toBeVisible();
+  });
+
+  it("hands off hotspot analysis cleanly when CMDB resource name differs from PG database name (no targetMismatch, GuardPG-compatible SELECT)", async () => {
+    const user = userEvent.setup();
+    mockGetAdvisor.mockResolvedValue(
+      buildAdvisorResponse({
+        databaseId: 42,
+        databaseName: "v1160-orders-pg-staging",
+      }),
+    );
+
+    const { unmount } = renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />);
+    await user.click(
+      await screen.findByTestId("pg-advisor-analyze-btn-public.order_line_items"),
+    );
+    unmount();
+
+    // Now mount useSqlFileAndCopilot on target 42 whose actual PG database is "advisorpg" (!= "v1160-orders-pg-staging")
+    const pgTarget = {
+      resourceId: 42,
+      connectionContext: { engine: "postgresql", host: "pg.internal", port: 5432 },
+      capability: { queryKind: "sql", editorMode: "sql" },
+      availableActions: { run: true, explain: true },
+      connections: [
+        {
+          database: "advisorpg",
+          enabled: true,
+          defaultSchema: "public",
+          runtime: "secret_resolved",
+        },
+      ],
+    } as unknown as QueryTarget;
+
+    const restoreDraft = vi.fn().mockReturnValue(true);
+    const mockSession = {
+      active: {
+        id: "ws-1",
+        targetResourceId: 42,
+        statement: "select 1",
+        activeDatabase: "advisorpg",
+        activeSchema: "public",
+      },
+      list: [{ id: "ws-1", targetResourceId: 42 }],
+      subscribe: vi.fn(() => () => {}),
+      restoreDraft,
+    } as unknown as WorksheetSession;
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <OperatorSessionProvider initialIdentity={EDITOR_OPERATOR}>
+        <ByoaCopilotProvider>{children}</ByoaCopilotProvider>
+      </OperatorSessionProvider>
+    );
+
+    const { result } = renderHook(
+      () => {
+        const targetsByIdRef = useRef(new Map([[42, pgTarget]]));
+        const persistAliveRef = useRef(true);
+        const workspaceHydratedRef = useRef(true);
+        const editorViewRef = useRef(null);
+        return useSqlFileAndCopilot({
+          session: mockSession,
+          targetsByIdRef,
+          persistAliveRef,
+          workspaceHydrated: true,
+          workspaceHydratedRef,
+          markLocalWorkspaceChanged: vi.fn(),
+          setWorksheetLimitReached: vi.fn(),
+          setActiveTab: vi.fn(),
+          activeWorksheetId: "ws-1",
+          worksheetTarget: pgTarget,
+          worksheetEngine: "postgresql",
+          canExecute: true,
+          canOpenSqlFile: true,
+          showSqlDraftDownload: true,
+          isSqlInsertTarget: true,
+          editorViewRef,
+        });
+      },
+      { wrapper },
+    );
+
+    expect(result.current.sqlFileNotice).toBeNull();
+    expect(restoreDraft).toHaveBeenCalledTimes(1);
+    expect(restoreDraft).toHaveBeenCalledWith(
+      {
+        targetId: 42,
+        statement: 'SELECT * FROM "public"."order_line_items" LIMIT 50;',
+        activeDatabase: "advisorpg",
+        activeSchema: "public",
+      },
+      { enforceWorkspaceBudget: true },
     );
   });
 

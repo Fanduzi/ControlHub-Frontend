@@ -165,6 +165,8 @@ export type Worksheet = {
   resultPagination: QueryExecutePaginationResponse | null;
   /** Approval under which this result was obtained. Page navigation stays on that generation. */
   resultGeneration?: string;
+  /** ClickHouse approval generation captured when the current result was executed. */
+  executedClickHouseGeneration?: string;
 };
 
 export type WorksheetSessionPorts = {

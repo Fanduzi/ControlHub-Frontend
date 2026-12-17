@@ -39,7 +39,12 @@ vi.mock("@/services/teams", () => ({
   listPublicTeams: vi.fn().mockResolvedValue({ items: [] }),
 }));
 
+const { mockGetResourceById } = vi.hoisted(() => ({
+  mockGetResourceById: vi.fn(),
+}));
+
 vi.mock("@/services/resources", () => ({
+  getResourceById: mockGetResourceById,
   listResources: vi.fn().mockResolvedValue({
     items: [],
     pageInfo: {
@@ -150,6 +155,8 @@ function createMockWorksheetSession(targetId = 42) {
 describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    mockGetResourceById.mockReset();
+    mockGetResourceById.mockResolvedValue(null);
   });
 
   afterEach(() => {
@@ -442,5 +449,120 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(limitSession.restoreDraft).not.toHaveBeenCalled();
     expect(window.sessionStorage.getItem(scopedPendingQuerySqlKey(SCOPE_A))).toContain("SELECT 1;");
     limitHook.unmount();
+  });
+
+  it("prefills executionKind=manual for VACUUM and managed_sql for DROP INDEX CONCURRENTLY, resolves missing resourceId via getResourceById, and warns when unresolved", async () => {
+    // 1. VACUUM with executionKind="manual" and resourceId=42 absent from initial 100 resources:
+    //    shows #42 while loading, then resolves via getResourceById(42)!
+    let resolveResource!: (value: unknown) => void;
+    mockGetResourceById.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveResource = resolve;
+        }),
+    );
+
+    savePendingChangeSql('VACUUM (ANALYZE) "public"."orders";', SCOPE_A, {
+      targetId: 42,
+      title: "PostgreSQL 表维护：VACUUM ANALYZE public.orders",
+      executionKind: "manual",
+    });
+
+    const queryClient1 = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient1}>
+        <IntlProvider locale="zh-CN" messages={zhCN}>
+          <OperatorSessionProvider initialIdentity={OPERATOR_A}>
+            <MemoryRouter initialEntries={["/changes?newChange=1"]}>
+              <AppNavigationProvider>
+                <Routes>
+                  <Route path="/changes" element={<ChangesPage />} />
+                </Routes>
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
+    expect(screen.getByTestId("change-type-select")).toHaveValue("database_ddl");
+    expect(screen.getByTestId("change-execution-kind-select")).toHaveValue("manual");
+    expect(screen.getByTestId("change-resource-resolving")).toHaveTextContent("#42");
+    expect(mockGetResourceById).toHaveBeenCalledWith(42);
+
+    act(() => {
+      resolveResource({
+        resource: {
+          id: 42,
+          name: "v1160-orders-pg-staging",
+          displayName: "Orders PG Staging",
+          resourceType: "database_instance",
+          resourceSubtype: "postgresql",
+          environmentId: 1,
+          ownerId: 1,
+          lifecycleStatus: "running",
+          healthStatus: "healthy",
+          labels: {},
+          createdAt: "",
+          updatedAt: "",
+          archivedAt: null,
+          archivedBy: null,
+          archiveReason: null,
+        },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("change-resource-select")).toHaveTextContent(
+        "Orders PG Staging",
+      );
+      expect(screen.queryByTestId("change-resource-unresolved-warning")).toBeNull();
+    });
+    unmount();
+
+    // 2. DROP INDEX CONCURRENTLY with executionKind="managed_sql" and unresolvable resourceId=999:
+    //    keeps managed_sql and shows explicit unresolved resource label & alert!
+    mockGetResourceById.mockResolvedValueOnce(null);
+    savePendingChangeSql(
+      'DROP INDEX CONCURRENTLY IF EXISTS "public"."idx_orders_legacy";',
+      SCOPE_A,
+      {
+        targetId: 999,
+        title: "Drop unused index",
+        executionKind: "managed_sql",
+      },
+    );
+
+    const queryClient2 = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient2}>
+        <IntlProvider locale="zh-CN" messages={zhCN}>
+          <OperatorSessionProvider initialIdentity={OPERATOR_A}>
+            <MemoryRouter initialEntries={["/changes?newChange=1"]}>
+              <AppNavigationProvider>
+                <Routes>
+                  <Route path="/changes" element={<ChangesPage />} />
+                </Routes>
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
+    expect(screen.getByTestId("change-type-select")).toHaveValue("database_ddl");
+    expect(screen.getByTestId("change-execution-kind-select")).toHaveValue("managed_sql");
+    expect(await screen.findByTestId("change-resource-unresolved-label")).toHaveTextContent(
+      "#999",
+    );
+    expect(
+      screen.getByTestId("change-resource-unresolved-warning"),
+    ).toBeVisible();
   });
 });

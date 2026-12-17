@@ -15,6 +15,7 @@ export interface PendingChangeDraftMeta {
   title?: string | null;
   targetId?: number | null;
   database?: string | null;
+  executionKind?: "managed_sql" | "manual" | null;
 }
 
 export interface PendingSqlHandoff {
@@ -83,6 +84,15 @@ function sanitizePendingChangeMeta(
     if (typeof candidate.database !== "string") return null;
     const trimmedDb = candidate.database.trim().slice(0, 128);
     if (trimmedDb) out.database = trimmedDb;
+  }
+  if (candidate.executionKind !== undefined && candidate.executionKind !== null) {
+    if (
+      candidate.executionKind !== "managed_sql" &&
+      candidate.executionKind !== "manual"
+    ) {
+      return null;
+    }
+    out.executionKind = candidate.executionKind;
   }
   return Object.keys(out).length > 0 ? out : null;
 }

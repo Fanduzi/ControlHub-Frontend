@@ -9,6 +9,7 @@ import {
   FilePlus2,
   RefreshCw,
   Search,
+  Shield,
   ShieldCheck,
   Sparkles,
   Trash2,
@@ -52,7 +53,26 @@ export type DBDiagPGAdvisorTabProps = {
   resourceId: number;
   targetGeneration?: number;
   canCreateChange?: boolean;
+  overviewRedactedByScope?: boolean;
 };
+
+function isHardRefusalError(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return false;
+  return (
+    error.status === 400 ||
+    error.status === 401 ||
+    error.status === 403 ||
+    error.status === 404 ||
+    error.status === 409 ||
+    error.status === 422 ||
+    error.code === "mfa_enrollment_required" ||
+    error.code === "db_diag_target_not_found" ||
+    error.code === "db_diag_target_drift" ||
+    error.code === "validation_failed" ||
+    error.code === "db_diag_credential_overprivileged" ||
+    error.code === "db_diag_target_unsupported"
+  );
+}
 
 export function formatAdvisorBytes(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value) || value < 0) {
@@ -79,7 +99,7 @@ export function buildSeqScanExplainSql(
 ): string {
   const safeSchema = schemaName.trim() || "public";
   const safeTable = tableName.trim();
-  return `EXPLAIN SELECT * FROM ${quotePgIdentifier(safeSchema)}.${quotePgIdentifier(safeTable)} LIMIT 50;`;
+  return `SELECT * FROM ${quotePgIdentifier(safeSchema)}.${quotePgIdentifier(safeTable)} LIMIT 50;`;
 }
 
 function buildWorkbenchHref(
@@ -113,6 +133,7 @@ export function DBDiagPGAdvisorTab({
   resourceId,
   targetGeneration,
   canCreateChange,
+  overviewRedactedByScope = false,
 }: DBDiagPGAdvisorTabProps) {
   const t = useTranslations("dbDiagnostics.insights.pgMaintenance");
   const tErrors = useTranslations("errors");
@@ -167,6 +188,7 @@ export function DBDiagPGAdvisorTab({
         }
         setAdvisor({
           ...resp,
+          detailRedactedByScope: Boolean(resp.detailRedactedByScope),
           tables: Array.isArray(resp.tables) ? resp.tables : [],
           unusedIndexes: Array.isArray(resp.unusedIndexes)
             ? resp.unusedIndexes
@@ -179,6 +201,9 @@ export function DBDiagPGAdvisorTab({
       } catch (err) {
         if (controller.signal.aborted || gen !== requestGenRef.current) {
           return;
+        }
+        if (isHardRefusalError(err)) {
+          setAdvisor(null);
         }
         setError(err);
       } finally {
@@ -222,6 +247,7 @@ export function DBDiagPGAdvisorTab({
       targetId: resourceId,
       database: advisor?.databaseName || null,
       title: t("vacuumChangeTitle", { table: fqTable }),
+      executionKind: "manual",
     });
     if (!saved) {
       setHandoffError(t("handoffFailed"));
@@ -241,6 +267,7 @@ export function DBDiagPGAdvisorTab({
         index: item.indexName,
         table: fqTable,
       }),
+      executionKind: "managed_sql",
     });
     if (!saved) {
       setHandoffError(t("handoffFailed"));
@@ -252,12 +279,10 @@ export function DBDiagPGAdvisorTab({
 
   function handleAnalyzeInWorkbench(item: PGSeqScanHotspotItem) {
     const sql = buildSeqScanExplainSql(item.schemaName, item.tableName);
-    const databaseName = advisor?.databaseName?.trim() || null;
-    const schemaName = item.schemaName?.trim() || null;
+    const schemaName = item.schemaName?.trim() || "public";
     const saved = savePendingQuerySql(sql, operatorScope, {
       targetId: resourceId,
       engine: "postgresql",
-      database: databaseName,
       schema: schemaName,
     });
     if (!saved) {
@@ -265,17 +290,27 @@ export function DBDiagPGAdvisorTab({
       return;
     }
     setHandoffError(null);
-    router.push(buildWorkbenchHref(resourceId, databaseName, schemaName));
+    router.push(buildWorkbenchHref(resourceId, null, schemaName));
   }
 
   function resolveErrorMessage(err: unknown): string {
     if (err instanceof ApiError) {
-      if (err.code === "db_diag_target_unreachable") {
+      if (err.code === "db_diag_unreachable") {
         return t("targetUnreachable");
       }
       return controlledErrorCopy(tErrors, err);
     }
     return tErrors("unexpected");
+  }
+
+  function resolveSeqScanGuidance(item: PGSeqScanHotspotItem): string {
+    if (Number.isFinite(item.idxScan) && item.idxScan === 0) {
+      return t("seqScanHotspots.guidanceNoIndexScans");
+    }
+    if (Number.isFinite(item.idxScan) && item.idxScan > 0) {
+      return t("seqScanHotspots.guidanceSeqDominated");
+    }
+    return item.guidance || t("seqScanHotspots.defaultGuidance");
   }
 
   function formatOptionalTimestamp(ts: string | null | undefined): string {
@@ -340,6 +375,8 @@ export function DBDiagPGAdvisorTab({
 
   const bloatAlertCount =
     advisor.summary.bloatWarningCount + advisor.summary.bloatCriticalCount;
+  const isRedactedByScope =
+    overviewRedactedByScope || advisor.detailRedactedByScope === true;
 
   return (
     <div
@@ -493,11 +530,22 @@ export function DBDiagPGAdvisorTab({
         </div>
       </div>
 
-      {/* Section 1: Dead-Tuple & Autovacuum Radar */}
-      <section
-        data-testid="pg-advisor-tables-section"
-        className="space-y-2.5"
-      >
+      {isRedactedByScope ? (
+        <div
+          role="status"
+          data-testid="pg-advisor-redacted-banner"
+          className="flex items-start gap-2.5 rounded-lg border border-primary/35 bg-primary/5 p-3.5 text-xs text-foreground"
+        >
+          <Shield className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
+          <span>{t("redactedNotice")}</span>
+        </div>
+      ) : (
+        <>
+          {/* Section 1: Dead-Tuple & Autovacuum Radar */}
+          <section
+            data-testid="pg-advisor-tables-section"
+            className="space-y-2.5"
+          >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
@@ -854,7 +902,7 @@ export function DBDiagPGAdvisorTab({
                         {formatAdvisorBytes(item.tableSizeBytes)}
                       </TableCell>
                       <TableCell className="max-w-xs text-xs text-muted-foreground">
-                        {item.guidance || t("seqScanHotspots.defaultGuidance")}
+                        {resolveSeqScanGuidance(item)}
                       </TableCell>
                       <TableCell className="text-right">
                         <Button
@@ -876,7 +924,9 @@ export function DBDiagPGAdvisorTab({
             </Table>
           </div>
         )}
-      </section>
+          </section>
+        </>
+      )}
     </div>
   );
 }

@@ -56,6 +56,8 @@ export function QueryResultJsonTree({
   onCopyFeedback,
   expandSignal,
   hideControls = false,
+  truncatedPaths,
+  truncatedLabel,
 }: {
   tree: JsonTreeParseResult;
   searchQuery: string;
@@ -64,14 +66,29 @@ export function QueryResultJsonTree({
   onCopyFeedback?: (ok: boolean) => void;
   expandSignal?: { readonly mode: "expand" | "collapse"; readonly seq: number } | null;
   hideControls?: boolean;
+  truncatedPaths?: ReadonlySet<string>;
+  truncatedLabel?: string;
 }) {
   const t = useTranslations("queryWorkbench.result");
-  const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(
-    () => new Set(tree.defaultExpandedPaths),
-  );
-  const [searchCollapsedPaths, setSearchCollapsedPaths] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
+  const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(() => {
+    if (expandSignal?.mode === "expand") {
+      return new Set(tree.allContainerPaths);
+    }
+    if (expandSignal?.mode === "collapse") {
+      return new Set();
+    }
+    return new Set(tree.defaultExpandedPaths);
+  });
+  const [searchCollapsedPaths, setSearchCollapsedPaths] = useState<ReadonlySet<string>>(() => {
+    if (
+      expandSignal?.mode === "collapse" &&
+      searchQuery.length > 0 &&
+      searchResult.autoExpandPaths.size > 0
+    ) {
+      return new Set(searchResult.autoExpandPaths);
+    }
+    return new Set();
+  });
   const [prevSearchQuery, setPrevSearchQuery] = useState(searchQuery);
   if (prevSearchQuery !== searchQuery) {
     setPrevSearchQuery(searchQuery);
@@ -181,6 +198,17 @@ export function QueryResultJsonTree({
   }
 
   function renderValue(node: JsonTreeNode) {
+    if (truncatedPaths?.has(node.path)) {
+      return (
+        <span
+          data-testid={`json-tree-truncated-${node.path}`}
+          data-truncated="true"
+          className="inline-flex items-center rounded border border-amber-500/40 bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-800 dark:text-amber-300"
+        >
+          {truncatedLabel ?? `[${t("cellTruncated")}]`}
+        </span>
+      );
+    }
     switch (node.kind) {
       case "string":
         return (
@@ -227,6 +255,8 @@ export function QueryResultJsonTree({
     const container = isJsonTreeContainer(node);
     const expanded = container && isNodeExpanded(node.path);
     const isMatched = searchQuery.length > 0 && searchResult.matchingPaths.has(node.path);
+    const isTruncatedNode = Boolean(truncatedPaths?.has(node.path));
+    const nodeCopyAllowed = copyAllowed && !isTruncatedNode;
     const pathCopied = copiedAction?.path === node.path && copiedAction.kind === "path";
     const valueCopied = copiedAction?.path === node.path && copiedAction.kind === "value";
 
@@ -308,7 +338,7 @@ export function QueryResultJsonTree({
             <button
               type="button"
               data-testid="json-tree-copy-path"
-              disabled={!copyAllowed}
+              disabled={!nodeCopyAllowed}
               aria-label={t("cellViewerCopyPathAria", { path: node.path })}
               title={t("cellViewerCopyPath")}
               onClick={() => void handleCopyNode(node, "path")}
@@ -323,7 +353,7 @@ export function QueryResultJsonTree({
             <button
               type="button"
               data-testid="json-tree-copy-value"
-              disabled={!copyAllowed}
+              disabled={!nodeCopyAllowed}
               aria-label={t("cellViewerCopyNodeValueAria", { path: node.path })}
               title={t("cellViewerCopyNodeValue")}
               onClick={() => void handleCopyNode(node, "value")}

@@ -2321,7 +2321,8 @@
       "commandBarLabel": "Read-Only Command Helper",
       "commandChipAria": "Insert Redis read-only command {command}",
       "typeLabel": "Type",
-      "ttlLabel": "TTL",
+      "ttlLabel": "TTL (snapshot)",
+      "ttlObservedAt": "Observed at {time}",
       "ttlNeverExpires": "Never expires",
       "ttlMissing": "Missing",
       "itemsSummary": "{count} item(s) · {ms} ms",
@@ -2329,6 +2330,8 @@
       "tableView": "Table View",
       "structuredView": "Structured View",
       "structuredJsonTitle": "JSON Structure Tree",
+      "exactRawJsonNotice": "Contains large integers; showing exact raw JSON",
+      "truncatedResultNotice": "Result reached the limit ({limit}) and is truncated.",
       "structuredHashTitle": "Hash Key-Value View ({count} fields)",
       "structuredListTitle": "List Items View ({count} items)",
       "structuredZSetTitle": "ZSet Ranked Members ({count} members)",
@@ -2342,10 +2345,11 @@
     "mongoHelper": {
       "filterHelperLabel": "Read-Only Filter Templates",
       "templateAria": "Insert MongoDB template: {name}",
+      "maxRowsHint": "Row count uses the worksheet Max rows control",
       "templates": {
         "filterByField": "Filter by Field",
         "projectFields": "Project Fields",
-        "sortLatest": "Latest 20 (Sort DESC)",
+        "sortLatest": "Sort Latest (DESC)",
         "countDocs": "Count Documents"
       },
       "documentCount": "{count} document(s)",
@@ -2358,19 +2362,21 @@
       "documentLabel": "Document #{number}",
       "copyDocument": "Copy Document JSON",
       "copyDisallowed": "Whole-document copy is disabled because one or more columns restrict copying.",
+      "copyDisabledTruncated": "Copying is disabled because one or more fields in this document are truncated.",
+      "truncatedResultNotice": "Result reached the limit ({limit}) and is truncated.",
       "copied": "Copied"
     },
     "clickHouseHelper": {
       "templatesLabel": "Analytical SQL Templates",
       "templateAria": "Insert ClickHouse template: {name}",
       "templates": {
-        "topPartitions": "Top Partitions",
-        "hourlyTrend": "Hourly Trend",
-        "systemTablesCheck": "System Tables Check"
+        "topRows": "Top Rows by Time",
+        "groupCount": "Group Count Summary",
+        "hourlyBucket": "Hourly Bucket Aggregation"
       },
       "profileTitle": "ClickHouse Execution Profile",
       "rowsPill": "{rows} / {limit} rows",
-      "byteBudgetPill": "{used} / {budget} budget",
+      "byteBudgetPill": "Est. row payload {used} ({budget} cap)",
       "truncatedBadge": "Truncated",
       "completeBadge": "Complete",
       "pagePill": "Page {page} · {pageSize}/page",
@@ -5679,6 +5685,8 @@
       "managedSqlDraftHint": "After creating the draft, ControlHub opens the Managed SQL Execution Console on the change detail page where you attach a SQL precheck and compile the immutable execution plan.",
       "aiSqlDraftDefaultTitle": "AI SQL Change Draft",
       "aiSqlDraftNotice": "Pre-filled from the AI Assistant SQL draft. Confirm the title and target database instance before creating the draft.",
+      "unresolvedResourceLabel": "Resource #{id} (unresolved)",
+      "unresolvedResourceWarning": "Could not resolve prefilled resource #{id} in CMDB. Select a valid target resource or clear it before submitting.",
       "validation": {
         "titleRequired": "Change title is required.",
         "descriptionRequired": "Change description is required.",
@@ -7785,6 +7793,7 @@
         "retry": "Retry",
         "targetUnreachable": "Target PostgreSQL instance is unreachable. Verify connectivity and the read-only diagnostic credential, then retry.",
         "handoffFailed": "Unable to save session handoff payload. Check browser storage settings and retry.",
+        "redactedNotice": "Whole-instance table bloat, unused index, and sequential-scan details are redacted for scoped non-admin operators. Aggregate KPI counts above remain visible.",
         "viewerReadonlyHint": "Read-only viewer role: Editor or Admin permission is required to draft a change request.",
         "vacuumChangeTitle": "PostgreSQL Maintenance: VACUUM ANALYZE {table}",
         "dropIndexChangeTitle": "PostgreSQL Drop Unused Index: {index} ({table})",
@@ -7835,6 +7844,8 @@
           "description": "Large tables dominated by sequential scans over index scans. Open directly in Query Workbench for EXPLAIN analysis.",
           "empty": "No sequential-scan hotspots detected.",
           "defaultGuidance": "Inspect hot query predicates and consider adding a targeted index.",
+          "guidanceNoIndexScans": "No index scans recorded on this large table; inspect frequent WHERE/JOIN filters with EXPLAIN and evaluate adding a selective index via a governed CREATE INDEX CONCURRENTLY change.",
+          "guidanceSeqDominated": "Sequential scans outnumber index scans by more than 3x on a large table; review unindexed WHERE/JOIN predicates with EXPLAIN and evaluate adding a selective index via a governed DDL change.",
           "columns": {
             "table": "Schema.Table",
             "liveTuples": "Live Tuples",

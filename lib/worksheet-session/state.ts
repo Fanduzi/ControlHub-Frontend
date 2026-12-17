@@ -160,6 +160,7 @@ export function createWorksheetRecord(
     currentPage: 1,
     pageSize,
     resultPagination: null,
+    executedClickHouseGeneration: undefined,
   };
 }
 
@@ -317,6 +318,7 @@ export function buildContextResetPatch(
     explain: invalidateExplainState(worksheet.explain),
     currentPage: 1,
     resultPagination: null,
+    executedClickHouseGeneration: undefined,
     parameters: [],
     parameterValues: {},
     templateStatementId: null,

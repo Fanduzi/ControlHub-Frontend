@@ -526,13 +526,28 @@ export function QueryEditorShell({
           session.setActiveDatabase(resolvedDatabase);
           mutated = true;
         }
-      } else if (
-        targetIsPg &&
-        resolvedSchema &&
-        (openedNewTab || targetWs.activeSchema !== resolvedSchema)
-      ) {
-        session.selectSchema(wsId, resolvedSchema);
-        mutated = true;
+      } else if (targetIsPg && resolvedSchema) {
+        let effectiveDb = targetWs.activeDatabase;
+        let selectedConn = false;
+        if (!effectiveDb) {
+          const enabledPgConns = (targetRecord?.connections ?? []).filter(
+            (row) => row.enabled !== false && row.database.trim() !== "",
+          );
+          if (enabledPgConns.length === 1) {
+            session.selectConnection(wsId, enabledPgConns[0]!.database);
+            effectiveDb = enabledPgConns[0]!.database;
+            selectedConn = true;
+            mutated = true;
+          }
+        }
+        if (
+          openedNewTab ||
+          selectedConn ||
+          targetWs.activeSchema !== resolvedSchema
+        ) {
+          session.selectSchema(wsId, resolvedSchema);
+          mutated = true;
+        }
       }
 
       if (resolvedSql && targetWs.statement !== resolvedSql) {
@@ -1101,6 +1116,7 @@ export function QueryEditorShell({
                   }
                   worksheetId={activeWorksheet.id}
                   statement={activeWorksheet.statement}
+                  executedStatement={activeWorksheet.executedStatement}
                   onStatementChange={editActiveStatement}
                   parameters={activeWorksheet.parameters}
                   parameterValues={activeWorksheet.parameterValues}
@@ -1167,7 +1183,7 @@ export function QueryEditorShell({
                       ? clickHouseCatalog.namespace
                       : undefined
                   }
-                  clickHouseGeneration={worksheetTarget?.clickHouseGeneration}
+                  clickHouseGeneration={activeWorksheet.executedClickHouseGeneration}
                   engine={targetsById.get(activeWorksheet.targetResourceId)?.connectionContext.engine}
                   themePreference={editorThemePreference}
                   editorHeight={editorResize.editorHeight}

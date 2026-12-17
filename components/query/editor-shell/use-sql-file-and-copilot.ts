@@ -255,13 +255,23 @@ export function useSqlFileAndCopilot({
           return { ok: false, reason: "target_mismatch" };
         }
         if (targetEngine === "postgresql") {
+          if (sourceDb === null) {
+            return { ok: false, reason: "target_mismatch" };
+          }
+          if (bindingDb !== null && bindingDb !== sourceDb) {
+            return { ok: false, reason: "target_mismatch" };
+          }
           const expectedSchema =
             (
               source.activeSchema ??
               target.connections?.find((row) => row.database === source.activeDatabase)
                 ?.defaultSchema
             )?.trim() || null;
-          if (bindingDb !== sourceDb || bindingSchema !== expectedSchema) {
+          if (bindingDb !== null) {
+            if (bindingSchema !== expectedSchema) {
+              return { ok: false, reason: "target_mismatch" };
+            }
+          } else if (bindingSchema !== null && bindingSchema !== expectedSchema) {
             return { ok: false, reason: "target_mismatch" };
           }
         }
