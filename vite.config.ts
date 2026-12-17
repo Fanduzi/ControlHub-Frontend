@@ -24,6 +24,10 @@ export default defineConfig({
         target: backendTarget,
         changeOrigin: false,
       },
+      "/agent-bridge": {
+        target: backendTarget,
+        changeOrigin: false,
+      },
     },
   },
   build: {
@@ -89,7 +93,7 @@ export default defineConfig({
               // HTTP/1.1 modulepreload waterfall while keeping all lazy route
               // code and heavy editors/diagrams strictly out of index.html.
               name: "app-shell",
-              test: /(?:^|\/)(?:app\/\(console\)\/loading\.tsx|components\/providers\/[^/]+\.tsx|components\/byoa\/byoa-copilot-provider\.tsx|components\/settings\/(?:accent-switcher|language-switcher|theme-toggle)\.tsx|components\/motion\/sliding-segmented-control\.tsx|components\/ui\/(?:button|dropdown-menu|popover|select|sheet|tooltip)\.tsx|i18n\/locales\.ts|services\/(?:api-client|security-policy|settings)\.ts|lib\/(?:agent-bridge-client|agent-context|auth-role|controlled-error-codes|controlled-error-copy|link|list-page-search-params|navigation|preferences|query-client|router|utils)\.tsx?)$/,
+              test: /(?:^|\/)(?:app\/\(console\)\/loading\.tsx|components\/app-shell\/(?:operator-avatar|presence-pill)\.tsx|components\/providers\/[^/]+\.tsx|components\/byoa\/(?:byoa-copilot-provider|byoa-floating-trigger)\.tsx|components\/walkthrough\/walkthrough-provider\.tsx|components\/settings\/(?:accent-switcher|language-switcher|theme-toggle)\.tsx|components\/motion\/sliding-segmented-control\.tsx|components\/ui\/(?:button|dropdown-menu|popover|select|sheet|tooltip)\.tsx|i18n\/locales\.ts|services\/(?:api-client|presence|profile|security-policy|settings)\.ts|lib\/(?:agent-bridge-client|agent-context|ai-assistant-prefs|auth-role|avatar-catalog|controlled-error-codes|controlled-error-copy|link|list-page-search-params|navigation|preferences|query-client|router|utils)\.tsx?)$/,
               priority: 15,
             },
           ],

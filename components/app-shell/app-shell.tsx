@@ -11,13 +11,9 @@ import { Sidebar } from "@/components/app-shell/sidebar";
 import { Topbar } from "@/components/app-shell/topbar";
 import { useSidebarState } from "@/components/app-shell/use-sidebar-state";
 import { ByoaCopilotProvider, useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
+import { ByoaFloatingTrigger } from "@/components/byoa/byoa-floating-trigger";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
-
-const ByoaCopilotDrawerLazy = lazy(() =>
-  import("@/components/byoa/byoa-copilot-drawer").then((mod) => ({
-    default: mod.ByoaCopilotDrawer,
-  })),
-);
+import { WalkthroughProvider } from "@/components/walkthrough/walkthrough-provider";
 import {
   Sheet,
   SheetContent,
@@ -25,15 +21,23 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
+const ByoaCopilotDrawerLazy = lazy(() =>
+  import("@/components/byoa/byoa-copilot-drawer").then((mod) => ({
+    default: mod.ByoaCopilotDrawer,
+  })),
+);
+
 type AppShellProps = {
   children: ReactNode;
 };
 
 export function AppShell({ children }: AppShellProps) {
   return (
-    <ByoaCopilotProvider>
-      <AppShellFrame>{children}</AppShellFrame>
-    </ByoaCopilotProvider>
+    <WalkthroughProvider>
+      <ByoaCopilotProvider>
+        <AppShellFrame>{children}</AppShellFrame>
+      </ByoaCopilotProvider>
+    </WalkthroughProvider>
   );
 }
 
@@ -41,7 +45,8 @@ function AppShellFrame({ children }: AppShellProps) {
   const t = useTranslations("mfaGate");
   const pathname = usePathname();
   const { mfaEnrollmentRequired } = useOperatorSession();
-  const { open: byoaOpen } = useByoaCopilotStatus();
+  const { open: byoaOpen, layoutMode } = useByoaCopilotStatus();
+  const byoaDocked = byoaOpen && layoutMode === "docked";
   const [byoaEverOpened, setByoaEverOpened] = useState(byoaOpen);
   if (byoaOpen && !byoaEverOpened) setByoaEverOpened(true);
   const { collapsed, toggle, hydrated } = useSidebarState();
@@ -72,8 +77,8 @@ function AppShellFrame({ children }: AppShellProps) {
       <div className="flex min-w-0 max-w-full flex-col">
         <Topbar pathname={pathname} onMobileMenuOpen={() => setMobileMenuOpen(true)} />
         <div
-          className={cn("flex min-w-0 flex-1 flex-col", byoaOpen && "lg:pr-[380px] xl:pr-[440px]")}
-          data-byoa-docked={byoaOpen ? "true" : "false"}
+          className={cn("flex min-w-0 flex-1 flex-col", byoaDocked && "lg:pr-[380px] xl:pr-[440px]")}
+          data-byoa-docked={byoaDocked ? "true" : "false"}
           data-testid="app-shell-main-region"
         >
           {mfaEnrollmentRequired ? (
@@ -118,6 +123,8 @@ function AppShellFrame({ children }: AppShellProps) {
           />
         </SheetContent>
       </Sheet>
+
+      <ByoaFloatingTrigger />
 
       {byoaEverOpened && (
         <Suspense fallback={null}>

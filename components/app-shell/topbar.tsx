@@ -1,12 +1,26 @@
 "use client";
 
-import { lazy, Suspense, useEffect, useState } from "react";
-import { Bell, Bot, ChevronsUpDown, Command, Loader2, Menu, Plus } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import {
+  Bell,
+  Bot,
+  ChevronsUpDown,
+  Command,
+  Loader2,
+  Menu,
+  Plus,
+  Settings,
+  UserCircle2,
+} from "lucide-react";
 import { useRouter, useSearchParams } from "@/lib/router";
 import { useTranslations } from "use-intl";
 
-import { byoaStatusDotClass, useByoaCopilotStatus } from "@/components/byoa/byoa-copilot-provider";
-import { Avatar, AvatarFallback } from "@/components/ui/avatar";
+import { OperatorAvatar } from "@/components/app-shell/operator-avatar";
+import { PresencePill } from "@/components/app-shell/presence-pill";
+import {
+  byoaStatusDotClass,
+  useByoaCopilotStatus,
+} from "@/components/byoa/byoa-copilot-provider";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { AccentSwitcher } from "@/components/settings/accent-switcher";
@@ -43,26 +57,6 @@ import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
 import Link from "@/lib/link";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
 
-function deriveOperatorInitials(
-  operator: OperatorSessionIdentity | null,
-): string {
-  const displayName = operator?.displayName?.trim();
-  if (displayName) {
-    const parts = displayName.split(/\s+/).filter(Boolean);
-    if (parts.length >= 2) {
-      return `${Array.from(parts[0]!)[0] ?? ""}${Array.from(parts[parts.length - 1]!)[0] ?? ""}`.toUpperCase();
-    }
-    return Array.from(displayName).slice(0, 2).join("").toUpperCase();
-  }
-  const email = operator?.email?.trim();
-  if (email) {
-    const local = email.split("@")[0] ?? email;
-    const cleaned = local.replace(/[^a-zA-Z0-9\u4e00-\u9fff]/g, "") || local;
-    return Array.from(cleaned).slice(0, 2).join("").toUpperCase();
-  }
-  return "CH";
-}
-
 const CreateResourceSheetLazy = lazy(() =>
   import("@/components/resources/create-resource-sheet").then((mod) => ({
     default: mod.CreateResourceSheet,
@@ -72,6 +66,12 @@ const CreateResourceSheetLazy = lazy(() =>
 const CommandPaletteLazy = lazy(() =>
   import("@/components/app-shell/command-palette").then((mod) => ({
     default: mod.CommandPalette,
+  })),
+);
+
+const ProfileModalLazy = lazy(() =>
+  import("@/components/app-shell/profile-modal").then((mod) => ({
+    default: mod.ProfileModal,
   })),
 );
 
@@ -86,24 +86,27 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   const searchParams = useSearchParams();
   const [showCreate, setShowCreate] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const [signOutFailed, setSignOutFailed] = useState(false);
   const operatorSession = useOperatorSession();
-  const [fetchedOperator, setFetchedOperator] = useState<OperatorSessionIdentity | null>(null);
-  const operator = operatorSession.provided ? operatorSession.identity : fetchedOperator;
+  const [fetchedOperator, setFetchedOperator] =
+    useState<OperatorSessionIdentity | null>(null);
+  const operator = operatorSession.provided
+    ? operatorSession.identity
+    : fetchedOperator;
   const isAdmin = useAdminRole();
   const pendingApprovals = useOptionalPendingApprovals();
   const byoa = useByoaCopilotStatus();
   const byoaStreaming =
     byoa.turnStatus === "starting" || byoa.turnStatus === "streaming";
-  const byoaStatus =
-    byoa.hasPendingApprovals
-      ? "approval"
-      : byoaStreaming
-        ? "streaming"
-        : byoa.connectionStatus === "connected"
-          ? "connected"
-          : "idle";
+  const byoaStatus = byoa.hasPendingApprovals
+    ? "approval"
+    : byoaStreaming
+      ? "streaming"
+      : byoa.connectionStatus === "connected"
+        ? "connected"
+        : "idle";
   const byoaDotClass = byoaStatusDotClass(byoaStatus);
 
   useEffect(() => {
@@ -115,6 +118,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         const body = (await response.json()) as {
           email?: unknown;
           displayName?: unknown;
+          avatarKey?: unknown;
           role?: unknown;
         };
         if (typeof body.role !== "string" || body.role.length === 0) {
@@ -123,8 +127,10 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         const email = typeof body.email === "string" ? body.email : undefined;
         const displayName =
           typeof body.displayName === "string" ? body.displayName : undefined;
+        const avatarKey =
+          typeof body.avatarKey === "string" ? body.avatarKey : undefined;
         return email || displayName
-          ? { email, displayName, role: body.role }
+          ? { email, displayName, avatarKey, role: body.role }
           : null;
       })
       .then((identity) => {
@@ -162,6 +168,44 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
     document.addEventListener("keydown", handleKeyDown);
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [paletteOpen]);
+
+  const handleSignOut = useCallback(async () => {
+    if (signingOut) return;
+    setSigningOut(true);
+    setSignOutFailed(false);
+    let bridgeTimeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        byoa.disconnect(),
+        new Promise((resolve) => {
+          bridgeTimeout = setTimeout(resolve, 1500);
+        }),
+      ]);
+    } catch {
+      // An unreachable local bridge must still allow console sign-out.
+    } finally {
+      clearTimeout(bridgeTimeout);
+    }
+    let cleared = false;
+    try {
+      const response = await fetch("/api/operator-session", {
+        method: "DELETE",
+        cache: "no-store",
+      });
+      cleared = response.ok;
+    } catch {
+      cleared = false;
+    }
+    if (!cleared) {
+      // Fail-closed logout: the HttpOnly Operator Session cookie is still valid.
+      // Never present a logged-out console while the session survives.
+      setSigningOut(false);
+      setSignOutFailed(true);
+      return;
+    }
+    window.location.replace(new URL("/login", window.location.origin).href);
+  }, [byoa, signingOut]);
+
   const section = getConsoleNavigationItem(pathname);
   const sectionId = section?.id;
   const sectionTitle = sectionId
@@ -169,17 +213,21 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
     : t("common.brand");
   const operatorName = operator?.displayName || operator?.email || "—";
   const operatorRole = operator?.role || "—";
-  const operatorInitials = deriveOperatorInitials(operator);
   const totalNotifications = pendingApprovals?.totalActionable ?? 0;
-  const supportsEnvironment = section?.supportsEnvironment || pathname === "/settings/query-disclosure-policies";
+  const supportsEnvironment =
+    section?.supportsEnvironment ||
+    pathname === "/settings/query-disclosure-policies";
   const { environments, currentEnvironmentId, setEnvironmentId } =
     useEnvironment();
   const urlEnvironmentSlug = searchParams.get("environment");
-  const urlEnvironmentId = parsePositiveDecimalInteger(searchParams.get("environmentId") ?? undefined);
+  const urlEnvironmentId = parsePositiveDecimalInteger(
+    searchParams.get("environmentId") ?? undefined,
+  );
   const selectedEnvironmentFromUrl = environments.find(
     (environment) => environment.slug === urlEnvironmentSlug,
   )?.id;
-  const hasExplicitAllEnvironment = supportsEnvironment && urlEnvironmentSlug === "all";
+  const hasExplicitAllEnvironment =
+    supportsEnvironment && urlEnvironmentSlug === "all";
   const hasUnknownEnvironmentSlug = Boolean(
     supportsEnvironment &&
       urlEnvironmentSlug &&
@@ -193,9 +241,11 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
       urlEnvironmentId !== undefined,
   );
   const selectedEnvironmentId = supportsEnvironment
-    ? (hasExplicitAllEnvironment
-        ? null
-        : selectedEnvironmentFromUrl ?? urlEnvironmentId ?? (hasUnknownEnvironmentSlug ? null : currentEnvironmentId))
+    ? hasExplicitAllEnvironment
+      ? null
+      : (selectedEnvironmentFromUrl ??
+        urlEnvironmentId ??
+        (hasUnknownEnvironmentSlug ? null : currentEnvironmentId))
     : currentEnvironmentId;
 
   useEffect(() => {
@@ -217,9 +267,10 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
   ]);
 
   function handleEnvironmentChange(value: string | null) {
-    const nextEnvironmentId = value === "all" || !value
-      ? null
-      : parsePositiveDecimalInteger(value) ?? null;
+    const nextEnvironmentId =
+      value === "all" || !value
+        ? null
+        : (parsePositiveDecimalInteger(value) ?? null);
     const params = new URLSearchParams(searchParams.toString());
     const nextEnvironment = environments.find(
       (environment) => environment.id === nextEnvironmentId,
@@ -288,7 +339,11 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
       {/* Desktop utilities */}
       <div className="hidden items-center gap-2 lg:flex">
         <Select
-          value={selectedEnvironmentId === null ? "all" : String(selectedEnvironmentId)}
+          value={
+            selectedEnvironmentId === null
+              ? "all"
+              : String(selectedEnvironmentId)
+          }
           onValueChange={handleEnvironmentChange}
         >
           <SelectTrigger
@@ -322,11 +377,21 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         <AccentSwitcher />
 
         {isAdmin === true && (
-          <Button variant="outline" size="sm" className="gap-2" onClick={() => setShowCreate(true)}>
+          <Button
+            variant="outline"
+            size="sm"
+            className="gap-2"
+            onClick={() => setShowCreate(true)}
+          >
             <Plus className="size-4" />
             {t("shell.quickAction")}
           </Button>
         )}
+
+        <PresencePill
+          operator={operator}
+          autoHeartbeat={operatorSession.liveSession}
+        />
 
         <Popover>
           <PopoverTrigger
@@ -350,7 +415,12 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               </span>
             ) : null}
           </PopoverTrigger>
-          <PopoverContent align="end" side="bottom" sideOffset={8} className="w-80">
+          <PopoverContent
+            align="end"
+            side="bottom"
+            sideOffset={8}
+            className="w-80"
+          >
             <PopoverHeader>
               <PopoverTitle>
                 {pendingApprovals?.isAdmin
@@ -359,7 +429,10 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               </PopoverTitle>
             </PopoverHeader>
             {totalNotifications > 0 && pendingApprovals ? (
-              <div className="mt-2 divide-y divide-border" data-testid="topbar-notifications-list">
+              <div
+                className="mt-2 divide-y divide-border"
+                data-testid="topbar-notifications-list"
+              >
                 {pendingApprovals.pendingChanges > 0 ? (
                   <Link
                     href="/changes"
@@ -390,7 +463,8 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
                     </span>
                   </Link>
                 ) : null}
-                {!pendingApprovals.isAdmin && pendingApprovals.readyDataExports > 0 ? (
+                {!pendingApprovals.isAdmin &&
+                pendingApprovals.readyDataExports > 0 ? (
                   <Link
                     href="/query/exports"
                     className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
@@ -434,8 +508,11 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         variant={byoa.open ? "secondary" : "outline"}
         size="sm"
         id="topbar-byoa-toggle"
-        aria-label={`${t("byoa.topbarAriaLabel")} — ${byoa.connectionStatus === "pairing"
-          ? t("byoa.status.pairing") : t(`byoa.topbarStatus.${byoaStatus}`)}`}
+        aria-label={`${t("byoa.topbarAriaLabel")} — ${
+          byoa.connectionStatus === "pairing"
+            ? t("byoa.status.pairing")
+            : t(`byoa.topbarStatus.${byoaStatus}`)
+        }`}
         aria-expanded={byoa.open}
         data-testid="topbar-byoa-toggle"
         data-byoa-status={byoaStatus}
@@ -450,130 +527,120 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
         <span className="hidden sm:inline">{t("byoa.topbarToggle")}</span>
       </Button>
 
-      {/* Account menu (always visible) */}
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button
-              variant="outline"
-              className="h-9 gap-1.5 px-2 sm:gap-2 sm:px-2.5"
-              size="sm"
-            />
-          }
+      {/* Operator profile trigger + quick account menu */}
+      <div className="flex shrink-0 items-center gap-1">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="topbar-profile-button"
+          aria-label={t("shell.openProfileModal")}
+          onClick={() => setProfileOpen(true)}
+          className="h-9 gap-1.5 px-2 sm:gap-2 sm:px-2.5"
         >
-          <Avatar className="size-6 rounded-md border border-border">
-            <AvatarFallback className="rounded-md bg-primary/10 text-[11px] font-semibold text-foreground">
-              {operatorInitials}
-            </AvatarFallback>
-          </Avatar>
+          <OperatorAvatar
+            avatarKey={operator?.avatarKey}
+            displayName={operator?.displayName}
+            email={operator?.email}
+            size="sm"
+          />
           <div className="hidden text-left sm:block">
-            <p className="text-xs font-medium text-foreground">
+            <p className="max-w-28 truncate text-xs font-medium text-foreground">
               {operatorName}
             </p>
-            <p className="text-[11px] text-muted-foreground">
+            <p className="text-[11px] leading-tight text-muted-foreground">
               {operatorRole}
             </p>
           </div>
-          <ChevronsUpDown className="size-4 text-muted-foreground" />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-56">
-          <DropdownMenuGroup>
-            <DropdownMenuLabel>{t("shell.workspace")}</DropdownMenuLabel>
-            <DropdownMenuItem onClick={() => setPaletteOpen(true)}>
-              <Command className="size-4" />
-              {t("shell.openCommandPalette")}
-            </DropdownMenuItem>
-            {isAdmin === true && (
-              <DropdownMenuItem className="lg:hidden" onClick={() => setShowCreate(true)}>
-                <Plus className="size-4" />
-                {t("shell.quickAction")}
-              </DropdownMenuItem>
-            )}
-          </DropdownMenuGroup>
-          <DropdownMenuSeparator />
-          {/* Mobile-only settings */}
-          <div className="px-2 py-1.5 lg:hidden">
-            <p className="mb-2 text-xs font-medium text-muted-foreground">{t("shell.mobileSettings")}</p>
-            <div className="flex items-center justify-between py-1">
-              <span className="text-sm">{t("controls.theme.label")}</span>
-              <ThemeToggle />
-            </div>
-            <div className="flex items-center justify-between py-1">
-              <span className="text-sm">{t("controls.language.label")}</span>
-              <LanguageSwitcher />
-            </div>
-            <div className="flex items-center justify-between py-1">
-              <span className="text-sm">{t("controls.accent.label")}</span>
-              <AccentSwitcher />
-            </div>
-          </div>
-          <DropdownMenuSeparator className="lg:hidden" />
-          <DropdownMenuItem onClick={() => router.push("/settings")}>
-            {t("shell.profile")}
-          </DropdownMenuItem>
-          <DropdownMenuItem
-            closeOnClick={false}
-            disabled={signingOut}
-            onClick={() => {
-              if (signingOut) return;
-              void (async () => {
-                setSigningOut(true);
-                setSignOutFailed(false);
-                let bridgeTimeout: ReturnType<typeof setTimeout> | undefined;
-                try {
-                  await Promise.race([
-                    byoa.disconnect(),
-                    new Promise((resolve) => { bridgeTimeout = setTimeout(resolve, 1500); }),
-                  ]);
-                } catch {
-                  // An unreachable local bridge must still allow console sign-out.
-                } finally {
-                  clearTimeout(bridgeTimeout);
-                }
-                let cleared = false;
-                try {
-                  const response = await fetch("/api/operator-session", {
-                    method: "DELETE",
-                    cache: "no-store",
-                  });
-                  cleared = response.ok;
-                } catch {
-                  cleared = false;
-                }
-                if (!cleared) {
-                  // Fail-closed logout: the HttpOnly Operator Session cookie
-                  // is still valid. Never present a logged-out console while
-                  // the session survives — surface the controlled failure
-                  // and let the operator retry.
-                  setSigningOut(false);
-                  setSignOutFailed(true);
-                  return;
-                }
-                window.location.replace(
-                  new URL("/login", window.location.origin).href,
-                );
-              })();
-            }}
+        </Button>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            render={
+              <Button
+                variant="outline"
+                size="icon-sm"
+                data-testid="topbar-account-menu-trigger"
+                aria-label={t("shell.accountMenu")}
+                className="h-9 w-8"
+              />
+            }
           >
-            {signingOut ? (
-              <>
-                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-                {t("shell.signingOut")}
-              </>
-            ) : (
-              t("shell.signOut")
-            )}
-          </DropdownMenuItem>
-          {signOutFailed ? (
-            <p
-              role="alert"
-              className="ch-arrival px-2 py-1.5 text-xs text-destructive"
+            <ChevronsUpDown className="size-4 text-muted-foreground" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>{t("shell.workspace")}</DropdownMenuLabel>
+              <DropdownMenuItem onClick={() => setProfileOpen(true)}>
+                <UserCircle2 className="size-4" />
+                {t("shell.profileAndAvatar")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setPaletteOpen(true)}>
+                <Command className="size-4" />
+                {t("shell.openCommandPalette")}
+              </DropdownMenuItem>
+              {isAdmin === true && (
+                <DropdownMenuItem
+                  className="lg:hidden"
+                  onClick={() => setShowCreate(true)}
+                >
+                  <Plus className="size-4" />
+                  {t("shell.quickAction")}
+                </DropdownMenuItem>
+              )}
+            </DropdownMenuGroup>
+            <DropdownMenuSeparator />
+            {/* Mobile-only settings */}
+            <div className="px-2 py-1.5 lg:hidden">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">
+                {t("shell.mobileSettings")}
+              </p>
+              <div className="flex items-center justify-between py-1">
+                <span className="text-sm">{t("controls.theme.label")}</span>
+                <ThemeToggle />
+              </div>
+              <div className="flex items-center justify-between py-1">
+                <span className="text-sm">{t("controls.language.label")}</span>
+                <LanguageSwitcher />
+              </div>
+              <div className="flex items-center justify-between py-1">
+                <span className="text-sm">{t("controls.accent.label")}</span>
+                <AccentSwitcher />
+              </div>
+            </div>
+            <DropdownMenuSeparator className="lg:hidden" />
+            <DropdownMenuItem onClick={() => router.push("/settings")}>
+              <Settings className="size-4" />
+              {t("shell.profile")}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              closeOnClick={false}
+              disabled={signingOut}
+              onClick={() => void handleSignOut()}
             >
-              {t("shell.signOutFailed")}
-            </p>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
+              {signingOut ? (
+                <>
+                  <Loader2
+                    className="size-3.5 animate-spin"
+                    aria-hidden="true"
+                  />
+                  {t("shell.signingOut")}
+                </>
+              ) : (
+                t("shell.signOut")
+              )}
+            </DropdownMenuItem>
+            {signOutFailed ? (
+              <p
+                role="alert"
+                className="ch-arrival px-2 py-1.5 text-xs text-destructive"
+              >
+                {t("shell.signOutFailed")}
+              </p>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </div>
 
       {isAdmin === true && showCreate && (
         <Suspense fallback={null}>
@@ -589,6 +656,20 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
           <CommandPaletteLazy
             open={paletteOpen}
             onOpenChange={setPaletteOpen}
+          />
+        </Suspense>
+      )}
+
+      {profileOpen && (
+        <Suspense fallback={null}>
+          <ProfileModalLazy
+            open={profileOpen}
+            onOpenChange={setProfileOpen}
+            operator={operator}
+            isAdmin={isAdmin}
+            onSignOut={handleSignOut}
+            signingOut={signingOut}
+            signOutFailed={signOutFailed}
           />
         </Suspense>
       )}

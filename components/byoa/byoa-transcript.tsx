@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertCircle, Bot, Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2 } from "lucide-react";
+import { AlertCircle, ArrowUpRight, Bot, Check, ChevronDown, ChevronRight, Copy, FileCode2, Loader2, Sparkles } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
@@ -12,9 +12,13 @@ import { resolveContextKind, translateBridgeError, useTemporaryCopied } from "@/
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { useWalkthrough } from "@/components/walkthrough/walkthrough-provider";
+import { getWalkthroughGuide } from "@/components/walkthrough/walkthrough-registry";
 import { BRIDGE_ACTION_ALLOWED_MCP_TOOLS, filterBridgeMcpTools } from "@/lib/agent-bridge-client";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
+import { parseAssistantActionChips } from "@/lib/ai-custom-client";
 import { extractSqlProposals, type ByoaSqlDialect } from "@/lib/byoa-sql-extract";
+import { useRouter } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 const toSqlDialect = (engine?: string | null): ByoaSqlDialect =>
@@ -34,6 +38,16 @@ const INSERT_ERROR_KEY: Record<Exclude<QueryInsertResult, { ok: true }>["reason"
   limit: "sqlProposal.limitReached", capacity: "sqlProposal.capacityReached",
   unavailable: "sqlProposal.unavailable", target_mismatch: "sqlProposal.targetMismatch",
 };
+
+const CUSTOM_ERROR_CODES = new Set([
+  "missing_config",
+  "cors_or_network",
+  "ai_proxy_ssrf_blocked",
+  "ai_proxy_auth_failed",
+  "ai_proxy_upstream_error",
+  "validation_failed",
+  "upstream_error",
+]);
 
 function SqlProposalCard({
   sql, queryBinding, canInsertSql, isOnQueryWorkbench, onInsert,
@@ -89,11 +103,19 @@ function TranscriptMessageCard({
   message: ByoaTranscriptMessage; canInsertSql: boolean; isOnQueryWorkbench: boolean; onInsertSql: QueryInsertHandler;
 }) {
   const t = useTranslations("byoa");
+  const tAi = useTranslations("aiAssistant");
+  const router = useRouter();
+  const { startWalkthrough } = useWalkthrough();
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const { queryBinding } = message;
+
+  const parsedContent = useMemo(
+    () => (message.role === "assistant" ? parseAssistantActionChips(message.content) : { cleanText: message.content, chips: [] }),
+    [message.content, message.role],
+  );
   const sqlProposals = useMemo(
-    () => (message.role === "assistant" && queryBinding !== undefined ? extractSqlProposals(message.content, toSqlDialect(queryBinding?.engine)) : []),
-    [message.content, message.role, queryBinding],
+    () => (message.role === "assistant" && queryBinding !== undefined ? extractSqlProposals(parsedContent.cleanText, toSqlDialect(queryBinding?.engine)) : []),
+    [parsedContent.cleanText, message.role, queryBinding],
   );
 
   if (message.role === "user") {
@@ -107,7 +129,12 @@ function TranscriptMessageCard({
     );
   }
 
-  const errorText = message.errorCode ? translateBridgeError(t, message.errorCode) : null;
+  const errorText = message.errorCode
+    ? CUSTOM_ERROR_CODES.has(message.errorCode)
+      ? tAi(`settings.customErrors.${message.errorCode}`)
+      : translateBridgeError(t, message.errorCode)
+    : null;
+
   return (
     <div data-testid="byoa-assistant-message" className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-foreground">
       <div className="flex items-center justify-between gap-2">
@@ -158,7 +185,47 @@ function TranscriptMessageCard({
         </div>
       ) : null}
 
-      {message.content ? <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{message.content}</div> : null}
+      {parsedContent.cleanText ? <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{parsedContent.cleanText}</div> : null}
+
+      {parsedContent.chips.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5 pt-1" data-testid="byoa-action-chips">
+          {parsedContent.chips.map((chip) => {
+            if (chip.type === "walkthrough") {
+              const guide = getWalkthroughGuide(chip.guideId);
+              const stepCount = guide?.steps.length ?? 0;
+              return (
+                <button
+                  key={`walkthrough:${chip.guideId}`}
+                  type="button"
+                  data-testid={`byoa-action-chip-walkthrough-${chip.guideId}`}
+                  onClick={() => startWalkthrough(chip.guideId)}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/40 bg-violet-500/12 px-2.5 py-1 text-[11px] font-medium text-violet-700 transition-colors hover:bg-violet-500/20 dark:text-violet-300"
+                >
+                  <Sparkles className="size-3 shrink-0" aria-hidden="true" />
+                  <span>
+                    {stepCount > 0
+                      ? tAi("actionChips.walkthroughWithSteps", { label: chip.label, steps: stepCount })
+                      : chip.label}
+                  </span>
+                </button>
+              );
+            }
+            return (
+              <button
+                key={`navigate:${chip.path}`}
+                type="button"
+                data-testid="byoa-action-chip-navigate"
+                onClick={() => router.push(chip.path)}
+                className="inline-flex items-center gap-1 rounded-full border border-indigo-500/35 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-medium text-indigo-700 transition-colors hover:bg-indigo-500/20 dark:text-indigo-300"
+              >
+                <span>{chip.label}</span>
+                <ArrowUpRight className="size-3 shrink-0" aria-hidden="true" />
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       {errorText ? <p role="alert" className="text-xs text-destructive">{errorText}</p> : null}
 
       {sqlProposals.map((sql) => (
@@ -173,7 +240,8 @@ function TranscriptMessageCard({
 
 export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean }) {
   const t = useTranslations("byoa");
-  const { open, action, contextEnvelope, messages, pendingApprovals, turnStatus, canInsertSql, insertSqlIntoWorksheet, resolveApproval } = useByoaCopilot();
+  const tAi = useTranslations("aiAssistant");
+  const { open, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, canInsertSql, insertSqlIntoWorksheet, resolveApproval } = useByoaCopilot();
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
   const last = messages.at(-1);
@@ -226,7 +294,7 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
             </div>
           ) : null}
         </section>
-      ) : (
+      ) : engineMode === "local-agent" ? (
         <section data-testid="byoa-unattached-guidance" className="shrink-0 space-y-2.5 rounded-lg border border-dashed border-border bg-muted/25 p-4 text-xs">
           <h3 className="text-sm font-semibold text-foreground">{t("context.emptyTitle")}</h3>
           <p className="leading-relaxed text-muted-foreground">{t("context.emptyDescription")}</p>
@@ -236,7 +304,12 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
             <li>{t("context.surfaceTopology")}</li>
           </ul>
         </section>
-      )}
+      ) : messages.length === 0 ? (
+        <section data-testid="byoa-custom-welcome" className="shrink-0 space-y-2 rounded-lg border border-dashed border-primary/30 bg-primary/5 p-4 text-xs">
+          <h3 className="text-sm font-semibold text-foreground">{tAi("customWelcomeTitle")}</h3>
+          <p className="leading-relaxed text-muted-foreground">{tAi("customWelcomeDescription")}</p>
+        </section>
+      ) : null}
 
       <div className="shrink-0 space-y-2.5" data-testid="byoa-transcript">
         {messages.map((message) => (

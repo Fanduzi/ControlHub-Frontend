@@ -2,6 +2,7 @@ import { containsSecretLikePattern, type AgentContextEnvelopeV1 } from "@/lib/ag
 
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
+export const BRIDGE_PERSISTED_TOKEN_STORAGE_KEY = "controlhub.byoa.bridge-token.v1" as const;
 const RPC_TIMEOUT_MS = 15_000;
 const SESSION_TURN_TIMEOUT_MS = 45_000;
 
@@ -10,6 +11,8 @@ export type BridgeAction =
   | "investigation_draft"
   | "topology_qa"
   | "incident_triage";
+
+export type BridgeEffortLevel = "low" | "medium" | "high" | "xhigh";
 
 // Mirrors MCPToolsForAction in the bridge backend.
 export const BRIDGE_ACTION_ALLOWED_MCP_TOOLS: Record<BridgeAction, readonly string[]> = {
@@ -37,15 +40,51 @@ export const BRIDGE_ACTION_ALLOWED_MCP_TOOLS: Record<BridgeAction, readonly stri
 export const filterBridgeMcpTools = (action: BridgeAction, tools: readonly string[]): string[] =>
   tools.filter((tool) => BRIDGE_ACTION_ALLOWED_MCP_TOOLS[action].includes(tool));
 
-export interface BridgeAdapterInfo { id: string; displayName: string; available: boolean; unavailableReason?: string }
+export interface BridgeAdapterInfo {
+  id: string;
+  displayName: string;
+  available: boolean;
+  unavailableReason?: string;
+  cliVersion?: string;
+  supportsModelSelection?: boolean;
+  supportsEffort?: boolean;
+  supportsEphemeralToggle?: boolean;
+  defaultModel?: string;
+  availableModels?: string[];
+}
 export interface BridgeWorkspaceInfo { id: string; label: string }
 export interface BridgeCapabilities {
-  protocolVersion: string; bridgeVersion: string; mcpConfigured: boolean;
-  adapters: BridgeAdapterInfo[]; workspaces: BridgeWorkspaceInfo[];
+  protocolVersion: string;
+  bridgeVersion: string;
+  mcpConfigured: boolean;
+  persistentPairing?: boolean;
+  adapters: BridgeAdapterInfo[];
+  workspaces: BridgeWorkspaceInfo[];
 }
-export interface BridgeHealthResponse { ok: boolean; protocolVersion: string; bridgeVersion: string; pairingAvailable: boolean }
-export interface BridgePairResponse { sessionToken: string; expiresAt: string; capabilities: BridgeCapabilities }
-export interface BridgeSessionCreateInput { adapter: string; workspaceId?: string; action: BridgeAction; context: AgentContextEnvelopeV1 }
+export interface BridgeHealthResponse {
+  ok: boolean;
+  protocolVersion: string;
+  bridgeVersion: string;
+  pairingAvailable: boolean;
+  persistentPairing?: boolean;
+  adapters?: BridgeAdapterInfo[];
+}
+export interface BridgePairResponse {
+  sessionToken: string;
+  expiresAt: string;
+  idleTimeoutSeconds?: number;
+  persistent?: boolean;
+  capabilities: BridgeCapabilities;
+}
+export interface BridgeSessionCreateInput {
+  adapter: string;
+  workspaceId?: string;
+  action: BridgeAction;
+  context: AgentContextEnvelopeV1;
+  model?: string;
+  effort?: BridgeEffortLevel;
+  ephemeral?: boolean;
+}
 export interface BridgeSessionResponse { sessionId: string; adapter: string; action: BridgeAction; workspaceId?: string; createdAt: string }
 export interface BridgeTurnStartInput { prompt: string; context?: AgentContextEnvelopeV1 }
 export interface BridgeTurnStartResponse { turnId: string }
@@ -55,8 +94,14 @@ export interface BridgeApprovalOption { optionId: string; name: string; kind?: s
 export interface BridgeApprovalResolveInput { decision: BridgeApprovalDecision; optionId?: string }
 export interface BridgeApprovalResolveResponse { approvalId: string; decision: BridgeApprovalDecision; optionId?: string }
 
+export interface PersistedBridgeToken {
+  bridgeUrl: string;
+  sessionToken: string;
+  expiresAt: string;
+}
+
 const BRIDGE_EVENT_TYPES = [
-  "session.ready", "turn.started", "message.delta", "assistant.delta", "reasoning.delta",
+  "session.ready", "turn.started", "turn.delta", "message.delta", "assistant.delta", "reasoning.delta",
   "tool.started", "tool.progress", "tool.completed", "approval.requested", "approval.resolved",
   "turn.completed", "turn.failed", "session.closed",
 ] as const;
@@ -138,6 +183,57 @@ export function resolveSafeBrowserOrigin(): string | undefined {
   }
 }
 
+export function savePersistedBridgeToken(entry: PersistedBridgeToken): void {
+  if (typeof window === "undefined") return;
+  const normalized = normalizeLoopbackBridgeUrl(entry.bridgeUrl);
+  if (!normalized || !entry.sessionToken.trim()) return;
+  try {
+    window.localStorage.setItem(
+      BRIDGE_PERSISTED_TOKEN_STORAGE_KEY,
+      JSON.stringify({
+        bridgeUrl: normalized,
+        sessionToken: entry.sessionToken,
+        expiresAt: entry.expiresAt,
+      }),
+    );
+  } catch {
+    // Ignore storage quota / private browsing errors cleanly.
+  }
+}
+
+export function loadPersistedBridgeToken(): PersistedBridgeToken | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(BRIDGE_PERSISTED_TOKEN_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PersistedBridgeToken> | null;
+    const normalized = parsed?.bridgeUrl ? normalizeLoopbackBridgeUrl(parsed.bridgeUrl) : null;
+    if (!normalized || !parsed?.sessionToken || typeof parsed.sessionToken !== "string") {
+      return null;
+    }
+    const expiresAt = typeof parsed.expiresAt === "string" ? parsed.expiresAt : "";
+    if (expiresAt) {
+      const expMs = Date.parse(expiresAt);
+      if (!Number.isNaN(expMs) && expMs <= Date.now()) {
+        clearPersistedBridgeToken();
+        return null;
+      }
+    }
+    return { bridgeUrl: normalized, sessionToken: parsed.sessionToken, expiresAt };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPersistedBridgeToken(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(BRIDGE_PERSISTED_TOKEN_STORAGE_KEY);
+  } catch {
+    // Ignore storage access errors cleanly.
+  }
+}
+
 const isNonEmptyString = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 
 function validateCapabilities(value: unknown, status: number): BridgeCapabilities {
@@ -214,15 +310,32 @@ export async function checkBridgeHealth(bridgeUrl: string, options?: BridgeReque
 }
 
 export async function pairBridge(bridgeUrl: string, pairingCode: string, options?: BridgeRequestOptions): Promise<BridgePairResponse> {
-  const { status, data } = await bridgeJson<Partial<BridgePairResponse> | null>(bridgeUrl, "/v1/pair", {
+  type RawPairResponse = Partial<BridgePairResponse> & { token?: string; persistentPairing?: boolean };
+  const { status, data } = await bridgeJson<RawPairResponse | null>(bridgeUrl, "/v1/pair", {
     method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify({ pairingCode: pairingCode.trim() }),
   }, options);
+  const resolvedToken = isNonEmptyString(data?.sessionToken)
+    ? data.sessionToken
+    : isNonEmptyString(data?.token)
+      ? data.token
+      : null;
   try {
-    if (!isNonEmptyString(data?.sessionToken) || !isNonEmptyString(data.expiresAt)) throw new BridgeClientError("protocol_mismatch", status);
-    return { sessionToken: data.sessionToken, expiresAt: data.expiresAt, capabilities: validateCapabilities(data.capabilities, status) };
+    if (!resolvedToken || !isNonEmptyString(data?.expiresAt)) throw new BridgeClientError("protocol_mismatch", status);
+    const capabilities = validateCapabilities(data.capabilities, status);
+    const persistent =
+      data.persistent === true ||
+      data.persistentPairing === true ||
+      capabilities.persistentPairing === true;
+    return {
+      sessionToken: resolvedToken,
+      expiresAt: data.expiresAt,
+      ...(typeof data.idleTimeoutSeconds === "number" ? { idleTimeoutSeconds: data.idleTimeoutSeconds } : {}),
+      ...(persistent ? { persistent: true } : {}),
+      capabilities,
+    };
   } catch (error) {
-    if (isNonEmptyString(data?.sessionToken)) void disconnectBridge(bridgeUrl, data.sessionToken, { fetchImpl: options?.fetchImpl }).catch(() => {});
+    if (resolvedToken) void disconnectBridge(bridgeUrl, resolvedToken, { fetchImpl: options?.fetchImpl }).catch(() => {});
     throw error;
   }
 }
@@ -233,6 +346,11 @@ export async function disconnectBridge(bridgeUrl: string, sessionToken: string, 
 
 export async function getBridgeCapabilities(bridgeUrl: string, sessionToken: string, options?: BridgeRequestOptions): Promise<BridgeCapabilities> {
   const { status, data } = await bridgeJson<unknown>(bridgeUrl, "/v1/capabilities", { method: "GET", headers: authHeaders(sessionToken) }, options);
+  return validateCapabilities(data, status);
+}
+
+export async function rescanBridgeCapabilities(bridgeUrl: string, sessionToken: string, options?: BridgeRequestOptions): Promise<BridgeCapabilities> {
+  const { status, data } = await bridgeJson<unknown>(bridgeUrl, "/v1/rescan", { method: "POST", headers: authHeaders(sessionToken) }, options);
   return validateCapabilities(data, status);
 }
 

@@ -103,7 +103,7 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(211);
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(214);
 
     expect(
       controlledErrorCopy(translator(en), {
@@ -556,5 +556,36 @@ describe("controlledErrorCopy", () => {
         code: "sql_rollout_stage_digest_stale",
       }),
     ).toContain("摘要");
+  });
+
+  it("maps all 3 v1.13.0 AI CORS proxy controlled codes in en and zh-CN", () => {
+    const v1130Codes = [
+      "ai_proxy_auth_failed",
+      "ai_proxy_ssrf_blocked",
+      "ai_proxy_upstream_error",
+    ] as const;
+
+    for (const code of v1130Codes) {
+      expect(CONTROLLED_ERROR_CODES).toContain(code);
+      const enCopy = controlledErrorCopy(translator(en), { status: 400, code });
+      const zhCopy = controlledErrorCopy(translator(zhCN), { status: 400, code });
+      expect(enCopy).not.toContain(code);
+      expect(zhCopy).not.toContain(code);
+      expect(enCopy.length).toBeGreaterThan(10);
+      expect(zhCopy.length).toBeGreaterThan(5);
+    }
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 400,
+        code: "ai_proxy_ssrf_blocked",
+      }),
+    ).toContain("SSRF");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 400,
+        code: "ai_proxy_ssrf_blocked",
+      }),
+    ).toContain("SSRF");
   });
 });

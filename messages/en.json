@@ -536,7 +536,10 @@
     "openMobileMenu": "Open navigation menu",
     "closeMobileMenu": "Close navigation menu",
     "mobileSettings": "Settings",
-    "signOutFailed": "Sign out failed. You are still signed in. Try again."
+    "signOutFailed": "Sign out failed. You are still signed in. Try again.",
+    "openProfileModal": "Open profile and avatar settings",
+    "accountMenu": "Account menu",
+    "profileAndAvatar": "Avatar & Profile"
   },
   "environments": {
     "all": "All",
@@ -647,6 +650,9 @@
     "unknownCode": "A controlled failure occurred ({code}).",
     "codes": {
       "actor_mfa_enrollment_required": "Enroll your own TOTP authenticator first before enabling administrator or workspace-wide MFA enforcement.",
+      "ai_proxy_auth_failed": "The AI provider rejected your API key or credentials. Check the key and try again.",
+      "ai_proxy_ssrf_blocked": "The requested AI endpoint URL was blocked by SSRF security policy. Use an HTTPS public endpoint or an allowlisted host.",
+      "ai_proxy_upstream_error": "The upstream AI provider returned an error or timed out. Check your base URL and model name, then retry.",
       "alert_ingest_rate_limited": "Alert intake rate limit exceeded. Wait briefly before retrying.",
       "alert_integration_key_conflict": "An alert integration with this key already exists.",
       "alert_integration_not_found": "Alert integration not found.",
@@ -8950,6 +8956,421 @@
       "cancelledSuccess": "Ticket #{id} cancelled.",
       "revokedSuccess": "Ticket #{id} revoked and encrypted archive purged.",
       "downloadedSuccess": "Downloaded {filename}."
+    }
+  },
+  "profile": {
+    "tabsAriaLabel": "Profile settings tabs",
+    "tabs": {
+      "avatar": "Avatar & Profile",
+      "password": "Change Password",
+      "account": "Account Management"
+    },
+    "currentAvatar": "Current avatar: {label}",
+    "initialsFallbackLabel": "Initials",
+    "switchOrSignOut": "Sign out / Switch account",
+    "signingOut": "Signing out…",
+    "signOutFailed": "Sign out failed. You are still signed in. Try again.",
+    "displayNameLabel": "Display name",
+    "displayNamePlaceholder": "Enter your display name",
+    "saveProfile": "Save profile",
+    "avatarSaved": "Avatar updated.",
+    "profileSaved": "Profile saved.",
+    "saveFailed": "Could not save profile changes. Try again.",
+    "avatarGridHeading": "Choose an animal avatar",
+    "avatarGridDescription": "Click any avatar to apply it immediately across the console and team presence.",
+    "useInitials": "Use initials",
+    "passwordDescription": "Update your operator password. Active sessions on other devices may be revoked.",
+    "currentPasswordLabel": "Current password",
+    "newPasswordLabel": "New password",
+    "confirmPasswordLabel": "Confirm new password",
+    "passwordFieldsRequired": "Please enter both your current and new password.",
+    "passwordMinLength": "New password must be at least 8 characters.",
+    "passwordMismatch": "New password and confirmation do not match.",
+    "passwordChanged": "Password updated successfully.",
+    "passwordChangeFailed": "Failed to change password. Check your current password and retry.",
+    "updatePasswordButton": "Update password",
+    "accountEmail": "Email",
+    "accountRole": "Role",
+    "accountMfa": "MFA Status",
+    "mfaEnabled": "Enabled",
+    "mfaNotEnabled": "Not enrolled",
+    "securitySettingsTitle": "Security, MFA & Sessions",
+    "securitySettingsDesc": "Manage TOTP two-factor authentication, recovery codes, and active sessions.",
+    "userManagementTitle": "User Management",
+    "userManagementDesc": "Invite team operators, assign roles, and manage access scope.",
+    "workspaceSettingsTitle": "Workspace Settings",
+    "workspaceSettingsDesc": "Configure workspace preferences, integrations, and policies."
+  },
+  "presence": {
+    "pillLabel": "{count} online",
+    "pillAriaLabel": "Team online presence: {count} online",
+    "tabsAriaLabel": "Presence views",
+    "tabs": {
+      "online": "Online ({count})",
+      "duration": "Duration Stats"
+    },
+    "refresh": "Refresh presence",
+    "loading": "Loading presence…",
+    "loadError": "Unable to load team presence right now.",
+    "noOnlineUsers": "No active teammates right now.",
+    "meBadge": "Me",
+    "todayMinutes": "Today {minutes} min",
+    "justNow": "just now",
+    "minutesAgo": "{minutes}m ago",
+    "onlineFooter": "Auto-tracked while console is open · offline ~2 min after closing",
+    "ranges": {
+      "today": "Today",
+      "7d": "Last 7d",
+      "30d": "Last 30d"
+    },
+    "durationSummary": "{users} users · {minutes} min total",
+    "minutesValue": "{minutes} min",
+    "noDurationData": "No activity recorded in this window.",
+    "durationFooter": "Counted only while console is open · deduplicated across tabs & devices"
+  },
+  "walkthrough": {
+    "overlayAriaLabel": "Interactive spotlight walkthrough",
+    "stepHeader": "Guided Walkthrough · Step {current}/{total}",
+    "progressLabel": "Step {current} of {total}",
+    "menuHeading": "Interactive Spotlight Guides",
+    "stepsCount": "{count} steps",
+    "close": "Close walkthrough",
+    "prev": "Back",
+    "next": "Next",
+    "finish": "Finish",
+    "targetNotVisibleHint": "The target control is not visible on this screen (for example due to permissions or empty data). You can still continue to the next step.",
+    "guides": {
+      "query-workbench-flow": {
+        "title": "Read-only SQL Query Workbench",
+        "summary": "Pick a target, run read-only SQL, reuse snippets, and ask AI Copilot",
+        "steps": {
+          "selectTarget": {
+            "title": "Choose a database target & schema",
+            "description": "Use the left connection navigator to select an authorized database target and browse tables safely.",
+            "hint": "Tip: Switch environments from the top bar when comparing staging vs. production."
+          },
+          "writeSql": {
+            "title": "Author and run read-only SQL",
+            "description": "Write SELECT or EXPLAIN statements in the worksheet. ControlHub enforces read-only and disclosure masking rules automatically.",
+            "hint": "Press Cmd/Ctrl + Enter inside the editor to execute quickly."
+          },
+          "snippets": {
+            "title": "Reuse saved & team SQL snippets",
+            "description": "Open Team Snippets to insert vetted diagnostic or reporting queries without retyping."
+          },
+          "copilot": {
+            "title": "Ask AI Copilot for plan & query help",
+            "description": "Open AI Copilot anytime to explain query plans, draft safe SELECT queries, or inspect errors."
+          }
+        }
+      },
+      "submit-dml-ddl-ticket": {
+        "title": "Submit DML / DDL Change Ticket",
+        "summary": "Create a governed SQL change, pass precheck, and track rollout",
+        "steps": {
+          "create": {
+            "title": "Create a new change request",
+            "description": "Click Create Change to submit a governed DML/DDL statement with target database, rollback plan, and risk level.",
+            "hint": "SQL prechecks run automatically before reviewers approve."
+          },
+          "reviewQueue": {
+            "title": "Track pending approvals & prechecks",
+            "description": "Monitor pending tickets, precheck warnings, and reviewer sign-off from the KPI overview and request table."
+          },
+          "windows": {
+            "title": "Verify change freeze windows",
+            "description": "Check active freeze or maintenance windows before scheduling production executions."
+          },
+          "rollouts": {
+            "title": "Monitor progressive SQL rollouts",
+            "description": "For multi-stage database fleets, open Progressive Rollouts to advance stages with gate checks."
+          }
+        }
+      },
+      "schema-diff-to-alter": {
+        "title": "Schema Diff to ALTER Draft",
+        "summary": "Compare two databases and generate a governed ALTER DDL ticket",
+        "steps": {
+          "source": {
+            "title": "Pick the baseline source database",
+            "description": "Choose the reference target and database/schema that holds your desired table structure.",
+            "hint": "Typically staging or a release candidate schema."
+          },
+          "target": {
+            "title": "Pick the destination database to compare",
+            "description": "Select the target environment whose schema drift you want to inspect and reconcile."
+          },
+          "run": {
+            "title": "Run schema comparison",
+            "description": "Click Compare to inspect column, index, and constraint diffs side by side.",
+            "hint": "Enable destructive changes only when DROP statements are explicitly intended."
+          },
+          "draft": {
+            "title": "Create a governed ALTER change draft",
+            "description": "Inspect the generated repair DDL and submit it directly as a governed SQL Change ticket."
+          }
+        }
+      },
+      "db-diagnostics-triage": {
+        "title": "Database Diagnostics & Slow Query Triage",
+        "summary": "Inspect active sessions, lock chains, and slow query hotspots",
+        "steps": {
+          "inventory": {
+            "title": "Locate the database in inventory",
+            "description": "Browse managed databases and open the live Diagnostics view for the target experiencing latency or lock contention.",
+            "hint": "Use the signal filter to surface degraded or high-lag databases first."
+          },
+          "credentials": {
+            "title": "Verify least-privilege diagnostic credentials",
+            "description": "Administrators bind dedicated read-only diagnostic credentials here before enabling live session inspection."
+          },
+          "inspect": {
+            "title": "Triage sessions, locks & slow queries",
+            "description": "Return to the database row diagnostics link to view live processlists, lock trees, and slow query digests."
+          }
+        }
+      },
+      "data-export-ticket": {
+        "title": "Governed Data Export Ticket",
+        "summary": "Request, approve, and securely download read-only query exports",
+        "steps": {
+          "create": {
+            "title": "Create a data export request",
+            "description": "Click New Export to attach a read-only SQL query, justification, and format for reviewer approval.",
+            "hint": "Self-approval is blocked automatically for governance compliance."
+          },
+          "approval": {
+            "title": "Track approval & execution status",
+            "description": "Follow pending reviews, masked column warnings, and execution completion in the export queue."
+          },
+          "download": {
+            "title": "Download once approved",
+            "description": "Check the topbar notifications bell for exports ready to download with full audit logging."
+          }
+        }
+      },
+      "disclosure-policy-setup": {
+        "title": "Sensitive Data Disclosure Policy",
+        "summary": "Configure column masking rules and verify masked query output",
+        "steps": {
+          "rules": {
+            "title": "Configure masking & disclosure rules",
+            "description": "Select a database target to discover sensitive PII columns and set masking or access-approval policies.",
+            "hint": "Mask emails, phone numbers, and tokens by default for non-privileged viewers."
+          },
+          "approvals": {
+            "title": "Review elevated access requests",
+            "description": "When operators request temporary unmasked access, pending requests appear in topbar notifications."
+          },
+          "verify": {
+            "title": "Verify masking in Query Workbench",
+            "description": "Run a read-only query in Query Workbench to confirm sensitive columns are masked as configured."
+          }
+        }
+      },
+      "onboard-database": {
+        "title": "Onboard a Managed Database",
+        "summary": "Register a database and configure query & diagnostic credentials",
+        "steps": {
+          "hub": {
+            "title": "Open Database Onboarding Hub",
+            "description": "Launch the guided onboarding drawer to verify connectivity, credentials, and governance posture in one checklist.",
+            "hint": "Ideal when bringing a new MySQL, PostgreSQL, or ClickHouse cluster online."
+          },
+          "queryCred": {
+            "title": "Bind read-only query credentials",
+            "description": "Store least-privilege read-only credentials in the encrypted vault for Query Workbench access."
+          },
+          "diagCred": {
+            "title": "Bind diagnostic credentials",
+            "description": "Optionally bind diagnostic credentials to unlock live lock trees, slow query digests, and remediation."
+          }
+        }
+      },
+      "setup-local-agent-bridge": {
+        "title": "One-Click Local Agent Bridge Setup",
+        "summary": "Download the installer, auto-pair Codex / Pi, and start chatting",
+        "steps": {
+          "openPanel": {
+            "title": "Open AI Copilot panel",
+            "description": "Click the AI button in the topbar or the floating mascot launcher to open the Copilot workspace.",
+            "hint": "You can switch between Docked Split-Pane and Floating Drawer anytime."
+          },
+          "openSettings": {
+            "title": "Open AI Appearance & Engine Settings",
+            "description": "Click the gear icon in the Copilot header to choose a mascot style or configure Local Agent vs. Custom API Key."
+          },
+          "installPair": {
+            "title": "Download & auto-pair in one click",
+            "description": "Click the One-Click Download & Install button. Once you run the downloaded installer, ControlHub detects the bridge and pairs automatically with zero copy-paste.",
+            "hint": "Supports Codex CLI, Pi Coding Agent, and ACP with persistent pairing."
+          }
+        }
+      }
+    }
+  },
+  "aiAssistant": {
+    "floatingTriggerAriaLabel": "Open ControlHub AI Assistant",
+    "floatingTriggerTitle": "ControlHub AI Assistant (drag to move)",
+    "customReadyStatus": "API Key Ready",
+    "customUnconfiguredStatus": "Key needed",
+    "customConfigMissing": "Custom API key not configured yet",
+    "configureKeyButton": "Configure Key",
+    "customConfigurePromptHint": "Configure your API key and model in Settings to start chatting.",
+    "customWelcomeTitle": "Context-aware ControlHub AI Assistant",
+    "customWelcomeDescription": "Ask questions about the current page, SQL best practices, or request a step-by-step spotlight walkthrough. Your API key stays strictly in local browser storage.",
+    "engineSwitchAria": "Select AI engine",
+    "engines": {
+      "localAgent": "Local Agent",
+      "customApi": "Custom API Key"
+    },
+    "walkthroughQuickLaunch": "Guided Tour",
+    "currentPageLabel": "Current page: {page}",
+    "header": {
+      "historyTooltip": "Chat history ({count})",
+      "historyTitle": "Chat history ({count})",
+      "historyEmpty": "No saved conversations yet.",
+      "deleteThread": "Delete conversation",
+      "switchToFloating": "Switch to floating drawer",
+      "switchToDocked": "Switch to docked split-pane",
+      "settingsTooltip": "AI appearance & engine settings"
+    },
+    "controls": {
+      "modelLabel": "Model",
+      "effortLabel": "Thinking",
+      "effortDefault": "Default",
+      "efforts": {
+        "low": "Low",
+        "medium": "Medium",
+        "high": "High",
+        "xhigh": "Extra High"
+      }
+    },
+    "actionChips": {
+      "walkthroughWithSteps": "{label} ({steps} steps)"
+    },
+    "installer": {
+      "title": "One-Click Local Agent Bridge",
+      "subtitle": "Install & auto-pair Codex CLI / Pi Coding Agent locally with persistent pairing — zero copy-paste.",
+      "osSelectorAria": "Select operating system",
+      "downloadPrimaryButton": "One-Click Download & Install Agent Bridge",
+      "copyCommandButton": "Copy Terminal One-Liner Command",
+      "copiedCommand": "Copied! Waiting for bridge…",
+      "macosRunHint": "Downloaded {filename}. Double-click to run (or right-click → Open if macOS prompts), and this panel will auto-pair immediately.",
+      "genericRunHint": "Downloaded {filename}. Run it in your terminal and this panel will auto-pair automatically.",
+      "watchingStatus": "Waiting for local Agent Bridge to start and auto-pair…",
+      "cancelWatch": "Stop watching",
+      "watchTimeoutHint": "Still waiting for bridge on 127.0.0.1:4318. Finish running the installer or use Manual Pairing below.",
+      "zeroCopyNote": "128-bit pairing code stays strictly inside your browser & downloaded script — never uploaded to the server.",
+      "manualPairingToggle": "Manual pairing code (advanced)"
+    },
+    "settings": {
+      "title": "AI Assistant Appearance & Engine Settings",
+      "description": "Customize the launcher mascot and switch between Local Agent Bridge or your own LLM API key.",
+      "appearanceHeading": "Assistant Launcher Appearance",
+      "appearanceDescription": "Pick a floating launcher style or tuck it neatly into the top bar.",
+      "hideFloatingLauncher": "Tuck into top bar (hide floating badge)",
+      "resetPosition": "Reset position",
+      "mascots": {
+        "dot-capsule": "Dot Capsule",
+        "geo-dots": "Geo Dots",
+        "shiba": "Shiba Mascot",
+        "penguin": "Penguin Mascot",
+        "particle-ring": "Particle Ring",
+        "bot-default": "Mimic Bot (Default)"
+      },
+      "engineHeading": "AI Engine",
+      "engineTabsAria": "AI engine configuration tabs",
+      "tabs": {
+        "localAgent": "Local Agent (Codex / Pi / ACP)",
+        "customApi": "Custom LLM API Key"
+      },
+      "localReady": "Ready · {adapters}",
+      "noAdaptersDetected": "Bridge connected",
+      "localNotConnected": "Local Agent Bridge not connected",
+      "localReadinessHint": "Connects only to localhost (127.0.0.1) with origin-bound authentication.",
+      "useThisEngine": "Use Local Agent",
+      "activeEngineBadge": "Active",
+      "rescanButton": "Rescan",
+      "codexSidebarHeading": "Codex Sidebar Session Visibility",
+      "codexSidebarDescription": "Choose whether ControlHub Copilot turns stay ephemeral or appear in your Codex desktop sidebar.",
+      "codexEphemeralHide": "Hide from sidebar (Recommended)",
+      "codexEphemeralKeep": "Show in Codex sidebar",
+      "presets": {
+        "openai": "OpenAI",
+        "deepseek": "DeepSeek",
+        "anthropic": "Anthropic",
+        "openrouter": "OpenRouter",
+        "ollama": "Local Ollama",
+        "custom": "Custom OpenAI-Compatible"
+      },
+      "baseUrlLabel": "Base URL",
+      "modelLabel": "Model name",
+      "apiKeyLabel": "API Key",
+      "apiKeyPlaceholder": "sk-...",
+      "showKey": "Show API key",
+      "hideKey": "Hide API key",
+      "corsProxyToggle": "Relay via secure server proxy (fixes browser CORS restrictions)",
+      "corsProxyHint": "Stateless HTTPS relay with SSRF protection. Your key and prompts are never logged or persisted.",
+      "testConnection": "Test Connection",
+      "saveAndUseCustom": "Save & Use Custom Key",
+      "testSuccess": "Connected to {model} ({ms} ms).",
+      "customSaved": "Saved to this browser and switched to Custom API Key mode.",
+      "localStorageDisclaimer": "Your API key is stored exclusively in this browser's localStorage and is never saved to the ControlHub database.",
+      "customErrors": {
+        "missing_config": "Please fill in Base URL, model name, and API key first.",
+        "cors_or_network": "Browser request failed (likely CORS or unreachable host). Try enabling the secure server CORS relay above.",
+        "ai_proxy_ssrf_blocked": "Blocked by SSRF policy: use a public HTTPS endpoint or an allowlisted host.",
+        "ai_proxy_auth_failed": "Authentication failed: the provider rejected your API key.",
+        "ai_proxy_upstream_error": "Upstream AI provider returned an error or timed out.",
+        "validation_failed": "Invalid provider configuration. Check Base URL and model name.",
+        "upstream_error": "Upstream AI provider returned a non-2xx response."
+      }
+    },
+    "pages": {
+      "overview": "Overview",
+      "queryWorkbench": "SQL Workbench",
+      "changes": "Change Tickets",
+      "schemaDiff": "Schema Diff",
+      "databases": "Databases",
+      "dataExports": "Data Exports",
+      "disclosurePolicies": "Disclosure Policies",
+      "dbDiagnosticsSettings": "DB Diagnostics Settings",
+      "settings": "Settings",
+      "topology": "Topology",
+      "incidents": "Incidents",
+      "console": "ControlHub Console"
+    },
+    "starterPrompts": {
+      "overviewStartGuide": "Walk me through the core ControlHub workflows",
+      "bridgeSetupGuide": "How do I install and pair the Local Agent Bridge?",
+      "queryExplainGuide": "Guide me through running a read-only SQL query and EXPLAIN",
+      "readOnlyBoundary": "What read-only and masking safeguards apply here?",
+      "slowQueryTips": "How should I troubleshoot a slow query safely?",
+      "submitDmlGuide": "Walk me through submitting a DML/DDL change ticket",
+      "precheckRules": "What SQL prechecks run before approval?",
+      "freezeWindowCheck": "How do change freeze windows protect production?",
+      "schemaDiffGuide": "Walk me through comparing schemas and generating ALTER DDL",
+      "alterDraftChecklist": "What should I verify before turning a schema diff into a ticket?",
+      "destructiveDiffRisk": "How does ControlHub handle DROP or destructive diffs?",
+      "diagnosticsTriageGuide": "Walk me through triaging database locks and slow queries",
+      "onboardDbGuide": "Show me how to onboard a new database end-to-end",
+      "lockContentionCheck": "How do I trace blocking sessions safely?",
+      "exportApprovalFlow": "Walk me through requesting and downloading a data export",
+      "exportSecurityTips": "Why is self-approval disabled for data exports?",
+      "maskedExportExplain": "How do disclosure policies apply to exported CSV/JSON?",
+      "disclosureSetupGuide": "Walk me through configuring sensitive column masking",
+      "columnMaskingBestPractice": "Which PII columns should be masked by default?",
+      "stepUpApproval": "When is step-up TOTP verification required?",
+      "diagnosticsSetupGuide": "How do I bind least-privilege DB diagnostic credentials?",
+      "leastPrivilegeCreds": "What database grants are needed for read-only diagnostics?",
+      "slowQueryMonitoring": "How does slow query aggregation work?",
+      "securityHardening": "Review key MFA and session security controls",
+      "blastRadiusGuide": "How do I inspect upstream/downstream blast radius?",
+      "dependencyTrace": "How can I trace service-to-database dependencies?",
+      "changeImpactCheck": "How to assess change impact before deploying?",
+      "incidentTriageSteps": "What is the recommended incident triage workflow?",
+      "postmortemChecklist": "What belongs in a postmortem draft?"
     }
   }
 }
