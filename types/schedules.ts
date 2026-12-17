@@ -5,7 +5,8 @@ export type ScheduledJobKind =
   | "tls_cert_scan"
   | "expiry_radar_sweep"
   | "runbook_dry_run"
-  | "db_diagnostics_sweep";
+  | "db_diagnostics_sweep"
+  | "db_health_digest";
 
 export const SCHEDULED_JOB_KINDS: readonly ScheduledJobKind[] = [
   "active_health_probe",
@@ -13,6 +14,7 @@ export const SCHEDULED_JOB_KINDS: readonly ScheduledJobKind[] = [
   "expiry_radar_sweep",
   "runbook_dry_run",
   "db_diagnostics_sweep",
+  "db_health_digest",
 ];
 
 export type ScheduledJobStatus = "idle" | "running";
@@ -53,12 +55,18 @@ export type DBDiagnosticsSweepJobConfig = {
   retentionDays: number;
 };
 
+export type DBHealthDigestJobConfig = {
+  lookbackHours: number;
+  topLimit: number;
+};
+
 export type ScheduledJobConfigJson =
   | ActiveHealthProbeJobConfig
   | TLSCertScanJobConfig
   | ExpiryRadarSweepJobConfig
   | RunbookDryRunJobConfig
   | DBDiagnosticsSweepJobConfig
+  | DBHealthDigestJobConfig
   | Record<string, unknown>;
 
 export type ScheduledJob = {
@@ -158,3 +166,61 @@ export type ScheduledJobTriggerResponse = {
   queued: boolean;
   claimableAt: string;
 };
+
+export interface DBHealthDigestFleetHealth {
+  totalTargets: number;
+  healthyCount: number;
+  warningCount: number;
+  criticalCount: number;
+  unreachableCount: number;
+  noSnapshotCount: number;
+}
+
+export interface DBHealthDigestTargetItem {
+  resourceId: number;
+  displayName: string;
+  engine: string;
+  environmentName?: string;
+  status: "warning" | "critical" | "unreachable";
+  replicationLagMs?: number;
+  blockedSessions?: number;
+  maxLockWaitMs?: number;
+  deadlockDelta?: number;
+  pgXidFreezeRatioPct?: number;
+  capturedAt?: string;
+}
+
+export interface DBHealthDigestSlowQueryItem {
+  resourceId: number;
+  displayName: string;
+  engine: string;
+  schemaName: string;
+  digest: string;
+  digestPreview?: string;
+  countStar: number;
+  totalLatencyMs: number;
+  avgLatencyMs: number;
+  maxLatencyMs: number;
+  deltaTotalLatencyMs?: number;
+  fullScanCount: number;
+  capturedAt: string;
+}
+
+export interface DBHealthDigestPendingApprovals {
+  pendingChanges: number;
+  pendingDataExports: number;
+  pendingQueryAccessRequests: number;
+  pendingDisclosureReveals: number;
+  totalPending: number;
+}
+
+export interface DBHealthDigestSummary {
+  generatedAt: string;
+  lookbackHours: number;
+  fleetHealth: DBHealthDigestFleetHealth;
+  topDegradedTargets: DBHealthDigestTargetItem[];
+  topSlowQueries: DBHealthDigestSlowQueryItem[];
+  pendingApprovals: DBHealthDigestPendingApprovals;
+  openIncidentsCount: number;
+  markdownPreview: string;
+}

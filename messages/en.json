@@ -4387,10 +4387,12 @@
     },
     "events": {
       "query_access_request_submitted": "Access request submitted",
+      "query_access_requested": "Query access & reveal requested",
       "query_access_request_approved": "Access request approved",
       "query_access_request_rejected": "Access request rejected",
       "query_access_request_revoked": "Access grant revoked",
       "query_execution_killed": "Query execution killed",
+      "data_export_submitted": "Data export ticket submitted",
       "user_created": "Team member created",
       "user_updated": "Team member updated",
       "user_sessions_revoked": "User sessions revoked",
@@ -4404,16 +4406,28 @@
       "incident_mitigated": "Incident mitigated",
       "incident_resolved": "Incident resolved",
       "incident_escalated": "Incident escalated",
+      "change_submitted": "Change request submitted",
       "change_approved": "Change request approved",
       "change_started": "Change request started",
       "change_completed": "Change request completed",
       "change_freeze_override": "Change freeze emergency override",
+      "runbook_approval_requested": "Runbook approval requested",
       "runbook_executed": "Runbook execution dispatched",
       "governance_window_created": "Governance window created",
       "governance_window_cancelled": "Governance window cancelled",
       "expiry_warning": "Expiry radar warning",
       "expiry_critical": "Expiry radar critical alert",
-      "db_remediation_executed": "Database remediation executed"
+      "db_remediation_executed": "Database remediation executed",
+      "db_health_digest": "Daily DB health digest",
+      "gitops_sql_pr_ingested": "GitOps SQL PR ingested"
+    },
+    "eventDescriptions": {
+      "data_export_submitted": "Sends an interactive Approve/Reject card for non-production data export tickets to Feishu, DingTalk, WeCom, or Slack.",
+      "query_access_request_submitted": "Sends interactive IM approval cards for target access, temporary plaintext disclosure reveals (disclosure_reveal), and export exceptions (export_exception).",
+      "query_access_requested": "Sends interactive IM approval cards for target access, temporary plaintext disclosure reveals (disclosure_reveal), and export exceptions (export_exception).",
+      "db_health_digest": "Delivers scheduled daily database fleet health, degraded targets, top slow queries, open incidents, and pending approvals digest cards.",
+      "change_submitted": "Sends an interactive IM approval card for pending change requests (enforcing dual-control rules).",
+      "runbook_approval_requested": "Sends an interactive IM approval card for governed runbook executions."
     },
     "deliveries": {
       "title": "Delivery history",
@@ -4453,7 +4467,11 @@
       "urlRedactionHint": "Slack, Feishu/Lark, Discord, WeCom, and DingTalk secrets (including path-embedded tokens and sensitive query parameters) are sealed with per-row AES-256-GCM AAD and redacted on display.",
       "wecomSecretHint": "WeCom group robots authenticate via the encrypted webhook key and ignore custom HMAC headers; ControlHub still requires an internal 16+ char signing secret on creation.",
       "teamScopeLabel": "Team routing scope",
-      "teamScopeHint": "Bind to a specific team for team-scoped incident routing, or leave Global for workspace-wide delivery."
+      "teamScopeHint": "Bind to a specific team for team-scoped incident routing, or leave Global for workspace-wide delivery.",
+      "quickEnableImApprovals": "Toggle IM approval cards",
+      "quickEnableDbDigest": "Toggle daily DB digest",
+      "imApprovalBadge": "IM Approval",
+      "digestBadge": "Digest"
     },
     "deleteDialog": {
       "title": "Delete webhook",
@@ -6986,6 +7004,7 @@
     "viewerReadOnlyNotice": "Read-only view: viewers can inspect scheduled jobs and recent runs but cannot create, modify, pause, delete, or trigger jobs.",
     "lastRunNever": "Not yet run",
     "actions": {
+      "previewDigest": "Preview Health Digest",
       "refresh": "Refresh",
       "create": "New schedule",
       "runs": "Runs",
@@ -7012,14 +7031,16 @@
       "tls_cert_scan": "TLS Cert Scan",
       "expiry_radar_sweep": "Expiry Radar Sweep",
       "runbook_dry_run": "Runbook Dry-Run",
-      "db_diagnostics_sweep": "DB Diagnostics Sweep"
+      "db_diagnostics_sweep": "DB Diagnostics Sweep",
+      "db_health_digest": "Daily DB Health Digest"
     },
     "kindDescriptions": {
       "active_health_probe": "Runs SSRF-guarded multi-protocol active probes across in-scope CIs and populates hourly SLO buckets.",
       "tls_cert_scan": "Inspects X.509 certificate chains and expiry metadata over handshake-only TLS connections.",
       "expiry_radar_sweep": "Global admin-only sweep that dispatches deduplicated expiry alerts and optional production TLS incidents.",
       "runbook_dry_run": "Executes read-only preflight validation on a published runbook with zero outbound calls or mutations.",
-      "db_diagnostics_sweep": "Collects bounded safe-by-construction database diagnostic snapshots across bound targets, prunes expired history, and optionally raises deduplicated critical incidents."
+      "db_diagnostics_sweep": "Collects bounded safe-by-construction database diagnostic snapshots across bound targets, prunes expired history, and optionally raises deduplicated critical incidents.",
+      "db_health_digest": "Aggregates persisted diagnostic snapshots, top slow queries, open incidents, and pending approval backlogs into a daily digest and dispatches db.health_digest cards to subscribed IM/JSON webhooks with zero extra live DB probes."
     },
     "statuses": {
       "enabled": "Enabled",
@@ -7097,7 +7118,10 @@
       "optionalPlaceholder": "Optional",
       "paramsJson": "Dry-run parameters JSON (optional)",
       "maxTargetsPerRun": "Max targets per run (1-100)",
-      "retentionDays": "Snapshot retention (1-365 days)"
+      "retentionDays": "Snapshot retention (1-365 days)",
+      "digestLookbackHours": "Slow-query lookback (1-168 hours)",
+      "digestTopLimit": "Top degraded / slow limit (1-10)",
+      "dbHealthDigestHint": "Reads persisted ControlHub diagnostic snapshots and governance backlogs with zero live DB probes. Recommended cadence: Daily 09:00 (0 9 * * *), with db.health_digest enabled on your target webhook."
     },
     "dialog": {
       "createTitle": "Create scheduled job",
@@ -7140,7 +7164,9 @@
       "positiveInteger": "Optional numeric fields must be positive integers.",
       "paramsJsonObject": "Runbook parameters must be a valid JSON object.",
       "maxTargetsPerRun": "Max targets per run must be an integer between 1 and 100.",
-      "retentionDays": "Snapshot retention must be an integer between 1 and 365 days."
+      "retentionDays": "Snapshot retention must be an integer between 1 and 365 days.",
+      "digestLookbackHours": "Lookback hours must be an integer between 1 and 168.",
+      "digestTopLimit": "Top item limit must be an integer between 1 and 10."
     },
     "feedback": {
       "created": "Scheduled job \"{name}\" created.",
@@ -7179,7 +7205,8 @@
       "runbook_not_found": "Pinned runbook not found or out of scope",
       "runbook_not_published": "Pinned runbook is not published",
       "runbook_dry_run_failed": "Runbook dry-run failed",
-      "db_diagnostics_sweep_failed": "Database diagnostics sweep failed"
+      "db_diagnostics_sweep_failed": "Database diagnostics sweep failed",
+      "db_health_digest_failed": "Database health digest generation failed"
     },
     "runSummaryKeys": {
       "discovered": "Discovered",
@@ -7212,7 +7239,76 @@
       "lastCursorResourceId": "Last cursor resource ID",
       "persistErrors": "Snapshot persist errors",
       "incidentErrors": "Auto-incident errors",
-      "budgetExhausted": "Time budget exhausted"
+      "budgetExhausted": "Time budget exhausted",
+      "totalTargets": "Total targets",
+      "healthyCount": "Healthy targets",
+      "warningCount": "Warning targets",
+      "criticalCount": "Critical targets",
+      "unreachableCount": "Unreachable targets",
+      "topDegradedCount": "Degraded targets",
+      "topSlowQueryCount": "Slow query fingerprints",
+      "openIncidentsCount": "Open incidents",
+      "pendingChanges": "Pending changes",
+      "pendingDataExports": "Pending data exports",
+      "pendingQueryAccessRequests": "Pending query access",
+      "pendingDisclosureReveals": "Pending reveals",
+      "pendingApprovalsTotal": "Pending approvals",
+      "outboxEnqueued": "Digest enqueued",
+      "eventDispatched": "Digest dispatched"
+    },
+    "digestPreview": {
+      "title": "Daily Database Health Digest Preview",
+      "description": "Live preview of the database fleet health digest inside your access scope, matching scheduled deliveries to Feishu, DingTalk, WeCom, and Slack.",
+      "generatedAt": "Generated at {time}",
+      "scopeNotice": "Scoped to your live operator access permissions.",
+      "copyMarkdown": "Copy Markdown",
+      "copiedMarkdown": "Copied Markdown",
+      "copyError": "Could not copy to clipboard. Copy directly from the Markdown block below.",
+      "retry": "Retry",
+      "close": "Close",
+      "kpis": {
+        "totalTargets": "DB Targets",
+        "healthy": "Healthy",
+        "warning": "Warning",
+        "critical": "Critical",
+        "unreachable": "Unreachable",
+        "noSnapshot": "No Snapshot",
+        "openIncidents": "Open Incidents"
+      },
+      "pendingApprovals": {
+        "title": "Pending Governance Approvals",
+        "total": "{count} pending",
+        "changes": "Changes",
+        "dataExports": "Data Exports",
+        "queryAccessRequests": "Query Access",
+        "disclosureReveals": "Plaintext Reveals"
+      },
+      "degradedTargets": {
+        "title": "Top Degraded Targets",
+        "empty": "All governed database targets in your scope are healthy.",
+        "noTargets": "No governed database targets are configured in your scope.",
+        "incompleteTelemetry": "No degraded targets listed, but health telemetry is incomplete ({healthy}/{total} healthy · {unreachable} unreachable · {noSnapshot} without snapshot)."
+      },
+      "targetStatus": {
+        "healthy": "Healthy",
+        "warning": "Warning",
+        "critical": "Critical",
+        "unreachable": "Unreachable"
+      },
+      "metrics": {
+        "replicationLag": "Lag {sec}s",
+        "blockedSessions": "Blocked {count}",
+        "maxLockWait": "Max lock {ms}",
+        "xidWraparound": "XID {pct}%",
+        "deadlocks": "Deadlocks {count}"
+      },
+      "slowQueries": {
+        "title": "Top Slow Query Fingerprints",
+        "empty": "No notable slow query fingerprints recorded recently.",
+        "avgDuration": "Avg {duration}",
+        "executions": "{count} runs"
+      },
+      "markdownTitle": "Markdown Digest Preview"
     }
   },
   "expiryRadar": {
@@ -8812,38 +8908,51 @@
     "nextTable": "Next"
   },
   "disclosureDiscovery": {
-    "title": "Tightening-Only Sensitive Column Discovery",
-    "description": "Zero-row metadata scan that detects PII/secret column patterns and highlights existing raw-copy exceptions you can tighten to masked or fail-closed blocked.",
+    "title": "Sensitive Column (PII) Discovery & Masking",
+    "description": "Zero-row metadata and team business-note scan: detects PII/secret columns and lets admins tighten raw-copy exceptions or bulk-create masked_no_copy policies for unconfigured sensitive columns.",
     "databaseLabel": "Database name",
     "databasePlaceholder": "app_db",
     "schemaLabel": "Schema (PostgreSQL)",
     "schemaPlaceholder": "public",
     "scanButton": "Scan Target Metadata",
     "scanning": "Scanning metadata…",
-    "emptyHint": "Run a metadata scan to cross-check live column names against existing disclosure policies.",
+    "emptyHint": "Run a metadata scan to cross-check live column names and team business notes against existing disclosure policies.",
     "summaryScanned": "{tables} tables · {columns} columns scanned",
     "summaryExposedRaw": "Exposed raw",
     "summaryAlreadyMasked": "Already masked",
     "summaryUnconfiguredBlocked": "Blocked by default",
     "truncatedWarning": "Metadata scan reached table cap and was truncated.",
-    "invariantNote": "Tightening-only safety: unconfigured columns stay fail-closed blocked by default and are never bulk-created. Only existing raw_copy_allowed exceptions can be tightened.",
+    "invariantNote": "Closed-loop safety boundary: discovery never widens any column to raw copy. Admins can tighten exposed_raw rows (mask or delete back to blocked) or create explicit masked_no_copy policies for blocked sensitive columns under snapshot-hash staleness checks.",
     "colObject": "Table.Column",
     "colType": "Type",
     "colRule": "Detected rule",
     "colState": "Current posture",
-    "colAction": "Tightening action",
+    "colAction": "Action",
     "stateExposedRaw": "Exposed raw",
     "stateAlreadyMasked": "Already masked",
     "stateUnconfiguredBlocked": "Blocked by default",
+    "businessNoteBadge": "From Business Note",
+    "tagMatchBadge": "From Tag",
     "actionTightenMasked": "Tighten to masked_no_copy",
     "actionDeletePolicy": "Delete policy (fail-closed blocked)",
+    "actionCreateMasked": "Create masked_no_copy",
     "noActionNeeded": "Protected (no action)",
     "applyButton": "Apply Tightening ({count})",
-    "applying": "Applying tightening…",
+    "applyCreateMaskedButton": "Mask Selected ({count})",
+    "applyMixedButton": "Apply ({tightened} tightened · {created} masked)",
+    "applying": "Applying policies…",
     "applySuccess": "Tightened {total} policy row(s) ({masked} masked, {deleted} deleted back to fail-closed blocked).",
+    "applySuccessWithCreated": "Applied {total} policy change(s) ({masked} tightened to masked, {created} newly masked, {deleted} deleted back to blocked).",
     "noSensitiveFound": "No sensitive column heuristics matched in this catalog.",
-    "batchCapNotice": "Up to 200 policies can be tightened per atomic batch. Apply this batch, then re-scan for remaining exposed columns.",
-    "unconfiguredBlockedHint": "{count} sensitive column(s) currently have no policy and remain fail-closed blocked in queries. Use \"Browse schema\" above to bulk-configure them as Masked (no copy) if operators need to inspect those tables."
+    "batchCapNotice": "Up to 200 policies can be applied per atomic batch. Apply this batch, then re-scan for remaining sensitive columns.",
+    "unconfiguredBlockedHint": "{count} sensitive column(s) currently have no policy and remain fail-closed blocked in queries. Use \"Browse schema\" above to bulk-configure them as Masked (no copy) if operators need to inspect those tables.",
+    "unconfiguredActionableHint": "{count} sensitive column(s) currently have no policy (blocked by default). Select them below or use the quick button to bulk-create masked_no_copy policies so developers can query safely with masked values.",
+    "selectAllUnconfigured": "Select all blocked for masking ({count})",
+    "selectBlockedUpToCap": "Select blocked for masking ({count} / {total})",
+    "deselectAllUnconfigured": "Deselect blocked columns",
+    "selectionSummary": "Selected: {tightened} raw tightened · {created} newly masked",
+    "selectionEmptyHint": "Select at least one sensitive column to apply masking or tightening.",
+    "rescanButton": "Re-scan now"
   },
   "dbOnboardingHub": {
     "entryTitle": "Unified Database Onboarding Hub",
@@ -9849,7 +9958,8 @@
     "tabs": {
       "ariaLabel": "Data dictionary views",
       "search": "Global Dictionary Search",
-      "erGraph": "Database ER Diagram"
+      "erGraph": "Database ER Diagram",
+      "piiDiscovery": "PII Auto-Discovery"
     },
     "favorites": {
       "title": "Favorite Tables",
@@ -9978,6 +10088,22 @@
       "copyJoinSql": "Copy SQL",
       "copiedJoinSql": "Copied",
       "handoffError": "Could not prepare SQL handoff for the Query Workbench. Copy the SQL instead."
+    },
+    "pii": {
+      "loadingTab": "Loading PII discovery workspace...",
+      "nonAdminTitle": "Administrator access required for PII discovery & masking",
+      "nonAdminDescription": "Scanning live schemas for sensitive (PII) columns and bulk-applying masked_no_copy disclosure policies require administrator privileges. Ask an administrator to run discovery here or under Settings → Disclosure Policies.",
+      "nonAdminGlossaryTip": "Tip: You can still enrich tables and columns with team business notes and tags in Global Dictionary Search—administrators' PII scans automatically use those notes to detect cryptic sensitive columns.",
+      "targetLabel": "Target Database Instance",
+      "selectTargetPlaceholder": "Select an eligible SQL target",
+      "openDisclosureSettings": "Full Disclosure Settings",
+      "loadingTargets": "Loading governed SQL targets...",
+      "resolvingTarget": "Resolving target #{targetId}...",
+      "pinnedTargetUnavailableTitle": "Requested target is unavailable",
+      "pinnedTargetUnavailableDescription": "Target #{targetId} could not be found or is not eligible for PII discovery. Select another SQL target above.",
+      "pinnedTargetLoadError": "Failed to resolve target #{targetId}.",
+      "noTargetsTitle": "No eligible SQL targets available",
+      "noTargetsDescription": "Configure a MySQL, MariaDB, TiDB, or PostgreSQL query target to scan for sensitive columns and apply one-click masking."
     }
   }
 }

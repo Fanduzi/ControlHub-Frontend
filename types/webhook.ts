@@ -5,6 +5,53 @@ export type GovernanceWebhookPayloadFormat =
   | "dingtalk"
   | "wecom";
 
+export const GOVERNANCE_WEBHOOK_EVENTS = [
+  "query_access_request.submitted",
+  "query_access_request.approved",
+  "query_access_request.rejected",
+  "query_access_request.revoked",
+  "query_execution.killed",
+  "data_export.submitted",
+  "user.created",
+  "user.updated",
+  "user.sessions_revoked",
+  "credential.rotated",
+  "security_policy.updated",
+  "team.membership_changed",
+  "workbook_engine.updated",
+  "incident.triggered",
+  "incident.acknowledged",
+  "incident.mitigated",
+  "incident.resolved",
+  "incident.escalated",
+  "change.submitted",
+  "change.approved",
+  "change.started",
+  "change.completed",
+  "change.freeze_override",
+  "runbook.approval_requested",
+  "runbook.executed",
+  "governance_window.created",
+  "governance_window.cancelled",
+  "expiry.warning",
+  "expiry.critical",
+  "db.remediation.executed",
+  "db.health_digest",
+  "gitops.sql_pr.ingested",
+] as const;
+
+export type GovernanceWebhookEventType =
+  (typeof GOVERNANCE_WEBHOOK_EVENTS)[number];
+
+export const IM_INTERACTIVE_APPROVAL_WEBHOOK_EVENTS = [
+  "change.submitted",
+  "query_access_request.submitted",
+  "data_export.submitted",
+  "runbook.approval_requested",
+] as const;
+
+export const DIGEST_WEBHOOK_EVENTS = ["db.health_digest"] as const;
+
 export interface GovernanceWebhook {
   id: number;
   name: string;

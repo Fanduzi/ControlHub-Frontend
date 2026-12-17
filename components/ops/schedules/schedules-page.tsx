@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, RefreshCw, Shield } from "lucide-react";
+import { FileText, Plus, RefreshCw, Shield } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { EmptyState } from "@/components/blocks/empty-state";
@@ -47,6 +47,10 @@ import { ScheduleFormDialog } from "./schedule-form-dialog";
 import { ScheduleRunsSheet } from "./schedule-runs-sheet";
 import { ScheduleTableRow } from "./schedule-table-row";
 
+const LazyDBHealthDigestPreviewDialog = lazy(
+  () => import("./db-health-digest-preview-dialog"),
+);
+
 function isProdOrUnboundedScope(
   job: ScheduledJob,
   envTierById: ReadonlyMap<number, string>,
@@ -78,6 +82,7 @@ export function SchedulesPage() {
   const pageSize = 100;
 
   const [formOpen, setFormOpen] = useState(false);
+  const [digestPreviewOpen, setDigestPreviewOpen] = useState(false);
   const [editingJob, setEditingJob] = useState<ScheduledJob | null>(null);
   const [runsTarget, setRunsTarget] = useState<ScheduledJob | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ScheduledJob | null>(null);
@@ -262,6 +267,16 @@ export function SchedulesPage() {
         description={t("description")}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="schedules-digest-preview-button"
+              onClick={() => setDigestPreviewOpen(true)}
+            >
+              <FileText className="mr-1.5 size-3.5" aria-hidden />
+              {t("actions.previewDigest")}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -540,6 +555,15 @@ export function SchedulesPage() {
       />
 
       <ScheduleRunsSheet job={runsTarget} onClose={() => setRunsTarget(null)} />
+
+      {digestPreviewOpen ? (
+        <Suspense fallback={null}>
+          <LazyDBHealthDigestPreviewDialog
+            open={digestPreviewOpen}
+            onOpenChange={setDigestPreviewOpen}
+          />
+        </Suspense>
+      ) : null}
 
       <AlertDialog
         open={deleteTarget !== null}

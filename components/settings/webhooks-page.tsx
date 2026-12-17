@@ -47,42 +47,15 @@ import {
   testGovernanceWebhook,
   updateGovernanceWebhook,
 } from "@/services/webhooks";
-import type {
-  GovernanceWebhook,
-  GovernanceWebhookPayloadFormat,
+import {
+  GOVERNANCE_WEBHOOK_EVENTS,
+  type GovernanceWebhook,
+  type GovernanceWebhookPayloadFormat,
 } from "@/types/webhook";
 import { WebhookDeliveriesPanel } from "./webhook-deliveries-panel";
 import { WebhookFormDialog } from "./webhook-form-dialog";
 
-const FALLBACK_SUPPORTED_EVENTS = [
-  "query_access_request.submitted",
-  "query_access_request.approved",
-  "query_access_request.rejected",
-  "query_access_request.revoked",
-  "query_execution.killed",
-  "user.created",
-  "user.updated",
-  "user.sessions_revoked",
-  "credential.rotated",
-  "security_policy.updated",
-  "team.membership_changed",
-  "workbook_engine.updated",
-  "incident.triggered",
-  "incident.acknowledged",
-  "incident.mitigated",
-  "incident.resolved",
-  "incident.escalated",
-  "change.approved",
-  "change.started",
-  "change.completed",
-  "change.freeze_override",
-  "runbook.executed",
-  "governance_window.created",
-  "governance_window.cancelled",
-  "expiry.warning",
-  "expiry.critical",
-  "db.remediation.executed",
-] as const;
+const FALLBACK_SUPPORTED_EVENTS = GOVERNANCE_WEBHOOK_EVENTS;
 
 const FALLBACK_PAYLOAD_FORMATS: readonly GovernanceWebhookPayloadFormat[] = [
   "controlhub",
@@ -675,6 +648,7 @@ export function GovernanceWebhooksPage() {
         teams={teams}
         selectedEvents={selectedEvents}
         onToggleEvent={toggleEvent}
+        onSelectEvents={setSelectedEvents}
         isActive={isActive}
         onIsActiveChange={setIsActive}
         supportedEvents={supportedEvents}
