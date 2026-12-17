@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { AlertCircle, Database, Loader2 } from "lucide-react";
 
+import { AccessRequestScopeChips } from "@/components/query/access-request-scope-chips";
 import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,14 +21,18 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import {
   createQueryAccessRequest,
   MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH,
+  MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
   MAX_QUERY_ACCESS_REASON_LENGTH,
 } from "@/services/query-access-requests";
 import { ApiError } from "@/services/api-client";
 import {
-  QUERY_ACCESS_DURATION_OPTIONS,
+  durationOptionsForKind,
+  getAccessRequestScopeSegments,
   type QueryAccessDurationMinutes,
   type QueryAccessRequest,
   type QueryAccessRequestKind,
+  type QueryAccessStandardDurationMinutes,
+  type QueryDisclosureRevealDurationMinutes,
 } from "@/types/query-access-request";
 import type { QueryTarget } from "@/types/query-target";
 
@@ -44,11 +49,21 @@ export type QueryAccessRequestDialogProps = {
   targetsLoading?: boolean;
   defaultKind?: QueryAccessRequestKind;
   defaultDatabaseName?: string;
+  defaultSchemaName?: string;
+  defaultObjectName?: string;
+  defaultColumnName?: string;
+  lockKind?: boolean;
   onSubmitted?: (request: QueryAccessRequest) => void;
 };
 
 const SELECT_CLASSNAME =
   "h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm text-foreground outline-none transition-[color,background-color,border-color,box-shadow] focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30";
+
+function defaultDurationForKind(
+  kind: QueryAccessRequestKind,
+): QueryAccessDurationMinutes {
+  return kind === "disclosure_reveal" ? 30 : 60;
+}
 
 function QueryAccessRequestForm({
   fixedTarget,
@@ -56,6 +71,10 @@ function QueryAccessRequestForm({
   targetsLoading,
   defaultKind = "target_access",
   defaultDatabaseName = "",
+  defaultSchemaName = "",
+  defaultObjectName = "",
+  defaultColumnName = "",
+  lockKind = false,
   onCancel,
   onSubmitted,
 }: {
@@ -64,6 +83,10 @@ function QueryAccessRequestForm({
   targetsLoading?: boolean;
   defaultKind?: QueryAccessRequestKind;
   defaultDatabaseName?: string;
+  defaultSchemaName?: string;
+  defaultObjectName?: string;
+  defaultColumnName?: string;
+  lockKind?: boolean;
   onCancel: () => void;
   onSubmitted?: (request: QueryAccessRequest) => void;
 }) {
@@ -73,6 +96,9 @@ function QueryAccessRequestForm({
   const targetFieldId = useId();
   const kindFieldId = useId();
   const databaseFieldId = useId();
+  const schemaFieldId = useId();
+  const objectFieldId = useId();
+  const columnFieldId = useId();
   const durationFieldId = useId();
   const reasonFieldId = useId();
 
@@ -83,11 +109,25 @@ function QueryAccessRequestForm({
   });
   const [kind, setKind] = useState<QueryAccessRequestKind>(defaultKind);
   const [databaseName, setDatabaseName] = useState(defaultDatabaseName);
+  const [schemaName, setSchemaName] = useState(defaultSchemaName);
+  const [objectName, setObjectName] = useState(defaultObjectName);
+  const [columnName, setColumnName] = useState(defaultColumnName);
   const [durationMinutes, setDurationMinutes] =
-    useState<QueryAccessDurationMinutes>(60);
+    useState<QueryAccessDurationMinutes>(() => defaultDurationForKind(defaultKind));
   const [reason, setReason] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const isReveal = kind === "disclosure_reveal";
+  const durationOptions = durationOptionsForKind(kind);
+  const hasRevealScope =
+    isReveal &&
+    getAccessRequestScopeSegments({
+      databaseName,
+      schemaName,
+      objectName,
+      columnName,
+    }).length > 0;
 
   const mountedRef = useRef(true);
   useEffect(() => {
@@ -101,6 +141,15 @@ function QueryAccessRequestForm({
     ? String(fixedTarget.resourceId)
     : selectedTargetId || (targets?.[0] ? String(targets[0].resourceId) : "");
 
+  const handleKindChange = (nextKind: QueryAccessRequestKind) => {
+    setKind(nextKind);
+    setErrorMessage(null);
+    const allowed = durationOptionsForKind(nextKind);
+    if (!allowed.includes(durationMinutes)) {
+      setDurationMinutes(defaultDurationForKind(nextKind));
+    }
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (submitting) return;
@@ -108,6 +157,16 @@ function QueryAccessRequestForm({
     const targetIdNum = Number(effectiveTargetId);
     if (!Number.isSafeInteger(targetIdNum) || targetIdNum <= 0) {
       setErrorMessage(t("requestDialog.targetRequired"));
+      return;
+    }
+
+    if (isReveal && databaseName.length === 0) {
+      setErrorMessage(t("requestDialog.revealDatabaseRequired"));
+      return;
+    }
+
+    if (isReveal && (objectName.length === 0 || columnName.length === 0)) {
+      setErrorMessage(t("requestDialog.revealColumnRequired"));
       return;
     }
 
@@ -120,13 +179,28 @@ function QueryAccessRequestForm({
     setSubmitting(true);
     setErrorMessage(null);
     try {
-      const created = await createQueryAccessRequest({
-        targetResourceId: targetIdNum,
-        kind,
-        databaseName: databaseName.trim() || undefined,
-        reason: trimmedReason,
-        requestedDurationMinutes: durationMinutes,
-      });
+      const created = await createQueryAccessRequest(
+        isReveal
+          ? {
+              targetResourceId: targetIdNum,
+              kind: "disclosure_reveal",
+              databaseName,
+              schemaName,
+              objectName,
+              columnName,
+              reason: trimmedReason,
+              requestedDurationMinutes:
+                durationMinutes as QueryDisclosureRevealDurationMinutes,
+            }
+          : {
+              targetResourceId: targetIdNum,
+              kind,
+              databaseName: databaseName.trim() || undefined,
+              reason: trimmedReason,
+              requestedDurationMinutes:
+                durationMinutes as QueryAccessStandardDurationMinutes,
+            },
+      );
       if (!mountedRef.current) return;
       setSubmitting(false);
       invalidatePendingApprovals();
@@ -211,14 +285,15 @@ function QueryAccessRequestForm({
             id={kindFieldId}
             data-testid="query-access-kind"
             value={kind}
-            disabled={submitting}
+            disabled={submitting || lockKind}
             onChange={(event) =>
-              setKind(event.target.value as QueryAccessRequestKind)
+              handleKindChange(event.target.value as QueryAccessRequestKind)
             }
             className={SELECT_CLASSNAME}
           >
             <option value="target_access">{t("kind.target_access")}</option>
             <option value="export_exception">{t("kind.export_exception")}</option>
+            <option value="disclosure_reveal">{t("kind.disclosure_reveal")}</option>
           </select>
         </div>
 
@@ -241,7 +316,7 @@ function QueryAccessRequestForm({
             }
             className={SELECT_CLASSNAME}
           >
-            {QUERY_ACCESS_DURATION_OPTIONS.map((minutes) => (
+            {durationOptions.map((minutes) => (
               <option key={minutes} value={String(minutes)}>
                 {t(`duration.${minutes}`)}
               </option>
@@ -255,18 +330,109 @@ function QueryAccessRequestForm({
           htmlFor={databaseFieldId}
           className="text-xs font-medium text-foreground"
         >
-          {t("requestDialog.databaseLabel")}
+          {isReveal
+            ? t("requestDialog.revealDatabaseLabel")
+            : t("requestDialog.databaseLabel")}
         </label>
         <Input
           id={databaseFieldId}
           data-testid="query-access-database"
           value={databaseName}
-          onChange={(event) => setDatabaseName(event.target.value)}
-          placeholder={t("requestDialog.databasePlaceholder")}
+          onChange={(event) => {
+            setDatabaseName(event.target.value);
+            if (errorMessage) setErrorMessage(null);
+          }}
+          placeholder={
+            isReveal
+              ? t("requestDialog.revealDatabasePlaceholder")
+              : t("requestDialog.databasePlaceholder")
+          }
           maxLength={MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH}
           disabled={submitting}
         />
       </div>
+
+      {isReveal ? (
+        <div className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+          {hasRevealScope ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-amber-900 dark:text-amber-200">
+                {t("requestDialog.revealScopeLabel")}
+              </span>
+              <AccessRequestScopeChips
+                databaseName={databaseName}
+                schemaName={schemaName}
+                objectName={objectName}
+                columnName={columnName}
+                tone="amber"
+                testId="query-access-reveal-scope"
+              />
+            </div>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="space-y-1">
+              <label
+                htmlFor={schemaFieldId}
+                className="text-xs font-medium text-foreground"
+              >
+                {t("requestDialog.schemaLabel")}
+              </label>
+              <Input
+                id={schemaFieldId}
+                data-testid="query-access-schema"
+                value={schemaName}
+                onChange={(event) => setSchemaName(event.target.value)}
+                placeholder={t("requestDialog.schemaPlaceholder")}
+                maxLength={MAX_QUERY_ACCESS_IDENTIFIER_LENGTH}
+                disabled={submitting}
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor={objectFieldId}
+                className="text-xs font-medium text-foreground"
+              >
+                {t("requestDialog.objectLabel")}
+              </label>
+              <Input
+                id={objectFieldId}
+                data-testid="query-access-object"
+                value={objectName}
+                onChange={(event) => {
+                  setObjectName(event.target.value);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                placeholder={t("requestDialog.objectPlaceholder")}
+                maxLength={MAX_QUERY_ACCESS_IDENTIFIER_LENGTH}
+                disabled={submitting}
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor={columnFieldId}
+                className="text-xs font-medium text-foreground"
+              >
+                {t("requestDialog.columnLabel")}
+              </label>
+              <Input
+                id={columnFieldId}
+                data-testid="query-access-column"
+                value={columnName}
+                onChange={(event) => {
+                  setColumnName(event.target.value);
+                  if (errorMessage) setErrorMessage(null);
+                }}
+                placeholder={t("requestDialog.columnPlaceholder")}
+                maxLength={MAX_QUERY_ACCESS_IDENTIFIER_LENGTH}
+                disabled={submitting}
+              />
+            </div>
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {t("requestDialog.revealDurationHint")}
+          </p>
+        </div>
+      ) : null}
 
       <div className="space-y-1.5">
         <div className="flex items-center justify-between gap-2">
@@ -321,7 +487,11 @@ function QueryAccessRequestForm({
           disabled={
             submitting ||
             !effectiveTargetId ||
-            reason.trim().length === 0
+            reason.trim().length === 0 ||
+            (isReveal &&
+              (databaseName.length === 0 ||
+                objectName.length === 0 ||
+                columnName.length === 0))
           }
         >
           {submitting ? (
@@ -346,9 +516,22 @@ export function QueryAccessRequestDialog({
   targetsLoading,
   defaultKind,
   defaultDatabaseName,
+  defaultSchemaName,
+  defaultObjectName,
+  defaultColumnName,
+  lockKind,
   onSubmitted,
 }: QueryAccessRequestDialogProps) {
   const t = useTranslations("queryApprovals");
+  const isRevealDialog = defaultKind === "disclosure_reveal";
+  const formKey = JSON.stringify([
+    fixedTarget ? `fixed-${fixedTarget.resourceId}` : "select",
+    defaultKind ?? "target_access",
+    defaultDatabaseName ?? "",
+    defaultSchemaName ?? "",
+    defaultObjectName ?? "",
+    defaultColumnName ?? "",
+  ]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -357,17 +540,29 @@ export function QueryAccessRequestDialog({
         data-testid="query-access-request-dialog"
       >
         <DialogHeader>
-          <DialogTitle>{t("requestDialog.title")}</DialogTitle>
-          <DialogDescription>{t("requestDialog.description")}</DialogDescription>
+          <DialogTitle>
+            {isRevealDialog
+              ? t("requestDialog.revealTitle")
+              : t("requestDialog.title")}
+          </DialogTitle>
+          <DialogDescription>
+            {isRevealDialog
+              ? t("requestDialog.revealDescription")
+              : t("requestDialog.description")}
+          </DialogDescription>
         </DialogHeader>
         {open ? (
           <QueryAccessRequestForm
-            key={fixedTarget ? `fixed-${fixedTarget.resourceId}` : "select"}
+            key={formKey}
             fixedTarget={fixedTarget}
             targets={targets}
             targetsLoading={targetsLoading}
             defaultKind={defaultKind}
             defaultDatabaseName={defaultDatabaseName}
+            defaultSchemaName={defaultSchemaName}
+            defaultObjectName={defaultObjectName}
+            defaultColumnName={defaultColumnName}
+            lockKind={lockKind}
             onCancel={() => onOpenChange(false)}
             onSubmitted={(created) => {
               onSubmitted?.(created);

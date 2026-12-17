@@ -4,7 +4,9 @@ import type {
 } from "@codemirror/autocomplete";
 import { ensureSyntaxTree } from "@codemirror/language";
 import {
+  buildColumnCompletion,
   buildTableCompletions,
+  type CompletionFormatOptions,
   type SchemaNamespace,
 } from "@/lib/query-sql-completion";
 import { clickHouseEditorDialect } from "@/lib/sql-run-scope";
@@ -32,6 +34,7 @@ const keywords = [
 export function clickHouseCompletions(
   ctx: CompletionContext,
   ns?: SchemaNamespace,
+  options?: CompletionFormatOptions,
 ): CompletionResult | null {
   const { state, pos } = ctx;
   // Keep completion work bounded to the backend's worksheet statement budget.
@@ -97,7 +100,7 @@ export function clickHouseCompletions(
   if (inTableSlot)
     return {
       ...range,
-      options: buildTableCompletions(ns),
+      options: buildTableCompletions(ns, options),
     };
   if (!source || !["Identifier", "QuotedIdentifier"].includes(source.name))
     return fallback;
@@ -123,10 +126,23 @@ export function clickHouseCompletions(
   // Only direct column references are executable in the single-table worksheet.
   if (state.sliceDoc(Math.max(0, word.from - 1), word.from) === ".")
     return null;
+  const tableColMeta =
+    ns.columnNotes && Object.hasOwn(ns.columnNotes, name)
+      ? ns.columnNotes[name]
+      : undefined;
   return {
     ...range,
     options: [
-      ...ns.loadedColumns[name].map((label) => ({ label, type: "field" })),
+      ...ns.loadedColumns[name].map((label) =>
+        buildColumnCompletion(
+          label,
+          tableColMeta && Object.hasOwn(tableColMeta, label)
+            ? tableColMeta[label]
+            : undefined,
+          undefined,
+          options,
+        ),
+      ),
       ...keywords,
     ],
   };

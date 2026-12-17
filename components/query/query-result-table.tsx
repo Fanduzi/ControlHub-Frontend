@@ -15,6 +15,7 @@ import {
   downloadTextFile,
   executeErrorCopyCode,
   RESULT_TABLE_VIRTUALIZATION_THRESHOLD,
+  type DisclosureRevealTarget,
   type NavigationCapability,
 } from "./result-table/result-helpers";
 import { ResultTable } from "./result-table/result-table";
@@ -25,6 +26,7 @@ export {
   executeErrorCopyCode,
   RESULT_TABLE_VIRTUALIZATION_THRESHOLD,
   ResultTable,
+  type DisclosureRevealTarget,
   type NavigationCapability,
 };
 
@@ -32,10 +34,12 @@ export function WorksheetBatchPanel({
   batch,
   exportEnabled,
   postgres,
+  onRequestDisclosureReveal,
 }: {
   batch: WorksheetBatchResult;
   exportEnabled: boolean;
   postgres: boolean;
+  onRequestDisclosureReveal?: (target: DisclosureRevealTarget) => void;
 }) {
   const t = useTranslations("queryWorkbench");
   const id = useId();
@@ -93,7 +97,12 @@ export function WorksheetBatchPanel({
           </div>
           <p className="text-xs text-muted-foreground">{t("batch.firstPage")}</p>
           <div role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-tab-${selected}`}>
-            <ExecuteResult key={selected} result={result} exportEnabled={exportEnabled} />
+            <ExecuteResult
+              key={selected}
+              result={result}
+              exportEnabled={exportEnabled}
+              onRequestDisclosureReveal={onRequestDisclosureReveal}
+            />
           </div>
         </>
       )}
@@ -108,6 +117,7 @@ export function ExecuteResult({
   onRelatedRecordsIneligible,
   exportEnabled,
   resultDiffContext,
+  onRequestDisclosureReveal,
 }: {
   result: QueryExecuteResponse;
   navigationCapability?: NavigationCapability;
@@ -115,6 +125,7 @@ export function ExecuteResult({
   onRelatedRecordsIneligible?: () => void;
   exportEnabled: boolean;
   resultDiffContext?: ResultDiffContext;
+  onRequestDisclosureReveal?: (target: DisclosureRevealTarget) => void;
 }) {
   const t = useTranslations("queryWorkbench");
   const localeValue = useLocale();
@@ -182,6 +193,21 @@ export function ExecuteResult({
         exportEnabled={exportEnabled}
         pageViewEnabled
         resultDiffContext={resultDiffContext}
+        onRequestDisclosureReveal={
+          onRequestDisclosureReveal
+            ? (target) =>
+                onRequestDisclosureReveal({
+                  targetResourceId: safeResult.targetResourceId,
+                  ...(safeResult.context?.database && safeResult.context.database.length > 0
+                    ? { databaseName: safeResult.context.database }
+                    : {}),
+                  ...(safeResult.context?.schema && safeResult.context.schema.length > 0
+                    ? { schemaName: safeResult.context.schema }
+                    : {}),
+                  ...target,
+                })
+            : undefined
+        }
       />
     </div>
   );

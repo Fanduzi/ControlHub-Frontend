@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { QueryResultCellValue, QueryResultColumn } from "@/types/query-execution";
 import {
+  hasTemporaryRevealGrant,
   isQueryResultExportable,
   serializeQueryResultJson,
   serializeQueryResultMarkdown,
@@ -100,6 +101,19 @@ describe("shared whole-page export gate", () => {
       matrix: [[false, false]],
     },
     {
+      name: "temporary plaintext reveal grant column",
+      columns: [
+        col("id"),
+        {
+          ...col("email", "raw_copy_allowed", true),
+          revealGrantId: 88,
+          revealGrantExpiresAt: "2026-12-17T12:30:00Z",
+        },
+      ],
+      rows: [[1, "alice@example.invalid"]],
+      matrix: [[false, false]],
+    },
+    {
       name: "non-finite number",
       columns: good.columns,
       rows: [[1, Number.NaN] as never],
@@ -124,6 +138,23 @@ describe("shared whole-page export gate", () => {
       /Cannot export result/,
     );
     expect(() => serializeQueryResultCsv(good.columns, good.rows, good.matrix)).not.toThrow();
+
+    const revealedColumns: QueryResultColumn[] = [
+      col("id"),
+      { ...col("email", "raw_copy_allowed", true), revealGrantId: 42 },
+    ];
+    expect(hasTemporaryRevealGrant(good.columns)).toBe(false);
+    expect(hasTemporaryRevealGrant(revealedColumns)).toBe(true);
+    expect(isQueryResultExportable(revealedColumns, [[1, "a@b.c"]], [[false, false]])).toBe(false);
+    expect(() => serializeQueryResultCsv(revealedColumns, [[1, "a@b.c"]], [[false, false]])).toThrow(
+      /temporary plaintext reveal/,
+    );
+    expect(() => serializeQueryResultJson(revealedColumns, [[1, "a@b.c"]], [[false, false]])).toThrow(
+      /temporary plaintext reveal/,
+    );
+    expect(() =>
+      serializeQueryResultMarkdown(revealedColumns, [[1, "a@b.c"]], [[false, false]]),
+    ).toThrow(/temporary plaintext reveal/);
   });
 
   it("neutralizes spreadsheet formulas even after leading whitespace in CSV export", () => {

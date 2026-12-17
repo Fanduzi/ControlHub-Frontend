@@ -20,11 +20,13 @@ import {
 } from "@/lib/query-editor-preferences";
 import { serializeQueryResultCsv } from "@/lib/query-result-csv";
 import {
+  hasTemporaryRevealGrant,
   isQueryResultExportable,
   serializeQueryResultJson,
   serializeQueryResultMarkdown,
 } from "@/lib/query-result-export";
 import {
+  RESULT_FILTER_ALL_COLUMNS,
   viewQueryResultPage,
   type ResultPageFilter,
   type ResultPageSort,
@@ -46,12 +48,14 @@ import { ResultCell, ResultGridTable } from "./result-grid-table";
 import {
   computeEligibleForeignKeys,
   downloadTextFile,
+  extractDisclosureRevealTarget,
   getCellCopyText,
   RESULT_COLUMN_KEY_STEP,
   RESULT_ROW_ESTIMATED_HEIGHT,
   RESULT_TABLE_VIRTUALIZATION_THRESHOLD,
   RESULT_VIRTUAL_DEFAULT_VIEWPORT_HEIGHT,
   RESULT_VIRTUAL_OVERSCAN,
+  type DisclosureRevealTarget,
   type NavigationCapability,
   type ResultCopyFeedback,
   type ResultCopyFormat,
@@ -80,6 +84,7 @@ export function ResultTable({
   exportEnabled,
   pageViewEnabled = false,
   resultDiffContext,
+  onRequestDisclosureReveal,
 }: {
   targetId?: number;
   columns: QueryExecuteResponse["columns"];
@@ -91,6 +96,7 @@ export function ResultTable({
   exportEnabled: boolean;
   pageViewEnabled?: boolean;
   resultDiffContext?: ResultDiffContext;
+  onRequestDisclosureReveal?: (target: DisclosureRevealTarget) => void;
 }) {
   const t = useTranslations("queryWorkbench");
   const nullMarkerLabel = t("result.nullMarker");
@@ -108,12 +114,9 @@ export function ResultTable({
     pageViewEnabled ? getResultDensity() : "default",
   );
 
-  const { rows, cellTruncated } = useMemo(
-    () => viewQueryResultPage({ columns, rows: deliveredRows, cellTruncated: deliveredTruncation }, sort, filter),
-    [columns, deliveredRows, deliveredTruncation, sort, filter],
-  );
-
   const scrollportRef = useRef<HTMLDivElement>(null);
+  const filterInputRef = useRef<HTMLInputElement>(null);
+  const filterOperatorRef = useRef<HTMLSelectElement>(null);
   const [scrollportWidth, setScrollportWidth] = useState(0);
   const [scrollportHeight, setScrollportHeight] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
@@ -124,8 +127,7 @@ export function ResultTable({
     columns,
     columnNames,
     deliveredRows,
-    rows,
-    cellTruncated,
+    deliveredTruncation,
     pageViewEnabled,
     nullMarkerLabel,
     scrollportWidth,
@@ -148,6 +150,16 @@ export function ResultTable({
     autoFitVisibleColumns,
     saveColumnLayout,
   } = layout;
+
+  const { rows, cellTruncated } = useMemo(
+    () =>
+      viewQueryResultPage(
+        { columns, rows: deliveredRows, cellTruncated: deliveredTruncation, hiddenColumns },
+        sort,
+        filter,
+      ),
+    [columns, deliveredRows, deliveredTruncation, hiddenColumns, sort, filter],
+  );
 
   const filterableColumns = pageViewEnabled
     ? visibleColumns.filter((index) => isColumnCopyable(columns[index]))
@@ -261,6 +273,7 @@ export function ResultTable({
   // Selection for copy (distinct from keyboard focus): an anchor/end pair
   // describing one rectangular range; single-cell selection is a 1x1 range.
   const [selection, setSelection] = useState<{ anchor: ResultCellPoint; end: ResultCellPoint } | null>(null);
+  const [selectedWholeColumn, setSelectedWholeColumn] = useState<number | null>(null);
   const [selectedHeader, setSelectedHeader] = useState<{
     colIndex: number;
     name: string;
@@ -292,8 +305,10 @@ export function ResultTable({
   }
 
   // Whole-page eligibility mirrors the serializer boundary: a non-copyable
-  // column or corrupt matrix disables the control, not only truncation. The
-  // gate and download use the delivered page, never the sorted/filtered view.
+  // column, temporary reveal grant, or corrupt matrix disables the control,
+  // not only truncation. The gate and download use the delivered page, never
+  // the sorted/filtered view.
+  const pageHasRevealGrant = hasTemporaryRevealGrant(columns);
   const pageExportable = isQueryResultExportable(columns, deliveredRows, deliveredTruncation);
 
   // The current selection normalized to one rectangle. Multi-cell ranges are
@@ -318,8 +333,11 @@ export function ResultTable({
     [pageViewEnabled, range, copyRefusal, resultPage],
   );
   const rangeStats = useMemo(
-    () => (pageViewEnabled && isMultiCell && range ? computeResultRangeStats(resultPage, range) : null),
-    [pageViewEnabled, isMultiCell, range, resultPage],
+    () =>
+      pageViewEnabled && (isMultiCell || selectedWholeColumn !== null) && range
+        ? computeResultRangeStats(resultPage, range)
+        : null,
+    [pageViewEnabled, isMultiCell, selectedWholeColumn, range, resultPage],
   );
 
   const eligibleFKs = useMemo(
@@ -355,12 +373,14 @@ export function ResultTable({
 
   function selectCellAt(point: ResultCellPoint, extendFrom?: ResultCellPoint) {
     setSelection((current) => ({ anchor: extendFrom ? current?.anchor ?? extendFrom : point, end: point }));
+    setSelectedWholeColumn(null);
     setSelectedHeader(null);
   }
 
   function selectHeaderAt(colIndex: number) {
     setSelectedHeader({ colIndex, name: columns[colIndex]?.name ?? "" });
     setSelection(null);
+    setSelectedWholeColumn(null);
   }
 
   function handleCellClick(row: number, col: number, extend: boolean) {
@@ -370,9 +390,42 @@ export function ResultTable({
     if (extend) focusCell(row, col);
   }
 
+  function handleCellDragStart(row: number, col: number) {
+    const point = { row, col };
+    setActiveCell(point);
+    setSelection({ anchor: point, end: point });
+    setSelectedWholeColumn(null);
+    setSelectedHeader(null);
+  }
+
+  function handleCellDragMove(row: number, col: number) {
+    const point = { row, col };
+    setActiveCell(point);
+    setSelection((current) => (current ? { anchor: current.anchor, end: point } : { anchor: point, end: point }));
+    setSelectedWholeColumn(null);
+    setSelectedHeader(null);
+  }
+
   function handleHeaderClick(col: number) {
     setActiveCell({ row: -1, col });
     selectHeaderAt(col);
+  }
+
+  function handleSelectColumn(col: number) {
+    if (rows.length === 0) {
+      handleHeaderClick(col);
+      focusCell(-1, col);
+      return;
+    }
+    setActiveCell({ row: 0, col });
+    setSelectedHeader(null);
+    setSelection({
+      anchor: { row: 0, col },
+      end: { row: rows.length - 1, col },
+    });
+    setSelectedWholeColumn(col);
+    ensureRowVisible(0);
+    focusCell(0, col);
   }
 
   function handleOpenColumnProfile(col: number) {
@@ -383,6 +436,7 @@ export function ResultTable({
 
   function resetViewSelection(active: ResultCellPoint = { row: 0, col: visibleColumns[0] ?? 0 }) {
     setSelection(null);
+    setSelectedWholeColumn(null);
     setSelectedHeader(null);
     setProfileOpen(false);
     setActiveCell(active);
@@ -394,7 +448,11 @@ export function ResultTable({
     if (!outcome.changed) return;
     if (outcome.hiddenColumn !== undefined) {
       setSort((current) => (current?.column === outcome.hiddenColumn ? null : current));
-      setFilter((current) => (current?.column === outcome.hiddenColumn ? null : current));
+      setFilter((current) =>
+        current && typeof current.column === "number" && current.column === outcome.hiddenColumn
+          ? null
+          : current,
+      );
     }
     resetViewSelection({ row: 0, col: outcome.firstVisible });
   }
@@ -403,7 +461,11 @@ export function ResultTable({
     const outcome = layout.toggleHideAllNull();
     if (!outcome.changed) return;
     setSort((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
-    setFilter((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
+    setFilter((current) =>
+      current && typeof current.column === "number" && outcome.nextHidden.has(current.column)
+        ? null
+        : current,
+    );
     resetViewSelection({ row: 0, col: outcome.firstVisible });
   }
 
@@ -411,7 +473,11 @@ export function ResultTable({
     const outcome = layout.hideAllNullColumns();
     if (!outcome.changed) return;
     setSort((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
-    setFilter((current) => (current && outcome.nextHidden.has(current.column) ? null : current));
+    setFilter((current) =>
+      current && typeof current.column === "number" && outcome.nextHidden.has(current.column)
+        ? null
+        : current,
+    );
     resetViewSelection({ row: 0, col: outcome.firstVisible });
   }
 
@@ -434,7 +500,12 @@ export function ResultTable({
   }
 
   function handleGridKeyDown(event: React.KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "c" && isMultiCell) {
+    if (
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      event.key.toLowerCase() === "c" &&
+      (isMultiCell || selectedWholeColumn !== null)
+    ) {
       event.preventDefault();
       void handleCopy();
       return;
@@ -467,13 +538,60 @@ export function ResultTable({
       cycleSort(col);
       return;
     }
+    if (
+      pageViewEnabled &&
+      event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !event.shiftKey &&
+      (key === " " || event.code === "Space")
+    ) {
+      event.preventDefault();
+      handleSelectColumn(col);
+      return;
+    }
     if (key === "Enter" || key === " ") {
       event.preventDefault();
       if (row === -1) selectHeaderAt(col);
       else selectCellAt(activeCell);
-    } else if (key === "Escape" && isMultiCell) {
+    } else if (key === "Escape" && (isMultiCell || selectedWholeColumn !== null)) {
       event.preventDefault();
       setSelection(null);
+      setSelectedWholeColumn(null);
+    }
+  }
+
+  function handleResultContainerKeyDown(event: React.KeyboardEvent) {
+    if (
+      pageViewEnabled &&
+      filterableColumns.length > 0 &&
+      (event.metaKey || event.ctrlKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      event.key.toLowerCase() === "f"
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (filter === null) {
+        setFilter({
+          column: RESULT_FILTER_ALL_COLUMNS,
+          operator: "contains",
+          text: "",
+        });
+      }
+      // Keep active nullary operators (IS NULL / IS NOT NULL) untouched so
+      // Ctrl/Cmd+F never silently alters visible rows or invalidates row selection.
+      const isNullaryFilter =
+        filter?.operator === "is_null" || filter?.operator === "is_not_null";
+      if (isNullaryFilter) {
+        filterOperatorRef.current?.focus();
+        return;
+      }
+      const input = filterInputRef.current;
+      if (input && !input.disabled) {
+        input.focus();
+        input.select();
+      }
     }
   }
 
@@ -491,10 +609,16 @@ export function ResultTable({
     } catch {
       const blockedKey =
         format === "csv"
-          ? "result.exportCsvBlocked"
+          ? pageHasRevealGrant
+            ? "result.exportCsvBlockedReveal"
+            : "result.exportCsvBlocked"
           : format === "json"
-            ? "result.exportJsonBlocked"
-            : "result.exportMarkdownBlocked";
+            ? pageHasRevealGrant
+              ? "result.exportJsonBlockedReveal"
+              : "result.exportJsonBlocked"
+            : pageHasRevealGrant
+              ? "result.exportMarkdownBlockedReveal"
+              : "result.exportMarkdownBlocked";
       showFeedback(t(blockedKey), "error");
       return;
     }
@@ -616,12 +740,24 @@ export function ResultTable({
     selectedCell?.col ??
     (range && range.left === range.right ? range.left : null);
 
+  const handleDisclosureReveal = onRequestDisclosureReveal
+    ? (target: DisclosureRevealTarget) =>
+        onRequestDisclosureReveal({
+          ...(targetId !== undefined ? { targetResourceId: targetId } : {}),
+          ...target,
+        })
+    : undefined;
+
   if (deliveredRows.length === 0) {
     return <p className="text-sm text-muted-foreground">{t("result.noRows")}</p>;
   }
 
   return (
-    <div className="space-y-1.5" data-density={density}>
+    <div
+      className="space-y-1.5"
+      data-density={density}
+      onKeyDown={handleResultContainerKeyDown}
+    >
       <ResultTableToolbar
         columns={columns}
         deliveredRows={deliveredRows}
@@ -655,6 +791,7 @@ export function ResultTable({
         resultDiffContext={resultDiffContext}
         exportEnabled={exportEnabled}
         pageExportable={pageExportable}
+        pageExportBlockedByReveal={pageHasRevealGrant}
         pageViewEnabled={pageViewEnabled}
         freezeFirst={freezeFirst}
         transposed={transposed}
@@ -668,7 +805,7 @@ export function ResultTable({
         onToggleColumn={toggleColumn}
         onToggleHideAllNull={toggleHideAllNull}
         onHideAllNullColumns={hideAllNullColumns}
-        onAutoFitVisibleColumns={autoFitVisibleColumns}
+        onAutoFitVisibleColumns={() => autoFitVisibleColumns(rows, cellTruncated)}
         onSaveColumnLayout={saveColumnLayout}
         onResetColumnLayout={resetColumnLayout}
         onShowAllColumns={() => {
@@ -681,6 +818,15 @@ export function ResultTable({
         }}
         onDensityChange={setDensity}
       />
+      {exportEnabled && pageHasRevealGrant ? (
+        <p
+          role="status"
+          data-testid="reveal-export-blocked-notice"
+          className="rounded-md border border-amber-500/35 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          {t("result.revealExportBlockedNotice")}
+        </p>
+      ) : null}
       {filterableColumns.length > 0 && (
         <ResultPageFilterBar
           filterableColumns={filterableColumns}
@@ -688,6 +834,8 @@ export function ResultTable({
           filter={filter}
           visibleRowCount={rows.length}
           deliveredRowCount={deliveredRows.length}
+          filterInputRef={filterInputRef}
+          filterOperatorRef={filterOperatorRef}
           onFilterChange={(next) => {
             setFilter(next);
             resetViewSelection();
@@ -709,14 +857,29 @@ export function ResultTable({
           density={density}
           selectedRange={range}
           onSelectCell={(rowIndex, colIndex) => handleCellClick(rowIndex, colIndex, false)}
-          renderCell={(value, truncated) => (
-            <ResultCell
-              value={value}
-              truncated={truncated}
-              nullMarkerLabel={nullMarkerLabel}
-              cellTruncatedLabel={cellTruncatedLabel}
-            />
-          )}
+          renderCell={(value, truncated, column) => {
+            const revealTarget = handleDisclosureReveal
+              ? extractDisclosureRevealTarget(column)
+              : null;
+            return (
+              <ResultCell
+                value={value}
+                truncated={truncated}
+                displayMode={column.displayMode}
+                nullMarkerLabel={nullMarkerLabel}
+                cellTruncatedLabel={cellTruncatedLabel}
+                onRequestReveal={
+                  revealTarget ? () => handleDisclosureReveal?.(revealTarget) : undefined
+                }
+                requestRevealLabel={
+                  revealTarget ? t("result.requestReveal") : undefined
+                }
+                requestRevealAriaLabel={
+                  revealTarget ? t("result.requestRevealFor", { name: column.name }) : undefined
+                }
+              />
+            );
+          }}
         />
       ) : (
         <ResultGridTable
@@ -731,6 +894,7 @@ export function ResultTable({
           sort={sort}
           activeCell={activeCell}
           selectedHeader={selectedHeader}
+          selectedWholeColumn={selectedWholeColumn}
           range={range}
           isMultiCell={isMultiCell}
           virtualized={virtualized}
@@ -746,12 +910,16 @@ export function ResultTable({
           onScrollTopChange={setScrollTop}
           onGridKeyDown={handleGridKeyDown}
           onHeaderClick={handleHeaderClick}
+          onSelectColumn={handleSelectColumn}
           onCellClick={handleCellClick}
+          onCellDragStart={handleCellDragStart}
+          onCellDragMove={handleCellDragMove}
           onCellFocus={setActiveCell}
           onCycleSort={cycleSort}
           onOpenColumnProfile={handleOpenColumnProfile}
-          onAutoFitColumn={autoFitColumn}
+          onAutoFitColumn={(colIndex) => autoFitColumn(colIndex, rows, cellTruncated)}
           onAdjustColumnWidth={adjustColumnWidth}
+          onRequestDisclosureReveal={handleDisclosureReveal}
         />
       )}
       {rangeStats && <ResultSelectionStatsBar rangeStats={rangeStats} />}

@@ -1,12 +1,19 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "@/lib/link";
 import { useTranslations } from "use-intl";
 import { useTheme } from "next-themes";
+import { CheckCircle2 } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import {
+  QueryAccessRequestDialog,
+  type QueryAccessTargetOption,
+} from "@/components/query/query-access-request-dialog";
 import { QueryHistoryPanel } from "@/components/query/query-history-panel";
+import type { DisclosureRevealTarget } from "@/components/query/query-result-table";
 import { QuerySavedStatements } from "@/components/query/query-saved-statements";
 import { ReadyWorksheet } from "@/components/query/query-worksheet-panels";
 import { useLatchedValue } from "@/hooks/use-latched-value";
@@ -151,6 +158,17 @@ export function QueryEditorShell({
   );
   const [closeConfirmDialog, setCloseConfirmDialog] = useState<CloseConfirmDialogState>(null);
   const [splitWorksheetId, setSplitWorksheetId] = useState<string | null>(null);
+  const [revealRequestDialog, setRevealRequestDialog] = useState<{
+    readonly target: QueryAccessTargetOption;
+    readonly databaseName: string;
+    readonly schemaName: string;
+    readonly objectName: string;
+    readonly columnName: string;
+  } | null>(null);
+  const [revealSubmittedNotice, setRevealSubmittedNotice] = useState<{
+    readonly targetId: number;
+    readonly requestId: number;
+  } | null>(null);
 
   const targetsById = useMemo(
     () => new Map(targets.map((target) => [target.resourceId, target])),
@@ -935,6 +953,48 @@ export function QueryEditorShell({
     [persistence, session],
   );
 
+  const handleRequestDisclosureReveal = useCallback(
+    (payload: DisclosureRevealTarget) => {
+      const targetRecord =
+        (payload.targetResourceId !== undefined
+          ? targetsByIdRef.current.get(payload.targetResourceId)
+          : undefined) ?? worksheetTarget;
+      if (!targetRecord || !targetRecord.availableActions.run) return;
+      const nonEmpty = (value: string | null | undefined): string | undefined =>
+        value !== undefined && value !== null && value.length > 0 ? value : undefined;
+      const databaseName =
+        nonEmpty(payload.databaseName) ??
+        nonEmpty(activeWorksheet.result?.context?.database) ??
+        nonEmpty(activeWorksheet.activeDatabase) ??
+        nonEmpty(metadata.effectiveCompletionDatabase) ??
+        "";
+      const schemaName =
+        nonEmpty(payload.schemaName) ??
+        nonEmpty(activeWorksheet.result?.context?.schema) ??
+        (metadata.isPostgresTarget ? (nonEmpty(metadata.resolvedSchema) ?? "") : "");
+      setRevealRequestDialog({
+        target: targetRecord,
+        databaseName,
+        schemaName,
+        objectName: payload.objectName,
+        columnName: payload.columnName,
+      });
+    },
+    [
+      activeWorksheet.activeDatabase,
+      activeWorksheet.result?.context?.database,
+      activeWorksheet.result?.context?.schema,
+      metadata.effectiveCompletionDatabase,
+      metadata.isPostgresTarget,
+      metadata.resolvedSchema,
+      worksheetTarget,
+    ],
+  );
+
+  const showRevealSubmittedNotice =
+    revealSubmittedNotice !== null &&
+    revealSubmittedNotice.targetId === activeWorksheet.targetResourceId;
+
   return (
     <section
       aria-label={t("editor.worksheetTab")}
@@ -1109,6 +1169,33 @@ export function QueryEditorShell({
                 aria-labelledby="section-tab-worksheet"
                 className="min-w-0"
               >
+                {showRevealSubmittedNotice ? (
+                  <div
+                    role="status"
+                    data-testid="reveal-request-submitted-notice"
+                    className="mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+                      {t("result.revealRequestSubmitted")}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <Link
+                        href="/settings/query-approvals"
+                        className="font-medium underline underline-offset-2"
+                      >
+                        {t("governance.viewApprovals")}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setRevealSubmittedNotice(null)}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        {t("result.dismissNotice")}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 <ReadyWorksheet
                   key={
                     worksheetTarget?.clickHouseGeneration &&
@@ -1215,6 +1302,9 @@ export function QueryEditorShell({
                   onPreviousPage={execution.handlePreviousPage}
                   onPageSizeChange={execution.handlePageSizeChange}
                   resultDiffContext={resultDiffContext}
+                  onRequestDisclosureReveal={
+                    canExecute ? handleRequestDisclosureReveal : undefined
+                  }
                 />
               </div>
             ) : (
@@ -1342,6 +1432,26 @@ export function QueryEditorShell({
         state={tabOps.closeManyDialog}
         onClose={() => tabOps.setCloseManyDialog(null)}
         onConfirm={tabOps.executeCloseMany}
+      />
+
+      <QueryAccessRequestDialog
+        open={revealRequestDialog !== null}
+        onOpenChange={(open) => {
+          if (!open) setRevealRequestDialog(null);
+        }}
+        fixedTarget={revealRequestDialog?.target}
+        defaultKind="disclosure_reveal"
+        defaultDatabaseName={revealRequestDialog?.databaseName}
+        defaultSchemaName={revealRequestDialog?.schemaName}
+        defaultObjectName={revealRequestDialog?.objectName}
+        defaultColumnName={revealRequestDialog?.columnName}
+        lockKind
+        onSubmitted={(created) => {
+          setRevealSubmittedNotice({
+            targetId: created.targetResourceId,
+            requestId: created.id,
+          });
+        }}
       />
     </section>
   );

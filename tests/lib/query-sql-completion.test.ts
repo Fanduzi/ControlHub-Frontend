@@ -459,3 +459,114 @@ describe("credential leak prevention", () => {
     expect(labels).not.toMatch(/dsn/i);
   });
 });
+
+// ────────────────────────────────────────────────────────────
+// v1.17.0: Business notes & DB comments enrichment
+// ────────────────────────────────────────────────────────────
+
+describe("business notes & DB comment enrichment (v1.17.0)", () => {
+  it("enriches table and view completions with team businessNote + tags info without altering option label", () => {
+    const ns: SchemaNamespace = {
+      tables: [
+        { name: "orders", kind: "table" },
+        { name: "v_active_orders", kind: "view" },
+      ],
+      tableNotes: {
+        orders: {
+          businessNote: "核心交易订单主表，按月归档",
+          tags: ["核心业务", "交易"],
+        },
+      },
+    };
+    const completions = buildTableCompletions(ns);
+    const orders = completions.find((c) => c.label === "orders");
+    const view = completions.find((c) => c.label === "v_active_orders");
+
+    expect(orders).toMatchObject({
+      label: "orders",
+      type: "table",
+      info: "Business note: 核心交易订单主表，按月归档 · [核心业务] [交易]",
+    });
+    expect(orders?.detail).toBeUndefined();
+    expect(view).toMatchObject({
+      label: "v_active_orders",
+      type: "view",
+    });
+    expect(view?.detail).toBeUndefined();
+    expect(view?.info).toBeUndefined();
+
+    // Localized Chinese prefix
+    const zhCompletions = buildTableCompletions(ns, { businessNotePrefix: "业务备注：" });
+    expect(zhCompletions.find((c) => c.label === "orders")).toMatchObject({
+      info: "业务备注：核心交易订单主表，按月归档 · [核心业务] [交易]",
+    });
+  });
+
+  it("enriches column completions for table. and alias. with dataType, SQL comment, businessNote, and tags", async () => {
+    const ns: SchemaNamespace = {
+      tables: [{ name: "orders", kind: "table" }],
+      loadedColumns: { orders: ["id", "status", "total_cents"] },
+      columnNotes: {
+        orders: {
+          id: { dataType: "BIGINT" },
+          status: {
+            dataType: "TINYINT",
+            comment: "Order status code",
+            businessNote: "0=待支付, 1=已支付, 2=已退款",
+            tags: ["核心业务"],
+          },
+          total_cents: {
+            businessNote: "订单总金额（分）",
+          },
+        },
+      },
+    };
+    const fetcher = vi.fn(async () => []);
+    const byAlias = await buildColumnCompletionsForDot("o", ns, fetcher, { o: "orders" });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    const idOpt = byAlias.find((c) => c.label === "id");
+    const statusOpt = byAlias.find((c) => c.label === "status");
+    const totalOpt = byAlias.find((c) => c.label === "total_cents");
+
+    expect(idOpt).toMatchObject({ label: "id", type: "field", info: "BIGINT" });
+    expect(idOpt?.detail).toBeUndefined();
+    expect(statusOpt).toMatchObject({
+      label: "status",
+      type: "field",
+      info: "TINYINT — Order status code\nBusiness note: 0=待支付, 1=已支付, 2=已退款 · [核心业务]",
+    });
+    expect(statusOpt?.detail).toBeUndefined();
+    expect(totalOpt).toMatchObject({
+      label: "total_cents",
+      type: "field",
+      info: "Business note: 订单总金额（分）",
+    });
+    expect(totalOpt?.detail).toBeUndefined();
+  });
+
+  it("applies columnNotes even when column names arrive asynchronously via fetcher", async () => {
+    const ns: SchemaNamespace = {
+      tables: [{ name: "orders", kind: "table" }],
+      loadedColumns: {},
+      columnNotes: {
+        orders: {
+          status: {
+            businessNote: "0=待支付, 1=已支付",
+            tags: ["核心业务"],
+          },
+        },
+      },
+    };
+    const fetcher = vi.fn(async () => ["status", "created_at"]);
+    const cols = await buildColumnCompletionsForDot("orders", ns, fetcher, undefined, {
+      businessNotePrefix: "业务备注：",
+    });
+    expect(cols.find((c) => c.label === "status")).toMatchObject({
+      label: "status",
+      info: "业务备注：0=待支付, 1=已支付 · [核心业务]",
+    });
+    expect(cols.find((c) => c.label === "status")?.detail).toBeUndefined();
+    expect(cols.find((c) => c.label === "created_at")?.info).toBeUndefined();
+  });
+});

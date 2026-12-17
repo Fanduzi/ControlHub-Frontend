@@ -1,14 +1,22 @@
 "use client";
 
 import type * as React from "react";
-import { useTranslations } from "use-intl";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { useLocale, useTranslations } from "use-intl";
+import { ArrowDown, ArrowUp, ShieldCheck } from "lucide-react";
 
+import { Badge } from "@/components/ui/badge";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { formatDateTime } from "@/lib/format";
 import type { QueryResultDensity } from "@/lib/query-editor-preferences";
 import type { ResultPageSort } from "@/lib/query-result-page-view";
 import type { ResultRange } from "@/lib/query-result-range";
 import { cn } from "@/lib/utils";
-import type { QueryExecuteResponse, QueryResultCellValue } from "@/types/query-execution";
+import type {
+  QueryExecuteResponse,
+  QueryResultCellValue,
+  QueryResultColumn,
+} from "@/types/query-execution";
+import { isColumnRevealGranted } from "@/components/query/result-table/result-helpers";
 
 export const RESULT_DENSITY_CELL_CLASSES: Record<QueryResultDensity, string> = {
   compact: "px-2 py-1 text-[11px]",
@@ -25,7 +33,12 @@ export type QueryResultTransposedViewProps = {
   density: QueryResultDensity;
   selectedRange: ResultRange | null;
   onSelectCell: (rowIndex: number, colIndex: number) => void;
-  renderCell: (value: QueryResultCellValue, truncated: boolean) => React.ReactNode;
+  renderCell: (
+    value: QueryResultCellValue,
+    truncated: boolean,
+    column: QueryResultColumn,
+    colIndex: number,
+  ) => React.ReactNode;
 };
 
 /**
@@ -47,6 +60,8 @@ export function QueryResultTransposedView({
   renderCell,
 }: QueryResultTransposedViewProps) {
   const t = useTranslations("queryWorkbench");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const densityClass = RESULT_DENSITY_CELL_CLASSES[density];
 
   return (
@@ -82,24 +97,45 @@ export function QueryResultTransposedView({
           {visibleColumns.map((colIndex) => {
             const column = columns[colIndex]!;
             const direction = sort?.column === colIndex ? sort.direction : undefined;
+            const hasRevealGrant = isColumnRevealGranted(column);
+            const revealGrantTooltip = hasRevealGrant
+              ? column.revealGrantExpiresAt
+                ? t("result.revealGrantExpiresTooltip", {
+                    expiresAt: formatDateTime(column.revealGrantExpiresAt, locale),
+                  })
+                : t("result.revealGrantActiveTooltip")
+              : undefined;
             return (
               <tr key={colIndex} className="border-b border-border/60">
                 <th
                   scope="row"
                   aria-sort={direction}
                   className={cn(
-                    "sticky start-0 z-10 min-w-36 max-w-64 border-r border-border bg-background font-medium text-foreground shadow-[1px_0_var(--border)]",
+                    "sticky start-0 z-10 min-w-36 max-w-64 border-r border-border bg-background align-top font-medium text-foreground shadow-[1px_0_var(--border)]",
                     densityClass,
                   )}
                 >
-                  <div className="flex min-w-0 items-center justify-between gap-1.5">
-                    <span className="truncate" title={column.name}>
-                      {column.name}
-                    </span>
-                    {direction === "ascending" ? (
-                      <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden />
-                    ) : direction === "descending" ? (
-                      <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden />
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <div className="flex min-w-0 items-center justify-between gap-1.5">
+                      <span className="min-w-0 flex-1 truncate" title={column.name}>
+                        {column.name}
+                      </span>
+                      {direction === "ascending" ? (
+                        <ArrowUp className="size-3 shrink-0 text-primary" aria-hidden />
+                      ) : direction === "descending" ? (
+                        <ArrowDown className="size-3 shrink-0 text-primary" aria-hidden />
+                      ) : null}
+                    </div>
+                    {hasRevealGrant ? (
+                      <Badge
+                        variant="outline"
+                        data-testid={`column-reveal-grant-badge-${colIndex}`}
+                        title={revealGrantTooltip}
+                        className="w-fit max-w-full gap-1 overflow-hidden border-amber-500/50 bg-amber-500/15 px-1.5 py-0 text-[10px] font-medium normal-case tracking-normal text-amber-900 dark:text-amber-200"
+                      >
+                        <ShieldCheck className="size-2.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{t("result.revealGrantActiveBadge")}</span>
+                      </Badge>
                     ) : null}
                   </div>
                 </th>
@@ -125,13 +161,18 @@ export function QueryResultTransposedView({
                       }}
                       data-selected={isSelected ? "" : undefined}
                       aria-selected={isSelected}
+                      aria-label={
+                        column.displayMode === "masked_no_copy" && value !== null
+                          ? String(value)
+                          : undefined
+                      }
                       className={cn(
                         "max-w-md cursor-default focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
                         densityClass,
                         isSelected && "bg-primary/5 ring-2 ring-inset ring-ring",
                       )}
                     >
-                      {renderCell(value, truncated)}
+                      {renderCell(value, truncated, column, colIndex)}
                     </td>
                   );
                 })}

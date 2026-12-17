@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
+import { completionStatus, startCompletion } from "@codemirror/autocomplete";
 import { EditorSelection } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 
@@ -177,5 +178,59 @@ describe("SqlCodeEditorClient run scope", () => {
     await flushScopeReport();
     expect(onStatementPositionChange.mock.calls.at(-1)?.[0]).toEqual({ index: 1, total: 2 });
     expect(container.querySelector(".cm-runscope")?.textContent).toBe("SELECT 1 AS a;");
+  });
+
+  it("closes an active completion popup immediately when completionScopeKey changes", async () => {
+    const viewHolder: { view: EditorView | null } = { view: null };
+    const nsA = {
+      tables: [{ name: "orders", kind: "table" as const }],
+      tableNotes: { orders: { businessNote: "Scope A note" } },
+    };
+    const nsB = {
+      tables: [{ name: "orders", kind: "table" as const }],
+      tableNotes: { orders: { businessNote: "Scope B note" } },
+    };
+
+    const { rerender } = render(
+      <SqlCodeEditorClient
+        value="SELECT * FROM ord"
+        onChange={() => {}}
+        engine="postgresql"
+        schemaNamespace={nsA}
+        completionScopeKey={JSON.stringify([1, "postgresql", "db_a", "public", ""])}
+        businessNotePrefix="Business note: "
+        onEditorView={(view) => {
+          viewHolder.view = view;
+        }}
+      />,
+    );
+
+    const view = viewHolder.view!;
+    await act(async () => {
+      view.dispatch({ selection: EditorSelection.cursor("SELECT * FROM ord".length) });
+      startCompletion(view);
+      await Promise.resolve();
+    });
+    expect(completionStatus(view.state)).not.toBeNull();
+
+    // Switching scope while editor remains mounted must immediately close the popup
+    await act(async () => {
+      rerender(
+        <SqlCodeEditorClient
+          value="SELECT * FROM ord"
+          onChange={() => {}}
+          engine="postgresql"
+          schemaNamespace={nsB}
+          completionScopeKey={JSON.stringify([1, "postgresql", "db_b", "public", ""])}
+          businessNotePrefix="Business note: "
+          onEditorView={(nextView) => {
+            viewHolder.view = nextView;
+          }}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    expect(completionStatus(view.state)).toBeNull();
   });
 });

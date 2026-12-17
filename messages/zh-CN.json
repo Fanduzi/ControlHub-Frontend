@@ -2618,7 +2618,8 @@
       "closeOtherTabs": "关闭其他标签页",
       "closeTabsToRight": "关闭右侧标签页",
       "closeManyTitle": "关闭多个工作表？",
-      "closeManyDescription": "有 {count} 个工作表包含未保存的草稿，关闭后将丢弃这些内容。"
+      "closeManyDescription": "有 {count} 个工作表包含未保存的草稿，关闭后将丢弃这些内容。",
+      "completionBusinessNotePrefix": "业务备注："
     },
     "workspace": {
       "reload": "重新加载工作表",
@@ -2695,6 +2696,10 @@
       "exportCsvBlocked": "无法导出 CSV：当前页包含受保护、已脱敏、已截断或无效的值",
       "exportJsonBlocked": "无法导出 JSON：当前页包含受保护、已截断或无效的值",
       "exportMarkdownBlocked": "无法导出 Markdown：当前页包含受保护、已截断或无效的值",
+      "exportCsvBlockedReveal": "无法下载 CSV：包含临时明文授权的结果集禁止导出",
+      "exportJsonBlockedReveal": "无法下载 JSON：包含临时明文授权的结果集禁止导出",
+      "exportMarkdownBlockedReveal": "无法下载 Markdown：包含临时明文授权的结果集禁止导出",
+      "revealExportBlockedNotice": "当前结果包含临时明文授权列，已禁用本地 CSV/JSON/Markdown 下载；单元格复制仍可正常使用。",
       "maskedBadge": "已脱敏",
       "blockedBadge": "已阻断",
       "viewCellValue": "查看值",
@@ -2833,7 +2838,22 @@
       "diffLeftLabel": "基线",
       "diffRightLabel": "当前",
       "cellCompareSelectLabel": "与其他单元格对比",
-      "cellCompareSelectPlaceholder": "选择当前页其他可复制单元格…"
+      "cellCompareSelectPlaceholder": "选择当前页其他可复制单元格…",
+      "selectColumnForStats": "选中 {name} 整列并查看统计",
+      "filterAllColumns": "全部列",
+      "filterOperator": "筛选条件",
+      "filterOpContains": "包含",
+      "filterOpEquals": "等于 (=)",
+      "filterOpIsNull": "为空 (IS NULL)",
+      "filterOpIsNotNull": "非空 (IS NOT NULL)",
+      "filterEqualsPlaceholder": "精确匹配值",
+      "requestReveal": "申请临时明文",
+      "requestRevealFor": "申请 {name} 临时明文",
+      "revealGrantActiveBadge": "限时明文",
+      "revealGrantExpiresTooltip": "执行时按限时明文授权返回 · 授权到期时间：{expiresAt}",
+      "revealGrantActiveTooltip": "执行时按已审计的限时明文授权返回",
+      "revealRequestSubmitted": "临时明文查看申请已提交，审批通过后重新执行查询即可生效。",
+      "dismissNotice": "关闭"
     },
     "error": {
       "title": "查询未能执行",
@@ -4096,7 +4116,8 @@
     },
     "kind": {
       "target_access": "目标查询访问",
-      "export_exception": "导出例外"
+      "export_exception": "导出例外",
+      "disclosure_reveal": "临时明文查看"
     },
     "status": {
       "pending": "待审批",
@@ -4107,6 +4128,8 @@
       "canceled": "已取消"
     },
     "duration": {
+      "15": "15 分钟",
+      "30": "30 分钟",
       "60": "1 小时",
       "240": "4 小时",
       "1440": "24 小时"
@@ -4147,11 +4170,25 @@
       "kindLabel": "申请类型",
       "databaseLabel": "数据库名称（可选）",
       "databasePlaceholder": "留空表示覆盖整个目标",
+      "revealDatabaseLabel": "数据库名称",
+      "revealDatabasePlaceholder": "如 shop（必填）",
+      "revealDatabaseRequired": "请先填写数据库名称。",
       "durationLabel": "申请时长",
       "reasonLabel": "业务原因",
       "reasonPlaceholder": "说明需要访问或导出例外的原因…",
       "reasonRequired": "请先填写申请原因。",
       "targetRequired": "请先选择一个目标。",
+      "revealTitle": "申请临时明文查看",
+      "revealDescription": "为已脱敏列申请有时效、经审计的临时明文查看授权，仅限本人账号生效；授权到期或被吊销后，新执行的查询将恢复脱敏。",
+      "revealScopeLabel": "申请明文列",
+      "schemaLabel": "Schema（可选）",
+      "schemaPlaceholder": "如 public（PG 适用）",
+      "objectLabel": "表 / 视图名",
+      "objectPlaceholder": "如 users",
+      "columnLabel": "列名",
+      "columnPlaceholder": "如 phone",
+      "revealDurationHint": "临时明文最长授权 4 小时，仅对已配置脱敏策略的列生效，审批后再次执行查询即可查看。",
+      "revealColumnRequired": "请填写目标表名与列名。",
       "cancel": "取消",
       "submit": "提交申请",
       "submitting": "正在提交…"
@@ -4175,6 +4212,12 @@
       "confirmReject": "确认驳回",
       "confirmRevoke": "确认吊销",
       "submitting": "正在提交…"
+    },
+    "scopeSegments": {
+      "database": "库",
+      "schema": "Schema",
+      "object": "表",
+      "column": "列"
     },
     "agentOriginBadge": "AI 代理发起"
   },
@@ -7251,7 +7294,8 @@
     "credentialScopeCount": "{count} 项权限",
     "grantKinds": {
       "target_access": "目标访问授权",
-      "export_exception": "导出豁免授权"
+      "export_exception": "导出豁免授权",
+      "disclosure_reveal": "临时明文授权"
     },
     "columns": {
       "urgency": "紧急度",

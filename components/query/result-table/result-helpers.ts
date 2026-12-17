@@ -1,6 +1,10 @@
 import type { QueryResultDensity } from "@/lib/query-editor-preferences";
 import { isColumnCopyable, type ResultCellPoint } from "@/lib/query-result-range";
-import type { QueryExecuteResponse, QueryResultCellValue } from "@/types/query-execution";
+import type {
+  QueryExecuteResponse,
+  QueryResultCellValue,
+  QueryResultColumn,
+} from "@/types/query-execution";
 import type { ForeignKeyDetail } from "@/types/query-schema";
 
 export function downloadTextFile(text: string, filename: string, mime: string): void {
@@ -39,6 +43,51 @@ export type ResultCopyFeedback = {
   message: string;
   type: "success" | "error";
 };
+
+export type DisclosureRevealTarget = {
+  readonly targetResourceId?: number;
+  readonly databaseName?: string;
+  readonly schemaName?: string;
+  readonly objectName: string;
+  readonly columnName: string;
+};
+
+/**
+ * Extract verbatim disclosure reveal provenance from a masked column without
+ * trimming whitespace, preserving quoted identifiers (e.g. PostgreSQL `" phone "`)
+ * and canonical `sourceDatabase` for cross-database queries.
+ */
+export function extractDisclosureRevealTarget(
+  column: QueryResultColumn | undefined,
+): DisclosureRevealTarget | null {
+  if (!column || column.displayMode !== "masked_no_copy") return null;
+  const objectName = column.sourceTable;
+  const columnName = column.sourceColumn;
+  if (
+    objectName === undefined ||
+    objectName.length === 0 ||
+    columnName === undefined ||
+    columnName.length === 0
+  ) {
+    return null;
+  }
+  return {
+    ...(column.sourceDatabase !== undefined && column.sourceDatabase.length > 0
+      ? { databaseName: column.sourceDatabase }
+      : {}),
+    ...(column.sourceSchema !== undefined && column.sourceSchema.length > 0
+      ? { schemaName: column.sourceSchema }
+      : {}),
+    objectName,
+    columnName,
+  };
+}
+
+export function isColumnRevealGranted(
+  column: QueryResultColumn | undefined,
+): boolean {
+  return typeof column?.revealGrantId === "number" && column.revealGrantId > 0;
+}
 
 const QUERY_EXECUTE_ERROR_COPY_CODES = new Set([
   "validation_failed",

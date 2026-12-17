@@ -148,6 +148,10 @@ export function AppRoutes() {
           <Route path="/resources/:id" element={<ResourceDetailPage />} />
           <Route path="/query" element={<QueryWorkbenchPage />} />
           <Route path="/query/exports" element={<DataExportsPage />} />
+          <Route
+            path="/query-access"
+            element={<Navigate to="/settings/query-approvals" replace />}
+          />
           <Route path="/topology" element={<TopologyPage />} />
           <Route path="/audits" element={<AuditsPage />} />
           <Route path="/investigations" element={<InvestigationsPage />} />

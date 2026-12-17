@@ -10,6 +10,7 @@ import {
   XCircle,
 } from "lucide-react";
 
+import { AccessRequestScopeChips } from "@/components/query/access-request-scope-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { AppLocale } from "@/i18n/locales";
@@ -58,7 +59,14 @@ export function ApprovalRequestRow({
           <Badge variant="outline" className="font-mono text-xs">
             {req.targetEngine}
           </Badge>
-          <Badge variant="secondary" className="text-xs">
+          <Badge
+            variant={req.kind === "disclosure_reveal" ? "outline" : "secondary"}
+            className={cn(
+              "text-xs",
+              req.kind === "disclosure_reveal" &&
+                "border-amber-500/45 bg-amber-500/10 text-amber-900 dark:text-amber-200",
+            )}
+          >
             {t(`kind.${req.kind}`)}
           </Badge>
           <Badge
@@ -70,11 +78,13 @@ export function ApprovalRequestRow({
           >
             {t(`status.${req.effectiveStatus}`)}
           </Badge>
-          {req.databaseName ? (
-            <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs text-muted-foreground">
-              {req.databaseName}
-            </span>
-          ) : null}
+          <AccessRequestScopeChips
+            databaseName={req.databaseName}
+            schemaName={req.schemaName}
+            objectName={req.objectName}
+            columnName={req.columnName}
+            testId={`query-approval-scope-${req.id}`}
+          />
           {req.actorMachinePrincipalId ? (
             <Badge
               variant="outline"
