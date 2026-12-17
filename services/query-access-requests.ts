@@ -12,6 +12,7 @@ import type {
 export const MAX_QUERY_ACCESS_REASON_LENGTH = 500;
 export const MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH = 500;
 export const MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH = 128;
+export const MAX_QUERY_ACCESS_IDENTIFIER_LENGTH = 128;
 
 type RequestOptions = {
   readonly signal?: AbortSignal;
@@ -65,6 +66,18 @@ export function createQueryAccessRequest(
     input.databaseName,
     MAX_QUERY_ACCESS_DATABASE_NAME_LENGTH,
   );
+  const schemaName = normalizeBoundedText(
+    input.schemaName,
+    MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
+  );
+  const objectName = normalizeBoundedText(
+    input.objectName,
+    MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
+  );
+  const columnName = normalizeBoundedText(
+    input.columnName,
+    MAX_QUERY_ACCESS_IDENTIFIER_LENGTH,
+  );
   const reason = normalizeBoundedText(
     input.reason,
     MAX_QUERY_ACCESS_REASON_LENGTH,
@@ -78,6 +91,15 @@ export function createQueryAccessRequest(
   };
   if (databaseName) {
     body.databaseName = databaseName;
+  }
+  if (schemaName) {
+    body.schemaName = schemaName;
+  }
+  if (objectName) {
+    body.objectName = objectName;
+  }
+  if (columnName) {
+    body.columnName = columnName;
   }
 
   return apiClient<QueryAccessRequest>("/query-access-requests", {

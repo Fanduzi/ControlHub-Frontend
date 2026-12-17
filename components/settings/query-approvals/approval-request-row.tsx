@@ -15,7 +15,10 @@ import { Button } from "@/components/ui/button";
 import type { AppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import type { QueryAccessRequest } from "@/types/query-access-request";
+import {
+  formatAccessRequestScope,
+  type QueryAccessRequest,
+} from "@/types/query-access-request";
 import { STATUS_BADGE_CLASSES, type ActiveDecision, type ApprovalTab } from "./types";
 
 export function ApprovalRequestRow({
@@ -40,6 +43,7 @@ export function ApprovalRequestRow({
   const canReview = isQueueView && req.effectiveStatus === "pending";
   const canRevoke = isQueueView && req.effectiveStatus === "active";
   const canCancel = activeTab === "mine" && req.effectiveStatus === "pending";
+  const scopeBadge = formatAccessRequestScope(req);
 
   return (
     <li
@@ -58,7 +62,14 @@ export function ApprovalRequestRow({
           <Badge variant="outline" className="font-mono text-xs">
             {req.targetEngine}
           </Badge>
-          <Badge variant="secondary" className="text-xs">
+          <Badge
+            variant={req.kind === "disclosure_reveal" ? "outline" : "secondary"}
+            className={cn(
+              "text-xs",
+              req.kind === "disclosure_reveal" &&
+                "border-amber-500/45 bg-amber-500/10 text-amber-900 dark:text-amber-200",
+            )}
+          >
             {t(`kind.${req.kind}`)}
           </Badge>
           <Badge
@@ -70,9 +81,12 @@ export function ApprovalRequestRow({
           >
             {t(`status.${req.effectiveStatus}`)}
           </Badge>
-          {req.databaseName ? (
-            <span className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs text-muted-foreground">
-              {req.databaseName}
+          {scopeBadge ? (
+            <span
+              data-testid={`query-approval-scope-${req.id}`}
+              className="rounded-md border border-border bg-muted/40 px-2 py-0.5 font-mono text-xs text-muted-foreground"
+            >
+              {scopeBadge}
             </span>
           ) : null}
           {req.actorMachinePrincipalId ? (

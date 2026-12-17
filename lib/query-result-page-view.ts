@@ -1,11 +1,26 @@
 import { EXACT_NUMERIC_SQL_TYPE, isColumnCopyable } from "@/lib/query-result-range";
 import type { QueryExecuteResponse, QueryResultCellValue, QueryResultColumn } from "@/types/query-execution";
 
+export const RESULT_FILTER_ALL_COLUMNS = "__all__" as const;
+export type ResultPageFilterColumn = number | typeof RESULT_FILTER_ALL_COLUMNS;
+export type ResultPageFilterOperator = "contains" | "equals" | "is_null" | "is_not_null";
 export type ResultPageSort = { column: number; direction: "ascending" | "descending" };
-export type ResultPageFilter = { column: number; text: string };
+export type ResultPageFilter = {
+  column: ResultPageFilterColumn;
+  operator?: ResultPageFilterOperator;
+  text: string;
+};
 type ResultPageData = Pick<QueryExecuteResponse, "columns" | "rows"> & {
   cellTruncated: readonly (readonly boolean[])[];
+  hiddenColumns?: ReadonlySet<number>;
 };
+
+export function isResultPageFilterActive(filter: ResultPageFilter | null): boolean {
+  if (!filter) return false;
+  const operator = filter.operator ?? "contains";
+  if (operator === "is_null" || operator === "is_not_null") return true;
+  return filter.text.length > 0;
+}
 
 const exactNumericType = EXACT_NUMERIC_SQL_TYPE;
 
@@ -40,13 +55,41 @@ function compareDecimal(left: DecimalKey, right: DecimalKey): number {
   return left.negative ? -magnitude : magnitude;
 }
 
+function isFilterableColumn(
+  columns: readonly QueryResultColumn[],
+  hiddenColumns: ReadonlySet<number> | undefined,
+  colIndex: number,
+): boolean {
+  if (!Number.isInteger(colIndex) || colIndex < 0 || colIndex >= columns.length) return false;
+  if (hiddenColumns?.has(colIndex)) return false;
+  return isColumnCopyable(columns[colIndex]);
+}
+
 export function viewQueryResultPage(
-  { columns, rows, cellTruncated }: ResultPageData,
+  { columns, rows, cellTruncated, hiddenColumns }: ResultPageData,
   sort: ResultPageSort | null,
   filter: ResultPageFilter | null,
 ): Pick<ResultPageData, "rows" | "cellTruncated"> {
-  const activeSort = sort && isColumnCopyable(columns[sort.column]) ? sort : null;
-  const activeFilter = filter?.text && isColumnCopyable(columns[filter.column]) ? filter : null;
+  const activeSort =
+    sort && isFilterableColumn(columns, hiddenColumns, sort.column) ? sort : null;
+
+  const filterOperator: ResultPageFilterOperator = filter?.operator ?? "contains";
+  const filterEligibleColumns: number[] = (() => {
+    if (!filter || !isResultPageFilterActive(filter)) return [];
+    if (filter.column === RESULT_FILTER_ALL_COLUMNS) {
+      return columns.flatMap((_, index) =>
+        isFilterableColumn(columns, hiddenColumns, index) ? [index] : [],
+      );
+    }
+    return isFilterableColumn(columns, hiddenColumns, filter.column)
+      ? [filter.column]
+      : [];
+  })();
+  const activeFilter =
+    filter && filterEligibleColumns.length > 0
+      ? { operator: filterOperator, text: filter.text, columns: filterEligibleColumns }
+      : null;
+
   if (!activeSort && !activeFilter) return { rows, cellTruncated };
 
   function comparableValue(row: number, column: number) {
@@ -57,10 +100,28 @@ export function viewQueryResultPage(
   }
 
   const needle = activeFilter?.text.toLowerCase() ?? "";
+
+  function cellMatchesFilter(row: number, column: number): boolean {
+    if (!activeFilter) return true;
+    // Fail-closed: never match or inspect truncated cells or cells missing a truncation flag.
+    if (cellTruncated[row]?.[column] !== false) return false;
+    if (activeFilter.operator === "is_null") {
+      return rows[row]?.[column] === null;
+    }
+    const value = comparableValue(row, column);
+    if (activeFilter.operator === "is_not_null") {
+      return value !== null;
+    }
+    if (value === null) return false;
+    const normalized = String(value).toLowerCase();
+    return activeFilter.operator === "equals"
+      ? normalized === needle
+      : normalized.includes(needle);
+  }
+
   const visible = rows.map((_, index) => index).filter((index) => {
     if (!activeFilter) return true;
-    const value = comparableValue(index, activeFilter.column);
-    return value !== null && String(value).toLowerCase().includes(needle);
+    return activeFilter.columns.some((colIndex) => cellMatchesFilter(index, colIndex));
   });
   if (activeSort) {
     const { column, direction } = activeSort;

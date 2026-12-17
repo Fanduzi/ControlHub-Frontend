@@ -22,11 +22,28 @@ import {
 // Types
 // ────────────────────────────────────────────────────────────
 
+/** Metadata attached to a table/view completion from team business notes or DB comments. */
+export type SchemaTableNote = {
+  readonly businessNote: string;
+  readonly tags?: readonly string[];
+  readonly comment?: string;
+};
+
+/** Metadata attached to a column completion from DB metadata and/or team business notes. */
+export type SchemaColumnNote = {
+  readonly businessNote?: string;
+  readonly tags?: readonly string[];
+  readonly comment?: string;
+  readonly dataType?: string;
+};
+
 /** Schema namespace fed into the completion system. */
 export type SchemaNamespace = {
   readonly tables: ReadonlyArray<{ readonly name: string; readonly kind: "table" | "view" }>;
   readonly databases?: readonly string[];
   readonly loadedColumns?: Readonly<Record<string, readonly string[]>>;
+  readonly tableNotes?: Readonly<Record<string, SchemaTableNote>>;
+  readonly columnNotes?: Readonly<Record<string, Readonly<Record<string, SchemaColumnNote>>>>;
 };
 
 /** Async column fetcher signature. */
@@ -76,6 +93,58 @@ export const FORBIDDEN_KEYWORDS: readonly string[] = [
 // Completion builders
 // ────────────────────────────────────────────────────────────
 
+/**
+ * Format SQL comment, team business note, and tags into a single completion info string.
+ * Returns undefined when no non-empty metadata is available.
+ */
+export function formatCompletionNoteInfo(
+  meta:
+    | {
+        readonly comment?: string;
+        readonly businessNote?: string;
+        readonly tags?: readonly string[];
+      }
+    | undefined,
+): string | undefined {
+  if (!meta) return undefined;
+  const comment = meta.comment?.trim() ?? "";
+  const businessNote = meta.businessNote?.trim() ?? "";
+  const tags = (meta.tags ?? []).map((tag) => tag.trim()).filter(Boolean);
+
+  const teamParts: string[] = [];
+  if (businessNote) {
+    teamParts.push(`业务备注：${businessNote}`);
+  }
+  if (tags.length > 0) {
+    teamParts.push(tags.map((tag) => `[${tag}]`).join(" "));
+  }
+  const teamLine = teamParts.join(" · ");
+
+  if (comment && teamLine) {
+    return `${comment}\n${teamLine}`;
+  }
+  if (teamLine) return teamLine;
+  if (comment) return comment;
+  return undefined;
+}
+
+/** Build a column completion item enriched with optional data type, DB comment, and team business note. */
+export function buildColumnCompletion(
+  columnName: string,
+  meta?: SchemaColumnNote,
+  overrides?: Partial<Completion>,
+): Completion {
+  const detail = meta?.dataType?.trim() || "column";
+  const info = formatCompletionNoteInfo(meta);
+  return {
+    label: columnName,
+    type: "field",
+    detail,
+    ...(info ? { info } : {}),
+    ...overrides,
+  };
+}
+
 /** Build keyword completions from the approved vocabulary. */
 export function buildKeywordCompletions(): Completion[] {
   return APPROVED_KEYWORDS.map((kw) => ({
@@ -86,10 +155,19 @@ export function buildKeywordCompletions(): Completion[] {
 
 /** Build table/view completions from schema namespace. */
 export function buildTableCompletions(ns: SchemaNamespace): Completion[] {
-  return ns.tables.map((t) => ({
-    label: t.name,
-    type: t.kind === "view" ? "view" : "table",
-  }));
+  return ns.tables.map((t) => {
+    const meta =
+      ns.tableNotes && Object.hasOwn(ns.tableNotes, t.name)
+        ? ns.tableNotes[t.name]
+        : undefined;
+    const info = formatCompletionNoteInfo(meta);
+    return {
+      label: t.name,
+      type: t.kind === "view" ? "view" : "table",
+      detail: t.kind,
+      ...(info ? { info } : {}),
+    };
+  });
 }
 
 /** Build database-qualified completions. */
@@ -116,13 +194,25 @@ export async function buildColumnCompletionsForDot(
   aliases?: Readonly<Record<string, string>>,
 ): Promise<readonly Completion[]> {
   const tableName = aliases?.[prefix] ?? prefix;
+  const tableColumnsMeta =
+    ns.columnNotes && Object.hasOwn(ns.columnNotes, tableName)
+      ? ns.columnNotes[tableName]
+      : undefined;
+  const toCompletion = (col: string): Completion =>
+    buildColumnCompletion(
+      col,
+      tableColumnsMeta && Object.hasOwn(tableColumnsMeta, col)
+        ? tableColumnsMeta[col]
+        : undefined,
+    );
+
   const loaded = ns.loadedColumns?.[tableName];
   if (loaded) {
-    return loaded.map((col) => ({ label: col, type: "field" }));
+    return loaded.map(toCompletion);
   }
   try {
     const columns = await fetcher(tableName);
-    return columns.map((col) => ({ label: col, type: "field" }));
+    return columns.map(toCompletion);
   } catch {
     return [];
   }

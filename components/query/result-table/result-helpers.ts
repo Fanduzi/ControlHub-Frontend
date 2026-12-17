@@ -40,6 +40,14 @@ export type ResultCopyFeedback = {
   type: "success" | "error";
 };
 
+export type DisclosureRevealTarget = {
+  readonly targetResourceId?: number;
+  readonly databaseName?: string;
+  readonly schemaName?: string;
+  readonly objectName: string;
+  readonly columnName: string;
+};
+
 const QUERY_EXECUTE_ERROR_COPY_CODES = new Set([
   "validation_failed",
   "query_not_allowed",

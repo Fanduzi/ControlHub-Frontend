@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   estimateAutoFitColumnWidth,
   findAllNullHideableColumns,
+  RESULT_FILTER_ALL_COLUMNS,
   viewQueryResultPage,
 } from "@/lib/query-result-page-view";
 import type { QueryResultCellValue, QueryResultColumn } from "@/types/query-execution";
@@ -138,6 +139,123 @@ describe("viewQueryResultPage filtering", () => {
     const view = viewQueryResultPage(data, null, { column: 0, text: "keep" });
     expect(firstCol(view.rows)).toEqual(["keep", "keep2"]);
     expect(view.cellTruncated.map((r) => r[1])).toEqual([true, false]);
+  });
+
+  it("supports All columns (__all__) across visible copyable columns while strictly skipping masked, blocked, hidden, and truncated columns", () => {
+    const data = {
+      columns: [
+        col("id", "BIGINT"),
+        col("name", "VARCHAR"),
+        col("secret", "VARCHAR", "masked_no_copy", false),
+        col("blocked_col", "VARCHAR", "blocked", false),
+        col("hidden_note", "VARCHAR"),
+        col("trunc_note", "TEXT"),
+      ],
+      rows: [
+        [1, "alice", "[MASKED]", "[blocked]", "needle-hidden", "needle-trunc"],
+        [2, "bob-needle", "[MASKED]", "[blocked]", "ok", "ok"],
+        [3, "carol", "[MASKED]", "[blocked]", "ok", "ok"],
+      ] as QueryResultCellValue[][],
+      cellTruncated: [
+        [false, false, false, false, false, true],
+        [false, false, false, false, false, false],
+        [false, false, false, false, false, false],
+      ],
+      hiddenColumns: new Set([4]),
+    };
+
+    // Searching "needle" across all columns matches only row 2 ("bob-needle"),
+    // ignoring hidden col 4 and truncated col 5.
+    const needleView = viewQueryResultPage(data, null, {
+      column: RESULT_FILTER_ALL_COLUMNS,
+      operator: "contains",
+      text: "needle",
+    });
+    expect(firstCol(needleView.rows)).toEqual([2]);
+
+    // Searching "MASKED" or "blocked" NEVER matches protected columns.
+    const maskedProbe = viewQueryResultPage(data, null, {
+      column: RESULT_FILTER_ALL_COLUMNS,
+      operator: "contains",
+      text: "MASKED",
+    });
+    expect(maskedProbe.rows).toEqual([]);
+
+    const blockedProbe = viewQueryResultPage(data, null, {
+      column: RESULT_FILTER_ALL_COLUMNS,
+      operator: "contains",
+      text: "blocked",
+    });
+    expect(blockedProbe.rows).toEqual([]);
+  });
+
+  it("supports equals, is_null, and is_not_null operators and refuses probing masked/truncated cells", () => {
+    const data = page(
+      [
+        col("status", "VARCHAR"),
+        col("note", "VARCHAR"),
+        col("secret", "VARCHAR", "masked_no_copy", false),
+      ],
+      [
+        ["open", null, null],
+        ["open-urgent", "hello", "[MASKED]"],
+        ["OPEN", "world", "[MASKED]"],
+        ["closed", null, "[MASKED]"],
+      ],
+      [
+        [false, false, false],
+        [false, false, false],
+        [false, true, false],
+        [false, true, false],
+      ],
+    );
+
+    // equals: case-insensitive exact match (does not match "open-urgent").
+    const eq = viewQueryResultPage(data, null, {
+      column: 0,
+      operator: "equals",
+      text: "open",
+    });
+    expect(firstCol(eq.rows)).toEqual(["open", "OPEN"]);
+
+    // is_null: matches row 0 (untruncated NULL), excludes row 3 (truncated flag=true!).
+    const isNull = viewQueryResultPage(data, null, {
+      column: 1,
+      operator: "is_null",
+      text: "",
+    });
+    expect(firstCol(isNull.rows)).toEqual(["open"]);
+
+    // is_not_null: matches row 1 (untruncated "hello"), excludes row 2 (truncated!).
+    const isNotNull = viewQueryResultPage(data, null, {
+      column: 1,
+      operator: "is_not_null",
+      text: "",
+    });
+    expect(firstCol(isNotNull.rows)).toEqual(["open-urgent"]);
+
+    // Masked column refuses is_null / is_not_null (returns delivered rows untouched).
+    const maskedNullProbe = viewQueryResultPage(data, null, {
+      column: 2,
+      operator: "is_null",
+      text: "",
+    });
+    expect(maskedNullProbe.rows).toBe(data.rows);
+
+    // All-columns is_null skips masked column 2 even when masked column has NULL.
+    const allColsData = page(
+      [col("id", "INT"), col("secret", "VARCHAR", "masked_no_copy", false)],
+      [
+        [1, null],
+        [2, "[MASKED]"],
+      ],
+    );
+    const allNullProbe = viewQueryResultPage(allColsData, null, {
+      column: RESULT_FILTER_ALL_COLUMNS,
+      operator: "is_null",
+      text: "",
+    });
+    expect(allNullProbe.rows).toEqual([]);
   });
 });
 

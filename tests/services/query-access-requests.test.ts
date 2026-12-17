@@ -249,4 +249,42 @@ describe("query access requests service", () => {
 
     await expect(approveQueryAccessRequest(42)).rejects.toBe(selfApproval);
   });
+
+  it("POSTs disclosure_reveal with column scope fields (schemaName, objectName, columnName) and 15/30/60/240 duration", async () => {
+    const created = makeRequest({
+      id: 77,
+      kind: "disclosure_reveal",
+      databaseName: "app",
+      schemaName: "public",
+      objectName: "customers",
+      columnName: "phone",
+      requestedDurationMinutes: 30,
+    });
+    mockApiClient.mockResolvedValueOnce(created);
+
+    const res = await createQueryAccessRequest({
+      targetResourceId: 22,
+      kind: "disclosure_reveal",
+      databaseName: " app ",
+      schemaName: " public ",
+      objectName: " customers ",
+      columnName: " phone ",
+      reason: "Verify customer callback number for incident #99",
+      requestedDurationMinutes: 30,
+    });
+    expect(res).toBe(created);
+    const [path, init] = mockApiClient.mock.calls[0]!;
+    expect(path).toBe("/query-access-requests");
+    expect((init as RequestInit).method).toBe("POST");
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      targetResourceId: 22,
+      kind: "disclosure_reveal",
+      databaseName: "app",
+      schemaName: "public",
+      objectName: "customers",
+      columnName: "phone",
+      reason: "Verify customer callback number for incident #99",
+      requestedDurationMinutes: 30,
+    });
+  });
 });

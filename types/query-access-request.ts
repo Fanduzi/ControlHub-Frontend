@@ -1,4 +1,7 @@
-export type QueryAccessRequestKind = "target_access" | "export_exception";
+export type QueryAccessRequestKind =
+  | "target_access"
+  | "export_exception"
+  | "disclosure_reveal";
 
 export type QueryAccessRequestStatus =
   | "pending"
@@ -26,10 +29,41 @@ export type QueryAccessRequestStatusFilter =
 
 export type QueryAccessRequestScope = "mine" | "all";
 
-export type QueryAccessDurationMinutes = 60 | 240 | 1440;
+export type QueryAccessStandardDurationMinutes = 60 | 240 | 1440;
+export type QueryDisclosureRevealDurationMinutes = 15 | 30 | 60 | 240;
+export type QueryAccessDurationMinutes =
+  | QueryAccessStandardDurationMinutes
+  | QueryDisclosureRevealDurationMinutes;
 
-export const QUERY_ACCESS_DURATION_OPTIONS: readonly QueryAccessDurationMinutes[] =
+export const QUERY_ACCESS_DURATION_OPTIONS: readonly QueryAccessStandardDurationMinutes[] =
   [60, 240, 1440] as const;
+
+export const QUERY_DISCLOSURE_REVEAL_DURATION_OPTIONS: readonly QueryDisclosureRevealDurationMinutes[] =
+  [15, 30, 60, 240] as const;
+
+export function durationOptionsForKind(
+  kind: QueryAccessRequestKind,
+): readonly QueryAccessDurationMinutes[] {
+  return kind === "disclosure_reveal"
+    ? QUERY_DISCLOSURE_REVEAL_DURATION_OPTIONS
+    : QUERY_ACCESS_DURATION_OPTIONS;
+}
+
+export function formatAccessRequestScope(scope: {
+  readonly databaseName?: string;
+  readonly schemaName?: string;
+  readonly objectName?: string;
+  readonly columnName?: string;
+}): string {
+  return [
+    scope.databaseName?.trim(),
+    scope.schemaName?.trim(),
+    scope.objectName?.trim(),
+    scope.columnName?.trim(),
+  ]
+    .filter((segment): segment is string => Boolean(segment))
+    .join(".");
+}
 
 export type QueryAccessGrantSummary = {
   requestId: number;
@@ -46,6 +80,9 @@ export type QueryAccessRequest = {
   targetDisplayName: string;
   targetEngine: string;
   databaseName: string;
+  schemaName?: string;
+  objectName?: string;
+  columnName?: string;
   requesterUserId: number;
   requesterEmail: string;
   actorMachinePrincipalId?: number | null;
@@ -79,6 +116,9 @@ export type CreateQueryAccessRequestInput = {
   targetResourceId: number;
   kind: QueryAccessRequestKind;
   databaseName?: string;
+  schemaName?: string;
+  objectName?: string;
+  columnName?: string;
   reason: string;
   requestedDurationMinutes: QueryAccessDurationMinutes;
 };

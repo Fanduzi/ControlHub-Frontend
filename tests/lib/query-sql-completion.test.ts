@@ -459,3 +459,106 @@ describe("credential leak prevention", () => {
     expect(labels).not.toMatch(/dsn/i);
   });
 });
+
+// ────────────────────────────────────────────────────────────
+// v1.17.0: Business notes & DB comments enrichment
+// ────────────────────────────────────────────────────────────
+
+describe("business notes & DB comment enrichment (v1.17.0)", () => {
+  it("enriches table and view completions with detail and team businessNote + tags info", () => {
+    const ns: SchemaNamespace = {
+      tables: [
+        { name: "orders", kind: "table" },
+        { name: "v_active_orders", kind: "view" },
+      ],
+      tableNotes: {
+        orders: {
+          businessNote: "核心交易订单主表，按月归档",
+          tags: ["核心业务", "交易"],
+        },
+      },
+    };
+    const completions = buildTableCompletions(ns);
+    const orders = completions.find((c) => c.label === "orders");
+    const view = completions.find((c) => c.label === "v_active_orders");
+
+    expect(orders).toMatchObject({
+      label: "orders",
+      type: "table",
+      detail: "table",
+      info: "业务备注：核心交易订单主表，按月归档 · [核心业务] [交易]",
+    });
+    expect(view).toMatchObject({
+      label: "v_active_orders",
+      type: "view",
+      detail: "view",
+    });
+    expect(view?.info).toBeUndefined();
+  });
+
+  it("enriches column completions for table. and alias. with dataType, SQL comment, businessNote, and tags", async () => {
+    const ns: SchemaNamespace = {
+      tables: [{ name: "orders", kind: "table" }],
+      loadedColumns: { orders: ["id", "status", "total_cents"] },
+      columnNotes: {
+        orders: {
+          id: { dataType: "BIGINT" },
+          status: {
+            dataType: "TINYINT",
+            comment: "Order status code",
+            businessNote: "0=待支付, 1=已支付, 2=已退款",
+            tags: ["核心业务"],
+          },
+          total_cents: {
+            businessNote: "订单总金额（分）",
+          },
+        },
+      },
+    };
+    const fetcher = vi.fn(async () => []);
+    const byAlias = await buildColumnCompletionsForDot("o", ns, fetcher, { o: "orders" });
+    expect(fetcher).not.toHaveBeenCalled();
+
+    const idOpt = byAlias.find((c) => c.label === "id");
+    const statusOpt = byAlias.find((c) => c.label === "status");
+    const totalOpt = byAlias.find((c) => c.label === "total_cents");
+
+    expect(idOpt).toMatchObject({ label: "id", type: "field", detail: "BIGINT" });
+    expect(idOpt?.info).toBeUndefined();
+    expect(statusOpt).toMatchObject({
+      label: "status",
+      type: "field",
+      detail: "TINYINT",
+      info: "Order status code\n业务备注：0=待支付, 1=已支付, 2=已退款 · [核心业务]",
+    });
+    expect(totalOpt).toMatchObject({
+      label: "total_cents",
+      type: "field",
+      detail: "column",
+      info: "业务备注：订单总金额（分）",
+    });
+  });
+
+  it("applies columnNotes even when column names arrive asynchronously via fetcher", async () => {
+    const ns: SchemaNamespace = {
+      tables: [{ name: "orders", kind: "table" }],
+      loadedColumns: {},
+      columnNotes: {
+        orders: {
+          status: {
+            businessNote: "0=待支付, 1=已支付",
+            tags: ["核心业务"],
+          },
+        },
+      },
+    };
+    const fetcher = vi.fn(async () => ["status", "created_at"]);
+    const cols = await buildColumnCompletionsForDot("orders", ns, fetcher);
+    expect(cols.find((c) => c.label === "status")).toMatchObject({
+      label: "status",
+      detail: "column",
+      info: "业务备注：0=待支付, 1=已支付 · [核心业务]",
+    });
+    expect(cols.find((c) => c.label === "created_at")?.info).toBeUndefined();
+  });
+});

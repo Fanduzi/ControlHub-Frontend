@@ -115,6 +115,16 @@ export type QueryResultColumn = {
   readonly displayMode: ResultDisclosureMode;
   /** Whether the value may be copied to clipboard. */
   readonly copyAllowed: boolean;
+  /** Single underlying source schema when resolved during disclosure projection. */
+  readonly sourceSchema?: string;
+  /** Single underlying source table/view when resolved during disclosure projection. */
+  readonly sourceTable?: string;
+  /** Single underlying source column when resolved during disclosure projection. */
+  readonly sourceColumn?: string;
+  /** Active temporary disclosure_reveal grant ID that elevated this column to plaintext. */
+  readonly revealGrantId?: number;
+  /** RFC3339 expiry timestamp of the active temporary reveal grant, if present. */
+  readonly revealGrantExpiresAt?: string | null;
 };
 
 /**

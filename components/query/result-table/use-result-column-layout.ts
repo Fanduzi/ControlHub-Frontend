@@ -24,8 +24,7 @@ export function useResultColumnLayout({
   columns,
   columnNames,
   deliveredRows,
-  rows,
-  cellTruncated,
+  deliveredTruncation,
   pageViewEnabled,
   nullMarkerLabel,
   scrollportWidth,
@@ -35,8 +34,7 @@ export function useResultColumnLayout({
   columns: QueryExecuteResponse["columns"];
   columnNames: readonly string[];
   deliveredRows: QueryExecuteResponse["rows"];
-  rows: QueryExecuteResponse["rows"];
-  cellTruncated: readonly (readonly boolean[])[];
+  deliveredTruncation: readonly (readonly boolean[])[];
   pageViewEnabled: boolean;
   nullMarkerLabel: string;
   scrollportWidth: number;
@@ -80,8 +78,8 @@ export function useResultColumnLayout({
   }
 
   const allNullColumns = useMemo(
-    () => (pageViewEnabled ? findAllNullHideableColumns(columns, rows, cellTruncated) : []),
-    [pageViewEnabled, columns, rows, cellTruncated],
+    () => (pageViewEnabled ? findAllNullHideableColumns(columns, deliveredRows, deliveredTruncation) : []),
+    [pageViewEnabled, columns, deliveredRows, deliveredTruncation],
   );
   const manualVisibleCount = columns.length - manualHiddenColumns.size;
   const candidateToggleAllNull = allNullColumns.filter((index) => !manualHiddenColumns.has(index));
@@ -139,10 +137,14 @@ export function useResultColumnLayout({
     setColumnWidths(nextWidths);
   }
 
-  function computeAutoFitWidth(column: number): number {
+  function computeAutoFitWidth(
+    column: number,
+    sourceRows: QueryExecuteResponse["rows"] = deliveredRows,
+    sourceTruncated: readonly (readonly boolean[])[] = deliveredTruncation,
+  ): number {
     const maxWidth = column === frozenColumn ? frozenMaxWidth : RESULT_COLUMN_MAX_WIDTH;
-    const values = rows.map((row) => row[column] ?? null);
-    const flags = cellTruncated.map((row) => row[column] === true);
+    const values = sourceRows.map((row) => row[column] ?? null);
+    const flags = sourceTruncated.map((row) => row[column] === true);
     return estimateAutoFitColumnWidth(
       columns[column]?.name ?? "",
       values,
@@ -153,17 +155,24 @@ export function useResultColumnLayout({
     );
   }
 
-  function autoFitColumn(column: number) {
-    const nextWidth = computeAutoFitWidth(column);
+  function autoFitColumn(
+    column: number,
+    sourceRows?: QueryExecuteResponse["rows"],
+    sourceTruncated?: readonly (readonly boolean[])[],
+  ) {
+    const nextWidth = computeAutoFitWidth(column, sourceRows, sourceTruncated);
     const nextWidths = columnWidthsRef.current.map((width, index) =>
       index === column ? nextWidth : width,
     );
     setColumnWidths(nextWidths);
   }
 
-  function autoFitVisibleColumns() {
+  function autoFitVisibleColumns(
+    sourceRows?: QueryExecuteResponse["rows"],
+    sourceTruncated?: readonly (readonly boolean[])[],
+  ) {
     const nextWidths = columnWidthsRef.current.map((width, index) =>
-      hiddenColumns.has(index) ? width : computeAutoFitWidth(index),
+      hiddenColumns.has(index) ? width : computeAutoFitWidth(index, sourceRows, sourceTruncated),
     );
     setColumnWidths(nextWidths);
   }

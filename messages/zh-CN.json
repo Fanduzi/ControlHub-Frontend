@@ -2833,7 +2833,22 @@
       "diffLeftLabel": "基线",
       "diffRightLabel": "当前",
       "cellCompareSelectLabel": "与其他单元格对比",
-      "cellCompareSelectPlaceholder": "选择当前页其他可复制单元格…"
+      "cellCompareSelectPlaceholder": "选择当前页其他可复制单元格…",
+      "selectColumnForStats": "选中 {name} 整列并查看统计",
+      "filterAllColumns": "全部列",
+      "filterOperator": "筛选条件",
+      "filterOpContains": "包含",
+      "filterOpEquals": "等于 (=)",
+      "filterOpIsNull": "为空 (IS NULL)",
+      "filterOpIsNotNull": "非空 (IS NOT NULL)",
+      "filterEqualsPlaceholder": "精确匹配值",
+      "requestReveal": "申请临时明文",
+      "requestRevealFor": "申请 {name} 临时明文",
+      "revealGrantActiveBadge": "限时明文",
+      "revealGrantExpiresTooltip": "限时明文授权中 · 到期时间：{expiresAt}",
+      "revealGrantActiveTooltip": "限时明文授权中（已审计）",
+      "revealRequestSubmitted": "临时明文查看申请已提交，审批通过后重新执行查询即可生效。",
+      "dismissNotice": "关闭"
     },
     "error": {
       "title": "查询未能执行",
@@ -4096,7 +4111,8 @@
     },
     "kind": {
       "target_access": "目标查询访问",
-      "export_exception": "导出例外"
+      "export_exception": "导出例外",
+      "disclosure_reveal": "临时明文查看"
     },
     "status": {
       "pending": "待审批",
@@ -4107,6 +4123,8 @@
       "canceled": "已取消"
     },
     "duration": {
+      "15": "15 分钟",
+      "30": "30 分钟",
       "60": "1 小时",
       "240": "4 小时",
       "1440": "24 小时"
@@ -4152,6 +4170,17 @@
       "reasonPlaceholder": "说明需要访问或导出例外的原因…",
       "reasonRequired": "请先填写申请原因。",
       "targetRequired": "请先选择一个目标。",
+      "revealTitle": "申请临时明文查看",
+      "revealDescription": "为已脱敏列申请有时效、经审计的临时明文查看授权，仅限本人且到期自动恢复脱敏。",
+      "revealScopeLabel": "申请明文列",
+      "schemaLabel": "Schema（可选）",
+      "schemaPlaceholder": "如 public（PG 适用）",
+      "objectLabel": "表 / 视图名",
+      "objectPlaceholder": "如 users",
+      "columnLabel": "列名",
+      "columnPlaceholder": "如 phone",
+      "revealDurationHint": "临时明文最长授权 4 小时，仅对已配置脱敏策略的列生效，审批后再次执行查询即可查看。",
+      "revealColumnRequired": "请填写目标表名与列名。",
       "cancel": "取消",
       "submit": "提交申请",
       "submitting": "正在提交…"
@@ -7251,7 +7280,8 @@
     "credentialScopeCount": "{count} 项权限",
     "grantKinds": {
       "target_access": "目标访问授权",
-      "export_exception": "导出豁免授权"
+      "export_exception": "导出豁免授权",
+      "disclosure_reveal": "临时明文授权"
     },
     "columns": {
       "urgency": "紧急度",

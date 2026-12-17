@@ -4,6 +4,7 @@ import type {
 } from "@codemirror/autocomplete";
 import { ensureSyntaxTree } from "@codemirror/language";
 import {
+  buildColumnCompletion,
   buildTableCompletions,
   type SchemaNamespace,
 } from "@/lib/query-sql-completion";
@@ -123,10 +124,21 @@ export function clickHouseCompletions(
   // Only direct column references are executable in the single-table worksheet.
   if (state.sliceDoc(Math.max(0, word.from - 1), word.from) === ".")
     return null;
+  const tableColMeta =
+    ns.columnNotes && Object.hasOwn(ns.columnNotes, name)
+      ? ns.columnNotes[name]
+      : undefined;
   return {
     ...range,
     options: [
-      ...ns.loadedColumns[name].map((label) => ({ label, type: "field" })),
+      ...ns.loadedColumns[name].map((label) =>
+        buildColumnCompletion(
+          label,
+          tableColMeta && Object.hasOwn(tableColMeta, label)
+            ? tableColMeta[label]
+            : undefined,
+        ),
+      ),
       ...keywords,
     ],
   };

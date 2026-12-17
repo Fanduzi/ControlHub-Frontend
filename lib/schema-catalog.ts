@@ -1,13 +1,23 @@
 import { useSyncExternalStore } from "react";
 
 import { ApiError } from "@/services/api-client";
+import { listCatalogNotes } from "@/services/data-dictionary";
 import {
   getObjectDetails,
   getSchemaDatabases,
   getSchemaObjects,
   getSchemaSchemas,
 } from "@/services/query-schema";
-import type { SchemaNamespace } from "@/lib/query-sql-completion";
+import type {
+  SchemaColumnNote,
+  SchemaNamespace,
+  SchemaTableNote,
+} from "@/lib/query-sql-completion";
+import type {
+  ListCatalogNotesParams,
+  ListCatalogNotesResponse,
+  SchemaCatalogNote,
+} from "@/types/data-dictionary";
 import type {
   ObjectDetailResponse,
   ObjectSummary,
@@ -48,6 +58,10 @@ export type SchemaCatalogFetch = {
     targetId: number,
     params: SchemaObjectDetailParams,
   ) => Promise<ObjectDetailResponse>;
+  readonly listNotes?: (
+    params: ListCatalogNotesParams,
+    options?: { readonly signal?: AbortSignal },
+  ) => Promise<ListCatalogNotesResponse>;
 };
 
 const defaultFetch: SchemaCatalogFetch = {
@@ -55,6 +69,7 @@ const defaultFetch: SchemaCatalogFetch = {
   getSchemas: getSchemaSchemas,
   getObjects: getSchemaObjects,
   getObjectDetails: getObjectDetails,
+  listNotes: listCatalogNotes,
 };
 
 export type SchemaStoreKey = {
@@ -160,6 +175,17 @@ type EmptyEntry = {
   readonly insertedAt: number;
 };
 
+type NotesEntry = {
+  items: SchemaCatalogNote[];
+  status: SchemaListStatus;
+  generation: number;
+  fetchedAt: number;
+};
+
+function noteKey(targetId: number, database: string, schema: string): string {
+  return `notes:${JSON.stringify([targetId, database, schema])}`;
+}
+
 function serializeDetailKey(key: SchemaStoreKey): string {
   return `det:${JSON.stringify([key.targetId, key.database, key.schema, key.kind, key.name])}`;
 }
@@ -211,6 +237,7 @@ export class SchemaCatalog {
   private readonly objects = new Map<string, ObjectEntry>();
   private readonly details = new Map<string, DetailEntry>();
   private readonly empties = new Map<string, EmptyEntry>();
+  private readonly notes = new Map<string, NotesEntry>();
   private readonly loadingDetails = new Map<string, number>();
   private readonly inflightDetails = new Map<string, Promise<void>>();
   private readonly activeDetailSlots = new Set<string>();
@@ -582,6 +609,122 @@ export class SchemaCatalog {
     await work;
   }
 
+  getNotes(
+    targetId: number,
+    database: string,
+    schema = "",
+  ): readonly SchemaCatalogNote[] {
+    const entry = this.notes.get(noteKey(targetId, database, schema));
+    if (!entry || entry.status !== "ready") return [];
+    return entry.items;
+  }
+
+  /**
+   * Fetch team business notes for one active (targetId, database, schema) scope.
+   * Guarded by AbortSignal and per-scope generation counter; errors degrade
+   * silently so SQL editing is never blocked, and notes never leak across scopes.
+   */
+  async ensureNotes(
+    targetId: number,
+    database: string,
+    options: {
+      readonly schema?: string;
+      readonly refresh?: boolean;
+      readonly signal?: AbortSignal;
+    } = {},
+  ): Promise<void> {
+    if (!this.fetch.listNotes) return;
+    if (!Number.isSafeInteger(targetId) || targetId <= 0 || !database.trim()) {
+      return;
+    }
+    const schema = options.schema ?? "";
+    const key = noteKey(targetId, database, schema);
+    let entry = this.notes.get(key);
+    const now = Date.now();
+    if (!options.refresh && entry) {
+      if (entry.status === "loading") return;
+      if (entry.status === "ready" && now - entry.fetchedAt < POSITIVE_TTL_MS) {
+        return;
+      }
+      if (entry.status === "error" && now - entry.fetchedAt < NEGATIVE_TTL_MS) {
+        return;
+      }
+    }
+    if (!entry) {
+      entry = { items: [], status: "idle", generation: 0, fetchedAt: 0 };
+      this.notes.set(key, entry);
+    }
+    const prevStatus = entry.status;
+    const generation = entry.generation + 1;
+    entry.generation = generation;
+    entry.status = "loading";
+
+    const releaseIfAborted = () => {
+      if (
+        this.notes.get(key) === entry &&
+        generation === entry.generation &&
+        entry.status === "loading"
+      ) {
+        entry.status = prevStatus;
+      }
+    };
+    if (options.signal?.aborted) {
+      releaseIfAborted();
+      return;
+    }
+    options.signal?.addEventListener("abort", releaseIfAborted, { once: true });
+
+    try {
+      const response = await this.fetch.listNotes(
+        {
+          resourceId: targetId,
+          database,
+          ...(schema ? { schema } : {}),
+        },
+        options.signal ? { signal: options.signal } : undefined,
+      );
+      if (this.notes.get(key) !== entry || generation !== entry.generation) {
+        return;
+      }
+      if (options.signal?.aborted) {
+        releaseIfAborted();
+        return;
+      }
+      const rawItems = Array.isArray(response?.items) ? response.items : [];
+      entry.items = rawItems.filter(
+        (item) =>
+          item.resourceId === targetId &&
+          item.database === database &&
+          (item.schema ?? "") === schema,
+      );
+      entry.status = "ready";
+      entry.fetchedAt = Date.now();
+      this.notify();
+    } catch {
+      if (this.notes.get(key) !== entry || generation !== entry.generation) {
+        return;
+      }
+      if (options.signal?.aborted) {
+        releaseIfAborted();
+        return;
+      }
+      entry.items = [];
+      entry.status = "error";
+      entry.fetchedAt = Date.now();
+    } finally {
+      options.signal?.removeEventListener("abort", releaseIfAborted);
+    }
+  }
+
+  invalidateNotes(targetId: number, database: string, schema = ""): void {
+    const key = noteKey(targetId, database, schema);
+    const entry = this.notes.get(key);
+    if (!entry) return;
+    entry.generation += 1;
+    this.notes.delete(key);
+    this.notify();
+  }
+
   completionNamespace(
     targetId: number | undefined,
     activeDatabase: string | undefined,
@@ -624,6 +767,26 @@ export class SchemaCatalog {
       activeSchema,
     ).items;
     const loadedColumns: Record<string, readonly string[]> = {};
+    const tableNotes: Record<string, SchemaTableNote> = {};
+    const columnNotes: Record<string, Record<string, SchemaColumnNote>> = {};
+
+    const upsertColumnMeta = (
+      tableKey: string,
+      columnName: string,
+      patch: SchemaColumnNote,
+    ) => {
+      if (!Object.hasOwn(columnNotes, tableKey)) {
+        columnNotes[tableKey] = {};
+      }
+      const existing = Object.hasOwn(columnNotes[tableKey]!, columnName)
+        ? columnNotes[tableKey]![columnName]
+        : undefined;
+      columnNotes[tableKey]![columnName] = {
+        ...existing,
+        ...patch,
+      };
+    };
+
     for (const object of objects) {
       const state = this.getDetailState({
         targetId,
@@ -635,12 +798,77 @@ export class SchemaCatalog {
       if (state.status !== "ready") continue;
       const names = state.data.columns.map((column) => column.name);
       loadedColumns[object.name] = names;
-      if (pg && (object.schema ?? "") !== "" && object.schema !== activeSchema) {
-        loadedColumns[`${object.schema}.${object.name}`] = names;
-      } else if (!pg && object.database !== activeDatabase) {
-        loadedColumns[`${object.database}.${object.name}`] = names;
+      const qualifiedKey =
+        pg && (object.schema ?? "") !== "" && object.schema !== activeSchema
+          ? `${object.schema}.${object.name}`
+          : !pg && object.database !== activeDatabase
+            ? `${object.database}.${object.name}`
+            : null;
+      if (qualifiedKey) {
+        loadedColumns[qualifiedKey] = names;
+      }
+      const activeQualifiedKey =
+        pg && activeSchema !== ""
+          ? `${activeSchema}.${object.name}`
+          : !pg && activeDatabase !== ""
+            ? `${activeDatabase}.${object.name}`
+            : null;
+      for (const column of state.data.columns) {
+        const dbComment = (column as { readonly comment?: string }).comment?.trim();
+        const meta: SchemaColumnNote = {
+          ...(column.databaseType ? { dataType: column.databaseType } : {}),
+          ...(dbComment ? { comment: dbComment } : {}),
+        };
+        if (meta.dataType || meta.comment) {
+          upsertColumnMeta(object.name, column.name, meta);
+          if (qualifiedKey) upsertColumnMeta(qualifiedKey, column.name, meta);
+          if (activeQualifiedKey && activeQualifiedKey !== qualifiedKey) {
+            upsertColumnMeta(activeQualifiedKey, column.name, meta);
+          }
+        }
       }
     }
+
+    const noteSchema = pg ? activeSchema : "";
+    const scopeNotes = this.getNotes(targetId, activeDatabase, noteSchema);
+    for (const note of scopeNotes) {
+      if (
+        note.resourceId !== targetId ||
+        note.database !== activeDatabase ||
+        (note.schema ?? "") !== noteSchema
+      ) {
+        continue;
+      }
+      const tableName = note.table.trim();
+      if (!tableName) continue;
+      const columnName = (note.column ?? "").trim();
+      const businessNote = note.businessNote.trim();
+      const noteTags = note.tags.map((tag) => tag.trim()).filter(Boolean);
+      if (!businessNote && noteTags.length === 0) continue;
+
+      if (!columnName) {
+        const existing = Object.hasOwn(tableNotes, tableName)
+          ? tableNotes[tableName]
+          : undefined;
+        tableNotes[tableName] = {
+          ...existing,
+          businessNote: businessNote || existing?.businessNote || "",
+          ...(noteTags.length > 0 ? { tags: noteTags } : {}),
+        };
+      } else {
+        const meta: SchemaColumnNote = {
+          ...(businessNote ? { businessNote } : {}),
+          ...(noteTags.length > 0 ? { tags: noteTags } : {}),
+        };
+        upsertColumnMeta(tableName, columnName, meta);
+        if (pg && activeSchema !== "") {
+          upsertColumnMeta(`${activeSchema}.${tableName}`, columnName, meta);
+        } else if (!pg && activeDatabase !== "") {
+          upsertColumnMeta(`${activeDatabase}.${tableName}`, columnName, meta);
+        }
+      }
+    }
+
     return {
       tables: objects.map((object) => ({
         name: object.name,
@@ -648,6 +876,8 @@ export class SchemaCatalog {
       })),
       databases,
       loadedColumns,
+      ...(Object.keys(tableNotes).length > 0 ? { tableNotes } : {}),
+      ...(Object.keys(columnNotes).length > 0 ? { columnNotes } : {}),
     };
   }
 
@@ -729,6 +959,10 @@ export class SchemaCatalog {
     this.objects.clear();
     this.details.clear();
     this.empties.clear();
+    for (const entry of this.notes.values()) {
+      entry.generation += 1;
+    }
+    this.notes.clear();
     this.loadingDetails.clear();
     this.inflightDetails.clear();
     this.activeDetailSlots.clear();

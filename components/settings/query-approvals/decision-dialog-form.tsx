@@ -17,7 +17,9 @@ import {
   revokeQueryAccessRequest,
 } from "@/services/query-access-requests";
 import {
+  formatAccessRequestScope,
   QUERY_ACCESS_DURATION_OPTIONS,
+  QUERY_DISCLOSURE_REVEAL_DURATION_OPTIONS,
   type QueryAccessDurationMinutes,
   type QueryAccessRequest,
 } from "@/types/query-access-request";
@@ -37,10 +39,25 @@ export function DecisionDialogForm({
   const durationFieldId = useId();
   const noteFieldId = useId();
 
+  const approvalDurationOptions: readonly QueryAccessDurationMinutes[] =
+    decision.request.kind === "disclosure_reveal"
+      ? (() => {
+          const bounded = QUERY_DISCLOSURE_REVEAL_DURATION_OPTIONS.filter(
+            (minutes) => minutes <= decision.request.requestedDurationMinutes,
+          );
+          return bounded.length > 0
+            ? bounded
+            : QUERY_DISCLOSURE_REVEAL_DURATION_OPTIONS;
+        })()
+      : QUERY_ACCESS_DURATION_OPTIONS;
+
   const [approvedDurationMinutes, setApprovedDurationMinutes] =
-    useState<QueryAccessDurationMinutes>(
-      decision.request.requestedDurationMinutes,
+    useState<QueryAccessDurationMinutes>(() =>
+      approvalDurationOptions.includes(decision.request.requestedDurationMinutes)
+        ? decision.request.requestedDurationMinutes
+        : approvalDurationOptions[approvalDurationOptions.length - 1]!,
     );
+  const requestScope = formatAccessRequestScope(decision.request);
   const [decisionNote, setDecisionNote] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -124,9 +141,12 @@ export function DecisionDialogForm({
           <Badge variant="outline" className="text-[11px]">
             {t(`kind.${decision.request.kind}`)}
           </Badge>
-          {decision.request.databaseName ? (
-            <span className="font-mono text-muted-foreground">
-              {decision.request.databaseName}
+          {requestScope ? (
+            <span
+              data-testid="query-approval-decision-scope"
+              className="font-mono text-muted-foreground"
+            >
+              {requestScope}
             </span>
           ) : null}
         </div>
@@ -158,7 +178,7 @@ export function DecisionDialogForm({
             }
             className={SELECT_CLASSNAME}
           >
-            {QUERY_ACCESS_DURATION_OPTIONS.map((minutes) => (
+            {approvalDurationOptions.map((minutes) => (
               <option key={minutes} value={String(minutes)}>
                 {t(`duration.${minutes}`)}
               </option>

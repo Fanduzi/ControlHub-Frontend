@@ -11,6 +11,7 @@ import {
   ExecuteResult,
   RelatedRecordsPanel,
   WorksheetBatchPanel,
+  type DisclosureRevealTarget,
 } from "@/components/query/query-result-table";
 import type { ResultDiffContext } from "@/components/query/result-table/result-diff-dialog";
 import { SqlCodeEditor } from "@/components/query/sql-code-editor";
@@ -158,6 +159,7 @@ export function ReadyWorksheet({
   onPageSizeChange,
   exportEnabled,
   resultDiffContext,
+  onRequestDisclosureReveal,
 }: {
   worksheetId: string;
   statement: string;
@@ -219,6 +221,7 @@ export function ReadyWorksheet({
   onPageSizeChange: (value: number) => void;
   exportEnabled: boolean;
   resultDiffContext?: ResultDiffContext;
+  onRequestDisclosureReveal?: (target: DisclosureRevealTarget) => void;
 }) {
   const t = useTranslations("queryWorkbench");
   const { namespace, columnFetcher } = useWorksheetSchemaAdapter(
@@ -586,6 +589,7 @@ export function ReadyWorksheet({
               batch={batch}
               exportEnabled={exportEnabled}
               postgres={engine === "postgresql"}
+              onRequestDisclosureReveal={onRequestDisclosureReveal}
             />
           ) : error ? (
             <ExecuteErrorPanel
@@ -665,6 +669,7 @@ export function ReadyWorksheet({
                   result={safeResult}
                   exportEnabled={exportEnabled}
                   resultDiffContext={resultDiffContext}
+                  onRequestDisclosureReveal={onRequestDisclosureReveal}
                   navigationCapability={
                     previewProvenance && !isExecuting
                       ? {

@@ -27,6 +27,7 @@ import {
 import { cn } from "@/lib/utils";
 import type { QueryEditorThemePreference } from "@/lib/query-editor-preferences";
 import {
+  buildColumnCompletion,
   buildKeywordCompletions,
   buildTableCompletions,
   buildDatabaseQualifiedCompletions,
@@ -89,9 +90,20 @@ export function createSqlCompletionSource(
       const tableName = aliases[prefix] ?? prefix;
       const loaded = ns?.loadedColumns?.[tableName];
       if (loaded) {
+        const tableColMeta =
+          ns?.columnNotes && Object.hasOwn(ns.columnNotes, tableName)
+            ? ns.columnNotes[tableName]
+            : undefined;
         return {
           from,
-          options: loaded.map((col) => ({ label: col, type: "field" })),
+          options: loaded.map((col) =>
+            buildColumnCompletion(
+              col,
+              tableColMeta && Object.hasOwn(tableColMeta, col)
+                ? tableColMeta[col]
+                : undefined,
+            ),
+          ),
           validFor: /[\w`]*/,
         };
       }
@@ -155,33 +167,49 @@ function scopedCompletion(
     const normalize = (text: string) =>
       column.quoted && dialect === "postgresql" ? text : text.toLowerCase();
     const typed = normalize(prefix);
-    const columnsResult = (columns: readonly string[]): CompletionResult => ({
-      from: column.from,
-      to: column.to,
-      ...(midToken ? { filter: false } : {}),
-      options: columns.flatMap((name) => {
-        const apply = quoteQueryIdentifier(name, dialect);
-        const label = column.quoted ? apply : name;
-        if (midToken && !normalize(label).startsWith(typed)) return [];
-        return [{
-          label,
-          ...(column.quoted ? { displayLabel: name } : {}),
-          type: "field",
-          apply,
-        }];
-      }),
-    });
+    const columnsResult = (
+      columns: readonly string[],
+      catalogTable?: string,
+    ): CompletionResult => {
+      const tableColMeta =
+        catalogTable &&
+        ns?.columnNotes &&
+        Object.hasOwn(ns.columnNotes, catalogTable)
+          ? ns.columnNotes[catalogTable]
+          : undefined;
+      return {
+        from: column.from,
+        to: column.to,
+        ...(midToken ? { filter: false } : {}),
+        options: columns.flatMap((name) => {
+          const apply = quoteQueryIdentifier(name, dialect);
+          const label = column.quoted ? apply : name;
+          if (midToken && !normalize(label).startsWith(typed)) return [];
+          const meta =
+            tableColMeta && Object.hasOwn(tableColMeta, name)
+              ? tableColMeta[name]
+              : undefined;
+          return [
+            buildColumnCompletion(name, meta, {
+              label,
+              ...(column.quoted ? { displayLabel: name } : {}),
+              apply,
+            }),
+          ];
+        }),
+      };
+    };
     if (binding.kind === "local") {
       return columnsResult(binding.columns);
     }
     const loaded = ns?.loadedColumns;
     if (loaded && Object.hasOwn(loaded, binding.table)) {
-      return columnsResult(loaded[binding.table]!);
+      return columnsResult(loaded[binding.table]!, binding.table);
     }
     if (!ns || !fetcher || ctx.aborted) return null;
     ctx.addEventListener("abort", () => {}, { onDocChange: true });
     return fetcher(binding.table)
-      .then((cols) => (ctx.aborted ? null : columnsResult(cols)))
+      .then((cols) => (ctx.aborted ? null : columnsResult(cols, binding.table)))
       .catch(() => null);
   }
 

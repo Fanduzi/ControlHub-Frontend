@@ -30,7 +30,12 @@ import {
   setResultDensity,
   type QueryResultDensity,
 } from "@/lib/query-editor-preferences";
-import type { ResultPageFilter } from "@/lib/query-result-page-view";
+import {
+  isResultPageFilterActive,
+  RESULT_FILTER_ALL_COLUMNS,
+  type ResultPageFilter,
+  type ResultPageFilterOperator,
+} from "@/lib/query-result-page-view";
 import type {
   ResultCellPoint,
   ResultRange,
@@ -569,6 +574,7 @@ export function ResultPageFilterBar({
   filter,
   visibleRowCount,
   deliveredRowCount,
+  filterInputRef,
   onFilterChange,
   onResetPageView,
 }: {
@@ -577,10 +583,14 @@ export function ResultPageFilterBar({
   filter: ResultPageFilter | null;
   visibleRowCount: number;
   deliveredRowCount: number;
+  filterInputRef?: React.RefObject<HTMLInputElement | null>;
   onFilterChange: (next: ResultPageFilter | null) => void;
   onResetPageView: () => void;
 }) {
   const t = useTranslations("queryWorkbench");
+  const operator: ResultPageFilterOperator = filter?.operator ?? "contains";
+  const isNullaryOp = operator === "is_null" || operator === "is_not_null";
+  const filterActive = isResultPageFilterActive(filter);
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2 py-1">
@@ -592,28 +602,80 @@ export function ResultPageFilterBar({
       </span>
       <select
         aria-label={t("result.filterColumn")}
-        value={filter?.column ?? ""}
+        data-testid="result-filter-column"
+        value={filter === null ? "" : String(filter.column)}
         onChange={(event) => {
           const value = event.target.value;
-          onFilterChange(value === "" ? null : { column: Number(value), text: "" });
+          if (value === "") {
+            onFilterChange(null);
+            return;
+          }
+          const nextColumn =
+            value === RESULT_FILTER_ALL_COLUMNS
+              ? RESULT_FILTER_ALL_COLUMNS
+              : Number(value);
+          onFilterChange({
+            column: nextColumn,
+            operator,
+            text: isNullaryOp ? "" : (filter?.text ?? ""),
+          });
         }}
         className="h-7 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs"
       >
         <option value="">{t("result.filterColumn")}</option>
+        <option value={RESULT_FILTER_ALL_COLUMNS}>{t("result.filterAllColumns")}</option>
         {filterableColumns.map((index) => (
           <option key={index} value={index}>
             {columnLabel(index)}
           </option>
         ))}
       </select>
-      <Input
-        aria-label={t("result.filterContains")}
-        placeholder={t("result.filterContains")}
-        disabled={filter === null}
-        value={filter?.text ?? ""}
+      <select
+        aria-label={t("result.filterOperator")}
+        data-testid="result-filter-operator"
+        value={operator}
         onChange={(event) => {
-          if (!filter) return;
-          onFilterChange({ ...filter, text: event.target.value });
+          const nextOperator = event.target.value as ResultPageFilterOperator;
+          const nextNullary = nextOperator === "is_null" || nextOperator === "is_not_null";
+          onFilterChange({
+            column: filter ? filter.column : RESULT_FILTER_ALL_COLUMNS,
+            operator: nextOperator,
+            text: nextNullary ? "" : (filter?.text ?? ""),
+          });
+        }}
+        className="h-7 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs"
+      >
+        <option value="contains">{t("result.filterOpContains")}</option>
+        <option value="equals">{t("result.filterOpEquals")}</option>
+        <option value="is_null">{t("result.filterOpIsNull")}</option>
+        <option value="is_not_null">{t("result.filterOpIsNotNull")}</option>
+      </select>
+      <Input
+        ref={filterInputRef}
+        aria-label={t("result.filterContains")}
+        data-testid="result-filter-input"
+        placeholder={
+          operator === "equals"
+            ? t("result.filterEqualsPlaceholder")
+            : t("result.filterContains")
+        }
+        disabled={isNullaryOp}
+        value={isNullaryOp ? "" : (filter?.text ?? "")}
+        onChange={(event) => {
+          const nextText = event.target.value;
+          if (!filter) {
+            if (nextText === "") {
+              onFilterChange(null);
+            } else {
+              onFilterChange({
+                column: RESULT_FILTER_ALL_COLUMNS,
+                operator: "contains",
+                text: nextText,
+              });
+            }
+            return;
+          }
+          onFilterChange({ ...filter, operator, text: nextText });
         }}
         className="h-7 w-44 max-w-full text-xs"
       />
@@ -626,8 +688,12 @@ export function ResultPageFilterBar({
       >
         {t("result.resetPageView")}
       </Button>
-      {filter?.text ? (
-        <span role="status" className="text-xs tabular-nums text-muted-foreground">
+      {filterActive ? (
+        <span
+          role="status"
+          data-testid="result-filter-match-count"
+          className="text-xs tabular-nums text-muted-foreground"
+        >
           {t("result.pageMatchCount", { visible: visibleRowCount, delivered: deliveredRowCount })}
         </span>
       ) : null}

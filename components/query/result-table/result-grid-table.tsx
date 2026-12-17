@@ -1,11 +1,13 @@
 "use client";
 
 import type * as React from "react";
-import { useId, useRef } from "react";
-import { useTranslations } from "use-intl";
-import { ArrowDown, ArrowDownUp, ArrowUp, BarChart3, Lock } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useLocale, useTranslations } from "use-intl";
+import { ArrowDown, ArrowDownUp, ArrowUp, BarChart3, Eye, Lock, ShieldCheck, Sigma } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { formatDateTime } from "@/lib/format";
 import type { ResultPageSort } from "@/lib/query-result-page-view";
 import {
   isColumnCopyable,
@@ -14,6 +16,7 @@ import {
 } from "@/lib/query-result-range";
 import { cn } from "@/lib/utils";
 import type { QueryExecuteResponse, QueryResultCellValue } from "@/types/query-execution";
+import type { DisclosureRevealTarget } from "./result-helpers";
 
 /**
  * Render one JSON-safe cell. SQL NULL is preserved as an explicit, localized
@@ -27,14 +30,22 @@ export function ResultCell({
   displayMode,
   nullMarkerLabel,
   cellTruncatedLabel,
+  onRequestReveal,
+  requestRevealLabel,
+  requestRevealAriaLabel,
 }: {
   value: QueryResultCellValue;
   truncated?: boolean;
   displayMode?: "raw_copy_allowed" | "masked_no_copy" | "blocked";
   nullMarkerLabel: string;
   cellTruncatedLabel: string;
+  onRequestReveal?: () => void;
+  requestRevealLabel?: string;
+  requestRevealAriaLabel?: string;
 }) {
   const isMasked = displayMode === "masked_no_copy" || displayMode === "blocked";
+  const showRevealTrigger =
+    displayMode === "masked_no_copy" && value !== null && Boolean(onRequestReveal);
   const rendered =
     value === null ? (
       <span className="min-w-0 truncate font-mono italic text-muted-foreground">{nullMarkerLabel}</span>
@@ -55,6 +66,24 @@ export function ResultCell({
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       {rendered}
+      {showRevealTrigger ? (
+        <button
+          type="button"
+          data-testid="cell-request-reveal"
+          aria-label={requestRevealAriaLabel ?? requestRevealLabel}
+          title={requestRevealAriaLabel ?? requestRevealLabel}
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onRequestReveal?.();
+          }}
+          onKeyDown={(event) => event.stopPropagation()}
+          className="ch-interactive inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-background px-1.5 py-0.5 text-[10px] font-medium text-amber-900 hover:border-amber-500/70 hover:bg-amber-500/10 focus-visible:outline-2 focus-visible:outline-ring dark:text-amber-200"
+        >
+          <Eye className="size-2.5 shrink-0" aria-hidden="true" />
+          <span>{requestRevealLabel}</span>
+        </button>
+      ) : null}
       {truncated ? (
         <Badge
           variant="outline"
@@ -82,6 +111,7 @@ export type ResultGridTableProps = {
   sort: ResultPageSort | null;
   activeCell: ResultCellPoint;
   selectedHeader: { colIndex: number; name: string } | null;
+  selectedWholeColumn?: number | null;
   range: ResultRange | null;
   isMultiCell: boolean;
   virtualized: boolean;
@@ -97,12 +127,16 @@ export type ResultGridTableProps = {
   onScrollTopChange: (scrollTop: number) => void;
   onGridKeyDown: (event: React.KeyboardEvent) => void;
   onHeaderClick: (colIndex: number) => void;
+  onSelectColumn?: (colIndex: number) => void;
   onCellClick: (rowIndex: number, colIndex: number, extend: boolean) => void;
+  onCellDragStart?: (rowIndex: number, colIndex: number) => void;
+  onCellDragMove?: (rowIndex: number, colIndex: number) => void;
   onCellFocus: (point: ResultCellPoint) => void;
   onCycleSort: (colIndex: number) => void;
   onOpenColumnProfile?: (colIndex: number) => void;
   onAutoFitColumn: (colIndex: number) => void;
   onAdjustColumnWidth: (colIndex: number, delta: number, startWidth?: number) => void;
+  onRequestDisclosureReveal?: (target: DisclosureRevealTarget) => void;
 };
 
 export function ResultGridTable({
@@ -117,6 +151,7 @@ export function ResultGridTable({
   sort,
   activeCell,
   selectedHeader,
+  selectedWholeColumn = null,
   range,
   isMultiCell,
   virtualized,
@@ -132,14 +167,20 @@ export function ResultGridTable({
   onScrollTopChange,
   onGridKeyDown,
   onHeaderClick,
+  onSelectColumn,
   onCellClick,
+  onCellDragStart,
+  onCellDragMove,
   onCellFocus,
   onCycleSort,
   onOpenColumnProfile,
   onAutoFitColumn,
   onAdjustColumnWidth,
+  onRequestDisclosureReveal,
 }: ResultGridTableProps) {
   const t = useTranslations("queryWorkbench");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const gridDescriptionId = useId();
   const resizeDrag = useRef<{
     pointerId: number;
@@ -147,7 +188,33 @@ export function ResultGridTable({
     startX: number;
     width: number;
   } | null>(null);
+  const [isDraggingCells, setIsDraggingCells] = useState(false);
+  const isDraggingRef = useRef(false);
+  const dragAnchorRef = useRef<ResultCellPoint | null>(null);
+  const dragMovedRef = useRef(false);
+  const suppressNextClickRef = useRef(false);
   const rowCount = rows.length;
+
+  useEffect(() => {
+    if (!isDraggingCells) return;
+    const handleWindowMouseUp = () => {
+      if (!isDraggingRef.current) return;
+      isDraggingRef.current = false;
+      setIsDraggingCells(false);
+      if (dragMovedRef.current) {
+        suppressNextClickRef.current = true;
+        queueMicrotask(() => {
+          suppressNextClickRef.current = false;
+        });
+      }
+      dragAnchorRef.current = null;
+      dragMovedRef.current = false;
+    };
+    window.addEventListener("mouseup", handleWindowMouseUp);
+    return () => {
+      window.removeEventListener("mouseup", handleWindowMouseUp);
+    };
+  }, [isDraggingCells]);
 
   return (
     <div
@@ -201,6 +268,15 @@ export function ResultGridTable({
                   : direction === "descending"
                     ? t("result.sortOriginal", { name: column.name })
                     : t("result.sortAscending", { name: column.name });
+              const hasRevealGrant =
+                typeof column.revealGrantId === "number" && column.revealGrantId > 0;
+              const revealGrantTooltip = hasRevealGrant
+                ? column.revealGrantExpiresAt
+                  ? t("result.revealGrantExpiresTooltip", {
+                      expiresAt: formatDateTime(column.revealGrantExpiresAt, locale),
+                    })
+                  : t("result.revealGrantActiveTooltip")
+                : undefined;
               return (
                 <th
                   key={colIndex}
@@ -229,8 +305,44 @@ export function ResultGridTable({
                   )}
                 >
                   <div className="flex min-w-0 items-center justify-between gap-1">
-                    <span className="truncate">{column.name}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate">{column.name}</span>
+                      {hasRevealGrant ? (
+                        <Badge
+                          variant="outline"
+                          data-testid={`column-reveal-grant-badge-${colIndex}`}
+                          title={revealGrantTooltip}
+                          className="shrink-0 gap-1 border-amber-500/50 bg-amber-500/15 px-1.5 py-0 text-[10px] font-medium normal-case tracking-normal text-amber-900 dark:text-amber-200"
+                        >
+                          <ShieldCheck className="size-2.5 shrink-0" aria-hidden="true" />
+                          {t("result.revealGrantActiveBadge")}
+                        </Badge>
+                      ) : null}
+                    </span>
                     <div className="flex shrink-0 items-center gap-0.5">
+                      {pageViewEnabled && onSelectColumn && rowCount > 0 && (
+                        <button
+                          type="button"
+                          tabIndex={-1}
+                          aria-label={t("result.selectColumnForStats", { name: column.name })}
+                          title={t("result.selectColumnForStats", { name: column.name })}
+                          data-testid={`select-column-${colIndex}`}
+                          className={cn(
+                            "ch-interactive inline-flex size-6 shrink-0 items-center justify-center rounded hover:bg-muted hover:text-foreground focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-ring",
+                            selectedWholeColumn === colIndex
+                              ? "bg-primary/10 text-primary opacity-100"
+                              : !(isSelected || isActive) &&
+                                  "opacity-60 group-hover/th:opacity-100 group-focus-within/th:opacity-100",
+                          )}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onSelectColumn(colIndex);
+                          }}
+                          onKeyDown={(event) => event.stopPropagation()}
+                        >
+                          <Sigma className="size-3.5" aria-hidden />
+                        </button>
+                      )}
                       {pageViewEnabled && onOpenColumnProfile && (
                         <button
                           type="button"
@@ -309,7 +421,7 @@ export function ResultGridTable({
             })}
           </tr>
         </thead>
-        <tbody>
+        <tbody className={isDraggingCells ? "select-none" : undefined}>
           {topSpacerHeight > 0 ? (
             <tr aria-hidden="true" data-testid="result-virtual-spacer-top">
               <td
@@ -346,9 +458,37 @@ export function ResultGridTable({
                       ref={(el) => setCellRef(rowIndex, cellIndex, el)}
                       tabIndex={isActive ? 0 : -1}
                       onMouseDown={(event) => {
-                        if (event.shiftKey) event.preventDefault();
+                        if (event.shiftKey) {
+                          event.preventDefault();
+                          return;
+                        }
+                        if (event.button !== 0 || !onCellDragStart) return;
+                        const targetEl = event.target as HTMLElement | null;
+                        if (targetEl?.closest("button, a, input, select, textarea")) return;
+                        event.preventDefault();
+                        event.currentTarget.focus();
+                        suppressNextClickRef.current = false;
+                        dragAnchorRef.current = { row: rowIndex, col: cellIndex };
+                        dragMovedRef.current = false;
+                        isDraggingRef.current = true;
+                        setIsDraggingCells(true);
+                        onCellDragStart(rowIndex, cellIndex);
                       }}
-                      onClick={(event) => onCellClick(rowIndex, cellIndex, event.shiftKey)}
+                      onMouseEnter={() => {
+                        if (!isDraggingRef.current || !onCellDragMove) return;
+                        const anchor = dragAnchorRef.current;
+                        if (!anchor || anchor.row !== rowIndex || anchor.col !== cellIndex) {
+                          dragMovedRef.current = true;
+                        }
+                        onCellDragMove(rowIndex, cellIndex);
+                      }}
+                      onClick={(event) => {
+                        if (suppressNextClickRef.current) {
+                          suppressNextClickRef.current = false;
+                          return;
+                        }
+                        onCellClick(rowIndex, cellIndex, event.shiftKey);
+                      }}
                       onFocus={() => onCellFocus({ row: rowIndex, col: cellIndex })}
                       data-selected={isSelected ? "" : undefined}
                       aria-selected={isSelected}
@@ -362,13 +502,45 @@ export function ResultGridTable({
                           (isMultiCell ? "ring-1 ring-inset ring-primary/40" : "ring-2 ring-inset ring-ring"),
                       )}
                     >
-                      <ResultCell
-                        value={cell}
-                        truncated={isCellTruncated(rowIndex, cellIndex)}
-                        displayMode={columns[cellIndex]?.displayMode}
-                        nullMarkerLabel={nullMarkerLabel}
-                        cellTruncatedLabel={cellTruncatedLabel}
-                      />
+                      {(() => {
+                        const col = columns[cellIndex];
+                        const sourceTable = col?.sourceTable?.trim();
+                        const sourceColumn = col?.sourceColumn?.trim();
+                        const sourceSchema = col?.sourceSchema?.trim();
+                        const canRequestReveal = Boolean(
+                          onRequestDisclosureReveal &&
+                            col?.displayMode === "masked_no_copy" &&
+                            sourceTable &&
+                            sourceColumn,
+                        );
+                        return (
+                          <ResultCell
+                            value={cell}
+                            truncated={isCellTruncated(rowIndex, cellIndex)}
+                            displayMode={col?.displayMode}
+                            nullMarkerLabel={nullMarkerLabel}
+                            cellTruncatedLabel={cellTruncatedLabel}
+                            onRequestReveal={
+                              canRequestReveal && sourceTable && sourceColumn
+                                ? () =>
+                                    onRequestDisclosureReveal?.({
+                                      ...(sourceSchema ? { schemaName: sourceSchema } : {}),
+                                      objectName: sourceTable,
+                                      columnName: sourceColumn,
+                                    })
+                                : undefined
+                            }
+                            requestRevealLabel={
+                              canRequestReveal ? t("result.requestReveal") : undefined
+                            }
+                            requestRevealAriaLabel={
+                              canRequestReveal && col
+                                ? t("result.requestRevealFor", { name: col.name })
+                                : undefined
+                            }
+                          />
+                        );
+                      })()}
                     </td>
                   );
                 })}

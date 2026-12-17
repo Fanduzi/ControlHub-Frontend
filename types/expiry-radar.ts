@@ -55,7 +55,7 @@ export type ExpiryRadarCredentialMetadata = {
 };
 
 export type ExpiryRadarQueryGrantMetadata = {
-  grantKind: "target_access" | "export_exception";
+  grantKind: "target_access" | "export_exception" | "disclosure_reveal";
   databaseName: string;
   approvedDurationMinutes: number;
 };
