@@ -3,19 +3,24 @@ import { describe, expect, it, vi } from "vitest";
 import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
   BRIDGE_ACTION_ALLOWED_MCP_TOOLS,
+  BRIDGE_PERSISTED_TOKEN_STORAGE_KEY,
   BridgeClientError,
   cancelBridgeTurn,
   checkBridgeHealth,
+  clearPersistedBridgeToken,
   closeBridgeSession,
   createBridgeSession,
   disconnectBridge,
   filterBridgeMcpTools,
   getBridgeCapabilities,
   isBridgeAuthError,
+  loadPersistedBridgeToken,
   normalizeBridgeErrorCode,
   normalizeLoopbackBridgeUrl,
   pairBridge,
+  rescanBridgeCapabilities,
   resolveBridgeApproval,
+  savePersistedBridgeToken,
   startBridgeTurn,
   streamBridgeEvents,
   type BridgeCapabilities,
@@ -248,5 +253,161 @@ describe("lib/agent-bridge-client", () => {
     expect(filterBridgeMcpTools("investigation_draft", input)).toEqual(["describe_table", "save_investigation_draft"]);
     expect(BRIDGE_ACTION_ALLOWED_MCP_TOOLS.topology_qa).not.toContain("save_investigation_draft");
     expect(input).toEqual(["describe_table", "save_investigation_draft", "drop_database"]);
+  });
+
+  describe("v1.13.0 Bridge 2.0 additive upgrades", () => {
+    it("supports rescanBridgeCapabilities, persistent pairing flag, token field fallback, and model/effort/ephemeral session params", async () => {
+      const v2Caps: BridgeCapabilities = {
+        ...VALID_CAPS,
+        persistentPairing: true,
+        adapters: [
+          {
+            id: "codex",
+            displayName: "Codex",
+            available: true,
+            cliVersion: "0.24.0",
+            supportsModelSelection: true,
+            supportsEffort: true,
+            supportsEphemeralToggle: true,
+            defaultModel: "o3",
+            availableModels: ["o3", "o4-mini"],
+          },
+          {
+            id: "pi",
+            displayName: "Pi Coding Agent",
+            available: true,
+            cliVersion: "1.2.3",
+            supportsModelSelection: true,
+            supportsEffort: true,
+          },
+        ],
+      };
+
+      const fetchImpl = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(Response.json({
+          token: "tok_persist_1",
+          expiresAt: "2099-01-01T00:00:00Z",
+          idleTimeoutSeconds: 2592000,
+          persistent: true,
+          capabilities: v2Caps,
+        }))
+        .mockResolvedValueOnce(Response.json(v2Caps))
+        .mockResolvedValueOnce(Response.json({ sessionId: "s-v2", adapter: "codex", action: "query_assist", createdAt: "now" }, { status: 201 }));
+
+      const paired = await pairBridge("http://127.0.0.1:4318", "CHB-BOOT", { fetchImpl });
+      expect(paired.sessionToken).toBe("tok_persist_1");
+      expect(paired.persistent).toBe(true);
+      expect(paired.capabilities.adapters[1]?.id).toBe("pi");
+
+      const rescanned = await rescanBridgeCapabilities("http://127.0.0.1:4318", "tok_persist_1", { fetchImpl });
+      expect(rescanned.adapters[0]?.cliVersion).toBe("0.24.0");
+      expect(fetchImpl).toHaveBeenNthCalledWith(
+        2,
+        "http://127.0.0.1:4318/v1/rescan",
+        expect.objectContaining({ method: "POST" }),
+      );
+
+      const ctx = buildQueryErrorContext({ targetId: 10, engine: "mysql" });
+      await createBridgeSession(
+        "http://127.0.0.1:4318",
+        "tok_persist_1",
+        {
+          adapter: "codex",
+          action: "query_assist",
+          context: ctx,
+          model: "o3",
+          effort: "high",
+          ephemeral: false,
+        },
+        { fetchImpl },
+      );
+      const sentBody = JSON.parse(String(fetchImpl.mock.calls[2]?.[1]?.body));
+      expect(sentBody).toMatchObject({
+        adapter: "codex",
+        model: "o3",
+        effort: "high",
+        ephemeral: false,
+      });
+    });
+
+    it("persists and clears origin-bound loopback bridge tokens safely and rejects expired entries", () => {
+      window.localStorage.clear();
+      savePersistedBridgeToken({
+        bridgeUrl: "http://127.0.0.1:4318/",
+        sessionToken: "tok_saved",
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+      expect(loadPersistedBridgeToken()).toEqual({
+        bridgeUrl: "http://127.0.0.1:4318",
+        sessionToken: "tok_saved",
+        expiresAt: "2099-01-01T00:00:00Z",
+      });
+
+      // Expired entry is pruned automatically.
+      window.localStorage.setItem(
+        BRIDGE_PERSISTED_TOKEN_STORAGE_KEY,
+        JSON.stringify({
+          bridgeUrl: "http://127.0.0.1:4318",
+          sessionToken: "tok_expired",
+          expiresAt: "2000-01-01T00:00:00Z",
+        }),
+      );
+      expect(loadPersistedBridgeToken()).toBeNull();
+      clearPersistedBridgeToken();
+    });
+
+    it("derives persistent pairing strictly from top-level data.persistent === true regardless of capabilities.persistentPairing", async () => {
+      const capsWithPersistent = { ...VALID_CAPS, persistentPairing: true };
+
+      // 1. Explicit persistent: false -> must NOT be persistent even if capabilities.persistentPairing is true.
+      const falseFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          sessionToken: "tok_false",
+          expiresAt: "2099-01-01T00:00:00Z",
+          persistent: false,
+          capabilities: capsWithPersistent,
+        }),
+      );
+      const resFalse = await pairBridge("http://127.0.0.1:4318", "CHB-FALSE", { fetchImpl: falseFetch });
+      expect(resFalse.persistent).toBe(false);
+
+      // 2. Absent top-level persistent -> must NOT be persistent even if capabilities.persistentPairing is true.
+      const absentFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          sessionToken: "tok_absent",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: capsWithPersistent,
+        }),
+      );
+      const resAbsent = await pairBridge("http://127.0.0.1:4318", "CHB-ABSENT", { fetchImpl: absentFetch });
+      expect(resAbsent.persistent).toBe(false);
+
+      // 3. Explicit top-level persistent: true -> persistent even if capabilities.persistentPairing is false/absent.
+      const trueFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          sessionToken: "tok_true",
+          expiresAt: "2099-01-01T00:00:00Z",
+          persistent: true,
+          capabilities: { ...VALID_CAPS, persistentPairing: false },
+        }),
+      );
+      const resTrue = await pairBridge("http://127.0.0.1:4318", "CHB-TRUE", { fetchImpl: trueFetch });
+      expect(resTrue.persistent).toBe(true);
+    });
+
+    it("parses Pi native turn.delta SSE events", async () => {
+      const body = 'data: {"seq":1,"sessionId":"s-pi","turnId":"t1","type":"turn.delta","payload":{"delta":"from-pi"}}\n\n';
+      const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        new Response(body, { status: 200, headers: { "content-type": "text/event-stream" } }),
+      );
+      const events: BridgeEvent[] = [];
+      await streamBridgeEvents("http://127.0.0.1:4318", "tok", "s-pi", {
+        fetchImpl,
+        onEvent: (ev) => events.push(ev),
+      });
+      expect(events).toEqual([
+        expect.objectContaining({ seq: 1, type: "turn.delta", payload: { delta: "from-pi" } }),
+      ]);
+    });
   });
 });

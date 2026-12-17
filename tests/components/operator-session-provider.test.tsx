@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -23,7 +23,10 @@ vi.mock("@/components/app-shell/command-palette", () => ({ CommandPalette: () =>
 vi.mock("@/components/resources/create-resource-sheet", () => ({ CreateResourceSheet: () => null }));
 
 import { Topbar } from "@/components/app-shell/topbar";
-import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
+import {
+  OperatorSessionProvider,
+  useOperatorSession,
+} from "@/components/providers/operator-session-provider";
 import { useAdminRole } from "@/lib/auth-role";
 import messages from "@/messages/en.json";
 
@@ -100,5 +103,68 @@ describe("OperatorSessionProvider", () => {
     await waitFor(() => expect(result.current).toBe(true));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith("/api/operator-session", { cache: "no-store" });
+  });
+
+  it("ignores a delayed GET /me/profile response that started before a newer local identity write", async () => {
+    const delayedProfile = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url === "/api/operator-session") {
+        return Response.json({
+          userId: 7,
+          email: "ops@example.com",
+          displayName: "Initial Name",
+          avatarKey: "corgi",
+          role: "admin",
+        });
+      }
+      if (url.endsWith("/me/profile")) {
+        return delayedProfile.promise;
+      }
+      if (url.endsWith("/security-policy/me")) {
+        return Response.json({
+          mfaRequiredForActor: false,
+          mfaEnrolled: false,
+          workspaceMfaPolicy: "optional",
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <OperatorSessionProvider>{children}</OperatorSessionProvider>
+    );
+    const { result } = renderHook(() => useOperatorSession(), { wrapper });
+
+    await waitFor(() => expect(result.current.identity?.displayName).toBe("Initial Name"));
+    await waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/me/profile"))).toBe(true),
+    );
+
+    // Local write occurs while initial GET /me/profile is still in flight.
+    act(() => {
+      result.current.updateLocalIdentity({ displayName: "Updated Name", avatarKey: "fox" });
+    });
+    expect(result.current.identity?.displayName).toBe("Updated Name");
+    expect(result.current.identity?.avatarKey).toBe("fox");
+
+    // Stale GET /me/profile resolves late with old values -> must NOT roll back!
+    await act(async () => {
+      delayedProfile.resolve(
+        Response.json({
+          userId: 7,
+          email: "ops@example.com",
+          displayName: "Stale Server Name",
+          avatarKey: "corgi",
+          role: "admin",
+          mfaEnabled: false,
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(result.current.identity?.displayName).toBe("Updated Name");
+    expect(result.current.identity?.avatarKey).toBe("fox");
   });
 });

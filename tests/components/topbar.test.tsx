@@ -43,6 +43,12 @@ vi.mock("@/components/providers/environment-provider", () => ({
     setEnvironmentId,
     loading: false,
   }),
+  useOptionalEnvironment: () => ({
+    environments,
+    currentEnvironmentId,
+    setEnvironmentId,
+    loading: false,
+  }),
 }));
 
 vi.mock("@/components/settings/language-switcher", () => ({
@@ -325,7 +331,7 @@ describe("Topbar", () => {
     });
 
     async function openMenuAndClickSignOut(user: ReturnType<typeof userEvent.setup>) {
-      await user.click(screen.getByRole("button", { name: /CH/ }));
+      await user.click(screen.getByTestId("topbar-account-menu-trigger"));
       await user.click(await screen.findByRole("menuitem", { name: /sign out/i }));
     }
 
@@ -505,5 +511,31 @@ describe("Topbar", () => {
     await user.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     expect(screen.getByTestId("byoa-copilot-drawer")).toHaveAttribute("data-state", "closed");
+  });
+
+  it("opens the lazy operator Profile Modal from the topbar profile button", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json({
+          userId: 1,
+          email: "ops@example.com",
+          displayName: "Ops Lead",
+          avatarKey: "corgi",
+          role: "admin",
+          mfaEnabled: false,
+        }),
+      ),
+    );
+    render(
+      <IntlProvider locale="en" messages={messages}>
+        <Topbar pathname="/overview" />
+      </IntlProvider>,
+    );
+
+    await user.click(screen.getByTestId("topbar-profile-button"));
+    expect(await screen.findByTestId("operator-profile-modal")).toBeVisible();
+    vi.unstubAllGlobals();
   });
 });

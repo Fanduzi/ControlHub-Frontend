@@ -6,6 +6,7 @@ export type OperatorSessionIdentity = {
   userId?: number;
   email?: string;
   displayName?: string;
+  avatarKey?: string;
   role: string;
   accessMode?: string;
   features?: OperatorSessionFeatures;

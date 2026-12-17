@@ -536,7 +536,10 @@
     "openMobileMenu": "打开导航菜单",
     "closeMobileMenu": "关闭导航菜单",
     "mobileSettings": "设置",
-    "signOutFailed": "退出登录失败。您仍处于登录状态，请重试。"
+    "signOutFailed": "退出登录失败。您仍处于登录状态，请重试。",
+    "openProfileModal": "打开个人资料与头像设置",
+    "accountMenu": "账号菜单",
+    "profileAndAvatar": "头像与资料"
   },
   "environments": {
     "all": "全部",
@@ -647,6 +650,9 @@
     "unknownCode": "发生受控失败（{code}）。",
     "codes": {
       "actor_mfa_enrollment_required": "启用管理员或全员 MFA 强制策略前，请先为当前管理员账号完成 TOTP 双因素认证绑定。",
+      "ai_proxy_auth_failed": "大模型服务拒绝了当前 API Key 或凭据，请检查密钥后重试。",
+      "ai_proxy_ssrf_blocked": "目标大模型接口地址被服务端 SSRF 安全策略拦截。请使用公网 HTTPS 地址或已加入白名单的地址。",
+      "ai_proxy_upstream_error": "上游大模型接口返回错误或请求超时，请检查 Base URL 与模型名称后重试。",
       "alert_ingest_rate_limited": "告警接入频率已达上限，请稍后重试。",
       "alert_integration_key_conflict": "告警集成标识冲突，已存在相同集成。",
       "alert_integration_not_found": "未找到对应的告警集成。",
@@ -3793,7 +3799,7 @@
     },
     "pairing": {
       "heading": "配对本地智能体桥接服务",
-      "description": "仅允许连接本机回环桥接服务。会话凭据仅保存在内存中，绝不写入浏览器存储。",
+      "description": "仅允许连接本机回环桥接服务。会话凭据默认仅保存在内存中，仅在桥接显式开启持久化配对时写入当前浏览器存储；点击断开连接将立即吊销并清除。",
       "bridgeUrlLabel": "桥接服务地址（仅限本机回环）",
       "bridgeUrlPlaceholder": "http://127.0.0.1:4318",
       "bridgeUrlInvalid": "仅允许本机回环地址（127.0.0.1、localhost 或 [::1]）。",
@@ -8950,6 +8956,427 @@
       "cancelledSuccess": "已取消工单 #{id}。",
       "revokedSuccess": "已吊销工单 #{id} 并永久清除加密归档。",
       "downloadedSuccess": "已下载归档 {filename}。"
+    }
+  },
+  "profile": {
+    "tabsAriaLabel": "个人资料设置标签页",
+    "tabs": {
+      "avatar": "头像与资料",
+      "password": "修改密码",
+      "account": "账号管理"
+    },
+    "currentAvatar": "当前头像：{label}",
+    "initialsFallbackLabel": "默认文字头像",
+    "switchOrSignOut": "退出 / 切换账号",
+    "signingOut": "正在退出…",
+    "signOutFailed": "退出失败，当前会话仍有效，请重试。",
+    "displayNameLabel": "显示名称",
+    "displayNamePlaceholder": "输入您的显示名称",
+    "saveProfile": "保存资料",
+    "avatarSaved": "头像已更新。",
+    "profileSaved": "个人资料已保存。",
+    "saveFailed": "保存个人资料失败，请重试。",
+    "avatarGridHeading": "选择动物头像",
+    "avatarGridDescription": "点击任意头像立即生效，同步展示在顶部栏与团队在线状态中。",
+    "useInitials": "恢复文字头像",
+    "passwordDescription": "修改当前账号登录密码。修改成功后，包括当前会话在内的所有已登录会话都将被立即注销，您需要重新登录。",
+    "currentPasswordLabel": "当前密码",
+    "newPasswordLabel": "新密码",
+    "confirmPasswordLabel": "确认新密码",
+    "passwordFieldsRequired": "请输入当前密码和新密码。",
+    "passwordMinLength": "新密码长度不能少于 8 位。",
+    "passwordLengthBytes": "新密码长度须在 8 至 128 字节之间。",
+    "passwordMustDiffer": "新密码不能与当前密码相同。",
+    "passwordMismatch": "两次输入的新密码不一致。",
+    "passwordChanged": "密码修改成功。",
+    "passwordChangeFailed": "密码修改失败，请检查当前密码后重试。",
+    "updatePasswordButton": "确认修改密码",
+    "accountEmail": "登录邮箱",
+    "accountRole": "账号角色",
+    "accountMfa": "MFA 两步验证",
+    "mfaEnabled": "已启用",
+    "mfaNotEnabled": "未绑定",
+    "securitySettingsTitle": "安全与会话管理",
+    "securitySettingsDesc": "管理 TOTP 动态口令、恢复码及已登录会话。",
+    "userManagementTitle": "团队成员与账号管理",
+    "userManagementDesc": "创建团队成员、分配角色及管理访问权限范围。",
+    "workspaceSettingsTitle": "控制台设置",
+    "workspaceSettingsDesc": "配置控制台偏好、集成与治理策略。"
+  },
+  "presence": {
+    "pillLabel": "{count} 人在线",
+    "pillAriaLabel": "团队在线状态：当前 {count} 人在线",
+    "tabsAriaLabel": "在线状态切换",
+    "tabs": {
+      "online": "当前在线 ({count})",
+      "duration": "时长统计"
+    },
+    "refresh": "刷新在线状态",
+    "loading": "正在加载在线状态…",
+    "loadError": "暂时无法获取团队在线状态。",
+    "retry": "重试",
+    "noOnlineUsers": "当前暂无其他在线成员。",
+    "meBadge": "我",
+    "todayMinutes": "今日 {minutes} 分钟",
+    "justNow": "刚刚",
+    "minutesAgo": "{minutes} 分钟前",
+    "onlineFooter": "打开控制台自动保活计时 · 关闭约 2 分钟后离线",
+    "ranges": {
+      "today": "今日",
+      "7d": "近 7 天",
+      "30d": "近 30 天"
+    },
+    "durationSummary": "{users} 人 · 合计 {minutes} 分钟",
+    "minutesValue": "{minutes} 分钟",
+    "noDurationData": "该时间范围内暂无活跃记录。",
+    "durationFooter": "仅统计打开控制台期间 · 多标签页/多设备自动去重不翻倍"
+  },
+  "walkthrough": {
+    "overlayAriaLabel": "交互式实景指引",
+    "stepHeader": "实景指引 · 第 {current}/{total} 步",
+    "progressLabel": "第 {current} / {total} 步",
+    "menuHeading": "✨ 实景指引 · 手把手带我操作",
+    "stepsCount": "{count} 步",
+    "close": "关闭指引",
+    "prev": "上一步",
+    "next": "下一步",
+    "finish": "完成指引",
+    "targetNotVisibleHint": "当前页面暂未展示该目标控件（可能受角色权限或暂无数据影响），您仍可按说明继续下一步。",
+    "guides": {
+      "query-workbench-flow": {
+        "title": "SQL 工作台只读查询全流程",
+        "summary": "选择数据源、编写只读 SQL、复用团队片段并唤起 AI 辅助",
+        "steps": {
+          "selectTarget": {
+            "title": "选择目标数据库与表结构",
+            "description": "在左侧数据源导航中选择已授权的数据库实例，快速浏览库表和字段结构。",
+            "hint": "提示：可在顶部栏随时切换环境范围。"
+          },
+          "writeSql": {
+            "title": "编写并运行只读 SQL",
+            "description": "在工作表中输入 SELECT 或 EXPLAIN 语句，ControlHub 会自动执行只读校验与敏感字段脱敏。",
+            "hint": "快捷键：在编辑器中按 Cmd/Ctrl + Enter 即可执行。"
+          },
+          "snippets": {
+            "title": "复用保存的团队 SQL 片段",
+            "description": "打开团队片段抽屉，一键插入常用排障或统计查询模板，避免重复编写。"
+          },
+          "copilot": {
+            "title": "唤起 AI 助手解析计划与草拟查询",
+            "description": "随时打开顶部栏或右下角浮标 AI 助手，解释执行计划、排查报错或草拟只读 SQL。"
+          }
+        }
+      },
+      "submit-dml-ddl-ticket": {
+        "title": "提交 DML / DDL 数据变更工单",
+        "summary": "创建变更工单、自动 SQL 预检、审批流转与灰度发布",
+        "steps": {
+          "create": {
+            "title": "新建 SQL 变更工单",
+            "description": "点击新建变更按钮，填写目标库、变更语句、回滚方案与风险等级。",
+            "hint": "提交后将自动运行 SQL 安全预检规则。"
+          },
+          "reviewQueue": {
+            "title": "查看待审批与预检队列",
+            "description": "通过顶部状态卡和工单列表实时跟踪预检结果、管理员审批与执行状态。"
+          },
+          "windows": {
+            "title": "确认封网与维护窗口",
+            "description": "在生产执行前查看封网/维护窗口，避免在高危变更禁区触发拦截。"
+          },
+          "rollouts": {
+            "title": "跟踪渐进式 SQL 灰度发布",
+            "description": "针对多库分批变更，进入渐进发布视图按阶段门禁稳步推进。"
+          }
+        }
+      },
+      "schema-diff-to-alter": {
+        "title": "表结构对比并生成 ALTER 工单",
+        "summary": "比对源库与目标库差异，一键转成受控 ALTER 变更草稿",
+        "steps": {
+          "source": {
+            "title": "选择基准源数据库",
+            "description": "选择作为标准表结构的源实例与数据库/Schema。",
+            "hint": "通常选择预发或已验证的测试环境作为基准。"
+          },
+          "target": {
+            "title": "选择待比对的目标数据库",
+            "description": "选择需要检测结构漂移或准备同步变更的目标数据库。"
+          },
+          "run": {
+            "title": "执行结构对比",
+            "description": "点击开始对比，逐表查看字段、索引及约束差异。",
+            "hint": "仅在明确需要删除列/表时再勾选高危破坏性变更。"
+          },
+          "draft": {
+            "title": "一键生成 ALTER 修复工单",
+            "description": "核对自动生成的修复 DDL 后，直接创建为受控 SQL 变更工单进入审批。"
+          }
+        }
+      },
+      "db-diagnostics-triage": {
+        "title": "数据库诊断与慢查询排障",
+        "summary": "定位活跃会话、锁等待链路与慢查询热点",
+        "steps": {
+          "inventory": {
+            "title": "在数据库清单定位目标实例",
+            "description": "筛选存在告警或延迟信号的数据库实例，点击行内诊断入口查看实时状态。",
+            "hint": "可使用状态筛选快速过滤异常或主从延迟较高的实例。"
+          },
+          "credentials": {
+            "title": "核查最小权限诊断凭据",
+            "description": "管理员可在此配置只读诊断专用凭据并绑定诊断目标，保障生产安全。"
+          },
+          "inspect": {
+            "title": "分析活跃会话、锁阻塞与慢 SQL",
+            "description": "回到数据库清单进入诊断工作台，排查锁等待树、慢查询聚合与异常会话。"
+          }
+        }
+      },
+      "data-export-ticket": {
+        "title": "受控数据导出工单申请",
+        "summary": "提交导出申请、审批校验与合规审计下载",
+        "steps": {
+          "create": {
+            "title": "发起数据导出工单",
+            "description": "点击新建导出，填写只读查询语句、业务原因与导出格式。",
+            "hint": "系统自动禁止自审自批，确保数据合规。"
+          },
+          "approval": {
+            "title": "跟踪审批与导出进度",
+            "description": "在导出队列查看审核意见、敏感字段脱敏提示及文件生成进度。"
+          },
+          "download": {
+            "title": "审批通过后安全下载",
+            "description": "文件就绪后顶部通知铃铛会及时提醒，所有下载行为自动记录审计日志。"
+          }
+        }
+      },
+      "disclosure-policy-setup": {
+        "title": "敏感字段脱敏与披露策略配置",
+        "summary": "识别敏感列、配置脱敏规则并在查询工作台验证效果",
+        "steps": {
+          "rules": {
+            "title": "配置库表敏感字段脱敏规则",
+            "description": "选择目标数据库，扫描并配置手机号、邮箱、证件号等敏感列的默认脱敏或审批策略。",
+            "hint": "建议默认对普通角色开启脱敏，按需临时申请明文权限。"
+          },
+          "approvals": {
+            "title": "审批敏感数据临时访问请求",
+            "description": "当成员发起明文查询申请时，管理员可在顶部通知中快速进入审批队列处理。"
+          },
+          "verify": {
+            "title": "在 SQL 工作台验证脱敏效果",
+            "description": "前往 SQL 工作台执行查询，确认返回结果已按策略完成脱敏保护。"
+          }
+        }
+      },
+      "onboard-database": {
+        "title": "新数据库接入纳管指南",
+        "summary": "一站式完成数据库纳管、只读查询凭据与诊断绑定",
+        "steps": {
+          "hub": {
+            "title": "打开数据库接入中心",
+            "description": "点击接入中心按钮，按检查清单快速完成连通性、查询与诊断能力配置。",
+            "hint": "适用于快速纳管 MySQL、PostgreSQL、TiDB 或 ClickHouse 集群。"
+          },
+          "queryCred": {
+            "title": "配置加密托管只读查询凭据",
+            "description": "在凭据保险库中录入最小权限只读账号，供 SQL 工作台安全使用。"
+          },
+          "diagCred": {
+            "title": "绑定诊断与运维凭据",
+            "description": "按需绑定诊断专用账号，解锁活跃会话、锁链追踪与慢查询分析能力。"
+          }
+        }
+      },
+      "setup-local-agent-bridge": {
+        "title": "一键安装并配对本机 Agent Bridge",
+        "summary": "下载本机安装脚本，自动检测并零复制配对 Codex / Pi",
+        "steps": {
+          "openPanel": {
+            "title": "打开 AI 助手面板",
+            "description": "点击顶部栏 AI 按钮或右下角悬浮吉祥物图标即可打开 AI 助手。",
+            "hint": "随时可在右侧分屏与悬浮抽屉模式之间自由切换。"
+          },
+          "openSettings": {
+            "title": "进入外观与引擎设置",
+            "description": "点击面板右上角设置图标，自定义浮标外观或切换本机 Agent / 自定义大模型密钥。"
+          },
+          "installPair": {
+            "title": "一键下载安装并自动配对",
+            "description": "点击一键下载并安装 Agent Bridge，双击或运行脚本后页面会自动检测并完成免密配对。",
+            "hint": "原生支持 Codex CLI、Pi Coding Agent 与持久化免重复配对。"
+          }
+        }
+      }
+    }
+  },
+  "aiAssistant": {
+    "floatingTriggerAriaLabel": "打开 ControlHub AI 助手",
+    "floatingTriggerTitle": "ControlHub AI 助手（可拖动位置）",
+    "customReadyStatus": "密钥已就绪",
+    "customUnconfiguredStatus": "待配置密钥",
+    "customConfigMissing": "尚未配置自定义大模型密钥",
+    "configureKeyButton": "配置密钥",
+    "customConfigurePromptHint": "请先在设置中填写 API Key 和模型名称，即可开始对话。",
+    "customWelcomeTitle": "感知当前页面的 ControlHub AI 助手",
+    "customWelcomeDescription": "可直接针对当前页面提问、咨询 SQL 与治理流程，或让助手一键发起交互式实景指引。密钥仅保存在本地浏览器，不上传数据库。",
+    "engineSwitchAria": "切换 AI 引擎",
+    "engines": {
+      "localAgent": "本机 Agent",
+      "customApi": "自定义 API Key"
+    },
+    "walkthroughQuickLaunch": "✨ 实景指引",
+    "currentPageLabel": "当前页：{page}",
+    "header": {
+      "historyTooltip": "历史对话 ({count} 条)",
+      "historyTitle": "历史对话 ({count} 条)",
+      "historyEmpty": "暂无本地历史对话。",
+      "deleteThread": "删除对话",
+      "switchToFloating": "切回悬浮抽屉",
+      "switchToDocked": "切回右侧分屏",
+      "settingsTooltip": "AI 助手外观与引擎设置"
+    },
+    "controls": {
+      "modelLabel": "模型",
+      "modelDefaultPlaceholder": "默认",
+      "effortLabel": "思考强度",
+      "effortDefault": "默认",
+      "efforts": {
+        "low": "低",
+        "medium": "中",
+        "high": "高",
+        "xhigh": "极高"
+      }
+    },
+    "actionChips": {
+      "walkthroughWithSteps": "{label} ({steps}步)"
+    },
+    "installer": {
+      "title": "一键安装本机 Agent Bridge",
+      "subtitle": "自动安装并持久化配对本机 Codex CLI / Pi Coding Agent，全程零复制粘贴。",
+      "osSelectorAria": "选择操作系统",
+      "downloadPrimaryButton": "一键下载并安装 Agent Bridge",
+      "copyCommandButton": "复制终端一键安装命令",
+      "copiedCommand": "已复制，正在等待本机启动…",
+      "macosRunHint": "已下载 {filename}。双击运行（若系统提示请右键选择“打开”）；若访达拦截执行权限，可在终端运行 `sh ~/Downloads/{filename}`，完成后页面将自动配对。",
+      "genericRunHint": "已下载 {filename}。在终端执行该脚本，页面将自动检测并完成配对。",
+      "errorGeneric": "暂时无法生成本机安装脚本，请确认浏览器支持 Web Crypto 后重试。",
+      "watchingStatus": "正在等待本机 Agent Bridge 启动并自动配对…",
+      "cancelWatch": "停止等待",
+      "watchTimeoutHint": "暂未检测到 127.0.0.1:4318 就绪，请确认安装脚本已运行，或使用下方手动配对。",
+      "zeroCopyNote": "128 位随机配对码仅在浏览器内存与本地安装脚本中生成，绝不上传服务端。",
+      "manualPairingToggle": "手动输入配对码（高级）"
+    },
+    "settings": {
+      "title": "AI 助手外观与引擎设置",
+      "description": "自定义右下角悬浮入口外观，并在本机 Agent 与自定义大模型密钥间随时切换。",
+      "appearanceHeading": "助手入口外观",
+      "appearanceDescription": "选择喜欢的悬浮吉祥物/胶囊样式，或将其收进顶部栏保持极简界面。",
+      "hideFloatingLauncher": "收进顶部栏（隐藏右下角浮标）",
+      "resetPosition": "恢复默认位置",
+      "mascots": {
+        "dot-capsule": "点阵胶囊",
+        "geo-dots": "几何点阵",
+        "shiba": "小柴犬吉祥物",
+        "penguin": "小企鹅吉祥物",
+        "particle-ring": "粒子星环",
+        "bot-default": "拟态助手（默认）"
+      },
+      "engineHeading": "AI 引擎配置",
+      "engineTabsAria": "AI 引擎配置标签页",
+      "tabs": {
+        "localAgent": "本机 Agent (Codex / Pi / ACP)",
+        "customApi": "自定义大模型密钥"
+      },
+      "localReady": "已就绪 · {adapters}",
+      "noAdaptersDetected": "本机桥接已连接",
+      "localNotConnected": "尚未连接本机 Agent Bridge",
+      "localReadinessHint": "仅连接本机回环地址 (127.0.0.1)，并采用来源绑定鉴权。",
+      "useThisEngine": "使用本机 Agent",
+      "activeEngineBadge": "当前使用",
+      "rescanButton": "重新检测",
+      "codexSidebarHeading": "Codex 侧栏会话显示",
+      "codexSidebarDescription": "控制 ControlHub 发起的对话是否写入 Codex 客户端左侧历史会话列表。",
+      "codexEphemeralHide": "隐藏不刷屏（推荐）",
+      "codexEphemeralKeep": "收进 Codex 侧栏会话",
+      "presets": {
+        "openai": "OpenAI",
+        "deepseek": "DeepSeek",
+        "anthropic": "Anthropic",
+        "openrouter": "OpenRouter",
+        "ollama": "本机 Ollama",
+        "custom": "自定义 OpenAI 兼容"
+      },
+      "baseUrlLabel": "接口 Base URL",
+      "modelLabel": "模型名称",
+      "apiKeyLabel": "API Key",
+      "apiKeyPlaceholder": "sk-...",
+      "showKey": "显示密钥",
+      "hideKey": "隐藏密钥",
+      "corsProxyToggle": "通过服务端安全中转（解决浏览器 CORS 限制）",
+      "corsProxyHint": "无状态 HTTPS 安全中转并具备 SSRF 防护，不记录日志、不落库保存密钥或对话内容。",
+      "corsProxyRequiresKeyHint": "服务端中继代理需要填写非空 API Key。若使用免密钥的本地 Ollama，请关闭中继代理以由浏览器直连。",
+      "testConnection": "测试连接",
+      "saveAndUseCustom": "保存并使用自定义密钥",
+      "testSuccess": "连接成功：{model}（耗时 {ms} ms）。",
+      "customSaved": "已保存至本地浏览器，并切换为自定义密钥模式。",
+      "localStorageDisclaimer": "密钥仅保存在当前浏览器 localStorage 中，绝不会上传或写入 ControlHub 数据库。",
+      "customErrors": {
+        "missing_config": "请先完整填写接口地址、模型名称和 API Key。",
+        "cors_or_network": "浏览器直连失败（可能受跨域 CORS 限制或网络不可达），建议勾选上方“通过服务端安全中转”。",
+        "ai_proxy_ssrf_blocked": "目标地址被服务端 SSRF 安全策略拦截，请使用公网 HTTPS 地址或白名单地址。",
+        "ai_proxy_auth_failed": "鉴权失败：上游服务拒绝了该 API Key。",
+        "ai_proxy_upstream_error": "上游大模型接口返回错误或请求超时。",
+        "validation_failed": "配置校验失败，请检查 Base URL 与模型名称格式。",
+        "upstream_error": "上游大模型服务返回异常状态码。"
+      }
+    },
+    "pages": {
+      "overview": "总览",
+      "queryWorkbench": "SQL 工作台",
+      "changes": "变更工单",
+      "schemaDiff": "表结构对比",
+      "databases": "数据库清单",
+      "dataExports": "数据导出",
+      "disclosurePolicies": "脱敏与披露策略",
+      "dbDiagnosticsSettings": "数据库诊断设置",
+      "settings": "系统设置",
+      "topology": "拓扑关系",
+      "incidents": "故障中心",
+      "console": "控制台"
+    },
+    "starterPrompts": {
+      "overviewStartGuide": "手把手带我快速熟悉 ControlHub 核心操作流程",
+      "bridgeSetupGuide": "如何一键安装并配对本机 Agent Bridge？",
+      "queryExplainGuide": "带我操作一次只读 SQL 查询与 EXPLAIN 分析",
+      "readOnlyBoundary": "SQL 工作台有哪些只读与脱敏保护机制？",
+      "slowQueryTips": "如何安全排查一条执行较慢的 SQL？",
+      "submitDmlGuide": "手把手带我提交一条 DML / DDL 变更工单",
+      "precheckRules": "变更工单提交前会自动做哪些 SQL 预检？",
+      "freezeWindowCheck": "封网窗口如何保护生产环境变更？",
+      "schemaDiffGuide": "手把手带我做表结构对比并生成 ALTER 工单",
+      "alterDraftChecklist": "把结构差异转为变更工单前需要注意什么？",
+      "destructiveDiffRisk": "包含 DROP 的高危结构差异会如何拦截提示？",
+      "diagnosticsTriageGuide": "手把手带我排查数据库锁阻塞与慢查询",
+      "onboardDbGuide": "带我完成一个新数据库的完整接入纳管",
+      "lockContentionCheck": "如何安全定位阻塞源头会话？",
+      "exportApprovalFlow": "手把手带我发起并下载一次合规数据导出",
+      "exportSecurityTips": "为什么数据导出不允许申请人自审自批？",
+      "maskedExportExplain": "敏感字段脱敏策略如何作用于导出结果？",
+      "disclosureSetupGuide": "手把手带我配置敏感列脱敏策略",
+      "columnMaskingBestPractice": "哪些 PII 字段建议默认开启脱敏？",
+      "stepUpApproval": "哪些高危操作会触发 Step-Up TOTP 二次验证？",
+      "diagnosticsSetupGuide": "如何配置最小权限的数据库诊断凭据？",
+      "leastPrivilegeCreds": "只读诊断账号需要授予哪些数据库权限？",
+      "slowQueryMonitoring": "慢查询聚合诊断如何采集分析？",
+      "securityHardening": "帮我检查 MFA 与会话安全最佳实践",
+      "blastRadiusGuide": "如何查看服务上下游影响面与爆炸半径？",
+      "dependencyTrace": "如何追踪应用服务与底层数据库依赖关系？",
+      "changeImpactCheck": "发布变更前如何借助拓扑评估影响范围？",
+      "incidentTriageSteps": "推荐的线上故障排查与复盘流程是什么？",
+      "postmortemChecklist": "一份高质量故障复盘草稿应包含哪些要素？"
     }
   }
 }

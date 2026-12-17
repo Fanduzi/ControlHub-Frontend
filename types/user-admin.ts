@@ -8,6 +8,7 @@ export type ManagedUser = {
   id: number;
   email: string;
   displayName: string;
+  avatarKey?: string;
   role: ManagedUserRole;
   accessMode?: UserAccessMode;
   isActive: boolean;
