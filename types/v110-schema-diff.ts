@@ -190,8 +190,7 @@ export type DisclosureDiscoveryMatchSource =
   | "column_name"
   | "column_comment"
   | "business_note"
-  | "tags"
-  | string;
+  | "tag";
 
 export type DisclosureDiscoveryItem = {
   objectName: string;
@@ -203,7 +202,6 @@ export type DisclosureDiscoveryItem = {
   reason: string;
   matchSource?: DisclosureDiscoveryMatchSource;
   businessNote?: string;
-  matchedBusinessNote?: string;
   tags?: string[];
   policyState: DisclosureDiscoveryPolicyState;
   currentPolicyId?: number | null;
@@ -221,7 +219,6 @@ export type DisclosureDiscoverySummary = {
   unconfiguredBlockedCount: number;
   alreadyMaskedCount: number;
   actionableExposedRawCount: number;
-  actionableUnconfiguredCount?: number;
   businessNoteMatchedCount?: number;
 };
 
@@ -257,5 +254,4 @@ export type DisclosureDiscoveryApplyResponse = {
   createdMaskedCount?: number;
   deletedPolicyCount: number;
   totalTightenedCount: number;
-  totalAppliedCount?: number;
 };

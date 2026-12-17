@@ -58,8 +58,6 @@ function targetStatusBadgeClass(
       return "border-destructive/40 bg-destructive/10 text-destructive";
     case "warning":
       return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
-    case "healthy":
-      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
   }
 }
 
@@ -100,6 +98,10 @@ export function DBHealthDigestPreviewDialog({
   useEffect(() => {
     if (!open) {
       requestGenRef.current += 1;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
       setLoading(false);
       setCopied(false);
       setCopyError(false);
@@ -108,8 +110,13 @@ export function DBHealthDigestPreviewDialog({
 
     const controller = new AbortController();
     const gen = ++requestGenRef.current;
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
     setLoading(true);
     setError(null);
+    setCopied(false);
     setCopyError(false);
 
     void getDBHealthDigestPreview({ signal: controller.signal })
@@ -125,6 +132,13 @@ export function DBHealthDigestPreviewDialog({
         ) {
           return;
         }
+        if (copyTimerRef.current) {
+          clearTimeout(copyTimerRef.current);
+          copyTimerRef.current = null;
+        }
+        setDigest(null);
+        setCopied(false);
+        setCopyError(false);
         setError(
           err instanceof ApiError
             ? controlledErrorCopy(tErrors, err)
@@ -143,7 +157,7 @@ export function DBHealthDigestPreviewDialog({
   }, [open, refreshNonce, tErrors]);
 
   async function handleCopyMarkdown() {
-    if (!digest?.markdownPreview) return;
+    if (!digest?.markdownPreview || loading || error) return;
     setCopyError(false);
     const ok = await copyToClipboard(digest.markdownPreview);
     if (!ok) {
@@ -161,33 +175,27 @@ export function DBHealthDigestPreviewDialog({
     }, 2000);
   }
 
-  const pendingChanges = digest
-    ? (digest.pendingApprovals.pendingChanges ??
-      digest.pendingApprovals.changes ??
-      0)
-    : 0;
-  const pendingDataExports = digest
-    ? (digest.pendingApprovals.pendingDataExports ??
-      digest.pendingApprovals.dataExports ??
-      0)
-    : 0;
-  const pendingQueryAccess = digest
-    ? (digest.pendingApprovals.pendingQueryAccessRequests ??
-      digest.pendingApprovals.queryAccessRequests ??
-      0)
-    : 0;
-  const pendingDisclosureReveals = digest
-    ? (digest.pendingApprovals.pendingDisclosureReveals ??
-      digest.pendingApprovals.disclosureReveals ??
-      0)
-    : 0;
-  const totalPendingApprovals = digest
-    ? (digest.pendingApprovals.totalPending ??
-      pendingChanges +
-        pendingDataExports +
-        pendingQueryAccess +
-        pendingDisclosureReveals)
-    : 0;
+  const pendingChanges = digest?.pendingApprovals.pendingChanges ?? 0;
+  const pendingDataExports = digest?.pendingApprovals.pendingDataExports ?? 0;
+  const pendingQueryAccess =
+    digest?.pendingApprovals.pendingQueryAccessRequests ?? 0;
+  const pendingDisclosureReveals =
+    digest?.pendingApprovals.pendingDisclosureReveals ?? 0;
+  const totalPendingApprovals = digest?.pendingApprovals.totalPending ?? 0;
+
+  const totalTargets = digest?.fleetHealth.totalTargets ?? 0;
+  const healthyCount = digest?.fleetHealth.healthyCount ?? 0;
+  const warningCount = digest?.fleetHealth.warningCount ?? 0;
+  const criticalCount = digest?.fleetHealth.criticalCount ?? 0;
+  const unreachableCount = digest?.fleetHealth.unreachableCount ?? 0;
+  const noSnapshotCount = digest?.fleetHealth.noSnapshotCount ?? 0;
+  const isAllHealthy =
+    totalTargets > 0 &&
+    healthyCount === totalTargets &&
+    warningCount === 0 &&
+    criticalCount === 0 &&
+    unreachableCount === 0 &&
+    noSnapshotCount === 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -235,7 +243,7 @@ export function DBHealthDigestPreviewDialog({
               variant="secondary"
               size="sm"
               data-testid="db-health-digest-copy"
-              disabled={!digest?.markdownPreview || loading}
+              disabled={!digest?.markdownPreview || loading || Boolean(error)}
               onClick={() => void handleCopyMarkdown()}
             >
               {copied ? (
@@ -266,7 +274,9 @@ export function DBHealthDigestPreviewDialog({
             data-testid="db-health-digest-loading"
             aria-busy="true"
           >
-            <div className="grid gap-3 sm:grid-cols-5">
+            <div className="grid gap-3 grid-cols-2 sm:grid-cols-4">
+              <Skeleton className="h-18 w-full" />
+              <Skeleton className="h-18 w-full" />
               <Skeleton className="h-18 w-full" />
               <Skeleton className="h-18 w-full" />
               <Skeleton className="h-18 w-full" />
@@ -298,7 +308,7 @@ export function DBHealthDigestPreviewDialog({
           <div className="space-y-5" data-testid="db-health-digest-content">
             {/* Live Fleet Health & Incidents KPI Strip */}
             <div
-              className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5"
+              className="grid gap-2.5 grid-cols-2 sm:grid-cols-4"
               data-testid="db-health-digest-fleet-kpis"
             >
               <div className="rounded-lg border border-border bg-card p-3">
@@ -309,7 +319,7 @@ export function DBHealthDigestPreviewDialog({
                   data-testid="digest-kpi-total"
                   className="mt-1 font-mono text-xl font-semibold text-foreground tabular-nums"
                 >
-                  {digest.fleetHealth.totalTargets}
+                  {totalTargets}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-card p-3">
@@ -320,7 +330,7 @@ export function DBHealthDigestPreviewDialog({
                   data-testid="digest-kpi-healthy"
                   className="mt-1 font-mono text-xl font-semibold text-emerald-700 tabular-nums dark:text-emerald-300"
                 >
-                  {digest.fleetHealth.healthyCount}
+                  {healthyCount}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-card p-3">
@@ -331,7 +341,7 @@ export function DBHealthDigestPreviewDialog({
                   data-testid="digest-kpi-warning"
                   className="mt-1 font-mono text-xl font-semibold text-amber-700 tabular-nums dark:text-amber-300"
                 >
-                  {digest.fleetHealth.warningCount}
+                  {warningCount}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-card p-3">
@@ -342,7 +352,29 @@ export function DBHealthDigestPreviewDialog({
                   data-testid="digest-kpi-critical"
                   className="mt-1 font-mono text-xl font-semibold text-destructive tabular-nums"
                 >
-                  {digest.fleetHealth.criticalCount}
+                  {criticalCount}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-3">
+                <p className="text-[11px] text-muted-foreground">
+                  {t("digestPreview.kpis.unreachable")}
+                </p>
+                <p
+                  data-testid="digest-kpi-unreachable"
+                  className="mt-1 font-mono text-xl font-semibold text-destructive tabular-nums"
+                >
+                  {unreachableCount}
+                </p>
+              </div>
+              <div className="rounded-lg border border-border bg-card p-3">
+                <p className="text-[11px] text-muted-foreground">
+                  {t("digestPreview.kpis.noSnapshot")}
+                </p>
+                <p
+                  data-testid="digest-kpi-no-snapshot"
+                  className="mt-1 font-mono text-xl font-semibold text-muted-foreground tabular-nums"
+                >
+                  {noSnapshotCount}
                 </p>
               </div>
               <div className="rounded-lg border border-border bg-card p-3">
@@ -432,36 +464,56 @@ export function DBHealthDigestPreviewDialog({
                 {t("digestPreview.degradedTargets.title")}
               </h4>
               {digest.topDegradedTargets.length === 0 ? (
-                <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs text-emerald-800 dark:text-emerald-200">
-                  <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-                  <span>{t("digestPreview.degradedTargets.empty")}</span>
-                </div>
+                totalTargets === 0 ? (
+                  <div
+                    data-testid="digest-degraded-no-targets"
+                    className="flex items-center gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-xs text-muted-foreground"
+                  >
+                    <Database className="size-4 shrink-0" aria-hidden />
+                    <span>{t("digestPreview.degradedTargets.noTargets")}</span>
+                  </div>
+                ) : isAllHealthy ? (
+                  <div
+                    data-testid="digest-degraded-all-healthy"
+                    className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 px-3 py-2.5 text-xs text-emerald-800 dark:text-emerald-200"
+                  >
+                    <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+                    <span>{t("digestPreview.degradedTargets.empty")}</span>
+                  </div>
+                ) : (
+                  <div
+                    data-testid="digest-degraded-incomplete-telemetry"
+                    className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200"
+                  >
+                    <AlertTriangle className="size-4 shrink-0" aria-hidden />
+                    <span>
+                      {t("digestPreview.degradedTargets.incompleteTelemetry", {
+                        healthy: healthyCount,
+                        total: totalTargets,
+                        unreachable: unreachableCount,
+                        noSnapshot: noSnapshotCount,
+                      })}
+                    </span>
+                  </div>
+                )
               ) : (
                 <div className="space-y-2">
-                  {digest.topDegradedTargets.map((target, idx) => {
-                    const targetId = target.resourceId ?? target.databaseId ?? idx;
-                    const targetName =
-                      target.displayName ?? target.databaseName ?? `#${targetId}`;
-                    const targetEnv =
-                      target.environmentName ?? target.environment ?? "";
+                  {digest.topDegradedTargets.map((target) => {
+                    const targetId = target.resourceId;
+                    const targetName = target.displayName;
+                    const targetEnv = target.environmentName ?? "";
                     const lagSec =
-                      typeof target.replicationLagSec === "number"
-                        ? target.replicationLagSec
-                        : typeof target.replicationLagMs === "number"
-                          ? Number((target.replicationLagMs / 1000).toFixed(1))
-                          : null;
+                      typeof target.replicationLagMs === "number"
+                        ? Number((target.replicationLagMs / 1000).toFixed(1))
+                        : null;
                     const xidPct =
                       typeof target.pgXidFreezeRatioPct === "number"
                         ? target.pgXidFreezeRatioPct
-                        : typeof target.xidWraparoundPct === "number"
-                          ? target.xidWraparoundPct
-                          : null;
+                        : null;
                     const deadlocks =
                       typeof target.deadlockDelta === "number"
                         ? target.deadlockDelta
-                        : typeof target.deadlockCount === "number"
-                          ? target.deadlockCount
-                          : null;
+                        : null;
 
                     return (
                       <div
@@ -500,11 +552,6 @@ export function DBHealthDigestPreviewDialog({
                             {t(`digestPreview.targetStatus.${target.status}`)}
                           </Badge>
                         </div>
-                        {target.summary ? (
-                          <p className="text-xs text-muted-foreground">
-                            {target.summary}
-                          </p>
-                        ) : null}
                         <div className="flex flex-wrap gap-1.5 text-[11px] font-mono text-muted-foreground">
                           {lagSec !== null ? (
                             <span className="rounded bg-muted px-1.5 py-0.5 tabular-nums">
@@ -565,13 +612,11 @@ export function DBHealthDigestPreviewDialog({
               ) : (
                 <div className="divide-y divide-border rounded-lg border border-border bg-card">
                   {digest.topSlowQueries.map((sq, idx) => {
-                    const sqTargetId = sq.resourceId ?? sq.databaseId ?? idx;
-                    const sqTargetName =
-                      sq.displayName ?? sq.databaseName ?? `#${sqTargetId}`;
-                    const sqFingerprint =
-                      sq.digestPreview || sq.fingerprint || sq.digest || "";
-                    const sqAvgMs = sq.avgLatencyMs ?? sq.avgDurationMs ?? 0;
-                    const sqRuns = sq.countStar ?? sq.executionCount ?? 0;
+                    const sqTargetId = sq.resourceId;
+                    const sqTargetName = sq.displayName;
+                    const sqFingerprint = sq.digestPreview || sq.digest;
+                    const sqAvgMs = sq.avgLatencyMs;
+                    const sqRuns = sq.countStar;
                     return (
                       <div
                         key={`${sqTargetId}-${idx}`}

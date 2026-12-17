@@ -46,7 +46,6 @@ export type GovernanceWebhookEventType =
 export const IM_INTERACTIVE_APPROVAL_WEBHOOK_EVENTS = [
   "change.submitted",
   "query_access_request.submitted",
-  "query_access.requested",
   "data_export.submitted",
   "runbook.approval_requested",
 ] as const;

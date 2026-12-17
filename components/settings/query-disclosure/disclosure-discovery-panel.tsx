@@ -10,6 +10,7 @@ import {
   RefreshCw,
   ShieldCheck,
   ShieldPlus,
+  Tag,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -49,19 +50,41 @@ export function canDiscoverSensitiveColumns(target: QueryTarget): boolean {
   );
 }
 
-function defaultDatabase(target: QueryTarget): string {
-  const conn = target.connections?.find((c) => c.database.trim() !== "");
-  return conn?.database ?? "";
+function isPostgresTarget(target: QueryTarget): boolean {
+  const engine = target.connectionContext.engine.toLowerCase();
+  return engine === "postgresql" || engine === "postgres";
 }
 
-function defaultSchema(target: QueryTarget): string {
-  if (target.connectionContext.engine.toLowerCase() !== "postgresql") return "";
-  const conn = target.connections?.find((c) => c.defaultSchema.trim() !== "");
-  return conn?.defaultSchema || "public";
+function enabledConnections(target: QueryTarget) {
+  return (target.connections ?? []).filter(
+    (c) => c.enabled !== false && c.database.trim() !== "",
+  );
+}
+
+function defaultDatabase(target: QueryTarget): string {
+  const conn = enabledConnections(target)[0];
+  return conn?.database.trim() ?? "";
+}
+
+function defaultSchema(target: QueryTarget, dbName?: string): string {
+  if (!isPostgresTarget(target)) return "";
+  const enabled = enabledConnections(target);
+  const trimmedDb = dbName?.trim() ?? "";
+  if (trimmedDb) {
+    const matched = enabled.find((c) => c.database.trim() === trimmedDb);
+    if (matched) return matched.defaultSchema.trim() || "public";
+    return "public";
+  }
+  const first = enabled.find((c) => c.defaultSchema.trim() !== "");
+  return first?.defaultSchema.trim() || "public";
 }
 
 function itemKey(item: DisclosureDiscoveryItem): string {
-  return `${item.objectName}::${item.columnName}::${item.currentPolicyId ?? 0}`;
+  return JSON.stringify([
+    item.objectName,
+    item.columnName,
+    item.currentPolicyId ?? 0,
+  ]);
 }
 
 function isExposedRawActionable(item: DisclosureDiscoveryItem): boolean {
@@ -103,16 +126,15 @@ function resolveDefaultAction(
 }
 
 function getBusinessNoteText(item: DisclosureDiscoveryItem): string {
-  return (item.businessNote ?? item.matchedBusinessNote ?? "").trim();
+  return (item.businessNote ?? "").trim();
 }
 
-function isBusinessNoteAssisted(item: DisclosureDiscoveryItem): boolean {
-  return (
-    item.matchSource === "business_note" ||
-    item.matchSource === "tags" ||
-    getBusinessNoteText(item).length > 0 ||
-    (item.tags?.length ?? 0) > 0
-  );
+function resolveProvenanceSource(
+  item: DisclosureDiscoveryItem,
+): "business_note" | "tag" | null {
+  if (item.matchSource === "business_note") return "business_note";
+  if (item.matchSource === "tag") return "tag";
+  return null;
 }
 
 export function DisclosureDiscoveryPanel({
@@ -123,14 +145,15 @@ export function DisclosureDiscoveryPanel({
 }: DisclosureDiscoveryPanelProps) {
   const t = useTranslations("disclosureDiscovery");
   const tErrors = useTranslations("errors");
-  const isPG = target.connectionContext.engine.toLowerCase() === "postgresql";
+  const isPG = isPostgresTarget(target);
 
   const [databaseName, setDatabaseName] = useState(
     () => initialDatabase?.trim() || defaultDatabase(target),
   );
-  const [schemaName, setSchemaName] = useState(
-    () => initialSchema?.trim() || defaultSchema(target),
-  );
+  const [schemaName, setSchemaName] = useState(() => {
+    const resolvedDb = initialDatabase?.trim() || defaultDatabase(target);
+    return initialSchema?.trim() || defaultSchema(target, resolvedDb);
+  });
   const [scanning, setScanning] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,8 +181,9 @@ export function DisclosureDiscoveryPanel({
   useEffect(() => {
     scopeEpochRef.current += 1;
     scanAttemptRef.current += 1;
-    setDatabaseName(initialDatabase?.trim() || defaultDatabase(target));
-    setSchemaName(initialSchema?.trim() || defaultSchema(target));
+    const resolvedDb = initialDatabase?.trim() || defaultDatabase(target);
+    setDatabaseName(resolvedDb);
+    setSchemaName(initialSchema?.trim() || defaultSchema(target, resolvedDb));
     setScanResult(null);
     setSelectedActions({});
     setError(null);
@@ -294,15 +318,39 @@ export function DisclosureDiscoveryPanel({
     isUnconfiguredActionable,
   ).length;
 
-  const allUnconfiguredSelected =
-    actionableUnconfiguredItems.length > 0 &&
-    actionableUnconfiguredItems.every((item) => itemKey(item) in selectedActions);
+  const remainingCapacity = Math.max(
+    0,
+    MAX_DISCOVERY_APPLY_ITEMS - selectedEntries.length,
+  );
+  const unselectedUnconfiguredCount =
+    actionableUnconfiguredItems.length - selectedUnconfiguredCount;
+  const addableUnconfiguredCount = Math.min(
+    unselectedUnconfiguredCount,
+    remainingCapacity,
+  );
+  const maxSelectableUnconfigured = Math.min(
+    actionableUnconfiguredItems.length,
+    Math.max(0, MAX_DISCOVERY_APPLY_ITEMS - selectedExposedCount),
+  );
+  const shouldClearUnconfigured =
+    selectedUnconfiguredCount > 0 && addableUnconfiguredCount === 0;
 
   function handleToggleAllUnconfigured() {
     if (scanning || applying || actionableUnconfiguredItems.length === 0) return;
     setSelectedActions((prev) => {
       const next = { ...prev };
-      if (allUnconfiguredSelected) {
+      const currentSelectedUnconfigured = actionableUnconfiguredItems.filter(
+        (item) => itemKey(item) in prev,
+      ).length;
+      const currentRemaining = Math.max(
+        0,
+        MAX_DISCOVERY_APPLY_ITEMS - Object.keys(prev).length,
+      );
+      const currentAddable = Math.min(
+        actionableUnconfiguredItems.length - currentSelectedUnconfigured,
+        currentRemaining,
+      );
+      if (currentSelectedUnconfigured > 0 && currentAddable === 0) {
         for (const item of actionableUnconfiguredItems) {
           delete next[itemKey(item)];
         }
@@ -320,7 +368,13 @@ export function DisclosureDiscoveryPanel({
   }
 
   async function handleApplyTightening() {
-    if (!scanResult || selectedEntries.length === 0 || applying || scanning) {
+    if (
+      !scanResult ||
+      selectedEntries.length === 0 ||
+      applying ||
+      scanning ||
+      staleConflict
+    ) {
       return;
     }
     const epoch = scopeEpochRef.current;
@@ -349,7 +403,7 @@ export function DisclosureDiscoveryPanel({
       });
       if (!mountedRef.current || epoch !== scopeEpochRef.current) return;
       const createdMasked = result.createdMaskedCount ?? 0;
-      const total = result.totalAppliedCount ?? result.totalTightenedCount;
+      const total = result.totalTightenedCount;
       setSuccessMessage(
         createdMasked > 0
           ? t("applySuccessWithCreated", {
@@ -575,15 +629,26 @@ export function DisclosureDiscoveryPanel({
                   variant="outline"
                   size="xs"
                   data-testid="discovery-select-all-unconfigured"
-                  disabled={scanning || applying}
+                  disabled={
+                    scanning ||
+                    applying ||
+                    (addableUnconfiguredCount === 0 &&
+                      selectedUnconfiguredCount === 0)
+                  }
                   onClick={handleToggleAllUnconfigured}
                 >
                   <ShieldPlus className="mr-1 size-3" aria-hidden />
-                  {allUnconfiguredSelected
+                  {shouldClearUnconfigured
                     ? t("deselectAllUnconfigured")
-                    : t("selectAllUnconfigured", {
-                        count: actionableUnconfiguredItems.length,
-                      })}
+                    : maxSelectableUnconfigured <
+                        actionableUnconfiguredItems.length
+                      ? t("selectBlockedUpToCap", {
+                          count: maxSelectableUnconfigured,
+                          total: actionableUnconfiguredItems.length,
+                        })
+                      : t("selectAllUnconfigured", {
+                          count: actionableUnconfiguredItems.length,
+                        })}
                 </Button>
               ) : null}
             </div>
@@ -617,7 +682,7 @@ export function DisclosureDiscoveryPanel({
                       !checked &&
                       Object.keys(selectedActions).length >=
                         MAX_DISCOVERY_APPLY_ITEMS;
-                    const noteAssisted = isBusinessNoteAssisted(item);
+                    const provenanceSource = resolveProvenanceSource(item);
                     const noteText = getBusinessNoteText(item);
                     const tags = item.tags ?? [];
 
@@ -654,7 +719,7 @@ export function DisclosureDiscoveryPanel({
                             <span className="text-muted-foreground">
                               ({item.category} · {item.confidence})
                             </span>
-                            {noteAssisted ? (
+                            {provenanceSource === "business_note" ? (
                               <Badge
                                 variant="outline"
                                 data-testid={`discovery-business-note-badge-${item.objectName}-${item.columnName}`}
@@ -665,6 +730,18 @@ export function DisclosureDiscoveryPanel({
                                   aria-hidden
                                 />
                                 {t("businessNoteBadge")}
+                              </Badge>
+                            ) : provenanceSource === "tag" ? (
+                              <Badge
+                                variant="outline"
+                                data-testid={`discovery-tag-badge-${item.objectName}-${item.columnName}`}
+                                className="inline-flex items-center gap-1 border-indigo-500/40 bg-indigo-500/10 px-1.5 py-0 text-[10px] font-medium text-indigo-700 dark:text-indigo-300"
+                              >
+                                <Tag
+                                  className="size-2.5 shrink-0"
+                                  aria-hidden
+                                />
+                                {t("tagMatchBadge")}
                               </Badge>
                             ) : null}
                           </div>
@@ -781,7 +858,12 @@ export function DisclosureDiscoveryPanel({
                 type="button"
                 variant={selectedExposedCount > 0 ? "destructive" : "default"}
                 data-testid="disclosure-discovery-apply-button"
-                disabled={selectedEntries.length === 0 || applying || scanning}
+                disabled={
+                  selectedEntries.length === 0 ||
+                  applying ||
+                  scanning ||
+                  staleConflict
+                }
                 onClick={() => void handleApplyTightening()}
               >
                 {applyButtonLabel}

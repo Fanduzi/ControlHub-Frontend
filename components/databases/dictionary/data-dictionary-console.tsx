@@ -380,10 +380,17 @@ export function DataDictionaryConsole() {
   );
   const [targetsReloadNonce, setTargetsReloadNonce] = useState(0);
   const [pinnedTargetId, setPinnedTargetId] = useState<number | null>(
-    urlTab === "er" && urlTargetId ? urlTargetId : null,
+    (urlTab === "er" || urlTab === "pii") && urlTargetId ? urlTargetId : null,
+  );
+  const [piiPinnedTargetId, setPiiPinnedTargetId] = useState<number | null>(
+    urlTab === "pii" && urlTargetId ? urlTargetId : null,
   );
   const [targetResolutionStatus, setTargetResolutionStatus] =
-    useState<TargetResolutionStatus>("idle");
+    useState<TargetResolutionStatus>(
+      (urlTab === "er" || urlTab === "pii") && urlTargetId
+        ? "resolving"
+        : "idle",
+    );
   const [targetResolutionError, setTargetResolutionError] =
     useState<ErrorDescriptor | null>(null);
   const [targetResolutionNonce, setTargetResolutionNonce] = useState(0);
@@ -676,36 +683,43 @@ export function DataDictionaryConsole() {
     return () => controller.abort();
   }, [targetsReloadNonce]);
 
-  // Resolve an explicitly pinned ER targetId (URL, favorite, or inspector jump)
+  // Resolve an explicitly pinned ER or PII targetId (URL, favorite, or inspector jump)
   // via getQueryTargets({ targetId }) whenever it is absent from the first page.
   useEffect(() => {
-    if (activeTab !== "er") return;
-    if (erTargetId <= 0) {
+    const targetIdToResolve =
+      activeTab === "er"
+        ? erTargetId
+        : activeTab === "pii" && role === "admin"
+          ? (piiPinnedTargetId ?? 0)
+          : 0;
+    if (targetIdToResolve <= 0) {
       setTargetResolutionStatus("idle");
       setTargetResolutionError(null);
       return;
     }
-    const existing = targetById.get(erTargetId);
+    const existing = targetById.get(targetIdToResolve);
     if (existing) {
       setTargetResolutionStatus(
         isEREligibleTarget(existing) ? "resolved" : "unavailable",
       );
       setTargetResolutionError(null);
-      const pinned = pinnedErSelectionRef.current;
-      if (pinned && pinned.targetId === erTargetId) {
-        const nextDb =
-          pinned.database || defaultDatabaseForTarget(existing);
-        if (nextDb) {
-          setErDatabase((cur) => cur || nextDb);
-        }
-        if (isPostgresEngine(existing.connectionContext.engine)) {
-          const nextSchema =
-            pinned.schema || defaultSchemaForTarget(existing, nextDb);
-          if (nextSchema) {
-            setErSchema((cur) => cur || nextSchema);
+      if (activeTab === "er") {
+        const pinned = pinnedErSelectionRef.current;
+        if (pinned && pinned.targetId === targetIdToResolve) {
+          const nextDb =
+            pinned.database || defaultDatabaseForTarget(existing);
+          if (nextDb) {
+            setErDatabase((cur) => cur || nextDb);
           }
-        } else {
-          setErSchema("");
+          if (isPostgresEngine(existing.connectionContext.engine)) {
+            const nextSchema =
+              pinned.schema || defaultSchemaForTarget(existing, nextDb);
+            if (nextSchema) {
+              setErSchema((cur) => cur || nextSchema);
+            }
+          } else {
+            setErSchema("");
+          }
         }
       }
       return;
@@ -720,32 +734,34 @@ export function DataDictionaryConsole() {
     setTargetResolutionStatus("resolving");
     setTargetResolutionError(null);
     void getQueryTargets(
-      { targetId: erTargetId },
+      { targetId: targetIdToResolve },
       { signal: controller.signal },
     )
       .then((res) => {
         if (controller.signal.aborted) return;
         const found = (res.items ?? []).find(
-          (item) => item.resourceId === erTargetId,
+          (item) => item.resourceId === targetIdToResolve,
         );
         if (found && isEREligibleTarget(found)) {
           setTargets((prev) => mergeTargetIntoList(prev, found));
-          const pinned = pinnedErSelectionRef.current;
-          const nextDb =
-            (pinned?.targetId === erTargetId ? pinned.database : "") ||
-            defaultDatabaseForTarget(found);
-          if (nextDb) {
-            setErDatabase((cur) => cur || nextDb);
-          }
-          if (isPostgresEngine(found.connectionContext.engine)) {
-            const nextSchema =
-              (pinned?.targetId === erTargetId ? pinned.schema : "") ||
-              defaultSchemaForTarget(found, nextDb);
-            if (nextSchema) {
-              setErSchema((cur) => cur || nextSchema);
+          if (activeTab === "er") {
+            const pinned = pinnedErSelectionRef.current;
+            const nextDb =
+              (pinned?.targetId === targetIdToResolve ? pinned.database : "") ||
+              defaultDatabaseForTarget(found);
+            if (nextDb) {
+              setErDatabase((cur) => cur || nextDb);
             }
-          } else {
-            setErSchema("");
+            if (isPostgresEngine(found.connectionContext.engine)) {
+              const nextSchema =
+                (pinned?.targetId === targetIdToResolve ? pinned.schema : "") ||
+                defaultSchemaForTarget(found, nextDb);
+              if (nextSchema) {
+                setErSchema((cur) => cur || nextSchema);
+              }
+            } else {
+              setErSchema("");
+            }
           }
           setTargetResolutionStatus("resolved");
         } else {
@@ -762,6 +778,8 @@ export function DataDictionaryConsole() {
   }, [
     activeTab,
     erTargetId,
+    piiPinnedTargetId,
+    role,
     targetById,
     targetsLoading,
     targetResolutionNonce,
@@ -1041,11 +1059,25 @@ export function DataDictionaryConsole() {
 
     if (urlTab === "pii") {
       autoSelectUrlItemRef.current = null;
+      if (urlTargetId) {
+        pinnedTargetIdRef.current = urlTargetId;
+        setPinnedTargetId(urlTargetId);
+        setPiiPinnedTargetId(urlTargetId);
+        if (!targetByIdRef.current.has(urlTargetId)) {
+          setTargetResolutionStatus("resolving");
+          setTargetResolutionError(null);
+        }
+      } else {
+        pinnedTargetIdRef.current = null;
+        setPinnedTargetId(null);
+        setPiiPinnedTargetId(null);
+      }
       return;
     }
 
     if (urlTab === "er") {
       autoSelectUrlItemRef.current = null;
+      setPiiPinnedTargetId(null);
       if (urlTargetId) {
         const target = targetByIdRef.current.get(urlTargetId);
         const nextDb = urlDatabase || defaultDatabaseForTarget(target);
@@ -1083,6 +1115,7 @@ export function DataDictionaryConsole() {
     }
 
     // Tab === "search"
+    setPiiPinnedTargetId(null);
     const desiredSelection =
       urlTargetId && urlDatabase && urlTable
         ? {
@@ -1231,6 +1264,15 @@ export function DataDictionaryConsole() {
 
   const handleTabChange = useCallback(
     (nextTab: DictionaryTab) => {
+      if (nextTab === "pii" && pinnedTargetIdRef.current) {
+        setPiiPinnedTargetId(pinnedTargetIdRef.current);
+      } else if (
+        nextTab === "er" &&
+        pinnedTargetIdRef.current &&
+        erTargetId <= 0
+      ) {
+        setErTargetId(pinnedTargetIdRef.current);
+      }
       setActiveTab(nextTab);
       const params = new URLSearchParams(searchParams.toString());
       params.set("tab", nextTab);
@@ -1238,7 +1280,7 @@ export function DataDictionaryConsole() {
       prevUrlNavKeyRef.current = nextQs;
       router.replace(`/databases/dictionary?${nextQs}`);
     },
-    [router, searchParams],
+    [erTargetId, router, searchParams],
   );
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
@@ -1461,30 +1503,56 @@ export function DataDictionaryConsole() {
       table?: string;
     }) => {
       const target = targetById.get(input.targetId);
+      const trimmedDatabase = input.database.trim();
       const nextSchema =
         input.schema?.trim() ||
         (target && isPostgresEngine(target.connectionContext.engine)
-          ? defaultSchemaForTarget(target, input.database)
+          ? defaultSchemaForTarget(target, trimmedDatabase)
           : "");
+      const trimmedTable = input.table?.trim() ?? "";
       pinnedTargetIdRef.current = input.targetId;
       setPinnedTargetId(input.targetId);
+      setPiiPinnedTargetId(null);
       pinnedErSelectionRef.current = {
         targetId: input.targetId,
-        database: input.database,
+        database: trimmedDatabase,
         schema: nextSchema,
       };
       setErTargetId(input.targetId);
-      setErDatabase(input.database);
+      setErDatabase(trimmedDatabase);
       setErSchema(nextSchema);
-      setHighlightedTable(input.table ?? null);
-      setFocusedTables(input.table ? [input.table] : []);
+      setHighlightedTable(trimmedTable || null);
+      setFocusedTables(trimmedTable ? [trimmedTable] : []);
       setSelectedEdgeId(null);
       setErGraph(null);
       setErError(null);
       setErHandoffError(false);
       setActiveTab("er");
+
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", "er");
+      params.set("targetId", String(input.targetId));
+      if (trimmedDatabase) {
+        params.set("database", trimmedDatabase);
+      } else {
+        params.delete("database");
+      }
+      if (nextSchema) {
+        params.set("schema", nextSchema);
+      } else {
+        params.delete("schema");
+      }
+      if (trimmedTable) {
+        params.set("table", trimmedTable);
+      } else {
+        params.delete("table");
+      }
+      params.delete("column");
+      const nextQs = params.toString();
+      prevUrlNavKeyRef.current = nextQs;
+      router.replace(`/databases/dictionary?${nextQs}`);
     },
-    [targetById],
+    [router, searchParams, targetById],
   );
 
   // Business note tags helpers
@@ -4054,6 +4122,25 @@ export function DataDictionaryConsole() {
                   ? erTargetId
                   : undefined
             }
+            pinnedTargetId={piiPinnedTargetId}
+            pinnedTargetStatus={targetResolutionStatus}
+            pinnedTargetErrorMessage={renderDescriptorMessage(
+              targetResolutionError,
+              piiPinnedTargetId
+                ? t("pii.pinnedTargetLoadError", {
+                    targetId: piiPinnedTargetId,
+                  })
+                : t("er.targetsLoadError"),
+              tErrors,
+            )}
+            onRetryPinnedTarget={() => setTargetResolutionNonce((n) => n + 1)}
+            onClearPinnedTarget={() => {
+              pinnedTargetIdRef.current = null;
+              setPinnedTargetId(null);
+              setPiiPinnedTargetId(null);
+              setTargetResolutionStatus("idle");
+              setTargetResolutionError(null);
+            }}
             initialDatabase={
               urlTab === "pii" ? urlDatabase || undefined : undefined
             }

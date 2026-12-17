@@ -7271,6 +7271,8 @@
         "healthy": "健康",
         "warning": "告警",
         "critical": "严重",
+        "unreachable": "不可达",
+        "noSnapshot": "暂无快照",
         "openIncidents": "未关闭事故"
       },
       "pendingApprovals": {
@@ -7283,7 +7285,9 @@
       },
       "degradedTargets": {
         "title": "重点退化数据库实例",
-        "empty": "当前作用域内全部受管数据库均处于健康状态，无退化实例。"
+        "empty": "当前作用域内全部受管数据库均处于健康状态，无退化实例。",
+        "noTargets": "当前作用域内暂未配置受管数据库诊断目标。",
+        "incompleteTelemetry": "暂无已报告的退化实例，但舰队健康遥测不完整（健康 {healthy}/{total} · 不可达 {unreachable} · 暂无快照 {noSnapshot}）。"
       },
       "targetStatus": {
         "healthy": "健康",
@@ -8928,6 +8932,7 @@
     "stateAlreadyMasked": "已脱敏",
     "stateUnconfiguredBlocked": "默认阻断",
     "businessNoteBadge": "来自业务备注",
+    "tagMatchBadge": "来自标签",
     "actionTightenMasked": "收紧为脱敏不可复制",
     "actionDeletePolicy": "删除策略（恢复默认阻断）",
     "actionCreateMasked": "新建脱敏策略 (masked_no_copy)",
@@ -8943,6 +8948,7 @@
     "unconfiguredBlockedHint": "发现 {count} 个高敏列尚未配置披露策略，查询时将保持默认阻断（fail-closed）。如需开放该表查询，请点击上方「浏览表结构」将其批量设为脱敏不可复制。",
     "unconfiguredActionableHint": "发现 {count} 个尚未配置策略的敏感列（当前默认阻断）。可直接勾选或点击右侧按钮一键批量设为脱敏（masked_no_copy），让研发在脱敏视图下安全查询。",
     "selectAllUnconfigured": "一键全选默认阻断列为脱敏（{count}）",
+    "selectBlockedUpToCap": "选择可提交的默认阻断列（{count} / {total}）",
     "deselectAllUnconfigured": "取消全选默认阻断列",
     "selectionSummary": "已选：收紧明文 {tightened} 项 · 新建脱敏 {created} 项",
     "selectionEmptyHint": "请至少勾选一个敏感列后再应用脱敏或收紧策略。",
@@ -10092,6 +10098,10 @@
       "selectTargetPlaceholder": "选择支持 PII 发现的 SQL 目标",
       "openDisclosureSettings": "完整披露策略管理",
       "loadingTargets": "正在加载受管 SQL 目标库...",
+      "resolvingTarget": "正在定位目标 #{targetId}...",
+      "pinnedTargetUnavailableTitle": "指定的目标实例不可用",
+      "pinnedTargetUnavailableDescription": "未找到目标 #{targetId} 或该目标不支持敏感字段自动发现，请在上方选择其他 SQL 目标实例。",
+      "pinnedTargetLoadError": "加载目标 #{targetId} 失败。",
       "noTargetsTitle": "暂无支持敏感字段发现的 SQL 目标",
       "noTargetsDescription": "请先配置 MySQL、MariaDB、TiDB 或 PostgreSQL 查询目标，即可在线扫描并一键脱敏敏感字段。"
     }

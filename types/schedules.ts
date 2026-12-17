@@ -167,72 +167,60 @@ export type ScheduledJobTriggerResponse = {
   claimableAt: string;
 };
 
+export interface DBHealthDigestFleetHealth {
+  totalTargets: number;
+  healthyCount: number;
+  warningCount: number;
+  criticalCount: number;
+  unreachableCount: number;
+  noSnapshotCount: number;
+}
+
 export interface DBHealthDigestTargetItem {
-  databaseId?: number;
-  resourceId?: number;
-  databaseName?: string;
-  displayName?: string;
+  resourceId: number;
+  displayName: string;
   engine: string;
-  environment?: string;
   environmentName?: string;
-  status: "healthy" | "warning" | "critical" | "unreachable";
-  summary?: string;
-  replicationLagSec?: number | null;
-  replicationLagMs?: number | null;
-  blockedSessions?: number | null;
-  maxLockWaitMs?: number | null;
-  xidWraparoundPct?: number | null;
-  pgXidFreezeRatioPct?: number | null;
-  deadlockCount?: number | null;
-  deadlockDelta?: number | null;
-  capturedAt?: string | null;
+  status: "warning" | "critical" | "unreachable";
+  replicationLagMs?: number;
+  blockedSessions?: number;
+  maxLockWaitMs?: number;
+  deadlockDelta?: number;
+  pgXidFreezeRatioPct?: number;
+  capturedAt?: string;
 }
 
 export interface DBHealthDigestSlowQueryItem {
-  databaseId?: number;
-  resourceId?: number;
-  databaseName?: string;
-  displayName?: string;
-  engine?: string;
-  schemaName?: string;
-  fingerprint?: string;
-  digest?: string;
+  resourceId: number;
+  displayName: string;
+  engine: string;
+  schemaName: string;
+  digest: string;
   digestPreview?: string;
-  avgDurationMs?: number;
-  avgLatencyMs?: number;
-  totalLatencyMs?: number;
-  maxLatencyMs?: number;
-  deltaTotalLatencyMs?: number | null;
-  executionCount?: number;
-  countStar?: number;
-  fullScanCount?: number;
-  capturedAt?: string;
+  countStar: number;
+  totalLatencyMs: number;
+  avgLatencyMs: number;
+  maxLatencyMs: number;
+  deltaTotalLatencyMs?: number;
+  fullScanCount: number;
+  capturedAt: string;
+}
+
+export interface DBHealthDigestPendingApprovals {
+  pendingChanges: number;
+  pendingDataExports: number;
+  pendingQueryAccessRequests: number;
+  pendingDisclosureReveals: number;
+  totalPending: number;
 }
 
 export interface DBHealthDigestSummary {
   generatedAt: string;
-  lookbackHours?: number;
-  fleetHealth: {
-    totalTargets: number;
-    healthyCount: number;
-    warningCount: number;
-    criticalCount: number;
-    unreachableCount?: number;
-    noSnapshotCount?: number;
-  };
+  lookbackHours: number;
+  fleetHealth: DBHealthDigestFleetHealth;
   topDegradedTargets: DBHealthDigestTargetItem[];
   topSlowQueries: DBHealthDigestSlowQueryItem[];
-  pendingApprovals: {
-    changes?: number;
-    dataExports?: number;
-    queryAccessRequests?: number;
-    disclosureReveals?: number;
-    pendingChanges?: number;
-    pendingDataExports?: number;
-    pendingQueryAccessRequests?: number;
-    pendingDisclosureReveals?: number;
-    totalPending?: number;
-  };
+  pendingApprovals: DBHealthDigestPendingApprovals;
   openIncidentsCount: number;
   markdownPreview: string;
 }

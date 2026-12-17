@@ -7271,6 +7271,8 @@
         "healthy": "Healthy",
         "warning": "Warning",
         "critical": "Critical",
+        "unreachable": "Unreachable",
+        "noSnapshot": "No Snapshot",
         "openIncidents": "Open Incidents"
       },
       "pendingApprovals": {
@@ -7283,7 +7285,9 @@
       },
       "degradedTargets": {
         "title": "Top Degraded Targets",
-        "empty": "All governed database targets in your scope are healthy."
+        "empty": "All governed database targets in your scope are healthy.",
+        "noTargets": "No governed database targets are configured in your scope.",
+        "incompleteTelemetry": "No degraded targets listed, but health telemetry is incomplete ({healthy}/{total} healthy · {unreachable} unreachable · {noSnapshot} without snapshot)."
       },
       "targetStatus": {
         "healthy": "Healthy",
@@ -8928,6 +8932,7 @@
     "stateAlreadyMasked": "Already masked",
     "stateUnconfiguredBlocked": "Blocked by default",
     "businessNoteBadge": "From Business Note",
+    "tagMatchBadge": "From Tag",
     "actionTightenMasked": "Tighten to masked_no_copy",
     "actionDeletePolicy": "Delete policy (fail-closed blocked)",
     "actionCreateMasked": "Create masked_no_copy",
@@ -8943,6 +8948,7 @@
     "unconfiguredBlockedHint": "{count} sensitive column(s) currently have no policy and remain fail-closed blocked in queries. Use \"Browse schema\" above to bulk-configure them as Masked (no copy) if operators need to inspect those tables.",
     "unconfiguredActionableHint": "{count} sensitive column(s) currently have no policy (blocked by default). Select them below or use the quick button to bulk-create masked_no_copy policies so developers can query safely with masked values.",
     "selectAllUnconfigured": "Select all blocked for masking ({count})",
+    "selectBlockedUpToCap": "Select blocked for masking ({count} / {total})",
     "deselectAllUnconfigured": "Deselect blocked columns",
     "selectionSummary": "Selected: {tightened} raw tightened · {created} newly masked",
     "selectionEmptyHint": "Select at least one sensitive column to apply masking or tightening.",
@@ -10092,6 +10098,10 @@
       "selectTargetPlaceholder": "Select an eligible SQL target",
       "openDisclosureSettings": "Full Disclosure Settings",
       "loadingTargets": "Loading governed SQL targets...",
+      "resolvingTarget": "Resolving target #{targetId}...",
+      "pinnedTargetUnavailableTitle": "Requested target is unavailable",
+      "pinnedTargetUnavailableDescription": "Target #{targetId} could not be found or is not eligible for PII discovery. Select another SQL target above.",
+      "pinnedTargetLoadError": "Failed to resolve target #{targetId}.",
       "noTargetsTitle": "No eligible SQL targets available",
       "noTargetsDescription": "Configure a MySQL, MariaDB, TiDB, or PostgreSQL query target to scan for sensitive columns and apply one-click masking."
     }

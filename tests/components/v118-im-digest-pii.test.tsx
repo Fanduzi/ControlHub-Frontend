@@ -19,6 +19,7 @@ const {
   listFavoriteTablesMock,
   listCatalogNotesMock,
   searchDataDictionaryMock,
+  getDatabaseERGraphMock,
 } = vi.hoisted(() => ({
   routerPushMock: vi.fn(),
   routerReplaceMock: vi.fn(),
@@ -34,6 +35,7 @@ const {
   listFavoriteTablesMock: vi.fn(),
   listCatalogNotesMock: vi.fn(),
   searchDataDictionaryMock: vi.fn(),
+  getDatabaseERGraphMock: vi.fn(),
 }));
 
 let currentSearchParams = new URLSearchParams();
@@ -134,12 +136,34 @@ vi.mock("@/services/data-dictionary", () => ({
   removeFavoriteTable: vi.fn(),
   upsertCatalogNote: vi.fn(),
   deleteCatalogNote: vi.fn(),
-  getDatabaseERGraph: vi.fn(),
+  getDatabaseERGraph: getDatabaseERGraphMock,
+}));
+
+vi.mock("next-themes", () => ({
+  useTheme: () => ({ resolvedTheme: "light", theme: "light", setTheme: vi.fn() }),
+}));
+
+vi.mock("@xyflow/react", () => ({
+  ReactFlow: ({ nodes }: { nodes?: Array<{ id: string }> }) => (
+    <div data-testid="react-flow-mock">
+      {(nodes ?? []).map((n) => (
+        <span key={n.id} data-testid={`er-node-${n.id}`}>
+          {n.id}
+        </span>
+      ))}
+    </div>
+  ),
+  Background: () => null,
+  Controls: () => null,
+  MiniMap: () => null,
+  Handle: () => null,
+  MarkerType: { ArrowClosed: "arrowclosed" },
+  Position: { Left: "left", Right: "right" },
 }));
 
 vi.mock("@/services/query-schema", () => ({
-  getSchemaDatabases: vi.fn().mockResolvedValue({ databases: [] }),
-  getSchemaSchemas: vi.fn().mockResolvedValue({ schemas: [] }),
+  getSchemaDatabases: vi.fn().mockResolvedValue({ items: [] }),
+  getSchemaSchemas: vi.fn().mockResolvedValue({ items: [] }),
 }));
 
 import { DataDictionaryConsole } from "@/components/databases/dictionary/data-dictionary-console";
@@ -155,6 +179,10 @@ import { ApiError } from "@/services/api-client";
 import { FALLBACK_RELEASE_TAG } from "@/services/agent-bridge";
 import type { QueryTarget } from "@/types/query-target";
 import type { DBHealthDigestSummary } from "@/types/schedules";
+import {
+  GOVERNANCE_WEBHOOK_EVENTS,
+  IM_INTERACTIVE_APPROVAL_WEBHOOK_EVENTS,
+} from "@/types/webhook";
 
 function makeTarget(id = 12, name = "prod-mysql-1", db = "orders_db"): QueryTarget {
   return {
@@ -185,6 +213,40 @@ function makeTarget(id = 12, name = "prod-mysql-1", db = "orders_db"): QueryTarg
         enabled: true,
       },
     ],
+  } as unknown as QueryTarget;
+}
+
+function makePgTarget(
+  id: number,
+  name: string,
+  connections: Array<{
+    id: number;
+    database: string;
+    defaultSchema: string;
+    enabled: boolean;
+  }>,
+): QueryTarget {
+  return {
+    resourceId: id,
+    displayName: name,
+    readiness: "ready",
+    readinessSummary: "ready",
+    capability: {
+      queryKind: "sql",
+      supportsMultiDatabase: true,
+      supportsSchemaSelector: true,
+      supportsExplain: true,
+      supportsExport: true,
+    },
+    connectionContext: {
+      engine: "postgresql",
+      environment: "production",
+      environmentTier: "production",
+      host: "10.0.0.50",
+      port: 5432,
+      database: connections.find((c) => c.enabled)?.database ?? "",
+    },
+    connections,
   } as unknown as QueryTarget;
 }
 
@@ -226,6 +288,7 @@ const SAMPLE_DIGEST: DBHealthDigestSummary = {
     warningCount: 2,
     criticalCount: 1,
     unreachableCount: 0,
+    noSnapshotCount: 0,
   },
   topDegradedTargets: [
     {
@@ -234,19 +297,19 @@ const SAMPLE_DIGEST: DBHealthDigestSummary = {
       engine: "mysql",
       environmentName: "Production",
       status: "critical",
-      summary: "Replication lag 18.5s and 2 deadlocks",
       replicationLagMs: 18500,
       maxLockWaitMs: 4200,
       deadlockDelta: 2,
+      capturedAt: "2026-12-17T08:55:00Z",
     },
     {
-      databaseId: 102,
-      databaseName: "analytics-pg-1",
+      resourceId: 102,
+      displayName: "analytics-pg-1",
       engine: "postgresql",
-      environment: "Staging",
+      environmentName: "Staging",
       status: "warning",
-      summary: "XID wraparound approaching threshold",
-      xidWraparoundPct: 68.4,
+      pgXidFreezeRatioPct: 68.4,
+      capturedAt: "2026-12-17T08:55:00Z",
     },
   ],
   topSlowQueries: [
@@ -258,7 +321,11 @@ const SAMPLE_DIGEST: DBHealthDigestSummary = {
       digest: "abc123",
       digestPreview: "SELECT * FROM orders WHERE customer_id = ? ORDER BY created_at DESC",
       countStar: 420,
+      totalLatencyMs: 609000,
       avgLatencyMs: 1450,
+      maxLatencyMs: 3200,
+      fullScanCount: 12,
+      capturedAt: "2026-12-17T08:55:00Z",
     },
   ],
   pendingApprovals: {
@@ -296,6 +363,22 @@ describe("v1.18.0 Release — Daily DB Health Digest, IM Approval Webhooks, and 
       checkedTargets: 1,
       targetLimit: 20,
       skippedTargets: [],
+    });
+    getDatabaseERGraphMock.mockResolvedValue({
+      targetId: 12,
+      database: "orders_db",
+      schema: "",
+      engine: "mysql",
+      truncated: false,
+      totalTables: 1,
+      nodes: [
+        {
+          table: "orders",
+          columns: [],
+          isFavorite: true,
+        },
+      ],
+      edges: [],
     });
     getQueryTargetsMock.mockResolvedValue({
       items: [makeTarget(12, "prod-mysql-1", "orders_db")],
@@ -816,17 +899,24 @@ describe("v1.18.0 Release — Daily DB Health Digest, IM Approval Webhooks, and 
         screen.getByTestId("discovery-check-customers-ext_1"),
       ).toBeChecked();
 
-      // First apply hits 409 stale snapshot -> surfaces Re-scan recovery button
+      // First apply hits 409 stale snapshot -> surfaces Re-scan recovery button & disables Apply
       await user.click(screen.getByTestId("disclosure-discovery-apply-button"));
       expect(
         await screen.findByTestId("disclosure-discovery-rescan-button"),
       ).toBeInTheDocument();
+      expect(
+        screen.getByTestId("disclosure-discovery-apply-button"),
+      ).toBeDisabled();
+      expect(applyDisclosureDiscoveryTighteningMock).toHaveBeenCalledTimes(1);
 
       // Re-scan recovers cleanly, then batch-apply both exposed_raw & unconfigured_blocked
       await user.click(screen.getByTestId("disclosure-discovery-rescan-button"));
       await waitFor(() =>
         expect(discoverSensitiveDisclosureColumnsMock).toHaveBeenCalledTimes(2),
       );
+      expect(
+        screen.getByTestId("disclosure-discovery-apply-button"),
+      ).toBeEnabled();
 
       await user.click(screen.getByTestId("discovery-select-all-unconfigured"));
       await user.click(screen.getByTestId("disclosure-discovery-apply-button"));
@@ -856,10 +946,636 @@ describe("v1.18.0 Release — Daily DB Health Digest, IM Approval Webhooks, and 
         await screen.findByTestId("disclosure-discovery-success"),
       ).toHaveTextContent("1 条新建脱敏");
     });
+
+    it("uses collision-proof row identity so PostgreSQL identifiers containing '::' never collide on check or apply", async () => {
+      const user = userEvent.setup();
+      const consoleErrorSpy = vi
+        .spyOn(console, "error")
+        .mockImplementation(() => {});
+      try {
+        const sha = "d".repeat(64);
+        discoverSensitiveDisclosureColumnsMock
+          .mockResolvedValueOnce({
+            ruleVersion: "v1.18",
+            targetResourceId: 55,
+            engine: "postgresql",
+            databaseName: "warehouse",
+            schemaName: "analytics",
+            truncated: false,
+            scanSha256: sha,
+            summary: {
+              scannedTables: 2,
+              scannedColumns: 10,
+              sensitiveColumns: 2,
+              exposedRawCount: 0,
+              unconfiguredBlockedCount: 2,
+              alreadyMaskedCount: 0,
+              actionableExposedRawCount: 0,
+              businessNoteMatchedCount: 2,
+            },
+            items: [
+              {
+                objectName: "users",
+                columnName: "alt::email",
+                dataType: "text",
+                ruleId: "pii.email",
+                category: "pii",
+                confidence: "high",
+                reason: "matched note",
+                matchSource: "business_note",
+                businessNote: "alternate email",
+                policyState: "unconfigured_blocked",
+                currentPolicyId: null,
+                currentMode: "blocked",
+                actionable: true,
+                allowedActions: ["tighten_to_masked"],
+                recommendedAction: "tighten_to_masked",
+              },
+              {
+                objectName: "users::alt",
+                columnName: "email",
+                dataType: "text",
+                ruleId: "pii.email",
+                category: "pii",
+                confidence: "high",
+                reason: "matched note",
+                matchSource: "business_note",
+                businessNote: "legacy email",
+                policyState: "unconfigured_blocked",
+                currentPolicyId: null,
+                currentMode: "blocked",
+                actionable: true,
+                allowedActions: ["tighten_to_masked"],
+                recommendedAction: "tighten_to_masked",
+              },
+            ],
+          })
+          .mockResolvedValueOnce({
+            ruleVersion: "v1.18",
+            targetResourceId: 55,
+            engine: "postgresql",
+            databaseName: "warehouse",
+            schemaName: "analytics",
+            truncated: false,
+            scanSha256: "e".repeat(64),
+            summary: {
+              scannedTables: 2,
+              scannedColumns: 10,
+              sensitiveColumns: 2,
+              exposedRawCount: 0,
+              unconfiguredBlockedCount: 1,
+              alreadyMaskedCount: 1,
+              actionableExposedRawCount: 0,
+            },
+            items: [],
+          });
+        applyDisclosureDiscoveryTighteningMock.mockResolvedValueOnce({
+          updatedToMaskedCount: 0,
+          createdMaskedCount: 1,
+          deletedPolicyCount: 0,
+          totalTightenedCount: 1,
+        });
+
+        const pgTarget = makePgTarget(55, "pg-analytics", [
+          { id: 1, database: "warehouse", defaultSchema: "analytics", enabled: true },
+        ]);
+        renderWithApp(
+          <DisclosureDiscoveryPanel target={pgTarget} onTightened={vi.fn()} />,
+        );
+
+        await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+        await screen.findByTestId("disclosure-discovery-results");
+
+        const firstCheck = screen.getByTestId("discovery-check-users-alt::email");
+        const secondCheck = screen.getByTestId("discovery-check-users::alt-email");
+        expect(firstCheck).not.toBeChecked();
+        expect(secondCheck).not.toBeChecked();
+
+        await user.click(firstCheck);
+        expect(firstCheck).toBeChecked();
+        expect(secondCheck).not.toBeChecked();
+
+        await user.click(screen.getByTestId("disclosure-discovery-apply-button"));
+        await waitFor(() => {
+          expect(applyDisclosureDiscoveryTighteningMock).toHaveBeenCalledWith({
+            targetResourceId: 55,
+            databaseName: "warehouse",
+            schemaName: "analytics",
+            expectedScanSha256: sha,
+            items: [
+              {
+                objectName: "users",
+                columnName: "alt::email",
+                action: "tighten_to_masked",
+              },
+            ],
+          });
+        });
+        const duplicateKeyWarnings = consoleErrorSpy.mock.calls.filter((args) =>
+          args.some((arg) => String(arg).includes("same key")),
+        );
+        expect(duplicateKeyWarnings).toHaveLength(0);
+      } finally {
+        consoleErrorSpy.mockRestore();
+      }
+    });
+
+    it("derives PostgreSQL default schema from the enabled connection matching the chosen database", async () => {
+      const user = userEvent.setup();
+      discoverSensitiveDisclosureColumnsMock.mockResolvedValue({
+        ruleVersion: "v1.18",
+        targetResourceId: 12,
+        engine: "postgresql",
+        databaseName: "warehouse",
+        schemaName: "analytics",
+        truncated: false,
+        scanSha256: "f".repeat(64),
+        summary: {
+          scannedTables: 1,
+          scannedColumns: 1,
+          sensitiveColumns: 0,
+          exposedRawCount: 0,
+          unconfiguredBlockedCount: 0,
+          alreadyMaskedCount: 0,
+          actionableExposedRawCount: 0,
+        },
+        items: [],
+      });
+
+      const pgTarget = makePgTarget(12, "pg-multi", [
+        { id: 1, database: "legacy_disabled", defaultSchema: "old", enabled: false },
+        { id: 2, database: "store", defaultSchema: "sales", enabled: true },
+        { id: 3, database: "warehouse", defaultSchema: "analytics", enabled: true },
+      ]);
+
+      const { unmount } = renderWithApp(
+        <DisclosureDiscoveryPanel
+          target={pgTarget}
+          initialDatabase="warehouse"
+          onTightened={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId("disclosure-discovery-db-input")).toHaveValue(
+        "warehouse",
+      );
+      expect(screen.getByTestId("disclosure-discovery-schema-input")).toHaveValue(
+        "analytics",
+      );
+
+      await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+      await waitFor(() => {
+        expect(discoverSensitiveDisclosureColumnsMock).toHaveBeenCalledWith({
+          targetResourceId: 12,
+          databaseName: "warehouse",
+          schemaName: "analytics",
+        });
+      });
+
+      unmount();
+
+      // Default database & schema skip disabled connection
+      const { unmount: unmount2 } = renderWithApp(
+        <DisclosureDiscoveryPanel target={pgTarget} onTightened={vi.fn()} />,
+      );
+      expect(screen.getByTestId("disclosure-discovery-db-input")).toHaveValue(
+        "store",
+      );
+      expect(screen.getByTestId("disclosure-discovery-schema-input")).toHaveValue(
+        "sales",
+      );
+      unmount2();
+
+      // Unknown database falls back to 'public', never inheriting disabled or another DB's schema
+      renderWithApp(
+        <DisclosureDiscoveryPanel
+          target={pgTarget}
+          initialDatabase="ad_hoc_db"
+          onTightened={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId("disclosure-discovery-schema-input")).toHaveValue(
+        "public",
+      );
+    });
+
+    it("honors wire matchSource strictly (business_note / singular tag) without crediting unrelated notes on column_name matches", async () => {
+      const user = userEvent.setup();
+      discoverSensitiveDisclosureColumnsMock.mockResolvedValueOnce({
+        ruleVersion: "v1.18",
+        targetResourceId: 12,
+        engine: "mysql",
+        databaseName: "orders_db",
+        truncated: false,
+        scanSha256: "1".repeat(64),
+        summary: {
+          scannedTables: 1,
+          scannedColumns: 3,
+          sensitiveColumns: 3,
+          exposedRawCount: 0,
+          unconfiguredBlockedCount: 3,
+          alreadyMaskedCount: 0,
+          actionableExposedRawCount: 0,
+          businessNoteMatchedCount: 2,
+        },
+        items: [
+          {
+            objectName: "users",
+            columnName: "email",
+            dataType: "varchar(128)",
+            ruleId: "pii.email",
+            category: "pii",
+            confidence: "high",
+            reason: "matched column name",
+            matchSource: "column_name",
+            businessNote: "Maintained by Finance",
+            tags: ["Finance"],
+            policyState: "unconfigured_blocked",
+            currentPolicyId: null,
+            currentMode: "blocked",
+            actionable: true,
+            allowedActions: ["tighten_to_masked"],
+            recommendedAction: "tighten_to_masked",
+          },
+          {
+            objectName: "users",
+            columnName: "ext_note",
+            dataType: "varchar(64)",
+            ruleId: "pii.id_card",
+            category: "pii",
+            confidence: "high",
+            reason: "matched business note",
+            matchSource: "business_note",
+            businessNote: "National ID",
+            policyState: "unconfigured_blocked",
+            currentPolicyId: null,
+            currentMode: "blocked",
+            actionable: true,
+            allowedActions: ["tighten_to_masked"],
+            recommendedAction: "tighten_to_masked",
+          },
+          {
+            objectName: "users",
+            columnName: "ext_tag",
+            dataType: "varchar(64)",
+            ruleId: "pii.phone",
+            category: "pii",
+            confidence: "medium",
+            reason: "matched tag",
+            matchSource: "tag",
+            tags: ["PII"],
+            policyState: "unconfigured_blocked",
+            currentPolicyId: null,
+            currentMode: "blocked",
+            actionable: true,
+            allowedActions: ["tighten_to_masked"],
+            recommendedAction: "tighten_to_masked",
+          },
+        ],
+      });
+
+      renderWithApp(
+        <DisclosureDiscoveryPanel
+          target={makeTarget(12, "prod-mysql-1", "orders_db")}
+          onTightened={vi.fn()}
+        />,
+        { locale: "en" },
+      );
+
+      await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+      await screen.findByTestId("disclosure-discovery-results");
+
+      // column_name match displays note & tag metadata, but NEVER claims From Business Note / From Tag
+      expect(
+        screen.queryByTestId("discovery-business-note-badge-users-email"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId("discovery-tag-badge-users-email"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("discovery-business-note-text-users-email"),
+      ).toHaveTextContent("Maintained by Finance");
+      expect(
+        screen.getByTestId("discovery-row-users-email"),
+      ).toHaveTextContent("#Finance");
+
+      // business_note match shows From Business Note
+      expect(
+        screen.getByTestId("discovery-business-note-badge-users-ext_note"),
+      ).toHaveTextContent("From Business Note");
+
+      // singular tag match shows From Tag
+      expect(
+        screen.getByTestId("discovery-tag-badge-users-ext_tag"),
+      ).toHaveTextContent("From Tag");
+    });
+
+    it("toggles bulk blocked selection cleanly above the 200-item cap and preserves existing raw selections", async () => {
+      const user = userEvent.setup();
+      const exposedItems = Array.from({ length: 50 }, (_, idx) => ({
+        objectName: "raw_tbl",
+        columnName: `phone_${idx}`,
+        dataType: "varchar(32)",
+        ruleId: "pii.phone",
+        category: "pii",
+        confidence: "high",
+        reason: "column name",
+        matchSource: "column_name" as const,
+        policyState: "exposed_raw" as const,
+        currentPolicyId: 1000 + idx,
+        currentMode: "raw_copy_allowed" as const,
+        actionable: true,
+        allowedActions: ["tighten_to_masked", "delete_policy"],
+        recommendedAction: "tighten_to_masked",
+      }));
+      const blockedItems = Array.from({ length: 180 }, (_, idx) => ({
+        objectName: "blk_tbl",
+        columnName: `email_${idx}`,
+        dataType: "varchar(64)",
+        ruleId: "pii.email",
+        category: "pii",
+        confidence: "high",
+        reason: "column name",
+        matchSource: "column_name" as const,
+        policyState: "unconfigured_blocked" as const,
+        currentPolicyId: null,
+        currentMode: "blocked" as const,
+        actionable: true,
+        allowedActions: ["tighten_to_masked"],
+        recommendedAction: "tighten_to_masked",
+      }));
+
+      discoverSensitiveDisclosureColumnsMock.mockResolvedValueOnce({
+        ruleVersion: "v1.18",
+        targetResourceId: 12,
+        engine: "mysql",
+        databaseName: "orders_db",
+        truncated: false,
+        scanSha256: "2".repeat(64),
+        summary: {
+          scannedTables: 2,
+          scannedColumns: 230,
+          sensitiveColumns: 230,
+          exposedRawCount: 50,
+          unconfiguredBlockedCount: 180,
+          alreadyMaskedCount: 0,
+          actionableExposedRawCount: 50,
+        },
+        items: [...exposedItems, ...blockedItems],
+      });
+
+      renderWithApp(
+        <DisclosureDiscoveryPanel
+          target={makeTarget(12, "prod-mysql-1", "orders_db")}
+          onTightened={vi.fn()}
+        />,
+        { locale: "en" },
+      );
+
+      await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+      await screen.findByTestId("disclosure-discovery-results");
+
+      // 50 raw items are preselected -> remaining capacity for blocked is 150 / 180
+      const bulkBtn = screen.getByTestId("discovery-select-all-unconfigured");
+      expect(bulkBtn).toHaveTextContent("Select blocked for masking (150 / 180)");
+
+      // First click selects 150 blocked items (reaching 200 total) and switches to Deselect
+      await user.click(bulkBtn);
+      expect(bulkBtn).toHaveTextContent("Deselect blocked columns");
+      expect(
+        screen.getByTestId("disclosure-discovery-apply-button"),
+      ).toHaveTextContent("Apply (50 tightened · 150 masked)");
+
+      // Second click clears ONLY the 150 blocked items while preserving all 50 raw selections
+      await user.click(bulkBtn);
+      expect(bulkBtn).toHaveTextContent("Select blocked for masking (150 / 180)");
+      expect(
+        screen.getByTestId("disclosure-discovery-apply-button"),
+      ).toHaveTextContent("Apply Tightening (50)");
+      expect(
+        screen.getByTestId("discovery-check-raw_tbl-phone_0"),
+      ).toBeChecked();
+      expect(
+        screen.getByTestId("discovery-check-blk_tbl-email_0"),
+      ).not.toBeChecked();
+    });
+
+    it("toggles cleanly for 201 blocked columns (0 raw): selects 200 on first click and clears all 200 on second click", async () => {
+      const user = userEvent.setup();
+      const blockedItems = Array.from({ length: 201 }, (_, idx) => ({
+        objectName: "blk_only",
+        columnName: `col_${idx}`,
+        dataType: "varchar(64)",
+        ruleId: "pii.email",
+        category: "pii",
+        confidence: "high",
+        reason: "column name",
+        matchSource: "column_name" as const,
+        policyState: "unconfigured_blocked" as const,
+        currentPolicyId: null,
+        currentMode: "blocked" as const,
+        actionable: true,
+        allowedActions: ["tighten_to_masked"],
+        recommendedAction: "tighten_to_masked",
+      }));
+
+      discoverSensitiveDisclosureColumnsMock.mockResolvedValueOnce({
+        ruleVersion: "v1.18",
+        targetResourceId: 12,
+        engine: "mysql",
+        databaseName: "orders_db",
+        truncated: false,
+        scanSha256: "4".repeat(64),
+        summary: {
+          scannedTables: 1,
+          scannedColumns: 201,
+          sensitiveColumns: 201,
+          exposedRawCount: 0,
+          unconfiguredBlockedCount: 201,
+          alreadyMaskedCount: 0,
+          actionableExposedRawCount: 0,
+        },
+        items: blockedItems,
+      });
+
+      renderWithApp(
+        <DisclosureDiscoveryPanel
+          target={makeTarget(12, "prod-mysql-1", "orders_db")}
+          onTightened={vi.fn()}
+        />,
+        { locale: "en" },
+      );
+
+      await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+      await screen.findByTestId("disclosure-discovery-results");
+
+      const bulkBtn = screen.getByTestId("discovery-select-all-unconfigured");
+      expect(bulkBtn).toHaveTextContent("Select blocked for masking (200 / 201)");
+
+      await user.click(bulkBtn);
+      expect(bulkBtn).toHaveTextContent("Deselect blocked columns");
+      expect(
+        screen.getByTestId("disclosure-discovery-apply-button"),
+      ).toHaveTextContent("Mask Selected (200)");
+
+      await user.click(bulkBtn);
+      expect(bulkBtn).toHaveTextContent("Select blocked for masking (200 / 201)");
+      expect(
+        screen.getByTestId("disclosure-discovery-apply-button"),
+      ).toBeDisabled();
+    });
   });
 
-  describe("4. Data Dictionary Tab 3 (tab=pii) Lazy Mounting & Admin Gating", () => {
-    it("mounts lazy Tab 3 on tab=pii for admins and syncs tab=search|er|pii URL state", async () => {
+  describe("1b. DBHealthDigestPreviewDialog Telemetry & Error Hygiene", () => {
+    it("shows unknown/no-snapshot and unreachable counts and never claims all-healthy when telemetry is missing or scope has zero targets", async () => {
+      const noSnapshotDigest: DBHealthDigestSummary = {
+        ...SAMPLE_DIGEST,
+        fleetHealth: {
+          totalTargets: 1,
+          healthyCount: 0,
+          warningCount: 0,
+          criticalCount: 0,
+          unreachableCount: 0,
+          noSnapshotCount: 1,
+        },
+        topDegradedTargets: [],
+      };
+      getDBHealthDigestPreviewMock.mockResolvedValueOnce(noSnapshotDigest);
+
+      const { unmount } = renderWithApp(
+        <DBHealthDigestPreviewDialog open onOpenChange={vi.fn()} />,
+        { locale: "en" },
+      );
+
+      await screen.findByTestId("db-health-digest-content");
+      expect(screen.getByTestId("digest-kpi-no-snapshot")).toHaveTextContent("1");
+      expect(screen.getByTestId("digest-kpi-unreachable")).toHaveTextContent("0");
+      expect(
+        screen.queryByTestId("digest-degraded-all-healthy"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("digest-degraded-incomplete-telemetry"),
+      ).toHaveTextContent(/telemetry is incomplete/i);
+      expect(
+        screen.queryByText(/All governed database targets in your scope are healthy/i),
+      ).not.toBeInTheDocument();
+
+      unmount();
+
+      // Zero targets in scope
+      getDBHealthDigestPreviewMock.mockResolvedValueOnce({
+        ...SAMPLE_DIGEST,
+        fleetHealth: {
+          totalTargets: 0,
+          healthyCount: 0,
+          warningCount: 0,
+          criticalCount: 0,
+          unreachableCount: 0,
+          noSnapshotCount: 0,
+        },
+        topDegradedTargets: [],
+      });
+
+      const { unmount: unmount2 } = renderWithApp(
+        <DBHealthDigestPreviewDialog open onOpenChange={vi.fn()} />,
+        { locale: "en" },
+      );
+
+      await screen.findByTestId("db-health-digest-content");
+      expect(
+        screen.getByTestId("digest-degraded-no-targets"),
+      ).toHaveTextContent(/No governed database targets/i);
+      expect(
+        screen.queryByTestId("digest-degraded-all-healthy"),
+      ).not.toBeInTheDocument();
+
+      unmount2();
+
+      // Strictly all healthy (totalTargets > 0 && healthyCount === totalTargets)
+      getDBHealthDigestPreviewMock.mockResolvedValueOnce({
+        ...SAMPLE_DIGEST,
+        fleetHealth: {
+          totalTargets: 3,
+          healthyCount: 3,
+          warningCount: 0,
+          criticalCount: 0,
+          unreachableCount: 0,
+          noSnapshotCount: 0,
+        },
+        topDegradedTargets: [],
+      });
+
+      renderWithApp(
+        <DBHealthDigestPreviewDialog open onOpenChange={vi.fn()} />,
+        { locale: "en" },
+      );
+
+      await screen.findByTestId("db-health-digest-content");
+      expect(
+        screen.getByTestId("digest-degraded-all-healthy"),
+      ).toHaveTextContent(/All governed database targets in your scope are healthy/i);
+    });
+
+    it("clears stale digest & disables Copy on refresh failure, and restores Copy for the fresh digest after Retry", async () => {
+      const user = userEvent.setup();
+      const digestA: DBHealthDigestSummary = {
+        ...SAMPLE_DIGEST,
+        markdownPreview: "# Digest A",
+      };
+      const digestB: DBHealthDigestSummary = {
+        ...SAMPLE_DIGEST,
+        markdownPreview: "# Digest B",
+      };
+      getDBHealthDigestPreviewMock
+        .mockResolvedValueOnce(digestA)
+        .mockRejectedValueOnce(new ApiError(403, "forbidden", undefined, "forbidden"))
+        .mockResolvedValueOnce(digestB);
+
+      renderWithApp(
+        <DBHealthDigestPreviewDialog open onOpenChange={vi.fn()} />,
+        { locale: "en" },
+      );
+
+      await screen.findByTestId("db-health-digest-content");
+      const copyBtn = screen.getByTestId("db-health-digest-copy");
+      await user.click(copyBtn);
+      expect(copyToClipboardMock).toHaveBeenCalledWith("# Digest A");
+      expect(copyBtn).toHaveTextContent("Copied Markdown");
+
+      // Refresh fails with 403 -> clears stale digest & copied label, disables Copy
+      await user.click(screen.getByTestId("db-health-digest-refresh"));
+      expect(
+        await screen.findByTestId("db-health-digest-error"),
+      ).toBeInTheDocument();
+      expect(copyBtn).toBeDisabled();
+      expect(copyBtn).toHaveTextContent("Copy Markdown");
+      expect(copyToClipboardMock).toHaveBeenCalledTimes(1);
+
+      // Retry loads Digest B -> Copy re-enables and copies Digest B
+      await user.click(screen.getByTestId("db-health-digest-retry"));
+      await screen.findByTestId("db-health-digest-content");
+      expect(copyBtn).toBeEnabled();
+      await user.click(copyBtn);
+      expect(copyToClipboardMock).toHaveBeenLastCalledWith("# Digest B");
+    });
+  });
+
+  describe("2b. Webhook Event Transport Hygiene", () => {
+    it("excludes unsupported events from IM_INTERACTIVE_APPROVAL_WEBHOOK_EVENTS", () => {
+      const supported = new Set<string>(GOVERNANCE_WEBHOOK_EVENTS);
+      for (const evt of IM_INTERACTIVE_APPROVAL_WEBHOOK_EVENTS) {
+        expect(supported.has(evt)).toBe(true);
+      }
+      expect(
+        (IM_INTERACTIVE_APPROVAL_WEBHOOK_EVENTS as readonly string[]).includes(
+          "query_access.requested",
+        ),
+      ).toBe(false);
+    });
+  });
+
+  describe("4. Data Dictionary Tab 3 (tab=pii) Lazy Mounting, Pinned Targets, Links & ER Handoff", () => {
+    it("mounts lazy Tab 3 on tab=pii for admins, links to /settings/query-disclosure-policies, and syncs tab=search|er|pii URL state", async () => {
       const user = userEvent.setup();
       currentSearchParams = new URLSearchParams("tab=pii&targetId=12&database=orders_db");
 
@@ -878,6 +1594,9 @@ describe("v1.18.0 Release — Daily DB Health Digest, IM Approval Webhooks, and 
       expect(
         screen.getByTestId("disclosure-discovery-db-input"),
       ).toHaveValue("orders_db");
+      expect(
+        screen.getByTestId("dictionary-pii-settings-link"),
+      ).toHaveAttribute("href", "/settings/query-disclosure-policies?targetId=12");
 
       // Switching tabs keeps URL ?tab= synced cleanly
       await user.click(screen.getByTestId("dictionary-tab-search"));
@@ -888,6 +1607,312 @@ describe("v1.18.0 Release — Daily DB Health Digest, IM Approval Webhooks, and 
       expect(routerReplaceMock).toHaveBeenCalledWith(
         expect.stringContaining("tab=pii"),
       );
+    });
+
+    it("resolves pinned ?tab=pii&targetId=999 outside page 1 via getQueryTargets({ targetId }) and never falls back to page 1's first target", async () => {
+      const user = userEvent.setup();
+      const page1Targets = Array.from({ length: 100 }, (_, i) => {
+        const id = 12 + i;
+        return makePgTarget(id, `orders${id}`, [
+          { id: 1, database: `db${id}`, defaultSchema: "public", enabled: true },
+        ]);
+      });
+      const target999 = makePgTarget(999, "orders999", [
+        { id: 1, database: "db999", defaultSchema: "public", enabled: true },
+      ]);
+
+      let resolvePinned!: (val: {
+        items: QueryTarget[];
+        pageInfo: {
+          page: number;
+          pageSize: number;
+          totalItems: number;
+          totalPages: number;
+          hasNextPage: boolean;
+          hasPreviousPage: boolean;
+        };
+      }) => void;
+      const pinnedPromise = new Promise<{
+        items: QueryTarget[];
+        pageInfo: {
+          page: number;
+          pageSize: number;
+          totalItems: number;
+          totalPages: number;
+          hasNextPage: boolean;
+          hasPreviousPage: boolean;
+        };
+      }>((resolve) => {
+        resolvePinned = resolve;
+      });
+
+      getQueryTargetsMock.mockImplementation((params?: { targetId?: number }) => {
+        if (params?.targetId === 999) {
+          return pinnedPromise;
+        }
+        return Promise.resolve({
+          items: page1Targets,
+          pageInfo: {
+            page: 1,
+            pageSize: 100,
+            totalItems: 101,
+            totalPages: 2,
+            hasNextPage: true,
+            hasPreviousPage: false,
+          },
+        });
+      });
+
+      discoverSensitiveDisclosureColumnsMock.mockResolvedValueOnce({
+        ruleVersion: "v1.18",
+        targetResourceId: 999,
+        engine: "postgresql",
+        databaseName: "db999",
+        schemaName: "public",
+        truncated: false,
+        scanSha256: "3".repeat(64),
+        summary: {
+          scannedTables: 1,
+          scannedColumns: 1,
+          sensitiveColumns: 0,
+          exposedRawCount: 0,
+          unconfiguredBlockedCount: 0,
+          alreadyMaskedCount: 0,
+          actionableExposedRawCount: 0,
+        },
+        items: [],
+      });
+
+      currentSearchParams = new URLSearchParams(
+        "tab=pii&targetId=999&database=db999&schema=public",
+      );
+
+      renderWithApp(<DataDictionaryConsole />, { locale: "en", role: "admin" });
+
+      // While target 999 is resolving, Scan must be unavailable (must NEVER mount for orders100)
+      await waitFor(() => {
+        expect(getQueryTargetsMock).toHaveBeenCalledWith(
+          { targetId: 999 },
+          expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        );
+      });
+      expect(
+        screen.queryByTestId("disclosure-discovery-scan-button"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("dictionary-pii-targets-loading"),
+      ).toHaveTextContent("#999");
+
+      // Once target 999 resolves, Scan targets 999/db999/public
+      resolvePinned({
+        items: [target999],
+        pageInfo: {
+          page: 1,
+          pageSize: 50,
+          totalItems: 1,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      });
+
+      await screen.findByTestId("disclosure-discovery-panel");
+      expect(
+        screen.getByTestId("dictionary-pii-target-select"),
+      ).toHaveValue("999");
+      expect(
+        screen.getByTestId("disclosure-discovery-db-input"),
+      ).toHaveValue("db999");
+      expect(
+        screen.getByTestId("disclosure-discovery-schema-input"),
+      ).toHaveValue("public");
+      expect(
+        screen.getByTestId("dictionary-pii-settings-link"),
+      ).toHaveAttribute("href", "/settings/query-disclosure-policies?targetId=999");
+
+      await user.click(screen.getByTestId("disclosure-discovery-scan-button"));
+      await waitFor(() => {
+        expect(discoverSensitiveDisclosureColumnsMock).toHaveBeenCalledWith({
+          targetResourceId: 999,
+          databaseName: "db999",
+          schemaName: "public",
+        });
+      });
+    });
+
+    it("shows unavailable state when a pinned PII target cannot be loaded and keeps Scan unavailable until another target is chosen", async () => {
+      const user = userEvent.setup();
+      getQueryTargetsMock.mockImplementation((params?: { targetId?: number }) => {
+        if (params?.targetId === 999) {
+          return Promise.resolve({
+            items: [],
+            pageInfo: {
+              page: 1,
+              pageSize: 50,
+              totalItems: 0,
+              totalPages: 0,
+              hasNextPage: false,
+              hasPreviousPage: false,
+            },
+          });
+        }
+        return Promise.resolve({
+          items: [makeTarget(12, "prod-mysql-1", "orders_db")],
+          pageInfo: {
+            page: 1,
+            pageSize: 100,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        });
+      });
+
+      currentSearchParams = new URLSearchParams(
+        "tab=pii&targetId=999&database=db999",
+      );
+
+      renderWithApp(<DataDictionaryConsole />, { locale: "en", role: "admin" });
+
+      expect(
+        await screen.findByTestId("pii-pinned-target-unavailable"),
+      ).toHaveTextContent("#999");
+      expect(
+        screen.queryByTestId("disclosure-discovery-scan-button"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.getByTestId("dictionary-pii-settings-link"),
+      ).toHaveAttribute("href", "/settings/query-disclosure-policies");
+
+      // Selecting an eligible target clears the pin and renders discovery for that target
+      await user.selectOptions(
+        screen.getByTestId("dictionary-pii-target-select"),
+        "12",
+      );
+      expect(
+        await screen.findByTestId("disclosure-discovery-panel"),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByTestId("disclosure-discovery-db-input"),
+      ).toHaveValue("orders_db");
+    });
+
+    it("surfaces error + retry when resolving a pinned PII target fails and recovers on Retry", async () => {
+      const user = userEvent.setup();
+      let pinnedCalls = 0;
+      const target999 = makePgTarget(999, "orders999", [
+        { id: 1, database: "db999", defaultSchema: "analytics", enabled: true },
+      ]);
+      getQueryTargetsMock.mockImplementation((params?: { targetId?: number }) => {
+        if (params?.targetId === 999) {
+          pinnedCalls += 1;
+          if (pinnedCalls === 1) {
+            return Promise.reject(
+              new ApiError(503, "temporarily unavailable", undefined, "service_unavailable"),
+            );
+          }
+          return Promise.resolve({
+            items: [target999],
+            pageInfo: {
+              page: 1,
+              pageSize: 50,
+              totalItems: 1,
+              totalPages: 1,
+              hasNextPage: false,
+              hasPreviousPage: false,
+            },
+          });
+        }
+        return Promise.resolve({
+          items: [makeTarget(12, "prod-mysql-1", "orders_db")],
+          pageInfo: {
+            page: 1,
+            pageSize: 100,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        });
+      });
+
+      currentSearchParams = new URLSearchParams("tab=pii&targetId=999");
+
+      renderWithApp(<DataDictionaryConsole />, { locale: "en", role: "admin" });
+
+      expect(
+        await screen.findByTestId("pii-pinned-target-error"),
+      ).toBeInTheDocument();
+      expect(
+        screen.queryByTestId("disclosure-discovery-scan-button"),
+      ).not.toBeInTheDocument();
+
+      await user.click(screen.getByTestId("pii-pinned-target-retry"));
+      await screen.findByTestId("disclosure-discovery-panel");
+      expect(screen.getByTestId("dictionary-pii-target-select")).toHaveValue("999");
+      expect(screen.getByTestId("disclosure-discovery-db-input")).toHaveValue("db999");
+      expect(screen.getByTestId("disclosure-discovery-schema-input")).toHaveValue("analytics");
+    });
+
+    it("writes tab=er and destination target/database/table to the URL when opening a favorite in ER from ?tab=pii and restores that table on reload", async () => {
+      const user = userEvent.setup();
+      listFavoriteTablesMock.mockResolvedValue({
+        items: [
+          {
+            id: 7,
+            resourceId: 12,
+            resourceDisplayName: "prod-mysql-1",
+            engine: "mysql",
+            environment: "production",
+            database: "orders_db",
+            schema: "",
+            table: "orders",
+            createdAt: "2026-12-17T08:00:00Z",
+          },
+        ],
+      });
+
+      currentSearchParams = new URLSearchParams(
+        "tab=pii&targetId=99&database=pg_other&schema=analytics",
+      );
+
+      const { unmount } = renderWithApp(<DataDictionaryConsole />, {
+        locale: "en",
+        role: "admin",
+      });
+
+      const openErBtn = await screen.findByTestId("favorite-open-er-orders");
+      await user.click(openErBtn);
+
+      expect(routerReplaceMock).toHaveBeenCalledTimes(1);
+      const replacedHref = routerReplaceMock.mock.calls[0][0] as string;
+      const replacedUrl = new URL(replacedHref, "https://controlhub.local");
+      expect(replacedUrl.pathname).toBe("/databases/dictionary");
+      expect(replacedUrl.searchParams.get("tab")).toBe("er");
+      expect(replacedUrl.searchParams.get("targetId")).toBe("12");
+      expect(replacedUrl.searchParams.get("database")).toBe("orders_db");
+      expect(replacedUrl.searchParams.get("table")).toBe("orders");
+      expect(replacedUrl.searchParams.get("schema")).toBeNull();
+
+      // Reloading the exact replaced URL restores ER tab and loads the destination table
+      unmount();
+      getDatabaseERGraphMock.mockClear();
+      currentSearchParams = new URLSearchParams(replacedUrl.searchParams.toString());
+
+      renderWithApp(<DataDictionaryConsole />, { locale: "en", role: "admin" });
+
+      expect(screen.getByTestId("dictionary-tab-er")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await waitFor(() => {
+        expect(getDatabaseERGraphMock).toHaveBeenCalledWith(
+          12,
+          { database: "orders_db" },
+          expect.objectContaining({ signal: expect.any(AbortSignal) }),
+        );
+      });
     });
 
     it("renders a read-only explanation banner for non-admins on tab=pii and never fires admin discovery APIs", async () => {

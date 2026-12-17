@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Loader2, RefreshCw, Shield, ShieldCheck } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -22,6 +22,11 @@ export type DataDictionaryPiiTabProps = {
   targetsErrorMessage: string | null;
   onRetryTargets: () => void;
   initialTargetId?: number;
+  pinnedTargetId?: number | null;
+  pinnedTargetStatus?: "idle" | "resolving" | "resolved" | "unavailable" | "error";
+  pinnedTargetErrorMessage?: string | null;
+  onRetryPinnedTarget?: () => void;
+  onClearPinnedTarget?: () => void;
   initialDatabase?: string;
   initialSchema?: string;
 };
@@ -49,6 +54,11 @@ export function DataDictionaryPiiTab({
   targetsErrorMessage,
   onRetryTargets,
   initialTargetId,
+  pinnedTargetId,
+  pinnedTargetStatus,
+  pinnedTargetErrorMessage,
+  onRetryPinnedTarget,
+  onClearPinnedTarget,
   initialDatabase,
   initialSchema,
 }: DataDictionaryPiiTabProps) {
@@ -59,16 +69,33 @@ export function DataDictionaryPiiTab({
     [targets],
   );
 
+  const hasPinnedTarget =
+    typeof pinnedTargetId === "number" && pinnedTargetId > 0;
+
   const [selectedTargetId, setSelectedTargetId] = useState<number>(() =>
-    initialTargetId && initialTargetId > 0 ? initialTargetId : 0,
+    hasPinnedTarget
+      ? pinnedTargetId
+      : initialTargetId && initialTargetId > 0
+        ? initialTargetId
+        : 0,
+  );
+  const prevInitialTargetIdRef = useRef<number | undefined>(
+    hasPinnedTarget ? pinnedTargetId : undefined,
   );
 
   useEffect(() => {
+    if (hasPinnedTarget) {
+      prevInitialTargetIdRef.current = pinnedTargetId;
+      setSelectedTargetId(pinnedTargetId);
+      return;
+    }
     if (
       initialTargetId &&
       initialTargetId > 0 &&
+      initialTargetId !== prevInitialTargetIdRef.current &&
       eligibleTargets.some((item) => item.resourceId === initialTargetId)
     ) {
+      prevInitialTargetIdRef.current = initialTargetId;
       setSelectedTargetId(initialTargetId);
       return;
     }
@@ -81,7 +108,7 @@ export function DataDictionaryPiiTab({
       }
       return eligibleTargets[0]?.resourceId ?? 0;
     });
-  }, [eligibleTargets, initialTargetId]);
+  }, [eligibleTargets, hasPinnedTarget, initialTargetId, pinnedTargetId]);
 
   if (sessionLoading || role === null) {
     return (
@@ -123,9 +150,21 @@ export function DataDictionaryPiiTab({
     );
   }
 
+  const effectiveTargetId = hasPinnedTarget ? pinnedTargetId : selectedTargetId;
   const selectedTarget = eligibleTargets.find(
-    (item) => item.resourceId === selectedTargetId,
+    (item) => item.resourceId === effectiveTargetId,
   );
+  const isPinnedResolving =
+    hasPinnedTarget &&
+    !selectedTarget &&
+    (targetsLoading ||
+      pinnedTargetStatus === "resolving" ||
+      pinnedTargetStatus === "idle" ||
+      pinnedTargetStatus === undefined);
+  const isPinnedUnavailable =
+    hasPinnedTarget && !selectedTarget && pinnedTargetStatus === "unavailable";
+  const isPinnedError =
+    hasPinnedTarget && !selectedTarget && pinnedTargetStatus === "error";
 
   return (
     <div data-testid="dictionary-pii-panel" className="space-y-4">
@@ -136,18 +175,28 @@ export function DataDictionaryPiiTab({
           </span>
           <select
             data-testid="dictionary-pii-target-select"
-            value={selectedTarget ? String(selectedTarget.resourceId) : ""}
-            disabled={targetsLoading || eligibleTargets.length === 0}
+            value={effectiveTargetId > 0 ? String(effectiveTargetId) : ""}
+            disabled={
+              targetsLoading ||
+              isPinnedResolving ||
+              (eligibleTargets.length === 0 && !hasPinnedTarget)
+            }
             onChange={(e) => {
               const next = Number(e.target.value);
               if (Number.isSafeInteger(next) && next > 0) {
+                onClearPinnedTarget?.();
                 setSelectedTargetId(next);
               }
             }}
             className="flex h-9 w-full rounded-md border border-input bg-background px-3 py-1 text-sm text-foreground shadow-2xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {eligibleTargets.length === 0 ? (
+            {eligibleTargets.length === 0 && !hasPinnedTarget ? (
               <option value="">{t("pii.selectTargetPlaceholder")}</option>
+            ) : null}
+            {hasPinnedTarget && !selectedTarget ? (
+              <option value={String(pinnedTargetId)} disabled>
+                {`#${pinnedTargetId}`}
+              </option>
             ) : null}
             {eligibleTargets.map((target) => (
               <option key={target.resourceId} value={String(target.resourceId)}>
@@ -160,8 +209,8 @@ export function DataDictionaryPiiTab({
         <Link
           href={
             selectedTarget
-              ? `/settings/query-disclosure?targetId=${selectedTarget.resourceId}`
-              : "/settings/query-disclosure"
+              ? `/settings/query-disclosure-policies?targetId=${selectedTarget.resourceId}`
+              : "/settings/query-disclosure-policies"
           }
           data-testid="dictionary-pii-settings-link"
           className="inline-flex h-9 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
@@ -171,7 +220,50 @@ export function DataDictionaryPiiTab({
         </Link>
       </div>
 
-      {targetsLoading && eligibleTargets.length === 0 ? (
+      {isPinnedResolving ? (
+        <div
+          data-testid="dictionary-pii-targets-loading"
+          className="flex items-center gap-2 rounded-xl border border-border bg-card p-6 text-xs text-muted-foreground"
+        >
+          <Loader2 className="size-4 animate-spin" aria-hidden />
+          <span>{t("pii.resolvingTarget", { targetId: pinnedTargetId })}</span>
+        </div>
+      ) : isPinnedError ? (
+        <div
+          role="alert"
+          data-testid="pii-pinned-target-error"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/35 bg-destructive/10 p-4 text-xs text-destructive"
+        >
+          <span>
+            {pinnedTargetErrorMessage ||
+              t("pii.pinnedTargetLoadError", { targetId: pinnedTargetId })}
+          </span>
+          {onRetryPinnedTarget ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              data-testid="pii-pinned-target-retry"
+              onClick={onRetryPinnedTarget}
+            >
+              <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
+              {t("er.retry")}
+            </Button>
+          ) : null}
+        </div>
+      ) : isPinnedUnavailable ? (
+        <div
+          data-testid="pii-pinned-target-unavailable"
+          className="rounded-xl border border-border bg-card p-6"
+        >
+          <EmptyState
+            title={t("pii.pinnedTargetUnavailableTitle")}
+            description={t("pii.pinnedTargetUnavailableDescription", {
+              targetId: pinnedTargetId,
+            })}
+          />
+        </div>
+      ) : targetsLoading && eligibleTargets.length === 0 ? (
         <div
           data-testid="dictionary-pii-targets-loading"
           className="flex items-center gap-2 rounded-xl border border-border bg-card p-6 text-xs text-muted-foreground"
