@@ -465,7 +465,7 @@ describe("credential leak prevention", () => {
 // ────────────────────────────────────────────────────────────
 
 describe("business notes & DB comment enrichment (v1.17.0)", () => {
-  it("enriches table and view completions with detail and team businessNote + tags info", () => {
+  it("enriches table and view completions with team businessNote + tags info without altering option label", () => {
     const ns: SchemaNamespace = {
       tables: [
         { name: "orders", kind: "table" },
@@ -485,14 +485,14 @@ describe("business notes & DB comment enrichment (v1.17.0)", () => {
     expect(orders).toMatchObject({
       label: "orders",
       type: "table",
-      detail: "table",
       info: "Business note: 核心交易订单主表，按月归档 · [核心业务] [交易]",
     });
+    expect(orders?.detail).toBeUndefined();
     expect(view).toMatchObject({
       label: "v_active_orders",
       type: "view",
-      detail: "view",
     });
+    expect(view?.detail).toBeUndefined();
     expect(view?.info).toBeUndefined();
 
     // Localized Chinese prefix
@@ -529,20 +529,20 @@ describe("business notes & DB comment enrichment (v1.17.0)", () => {
     const statusOpt = byAlias.find((c) => c.label === "status");
     const totalOpt = byAlias.find((c) => c.label === "total_cents");
 
-    expect(idOpt).toMatchObject({ label: "id", type: "field", detail: "BIGINT" });
-    expect(idOpt?.info).toBeUndefined();
+    expect(idOpt).toMatchObject({ label: "id", type: "field", info: "BIGINT" });
+    expect(idOpt?.detail).toBeUndefined();
     expect(statusOpt).toMatchObject({
       label: "status",
       type: "field",
-      detail: "TINYINT",
-      info: "Order status code\nBusiness note: 0=待支付, 1=已支付, 2=已退款 · [核心业务]",
+      info: "TINYINT — Order status code\nBusiness note: 0=待支付, 1=已支付, 2=已退款 · [核心业务]",
     });
+    expect(statusOpt?.detail).toBeUndefined();
     expect(totalOpt).toMatchObject({
       label: "total_cents",
       type: "field",
-      detail: "column",
       info: "Business note: 订单总金额（分）",
     });
+    expect(totalOpt?.detail).toBeUndefined();
   });
 
   it("applies columnNotes even when column names arrive asynchronously via fetcher", async () => {
@@ -564,9 +564,9 @@ describe("business notes & DB comment enrichment (v1.17.0)", () => {
     });
     expect(cols.find((c) => c.label === "status")).toMatchObject({
       label: "status",
-      detail: "column",
       info: "业务备注：0=待支付, 1=已支付 · [核心业务]",
     });
+    expect(cols.find((c) => c.label === "status")?.detail).toBeUndefined();
     expect(cols.find((c) => c.label === "created_at")?.info).toBeUndefined();
   });
 });

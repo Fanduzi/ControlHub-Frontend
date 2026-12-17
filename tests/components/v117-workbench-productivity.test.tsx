@@ -275,9 +275,9 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       )) as { options: Array<{ label: string; detail?: string; info?: string }> } | null;
       expect(tableRes?.options.find((o) => o.label === "orders")).toMatchObject({
         label: "orders",
-        detail: "table",
         info: "Business note: 交易主表 · [核心业务]",
       });
+      expect(tableRes?.options.find((o) => o.label === "orders")?.detail).toBeUndefined();
 
       // Localized Chinese prefix
       const zhTableRes = (await createSqlCompletionSource(ns, undefined, "mysql", {
@@ -287,9 +287,9 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       )) as { options: Array<{ label: string; detail?: string; info?: string }> } | null;
       expect(zhTableRes?.options.find((o) => o.label === "orders")).toMatchObject({
         label: "orders",
-        detail: "table",
         info: "业务备注：交易主表 · [核心业务]",
       });
+      expect(zhTableRes?.options.find((o) => o.label === "orders")?.detail).toBeUndefined();
 
       // Alias dot completion in MySQL
       const aliasDoc = "SELECT o.st FROM orders o WHERE o.st";
@@ -300,9 +300,9 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       )) as { options: Array<{ label: string; detail?: string; info?: string }> } | null;
       expect(aliasRes?.options.find((o) => o.label === "status")).toMatchObject({
         label: "status",
-        detail: "TINYINT",
-        info: "Order lifecycle state\nBusiness note: 0=待支付, 1=已支付 · [核心业务]",
+        info: "TINYINT — Order lifecycle state\nBusiness note: 0=待支付, 1=已支付 · [核心业务]",
       });
+      expect(aliasRes?.options.find((o) => o.label === "status")?.detail).toBeUndefined();
 
       // Schema-qualified PG completion
       const pgDoc = "SELECT o.st FROM public.orders o WHERE o.st";
@@ -313,9 +313,9 @@ describe("v1.17.0 Query Workbench Developer Productivity Leap", () => {
       )) as { options: Array<{ label: string; detail?: string; info?: string }> } | null;
       expect(pgRes?.options.find((o) => o.label === "status")).toMatchObject({
         label: "status",
-        detail: "SMALLINT",
-        info: "业务备注：PG 订单状态 · [核心业务]",
+        info: "SMALLINT\n业务备注：PG 订单状态 · [核心业务]",
       });
+      expect(pgRes?.options.find((o) => o.label === "status")?.detail).toBeUndefined();
 
       // Local CTE projection does not leak catalog table notes
       const cteDoc = "WITH orders AS (SELECT 1 AS status) SELECT c.st FROM orders c WHERE c.st";

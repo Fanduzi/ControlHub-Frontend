@@ -106,6 +106,7 @@ export type CompletionFormatOptions = {
 export function formatCompletionNoteInfo(
   meta:
     | {
+        readonly dataType?: string;
         readonly comment?: string;
         readonly businessNote?: string;
         readonly tags?: readonly string[];
@@ -114,10 +115,16 @@ export function formatCompletionNoteInfo(
   options?: CompletionFormatOptions,
 ): string | undefined {
   if (!meta) return undefined;
+  const dataType = meta.dataType?.trim() ?? "";
   const comment = meta.comment?.trim() ?? "";
   const businessNote = meta.businessNote?.trim() ?? "";
   const tags = (meta.tags ?? []).map((tag) => tag.trim()).filter(Boolean);
   const notePrefix = options?.businessNotePrefix ?? DEFAULT_BUSINESS_NOTE_PREFIX;
+
+  const headerParts: string[] = [];
+  if (dataType) headerParts.push(dataType);
+  if (comment) headerParts.push(comment);
+  const headerLine = headerParts.join(" — ");
 
   const teamParts: string[] = [];
   if (businessNote) {
@@ -128,11 +135,11 @@ export function formatCompletionNoteInfo(
   }
   const teamLine = teamParts.join(" · ");
 
-  if (comment && teamLine) {
-    return `${comment}\n${teamLine}`;
+  if (headerLine && teamLine) {
+    return `${headerLine}\n${teamLine}`;
   }
   if (teamLine) return teamLine;
-  if (comment) return comment;
+  if (headerLine) return headerLine;
   return undefined;
 }
 
@@ -143,12 +150,10 @@ export function buildColumnCompletion(
   overrides?: Partial<Completion>,
   options?: CompletionFormatOptions,
 ): Completion {
-  const detail = meta?.dataType?.trim() || "column";
   const info = formatCompletionNoteInfo(meta, options);
   return {
     label: columnName,
     type: "field",
-    detail,
     ...(info ? { info } : {}),
     ...overrides,
   };
@@ -176,7 +181,6 @@ export function buildTableCompletions(
     return {
       label: t.name,
       type: t.kind === "view" ? "view" : "table",
-      detail: t.kind,
       ...(info ? { info } : {}),
     };
   });

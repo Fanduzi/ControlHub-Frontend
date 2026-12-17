@@ -161,6 +161,11 @@ export function QueryResultTransposedView({
                       }}
                       data-selected={isSelected ? "" : undefined}
                       aria-selected={isSelected}
+                      aria-label={
+                        column.displayMode === "masked_no_copy" && value !== null
+                          ? String(value)
+                          : undefined
+                      }
                       className={cn(
                         "max-w-md cursor-default focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
                         densityClass,

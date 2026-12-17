@@ -68,36 +68,39 @@ export function ResultCell({
     );
 
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      {rendered}
+    <span className="flex w-full min-w-0 items-center justify-between gap-1.5">
+      <span className="flex min-w-0 items-center gap-1.5">
+        {rendered}
+        {truncated ? (
+          <Badge
+            variant="outline"
+            className="shrink-0 border-amber-600/50 bg-amber-500/10 px-1 py-0 text-[10px] font-medium text-amber-800 transition-none dark:text-amber-300"
+            title={cellTruncatedLabel}
+            aria-label={cellTruncatedLabel}
+            data-testid="cell-truncated-badge"
+          >
+            {cellTruncatedLabel}
+          </Badge>
+        ) : null}
+      </span>
       {showRevealTrigger ? (
         <button
           type="button"
           data-testid="cell-request-reveal"
           aria-label={requestRevealAriaLabel ?? requestRevealLabel}
           title={requestRevealAriaLabel ?? requestRevealLabel}
+          onPointerDown={(event) => event.stopPropagation()}
           onMouseDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
             onRequestReveal?.();
           }}
           onKeyDown={(event) => event.stopPropagation()}
-          className="ch-interactive inline-flex shrink-0 items-center gap-1 rounded border border-amber-500/40 bg-background px-1.5 py-0.5 text-[10px] font-medium text-amber-900 hover:border-amber-500/70 hover:bg-amber-500/10 focus-visible:outline-2 focus-visible:outline-ring dark:text-amber-200"
+          className="ch-interactive ml-auto inline-flex size-5 shrink-0 items-center justify-center rounded border border-amber-500/40 bg-background text-amber-900 hover:border-amber-500/70 hover:bg-amber-500/10 focus-visible:outline-2 focus-visible:outline-ring dark:text-amber-200"
         >
-          <Eye className="size-2.5 shrink-0" aria-hidden="true" />
-          <span>{requestRevealLabel}</span>
+          <Eye className="size-3 shrink-0" aria-hidden="true" />
+          <span className="sr-only">{requestRevealLabel}</span>
         </button>
-      ) : null}
-      {truncated ? (
-        <Badge
-          variant="outline"
-          className="shrink-0 border-amber-600/50 bg-amber-500/10 px-1 py-0 text-[10px] font-medium text-amber-800 transition-none dark:text-amber-300"
-          title={cellTruncatedLabel}
-          aria-label={cellTruncatedLabel}
-          data-testid="cell-truncated-badge"
-        >
-          {cellTruncatedLabel}
-        </Badge>
       ) : null}
     </span>
   );
@@ -537,6 +540,11 @@ export function ResultGridTable({
                       onFocus={() => onCellFocus({ row: rowIndex, col: cellIndex })}
                       data-selected={isSelected ? "" : undefined}
                       aria-selected={isSelected}
+                      aria-label={
+                        columns[cellIndex]?.displayMode === "masked_no_copy" && cell !== null
+                          ? String(cell)
+                          : undefined
+                      }
                       data-frozen-column={frozen ? "" : undefined}
                       className={cn(
                         "cursor-default focus:outline-none focus:ring-2 focus:ring-inset focus:ring-ring",
