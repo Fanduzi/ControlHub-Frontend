@@ -297,9 +297,31 @@ export function safetyStateLabel(t: Translator, state: string): string {
   return key ? t(key) : state.replaceAll("_", " ");
 }
 
+/** Known readiness values across query targets and schema catalog search. */
+export const KNOWN_CATALOG_READINESS_VALUES = new Set<string>([
+  "ready",
+  "missing_connection",
+  "credential_required",
+  "unsupported_engine",
+  "disabled",
+  "metadata_only",
+]);
+
 /** i18n key (under the queryWorkbench namespace) for a readiness label. */
-export function readinessLabelKey(readiness: QueryTargetReadiness): string {
+export function readinessLabelKey(
+  readiness: QueryTargetReadiness | "metadata_only",
+): string {
   return `readinessValues.${readiness}`;
+}
+
+/**
+ * Resolve a catalog-search readiness value (including `metadata_only`) to a
+ * localized label, humanizing unknown values so raw i18n keys never leak.
+ */
+export function catalogReadinessLabel(t: Translator, readiness: string): string {
+  return KNOWN_CATALOG_READINESS_VALUES.has(readiness)
+    ? t(`readinessValues.${readiness}`)
+    : readiness.replaceAll("_", " ");
 }
 
 /**

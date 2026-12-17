@@ -35,6 +35,8 @@ function normalizeNote(raw: SchemaCatalogNote): SchemaCatalogNote {
     schema: raw.schema ?? "",
     column: raw.column ?? "",
     tags: Array.isArray(raw.tags) ? raw.tags : [],
+    createdAt: raw.createdAt ?? "",
+    updatedAt: raw.updatedAt ?? "",
   };
 }
 
@@ -42,6 +44,10 @@ function normalizeFavorite(raw: FavoriteTable): FavoriteTable {
   return {
     ...raw,
     schema: raw.schema ?? "",
+    resourceDisplayName: raw.resourceDisplayName ?? "",
+    engine: raw.engine ?? "",
+    environment: raw.environment ?? "",
+    createdAt: raw.createdAt ?? "",
   };
 }
 
@@ -52,8 +58,17 @@ function normalizeERGraph(raw: DatabaseERGraphResponse): DatabaseERGraphResponse
     nodes: Array.isArray(raw.nodes)
       ? raw.nodes.map((node) => ({
           ...node,
+          comment: node.comment ?? "",
+          businessNote: node.businessNote ?? "",
           tags: Array.isArray(node.tags) ? node.tags : [],
-          columns: Array.isArray(node.columns) ? node.columns : [],
+          isFavorite: Boolean(node.isFavorite),
+          columns: Array.isArray(node.columns)
+            ? node.columns.map((col) => ({
+                ...col,
+                comment: col.comment ?? "",
+                businessNote: col.businessNote ?? "",
+              }))
+            : [],
         }))
       : [],
     edges: Array.isArray(raw.edges) ? raw.edges : [],

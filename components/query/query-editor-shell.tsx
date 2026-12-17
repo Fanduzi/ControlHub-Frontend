@@ -10,6 +10,12 @@ import { QueryHistoryPanel } from "@/components/query/query-history-panel";
 import { QuerySavedStatements } from "@/components/query/query-saved-statements";
 import { ReadyWorksheet } from "@/components/query/query-worksheet-panels";
 import { useLatchedValue } from "@/hooks/use-latched-value";
+import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
+import {
+  clearPendingQuerySql,
+  peekPendingQuerySql,
+  type PendingSqlHandoff,
+} from "@/lib/byoa-sql-handoff";
 import {
   getMaxRows,
   getPageSize,
@@ -50,7 +56,9 @@ import {
 import {
   HISTORY_STATUS_OPTIONS,
   isOrdinarySqlDraft,
+  sqlFileScope,
   WORKSHEET_TABS,
+  type SqlFileNotice,
   type WorksheetTab,
 } from "./editor-shell/helpers";
 import { useEditorResize } from "./editor-shell/use-editor-resize";
@@ -123,7 +131,10 @@ export function QueryEditorShell({
 }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
   const router = useRouter();
-  const { identity: operatorIdentity } = useOperatorSession();
+  const { identity: operatorIdentity, loading: operatorLoading } = useOperatorSession();
+  const operatorScope = deriveOperatorStorageScope(operatorIdentity);
+  const operatorScopeRef = useRef(operatorScope);
+  operatorScopeRef.current = operatorScope;
   const { resolvedTheme, theme } = useTheme();
   const [activeTab, setActiveTab] = useState<WorksheetTab>("worksheet");
   const [mongoPagedWorksheet, setMongoPagedWorksheet] = useState<Pick<
@@ -194,9 +205,10 @@ export function QueryEditorShell({
     explicitActiveTarget,
   });
 
-  // Hydrate slow-query / deep-link SQL & database handoff once workspace
+  // Hydrate slow-query / deep-link / ER JOIN SQL & database handoff once workspace
   // hydration settles so late GET /query-workspace never overwrites the draft.
-  // Strictly NEVER auto-executes and NEVER mutates an existing draft at tab capacity!
+  // Strictly NEVER auto-executes and NEVER mutates or rebinds an existing custom
+  // worksheet (or mutates any tab at tab capacity)!
   type PendingHandoff = {
     readonly id: number;
     readonly targetId: number;
@@ -204,12 +216,209 @@ export function QueryEditorShell({
     readonly schema?: string;
     readonly sql?: string;
     readonly handoffToken?: string;
+    readonly usesPendingQuerySql?: boolean;
   };
   const [blockedHandoff, setBlockedHandoff] = useState<PendingHandoff | null>(null);
+  const [handoffCapacityBlocked, setHandoffCapacityBlocked] = useState(false);
+  const [handoffSqlFileNotice, setHandoffSqlFileNotice] = useState<{
+    kind: SqlFileNotice;
+    scope: string;
+  } | null>(null);
   const handoffConsumedKeyRef = useRef<string | null>(null);
+
+  useEffect(
+    () =>
+      session.subscribe(() => {
+        const scope = sqlFileScope(session.active);
+        setHandoffSqlFileNotice((notice) => (notice?.scope === scope ? notice : null));
+      }),
+    [session],
+  );
 
   const applyPendingHandoff = useCallback(
     (handoff: PendingHandoff): boolean => {
+      const targetRecord = targetsByIdRef.current.get(handoff.targetId);
+      const targetEngine = targetRecord?.connectionContext.engine;
+      const targetIsPg = targetEngine === "postgresql";
+
+      const hasCustomSqlFor = (ws: Worksheet): boolean =>
+        ws.statement.trim() !== "" &&
+        ws.statement.trim() !== DEFAULT_STATEMENT.trim();
+
+      const effectiveSchemaOf = (ws: Worksheet): string | null => {
+        if (!targetIsPg) return null;
+        return (
+          ws.activeSchema?.trim() ||
+          targetRecord?.connections?.find((row) => row.database === ws.activeDatabase)
+            ?.defaultSchema?.trim() ||
+          null
+        );
+      };
+
+      const bindingConflicts = (
+        ws: Worksheet,
+        desiredDb: string | undefined,
+        desiredSchema: string | undefined,
+      ): boolean => {
+        if (desiredDb && ws.activeDatabase !== desiredDb) {
+          return true;
+        }
+        if (
+          targetIsPg &&
+          desiredSchema &&
+          effectiveSchemaOf(ws) !== desiredSchema
+        ) {
+          return true;
+        }
+        return false;
+      };
+
+      const validateCoordinatedPendingSql = (
+        pending: PendingSqlHandoff | null,
+      ):
+        | { kind: "none" }
+        | { kind: "mismatch" }
+        | {
+            kind: "matched";
+            sql: string;
+            database: string | null;
+            schema: string | null;
+          } => {
+        if (!pending || handoff.handoffToken || handoff.sql || !pending.queryBinding) {
+          return { kind: "none" };
+        }
+        if (!targetRecord || targetRecord.capability.queryKind !== "sql") {
+          return { kind: "mismatch" };
+        }
+        const binding = pending.queryBinding;
+        if (binding.targetId !== handoff.targetId) {
+          return { kind: "mismatch" };
+        }
+        if (binding.engine != null && binding.engine !== targetEngine) {
+          return { kind: "mismatch" };
+        }
+        const bindingDb = binding.database?.trim() || null;
+        const urlDb = handoff.database?.trim() || null;
+        if (bindingDb !== null && urlDb !== null && bindingDb !== urlDb) {
+          return { kind: "mismatch" };
+        }
+        const effectiveDb = bindingDb ?? urlDb;
+        if (targetIsPg) {
+          if (!effectiveDb) return { kind: "mismatch" };
+          const pgConns = targetRecord.connections ?? [];
+          const dbValid =
+            pgConns.length === 0 ||
+            pgConns.some(
+              (row) => row.enabled !== false && row.database === effectiveDb,
+            );
+          if (!dbValid) return { kind: "mismatch" };
+          const bindingSchema = binding.schema?.trim() || null;
+          const urlSchema = handoff.schema?.trim() || null;
+          if (bindingSchema !== null && urlSchema !== null && bindingSchema !== urlSchema) {
+            return { kind: "mismatch" };
+          }
+          const defaultSchema =
+            pgConns
+              .find((row) => row.database === effectiveDb)
+              ?.defaultSchema?.trim() || null;
+          if (bindingSchema === null && (urlSchema !== null || defaultSchema !== null)) {
+            return { kind: "mismatch" };
+          }
+          return {
+            kind: "matched",
+            sql: pending.sql,
+            database: effectiveDb,
+            schema: bindingSchema ?? urlSchema ?? defaultSchema,
+          };
+        }
+        return {
+          kind: "matched",
+          sql: pending.sql,
+          database: effectiveDb,
+          schema: null,
+        };
+      };
+
+      const pendingScopedSql = operatorScopeRef.current
+        ? peekPendingQuerySql(operatorScopeRef.current)
+        : null;
+      const coordinated = validateCoordinatedPendingSql(pendingScopedSql);
+
+      const isFreshBlankTab = (ws: Worksheet): boolean =>
+        ws.targetResourceId === handoff.targetId &&
+        !hasCustomSqlFor(ws) &&
+        !ws.isDirty &&
+        ((ws.activeDatabase === null && ws.activeSchema === null) ||
+          (session.list.length === 1 && ws.id === session.activeId));
+
+      if (coordinated.kind === "matched") {
+        const currentWs = session.active;
+        const reusableBlankTab = isFreshBlankTab(currentWs)
+          ? currentWs
+          : undefined;
+
+        if (!reusableBlankTab) {
+          if (session.list.length >= MAX_WORKSHEETS) {
+            setWorksheetLimitReached(true);
+            setBlockedHandoff({
+              id: handoff.id,
+              targetId: handoff.targetId,
+              ...(coordinated.database ? { database: coordinated.database } : {}),
+              ...(coordinated.schema ? { schema: coordinated.schema } : {}),
+              usesPendingQuerySql: true,
+            });
+            return false;
+          }
+          const restored = session.restoreDraft(
+            {
+              targetId: handoff.targetId,
+              statement: coordinated.sql,
+              activeDatabase:
+                targetEngine === "clickhouse"
+                  ? null
+                  : coordinated.database,
+              activeSchema: targetIsPg ? coordinated.schema : null,
+            },
+            { enforceWorkspaceBudget: true },
+          );
+          if (!restored) {
+            setHandoffCapacityBlocked(true);
+            setHandoffSqlFileNotice({
+              kind: "capacity",
+              scope: sqlFileScope(session.active),
+            });
+            return false;
+          }
+        } else {
+          if (reusableBlankTab.id !== session.activeId) {
+            session.activate(reusableBlankTab.id);
+          }
+          if (coordinated.database) {
+            if (targetIsPg) {
+              session.selectConnection(reusableBlankTab.id, coordinated.database);
+              if (coordinated.schema) {
+                session.selectSchema(reusableBlankTab.id, coordinated.schema);
+              }
+            } else if (targetEngine !== "clickhouse") {
+              session.setActiveDatabase(coordinated.database);
+            }
+          } else if (targetIsPg && coordinated.schema) {
+            session.selectSchema(reusableBlankTab.id, coordinated.schema);
+          }
+          session.editStatementFor(reusableBlankTab.id, coordinated.sql);
+        }
+
+        clearPendingQuerySql(operatorScopeRef.current);
+        setBlockedHandoff(null);
+        setHandoffCapacityBlocked(false);
+        setHandoffSqlFileNotice(null);
+        setWorksheetLimitReached(false);
+        persistence.markLocalWorkspaceChanged();
+        setActiveTab("worksheet");
+        onHandoffConsumed?.(handoff.id);
+        return true;
+      }
+
       const storageHandoff = handoff.handoffToken
         ? peekQueryWorkbenchHandoff({
             targetId: handoff.targetId,
@@ -234,24 +443,30 @@ export function QueryEditorShell({
       const currentWs = session.active;
       const targetMatchesCurrent =
         currentWs.targetResourceId === handoff.targetId;
-      const existingTargetWs = targetMatchesCurrent
-        ? currentWs
-        : session.list.find((w) => w.targetResourceId === handoff.targetId);
-      const hasCustomSql =
-        currentWs.statement.trim() !== "" &&
-        currentWs.statement.trim() !== DEFAULT_STATEMENT.trim();
-      const needsNewTab =
-        !existingTargetWs ||
-        (Boolean(resolvedSql) && (!targetMatchesCurrent || hasCustomSql));
+      let reusableWs: Worksheet | undefined;
+      if (resolvedSql) {
+        if (targetMatchesCurrent && isFreshBlankTab(currentWs)) {
+          reusableWs = currentWs;
+        }
+      } else {
+        const candidates = targetMatchesCurrent
+          ? [currentWs, ...session.list.filter((w) => w.id !== currentWs.id && w.targetResourceId === handoff.targetId)]
+          : session.list.filter((w) => w.targetResourceId === handoff.targetId);
+        reusableWs =
+          candidates.find(
+            (w) => !bindingConflicts(w, resolvedDatabase, resolvedSchema),
+          ) ?? candidates.find(isFreshBlankTab);
+      }
+      const needsNewTab = !reusableWs;
 
-      let wsId = existingTargetWs?.id ?? session.activeId;
+      let wsId = reusableWs?.id ?? session.activeId;
       let createdWs: (typeof session.list)[number] | null = null;
       let openedNewTab = false;
       if (needsNewTab) {
         const created = session.add(handoff.targetId);
         if (!created) {
           // Strictly abort at MAX_WORKSHEETS before mutating any existing tab
-          // (including DB-only links for a different target) or clearing
+          // (including DB-only links for a different target/database/schema) or clearing
           // sessionStorage; keep the handoff pending for retry.
           setWorksheetLimitReached(true);
           setBlockedHandoff({
@@ -269,16 +484,14 @@ export function QueryEditorShell({
         createdWs = created;
         wsId = created.id;
         openedNewTab = true;
-      } else if (existingTargetWs && existingTargetWs.id !== session.activeId) {
-        session.activate(existingTargetWs.id);
+      } else if (reusableWs && reusableWs.id !== session.activeId) {
+        session.activate(reusableWs.id);
       }
 
-      const targetRecord = targetsByIdRef.current.get(handoff.targetId);
-      const targetIsPg = targetRecord?.connectionContext.engine === "postgresql";
       const targetWs =
         createdWs ??
         session.list.find((w) => w.id === wsId) ??
-        existingTargetWs;
+        reusableWs;
       if (!targetWs || targetWs.targetResourceId !== handoff.targetId) {
         return false;
       }
@@ -331,6 +544,8 @@ export function QueryEditorShell({
         clearQueryWorkbenchHandoff(handoff.handoffToken);
       }
       setBlockedHandoff(null);
+      setHandoffCapacityBlocked(false);
+      setHandoffSqlFileNotice(null);
       setWorksheetLimitReached(false);
       if (mutated) {
         persistence.markLocalWorkspaceChanged();
@@ -346,6 +561,7 @@ export function QueryEditorShell({
 
   useEffect(() => {
     if (!persistence.workspaceHydrated) return;
+    if (operatorLoading) return;
     if (!initialSqlHandoff) return;
     if (initialSqlHandoff.targetId !== activeTarget.resourceId) return;
 
@@ -370,6 +586,7 @@ export function QueryEditorShell({
     activeTarget.resourceId,
     applyPendingHandoff,
     initialSqlHandoff,
+    operatorLoading,
     persistence.workspaceHydrated,
   ]);
 
@@ -483,6 +700,9 @@ export function QueryEditorShell({
     showSqlDraftDownload,
     isSqlInsertTarget,
     editorViewRef,
+    deferPendingSqlHandoff: Boolean(
+      initialSqlHandoff || blockedHandoff || handoffCapacityBlocked,
+    ),
   });
 
   const activateWorksheet = useCallback(
@@ -719,14 +939,18 @@ export function QueryEditorShell({
                 if (blockedHandoff.handoffToken) {
                   clearQueryWorkbenchHandoff(blockedHandoff.handoffToken);
                 }
+                if (blockedHandoff.usesPendingQuerySql) {
+                  clearPendingQuerySql(operatorScopeRef.current);
+                }
                 const dismissedId = blockedHandoff.id;
                 setBlockedHandoff(null);
+                setHandoffCapacityBlocked(false);
                 setWorksheetLimitReached(false);
                 onHandoffConsumed?.(dismissedId);
               }
             : undefined
         }
-        sqlFileNotice={sqlFile.sqlFileNotice}
+        sqlFileNotice={handoffSqlFileNotice ?? sqlFile.sqlFileNotice}
         activeWorksheet={activeWorksheet}
         onReloadWorkspace={() => void persistence.loadWorkspace(true)}
         onRetryWorkspaceProblem={() =>

@@ -41,6 +41,7 @@ export function useSqlFileAndCopilot({
   showSqlDraftDownload,
   isSqlInsertTarget,
   editorViewRef,
+  deferPendingSqlHandoff = false,
 }: {
   session: WorksheetSession;
   targetsByIdRef: RefObject<Map<number, QueryTarget>>;
@@ -58,6 +59,7 @@ export function useSqlFileAndCopilot({
   showSqlDraftDownload: boolean;
   isSqlInsertTarget: boolean;
   editorViewRef: RefObject<EditorView | null>;
+  deferPendingSqlHandoff?: boolean;
 }) {
   const [sqlFileNotice, setSqlFileNotice] = useState<{ kind: SqlFileNotice; scope: string } | null>(
     null,
@@ -307,7 +309,14 @@ export function useSqlFileAndCopilot({
   const worksheetCount = session.list.length;
 
   useEffect(() => {
-    if (!workspaceHydrated || !isSqlInsertTarget || operatorLoading || !operatorScope) return;
+    if (
+      !workspaceHydrated ||
+      !isSqlInsertTarget ||
+      operatorLoading ||
+      !operatorScope ||
+      deferPendingSqlHandoff
+    )
+      return;
     const pending = peekPendingQuerySql(operatorScope);
     if (!pending) return;
     const draft: QuerySqlDraft = pending.queryBinding
@@ -328,6 +337,7 @@ export function useSqlFileAndCopilot({
     isSqlInsertTarget,
     operatorLoading,
     operatorScope,
+    deferPendingSqlHandoff,
     activeWorksheetId,
     activeTargetResourceId,
     activeDatabase,

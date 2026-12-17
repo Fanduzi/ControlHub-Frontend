@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { useLatchedValue } from "@/hooks/use-latched-value";
-import { readinessLabelKey } from "@/lib/query-target-display";
+import { catalogReadinessLabel } from "@/lib/query-target-display";
 import { getObjectDetails, searchSchemaCatalog } from "@/services/query-schema";
 import { getQueryTargets } from "@/services/query-targets";
 import type { ObjectDetailResponse, SchemaCatalogMatch, SchemaCatalogSearchResponse } from "@/types/query-schema";
@@ -164,7 +164,7 @@ export function QueryCatalogSearch({ environmentId, onSelect }: Props) {
                   <li key={JSON.stringify([match.targetId, match.database, match.schema, match.object, match.column])}>
                     <button type="button" disabled={!open || pending !== null} onClick={() => void choose(match)} className="block w-full space-y-0.5 px-3 py-2 text-start transition-colors duration-[var(--motion-tactile)] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none">
                       <span className="block wrap-anywhere font-mono text-sm">{name}</span>
-                      <span className="block text-xs text-muted-foreground">{[match.displayName, match.engine, match.environment, tWorkbench(readinessLabelKey(match.readiness))].join(" · ")}</span>
+                      <span className="block text-xs text-muted-foreground">{[match.displayName, match.engine, match.environment, catalogReadinessLabel(tWorkbench, match.readiness)].join(" · ")}</span>
                     </button>
                   </li>
                 );

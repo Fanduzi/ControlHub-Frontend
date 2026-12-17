@@ -1,6 +1,7 @@
 export const CATALOG_NOTE_MAX_LENGTH = 1000;
 export const CATALOG_NOTE_MAX_TAGS = 8;
 export const CATALOG_NOTE_MAX_TAG_LENGTH = 32;
+export const CATALOG_NOTES_LIST_LIMIT = 200;
 export const FAVORITE_TABLES_MAX = 100;
 export const ER_GRAPH_DEFAULT_MAX_TABLES = 36;
 export const ER_GRAPH_MAX_TABLES_LIMIT = 60;
@@ -18,10 +19,9 @@ export type SchemaCatalogNote = {
   businessNote: string;
   tags: string[];
   updatedByUserId?: number;
-  updatedBy?: string;
   updatedByName?: string;
-  createdAt?: string;
-  updatedAt?: string;
+  createdAt: string;
+  updatedAt: string;
 };
 
 export type ListCatalogNotesParams = {
@@ -47,15 +47,14 @@ export type UpsertCatalogNoteRequest = {
 };
 
 export type FavoriteTable = {
-  id?: number;
   resourceId: number;
   database: string;
   schema: string;
   table: string;
-  resourceDisplayName?: string;
-  engine?: string;
-  environment?: string;
-  createdAt?: string;
+  resourceDisplayName: string;
+  engine: string;
+  environment: string;
+  createdAt: string;
 };
 
 export type ListFavoriteTablesResponse = {
@@ -83,16 +82,16 @@ export type DatabaseERColumn = {
   dataType: string;
   isPrimaryKey: boolean;
   isForeignKey: boolean;
-  comment?: string;
-  businessNote?: string;
+  comment: string;
+  businessNote: string;
 };
 
 export type DatabaseERNode = {
   table: string;
-  comment?: string;
-  businessNote?: string;
-  tags?: string[];
-  isFavorite?: boolean;
+  comment: string;
+  businessNote: string;
+  tags: string[];
+  isFavorite: boolean;
   columns: DatabaseERColumn[];
 };
 
