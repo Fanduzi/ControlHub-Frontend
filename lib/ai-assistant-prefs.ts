@@ -45,6 +45,13 @@ export interface AiCustomApiConfig {
   useServerProxy: boolean;
 }
 
+export interface SavedAiQueryBinding {
+  targetId: number;
+  engine?: string | null;
+  database?: string | null;
+  schema?: string | null;
+}
+
 export interface SavedAiMessage {
   id: string;
   role: "user" | "assistant";
@@ -52,6 +59,7 @@ export interface SavedAiMessage {
   reasoning?: string;
   status?: "streaming" | "completed" | "failed" | "canceled";
   errorCode?: string;
+  queryBinding?: SavedAiQueryBinding | null;
 }
 
 export interface AiConversationThread {
@@ -244,6 +252,30 @@ export function saveCustomApiConfig(
   }
 }
 
+function sanitizeSavedQueryBinding(raw: unknown): SavedAiQueryBinding | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Partial<SavedAiQueryBinding>;
+  if (
+    typeof candidate.targetId !== "number" ||
+    !Number.isSafeInteger(candidate.targetId) ||
+    candidate.targetId <= 0
+  ) {
+    return null;
+  }
+  return {
+    targetId: candidate.targetId,
+    ...(typeof candidate.engine === "string" || candidate.engine === null
+      ? { engine: candidate.engine }
+      : {}),
+    ...(typeof candidate.database === "string" || candidate.database === null
+      ? { database: candidate.database }
+      : {}),
+    ...(typeof candidate.schema === "string" || candidate.schema === null
+      ? { schema: candidate.schema }
+      : {}),
+  };
+}
+
 export function loadAiConversationThreads(
   scope: string | null = null,
 ): AiConversationThread[] {
@@ -264,7 +296,21 @@ export function loadAiConversationThreads(
               Array.isArray(item.messages),
           ),
       )
-      .slice(0, MAX_SAVED_THREADS);
+      .slice(0, MAX_SAVED_THREADS)
+      .map((thread) => ({
+        ...thread,
+        messages: thread.messages.map((msg) =>
+          "queryBinding" in msg && msg.queryBinding !== undefined
+            ? {
+                ...msg,
+                queryBinding:
+                  msg.queryBinding === null
+                    ? null
+                    : sanitizeSavedQueryBinding(msg.queryBinding),
+              }
+            : msg,
+        ),
+      }));
   } catch {
     return [];
   }

@@ -157,7 +157,7 @@ export function ByoaCopilotDrawer() {
   const showLocalComposer = isLocalMode && isConnected;
   const showCustomComposer = isCustomMode;
   const showComposer = showLocalComposer || showCustomComposer;
-  const composerDisabled = isLocalMode ? !hasAvailableAdapter : !isCustomReady;
+  const composerDisabled = isLocalMode ? !hasAvailableAdapter || mcpBusy : !isCustomReady;
   const isViewer = identity?.role === "viewer";
   const mcpBinaryMissing = capabilities?.mcpBinaryAvailable === false;
   const mcpToolCount =
@@ -501,7 +501,7 @@ export function ByoaCopilotDrawer() {
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1">
                   <span className="block text-[11px] font-medium text-muted-foreground">{t("controls.adapterLabel")}</span>
-                  <select aria-label={t("controls.adapterLabel")} data-testid="byoa-adapter-select" value={selectedAdapter} disabled={isStreaming} onChange={(e) => setSelectedAdapter(e.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60">
+                  <select aria-label={t("controls.adapterLabel")} data-testid="byoa-adapter-select" value={selectedAdapter} disabled={isStreaming || mcpBusy} onChange={(e) => setSelectedAdapter(e.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60">
                     {(capabilities?.adapters ?? []).map((a) => (
                       <option key={a.id} value={a.id} disabled={!a.available}>
                         {a.available
@@ -513,7 +513,7 @@ export function ByoaCopilotDrawer() {
                 </label>
                 <label className="space-y-1">
                   <span className="block text-[11px] font-medium text-muted-foreground">{t("controls.workspaceLabel")}</span>
-                  <select aria-label={t("controls.workspaceLabel")} data-testid="byoa-workspace-select" value={selectedWorkspaceId} disabled={isStreaming || (capabilities?.workspaces.length ?? 0) === 0} onChange={(e) => setSelectedWorkspaceId(e.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60">
+                  <select aria-label={t("controls.workspaceLabel")} data-testid="byoa-workspace-select" value={selectedWorkspaceId} disabled={isStreaming || mcpBusy || (capabilities?.workspaces.length ?? 0) === 0} onChange={(e) => setSelectedWorkspaceId(e.target.value)} className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground disabled:opacity-60">
                     {(capabilities?.workspaces.length ?? 0) === 0 ? (
                       <option value="">{selectedAdapter === "codex" ? t("controls.workspaceSandboxOnly") : t("controls.workspaceScratchOnly")}</option>
                     ) : capabilities!.workspaces.map((ws) => <option key={ws.id} value={ws.id}>{ws.label}</option>)}
@@ -531,7 +531,7 @@ export function ByoaCopilotDrawer() {
                           aria-label={tAi("controls.modelLabel")}
                           data-testid="byoa-model-select"
                           value={selectedModel || selectedAdapterInfo.defaultModel || ""}
-                          disabled={isStreaming}
+                          disabled={isStreaming || mcpBusy}
                           onChange={(e) => setSelectedModel(e.target.value)}
                           className="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground disabled:opacity-60"
                         >
@@ -548,7 +548,7 @@ export function ByoaCopilotDrawer() {
                           aria-label={tAi("controls.modelLabel")}
                           data-testid="byoa-model-input"
                           value={selectedModel}
-                          disabled={isStreaming}
+                          disabled={isStreaming || mcpBusy}
                           spellCheck={false}
                           autoComplete="off"
                           placeholder={selectedAdapterInfo.defaultModel || tAi("controls.modelDefaultPlaceholder")}
@@ -565,7 +565,7 @@ export function ByoaCopilotDrawer() {
                         aria-label={tAi("controls.effortLabel")}
                         data-testid="byoa-effort-select"
                         value={selectedEffort}
-                        disabled={isStreaming}
+                        disabled={isStreaming || mcpBusy}
                         onChange={(e) => setSelectedEffort(e.target.value as BridgeEffortLevel | "")}
                         className="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground disabled:opacity-60"
                       >
@@ -668,7 +668,7 @@ export function ByoaCopilotDrawer() {
                         <button
                           key={chipKey}
                           type="button"
-                          disabled={composerBusy}
+                          disabled={composerBusy || (isLocalMode && mcpBusy)}
                           data-testid={`byoa-quick-prompt-${chipKey}`}
                           onClick={() => { setDraftPrompt(chipPrompt); promptInputRef.current?.focus(); }}
                           className="ch-interactive rounded-full border border-border bg-muted/50 px-2.5 py-1 text-[11px] text-foreground hover:border-primary/40 hover:bg-primary/10 disabled:opacity-50"
@@ -683,7 +683,7 @@ export function ByoaCopilotDrawer() {
                         <button
                           key={chipKey}
                           type="button"
-                          disabled={composerBusy}
+                          disabled={composerBusy || (isLocalMode && mcpBusy)}
                           data-testid={`byoa-page-starter-${chipKey}`}
                           onClick={() => { setDraftPrompt(chipPrompt); promptInputRef.current?.focus(); }}
                           className="ch-interactive rounded-full border border-border bg-muted/50 px-2.5 py-1 text-[11px] text-foreground hover:border-primary/40 hover:bg-primary/10 disabled:opacity-50"

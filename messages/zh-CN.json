@@ -3095,7 +3095,8 @@
       "text": "请选择非空、无隐藏控制字符的 UTF-8 SQL 文件。",
       "read": "无法读取文件，请重新打开。",
       "context": "工作表或工作区已变更，请在目标工作表中重新打开文件。",
-      "capacity": "工作区将超出保存上限，请缩短或关闭现有草稿后重试。"
+      "capacity": "工作区将超出保存上限，请缩短或关闭现有草稿后重试。",
+      "targetMismatch": "该 SQL 草稿生成时绑定的目标、数据库或 Schema 与当前工作表不一致，请切换到对应目标后再载入。"
     },
     "batch": {
       "run": "运行选中批次",
@@ -9267,7 +9268,8 @@
     "sqlHandoff": {
       "insertWorkbench": "填入查询工作台",
       "insertedWorkbench": "已填入查询工作台",
-      "draftChange": "一键转为变更单"
+      "draftChange": "一键转为变更单",
+      "saveFailed": "无法暂存该 SQL 草稿以跳转（会话存储不可用或草稿超过 16 KiB），请直接复制 SQL。"
     },
     "controls": {
       "modelLabel": "模型",

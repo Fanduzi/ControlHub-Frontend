@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarRange,
@@ -147,6 +147,7 @@ export function ChangesPage() {
 
   const operatorScope = deriveOperatorStorageScope(session.identity);
   const wantsNewChange = searchParams.get("newChange") === "1";
+  const handledNewChangeRef = useRef(false);
 
   useEffect(() => {
     if (urlChangeId) {
@@ -156,7 +157,12 @@ export function ChangesPage() {
   }, [urlChangeId]);
 
   useEffect(() => {
-    if (!wantsNewChange || session.loading) return;
+    if (!wantsNewChange) {
+      handledNewChangeRef.current = false;
+      return;
+    }
+    if (session.loading || handledNewChangeRef.current) return;
+    handledNewChangeRef.current = true;
     const pending = consumePendingChangeSql(operatorScope);
     if (canMutate) {
       setEditingChange(null);

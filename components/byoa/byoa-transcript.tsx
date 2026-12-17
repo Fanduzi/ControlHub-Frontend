@@ -101,11 +101,11 @@ function SqlProposalCard({
 }
 
 function TranscriptMessageCard({
-  message, canInsertSql, isOnQueryWorkbench, operatorScope, onInsertSql, onInsertQuerySql, onDismissMobileDrawer,
+  message, canInsertSql, isOnQueryWorkbench, hasQueryWorkbenchHandler, operatorScope, onInsertSql, onInsertQuerySql, onDismissMobileDrawer,
 }: {
   message: ByoaTranscriptMessage; canInsertSql: boolean; isOnQueryWorkbench: boolean;
-  operatorScope: string | null; onInsertSql: QueryInsertHandler;
-  onInsertQuerySql: (sql: string) => QueryInsertResult; onDismissMobileDrawer: () => void;
+  hasQueryWorkbenchHandler: boolean; operatorScope: string | null; onInsertSql: QueryInsertHandler;
+  onInsertQuerySql: (sql: string, queryBinding?: QueryLocalBinding | null) => QueryInsertResult; onDismissMobileDrawer: () => void;
 }) {
   const t = useTranslations("byoa");
   const tAi = useTranslations("aiAssistant");
@@ -113,7 +113,9 @@ function TranscriptMessageCard({
   const { startWalkthrough } = useWalkthrough();
   const [reasoningOpen, setReasoningOpen] = useState(false);
   const [workbenchInserted, setWorkbenchInserted] = useState(false);
-  const [workbenchError, setWorkbenchError] = useState<Exclude<QueryInsertResult, { ok: true }>["reason"] | null>(null);
+  const [workbenchError, setWorkbenchError] = useState<
+    Exclude<QueryInsertResult, { ok: true }>["reason"] | "handoff_failed" | null
+  >(null);
   const { queryBinding } = message;
 
   const parsedContent = useMemo(
@@ -151,7 +153,31 @@ function TranscriptMessageCard({
     null;
 
   function handleSendToWorkbench(sql: string) {
-    if (isOnQueryWorkbench && canInsertSql) {
+    if (queryBinding !== undefined) {
+      if (!queryBinding) {
+        setWorkbenchError("target_mismatch");
+        return;
+      }
+      if (hasQueryWorkbenchHandler) {
+        const result = onInsertSql({ ...queryBinding, sql });
+        if (result.ok) {
+          setWorkbenchError(null);
+          setWorkbenchInserted(true);
+        } else {
+          setWorkbenchError(result.reason);
+        }
+        return;
+      }
+      if (!savePendingQuerySql(sql, operatorScope, queryBinding)) {
+        setWorkbenchError("handoff_failed");
+        return;
+      }
+      setWorkbenchError(null);
+      router.push("/query");
+      return;
+    }
+
+    if (hasQueryWorkbenchHandler) {
       const result = onInsertQuerySql(sql);
       if (result.ok) {
         setWorkbenchError(null);
@@ -161,12 +187,20 @@ function TranscriptMessageCard({
       }
       return;
     }
-    savePendingQuerySql(sql, operatorScope);
+    if (!savePendingQuerySql(sql, operatorScope)) {
+      setWorkbenchError("handoff_failed");
+      return;
+    }
+    setWorkbenchError(null);
     router.push("/query");
   }
 
   function handleDraftChange(sql: string) {
-    savePendingChangeSql(sql, operatorScope);
+    if (!savePendingChangeSql(sql, operatorScope)) {
+      setWorkbenchError("handoff_failed");
+      return;
+    }
+    setWorkbenchError(null);
     router.push("/changes?newChange=1");
   }
 
@@ -348,7 +382,9 @@ function TranscriptMessageCard({
           </div>
           {workbenchError ? (
             <p role="alert" data-testid="byoa-sql-workbench-error" className="text-[11px] text-amber-800 dark:text-amber-300">
-              {t(INSERT_ERROR_KEY[workbenchError])}
+              {workbenchError === "handoff_failed"
+                ? tAi("sqlHandoff.saveFailed")
+                : t(INSERT_ERROR_KEY[workbenchError])}
             </p>
           ) : null}
         </div>
@@ -362,7 +398,7 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
   const tAi = useTranslations("aiAssistant");
   const { identity } = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(identity);
-  const { open, setOpen, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, canInsertSql, insertSqlIntoWorksheet, insertQuerySql, resolveApproval } = useByoaCopilot();
+  const { open, setOpen, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, isOnQueryWorkbench: hasQueryWorkbenchHandler, canInsertSql, insertSqlIntoWorksheet, insertQuerySql, resolveApproval } = useByoaCopilot();
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
   const last = messages.at(-1);
@@ -434,6 +470,7 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
             message={message}
             canInsertSql={canInsertSql}
             isOnQueryWorkbench={onQueryWorkbench}
+            hasQueryWorkbenchHandler={hasQueryWorkbenchHandler}
             operatorScope={operatorScope}
             onInsertSql={insertSqlIntoWorksheet}
             onInsertQuerySql={insertQuerySql}

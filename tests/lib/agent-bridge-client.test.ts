@@ -518,5 +518,39 @@ describe("lib/agent-bridge-client", () => {
       expect(resolveRealtimeMcpTargetOrigin("http://192.168.1.50:8080")).toBeNull();
       expect(resolveRealtimeMcpTargetOrigin("http://console.internal:8080")).toBeNull();
     });
+
+    it("always derives no-arg realtime MCP target origin from window.location.origin and ignores conflicting VITE_CONTROLHUB_MCP_URL", () => {
+      const originalLocation = window.location;
+      vi.stubEnv("VITE_CONTROLHUB_MCP_URL", "https://other-deployment.example.com");
+      const setWindowOrigin = (origin: string) => {
+        Object.defineProperty(window, "location", {
+          configurable: true,
+          value: { ...originalLocation, origin },
+        });
+      };
+
+      try {
+        setWindowOrigin("http://localhost:3100");
+        expect(resolveRealtimeMcpTargetOrigin()).toEqual({
+          mcpUrl: "http://127.0.0.1:3100",
+          allowInsecureLoopback: true,
+        });
+
+        setWindowOrigin("https://live-console.example.com");
+        expect(resolveRealtimeMcpTargetOrigin()).toEqual({
+          mcpUrl: "https://live-console.example.com",
+          allowInsecureLoopback: false,
+        });
+
+        setWindowOrigin("http://192.168.1.50:8080");
+        expect(resolveRealtimeMcpTargetOrigin()).toBeNull();
+      } finally {
+        Object.defineProperty(window, "location", {
+          configurable: true,
+          value: originalLocation,
+        });
+        vi.unstubAllEnvs();
+      }
+    });
   });
 });

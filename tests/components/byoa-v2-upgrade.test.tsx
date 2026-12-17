@@ -905,4 +905,105 @@ describe("AI Assistant 2.0 (v1.13.0)", () => {
     expect(await screen.findByTestId("byoa-mcp-enable-button")).toBeDisabled();
     expect(screen.getByTestId("byoa-mcp-hint")).toHaveTextContent("Viewer");
   });
+
+  it("disables composer while MCP setup is busy and aborts SQL handoff navigation with a localized error when sessionStorage write fails", async () => {
+    const user = userEvent.setup();
+    mockPathname = "/overview";
+    const pendingConfigure = Promise.withResolvers<Response>();
+
+    const unconfiguredCaps = {
+      protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+      bridgeVersion: "v1.13.1",
+      mcpConfigured: false,
+      mcpToolCount: 0,
+      mcpBinaryAvailable: true,
+      adapters: [{ id: "codex", displayName: "Codex", available: true }],
+      workspaces: [],
+    };
+    const configuredCaps = {
+      ...unconfiguredCaps,
+      mcpConfigured: true,
+      mcpToolCount: 36,
+    };
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_ui_busy",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: unconfiguredCaps,
+        });
+      }
+      if (url.endsWith("/me/machine-principals") && method === "POST") {
+        return Response.json(
+          {
+            principal: { id: 11, name: "AI Assistant MCP", createdByUserId: 101, ownerUserId: 101, createdAt: "now" },
+            credential: { id: 21, machinePrincipalId: 11, scopes: ["governed-select"], expiresAt: "2099-01-01T00:00:00Z", lastUsedAt: null, revokedAt: null, rotatedFromCredentialId: null, createdAt: "now" },
+            secret: "chmp_ui_busy_secret",
+          },
+          { status: 201 },
+        );
+      }
+      if (url.endsWith("/v1/mcp/configure") && method === "POST") {
+        return pendingConfigure.promise;
+      }
+      if (url.endsWith("/v1/sessions") && method === "POST") {
+        return Response.json({ sessionId: "s-err", adapter: "codex", action: "console_assistant", createdAt: "now" }, { status: 201 });
+      }
+      if (url.includes("/events")) {
+        const reply = "```sql\nSELECT 1;\n```\n```sql\nALTER TABLE orders ADD INDEX idx_a (a);\n```";
+        const sse = [
+          `data: ${JSON.stringify({ seq: 1, sessionId: "s-err", turnId: "t1", type: "message.delta", payload: { delta: reply } })}\n\n`,
+          `data: ${JSON.stringify({ seq: 2, sessionId: "s-err", turnId: "t1", type: "turn.completed", payload: { stopReason: "end_turn" } })}\n\n`,
+        ].join("");
+        return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t1" }, { status: 202 });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderAiApp("zh-CN", true);
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-BUSY");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+
+    // Type a draft before clicking Enable MCP so Send would otherwise be enabled.
+    const promptInput = await screen.findByTestId("byoa-prompt-input");
+    await user.type(promptInput, "Draft before enable");
+    expect(screen.getByTestId("byoa-send-button")).toBeEnabled();
+
+    // Clicking Enable MCP disables BOTH composer input and Send button while mcpBusy is true!
+    await user.click(screen.getByTestId("byoa-mcp-enable-button"));
+    await waitFor(() => expect(promptInput).toBeDisabled());
+    expect(screen.getByTestId("byoa-send-button")).toBeDisabled();
+
+    pendingConfigure.resolve(Response.json(configuredCaps));
+    await waitFor(() => expect(promptInput).toBeEnabled());
+
+    // Send prompt and verify storage failure blocks navigation & renders localized error.
+    await user.click(screen.getByTestId("byoa-send-button"));
+    const workbenchBtn = await screen.findByTestId("byoa-insert-sql-workbench");
+    const changeBtn = screen.getByTestId("byoa-draft-change-sql");
+
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("Quota exceeded", "QuotaExceededError");
+    });
+    try {
+      await user.click(workbenchBtn);
+      expect(routerPush).not.toHaveBeenCalled();
+      expect(screen.getByTestId("byoa-sql-workbench-error")).toHaveTextContent(
+        zhCN.aiAssistant.sqlHandoff.saveFailed,
+      );
+
+      await user.click(changeBtn);
+      expect(routerPush).not.toHaveBeenCalled();
+      expect(screen.getByTestId("byoa-sql-workbench-error")).toHaveTextContent(
+        zhCN.aiAssistant.sqlHandoff.saveFailed,
+      );
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
 });

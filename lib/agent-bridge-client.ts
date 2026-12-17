@@ -1,7 +1,5 @@
 import {
-  DEFAULT_MCP_URL_PLACEHOLDER,
   containsSecretLikePattern,
-  resolveConfiguredControlHubMcpUrl,
   type AgentContextEnvelopeV1,
 } from "@/lib/agent-context";
 
@@ -216,12 +214,6 @@ export function resolveSafeBrowserOrigin(): string | undefined {
 export function resolveRealtimeMcpTargetOrigin(
   rawOrigin?: string,
 ): { mcpUrl: string; allowInsecureLoopback: boolean } | null {
-  if (rawOrigin === undefined) {
-    const configured = resolveConfiguredControlHubMcpUrl();
-    if (configured !== DEFAULT_MCP_URL_PLACEHOLDER) {
-      return { mcpUrl: configured, allowInsecureLoopback: false };
-    }
-  }
   const candidate = rawOrigin ?? resolveSafeBrowserOrigin();
   if (!candidate || candidate === "null" || containsSecretLikePattern(candidate)) {
     return null;

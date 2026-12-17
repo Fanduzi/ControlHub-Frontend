@@ -1,14 +1,18 @@
 "use client";
 
 import type { RefObject } from "react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { EditorView } from "@codemirror/view";
 
-import { useByoaCopilotActions } from "@/components/byoa/byoa-copilot-provider";
+import {
+  useByoaCopilotActions,
+  type QueryInsertResult,
+  type QuerySqlDraft,
+} from "@/components/byoa/byoa-copilot-provider";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { downloadTextFile } from "@/components/query/query-result-table";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
-import { consumePendingQuerySql } from "@/lib/byoa-sql-handoff";
+import { clearPendingQuerySql, peekPendingQuerySql } from "@/lib/byoa-sql-handoff";
 import { MAX_WORKSHEETS, type WorksheetSession } from "@/lib/worksheet-session";
 import { canDownloadWorksheetSql, readWorksheetSqlFile } from "@/lib/worksheet-sql-file";
 import type { PersonalExecutionSummary } from "@/types/query-execution";
@@ -80,9 +84,15 @@ export function useSqlFileAndCopilot({
     [session],
   );
 
-  function showSqlFileNotice(kind: SqlFileNotice) {
-    setSqlFileNotice({ kind, scope: sqlFileScope(session.active) });
-  }
+  const showSqlFileNotice = useCallback(
+    (kind: SqlFileNotice) => {
+      const scope = sqlFileScope(session.active);
+      setSqlFileNotice((prev) =>
+        prev && prev.kind === kind && prev.scope === scope ? prev : { kind, scope },
+      );
+    },
+    [session],
+  );
 
   function downloadSqlDraft() {
     const worksheet = session.active;
@@ -224,106 +234,107 @@ export function useSqlFileAndCopilot({
   const { identity: operatorIdentity, loading: operatorLoading } = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(operatorIdentity);
 
+  const insertDraftIntoSession = useCallback(
+    ({ sql, targetId, engine, database, schema }: QuerySqlDraft): QueryInsertResult => {
+      if (!workspaceHydratedRef.current) return { ok: false, reason: "unavailable" };
+      const source = session.active;
+      const target = targetsByIdRef.current.get(source.targetResourceId);
+      if (target?.capability.queryKind !== "sql") return { ok: false, reason: "unavailable" };
+      const targetEngine = target.connectionContext.engine;
+      const effectiveTargetId = targetId ?? source.targetResourceId;
+      if (targetId !== undefined) {
+        const bindingDb = database?.trim() || null;
+        const bindingSchema = schema?.trim() || null;
+        const sourceDb = source.activeDatabase?.trim() || null;
+        if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
+          return { ok: false, reason: "target_mismatch" };
+        }
+        if (bindingDb !== null && sourceDb !== null && bindingDb !== sourceDb) {
+          return { ok: false, reason: "target_mismatch" };
+        }
+        if (targetEngine === "postgresql") {
+          const expectedSchema =
+            (
+              source.activeSchema ??
+              target.connections?.find((row) => row.database === source.activeDatabase)
+                ?.defaultSchema
+            )?.trim() || null;
+          if (bindingDb !== sourceDb || bindingSchema !== expectedSchema) {
+            return { ok: false, reason: "target_mismatch" };
+          }
+        }
+      }
+      if (session.list.length >= MAX_WORKSHEETS) {
+        setWorksheetLimitReached(true);
+        return { ok: false, reason: "limit" };
+      }
+      const restored = session.restoreDraft(
+        {
+          targetId: effectiveTargetId,
+          statement: sql,
+          activeDatabase:
+            targetEngine === "clickhouse"
+              ? source.activeDatabase
+              : database || source.activeDatabase,
+          activeSchema: targetEngine === "postgresql" ? schema || source.activeSchema : null,
+        },
+        { enforceWorkspaceBudget: true },
+      );
+      if (!restored) return { ok: false, reason: "capacity" };
+      markLocalWorkspaceChanged();
+      setActiveTab("worksheet");
+      return { ok: true };
+    },
+    [
+      session,
+      workspaceHydratedRef,
+      targetsByIdRef,
+      setWorksheetLimitReached,
+      markLocalWorkspaceChanged,
+      setActiveTab,
+    ],
+  );
+
   useEffect(() => {
-    return registerQueryInsertHandler(
-      ({ sql, targetId, engine, database, schema }) => {
-        if (!workspaceHydratedRef.current) return { ok: false, reason: "unavailable" };
-        const source = session.active;
-        const target = targetsByIdRef.current.get(source.targetResourceId);
-        if (target?.capability.queryKind !== "sql") return { ok: false, reason: "unavailable" };
-        const targetEngine = target.connectionContext.engine;
-        const effectiveTargetId = targetId ?? source.targetResourceId;
-        if (targetId !== undefined) {
-          const bindingDb = database?.trim() || null;
-          const bindingSchema = schema?.trim() || null;
-          const sourceDb = source.activeDatabase?.trim() || null;
-          if (targetId !== source.targetResourceId || (engine != null && engine !== targetEngine)) {
-            return { ok: false, reason: "target_mismatch" };
-          }
-          if (bindingDb !== null && sourceDb !== null && bindingDb !== sourceDb) {
-            return { ok: false, reason: "target_mismatch" };
-          }
-          if (targetEngine === "postgresql") {
-            const expectedSchema =
-              (
-                source.activeSchema ??
-                target.connections?.find((row) => row.database === source.activeDatabase)
-                  ?.defaultSchema
-              )?.trim() || null;
-            if (bindingDb !== sourceDb || bindingSchema !== expectedSchema) {
-              return { ok: false, reason: "target_mismatch" };
-            }
-          }
-        }
-        if (session.list.length >= MAX_WORKSHEETS) {
-          setWorksheetLimitReached(true);
-          return { ok: false, reason: "limit" };
-        }
-        const restored = session.restoreDraft(
-          {
-            targetId: effectiveTargetId,
-            statement: sql,
-            activeDatabase:
-              targetEngine === "clickhouse"
-                ? source.activeDatabase
-                : database || source.activeDatabase,
-            activeSchema: targetEngine === "postgresql" ? schema || source.activeSchema : null,
-          },
-          { enforceWorkspaceBudget: true },
-        );
-        if (!restored) return { ok: false, reason: "capacity" };
-        markLocalWorkspaceChanged();
-        setActiveTab("worksheet");
-        return { ok: true };
-      },
-      { sqlSupported: isSqlInsertTarget && workspaceHydrated },
-    );
-  }, [
-    registerQueryInsertHandler,
-    session,
-    isSqlInsertTarget,
-    workspaceHydrated,
-    workspaceHydratedRef,
-    targetsByIdRef,
-    setWorksheetLimitReached,
-    markLocalWorkspaceChanged,
-    setActiveTab,
-  ]);
+    return registerQueryInsertHandler(insertDraftIntoSession, {
+      sqlSupported: isSqlInsertTarget && workspaceHydrated,
+    });
+  }, [registerQueryInsertHandler, insertDraftIntoSession, isSqlInsertTarget, workspaceHydrated]);
+
+  const activeTargetResourceId = session.active.targetResourceId;
+  const activeDatabase = session.active.activeDatabase;
+  const activeSchema = session.active.activeSchema;
+  const worksheetCount = session.list.length;
 
   useEffect(() => {
     if (!workspaceHydrated || !isSqlInsertTarget || operatorLoading || !operatorScope) return;
-    const pending = consumePendingQuerySql(operatorScope);
+    const pending = peekPendingQuerySql(operatorScope);
     if (!pending) return;
-    const source = session.active;
-    const target = targetsByIdRef.current.get(source.targetResourceId);
-    if (target?.capability.queryKind !== "sql") return;
-    if (session.list.length >= MAX_WORKSHEETS) {
-      setWorksheetLimitReached(true);
+    const draft: QuerySqlDraft = pending.queryBinding
+      ? { ...pending.queryBinding, sql: pending.sql }
+      : { sql: pending.sql };
+    const result = insertDraftIntoSession(draft);
+    if (result.ok) {
+      clearPendingQuerySql(operatorScope);
       return;
     }
-    const targetEngine = target.connectionContext.engine;
-    const restored = session.restoreDraft(
-      {
-        targetId: source.targetResourceId,
-        statement: pending.sql,
-        activeDatabase: source.activeDatabase,
-        activeSchema: targetEngine === "postgresql" ? source.activeSchema : null,
-      },
-      { enforceWorkspaceBudget: true },
-    );
-    if (!restored) return;
-    markLocalWorkspaceChanged();
-    setActiveTab("worksheet");
+    if (result.reason === "capacity") {
+      showSqlFileNotice("capacity");
+    } else if (result.reason === "target_mismatch") {
+      showSqlFileNotice("targetMismatch");
+    }
   }, [
     workspaceHydrated,
     isSqlInsertTarget,
     operatorLoading,
     operatorScope,
-    session,
-    targetsByIdRef,
-    setWorksheetLimitReached,
-    markLocalWorkspaceChanged,
-    setActiveTab,
+    activeWorksheetId,
+    activeTargetResourceId,
+    activeDatabase,
+    activeSchema,
+    worksheetCount,
+    insertDraftIntoSession,
+    showSqlFileNotice,
   ]);
 
   return {

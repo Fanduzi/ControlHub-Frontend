@@ -176,7 +176,7 @@ export interface ByoaCopilotContextValue extends Omit<ProviderState, "querySqlSu
   setSelectedWorkspaceId: (workspaceId: string) => void;
   setDraftPrompt: (prompt: string) => void;
   insertSqlIntoWorksheet: QueryInsertHandler;
-  insertQuerySql: (sql: string) => QueryInsertResult;
+  insertQuerySql: (sql: string, queryBinding?: QueryLocalBinding | null) => QueryInsertResult;
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
   openWithContext: (input: OpenWithContextInput) => void;
   pair: (bridgeUrlInput: string, pairingCode: string) => Promise<PairResult>;
@@ -317,6 +317,7 @@ function upsertThreadList(
     ...(m.reasoning ? { reasoning: m.reasoning } : {}),
     ...(m.status ? { status: m.status } : {}),
     ...(m.errorCode ? { errorCode: m.errorCode } : {}),
+    ...(m.queryBinding !== undefined ? { queryBinding: m.queryBinding } : {}),
   }));
   const entry: AiConversationThread = {
     id: threadId,
@@ -357,7 +358,9 @@ function applyToolEvent(msg: ByoaTranscriptMessage, event: BridgeEvent): ByoaTra
 export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const { provided: operatorSessionProvided, identity: operatorIdentity } = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(operatorIdentity);
+  const prevOperatorScopeRef = useRef<string | null>(operatorScope);
   const operatorScopeRef = useRef<string | null>(operatorScope);
+  operatorScopeRef.current = operatorScope;
   const operatorIdentityRef = useRef(operatorIdentity);
   operatorIdentityRef.current = operatorIdentity;
 
@@ -386,6 +389,19 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   // explicitly enables persistent pairing (`persistent === true`).
   const connectionRef = useRef<BridgeConnection | null>(null);
   const connectionGenRef = useRef(0);
+  const mcpGenRef = useRef(0);
+  const pendingMcpMintRef = useRef<{
+    gen: number;
+    operatorScope: string | null;
+    credentialId: number;
+    revokeOnce: () => Promise<void>;
+  } | null>(null);
+  const ownedMcpConfigRef = useRef<{
+    credentialId: number;
+    operatorScope: string | null;
+    connection: BridgeConnection;
+    revokeOnce: () => Promise<void>;
+  } | null>(null);
   const activeTurnEngineRef = useRef<"local" | "custom" | null>(null);
   const activeTurnPagePathRef = useRef<string>("/overview");
   const sessionRef = useRef({ sessionId: null as string | null, activeAssistantMsgId: null as string | null, activeTurnId: null as string | null, lastSeq: 0 });
@@ -431,6 +447,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const clearConnection = useCallback((connectionErrorCode: string | null) => {
     connectionGenRef.current += 1;
+    mcpGenRef.current += 1;
     abortsRef.current.pair?.abort();
     abortsRef.current.pair = null;
     abortsRef.current.connect?.abort();
@@ -438,14 +455,19 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     abortsRef.current.rescan?.abort();
     abortsRef.current.rescan = null;
     detachSession();
+    const pendingMint = pendingMcpMintRef.current;
+    pendingMcpMintRef.current = null;
+    const revokePromise = pendingMint ? pendingMint.revokeOnce() : null;
+    const ownedMcp = ownedMcpConfigRef.current;
+    ownedMcpConfigRef.current = null;
     const previous = connectionRef.current;
     connectionRef.current = null;
     update({
       connectionStatus: "disconnected", connectionErrorCode, capabilities: null, rescanning: false,
-      mcpBusy: false, mcpErrorCode: null, messages: [],
+      mcpBusy: false, mcpErrorCode: null, messages: [], activeThreadId: null,
       pendingApprovals: [], turnStatus: "idle", streamReconnecting: false, turnErrorCode: null,
     });
-    return previous;
+    return { previous, ownedMcp, revokePromise };
   }, [detachSession, update]);
 
   const handleAuthExpired = useCallback((connection: BridgeConnection) => {
@@ -575,18 +597,33 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   // Synchronize operator-scoped local storage and clear in-memory state when
   // operator identity changes or clears (sign-out / operator switch).
   useEffect(() => {
-    const prevScope = operatorScopeRef.current;
+    const prevScope = prevOperatorScopeRef.current;
     if (prevScope === operatorScope) return;
-    operatorScopeRef.current = operatorScope;
+    prevOperatorScopeRef.current = operatorScope;
 
     if (prevScope !== null) {
       // Operator changed or signed out: clear active bridge connection, persisted
       // token, and all in-memory assistant state before loading the next scope.
       clearPersistedBridgeToken();
       clearPendingSqlHandoffs(prevScope);
-      const previousConnection = clearConnection(null);
+      const { previous: previousConnection, ownedMcp } = clearConnection(null);
       if (previousConnection) {
-        void disconnectBridge(previousConnection.bridgeUrl, previousConnection.sessionToken).catch(() => {});
+        const shouldClearOwnedMcp =
+          ownedMcp !== null &&
+          ownedMcp.connection === previousConnection &&
+          ownedMcp.operatorScope === prevScope;
+        void (shouldClearOwnedMcp
+          ? clearBridgeMcp(
+              previousConnection.bridgeUrl,
+              previousConnection.sessionToken,
+            ).catch(() => ownedMcp.revokeOnce())
+          : Promise.resolve()
+        ).finally(() => {
+          void disconnectBridge(
+            previousConnection.bridgeUrl,
+            previousConnection.sessionToken,
+          ).catch(() => {});
+        });
       }
       localQueryBindingRef.current = null;
       update((prev) => ({
@@ -636,12 +673,19 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => () => {
     connectionGenRef.current += 1;
+    mcpGenRef.current += 1;
     abortsRef.current.pair?.abort();
     abortsRef.current.connect?.abort();
     abortsRef.current.rescan?.abort();
     abortsRef.current.sse?.abort();
     abortsRef.current.turn?.abort();
     abortsRef.current.custom?.abort();
+    const pendingMint = pendingMcpMintRef.current;
+    pendingMcpMintRef.current = null;
+    ownedMcpConfigRef.current = null;
+    if (pendingMint) {
+      void pendingMint.revokeOnce();
+    }
     const connection = connectionRef.current;
     connectionRef.current = null;
     if (connection && !connection.persistent) {
@@ -669,7 +713,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     abortsRef.current.turn?.abort();
     abortsRef.current.turn = null;
     const sessionId = sessionRef.current.sessionId;
-    if (!sessionId) { finishTurn("canceled"); return; }
+    if (!sessionId) { requestIdRef.current += 1; finishTurn("canceled"); return; }
 
     const reqId = requestIdRef.current;
     update({ turnStatus: "canceling" });
@@ -919,10 +963,18 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     return reg?.sqlSupported ? reg.handler(draft) : { ok: false, reason: "unavailable" };
   }, []);
 
-  const insertQuerySql = useCallback((sql: string): QueryInsertResult => {
-    const reg = queryInsertHandlerRef.current;
-    return reg?.sqlSupported ? reg.handler({ sql }) : { ok: false, reason: "unavailable" };
-  }, []);
+  const insertQuerySql = useCallback(
+    (sql: string, queryBinding?: QueryLocalBinding | null): QueryInsertResult => {
+      const reg = queryInsertHandlerRef.current;
+      if (!reg?.sqlSupported) return { ok: false, reason: "unavailable" };
+      if (queryBinding !== undefined) {
+        if (!queryBinding) return { ok: false, reason: "target_mismatch" };
+        return reg.handler({ ...queryBinding, sql });
+      }
+      return reg.handler({ sql });
+    },
+    [],
+  );
 
   const setSelectedAdapter = useCallback((selectedAdapter: string) => {
     if (selectedAdapter !== stateRef.current.selectedAdapter) {
@@ -946,7 +998,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const pair = useCallback(async (bridgeUrlInput: string, pairingCode: string): Promise<PairResult> => {
     const normalized = normalizeLoopbackBridgeUrl(bridgeUrlInput);
     if (!normalized) { update({ connectionStatus: "disconnected", connectionErrorCode: "invalid_loopback_url" }); return { ok: false, errorCode: "invalid_loopback_url" }; }
-    const previous = clearConnection(null);
+    const { previous } = clearConnection(null);
     if (previous) void disconnectBridge(previous.bridgeUrl, previous.sessionToken).catch(() => {});
 
     const gen = ++connectionGenRef.current;
@@ -1089,6 +1141,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     if (cur.mcpBusy) {
       return { ok: false, errorCode: "in_progress" };
     }
+    if (
+      cur.turnStatus === "starting" ||
+      cur.turnStatus === "streaming" ||
+      cur.turnStatus === "canceling"
+    ) {
+      return { ok: false, errorCode: "turn_in_progress" };
+    }
     if (cur.capabilities?.mcpBinaryAvailable === false) {
       update({ mcpErrorCode: "mcp_binary_not_found" });
       return { ok: false, errorCode: "mcp_binary_not_found" };
@@ -1104,14 +1163,21 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
 
     const gen = connectionGenRef.current;
+    const attemptScope = operatorScopeRef.current;
+    mcpGenRef.current += 1;
     update({ mcpBusy: true, mcpErrorCode: null });
+
+    const isAttemptCurrent = () =>
+      connectionGenRef.current === gen &&
+      connectionRef.current === connection &&
+      operatorScopeRef.current === attemptScope;
 
     let mintedCredentialId: number | null = null;
     try {
       const { createOwnMachinePrincipal, revokeOwnMachineCredential } = await import(
         "@/services/machine-principals"
       );
-      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+      if (!isAttemptCurrent()) {
         return { ok: false };
       }
 
@@ -1125,7 +1191,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         mintedCredentialId = issue.credential.id;
         personalToken = issue.secret;
       } catch (err) {
-        if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+        if (!isAttemptCurrent()) {
           return { ok: false };
         }
         let code = "token_mint_failed";
@@ -1143,20 +1209,35 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         return { ok: false, errorCode: code };
       }
 
-      if (!personalToken.startsWith("chmp_")) {
-        if (mintedCredentialId !== null) {
-          void revokeOwnMachineCredential(mintedCredentialId).catch(() => {});
+      let revokePromise: Promise<void> | null = null;
+      const revokeMintedOnce = () => {
+        if (mintedCredentialId === null) return Promise.resolve();
+        if (!revokePromise) {
+          revokePromise = revokeOwnMachineCredential(mintedCredentialId).catch(() => {});
         }
-        update({ mcpBusy: false, mcpErrorCode: "token_mint_failed" });
+        return revokePromise;
+      };
+
+      if (!personalToken.startsWith("chmp_")) {
+        void revokeMintedOnce();
+        if (isAttemptCurrent()) {
+          update({ mcpBusy: false, mcpErrorCode: "token_mint_failed" });
+        }
         return { ok: false, errorCode: "token_mint_failed" };
       }
 
-      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
-        if (mintedCredentialId !== null) {
-          void revokeOwnMachineCredential(mintedCredentialId).catch(() => {});
-        }
+      if (!isAttemptCurrent()) {
+        void revokeMintedOnce();
         return { ok: false };
       }
+
+      const pendingEntry = {
+        gen,
+        operatorScope: attemptScope,
+        credentialId: mintedCredentialId,
+        revokeOnce: revokeMintedOnce,
+      };
+      pendingMcpMintRef.current = pendingEntry;
 
       try {
         const updatedCaps = await configureBridgeMcp(
@@ -1168,9 +1249,23 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             allowInsecureLoopback: targetOrigin.allowInsecureLoopback,
           },
         );
-        if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+        if (pendingMcpMintRef.current === pendingEntry) {
+          pendingMcpMintRef.current = null;
+        }
+        if (!isAttemptCurrent()) {
+          // Disconnect or operator change occurred while POST /v1/mcp/configure was pending:
+          // ensure the specific minted credential is revoked without issuing a blind delayed
+          // DELETE /v1/mcp/configure that could wipe a newer operator's configuration.
+          void revokeMintedOnce();
           return { ok: false };
         }
+        ownedMcpConfigRef.current = {
+          credentialId: mintedCredentialId,
+          operatorScope: attemptScope,
+          connection,
+          revokeOnce: revokeMintedOnce,
+        };
+        mcpGenRef.current += 1;
         if (sessionRef.current.sessionId) {
           detachAndCloseBridgeSessionOnly();
         }
@@ -1181,22 +1276,23 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         });
         return { ok: true };
       } catch (err) {
-        if (mintedCredentialId !== null) {
-          void revokeOwnMachineCredential(mintedCredentialId).catch(() => {});
+        if (pendingMcpMintRef.current === pendingEntry) {
+          pendingMcpMintRef.current = null;
+        }
+        void revokeMintedOnce();
+        if (!isAttemptCurrent()) {
+          return { ok: false };
         }
         if (isBridgeAuthError(err)) {
           handleAuthExpired(connection);
           return { ok: false, errorCode: "session_expired" };
-        }
-        if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
-          return { ok: false };
         }
         const code = mapErrorCode(err);
         update({ mcpBusy: false, mcpErrorCode: code });
         return { ok: false, errorCode: code };
       }
     } catch (err) {
-      if (connectionGenRef.current === gen && connectionRef.current === connection) {
+      if (isAttemptCurrent()) {
         const code = mapErrorCode(err);
         update({ mcpBusy: false, mcpErrorCode: code });
         return { ok: false, errorCode: code };
@@ -1207,22 +1303,41 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const disableRealtimeMcp = useCallback(async (): Promise<McpActionResult> => {
     const connection = connectionRef.current;
+    const cur = stateRef.current;
     if (!connection) {
       return { ok: false, errorCode: "disconnected" };
     }
-    if (stateRef.current.mcpBusy) {
+    if (cur.mcpBusy) {
       return { ok: false, errorCode: "in_progress" };
     }
+    if (
+      cur.turnStatus === "starting" ||
+      cur.turnStatus === "streaming" ||
+      cur.turnStatus === "canceling"
+    ) {
+      return { ok: false, errorCode: "turn_in_progress" };
+    }
     const gen = connectionGenRef.current;
+    const attemptScope = operatorScopeRef.current;
+    const prevMcpConfigured = cur.capabilities?.mcpConfigured ?? false;
+    mcpGenRef.current += 1;
     update({ mcpBusy: true, mcpErrorCode: null });
+
+    const isAttemptCurrent = () =>
+      connectionGenRef.current === gen &&
+      connectionRef.current === connection &&
+      operatorScopeRef.current === attemptScope;
+
     try {
       const updatedCaps = await clearBridgeMcp(
         connection.bridgeUrl,
         connection.sessionToken,
       );
-      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+      if (!isAttemptCurrent()) {
         return { ok: false };
       }
+      ownedMcpConfigRef.current = null;
+      mcpGenRef.current += 1;
       if (sessionRef.current.sessionId) {
         detachAndCloseBridgeSessionOnly();
       }
@@ -1233,23 +1348,79 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       });
       return { ok: true };
     } catch (err) {
+      if (!isAttemptCurrent()) {
+        return { ok: false };
+      }
       if (isBridgeAuthError(err)) {
         handleAuthExpired(connection);
         return { ok: false, errorCode: "session_expired" };
       }
-      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
-        return { ok: false };
-      }
       const code = mapErrorCode(err);
-      update({ mcpBusy: false, mcpErrorCode: code });
+      let refreshedCaps: BridgeCapabilities | null = null;
+      try {
+        const fresh = await getBridgeCapabilities(
+          connection.bridgeUrl,
+          connection.sessionToken,
+        );
+        if (!isAttemptCurrent()) {
+          return { ok: false };
+        }
+        refreshedCaps = fresh;
+      } catch (refreshErr) {
+        if (!isAttemptCurrent()) {
+          return { ok: false };
+        }
+        if (isBridgeAuthError(refreshErr)) {
+          handleAuthExpired(connection);
+          return { ok: false, errorCode: "session_expired" };
+        }
+      }
+      if (refreshedCaps) {
+        if (refreshedCaps.mcpConfigured !== prevMcpConfigured) {
+          mcpGenRef.current += 1;
+          if (!refreshedCaps.mcpConfigured) {
+            ownedMcpConfigRef.current = null;
+          }
+          if (sessionRef.current.sessionId) {
+            detachAndCloseBridgeSessionOnly();
+          }
+        }
+        update({
+          capabilities: refreshedCaps,
+          mcpBusy: false,
+          mcpErrorCode: code,
+        });
+      } else {
+        update({ mcpBusy: false, mcpErrorCode: code });
+      }
       return { ok: false, errorCode: code };
     }
   }, [detachAndCloseBridgeSessionOnly, handleAuthExpired, update]);
 
   const disconnect = useCallback(async () => {
     clearPersistedBridgeToken();
-    const connection = clearConnection(null);
-    if (connection) await disconnectBridge(connection.bridgeUrl, connection.sessionToken).catch(() => {});
+    const { previous, ownedMcp, revokePromise } = clearConnection(null);
+    const cleanupTasks: Array<Promise<unknown>> = [];
+    if (revokePromise) {
+      cleanupTasks.push(revokePromise);
+    }
+    if (previous) {
+      const shouldClearOwnedMcp =
+        ownedMcp !== null && ownedMcp.connection === previous;
+      cleanupTasks.push(
+        (shouldClearOwnedMcp
+          ? clearBridgeMcp(previous.bridgeUrl, previous.sessionToken).catch(() =>
+              ownedMcp.revokeOnce(),
+            )
+          : Promise.resolve()
+        ).finally(() =>
+          disconnectBridge(previous.bridgeUrl, previous.sessionToken).catch(() => {}),
+        ),
+      );
+    }
+    if (cleanupTasks.length > 0) {
+      await Promise.allSettled(cleanupTasks);
+    }
   }, [clearConnection]);
 
   const sendTurn = useCallback(async (promptText?: string, pageContext?: LocalTurnPageContext) => {
@@ -1257,7 +1428,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const cur = stateRef.current;
     const draft = promptText ?? cur.draftPrompt;
     const prompt = draft.trim();
-    if (!connection || !prompt) return;
+    if (!connection || !prompt || cur.mcpBusy) return;
     if (cur.turnStatus === "starting" || cur.turnStatus === "streaming" || cur.turnStatus === "canceling") return;
 
     const adapterInfo = cur.capabilities?.adapters.find((a) => a.id === cur.selectedAdapter);
@@ -1292,6 +1463,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     };
 
     const reqId = ++requestIdRef.current;
+    const startMcpGen = mcpGenRef.current;
     activeTurnEngineRef.current = "local";
     activeTurnPagePathRef.current = context.path || "/overview";
     const turnController = new AbortController();
@@ -1311,7 +1483,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       ],
     }));
 
-    const stillCurrent = () => reqId === requestIdRef.current && connectionRef.current === connection;
+    const stillCurrent = () =>
+      !turnController.signal.aborted &&
+      reqId === requestIdRef.current &&
+      connectionRef.current === connection &&
+      mcpGenRef.current === startMcpGen;
     try {
       let sessionId = sessionRef.current.sessionId;
       if (!sessionId) {
@@ -1333,16 +1509,32 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           ...(effectiveEffort ? { effort: effectiveEffort } : {}),
           ...(effectiveEphemeral !== undefined ? { ephemeral: effectiveEphemeral } : {}),
         }, { signal: turnController.signal });
-        if (!stillCurrent()) { closeSessionBestEffort(connection, created.sessionId); return; }
+        if (!stillCurrent()) {
+          closeSessionBestEffort(connection, created.sessionId);
+          if (reqId === requestIdRef.current && sessionRef.current.activeAssistantMsgId === assistantMsgId) {
+            finishTurn("canceled");
+          }
+          return;
+        }
         sessionId = created.sessionId;
         sessionRef.current.sessionId = sessionId;
         sessionRef.current.lastSeq = 0;
       }
       await ensureEventStream(connection, sessionId, reqId);
-      if (!stillCurrent() || sessionRef.current.activeAssistantMsgId !== assistantMsgId) return;
+      if (!stillCurrent() || sessionRef.current.activeAssistantMsgId !== assistantMsgId) {
+        if (reqId === requestIdRef.current && sessionRef.current.activeAssistantMsgId === assistantMsgId) {
+          finishTurn("canceled");
+        }
+        return;
+      }
 
       const started = await startBridgeTurn(connection.bridgeUrl, connection.sessionToken, sessionId, { prompt, context }, { signal: turnController.signal });
-      if (!stillCurrent() || sessionRef.current.activeAssistantMsgId !== assistantMsgId) return;
+      if (!stillCurrent() || sessionRef.current.activeAssistantMsgId !== assistantMsgId) {
+        if (reqId === requestIdRef.current && sessionRef.current.activeAssistantMsgId === assistantMsgId) {
+          finishTurn("canceled");
+        }
+        return;
+      }
       sessionRef.current.activeTurnId = started.turnId;
       update((prev) => ({
         ...prev,
@@ -1351,7 +1543,12 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       }));
     } catch (error) {
       if (isBridgeAuthError(error)) { handleAuthExpired(connection); return; }
-      if (!stillCurrent() || turnController.signal.aborted) return;
+      if (!stillCurrent() || turnController.signal.aborted) {
+        if (reqId === requestIdRef.current && sessionRef.current.activeAssistantMsgId === assistantMsgId) {
+          finishTurn("canceled");
+        }
+        return;
+      }
       const errorCode = mapErrorCode(error);
       if (errorCode === "payload_too_large") {
         update((prev) => ({ ...prev, messages: prev.messages.filter((m) => m.id !== userMsgId && m.id !== assistantMsgId) }));
@@ -1508,6 +1705,25 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   }, [closeSessionBestEffort, detachSession, handleAuthExpired, update]);
 
   const deleteThread = useCallback((threadId: string) => {
+    const cur = stateRef.current;
+    if (cur.activeThreadId === threadId) {
+      const connection = connectionRef.current;
+      const activeSessionId = sessionRef.current.sessionId;
+      if (
+        activeTurnEngineRef.current === "local" &&
+        (cur.turnStatus === "starting" || cur.turnStatus === "streaming") &&
+        connection &&
+        activeSessionId
+      ) {
+        void cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, activeSessionId).catch((e) => {
+          if (isBridgeAuthError(e)) handleAuthExpired(connection);
+        });
+      }
+      const detachedSessionId = detachSession();
+      if (connection && detachedSessionId) {
+        closeSessionBestEffort(connection, detachedSessionId);
+      }
+    }
     update((prev) => {
       const nextThreads = prev.threads.filter((t) => t.id !== threadId);
       saveAiConversationThreads(nextThreads, operatorScopeRef.current);
@@ -1515,10 +1731,19 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       return {
         ...prev,
         threads: nextThreads,
-        ...(clearedCurrent ? { activeThreadId: null, messages: [] } : {}),
+        ...(clearedCurrent
+          ? {
+              activeThreadId: null,
+              messages: [],
+              pendingApprovals: [],
+              turnStatus: "idle" as const,
+              streamReconnecting: false,
+              turnErrorCode: null,
+            }
+          : {}),
       };
     });
-  }, [update]);
+  }, [closeSessionBestEffort, detachSession, handleAuthExpired, update]);
 
   const resolveApproval = useCallback(async (approvalId: string, decision: BridgeApprovalDecision, optionId?: string) => {
     const connection = connectionRef.current;

@@ -2065,10 +2065,14 @@ describe("worksheet tab structure (UX-03)", () => {
       await user.click(screen.getByTestId("byoa-send-button"));
 
       const insert = await screen.findByTestId("byoa-insert-sql-button");
+      const insertWorkbench = await screen.findByTestId("byoa-insert-sql-workbench");
       rerender(renderSurface(otherTarget, 1));
       await waitFor(() => expect(screen.getByRole("tab", { name: /Worksheet 2/ })).toHaveAttribute("aria-selected", "true"));
       await user.click(insert);
       expect(screen.getByTestId("byoa-sql-insert-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+      await user.click(insertWorkbench);
+      expect(screen.getByTestId("byoa-sql-workbench-error")).toHaveTextContent(enMessages.byoa.sqlProposal.targetMismatch);
+      expect(screen.queryByRole("tab", { name: /Worksheet 3/ })).toBeNull();
 
       rerender(renderSurface(target, 2));
       await user.selectOptions(await screen.findByTestId("pg-connection-select"), database);
