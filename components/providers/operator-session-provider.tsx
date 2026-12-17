@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -135,6 +136,7 @@ export function OperatorSessionProvider({
     hasExplicitInitial ? initialIdentity : seededFromLogin,
   );
   const [localPatch, setLocalPatch] = useState<LocalIdentityPatch | null>(null);
+  const identityWriteGenRef = useRef(0);
   const [loading, setLoading] = useState<boolean>(!hasSeededIdentity);
   const [securityPolicy, setSecurityPolicy] =
     useState<SecurityPolicyMeResponse | null>(
@@ -183,17 +185,12 @@ export function OperatorSessionProvider({
     };
   }, [baseIdentity, localPatch]);
 
-  const updateLocalIdentity = useCallback((patch: LocalIdentityPatch) => {
-    setLocalPatch((prev) => ({
-      ...prev,
-      ...(patch.displayName !== undefined
-        ? { displayName: patch.displayName }
-        : {}),
-      ...(patch.avatarKey !== undefined ? { avatarKey: patch.avatarKey } : {}),
-    }));
-    setIdentity((prev) => {
-      if (!prev) return prev;
-      return {
+  const applyIdentityPatch = useCallback(
+    (patch: LocalIdentityPatch, bumpWriteGen: boolean) => {
+      if (bumpWriteGen) {
+        identityWriteGenRef.current += 1;
+      }
+      setLocalPatch((prev) => ({
         ...prev,
         ...(patch.displayName !== undefined
           ? { displayName: patch.displayName }
@@ -201,37 +198,80 @@ export function OperatorSessionProvider({
         ...(patch.avatarKey !== undefined
           ? { avatarKey: patch.avatarKey }
           : {}),
-      };
-    });
-  }, []);
+      }));
+      setIdentity((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          ...(patch.displayName !== undefined
+            ? { displayName: patch.displayName }
+            : {}),
+          ...(patch.avatarKey !== undefined
+            ? { avatarKey: patch.avatarKey }
+            : {}),
+        };
+      });
+    },
+    [],
+  );
+
+  const updateLocalIdentity = useCallback(
+    (patch: LocalIdentityPatch) => {
+      applyIdentityPatch(patch, true);
+    },
+    [applyIdentityPatch],
+  );
 
   const refreshIdentity = useCallback(async () => {
     if (!baseIdentity) return;
+    const readGen = identityWriteGenRef.current;
     try {
       const profile = await getOwnProfile();
-      updateLocalIdentity({
-        displayName: profile.displayName,
-        avatarKey: profile.avatarKey,
-      });
+      if (identityWriteGenRef.current !== readGen) return;
+      applyIdentityPatch(
+        {
+          displayName: profile.displayName,
+          avatarKey: profile.avatarKey,
+        },
+        false,
+      );
     } catch {
       // Keep current presentation identity on transient profile lookup failure.
     }
-  }, [baseIdentity, updateLocalIdentity]);
+  }, [applyIdentityPatch, baseIdentity]);
 
   const profileSyncKey = baseIdentity
     ? `${baseIdentity.userId ?? ""}:${baseIdentity.email ?? ""}:${baseIdentity.role}`
     : "";
 
+  const prevSyncKeyRef = useRef(profileSyncKey);
+  useEffect(() => {
+    if (prevSyncKeyRef.current !== profileSyncKey) {
+      prevSyncKeyRef.current = profileSyncKey;
+      identityWriteGenRef.current += 1;
+      setLocalPatch(null);
+    }
+  }, [profileSyncKey]);
+
   useEffect(() => {
     if (hasExplicitInitial || !profileSyncKey) return;
     const controller = new AbortController();
+    const readGen = identityWriteGenRef.current;
     void getOwnProfile({ signal: controller.signal })
       .then((profile) => {
-        if (controller.signal.aborted) return;
-        updateLocalIdentity({
-          displayName: profile.displayName,
-          avatarKey: profile.avatarKey,
-        });
+        if (
+          controller.signal.aborted ||
+          identityWriteGenRef.current !== readGen
+        ) {
+          return;
+        }
+        applyIdentityPatch(
+          {
+            displayName: profile.displayName,
+            avatarKey: profile.avatarKey,
+          },
+          false,
+        );
       })
       .catch(() => {
         // Non-fatal: session cookie identity remains usable if /me/profile is unavailable.
@@ -239,7 +279,7 @@ export function OperatorSessionProvider({
     return () => {
       controller.abort();
     };
-  }, [hasExplicitInitial, profileSyncKey, updateLocalIdentity]);
+  }, [applyIdentityPatch, hasExplicitInitial, profileSyncKey]);
 
   const refreshSecurityPolicy = useCallback(async () => {
     if (!resolvedIdentity) return;

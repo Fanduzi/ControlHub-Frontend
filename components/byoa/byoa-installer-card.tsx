@@ -51,6 +51,7 @@ export function ByoaInstallerCard({
   const [os, setOs] = useState<InstallerOs>(() => detectInstallerOs());
   const [watching, setWatching] = useState(false);
   const [watchTimedOut, setWatchTimedOut] = useState(false);
+  const [installerError, setInstallerError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [downloadedFilename, setDownloadedFilename] = useState<string | null>(
@@ -60,32 +61,47 @@ export function ByoaInstallerCard({
   // One-time bootstrap pairing code stays strictly in browser memory.
   const pairCodeRef = useRef<string | null>(null);
   const installInfoRef = useRef<AgentBridgeInstallInfo | null>(null);
-  const pollTimerRef = useRef<number | null>(null);
-  const watchStartedAtRef = useRef<number>(0);
-  const pairingInFlightRef = useRef(false);
+  const watchGenRef = useRef(0);
+  const watchAbortRef = useRef<AbortController | null>(null);
+  const watchTimeoutRef = useRef<number | null>(null);
+  const prepareGenRef = useRef(0);
+  const prepareAbortRef = useRef<AbortController | null>(null);
+  const ownPairingActiveRef = useRef(false);
 
   const stopWatching = useCallback(() => {
-    if (pollTimerRef.current !== null) {
-      window.clearInterval(pollTimerRef.current);
-      pollTimerRef.current = null;
+    watchGenRef.current += 1;
+    if (watchTimeoutRef.current !== null) {
+      window.clearTimeout(watchTimeoutRef.current);
+      watchTimeoutRef.current = null;
     }
-    pairingInFlightRef.current = false;
+    watchAbortRef.current?.abort();
+    watchAbortRef.current = null;
     setWatching(false);
   }, []);
 
   useEffect(() => {
     if (connectionStatus === "connected") {
       stopWatching();
+    } else if (connectionStatus === "pairing" && !ownPairingActiveRef.current) {
+      // Manual pair started elsewhere: cancel any auto-watch attempt cleanly.
+      stopWatching();
     }
   }, [connectionStatus, stopWatching]);
 
-  useEffect(() => () => stopWatching(), [stopWatching]);
+  useEffect(() => () => {
+    prepareGenRef.current += 1;
+    prepareAbortRef.current?.abort();
+    prepareAbortRef.current = null;
+    stopWatching();
+  }, [stopWatching]);
 
-  const resolveInstallInfo = useCallback(async (): Promise<AgentBridgeInstallInfo> => {
+  const resolveInstallInfo = useCallback(async (signal?: AbortSignal): Promise<AgentBridgeInstallInfo> => {
     if (installInfoRef.current) return installInfoRef.current;
     try {
-      const info = await getAgentBridgeInstallInfo();
-      installInfoRef.current = info;
+      const info = await getAgentBridgeInstallInfo({ signal });
+      if (!signal?.aborted) {
+        installInfoRef.current = info;
+      }
       return info;
     } catch {
       return DEFAULT_AGENT_BRIDGE_INSTALL_INFO;
@@ -103,46 +119,86 @@ export function ByoaInstallerCard({
     (code: string) => {
       stopWatching();
       setWatchTimedOut(false);
+      setInstallerError(null);
       setWatching(true);
-      watchStartedAtRef.current = Date.now();
+      const gen = ++watchGenRef.current;
+      const controller = new AbortController();
+      watchAbortRef.current = controller;
+      const startedAt = Date.now();
       const targetUrl = pairedBridgeUrl || DEFAULT_BRIDGE_URL;
 
-      const tick = async () => {
-        if (pairingInFlightRef.current) return;
-        if (Date.now() - watchStartedAtRef.current >= AUTO_WATCH_TIMEOUT_MS) {
-          stopWatching();
-          setWatchTimedOut(true);
-          return;
-        }
-        try {
-          const health = await checkBridgeHealth(targetUrl);
-          if (!health?.ok) return;
-          pairingInFlightRef.current = true;
-          const result = await pair(targetUrl, code);
-          pairingInFlightRef.current = false;
-          if (result.ok) {
-            pairCodeRef.current = null;
-            stopWatching();
-            onPaired?.();
+      const isCurrent = () =>
+        watchGenRef.current === gen && !controller.signal.aborted;
+
+      const runLoop = async () => {
+        while (isCurrent()) {
+          if (Date.now() - startedAt >= AUTO_WATCH_TIMEOUT_MS) {
+            if (isCurrent()) {
+              stopWatching();
+              setWatchTimedOut(true);
+            }
+            return;
           }
-        } catch {
-          pairingInFlightRef.current = false;
+          try {
+            const health = await checkBridgeHealth(targetUrl, {
+              signal: controller.signal,
+            });
+            if (!isCurrent()) return;
+            if (health?.ok && health.pairingAvailable !== false) {
+              ownPairingActiveRef.current = true;
+              try {
+                const result = await pair(targetUrl, code);
+                if (!isCurrent()) return;
+                if (result.ok) {
+                  pairCodeRef.current = null;
+                  stopWatching();
+                  onPaired?.();
+                  return;
+                }
+              } finally {
+                ownPairingActiveRef.current = false;
+              }
+            }
+          } catch {
+            if (!isCurrent()) return;
+          }
+          if (!isCurrent()) return;
+          await new Promise<void>((resolve) => {
+            const onAbort = () => {
+              if (watchTimeoutRef.current !== null) {
+                window.clearTimeout(watchTimeoutRef.current);
+                watchTimeoutRef.current = null;
+              }
+              resolve();
+            };
+            controller.signal.addEventListener("abort", onAbort, { once: true });
+            watchTimeoutRef.current = window.setTimeout(() => {
+              watchTimeoutRef.current = null;
+              controller.signal.removeEventListener("abort", onAbort);
+              resolve();
+            }, AUTO_WATCH_INTERVAL_MS);
+          });
         }
       };
 
-      void tick();
-      pollTimerRef.current = window.setInterval(() => {
-        void tick();
-      }, AUTO_WATCH_INTERVAL_MS);
+      void runLoop();
     },
     [onPaired, pair, pairedBridgeUrl, stopWatching],
   );
 
   async function handleOneClickDownload() {
-    if (preparing) return;
+    stopWatching();
+    prepareAbortRef.current?.abort();
+    const prepController = new AbortController();
+    prepareAbortRef.current = prepController;
+    const prepGen = ++prepareGenRef.current;
+    setInstallerError(null);
     setPreparing(true);
     try {
-      const info = await resolveInstallInfo();
+      const info = await resolveInstallInfo(prepController.signal);
+      if (prepareGenRef.current !== prepGen || prepController.signal.aborted) {
+        return;
+      }
       const freshCode = generateClientPairingCode();
       pairCodeRef.current = freshCode;
       const payload = buildInstallerDownloadPayload({
@@ -153,29 +209,59 @@ export function ByoaInstallerCard({
       triggerInstallerDownload(payload);
       setDownloadedFilename(payload.filename);
       startAutoWatch(freshCode);
+    } catch {
+      if (prepareGenRef.current === prepGen && !prepController.signal.aborted) {
+        setInstallerError(t("errorGeneric"));
+      }
     } finally {
-      setPreparing(false);
+      if (prepareGenRef.current === prepGen) {
+        setPreparing(false);
+        if (prepareAbortRef.current === prepController) {
+          prepareAbortRef.current = null;
+        }
+      }
     }
   }
 
   async function handleCopyOneLiner() {
-    if (preparing) return;
+    stopWatching();
+    prepareAbortRef.current?.abort();
+    const prepController = new AbortController();
+    prepareAbortRef.current = prepController;
+    const prepGen = ++prepareGenRef.current;
+    setInstallerError(null);
     setPreparing(true);
     try {
-      const info = await resolveInstallInfo();
+      const info = await resolveInstallInfo(prepController.signal);
+      if (prepareGenRef.current !== prepGen || prepController.signal.aborted) {
+        return;
+      }
       const code = ensurePairCode();
       const command = buildInstallOneLiner({
         os,
         installInfo: info,
         pairCode: code,
       });
-      if (await copyToClipboard(command)) {
+      const copiedOk = await copyToClipboard(command);
+      if (prepareGenRef.current !== prepGen || prepController.signal.aborted) {
+        return;
+      }
+      if (copiedOk) {
         setCopied(true);
         window.setTimeout(() => setCopied(false), 2000);
       }
       startAutoWatch(code);
+    } catch {
+      if (prepareGenRef.current === prepGen && !prepController.signal.aborted) {
+        setInstallerError(t("errorGeneric"));
+      }
     } finally {
-      setPreparing(false);
+      if (prepareGenRef.current === prepGen) {
+        setPreparing(false);
+        if (prepareAbortRef.current === prepController) {
+          prepareAbortRef.current = null;
+        }
+      }
     }
   }
 
@@ -266,6 +352,16 @@ export function ByoaInstallerCard({
           {copied ? t("copiedCommand") : t("copyCommandButton")}
         </Button>
       </div>
+
+      {installerError ? (
+        <p
+          role="alert"
+          data-testid="byoa-installer-error"
+          className="rounded-md border border-[var(--status-danger-border)] bg-[var(--status-danger-subtle)] px-2.5 py-1.5 text-[11px] text-destructive"
+        >
+          {installerError}
+        </p>
+      ) : null}
 
       {downloadedFilename ? (
         <p

@@ -88,6 +88,7 @@ export function ByoaCopilotDrawer() {
 
     const handleKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
+      if (document.querySelector('[data-testid="walkthrough-overlay"]')) return;
       if (event.key === "Escape") { event.preventDefault(); setOpen(false); }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -418,6 +419,14 @@ export function ByoaCopilotDrawer() {
                     data-testid={`byoa-launch-walkthrough-${guide.id}`}
                     onClick={() => {
                       setWalkthroughMenuOpen(false);
+                      if (
+                        guide.id !== "setup-local-agent-bridge" &&
+                        (isMobileViewport ||
+                          (typeof window !== "undefined" &&
+                            window.innerWidth < 1024))
+                      ) {
+                        setOpen(false);
+                      }
                       startWalkthrough(guide.id);
                     }}
                     className="flex w-full items-start justify-between gap-2 rounded-md px-2 py-1.5 text-left transition-colors hover:bg-muted/70"
@@ -470,24 +479,42 @@ export function ByoaCopilotDrawer() {
                 </label>
               </div>
 
-              {(selectedAdapterInfo?.supportsModelSelection && (selectedAdapterInfo.availableModels?.length ?? 0) > 0) || selectedAdapterInfo?.supportsEffort ? (
+              {selectedAdapterInfo?.supportsModelSelection || selectedAdapterInfo?.supportsEffort ? (
                 <div className="grid grid-cols-2 gap-2">
-                  {selectedAdapterInfo?.supportsModelSelection && (selectedAdapterInfo.availableModels?.length ?? 0) > 0 ? (
-                    <label className="space-y-1">
-                      <span className="block text-[11px] font-medium text-muted-foreground">{tAi("controls.modelLabel")}</span>
-                      <select
-                        aria-label={tAi("controls.modelLabel")}
-                        data-testid="byoa-model-select"
-                        value={selectedModel || selectedAdapterInfo.defaultModel || ""}
-                        disabled={isStreaming}
-                        onChange={(e) => setSelectedModel(e.target.value)}
-                        className="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground disabled:opacity-60"
-                      >
-                        {selectedAdapterInfo.availableModels!.map((m) => (
-                          <option key={m} value={m}>{m}</option>
-                        ))}
-                      </select>
-                    </label>
+                  {selectedAdapterInfo?.supportsModelSelection ? (
+                    (selectedAdapterInfo.availableModels?.length ?? 0) > 0 ? (
+                      <label className="space-y-1">
+                        <span className="block text-[11px] font-medium text-muted-foreground">{tAi("controls.modelLabel")}</span>
+                        <select
+                          aria-label={tAi("controls.modelLabel")}
+                          data-testid="byoa-model-select"
+                          value={selectedModel || selectedAdapterInfo.defaultModel || ""}
+                          disabled={isStreaming}
+                          onChange={(e) => setSelectedModel(e.target.value)}
+                          className="h-7 w-full rounded-md border border-input bg-background px-2 text-[11px] text-foreground disabled:opacity-60"
+                        >
+                          {selectedAdapterInfo.availableModels!.map((m) => (
+                            <option key={m} value={m}>{m}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <label className="space-y-1">
+                        <span className="block text-[11px] font-medium text-muted-foreground">{tAi("controls.modelLabel")}</span>
+                        <input
+                          type="text"
+                          aria-label={tAi("controls.modelLabel")}
+                          data-testid="byoa-model-input"
+                          value={selectedModel}
+                          disabled={isStreaming}
+                          spellCheck={false}
+                          autoComplete="off"
+                          placeholder={selectedAdapterInfo.defaultModel || tAi("controls.modelDefaultPlaceholder")}
+                          onChange={(e) => setSelectedModel(e.target.value)}
+                          className="h-7 w-full rounded-md border border-input bg-background px-2 font-mono text-[11px] text-foreground placeholder:font-sans placeholder:text-muted-foreground disabled:opacity-60"
+                        />
+                      </label>
+                    )
                   ) : null}
                   {selectedAdapterInfo?.supportsEffort ? (
                     <label className="space-y-1">

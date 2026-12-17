@@ -98,9 +98,9 @@ function SqlProposalCard({
 }
 
 function TranscriptMessageCard({
-  message, canInsertSql, isOnQueryWorkbench, onInsertSql,
+  message, canInsertSql, isOnQueryWorkbench, onInsertSql, onDismissMobileDrawer,
 }: {
-  message: ByoaTranscriptMessage; canInsertSql: boolean; isOnQueryWorkbench: boolean; onInsertSql: QueryInsertHandler;
+  message: ByoaTranscriptMessage; canInsertSql: boolean; isOnQueryWorkbench: boolean; onInsertSql: QueryInsertHandler; onDismissMobileDrawer: () => void;
 }) {
   const t = useTranslations("byoa");
   const tAi = useTranslations("aiAssistant");
@@ -198,7 +198,16 @@ function TranscriptMessageCard({
                   key={`walkthrough:${chip.guideId}`}
                   type="button"
                   data-testid={`byoa-action-chip-walkthrough-${chip.guideId}`}
-                  onClick={() => startWalkthrough(chip.guideId)}
+                  onClick={() => {
+                    if (
+                      chip.guideId !== "setup-local-agent-bridge" &&
+                      typeof window !== "undefined" &&
+                      window.innerWidth < 1024
+                    ) {
+                      onDismissMobileDrawer();
+                    }
+                    startWalkthrough(chip.guideId);
+                  }}
                   className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/40 bg-violet-500/12 px-2.5 py-1 text-[11px] font-medium text-violet-700 transition-colors hover:bg-violet-500/20 dark:text-violet-300"
                 >
                   <Sparkles className="size-3 shrink-0" aria-hidden="true" />
@@ -241,7 +250,7 @@ function TranscriptMessageCard({
 export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean }) {
   const t = useTranslations("byoa");
   const tAi = useTranslations("aiAssistant");
-  const { open, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, canInsertSql, insertSqlIntoWorksheet, resolveApproval } = useByoaCopilot();
+  const { open, setOpen, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, canInsertSql, insertSqlIntoWorksheet, resolveApproval } = useByoaCopilot();
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
   const last = messages.at(-1);
@@ -313,7 +322,7 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
 
       <div className="shrink-0 space-y-2.5" data-testid="byoa-transcript">
         {messages.map((message) => (
-          <TranscriptMessageCard key={message.id} message={message} canInsertSql={canInsertSql} isOnQueryWorkbench={onQueryWorkbench} onInsertSql={insertSqlIntoWorksheet} />
+          <TranscriptMessageCard key={message.id} message={message} canInsertSql={canInsertSql} isOnQueryWorkbench={onQueryWorkbench} onInsertSql={insertSqlIntoWorksheet} onDismissMobileDrawer={() => setOpen(false)} />
         ))}
       </div>
 

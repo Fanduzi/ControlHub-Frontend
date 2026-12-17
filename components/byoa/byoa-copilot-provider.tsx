@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import {
   BridgeClientError, DEFAULT_BRIDGE_URL, cancelBridgeTurn, checkBridgeHealth, clearPersistedBridgeToken,
   closeBridgeSession, createBridgeSession, disconnectBridge, filterBridgeMcpTools, getBridgeCapabilities,
@@ -13,7 +14,10 @@ import {
 } from "@/lib/agent-bridge-client";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import {
+  DEFAULT_AI_PREFS,
+  DEFAULT_CUSTOM_API_CONFIG,
   OPEN_BYOA_SETTINGS_EVENT,
+  deriveOperatorStorageScope,
   loadAiAssistantPrefs, loadAiConversationThreads, loadCustomApiConfig,
   saveAiAssistantPrefs, saveAiConversationThreads, saveCustomApiConfig,
   type AiAssistantPreferences, type AiConversationThread, type AiCustomApiConfig,
@@ -84,7 +88,7 @@ interface ProviderState {
   activeThreadId: string | null;
 }
 
-function createInitialState(): ProviderState {
+function createInitialState(operatorScope: string | null = null): ProviderState {
   return {
     open: false,
     settingsOpen: false,
@@ -104,9 +108,9 @@ function createInitialState(): ProviderState {
     messages: [],
     pendingApprovals: [],
     querySqlSupported: null,
-    prefs: loadAiAssistantPrefs(),
-    customConfig: loadCustomApiConfig(),
-    threads: loadAiConversationThreads(),
+    prefs: operatorScope ? loadAiAssistantPrefs(operatorScope) : DEFAULT_AI_PREFS,
+    customConfig: operatorScope ? loadCustomApiConfig(operatorScope) : DEFAULT_CUSTOM_API_CONFIG,
+    threads: operatorScope ? loadAiConversationThreads(operatorScope) : [],
     activeThreadId: null,
   };
 }
@@ -310,7 +314,11 @@ function applyToolEvent(msg: ByoaTranscriptMessage, event: BridgeEvent): ByoaTra
 }
 
 export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<ProviderState>(() => createInitialState());
+  const { provided: operatorSessionProvided, identity: operatorIdentity } = useOperatorSession();
+  const operatorScope = deriveOperatorStorageScope(operatorIdentity);
+  const operatorScopeRef = useRef<string | null>(operatorScope);
+
+  const [state, setState] = useState<ProviderState>(() => createInitialState(operatorScope));
   const stateRef = useRef(state);
   // `update` is the sole mutator of `state` and advances `stateRef.current`
   // synchronously. Do NOT mirror `state` back into `stateRef.current` in a
@@ -326,7 +334,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const updatePrefs = useCallback((patch: Partial<AiAssistantPreferences>) => {
     update((prev) => {
       const nextPrefs = { ...prev.prefs, ...patch };
-      saveAiAssistantPrefs(nextPrefs);
+      saveAiAssistantPrefs(nextPrefs, operatorScopeRef.current);
       return { ...prev, prefs: nextPrefs };
     });
   }, [update]);
@@ -334,24 +342,37 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   // Ephemeral session token lives strictly in React memory unless the bridge
   // explicitly enables persistent pairing (`persistent === true`).
   const connectionRef = useRef<BridgeConnection | null>(null);
+  const connectionGenRef = useRef(0);
+  const activeTurnEngineRef = useRef<"local" | "custom" | null>(null);
   const sessionRef = useRef({ sessionId: null as string | null, activeAssistantMsgId: null as string | null, activeTurnId: null as string | null, lastSeq: 0 });
   const requestIdRef = useRef(0);
   const localQueryBindingRef = useRef<QueryLocalBinding | null>(null);
-  const abortsRef = useRef({ pair: null as AbortController | null, sse: null as AbortController | null, turn: null as AbortController | null, custom: null as AbortController | null });
+  const abortsRef = useRef({
+    pair: null as AbortController | null,
+    connect: null as AbortController | null,
+    rescan: null as AbortController | null,
+    sse: null as AbortController | null,
+    turn: null as AbortController | null,
+    custom: null as AbortController | null,
+  });
   const queryInsertHandlerRef = useRef<{ handler: QueryInsertHandler; sqlSupported: boolean } | null>(null);
   const resolvingApprovalIdsRef = useRef(new Set<string>());
 
-  const persistActiveMessages = useCallback((messages: ByoaTranscriptMessage[], pagePath: string) => {
-    if (messages.length === 0) return;
-    const cur = stateRef.current;
-    const threadId = cur.activeThreadId ?? nextMessageId("thread");
-    const nextThreads = upsertThreadList(cur.threads, threadId, messages, cur.prefs.engineMode, pagePath);
-    saveAiConversationThreads(nextThreads);
-    update({ activeThreadId: threadId, threads: nextThreads });
-  }, [update]);
+  const persistActiveMessages = useCallback(
+    (messages: ByoaTranscriptMessage[], pagePath: string, engineMode: AiEngineMode) => {
+      if (messages.length === 0) return;
+      const cur = stateRef.current;
+      const threadId = cur.activeThreadId ?? nextMessageId("thread");
+      const nextThreads = upsertThreadList(cur.threads, threadId, messages, engineMode, pagePath);
+      saveAiConversationThreads(nextThreads, operatorScopeRef.current);
+      update({ activeThreadId: threadId, threads: nextThreads });
+    },
+    [update],
+  );
 
   const detachSession = useCallback(() => {
     requestIdRef.current += 1;
+    activeTurnEngineRef.current = null;
     abortsRef.current.turn?.abort();
     abortsRef.current.turn = null;
     abortsRef.current.custom?.abort();
@@ -365,13 +386,18 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clearConnection = useCallback((connectionErrorCode: string | null) => {
+    connectionGenRef.current += 1;
     abortsRef.current.pair?.abort();
     abortsRef.current.pair = null;
+    abortsRef.current.connect?.abort();
+    abortsRef.current.connect = null;
+    abortsRef.current.rescan?.abort();
+    abortsRef.current.rescan = null;
     detachSession();
     const previous = connectionRef.current;
     connectionRef.current = null;
     update({
-      connectionStatus: "disconnected", connectionErrorCode, capabilities: null, messages: [],
+      connectionStatus: "disconnected", connectionErrorCode, capabilities: null, rescanning: false, messages: [],
       pendingApprovals: [], turnStatus: "idle", streamReconnecting: false, turnErrorCode: null,
     });
     return previous;
@@ -385,6 +411,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   }, [clearConnection]);
 
   const finishTurn = useCallback((status: "completed" | "canceled" | "failed", errorCode?: string) => {
+    const originatingEngine = activeTurnEngineRef.current;
+    activeTurnEngineRef.current = null;
     const messageId = sessionRef.current.activeAssistantMsgId;
     sessionRef.current.activeAssistantMsgId = null;
     sessionRef.current.activeTurnId = null;
@@ -405,8 +433,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         messages: finalMessages,
       };
     });
-    if (status === "completed" && finalMessages.length > 0 && stateRef.current.prefs.engineMode === "custom-api") {
-      persistActiveMessages(finalMessages, stateRef.current.contextEnvelope?.path ?? "/overview");
+    if (status === "completed" && finalMessages.length > 0 && originatingEngine === "custom") {
+      persistActiveMessages(finalMessages, stateRef.current.contextEnvelope?.path ?? "/overview", "custom-api");
     }
   }, [persistActiveMessages, update]);
 
@@ -415,6 +443,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       if (isBridgeAuthError(e)) handleAuthExpired(connection);
     });
   }, [handleAuthExpired]);
+
+  const detachAndCloseBridgeSessionOnly = useCallback(() => {
+    const connection = connectionRef.current;
+    const sessionId = detachSession();
+    if (connection && sessionId) {
+      closeSessionBestEffort(connection, sessionId);
+    }
+  }, [closeSessionBestEffort, detachSession]);
 
   const resetSession = useCallback(async () => {
     const connection = connectionRef.current;
@@ -436,9 +472,21 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
     const stored = loadPersistedBridgeToken();
     if (!stored) return false;
+    const gen = ++connectionGenRef.current;
+    abortsRef.current.connect?.abort();
+    const controller = new AbortController();
+    abortsRef.current.connect = controller;
     try {
-      const capabilities = await getBridgeCapabilities(stored.bridgeUrl, stored.sessionToken);
-      if (connectionRef.current) return true;
+      const capabilities = await getBridgeCapabilities(stored.bridgeUrl, stored.sessionToken, {
+        signal: controller.signal,
+      });
+      if (
+        connectionGenRef.current !== gen ||
+        controller.signal.aborted ||
+        connectionRef.current !== null
+      ) {
+        return false;
+      }
       connectionRef.current = {
         bridgeUrl: stored.bridgeUrl,
         sessionToken: stored.sessionToken,
@@ -455,19 +503,70 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       });
       return true;
     } catch (error) {
+      if (connectionGenRef.current !== gen || controller.signal.aborted) {
+        return false;
+      }
       if (isBridgeAuthError(error)) {
         clearPersistedBridgeToken();
       }
       return false;
+    } finally {
+      if (abortsRef.current.connect === controller) {
+        abortsRef.current.connect = null;
+      }
     }
   }, [update]);
 
-  // Auto-reconnect on mount ONLY when a persisted bridge token already exists in localStorage.
+  // Synchronize operator-scoped local storage and clear in-memory state when
+  // operator identity changes or clears (sign-out / operator switch).
   useEffect(() => {
+    const prevScope = operatorScopeRef.current;
+    if (prevScope === operatorScope) return;
+    operatorScopeRef.current = operatorScope;
+
+    if (prevScope !== null) {
+      // Operator changed or signed out: clear active bridge connection, persisted
+      // token, and all in-memory assistant state before loading the next scope.
+      clearPersistedBridgeToken();
+      const previousConnection = clearConnection(null);
+      if (previousConnection) {
+        void disconnectBridge(previousConnection.bridgeUrl, previousConnection.sessionToken).catch(() => {});
+      }
+      localQueryBindingRef.current = null;
+      update((prev) => ({
+        ...prev,
+        action: null,
+        contextEnvelope: null,
+        draftPrompt: "",
+        messages: [],
+        pendingApprovals: [],
+        turnStatus: "idle",
+        streamReconnecting: false,
+        turnErrorCode: null,
+        activeThreadId: null,
+        prefs: operatorScope ? loadAiAssistantPrefs(operatorScope) : DEFAULT_AI_PREFS,
+        customConfig: operatorScope ? loadCustomApiConfig(operatorScope) : DEFAULT_CUSTOM_API_CONFIG,
+        threads: operatorScope ? loadAiConversationThreads(operatorScope) : [],
+      }));
+    } else if (operatorScope !== null) {
+      // Initial resolution from loading/unauthenticated -> authenticated operator.
+      update((prev) => ({
+        ...prev,
+        prefs: loadAiAssistantPrefs(operatorScope),
+        customConfig: loadCustomApiConfig(operatorScope),
+        threads: loadAiConversationThreads(operatorScope),
+      }));
+    }
+  }, [clearConnection, operatorScope, update]);
+
+  // Auto-reconnect on mount or after operator auth resolves ONLY when a persisted
+  // bridge token already exists in localStorage.
+  useEffect(() => {
+    if (operatorSessionProvided && operatorScope === null) return;
     if (loadPersistedBridgeToken()) {
       void autoConnectPersisted();
     }
-  }, [autoConnectPersisted]);
+  }, [autoConnectPersisted, operatorScope, operatorSessionProvided]);
 
   // Listen to walkthrough trigger to open BYOA drawer + settings modal.
   useEffect(() => {
@@ -480,7 +579,10 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   }, [update]);
 
   useEffect(() => () => {
+    connectionGenRef.current += 1;
     abortsRef.current.pair?.abort();
+    abortsRef.current.connect?.abort();
+    abortsRef.current.rescan?.abort();
     abortsRef.current.sse?.abort();
     abortsRef.current.turn?.abort();
     abortsRef.current.custom?.abort();
@@ -494,14 +596,20 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const cancelTurn = useCallback(async () => {
     const status = stateRef.current.turnStatus;
     if (status !== "starting" && status !== "streaming") return;
-    if (stateRef.current.prefs.engineMode === "custom-api") {
+    const originatingEngine = activeTurnEngineRef.current;
+    if (originatingEngine === "custom") {
+      requestIdRef.current += 1;
       abortsRef.current.custom?.abort();
       abortsRef.current.custom = null;
       finishTurn("canceled");
       return;
     }
+    if (originatingEngine !== "local") return;
     const connection = connectionRef.current;
-    if (!connection) return;
+    if (!connection) {
+      finishTurn("canceled");
+      return;
+    }
     abortsRef.current.turn?.abort();
     abortsRef.current.turn = null;
     const sessionId = sessionRef.current.sessionId;
@@ -654,18 +762,67 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const setOpen = useCallback((open: boolean) => update((prev) => (prev.open === open ? prev : { ...prev, open })), [update]);
   const toggleOpen = useCallback(() => update((prev) => ({ ...prev, open: !prev.open })), [update]);
   const setSettingsOpen = useCallback((settingsOpen: boolean) => update({ settingsOpen }), [update]);
-  const setEngineMode = useCallback((engineMode: AiEngineMode) => updatePrefs({ engineMode }), [updatePrefs]);
+  const setEngineMode = useCallback((engineMode: AiEngineMode) => {
+    const cur = stateRef.current;
+    if (cur.prefs.engineMode === engineMode) return;
+    const connection = connectionRef.current;
+    const activeEngine = activeTurnEngineRef.current;
+    const activeSessionId = sessionRef.current.sessionId;
+    if (
+      activeEngine === "local" &&
+      (cur.turnStatus === "starting" || cur.turnStatus === "streaming") &&
+      connection &&
+      activeSessionId
+    ) {
+      void cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, activeSessionId).catch((e) => {
+        if (isBridgeAuthError(e)) handleAuthExpired(connection);
+      });
+    }
+    const detachedSessionId = detachSession();
+    if (connection && detachedSessionId) {
+      closeSessionBestEffort(connection, detachedSessionId);
+    }
+    localQueryBindingRef.current = null;
+    update((prev) => {
+      const nextPrefs = { ...prev.prefs, engineMode };
+      saveAiAssistantPrefs(nextPrefs, operatorScopeRef.current);
+      return {
+        ...prev,
+        prefs: nextPrefs,
+        action: null,
+        contextEnvelope: null,
+        messages: [],
+        activeThreadId: null,
+        pendingApprovals: [],
+        turnStatus: "idle",
+        streamReconnecting: false,
+        turnErrorCode: null,
+      };
+    });
+  }, [closeSessionBestEffort, detachSession, handleAuthExpired, update]);
   const setLayoutMode = useCallback((layoutMode: AiLayoutMode) => updatePrefs({ layoutMode }), [updatePrefs]);
   const setMascotStyle = useCallback((mascotStyle: AiMascotStyle) => updatePrefs({ mascotStyle }), [updatePrefs]);
   const setFloatingPosition = useCallback((floatingPosition: AiFloatingPosition | null) => updatePrefs({ floatingPosition }), [updatePrefs]);
   const setCodexEphemeral = useCallback((codexEphemeral: boolean) => {
     updatePrefs({ codexEphemeral });
-    if (sessionRef.current.sessionId) void resetSession();
-  }, [resetSession, updatePrefs]);
-  const setSelectedModel = useCallback((selectedModel: string) => updatePrefs({ selectedModel }), [updatePrefs]);
-  const setSelectedEffort = useCallback((selectedEffort: BridgeEffortLevel | "") => updatePrefs({ selectedEffort }), [updatePrefs]);
+    if (sessionRef.current.sessionId && stateRef.current.turnStatus === "idle") {
+      detachAndCloseBridgeSessionOnly();
+    }
+  }, [detachAndCloseBridgeSessionOnly, updatePrefs]);
+  const setSelectedModel = useCallback((selectedModel: string) => {
+    updatePrefs({ selectedModel });
+    if (sessionRef.current.sessionId && stateRef.current.turnStatus === "idle") {
+      detachAndCloseBridgeSessionOnly();
+    }
+  }, [detachAndCloseBridgeSessionOnly, updatePrefs]);
+  const setSelectedEffort = useCallback((selectedEffort: BridgeEffortLevel | "") => {
+    updatePrefs({ selectedEffort });
+    if (sessionRef.current.sessionId && stateRef.current.turnStatus === "idle") {
+      detachAndCloseBridgeSessionOnly();
+    }
+  }, [detachAndCloseBridgeSessionOnly, updatePrefs]);
   const updateCustomConfig = useCallback((customConfig: AiCustomApiConfig) => {
-    saveCustomApiConfig(customConfig);
+    saveCustomApiConfig(customConfig, operatorScopeRef.current);
     update({ customConfig });
   }, [update]);
   const setDraftPrompt = useCallback((draftPrompt: string) => update({ draftPrompt }), [update]);
@@ -701,7 +858,18 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSelectedAdapter = useCallback((selectedAdapter: string) => {
-    if (selectedAdapter !== stateRef.current.selectedAdapter) { update({ selectedAdapter }); void resetSession(); }
+    if (selectedAdapter !== stateRef.current.selectedAdapter) {
+      update((prev) => {
+        const nextPrefs = prev.prefs.selectedModel
+          ? { ...prev.prefs, selectedModel: "" }
+          : prev.prefs;
+        if (nextPrefs !== prev.prefs) {
+          saveAiAssistantPrefs(nextPrefs, operatorScopeRef.current);
+        }
+        return { ...prev, selectedAdapter, prefs: nextPrefs };
+      });
+      void resetSession();
+    }
   }, [resetSession, update]);
 
   const setSelectedWorkspaceId = useCallback((selectedWorkspaceId: string) => {
@@ -714,12 +882,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const previous = clearConnection(null);
     if (previous) void disconnectBridge(previous.bridgeUrl, previous.sessionToken).catch(() => {});
 
+    const gen = ++connectionGenRef.current;
     const controller = new AbortController();
     abortsRef.current.pair = controller;
     update({ connectionStatus: "pairing", connectionErrorCode: null });
     try {
       const result = await pairBridge(normalized, pairingCode, { signal: controller.signal });
-      if (abortsRef.current.pair !== controller || controller.signal.aborted) {
+      if (
+        connectionGenRef.current !== gen ||
+        abortsRef.current.pair !== controller ||
+        controller.signal.aborted
+      ) {
         void disconnectBridge(normalized, result.sessionToken).catch(() => {});
         return { ok: false };
       }
@@ -731,6 +904,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
           sessionToken: result.sessionToken,
           expiresAt: result.expiresAt,
         });
+      } else {
+        clearPersistedBridgeToken();
       }
       const defaultAdapter = result.capabilities.adapters.find((a) => a.available) ?? result.capabilities.adapters[0];
       update({
@@ -743,7 +918,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       });
       return { ok: true };
     } catch (error) {
-      if (abortsRef.current.pair !== controller || controller.signal.aborted) return { ok: false };
+      if (
+        connectionGenRef.current !== gen ||
+        abortsRef.current.pair !== controller ||
+        controller.signal.aborted
+      ) {
+        return { ok: false };
+      }
       const errorCode = mapErrorCode(error);
       update({ connectionStatus: "disconnected", connectionErrorCode: errorCode });
       return { ok: false, errorCode };
@@ -754,40 +935,82 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
   const rescanCapabilities = useCallback(async (): Promise<BridgeCapabilities | null> => {
     const connection = connectionRef.current;
+    const gen = connectionGenRef.current;
+    abortsRef.current.rescan?.abort();
+    const controller = new AbortController();
+    abortsRef.current.rescan = controller;
     update({ rescanning: true });
     try {
       if (connection) {
-        const fresh = await rescanBridgeCapabilities(connection.bridgeUrl, connection.sessionToken);
+        const fresh = await rescanBridgeCapabilities(connection.bridgeUrl, connection.sessionToken, {
+          signal: controller.signal,
+        });
+        if (
+          connectionGenRef.current !== gen ||
+          connectionRef.current !== connection ||
+          controller.signal.aborted
+        ) {
+          return null;
+        }
+        const prevAdapter = stateRef.current.selectedAdapter;
         const currentStillAvail = fresh.adapters.some(
-          (a) => a.id === stateRef.current.selectedAdapter && a.available,
+          (a) => a.id === prevAdapter && a.available,
         );
         const fallbackAdapter = fresh.adapters.find((a) => a.available) ?? fresh.adapters[0];
-        update({
-          capabilities: fresh,
-          selectedAdapter: currentStillAvail
-            ? stateRef.current.selectedAdapter
-            : (fallbackAdapter?.id ?? ""),
-          rescanning: false,
+        const nextAdapter = currentStillAvail ? prevAdapter : (fallbackAdapter?.id ?? "");
+        const adapterChanged = nextAdapter !== prevAdapter;
+        if (adapterChanged && sessionRef.current.sessionId) {
+          detachAndCloseBridgeSessionOnly();
+        }
+        update((prev) => {
+          const nextPrefs =
+            adapterChanged && prev.prefs.selectedModel
+              ? { ...prev.prefs, selectedModel: "" }
+              : prev.prefs;
+          if (nextPrefs !== prev.prefs) {
+            saveAiAssistantPrefs(nextPrefs, operatorScopeRef.current);
+          }
+          return {
+            ...prev,
+            capabilities: fresh,
+            selectedAdapter: nextAdapter,
+            prefs: nextPrefs,
+            rescanning: false,
+          };
         });
         return fresh;
       }
       // If disconnected, try persisted reconnect or health probe.
       const reconnected = await autoConnectPersisted();
+      if (controller.signal.aborted) return null;
       if (reconnected) {
-        update({ rescanning: false });
+        if (abortsRef.current.rescan === controller) update({ rescanning: false });
         return stateRef.current.capabilities;
       }
-      await checkBridgeHealth(stateRef.current.pairedBridgeUrl);
-      update({ rescanning: false });
+      await checkBridgeHealth(stateRef.current.pairedBridgeUrl, { signal: controller.signal });
+      if (abortsRef.current.rescan === controller && !controller.signal.aborted) {
+        update({ rescanning: false });
+      }
       return null;
     } catch (error) {
-      if (connection && isBridgeAuthError(error)) {
+      if (
+        connection &&
+        connectionRef.current === connection &&
+        connectionGenRef.current === gen &&
+        isBridgeAuthError(error)
+      ) {
         handleAuthExpired(connection);
       }
-      update({ rescanning: false });
+      if (abortsRef.current.rescan === controller) {
+        update({ rescanning: false });
+      }
       return null;
+    } finally {
+      if (abortsRef.current.rescan === controller) {
+        abortsRef.current.rescan = null;
+      }
     }
-  }, [autoConnectPersisted, handleAuthExpired, update]);
+  }, [autoConnectPersisted, detachAndCloseBridgeSessionOnly, handleAuthExpired, update]);
 
   const disconnect = useCallback(async () => {
     clearPersistedBridgeToken();
@@ -815,6 +1038,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     };
 
     const reqId = ++requestIdRef.current;
+    activeTurnEngineRef.current = "local";
     const turnController = new AbortController();
     abortsRef.current.turn = turnController;
     const userMsgId = nextMessageId("user");
@@ -837,7 +1061,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       let sessionId = sessionRef.current.sessionId;
       if (!sessionId) {
         const effectiveModel = adapterInfo?.supportsModelSelection
-          ? (cur.prefs.selectedModel || adapterInfo.defaultModel || undefined)
+          ? (cur.prefs.selectedModel.trim() || adapterInfo.defaultModel || undefined)
           : undefined;
         const effectiveEffort = adapterInfo?.supportsEffort && cur.prefs.selectedEffort
           ? cur.prefs.selectedEffort
@@ -894,12 +1118,16 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     if (!prompt) return;
     if (cur.turnStatus === "starting" || cur.turnStatus === "streaming" || cur.turnStatus === "canceling") return;
 
+    const reqId = ++requestIdRef.current;
+    activeTurnEngineRef.current = "custom";
     const controller = new AbortController();
     abortsRef.current.custom?.abort();
     abortsRef.current.custom = controller;
 
     const userMsgId = nextMessageId("user");
     const assistantMsgId = nextMessageId("assistant");
+    sessionRef.current.activeAssistantMsgId = assistantMsgId;
+    sessionRef.current.activeTurnId = null;
     const historySnapshot = cur.messages.slice(-12);
 
     update((prev) => ({
@@ -914,11 +1142,14 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       ],
     }));
 
+    const isStillCurrent = () => !controller.signal.aborted && reqId === requestIdRef.current;
+
     try {
       const [{ sendCustomLlmChat, CustomLlmClientError }, { buildReadOnlyPageSystemPrompt }] = await Promise.all([
         import("@/lib/ai-custom-client"),
         import("@/lib/ai-page-context"),
       ]);
+      if (!isStillCurrent()) return;
       const systemPrompt = buildReadOnlyPageSystemPrompt({
         pathname: pageContext.pathname,
         pageName: pageContext.pageName,
@@ -938,7 +1169,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         const res = await sendCustomLlmChat(cur.customConfig, payloadMessages, {
           signal: controller.signal,
         });
-        if (controller.signal.aborted) return;
+        if (!isStillCurrent()) return;
+        activeTurnEngineRef.current = null;
+        sessionRef.current.activeAssistantMsgId = null;
         let nextMessages: ByoaTranscriptMessage[] = [];
         update((prev) => {
           nextMessages = prev.messages.map((m) =>
@@ -953,9 +1186,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             messages: nextMessages,
           };
         });
-        persistActiveMessages(nextMessages, pageContext.pathname);
+        persistActiveMessages(nextMessages, pageContext.pathname, "custom-api");
       } catch (err) {
-        if (controller.signal.aborted) return;
+        if (!isStillCurrent()) return;
+        activeTurnEngineRef.current = null;
+        sessionRef.current.activeAssistantMsgId = null;
         const code = err instanceof CustomLlmClientError ? err.code : "cors_or_network";
         update((prev) => ({
           ...prev,
@@ -974,20 +1209,51 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const selectThread = useCallback((threadId: string) => {
     const found = stateRef.current.threads.find((t) => t.id === threadId);
     if (!found) return;
-    detachSession();
-    update({
-      activeThreadId: found.id,
-      messages: found.messages.map((m) => ({ ...m })),
-      turnStatus: "idle",
-      turnErrorCode: null,
-      pendingApprovals: [],
+    const connection = connectionRef.current;
+    const activeSessionId = sessionRef.current.sessionId;
+    if (
+      activeTurnEngineRef.current === "local" &&
+      connection &&
+      activeSessionId
+    ) {
+      void cancelBridgeTurn(connection.bridgeUrl, connection.sessionToken, activeSessionId).catch((e) => {
+        if (isBridgeAuthError(e)) handleAuthExpired(connection);
+      });
+    }
+    const detachedSessionId = detachSession();
+    if (connection && detachedSessionId) {
+      closeSessionBestEffort(connection, detachedSessionId);
+    }
+    localQueryBindingRef.current = null;
+    const nextEngineMode: AiEngineMode =
+      found.engineMode === "local-agent" ? "local-agent" : "custom-api";
+    update((prev) => {
+      const nextPrefs =
+        prev.prefs.engineMode === nextEngineMode
+          ? prev.prefs
+          : { ...prev.prefs, engineMode: nextEngineMode };
+      if (nextPrefs !== prev.prefs) {
+        saveAiAssistantPrefs(nextPrefs, operatorScopeRef.current);
+      }
+      return {
+        ...prev,
+        prefs: nextPrefs,
+        action: null,
+        contextEnvelope: null,
+        activeThreadId: found.id,
+        messages: found.messages.map((m) => ({ ...m })),
+        turnStatus: "idle",
+        streamReconnecting: false,
+        turnErrorCode: null,
+        pendingApprovals: [],
+      };
     });
-  }, [detachSession, update]);
+  }, [closeSessionBestEffort, detachSession, handleAuthExpired, update]);
 
   const deleteThread = useCallback((threadId: string) => {
     update((prev) => {
       const nextThreads = prev.threads.filter((t) => t.id !== threadId);
-      saveAiConversationThreads(nextThreads);
+      saveAiConversationThreads(nextThreads, operatorScopeRef.current);
       const clearedCurrent = prev.activeThreadId === threadId;
       return {
         ...prev,

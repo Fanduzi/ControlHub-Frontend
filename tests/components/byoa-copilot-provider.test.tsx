@@ -8,7 +8,12 @@ import {
   useByoaCopilotActions,
   useByoaCopilotStatus,
 } from "@/components/byoa/byoa-copilot-provider";
-import { AGENT_BRIDGE_PROTOCOL_VERSION, DEFAULT_BRIDGE_URL } from "@/lib/agent-bridge-client";
+import {
+  AGENT_BRIDGE_PROTOCOL_VERSION,
+  BRIDGE_PERSISTED_TOKEN_STORAGE_KEY,
+  DEFAULT_BRIDGE_URL,
+  savePersistedBridgeToken,
+} from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildTopologyContext } from "@/lib/agent-context";
 
 const CAPS = {
@@ -307,5 +312,303 @@ describe("ByoaCopilotProvider", () => {
 
     expect(result.current.open).toBe(true);
     expect(result.current.draftPrompt).toBe("preserved-draft");
+  });
+
+  it("isolates engine switching so local conversations never leak into custom requests and cancels route to originating engine", async () => {
+    const customPayloads: Array<{ messages: Array<{ role: string; content: string }> }> = [];
+    const customAbortSignals: AbortSignal[] = [];
+    const customPending = Promise.withResolvers<Response>();
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({ sessionToken: "tok_iso", expiresAt: "2099-01-01T00:00:00Z", capabilities: CAPS });
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        return Response.json({ sessionId: "s-local-1", adapter: "codex", action: "query_assist", createdAt: "now" }, { status: 201 });
+      }
+      if (url.includes("/events")) {
+        return sseResponse([
+          { seq: 1, sessionId: "s-local-1", turnId: "t-local-1", type: "message.delta", payload: { delta: "Local secret reply" } },
+          { seq: 2, sessionId: "s-local-1", turnId: "t-local-1", type: "turn.completed", payload: { stopReason: "end_turn" } },
+        ]);
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t-local-1" }, { status: 202 });
+      if (url.endsWith("/cancel")) return Response.json({ canceled: true });
+      if (url.endsWith("/ai-assistant/proxy/chat") && init?.method === "POST") {
+        customPayloads.push(JSON.parse(String(init.body)));
+        if (init.signal) customAbortSignals.push(init.signal);
+        if (customPayloads.length === 1) {
+          return Response.json({ content: "Custom clean reply", model: "gpt-4o-mini" });
+        }
+        return new Promise<Response>((resolve, reject) => {
+          init.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+          void customPending.promise.then(resolve, reject);
+        });
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(useByoaCopilot, { wrapper });
+    await act(async () => {
+      await result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-ISO");
+      result.current.updateCustomConfig({
+        preset: "openai",
+        provider: "openai",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-custom-key",
+        model: "gpt-4o-mini",
+        useServerProxy: true,
+      });
+      result.current.openWithContext({
+        action: "query_assist",
+        envelope: buildQueryErrorContext({ targetId: 10 }),
+      });
+      await result.current.sendTurn("Local sensitive prompt");
+    });
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("idle"));
+    expect(result.current.messages).toHaveLength(2);
+
+    // Switch local-agent -> custom-api: closes detached local session and resets transcript/context.
+    act(() => {
+      result.current.setEngineMode("custom-api");
+    });
+    expect(result.current.engineMode).toBe("custom-api");
+    expect(result.current.messages).toHaveLength(0);
+    expect(result.current.contextEnvelope).toBeNull();
+    expect(
+      fetchMock.mock.calls.some(
+        ([u, i]) => String(u).endsWith("/v1/sessions/s-local-1") && i?.method === "DELETE",
+      ),
+    ).toBe(true);
+
+    // First custom turn must NOT include any local prompt/reply.
+    await act(async () => {
+      await result.current.sendCustomTurn("Fresh custom question", {
+        pathname: "/overview",
+        pageName: "Overview",
+        locale: "en",
+      });
+    });
+    expect(customPayloads).toHaveLength(1);
+    const serialized = JSON.stringify(customPayloads[0]?.messages);
+    expect(serialized).not.toContain("Local sensitive prompt");
+    expect(serialized).not.toContain("Local secret reply");
+    expect(serialized).toContain("Fresh custom question");
+
+    // Start a second streaming custom turn and cancel it -> aborts custom signal with 0 bridge cancel calls.
+    const bridgeCancelsBefore = fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/cancel")).length;
+    let pendingTurn!: Promise<void>;
+    act(() => {
+      pendingTurn = result.current.sendCustomTurn("Slow custom request", {
+        pathname: "/overview",
+        pageName: "Overview",
+        locale: "en",
+      });
+    });
+    await vi.waitFor(() => expect(customAbortSignals).toHaveLength(2));
+    await act(async () => {
+      await result.current.cancelTurn();
+      await pendingTurn;
+    });
+    expect(customAbortSignals[1]?.aborted).toBe(true);
+    expect(fetchMock.mock.calls.filter(([u]) => String(u).endsWith("/cancel"))).toHaveLength(bridgeCancelsBefore);
+  });
+
+  it("cancels an active local turn via POST /cancel when switching engines mid-stream", async () => {
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({ sessionToken: "tok_mid", expiresAt: "2099-01-01T00:00:00Z", capabilities: CAPS });
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        return Response.json({ sessionId: "s-mid", adapter: "codex", action: "query_assist", createdAt: "now" }, { status: 201 });
+      }
+      if (url.includes("/events")) {
+        return new Response(new ReadableStream<Uint8Array>({ start() {} }), {
+          status: 200,
+          headers: { "content-type": "text/event-stream" },
+        });
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t-mid" }, { status: 202 });
+      if (url.endsWith("/cancel")) return Response.json({ canceled: true });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(useByoaCopilot, { wrapper });
+    await act(async () => {
+      await result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-MID");
+      result.current.openWithContext({
+        action: "query_assist",
+        envelope: buildQueryErrorContext({ targetId: 12 }),
+      });
+      await result.current.sendTurn("Long running local query");
+    });
+    expect(result.current.turnStatus).toBe("streaming");
+
+    act(() => {
+      result.current.setEngineMode("custom-api");
+    });
+
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).endsWith("/v1/sessions/s-mid/cancel")),
+    ).toBe(true);
+    expect(
+      fetchMock.mock.calls.some(
+        ([u, i]) => String(u).endsWith("/v1/sessions/s-mid") && i?.method === "DELETE",
+      ),
+    ).toBe(true);
+    expect(result.current.turnStatus).toBe("idle");
+    expect(result.current.messages).toHaveLength(0);
+  });
+
+  it("clears superseded persisted bridge token on ephemeral pairing and prevents delayed auto-reconnect after disconnect", async () => {
+    savePersistedBridgeToken({
+      bridgeUrl: DEFAULT_BRIDGE_URL,
+      sessionToken: "tok_stale_persisted",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+
+    const delayedCaps = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/v1/capabilities")) {
+        return delayedCaps.promise;
+      }
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_ephemeral_only",
+          expiresAt: "2099-01-01T00:00:00Z",
+          persistent: false,
+          capabilities: { ...CAPS, persistentPairing: true },
+        });
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(useByoaCopilot, { wrapper });
+    // Mount triggered autoConnectPersisted -> disconnect BEFORE delayed /v1/capabilities resolves.
+    await vi.waitFor(() =>
+      expect(fetchMock.mock.calls.some(([u]) => String(u).endsWith("/v1/capabilities"))).toBe(true),
+    );
+    await act(async () => {
+      await result.current.disconnect();
+    });
+    await act(async () => {
+      delayedCaps.resolve(Response.json(CAPS));
+      await Promise.resolve();
+    });
+    // Must stay disconnected — stale reconnect must never resurrect connection!
+    expect(result.current.connectionStatus).toBe("disconnected");
+
+    // Re-seed persisted token and pair with persistent: false (even with capabilities.persistentPairing: true).
+    savePersistedBridgeToken({
+      bridgeUrl: DEFAULT_BRIDGE_URL,
+      sessionToken: "tok_old_to_clear",
+      expiresAt: "2099-01-01T00:00:00Z",
+    });
+    await act(async () => {
+      expect(await result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-EPH")).toEqual({ ok: true });
+    });
+    expect(window.localStorage.getItem(BRIDGE_PERSISTED_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it("recreates bridge session when effort/model changes, clears model on adapter switch, and closes session when selecting history thread", async () => {
+    const createdBodies: Array<Record<string, unknown>> = [];
+    let sessionSeq = 0;
+    const richCaps = {
+      ...CAPS,
+      adapters: [
+        { id: "codex", displayName: "Codex", available: true, supportsModelSelection: true, supportsEffort: true },
+        { id: "pi", displayName: "Pi", available: true, supportsModelSelection: true, supportsEffort: true },
+      ],
+    };
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({ sessionToken: "tok_sess", expiresAt: "2099-01-01T00:00:00Z", capabilities: richCaps });
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        sessionSeq += 1;
+        createdBodies.push(JSON.parse(String(init.body)));
+        return Response.json({ sessionId: `s-${sessionSeq}`, adapter: "codex", action: "query_assist", createdAt: "now" }, { status: 201 });
+      }
+      if (url.includes("/events")) {
+        const sid = url.includes("s-2") ? "s-2" : "s-1";
+        return sseResponse([{ seq: 1, sessionId: sid, turnId: "t1", type: "turn.completed", payload: { stopReason: "end_turn" } }]);
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t1" }, { status: 202 });
+      if (url.endsWith("/ai-assistant/proxy/chat")) return Response.json({ content: "Custom reply", model: "gpt-4o-mini" });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(useByoaCopilot, { wrapper });
+    await act(async () => {
+      result.current.updateCustomConfig({
+        preset: "openai",
+        provider: "openai",
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-key",
+        model: "gpt-4o-mini",
+        useServerProxy: true,
+      });
+      result.current.setEngineMode("custom-api");
+      await result.current.sendCustomTurn("Saved custom thread", {
+        pathname: "/overview",
+        pageName: "Overview",
+        locale: "en",
+      });
+    });
+    const savedThreadId = result.current.threads[0]?.id;
+    expect(savedThreadId).toBeTruthy();
+
+    await act(async () => {
+      result.current.setEngineMode("local-agent");
+      await result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-1");
+      result.current.setSelectedEffort("low");
+      result.current.setSelectedModel("o3-mini");
+      result.current.openWithContext({
+        action: "query_assist",
+        envelope: buildQueryErrorContext({ targetId: 1 }),
+      });
+      await result.current.sendTurn("First local turn");
+    });
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("idle"));
+    expect(createdBodies[0]).toMatchObject({ effort: "low", model: "o3-mini" });
+
+    // Change effort -> detaches & closes s-1; next turn creates s-2 with effort: "high"!
+    act(() => {
+      result.current.setSelectedEffort("high");
+    });
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => String(u).endsWith("/v1/sessions/s-1") && i?.method === "DELETE"),
+    ).toBe(true);
+    await act(async () => {
+      await result.current.sendTurn("Second local turn");
+    });
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("idle"));
+    expect(createdBodies[1]).toMatchObject({ effort: "high", model: "o3-mini" });
+
+    // Selecting a saved custom thread closes live s-2 and restores engineMode: "custom-api"!
+    act(() => {
+      result.current.selectThread(savedThreadId!);
+    });
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => String(u).endsWith("/v1/sessions/s-2") && i?.method === "DELETE"),
+    ).toBe(true);
+    expect(result.current.engineMode).toBe("custom-api");
+
+    // Switching adapter clears incompatible model choice.
+    act(() => {
+      result.current.setSelectedModel("o3-mini");
+      result.current.setSelectedAdapter("pi");
+    });
+    expect(result.current.selectedModel).toBe("");
   });
 });

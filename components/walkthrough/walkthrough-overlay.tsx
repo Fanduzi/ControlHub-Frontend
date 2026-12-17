@@ -23,46 +23,65 @@ const CARD_WIDTH = 360;
 const CARD_ESTIMATED_HEIGHT = 220;
 const WAIT_TIMEOUT_MS = 3000;
 
+const GENERIC_FALLBACK_SELECTORS = new Set(["main"]);
+
 function isElementVisible(el: Element): el is HTMLElement {
-  if (!(el instanceof HTMLElement)) return false;
+  if (!(el instanceof HTMLElement) || !el.isConnected) return false;
+  if (el.closest('[aria-hidden="true"], [inert]')) return false;
   const style = window.getComputedStyle(el);
-  if (style.display === "none" || style.visibility === "hidden") return false;
+  if (
+    style.display === "none" ||
+    style.visibility === "hidden" ||
+    Number.parseFloat(style.opacity) === 0
+  ) {
+    return false;
+  }
   const rect = el.getBoundingClientRect();
-  return rect.width > 0 || rect.height > 0;
+  return rect.width > 0 && rect.height > 0;
 }
 
-function queryStepTarget(
-  selector: string,
-  fallbackSelectors?: readonly string[],
-): HTMLElement | null {
-  const candidates = [selector, ...(fallbackSelectors ?? [])];
-  for (const sel of candidates) {
-    try {
-      const found = document.querySelector(sel);
-      if (found && isElementVisible(found)) {
-        return found;
+function findFirstVisibleMatch(selector: string): HTMLElement | null {
+  try {
+    const nodes = document.querySelectorAll(selector);
+    for (const node of nodes) {
+      if (isElementVisible(node)) {
+        return node;
       }
-    } catch {
-      // Skip invalid CSS selector safely.
     }
-  }
-  // In JSDOM/unit tests where getBoundingClientRect defaults to 0x0, accept a connected match.
-  for (const sel of candidates) {
-    try {
-      const found = document.querySelector(sel);
-      if (found instanceof HTMLElement && found.isConnected) {
-        return found;
-      }
-    } catch {
-      // Skip invalid selector.
-    }
+  } catch {
+    // Skip invalid CSS selector safely.
   }
   return null;
 }
 
+type TargetMatchResult =
+  | { kind: "primary"; element: HTMLElement }
+  | { kind: "fallback"; element: HTMLElement }
+  | { kind: "none"; element: null };
+
+function queryStepTarget(
+  selector: string,
+  fallbackSelectors?: readonly string[],
+): TargetMatchResult {
+  const primary = findFirstVisibleMatch(selector);
+  if (primary) {
+    return { kind: "primary", element: primary };
+  }
+  for (const sel of fallbackSelectors ?? []) {
+    if (GENERIC_FALLBACK_SELECTORS.has(sel.trim().toLowerCase())) {
+      continue;
+    }
+    const fallback = findFirstVisibleMatch(sel);
+    if (fallback) {
+      return { kind: "fallback", element: fallback };
+    }
+  }
+  return { kind: "none", element: null };
+}
+
 function measurePaddedRect(el: HTMLElement): HighlightRect | null {
   const rect = el.getBoundingClientRect();
-  if (rect.width === 0 && rect.height === 0) {
+  if (rect.width <= 0 || rect.height <= 0) {
     return null;
   }
   const vw = window.innerWidth || 1280;
@@ -158,6 +177,17 @@ export function WalkthroughOverlay() {
   const [targetRect, setTargetRect] = useState<HighlightRect | null>(null);
   const [targetMissing, setTargetMissing] = useState(false);
   const targetElRef = useRef<HTMLElement | null>(null);
+  const targetKindRef = useRef<"none" | "fallback" | "primary">("none");
+  const cardRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const lastNavigatedStepKeyRef = useRef<string | null>(null);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
+
+  const isOverlayOpen = Boolean(guide && step);
+  const stepKey =
+    guide && step ? `${guide.id}:${step.id}:${clampedIndex}` : null;
 
   // Stop cleanly if an unknown guideId was triggered.
   useEffect(() => {
@@ -166,44 +196,81 @@ export function WalkthroughOverlay() {
     }
   }, [activeGuideId, guide, stopWalkthrough]);
 
-  // Escape key closes walkthrough cleanly.
+  // Move focus into the walkthrough card on open and restore previous focus on close.
+  useEffect(() => {
+    if (!isOverlayOpen) return;
+    const active = document.activeElement;
+    previousFocusRef.current =
+      active instanceof HTMLElement && active !== document.body ? active : null;
+    if (closeButtonRef.current) {
+      closeButtonRef.current.focus();
+    } else {
+      cardRef.current?.focus();
+    }
+    return () => {
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (
+        prev?.isConnected &&
+        !prev.hasAttribute("disabled") &&
+        !prev.closest("[inert]")
+      ) {
+        prev.focus();
+      }
+    };
+  }, [isOverlayOpen]);
+
+  // Escape key closes ONLY the walkthrough (capture phase prevents underlying drawer/dialog close).
   useEffect(() => {
     if (!guide) return;
     const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
       if (event.key === "Escape") {
         event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
         stopWalkthrough();
       }
     };
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, { capture: true });
+    return () =>
+      window.removeEventListener("keydown", handleKeyDown, { capture: true });
   }, [guide, stopWalkthrough]);
 
-  // Navigate to step route if needed and optionally open BYOA settings.
+  // Navigate to step route ONCE when entering a step (never yank user back on subsequent link clicks).
   useEffect(() => {
-    if (!step) return;
-    if (step.route && pathname !== step.route) {
+    if (!step || !stepKey) {
+      lastNavigatedStepKeyRef.current = null;
+      return;
+    }
+    if (lastNavigatedStepKeyRef.current === stepKey) return;
+    lastNavigatedStepKeyRef.current = stepKey;
+    if (step.route && pathnameRef.current !== step.route) {
       router.push(step.route);
     }
     if (step.openByoaSettings && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent(OPEN_BYOA_SETTINGS_EVENT));
     }
-  }, [pathname, router, step]);
+  }, [router, step, stepKey]);
 
-  // Locate target element with MutationObserver + polling up to 3s, then track geometry with rAF.
+  // Locate target element with MutationObserver + polling up to 3s, always preferring
+  // visible primary targets and upgrading immediately when a delayed primary mounts.
   useEffect(() => {
     if (!step) return;
     let disposed = false;
     let rafId = 0;
     let observer: MutationObserver | null = null;
     let resizeObserver: ResizeObserver | null = null;
-    let scrolledOnce = false;
+    let lastScrolledEl: HTMLElement | null = null;
     targetElRef.current = null;
+    targetKindRef.current = "none";
 
     const syncRect = () => {
       if (disposed) return;
       const el = targetElRef.current;
-      if (!el || !el.isConnected) {
+      if (!el || !isElementVisible(el)) {
+        targetElRef.current = null;
+        targetKindRef.current = "none";
         setTargetRect(null);
         return;
       }
@@ -215,11 +282,13 @@ export function WalkthroughOverlay() {
       rafId = window.requestAnimationFrame(syncRect);
     };
 
-    const attachElement = (el: HTMLElement) => {
+    const attachElement = (el: HTMLElement, kind: "primary" | "fallback") => {
+      const changed = targetElRef.current !== el;
       targetElRef.current = el;
+      targetKindRef.current = kind;
       setTargetMissing(false);
-      if (!scrolledOnce && typeof el.scrollIntoView === "function") {
-        scrolledOnce = true;
+      if (changed && lastScrolledEl !== el && typeof el.scrollIntoView === "function") {
+        lastScrolledEl = el;
         try {
           el.scrollIntoView({
             behavior: "smooth",
@@ -231,32 +300,46 @@ export function WalkthroughOverlay() {
         }
       }
       syncRect();
-      if (typeof ResizeObserver !== "undefined") {
+      if (changed && typeof ResizeObserver !== "undefined") {
         resizeObserver?.disconnect();
         resizeObserver = new ResizeObserver(scheduleSync);
         resizeObserver.observe(el);
       }
     };
 
-    const tryLocate = (): boolean => {
-      const el = queryStepTarget(step.selector, step.fallbackSelectors);
-      if (el) {
-        attachElement(el);
-        return true;
+    const tryLocate = (): "primary" | "fallback" | "none" => {
+      const match = queryStepTarget(step.selector, step.fallbackSelectors);
+      if (match.kind === "primary") {
+        attachElement(match.element, "primary");
+        return "primary";
       }
-      return false;
+      if (match.kind === "fallback") {
+        // Attach specific fallback while keeping observer/poll open to upgrade to primary.
+        attachElement(match.element, "fallback");
+        return "fallback";
+      }
+      targetElRef.current = null;
+      targetKindRef.current = "none";
+      setTargetRect(null);
+      return "none";
     };
 
     const startedAt = Date.now();
-    const initialFound = tryLocate();
-    if (!initialFound) {
+    const initialKind = tryLocate();
+    if (initialKind === "none") {
       setTargetRect(null);
       setTargetMissing(false);
     }
 
     if (typeof MutationObserver !== "undefined" && document.body) {
       observer = new MutationObserver(() => {
-        if (!targetElRef.current || !targetElRef.current.isConnected) {
+        if (disposed) return;
+        const currentEl = targetElRef.current;
+        if (
+          targetKindRef.current !== "primary" ||
+          !currentEl ||
+          !isElementVisible(currentEl)
+        ) {
           tryLocate();
         } else {
           scheduleSync();
@@ -271,12 +354,17 @@ export function WalkthroughOverlay() {
 
     const pollTimer = window.setInterval(() => {
       if (disposed) return;
-      if (targetElRef.current && targetElRef.current.isConnected) {
+      const currentEl = targetElRef.current;
+      if (
+        targetKindRef.current === "primary" &&
+        currentEl &&
+        isElementVisible(currentEl)
+      ) {
         syncRect();
         return;
       }
-      const found = tryLocate();
-      if (!found && Date.now() - startedAt >= WAIT_TIMEOUT_MS) {
+      const kind = tryLocate();
+      if (kind === "none" && Date.now() - startedAt >= WAIT_TIMEOUT_MS) {
         setTargetMissing(true);
         window.clearInterval(pollTimer);
       }
@@ -372,6 +460,8 @@ export function WalkthroughOverlay() {
 
       {/* Smartly positioned floating instruction card */}
       <div
+        ref={cardRef}
+        tabIndex={-1}
         data-testid="walkthrough-card"
         data-centered={cardPos.centered ? "true" : "false"}
         style={{
@@ -379,7 +469,7 @@ export function WalkthroughOverlay() {
           left: `${cardPos.left}px`,
           width: "min(360px, calc(100vw - 24px))",
         }}
-        className="pointer-events-auto fixed rounded-xl border border-violet-500/40 bg-popover text-popover-foreground shadow-2xl ring-1 ring-violet-500/20"
+        className="pointer-events-auto fixed rounded-xl border border-violet-500/40 bg-popover text-popover-foreground shadow-2xl ring-1 ring-violet-500/20 focus:outline-none"
       >
         <div className="flex items-center justify-between gap-2 border-b border-border bg-violet-500/10 px-3.5 py-2.5 rounded-t-xl">
           <div className="flex min-w-0 items-center gap-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
@@ -392,6 +482,7 @@ export function WalkthroughOverlay() {
             </span>
           </div>
           <Button
+            ref={closeButtonRef}
             type="button"
             variant="ghost"
             size="icon-xs"

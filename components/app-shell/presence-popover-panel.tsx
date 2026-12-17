@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Loader2, RefreshCw } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -43,35 +43,70 @@ export function PresencePopoverPanel({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
+  const abortRef = useRef<AbortController | null>(null);
+  const requestIdRef = useRef(0);
+  const activeRangeRef = useRef<PresenceRange>(range);
+  activeRangeRef.current = range;
+
   const loadPresence = useCallback(
-    async (targetRange: PresenceRange, signal?: AbortSignal) => {
+    async (targetRange: PresenceRange) => {
+      abortRef.current?.abort();
+      const controller = new AbortController();
+      abortRef.current = controller;
+      const reqId = ++requestIdRef.current;
+
       setLoading(true);
       setError(false);
       try {
-        const res = await getPresence(targetRange, { signal });
-        if (signal?.aborted) return;
+        const res = await getPresence(targetRange, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || requestIdRef.current !== reqId) {
+          return;
+        }
+        if (
+          res.range !== targetRange ||
+          res.durationSummary?.range !== targetRange ||
+          activeRangeRef.current !== targetRange
+        ) {
+          return;
+        }
         setData(res);
         onOnlineCountChange?.(res.onlineCount);
       } catch {
-        if (!signal?.aborted) setError(true);
+        if (controller.signal.aborted || requestIdRef.current !== reqId) {
+          return;
+        }
+        setError(true);
       } finally {
-        if (!signal?.aborted) setLoading(false);
+        if (requestIdRef.current === reqId) {
+          setLoading(false);
+        }
+        if (abortRef.current === controller) {
+          abortRef.current = null;
+        }
       }
     },
     [onOnlineCountChange],
   );
 
   useEffect(() => {
-    const controller = new AbortController();
-    void loadPresence(range, controller.signal);
+    activeRangeRef.current = range;
+    void loadPresence(range);
     return () => {
-      controller.abort();
+      requestIdRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
     };
   }, [loadPresence, range]);
 
+  const hasMatchingRangeData =
+    data !== null &&
+    data.range === range &&
+    data.durationSummary.range === range;
   const onlineUsers = data?.onlineUsers ?? [];
   const onlineCount = data?.onlineCount ?? onlineUsers.length;
-  const durationItems = data?.durationSummary.items ?? [];
+  const durationItems = hasMatchingRangeData ? data.durationSummary.items : [];
   const maxMinutes = Math.max(
     1,
     ...durationItems.map((item) => item.minutes),
@@ -148,16 +183,32 @@ export function PresencePopoverPanel({
         </Button>
       </div>
 
+      {error ? (
+        <div
+          role="alert"
+          data-testid="presence-error-alert"
+          className="flex items-center justify-between gap-2 rounded-md border border-[var(--status-danger-border)] bg-[var(--status-danger-subtle)] px-2.5 py-2 text-xs text-destructive"
+        >
+          <span>{t("loadError")}</span>
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-testid="presence-retry-button"
+            onClick={() => void loadPresence(range)}
+            className="h-6 shrink-0 px-2 text-[11px]"
+          >
+            {t("retry")}
+          </Button>
+        </div>
+      ) : null}
+
       {loading && !data ? (
         <div className="flex items-center justify-center py-6 text-xs text-muted-foreground">
           <Loader2 className="mr-2 size-3.5 animate-spin" aria-hidden="true" />
           {t("loading")}
         </div>
-      ) : error && !data ? (
-        <p role="alert" className="py-4 text-center text-xs text-destructive">
-          {t("loadError")}
-        </p>
-      ) : activeTab === "online" ? (
+      ) : error && !data ? null : activeTab === "online" ? (
         <div
           role="tabpanel"
           id={`${idPrefix}-panel-online`}
@@ -252,18 +303,25 @@ export function PresencePopoverPanel({
                 </button>
               ))}
             </div>
-            <span
-              data-testid="presence-duration-summary"
-              className="text-[11px] font-medium tabular-nums text-muted-foreground"
-            >
-              {t("durationSummary", {
-                users: data?.durationSummary.activeUserCount ?? 0,
-                minutes: data?.durationSummary.totalMinutes ?? 0,
-              })}
-            </span>
+            {hasMatchingRangeData ? (
+              <span
+                data-testid="presence-duration-summary"
+                className="text-[11px] font-medium tabular-nums text-muted-foreground"
+              >
+                {t("durationSummary", {
+                  users: data.durationSummary.activeUserCount,
+                  minutes: data.durationSummary.totalMinutes,
+                })}
+              </span>
+            ) : null}
           </div>
 
-          {durationItems.length === 0 ? (
+          {loading && !hasMatchingRangeData ? (
+            <div className="flex items-center justify-center py-6 text-xs text-muted-foreground">
+              <Loader2 className="mr-2 size-3.5 animate-spin" aria-hidden="true" />
+              {t("loading")}
+            </div>
+          ) : !hasMatchingRangeData ? null : durationItems.length === 0 ? (
             <p className="py-4 text-center text-xs text-muted-foreground">
               {t("noDurationData")}
             </p>

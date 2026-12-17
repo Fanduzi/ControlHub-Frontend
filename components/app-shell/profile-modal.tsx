@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
   Check,
   ExternalLink,
@@ -15,7 +15,10 @@ import {
 import { useLocale, useTranslations } from "use-intl";
 
 import { OperatorAvatar } from "@/components/app-shell/operator-avatar";
-import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import {
+  seedOperatorSession,
+  useOperatorSession,
+} from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -45,6 +48,29 @@ import { changeOwnPassword } from "@/services/users";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
 
 type ProfileTab = "avatar" | "password" | "account";
+
+const MIN_PASSWORD_BYTES = 8;
+const MAX_PASSWORD_BYTES = 128;
+
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+async function clearSessionAndRedirectAfterPasswordChange(): Promise<void> {
+  seedOperatorSession(null);
+  try {
+    await fetch("/api/operator-session", {
+      method: "DELETE",
+      cache: "no-store",
+    });
+  } catch {
+    // Best-effort BFF cookie cleanup: server-side authorization_version has
+    // already rotated, so redirecting to /login always forces fresh auth.
+  }
+  window.location.replace(
+    new URL("/login?reason=password-changed", window.location.origin).href,
+  );
+}
 
 export interface ProfileModalProps {
   open: boolean;
@@ -90,21 +116,39 @@ export function ProfileModal({
   const [passwordFeedback, setPasswordFeedback] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
+  const operatorRef = useRef(operator);
+  operatorRef.current = operator;
+  const nameDirtyRef = useRef(false);
+  const profileWriteGenRef = useRef(0);
+  const operatorKey = operator
+    ? `${operator.userId ?? ""}:${operator.email ?? ""}`
+    : "";
+
   useEffect(() => {
     if (!open) return;
-    setDisplayName(operator?.displayName ?? "");
-    setSelectedAvatarKey(operator?.avatarKey ?? "");
+    const currentOperator = operatorRef.current;
+    nameDirtyRef.current = false;
+    setDisplayName(currentOperator?.displayName ?? "");
+    setSelectedAvatarKey(currentOperator?.avatarKey ?? "");
     setProfileFeedback(null);
     setProfileError(null);
     setPasswordFeedback(null);
     setPasswordError(null);
 
+    const readGen = profileWriteGenRef.current;
     const controller = new AbortController();
     void getOwnProfile({ signal: controller.signal })
       .then((fresh) => {
-        if (controller.signal.aborted) return;
+        if (
+          controller.signal.aborted ||
+          profileWriteGenRef.current !== readGen
+        ) {
+          return;
+        }
         setProfile(fresh);
-        setDisplayName(fresh.displayName);
+        if (!nameDirtyRef.current) {
+          setDisplayName(fresh.displayName);
+        }
         setSelectedAvatarKey(fresh.avatarKey);
         updateLocalIdentity({
           displayName: fresh.displayName,
@@ -117,7 +161,7 @@ export function ProfileModal({
     return () => {
       controller.abort();
     };
-  }, [open, operator?.avatarKey, operator?.displayName, updateLocalIdentity]);
+  }, [open, operatorKey, updateLocalIdentity]);
 
   const effectiveDisplayName =
     displayName.trim() ||
@@ -138,6 +182,7 @@ export function ProfileModal({
 
   async function handleSelectAvatar(nextKey: string) {
     if (savingAvatarKey !== null || savingProfile) return;
+    profileWriteGenRef.current += 1;
     const prevKey = selectedAvatarKey;
     setSelectedAvatarKey(nextKey);
     setSavingAvatarKey(nextKey);
@@ -147,10 +192,7 @@ export function ProfileModal({
       const updated = await updateOwnProfile({ avatarKey: nextKey });
       setProfile(updated);
       setSelectedAvatarKey(updated.avatarKey);
-      updateLocalIdentity({
-        displayName: updated.displayName,
-        avatarKey: updated.avatarKey,
-      });
+      updateLocalIdentity({ avatarKey: updated.avatarKey });
       setProfileFeedback(t("avatarSaved"));
     } catch (error) {
       setSelectedAvatarKey(prevKey);
@@ -167,22 +209,19 @@ export function ProfileModal({
   async function handleSaveDisplayName(event: FormEvent) {
     event.preventDefault();
     const trimmed = displayName.trim();
-    if (!trimmed || savingProfile) return;
+    if (!trimmed || savingProfile || savingAvatarKey !== null) return;
+    profileWriteGenRef.current += 1;
     setSavingProfile(true);
     setProfileFeedback(null);
     setProfileError(null);
     try {
       const updated = await updateOwnProfile({
         displayName: trimmed,
-        avatarKey: selectedAvatarKey,
       });
+      nameDirtyRef.current = false;
       setProfile(updated);
       setDisplayName(updated.displayName);
-      setSelectedAvatarKey(updated.avatarKey);
-      updateLocalIdentity({
-        displayName: updated.displayName,
-        avatarKey: updated.avatarKey,
-      });
+      updateLocalIdentity({ displayName: updated.displayName });
       setProfileFeedback(t("profileSaved"));
     } catch (error) {
       setProfileError(
@@ -199,12 +238,17 @@ export function ProfileModal({
     event.preventDefault();
     setPasswordFeedback(null);
     setPasswordError(null);
-    if (!currentPassword || !newPassword) {
+    if (currentPassword.trim().length === 0 || !newPassword) {
       setPasswordError(t("passwordFieldsRequired"));
       return;
     }
-    if (newPassword.length < 8) {
-      setPasswordError(t("passwordMinLength"));
+    const newBytes = utf8ByteLength(newPassword);
+    if (newBytes < MIN_PASSWORD_BYTES || newBytes > MAX_PASSWORD_BYTES) {
+      setPasswordError(t("passwordLengthBytes"));
+      return;
+    }
+    if (newPassword === currentPassword) {
+      setPasswordError(t("passwordMustDiffer"));
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -213,18 +257,22 @@ export function ProfileModal({
     }
     setSavingPassword(true);
     try {
-      await changeOwnPassword({ currentPassword, newPassword });
+      const res = await changeOwnPassword({ currentPassword, newPassword });
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
+      if (res.sessionsRevoked !== false) {
+        await clearSessionAndRedirectAfterPasswordChange();
+        return;
+      }
       setPasswordFeedback(t("passwordChanged"));
+      setSavingPassword(false);
     } catch (error) {
       setPasswordError(
         error instanceof ApiError
           ? controlledErrorCopy(tErrors, error)
           : t("passwordChangeFailed"),
       );
-    } finally {
       setSavingPassword(false);
     }
   }
@@ -358,7 +406,10 @@ export function ProfileModal({
                     data-testid="profile-display-name-input"
                     value={displayName}
                     maxLength={120}
-                    onChange={(e) => setDisplayName(e.target.value)}
+                    onChange={(e) => {
+                      nameDirtyRef.current = true;
+                      setDisplayName(e.target.value);
+                    }}
                     placeholder={t("displayNamePlaceholder")}
                     className="h-9 text-sm"
                   />
@@ -366,7 +417,7 @@ export function ProfileModal({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={savingProfile || !displayName.trim()}
+                  disabled={savingProfile || savingAvatarKey !== null || !displayName.trim()}
                   data-testid="profile-save-name-button"
                   className="h-9 gap-1.5"
                 >

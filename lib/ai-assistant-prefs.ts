@@ -68,6 +68,37 @@ export const AI_CUSTOM_KEY_STORAGE_KEY = "controlhub.ai.custom-key.v1" as const;
 export const AI_THREADS_STORAGE_KEY = "controlhub.ai.threads.v1" as const;
 export const OPEN_BYOA_SETTINGS_EVENT = "controlhub:open-byoa-settings" as const;
 
+export function deriveOperatorStorageScope(
+  identity: { userId?: number; email?: string } | null | undefined,
+): string | null {
+  if (!identity) return null;
+  if (
+    typeof identity.userId === "number" &&
+    Number.isInteger(identity.userId) &&
+    identity.userId > 0
+  ) {
+    return `uid:${identity.userId}`;
+  }
+  const email =
+    typeof identity.email === "string" ? identity.email.trim().toLowerCase() : "";
+  if (email.length > 0) {
+    return `email:${encodeURIComponent(email)}`;
+  }
+  return null;
+}
+
+export function scopedAiPrefsStorageKey(scope: string): string {
+  return `${AI_PREFS_STORAGE_KEY}:${scope}`;
+}
+
+export function scopedCustomApiConfigStorageKey(scope: string): string {
+  return `${AI_CUSTOM_KEY_STORAGE_KEY}:${scope}`;
+}
+
+export function scopedAiThreadsStorageKey(scope: string): string {
+  return `${AI_THREADS_STORAGE_KEY}:${scope}`;
+}
+
 const MAX_SAVED_THREADS = 20;
 const MAX_MESSAGES_PER_THREAD = 40;
 
@@ -110,10 +141,12 @@ const VALID_PRESETS = new Set<AiCustomPreset>([
   "custom",
 ]);
 
-export function loadAiAssistantPrefs(): AiAssistantPreferences {
-  if (typeof window === "undefined") return DEFAULT_AI_PREFS;
+export function loadAiAssistantPrefs(
+  scope: string | null = null,
+): AiAssistantPreferences {
+  if (typeof window === "undefined" || !scope) return DEFAULT_AI_PREFS;
   try {
-    const raw = window.localStorage.getItem(AI_PREFS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(scopedAiPrefsStorageKey(scope));
     if (!raw) return DEFAULT_AI_PREFS;
     const parsed = JSON.parse(raw) as Partial<AiAssistantPreferences> | null;
     if (!parsed || typeof parsed !== "object") return DEFAULT_AI_PREFS;
@@ -148,19 +181,29 @@ export function loadAiAssistantPrefs(): AiAssistantPreferences {
   }
 }
 
-export function saveAiAssistantPrefs(prefs: AiAssistantPreferences): void {
-  if (typeof window === "undefined") return;
+export function saveAiAssistantPrefs(
+  prefs: AiAssistantPreferences,
+  scope: string | null = null,
+): void {
+  if (typeof window === "undefined" || !scope) return;
   try {
-    window.localStorage.setItem(AI_PREFS_STORAGE_KEY, JSON.stringify(prefs));
+    window.localStorage.setItem(
+      scopedAiPrefsStorageKey(scope),
+      JSON.stringify(prefs),
+    );
   } catch {
     // Ignore storage quota or private mode failures.
   }
 }
 
-export function loadCustomApiConfig(): AiCustomApiConfig {
-  if (typeof window === "undefined") return DEFAULT_CUSTOM_API_CONFIG;
+export function loadCustomApiConfig(
+  scope: string | null = null,
+): AiCustomApiConfig {
+  if (typeof window === "undefined" || !scope) return DEFAULT_CUSTOM_API_CONFIG;
   try {
-    const raw = window.localStorage.getItem(AI_CUSTOM_KEY_STORAGE_KEY);
+    const raw = window.localStorage.getItem(
+      scopedCustomApiConfigStorageKey(scope),
+    );
     if (!raw) return DEFAULT_CUSTOM_API_CONFIG;
     const parsed = JSON.parse(raw) as Partial<AiCustomApiConfig> | null;
     if (!parsed || typeof parsed !== "object") return DEFAULT_CUSTOM_API_CONFIG;
@@ -186,19 +229,27 @@ export function loadCustomApiConfig(): AiCustomApiConfig {
   }
 }
 
-export function saveCustomApiConfig(config: AiCustomApiConfig): void {
-  if (typeof window === "undefined") return;
+export function saveCustomApiConfig(
+  config: AiCustomApiConfig,
+  scope: string | null = null,
+): void {
+  if (typeof window === "undefined" || !scope) return;
   try {
-    window.localStorage.setItem(AI_CUSTOM_KEY_STORAGE_KEY, JSON.stringify(config));
+    window.localStorage.setItem(
+      scopedCustomApiConfigStorageKey(scope),
+      JSON.stringify(config),
+    );
   } catch {
     // Ignore storage failures.
   }
 }
 
-export function loadAiConversationThreads(): AiConversationThread[] {
-  if (typeof window === "undefined") return [];
+export function loadAiConversationThreads(
+  scope: string | null = null,
+): AiConversationThread[] {
+  if (typeof window === "undefined" || !scope) return [];
   try {
-    const raw = window.localStorage.getItem(AI_THREADS_STORAGE_KEY);
+    const raw = window.localStorage.getItem(scopedAiThreadsStorageKey(scope));
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -219,14 +270,20 @@ export function loadAiConversationThreads(): AiConversationThread[] {
   }
 }
 
-export function saveAiConversationThreads(threads: AiConversationThread[]): void {
-  if (typeof window === "undefined") return;
+export function saveAiConversationThreads(
+  threads: AiConversationThread[],
+  scope: string | null = null,
+): void {
+  if (typeof window === "undefined" || !scope) return;
   try {
     const bounded = threads.slice(0, MAX_SAVED_THREADS).map((thread) => ({
       ...thread,
       messages: thread.messages.slice(-MAX_MESSAGES_PER_THREAD),
     }));
-    window.localStorage.setItem(AI_THREADS_STORAGE_KEY, JSON.stringify(bounded));
+    window.localStorage.setItem(
+      scopedAiThreadsStorageKey(scope),
+      JSON.stringify(bounded),
+    );
   } catch {
     // Ignore storage failures.
   }

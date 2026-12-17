@@ -310,7 +310,7 @@ export async function checkBridgeHealth(bridgeUrl: string, options?: BridgeReque
 }
 
 export async function pairBridge(bridgeUrl: string, pairingCode: string, options?: BridgeRequestOptions): Promise<BridgePairResponse> {
-  type RawPairResponse = Partial<BridgePairResponse> & { token?: string; persistentPairing?: boolean };
+  type RawPairResponse = Partial<BridgePairResponse> & { token?: string };
   const { status, data } = await bridgeJson<RawPairResponse | null>(bridgeUrl, "/v1/pair", {
     method: "POST", headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify({ pairingCode: pairingCode.trim() }),
@@ -323,15 +323,13 @@ export async function pairBridge(bridgeUrl: string, pairingCode: string, options
   try {
     if (!resolvedToken || !isNonEmptyString(data?.expiresAt)) throw new BridgeClientError("protocol_mismatch", status);
     const capabilities = validateCapabilities(data.capabilities, status);
-    const persistent =
-      data.persistent === true ||
-      data.persistentPairing === true ||
-      capabilities.persistentPairing === true;
+    // Strict persistence gate: only top-level `data.persistent === true` authorizes persistence.
+    const persistent = data.persistent === true;
     return {
       sessionToken: resolvedToken,
       expiresAt: data.expiresAt,
       ...(typeof data.idleTimeoutSeconds === "number" ? { idleTimeoutSeconds: data.idleTimeoutSeconds } : {}),
-      ...(persistent ? { persistent: true } : {}),
+      persistent,
       capabilities,
     };
   } catch (error) {

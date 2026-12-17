@@ -131,6 +131,7 @@ export function QueryWorkbenchNavigator({
         ref={desktopTriggerRef}
         type="button"
         variant="outline"
+        data-testid="query-connection-navigator-trigger"
         className="hidden md:inline-flex"
         aria-label={t("connectionNavigator.open")}
         onClick={() => setDesktopOpen(true)}
@@ -142,6 +143,7 @@ export function QueryWorkbenchNavigator({
         ref={mobileTriggerRef}
         type="button"
         variant="outline"
+        data-testid="query-connection-navigator-trigger"
         className="md:hidden"
         aria-label={t("connectionNavigator.openMobile")}
         onClick={() => setMobileOpen(true)}

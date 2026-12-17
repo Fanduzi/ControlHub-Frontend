@@ -356,6 +356,45 @@ describe("lib/agent-bridge-client", () => {
       clearPersistedBridgeToken();
     });
 
+    it("derives persistent pairing strictly from top-level data.persistent === true regardless of capabilities.persistentPairing", async () => {
+      const capsWithPersistent = { ...VALID_CAPS, persistentPairing: true };
+
+      // 1. Explicit persistent: false -> must NOT be persistent even if capabilities.persistentPairing is true.
+      const falseFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          sessionToken: "tok_false",
+          expiresAt: "2099-01-01T00:00:00Z",
+          persistent: false,
+          capabilities: capsWithPersistent,
+        }),
+      );
+      const resFalse = await pairBridge("http://127.0.0.1:4318", "CHB-FALSE", { fetchImpl: falseFetch });
+      expect(resFalse.persistent).toBe(false);
+
+      // 2. Absent top-level persistent -> must NOT be persistent even if capabilities.persistentPairing is true.
+      const absentFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          sessionToken: "tok_absent",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: capsWithPersistent,
+        }),
+      );
+      const resAbsent = await pairBridge("http://127.0.0.1:4318", "CHB-ABSENT", { fetchImpl: absentFetch });
+      expect(resAbsent.persistent).toBe(false);
+
+      // 3. Explicit top-level persistent: true -> persistent even if capabilities.persistentPairing is false/absent.
+      const trueFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(
+        Response.json({
+          sessionToken: "tok_true",
+          expiresAt: "2099-01-01T00:00:00Z",
+          persistent: true,
+          capabilities: { ...VALID_CAPS, persistentPairing: false },
+        }),
+      );
+      const resTrue = await pairBridge("http://127.0.0.1:4318", "CHB-TRUE", { fetchImpl: trueFetch });
+      expect(resTrue.persistent).toBe(true);
+    });
+
     it("parses Pi native turn.delta SSE events", async () => {
       const body = 'data: {"seq":1,"sessionId":"s-pi","turnId":"t1","type":"turn.delta","payload":{"delta":"from-pi"}}\n\n';
       const fetchImpl = vi.fn<typeof fetch>().mockResolvedValueOnce(

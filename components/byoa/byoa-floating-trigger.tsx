@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Bot, Sparkles } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -14,12 +14,17 @@ import { cn } from "@/lib/utils";
 const DRAG_THRESHOLD_PX = 5;
 const MARGIN_PX = 16;
 
-function clampPosition(x: number, y: number): AiFloatingPosition {
-  const vw = typeof window !== "undefined" ? window.innerWidth || 1280 : 1280;
-  const vh = typeof window !== "undefined" ? window.innerHeight || 800 : 800;
+function clampPosition(
+  x: number,
+  y: number,
+  vw = typeof window !== "undefined" ? window.innerWidth || 1280 : 1280,
+  vh = typeof window !== "undefined" ? window.innerHeight || 800 : 800,
+): AiFloatingPosition {
+  const maxX = Math.max(MARGIN_PX, vw - 72);
+  const maxY = Math.max(72, vh - 72);
   return {
-    x: Math.max(MARGIN_PX, Math.min(vw - 72, Math.round(x))),
-    y: Math.max(72, Math.min(vh - 72, Math.round(y))),
+    x: Math.max(MARGIN_PX, Math.min(maxX, Math.round(x))),
+    y: Math.max(72, Math.min(maxY, Math.round(y))),
   };
 }
 
@@ -36,7 +41,12 @@ export function ByoaFloatingTrigger() {
     setFloatingPosition,
   } = useByoaCopilotStatus();
 
+  const [viewport, setViewport] = useState(() => ({
+    vw: typeof window !== "undefined" ? window.innerWidth || 1280 : 1280,
+    vh: typeof window !== "undefined" ? window.innerHeight || 800 : 800,
+  }));
   const [dragPos, setDragPos] = useState<AiFloatingPosition | null>(null);
+  const didDragRef = useRef(false);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -44,7 +54,20 @@ export function ByoaFloatingTrigger() {
     originX: number;
     originY: number;
     moved: boolean;
+    lastPos: AiFloatingPosition | null;
   } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleResize = () => {
+      setViewport({
+        vw: window.innerWidth || 1280,
+        vh: window.innerHeight || 800,
+      });
+    };
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   if (mascotStyle === "topbar-only" || open) return null;
 
@@ -56,10 +79,14 @@ export function ByoaFloatingTrigger() {
       : connectionStatus === "connected"
         ? "connected"
         : "idle";
-  const activePos = dragPos ?? floatingPosition;
+  const clampedSavedPos = floatingPosition
+    ? clampPosition(floatingPosition.x, floatingPosition.y, viewport.vw, viewport.vh)
+    : null;
+  const activePos = dragPos ?? clampedSavedPos;
 
   function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
     if (event.button !== 0) return;
+    didDragRef.current = false;
     const rect = event.currentTarget.getBoundingClientRect();
     dragRef.current = {
       pointerId: event.pointerId,
@@ -68,6 +95,7 @@ export function ByoaFloatingTrigger() {
       originX: rect.left,
       originY: rect.top,
       moved: false,
+      lastPos: null,
     };
     try {
       event.currentTarget.setPointerCapture(event.pointerId);
@@ -83,9 +111,17 @@ export function ByoaFloatingTrigger() {
     const dy = event.clientY - drag.startY;
     if (!drag.moved && Math.hypot(dx, dy) >= DRAG_THRESHOLD_PX) {
       drag.moved = true;
+      didDragRef.current = true;
     }
     if (drag.moved) {
-      setDragPos(clampPosition(drag.originX + dx, drag.originY + dy));
+      const next = clampPosition(
+        drag.originX + dx,
+        drag.originY + dy,
+        window.innerWidth || viewport.vw,
+        window.innerHeight || viewport.vh,
+      );
+      drag.lastPos = next;
+      setDragPos(next);
     }
   }
 
@@ -98,16 +134,37 @@ export function ByoaFloatingTrigger() {
     } catch {
       // Ignore in JSDOM.
     }
-    if (drag.moved && dragPos) {
-      setFloatingPosition(dragPos);
+    if (drag.moved) {
+      didDragRef.current = true;
+      if (drag.lastPos) {
+        setFloatingPosition(drag.lastPos);
+      }
       setDragPos(null);
       return;
     }
     setDragPos(null);
   }
 
+  function handlePointerCancel(event: PointerEvent<HTMLButtonElement>) {
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    dragRef.current = null;
+    if (drag.moved) {
+      didDragRef.current = true;
+    }
+    try {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch {
+      // Ignore in JSDOM.
+    }
+    setDragPos(null);
+  }
+
   function handleClick() {
-    if (dragRef.current?.moved) return;
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
     toggleOpen();
   }
 
@@ -126,6 +183,7 @@ export function ByoaFloatingTrigger() {
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       onClick={handleClick}
       className={cn(
         "fixed z-40 flex cursor-grab items-center justify-center shadow-lg transition-transform hover:scale-105 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",

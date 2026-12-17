@@ -36,6 +36,15 @@ export function PresencePill({ operator, autoHeartbeat }: PresencePillProps) {
   const [open, setOpen] = useState(false);
   const [onlineCount, setOnlineCount] = useState<number>(1);
   const lastBeatAtRef = useRef<number>(0);
+  const heartbeatAbortRef = useRef<AbortController | null>(null);
+  const countSeqRef = useRef<number>(0);
+
+  const handlePanelOnlineCountChange = useCallback((count: number) => {
+    if (typeof count === "number" && count >= 0) {
+      countSeqRef.current += 1;
+      setOnlineCount(count);
+    }
+  }, []);
 
   const sendBeat = useCallback((force = false) => {
     if (
@@ -49,16 +58,29 @@ export function PresencePill({ operator, autoHeartbeat }: PresencePillProps) {
       return;
     }
     lastBeatAtRef.current = now;
+    heartbeatAbortRef.current?.abort();
+    const controller = new AbortController();
+    heartbeatAbortRef.current = controller;
+    const seq = ++countSeqRef.current;
     const clientId = getOrCreatePresenceClientId();
     const osLabel = detectPresenceOsLabel();
-    void sendPresenceHeartbeat({ clientId, osLabel })
+    void sendPresenceHeartbeat(
+      { clientId, osLabel },
+      { signal: controller.signal },
+    )
       .then((res) => {
+        if (controller.signal.aborted || seq !== countSeqRef.current) return;
         if (typeof res.onlineCount === "number" && res.onlineCount >= 0) {
           setOnlineCount(res.onlineCount);
         }
       })
       .catch(() => {
         // Non-fatal: presence heartbeat retries on next interval or visibility change.
+      })
+      .finally(() => {
+        if (heartbeatAbortRef.current === controller) {
+          heartbeatAbortRef.current = null;
+        }
       });
   }, []);
 
@@ -78,6 +100,9 @@ export function PresencePill({ operator, autoHeartbeat }: PresencePillProps) {
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
     return () => {
+      countSeqRef.current += 1;
+      heartbeatAbortRef.current?.abort();
+      heartbeatAbortRef.current = null;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
@@ -128,7 +153,7 @@ export function PresencePill({ operator, autoHeartbeat }: PresencePillProps) {
               </p>
             }
           >
-            <PresencePopoverPanelLazy onOnlineCountChange={setOnlineCount} />
+            <PresencePopoverPanelLazy onOnlineCountChange={handlePanelOnlineCountChange} />
           </Suspense>
         ) : null}
       </PopoverContent>

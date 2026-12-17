@@ -96,11 +96,29 @@ export class CustomLlmClientError extends Error {
   }
 }
 
+export function extractEndpointOrigin(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.origin === "null") return null;
+    return parsed.origin.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+export function isCustomApiKeyRequired(config: AiCustomApiConfig): boolean {
+  if (config.useServerProxy) return true;
+  const preset = CUSTOM_LLM_PRESETS.find((p) => p.id === config.preset);
+  return preset ? preset.requiresKey : true;
+}
+
 export function isCustomApiConfigReady(config: AiCustomApiConfig): boolean {
   const baseUrlOk = config.baseUrl.trim().length > 0;
   const modelOk = config.model.trim().length > 0;
-  const preset = CUSTOM_LLM_PRESETS.find((p) => p.id === config.preset);
-  const keyRequired = preset ? preset.requiresKey : true;
+  const keyRequired = isCustomApiKeyRequired(config);
   const keyOk = !keyRequired || config.apiKey.trim().length > 0;
   return baseUrlOk && modelOk && keyOk;
 }

@@ -39,8 +39,8 @@ export const WALKTHROUGH_GUIDES: readonly WalkthroughGuide[] = [
       {
         id: "qw-select-target",
         route: "/query",
-        selector: '[data-testid="query-workbench-grid"]',
-        fallbackSelectors: ["main"],
+        selector: '[data-testid="query-connection-navigator-trigger"]',
+        fallbackSelectors: ['[data-testid="query-workbench-grid"]'],
         titleKey: "guides.query-workbench-flow.steps.selectTarget.title",
         descriptionKey:
           "guides.query-workbench-flow.steps.selectTarget.description",
@@ -335,10 +335,10 @@ export const WALKTHROUGH_GUIDES: readonly WalkthroughGuide[] = [
       {
         id: "ab-install",
         route: "/overview",
-        selector: '[data-testid="byoa-installer-download-button"]',
+        selector: '[role="dialog"] [data-testid="byoa-installer-download-button"]',
         fallbackSelectors: [
+          '[data-testid="byoa-settings-modal"] [data-testid="byoa-installer-download-button"]',
           '[data-testid="byoa-settings-modal"]',
-          '[data-testid="byoa-copilot-drawer"]',
         ],
         titleKey: "guides.setup-local-agent-bridge.steps.installPair.title",
         descriptionKey:

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "use-intl";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -134,5 +134,167 @@ describe("PresencePill", () => {
         "2 人 · 合计 690 分钟",
       ),
     );
+  });
+
+  it("ignores out-of-order Today refresh responses when 30d is active and shows error/retry alert on failed range fetch", async () => {
+    const user = userEvent.setup();
+    const delayedTodayRefresh = Promise.withResolvers<Response>();
+    let todayCalls = 0;
+    let fail7d = true;
+
+    const makePresencePayload = (range: "today" | "7d" | "30d", totalMinutes: number) =>
+      Response.json({
+        range,
+        onlineWindowSeconds: 120,
+        onlineCount: 2,
+        onlineUsers: [
+          {
+            userId: 1,
+            displayName: "Alice",
+            avatarKey: "corgi",
+            role: "admin",
+            osLabel: "macOS",
+            lastSeenAt: new Date().toISOString(),
+            todayMinutes: 12,
+            isCurrentUser: true,
+          },
+        ],
+        durationSummary: {
+          range,
+          activeUserCount: 1,
+          totalMinutes,
+          items: [
+            {
+              userId: 1,
+              displayName: "Alice",
+              avatarKey: "corgi",
+              role: "admin",
+              minutes: totalMinutes,
+              isOnline: true,
+              isCurrentUser: true,
+            },
+          ],
+        },
+      });
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/presence/heartbeat") && init?.method === "POST") {
+        return Response.json({
+          ok: true,
+          onlineCount: 2,
+          todayMinutes: 12,
+          serverTime: new Date().toISOString(),
+        });
+      }
+      if (url.includes("/presence?range=today")) {
+        todayCalls += 1;
+        if (todayCalls === 1) return makePresencePayload("today", 12);
+        return delayedTodayRefresh.promise;
+      }
+      if (url.includes("/presence?range=30d")) {
+        return makePresencePayload("30d", 360);
+      }
+      if (url.includes("/presence?range=7d")) {
+        if (fail7d) return new Response("boom", { status: 500 });
+        return makePresencePayload("7d", 84);
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <IntlProvider locale="zh-CN" messages={zhCN}>
+        <PresencePill
+          operator={{ userId: 1, displayName: "Alice", avatarKey: "corgi", role: "admin" }}
+          autoHeartbeat={false}
+        />
+      </IntlProvider>,
+    );
+
+    await user.click(screen.getByTestId("topbar-presence-pill"));
+    await user.click(await screen.findByTestId("presence-tab-duration"));
+    expect(await screen.findByTestId("presence-duration-summary")).toHaveTextContent("12 分钟");
+
+    // Trigger manual Refresh on Today (delayed), then immediately switch to 30d.
+    await user.click(screen.getByTestId("presence-refresh-button"));
+    await user.click(screen.getByTestId("presence-range-30d"));
+    expect(await screen.findByTestId("presence-duration-summary")).toHaveTextContent("360 分钟");
+
+    // Release delayed Today refresh (12 min) -> 30d MUST stay 360 min!
+    await act(async () => {
+      delayedTodayRefresh.resolve(makePresencePayload("today", 12));
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("presence-duration-summary")).toHaveTextContent("360 分钟");
+
+    // Switch to 7d which fails -> must show error/retry alert and NOT display stale 30d/Today totals!
+    await user.click(screen.getByTestId("presence-range-7d"));
+    expect(await screen.findByTestId("presence-error-alert")).toBeVisible();
+    expect(screen.queryByTestId("presence-duration-summary")).toBeNull();
+
+    // Retry succeeds -> displays 7d totals cleanly.
+    fail7d = false;
+    await user.click(screen.getByTestId("presence-retry-button"));
+    expect(await screen.findByTestId("presence-duration-summary")).toHaveTextContent("84 分钟");
+    expect(screen.queryByTestId("presence-error-alert")).toBeNull();
+  });
+
+  it("ignores delayed mount heartbeat so it never overwrites a newer online count", async () => {
+    const delayedMountBeat = Promise.withResolvers<Response>();
+    let beatCalls = 0;
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/presence/heartbeat") && init?.method === "POST") {
+        beatCalls += 1;
+        if (beatCalls === 1) return delayedMountBeat.promise;
+        return Response.json({
+          ok: true,
+          onlineCount: 7,
+          todayMinutes: 20,
+          serverTime: new Date().toISOString(),
+        });
+      }
+      return new Response(null, { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      render(
+        <IntlProvider locale="zh-CN" messages={zhCN}>
+          <PresencePill
+            operator={{ userId: 1, displayName: "Alice", avatarKey: "corgi", role: "admin" }}
+            autoHeartbeat
+          />
+        </IntlProvider>,
+      );
+
+      expect(beatCalls).toBe(1);
+      // Advance past 5s visibility throttle and dispatch visibilitychange -> returns 7 immediately.
+      await act(async () => {
+        vi.advanceTimersByTime(6000);
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId("topbar-presence-pill")).toHaveTextContent("7 人在线"),
+      );
+
+      // Now resolve the delayed mount heartbeat returning stale count 2 -> must NOT overwrite 7!
+      await act(async () => {
+        delayedMountBeat.resolve(
+          Response.json({
+            ok: true,
+            onlineCount: 2,
+            todayMinutes: 10,
+            serverTime: new Date().toISOString(),
+          }),
+        );
+        await Promise.resolve();
+      });
+      expect(screen.getByTestId("topbar-presence-pill")).toHaveTextContent("7 人在线");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

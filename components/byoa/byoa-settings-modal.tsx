@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   Bot,
   Check,
@@ -37,6 +37,7 @@ import type {
 } from "@/lib/ai-assistant-prefs";
 import {
   CUSTOM_LLM_PRESETS,
+  extractEndpointOrigin,
   isCustomApiConfigReady,
   testCustomLlmConnection,
 } from "@/lib/ai-custom-client";
@@ -140,6 +141,45 @@ export function ByoaSettingsModal({
   >(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
+  const keyOriginRef = useRef<string | null>(
+    customConfig.apiKey.trim()
+      ? extractEndpointOrigin(customConfig.baseUrl)
+      : null,
+  );
+  const testAbortRef = useRef<AbortController | null>(null);
+  const testRequestIdRef = useRef(0);
+
+  const invalidateTest = useCallback(() => {
+    testRequestIdRef.current += 1;
+    testAbortRef.current?.abort();
+    testAbortRef.current = null;
+    setTesting(false);
+    setTestResult(null);
+    setSavedNotice(false);
+  }, []);
+
+  useEffect(() => {
+    invalidateTest();
+    setDraftConfig(customConfig);
+    keyOriginRef.current = customConfig.apiKey.trim()
+      ? extractEndpointOrigin(customConfig.baseUrl)
+      : null;
+  }, [customConfig, invalidateTest]);
+
+  useEffect(() => {
+    if (!open) {
+      invalidateTest();
+    } else {
+      setEngineTab(engineMode);
+    }
+  }, [open, engineMode, invalidateTest]);
+
+  useEffect(() => () => {
+    testRequestIdRef.current += 1;
+    testAbortRef.current?.abort();
+    testAbortRef.current = null;
+  }, []);
+
   const isConnected = connectionStatus === "connected";
   const availableAdapters = (capabilities?.adapters ?? []).filter(
     (a) => a.available,
@@ -151,35 +191,86 @@ export function ByoaSettingsModal({
   function handleSelectPreset(presetId: AiCustomPreset) {
     const found = CUSTOM_LLM_PRESETS.find((p) => p.id === presetId);
     if (!found) return;
-    setTestResult(null);
-    setSavedNotice(false);
+    invalidateTest();
+    setDraftConfig((prev) => {
+      if (prev.preset === found.id) return prev;
+      keyOriginRef.current = null;
+      return {
+        ...prev,
+        preset: found.id,
+        provider: found.provider,
+        baseUrl: found.baseUrl,
+        apiKey: "",
+        model: found.defaultModel,
+        useServerProxy: found.id === "ollama" ? false : prev.useServerProxy,
+      };
+    });
+  }
+
+  function handleBaseUrlChange(nextBaseUrl: string) {
+    invalidateTest();
+    const nextOrigin = extractEndpointOrigin(nextBaseUrl);
+    const originChanged =
+      keyOriginRef.current !== null && nextOrigin !== keyOriginRef.current;
+    if (originChanged) {
+      keyOriginRef.current = null;
+    }
     setDraftConfig((prev) => ({
       ...prev,
-      preset: found.id,
-      provider: found.provider,
-      baseUrl: found.baseUrl || prev.baseUrl,
-      model: found.defaultModel || prev.model,
+      baseUrl: nextBaseUrl,
+      ...(originChanged ? { apiKey: "" } : {}),
     }));
   }
 
+  function handleApiKeyChange(nextApiKey: string) {
+    invalidateTest();
+    setDraftConfig((prev) => {
+      keyOriginRef.current = nextApiKey.trim()
+        ? extractEndpointOrigin(prev.baseUrl)
+        : null;
+      return {
+        ...prev,
+        apiKey: nextApiKey,
+      };
+    });
+  }
+
   async function handleTestConnection() {
-    if (testing) return;
+    if (!isCustomApiConfigReady(draftConfig)) return;
+    testAbortRef.current?.abort();
+    const controller = new AbortController();
+    testAbortRef.current = controller;
+    const reqId = ++testRequestIdRef.current;
     setTesting(true);
     setTestResult(null);
     try {
-      const res = await testCustomLlmConnection(draftConfig);
+      const res = await testCustomLlmConnection(draftConfig, {
+        signal: controller.signal,
+      });
+      if (testRequestIdRef.current !== reqId || controller.signal.aborted) {
+        return;
+      }
       setTestResult(res);
     } finally {
-      setTesting(false);
+      if (testRequestIdRef.current === reqId) {
+        setTesting(false);
+        if (testAbortRef.current === controller) {
+          testAbortRef.current = null;
+        }
+      }
     }
   }
 
   function handleSaveCustomConfig() {
+    if (!isCustomApiConfigReady(draftConfig)) return;
     updateCustomConfig(draftConfig);
     setEngineMode("custom-api");
     setSavedNotice(true);
     window.setTimeout(() => setSavedNotice(false), 2000);
   }
+
+  const proxyRequiresKeyWarning =
+    draftConfig.useServerProxy && draftConfig.apiKey.trim().length === 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -493,12 +584,7 @@ export function ByoaSettingsModal({
                       id={`${idPrefix}-base-url`}
                       data-testid="ai-custom-base-url"
                       value={draftConfig.baseUrl}
-                      onChange={(e) =>
-                        setDraftConfig((prev) => ({
-                          ...prev,
-                          baseUrl: e.target.value,
-                        }))
-                      }
+                      onChange={(e) => handleBaseUrlChange(e.target.value)}
                       placeholder="https://api.openai.com/v1"
                       className="h-8 font-mono text-xs"
                     />
@@ -514,12 +600,13 @@ export function ByoaSettingsModal({
                       id={`${idPrefix}-model`}
                       data-testid="ai-custom-model"
                       value={draftConfig.model}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        invalidateTest();
                         setDraftConfig((prev) => ({
                           ...prev,
                           model: e.target.value,
-                        }))
-                      }
+                        }));
+                      }}
                       placeholder="gpt-4o-mini"
                       className="h-8 font-mono text-xs"
                     />
@@ -541,12 +628,7 @@ export function ByoaSettingsModal({
                       autoComplete="off"
                       spellCheck={false}
                       value={draftConfig.apiKey}
-                      onChange={(e) =>
-                        setDraftConfig((prev) => ({
-                          ...prev,
-                          apiKey: e.target.value,
-                        }))
-                      }
+                      onChange={(e) => handleApiKeyChange(e.target.value)}
                       placeholder={t("apiKeyPlaceholder")}
                       className="h-8 pr-9 font-mono text-xs"
                     />
@@ -570,12 +652,13 @@ export function ByoaSettingsModal({
                     type="checkbox"
                     data-testid="ai-custom-proxy-toggle"
                     checked={draftConfig.useServerProxy}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      invalidateTest();
                       setDraftConfig((prev) => ({
                         ...prev,
                         useServerProxy: e.target.checked,
-                      }))
-                    }
+                      }));
+                    }}
                     className="mt-0.5 rounded border-border"
                   />
                   <span className="space-y-0.5">
@@ -587,6 +670,16 @@ export function ByoaSettingsModal({
                     </span>
                   </span>
                 </label>
+
+                {proxyRequiresKeyWarning ? (
+                  <p
+                    role="status"
+                    data-testid="ai-custom-proxy-key-hint"
+                    className="rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-300"
+                  >
+                    {t("corsProxyRequiresKeyHint")}
+                  </p>
+                ) : null}
 
                 {testResult ? (
                   <p
