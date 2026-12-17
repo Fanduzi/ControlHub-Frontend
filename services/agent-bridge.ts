@@ -9,8 +9,10 @@ export interface AgentBridgeInstallInfo {
   installPs1Path: string;
 }
 
+export const FALLBACK_RELEASE_TAG = "v1.16.1" as const;
+
 export const DEFAULT_AGENT_BRIDGE_INSTALL_INFO: AgentBridgeInstallInfo = {
-  version: "v1.16.0",
+  version: FALLBACK_RELEASE_TAG,
   defaultListenAddr: "127.0.0.1:4318",
   githubReleaseBaseUrl:
     "https://github.com/Fanduzi/ControlHub/releases/download",

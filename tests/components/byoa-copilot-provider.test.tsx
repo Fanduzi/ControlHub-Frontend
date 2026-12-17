@@ -1508,4 +1508,122 @@ describe("ByoaCopilotProvider", () => {
     });
     expect(handler).toHaveBeenCalledWith({ ...binding, sql: "SELECT 1;" });
   });
+
+  it("detaches and recreates session when effort/model/ephemeral changes after a failed turn or mid-stream so next turn always respects selected effort", async () => {
+    const createdBodies: Array<Record<string, unknown>> = [];
+    const deletedSessions: string[] = [];
+    let sessionSeq = 0;
+    let turn2Sse!: ReadableStreamDefaultController<Uint8Array>;
+
+    const richCaps = {
+      ...CAPS,
+      adapters: [
+        {
+          id: "codex",
+          displayName: "Codex",
+          available: true,
+          supportsModelSelection: true,
+          supportsEffort: true,
+          supportsEphemeralToggle: true,
+          defaultModel: "gpt-5.4",
+          availableModels: ["gpt-5.4", "o3-mini"],
+        },
+      ],
+    };
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      const method = init?.method ?? "GET";
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({ sessionToken: "tok_eff", expiresAt: "2099-01-01T00:00:00Z", capabilities: richCaps });
+      }
+      if (url.endsWith("/v1/sessions") && method === "POST") {
+        sessionSeq += 1;
+        createdBodies.push(JSON.parse(String(init?.body)));
+        return Response.json(
+          { sessionId: `s-eff-${sessionSeq}`, adapter: "codex", action: "console_assistant", createdAt: "now" },
+          { status: 201 },
+        );
+      }
+      if (url.includes("/v1/sessions/") && method === "DELETE") {
+        deletedSessions.push(url.split("/").pop() ?? "");
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("/events")) {
+        if (url.includes("s-eff-1")) {
+          // Turn 1 fails with turn.failed -> leaves turnStatus === "error" with s-eff-1 attached!
+          return sseResponse([
+            { seq: 1, sessionId: "s-eff-1", turnId: "t1", type: "turn.failed", payload: { code: "turn_failed" } },
+          ]);
+        }
+        if (url.includes("s-eff-2")) {
+          // Turn 2 stays streaming so we can change codexEphemeral mid-stream.
+          return new Response(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                turn2Sse = controller;
+              },
+            }),
+            { status: 200, headers: { "content-type": "text/event-stream" } },
+          );
+        }
+        return sseResponse([
+          { seq: 1, sessionId: "s-eff-3", turnId: "t3", type: "message.delta", payload: { delta: "Fast reply" } },
+          { seq: 2, sessionId: "s-eff-3", turnId: "t3", type: "turn.completed", payload: { stopReason: "end_turn" } },
+        ]);
+      }
+      if (url.endsWith("/turns")) {
+        const tid = url.includes("s-eff-1") ? "t1" : url.includes("s-eff-2") ? "t2" : "t3";
+        return Response.json({ turnId: tid }, { status: 202 });
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(useByoaCopilot, { wrapper });
+    await act(async () => {
+      await result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-EFF");
+      await result.current.sendTurn("First attempt on default effort");
+    });
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("error"));
+    expect(createdBodies[0]?.effort).toBeUndefined();
+    expect(createdBodies[0]?.ephemeral).toBe(true);
+    expect(typeof result.current.messages.at(-1)?.startedAt).toBe("number");
+
+    // Switching effort to "low" while turnStatus === "error" MUST detach & delete s-eff-1 immediately!
+    act(() => {
+      result.current.setSelectedEffort("low");
+    });
+    expect(deletedSessions).toContain("s-eff-1");
+
+    // Next turn MUST create a fresh s-eff-2 with effort: "low"!
+    await act(async () => {
+      await result.current.sendTurn("Second attempt on low effort");
+    });
+    expect(result.current.turnStatus).toBe("streaming");
+    expect(createdBodies[1]).toMatchObject({ effort: "low", ephemeral: true, model: "gpt-5.4" });
+
+    // Changing ephemeral mid-stream does NOT interrupt the active turn, but forces session recreation on the next turn.
+    act(() => {
+      result.current.setCodexEphemeral(false);
+    });
+    expect(result.current.turnStatus).toBe("streaming");
+    expect(deletedSessions).not.toContain("s-eff-2");
+
+    await act(async () => {
+      turn2Sse.enqueue(
+        new TextEncoder().encode(
+          `data: ${JSON.stringify({ seq: 1, sessionId: "s-eff-2", turnId: "t2", type: "turn.completed", payload: { stopReason: "end_turn" } })}\n\n`,
+        ),
+      );
+    });
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("idle"));
+
+    await act(async () => {
+      await result.current.sendTurn("Third turn after mid-stream ephemeral toggle");
+    });
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("idle"));
+    expect(deletedSessions).toContain("s-eff-2");
+    expect(createdBodies[2]).toMatchObject({ effort: "low", ephemeral: false, model: "gpt-5.4" });
+  });
 });

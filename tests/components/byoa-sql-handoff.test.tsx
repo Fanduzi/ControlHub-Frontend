@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { StrictMode, useRef, type ReactNode } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { IntlProvider } from "use-intl";
@@ -67,11 +67,14 @@ import { OperatorSessionProvider } from "@/components/providers/operator-session
 import { useSqlFileAndCopilot } from "@/components/query/editor-shell/use-sql-file-and-copilot";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import {
+  CHANGE_DESCRIPTION_MAX_CHARS,
+  boundChangeDescriptionDraft,
   savePendingChangeSql,
   savePendingQuerySql,
   scopedPendingChangeSqlKey,
   scopedPendingQuerySqlKey,
 } from "@/lib/byoa-sql-handoff";
+import { createChange } from "@/services/changes";
 import { AppNavigationProvider } from "@/lib/router";
 import type { WorksheetSession } from "@/lib/worksheet-session";
 import zhCN from "@/messages/zh-CN.json";
@@ -261,6 +264,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
               <AppNavigationProvider>
                 <Routes>
                   <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
                 </Routes>
               </AppNavigationProvider>
             </MemoryRouter>
@@ -479,6 +483,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
               <AppNavigationProvider>
                 <Routes>
                   <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
                 </Routes>
               </AppNavigationProvider>
             </MemoryRouter>
@@ -547,6 +552,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
               <AppNavigationProvider>
                 <Routes>
                   <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
                 </Routes>
               </AppNavigationProvider>
             </MemoryRouter>
@@ -564,5 +570,221 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(
       screen.getByTestId("change-resource-unresolved-warning"),
     ).toBeVisible();
+  });
+
+  it("enforces pure 8,000 Unicode code-point bounding with CRLF normalization and keeps 7,999/8,000-rune non-BMP drafts verbatim through submission", async () => {
+    const renderChangesNewDraft = () => {
+      const queryClient = new QueryClient({
+        defaultOptions: { queries: { retry: false } },
+      });
+      return render(
+        <QueryClientProvider client={queryClient}>
+          <IntlProvider locale="zh-CN" messages={zhCN}>
+            <OperatorSessionProvider initialIdentity={OPERATOR_A}>
+              <MemoryRouter initialEntries={["/changes?newChange=1"]}>
+                <AppNavigationProvider>
+                  <Routes>
+                    <Route path="/changes" element={<ChangesPage />} />
+                    <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
+                  </Routes>
+                </AppNavigationProvider>
+              </MemoryRouter>
+            </OperatorSessionProvider>
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+    };
+
+    const mockCreatedChange = (id: number, description: string, changeType = "database_dml") => ({
+      id,
+      changeKey: `CHG-${id}`,
+      title: "AI SQL 变更草稿",
+      description,
+      changeType,
+      executionKind: "managed_sql",
+      riskLevel: "medium",
+      status: "draft",
+      createdAt: "2026-12-17T00:00:00Z",
+      updatedAt: "2026-12-17T00:00:00Z",
+    });
+
+    // 1. Unit checks: CRLF normalization and exact 7,999 / 8,000 / 8,001 rune counts with non-BMP emojis.
+    const crlfSql = "UPDATE notes\r\nSET body = 'hello'\rWHERE id = 1;\r\n";
+    expect(boundChangeDescriptionDraft(crlfSql)).toEqual({
+      text: "UPDATE notes\nSET body = 'hello'\nWHERE id = 1;",
+      truncated: false,
+      originalLength: 45,
+    });
+
+    // 7,999 runes (8,001 UTF-16 code units, 2 rockets) -> verbatim, NOT truncated.
+    const sql7999 = `UPDATE notes SET body = '${"a".repeat(7957)}🚀🚀' WHERE id = 1;`;
+    expect(Array.from(sql7999).length).toBe(7999);
+    expect(sql7999.length).toBe(8001);
+    expect(boundChangeDescriptionDraft(sql7999)).toEqual({
+      text: sql7999,
+      truncated: false,
+      originalLength: 7999,
+    });
+
+    // 8,000 runes (8,001 UTF-16 code units, 1 rocket) -> exact limit, verbatim, NOT truncated.
+    const sql8000 = `UPDATE notes SET body = '${"a".repeat(7959)}🚀' WHERE id = 1;`;
+    expect(Array.from(sql8000).length).toBe(8000);
+    expect(sql8000.length).toBe(8001);
+    expect(boundChangeDescriptionDraft(sql8000)).toEqual({
+      text: sql8000,
+      truncated: false,
+      originalLength: 8000,
+    });
+
+    // 8,001 runes with non-BMP rockets straddling the 7,956-rune cut -> exact 8,000-rune bounded output.
+    const sql8001 = `UPDATE notes SET body = '${"a".repeat(7930)}🚀🚀${"b".repeat(29)}' WHERE id = 1;`;
+    expect(Array.from(sql8001).length).toBe(8001);
+    expect(sql8001.length).toBe(8003);
+    const bounded8001 = boundChangeDescriptionDraft(sql8001);
+    expect(bounded8001.truncated).toBe(true);
+    expect(bounded8001.originalLength).toBe(8001);
+    expect(Array.from(bounded8001.text).length).toBe(CHANGE_DESCRIPTION_MAX_CHARS);
+    expect(bounded8001.text.length).toBe(CHANGE_DESCRIPTION_MAX_CHARS + 1);
+    expect(bounded8001.text).toContain("🚀\n-- ... [truncated to 8,000-character limit]");
+    expect(bounded8001.text).not.toMatch(
+      /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/,
+    );
+
+    // 2. Full handoff & submission for 7,999-rune, 8,000-rune mixed non-BMP SQL, and CRLF SQL:
+    //    zero truncation/warning, exact verbatim (LF-normalized) payload.
+    const validHandoffCases = [
+      { input: sql7999, expected: sql7999 },
+      { input: sql8000, expected: sql8000 },
+      { input: crlfSql, expected: "UPDATE notes\nSET body = 'hello'\nWHERE id = 1;" },
+    ];
+    for (const [idx, testCase] of validHandoffCases.entries()) {
+      vi.mocked(createChange).mockResolvedValueOnce(
+        mockCreatedChange(770 + idx, testCase.expected) as never,
+      );
+      expect(savePendingChangeSql(testCase.input, SCOPE_A)).toBe(true);
+      const view = renderChangesNewDraft();
+
+      expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
+      expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
+      expect(screen.queryByTestId("change-ai-sql-truncated-notice")).toBeNull();
+
+      const descInput = screen.getByTestId("change-description-input") as HTMLTextAreaElement;
+      expect(descInput).not.toHaveAttribute("maxLength");
+      expect(descInput.value).toBe(testCase.expected);
+
+      await act(async () => {
+        screen.getByTestId("change-form-submit").click();
+      });
+      await waitFor(() => expect(createChange).toHaveBeenCalledTimes(idx + 1));
+      expect(vi.mocked(createChange).mock.calls[idx]?.[0]?.description).toBe(
+        testCase.expected,
+      );
+      view.unmount();
+    }
+
+    // 3. Full handoff & submission for 8,001-rune draft: exact 8,000-rune bounded result + warning,
+    //    and submit-time code-point guard still blocks manual > 8,000-rune edits.
+    vi.mocked(createChange).mockResolvedValueOnce(
+      mockCreatedChange(777, bounded8001.text) as never,
+    );
+    expect(savePendingChangeSql(sql8001, SCOPE_A)).toBe(true);
+    const oversizedView = renderChangesNewDraft();
+
+    expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
+    expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
+    expect(screen.getByTestId("change-ai-sql-truncated-notice")).toBeVisible();
+
+    const descInput = screen.getByTestId("change-description-input") as HTMLTextAreaElement;
+    expect(descInput.value).toBe(bounded8001.text);
+    expect(Array.from(descInput.value).length).toBe(CHANGE_DESCRIPTION_MAX_CHARS);
+
+    // Manually entering 8,001 runes into the textarea is caught by the submit-time rune guard.
+    fireEvent.change(descInput, { target: { value: sql8001 } });
+    await act(async () => {
+      screen.getByTestId("change-form-submit").click();
+    });
+    expect(screen.getByTestId("change-form-error")).toBeVisible();
+    expect(createChange).toHaveBeenCalledTimes(validHandoffCases.length);
+
+    // Restoring the bounded 8,000-rune draft (8,001 UTF-16 code units) submits cleanly!
+    fireEvent.change(descInput, { target: { value: bounded8001.text } });
+    await act(async () => {
+      screen.getByTestId("change-form-submit").click();
+    });
+    await waitFor(() =>
+      expect(createChange).toHaveBeenCalledTimes(validHandoffCases.length + 1),
+    );
+    const submittedBounded = vi.mocked(createChange).mock.calls[validHandoffCases.length]?.[0];
+    expect(submittedBounded?.description).toBe(bounded8001.text);
+    expect(Array.from(submittedBounded?.description ?? "").length).toBe(
+      CHANGE_DESCRIPTION_MAX_CHARS,
+    );
+    oversizedView.unmount();
+  });
+
+  it("classifies DDL from full SQL before truncating an oversized leading comment into the description", async () => {
+    const commentedDdl = `/*${"x".repeat(8010)}*/ ALTER TABLE orders ADD col INT;`;
+    expect(new TextEncoder().encode(commentedDdl).byteLength).toBeLessThanOrEqual(16 * 1024);
+
+    // Full SQL stays intact in scoped storage (byte-bounded to 16 KiB, not pre-truncated at 8,000 runes).
+    expect(savePendingChangeSql(commentedDdl, SCOPE_A)).toBe(true);
+    const storedRaw = window.sessionStorage.getItem(scopedPendingChangeSqlKey(SCOPE_A));
+    expect(storedRaw).toContain("ALTER TABLE orders ADD col INT;");
+
+    const expectedDesc = boundChangeDescriptionDraft(commentedDdl);
+    expect(expectedDesc.truncated).toBe(true);
+    expect(Array.from(expectedDesc.text).length).toBe(CHANGE_DESCRIPTION_MAX_CHARS);
+
+    vi.mocked(createChange).mockResolvedValueOnce({
+      id: 778,
+      changeKey: "CHG-778",
+      title: "AI SQL 变更草稿",
+      description: expectedDesc.text,
+      changeType: "database_ddl",
+      executionKind: "managed_sql",
+      riskLevel: "medium",
+      status: "draft",
+      createdAt: "2026-12-17T00:00:00Z",
+      updatedAt: "2026-12-17T00:00:00Z",
+    } as never);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="zh-CN" messages={zhCN}>
+          <OperatorSessionProvider initialIdentity={OPERATOR_A}>
+            <MemoryRouter initialEntries={["/changes?newChange=1"]}>
+              <AppNavigationProvider>
+                <Routes>
+                  <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
+                </Routes>
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
+    expect(screen.getByTestId("change-type-select")).toHaveValue("database_ddl");
+    expect(screen.getByTestId("change-execution-kind-select")).toHaveValue("managed_sql");
+    expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
+    expect(screen.getByTestId("change-ai-sql-truncated-notice")).toBeVisible();
+
+    const descInput = screen.getByTestId("change-description-input") as HTMLTextAreaElement;
+    expect(descInput.value).toBe(expectedDesc.text);
+
+    await act(async () => {
+      screen.getByTestId("change-form-submit").click();
+    });
+    await waitFor(() => expect(createChange).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(createChange).mock.calls[0]?.[0]).toMatchObject({
+      changeType: "database_ddl",
+      executionKind: "managed_sql",
+      description: expectedDesc.text,
+    });
   });
 });

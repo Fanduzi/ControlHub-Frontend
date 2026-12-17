@@ -36,6 +36,10 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CHANGE_DESCRIPTION_MAX_CHARS,
+  boundChangeDescriptionDraft,
+} from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { localizeResourceType } from "@/lib/resource-summary";
 import { cn } from "@/lib/utils";
@@ -77,6 +81,7 @@ const RISK_LEVELS: readonly ChangeRiskLevel[] = [
 export type ChangeFormInitialDraft = {
   title?: string;
   description?: string;
+  descriptionTruncated?: boolean;
   changeType?: ChangeType;
   executionKind?: ChangeExecutionKind;
   sql?: string;
@@ -116,6 +121,8 @@ export function ChangeFormDialog({
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
+  const [draftDescriptionTruncated, setDraftDescriptionTruncated] =
+    useState(false);
   const [changeType, setChangeType] = useState<ChangeType>("deployment");
   const [executionKind, setExecutionKind] =
     useState<ChangeExecutionKind>("manual");
@@ -163,6 +170,7 @@ export function ChangeFormDialog({
     setRemoteResources([]);
     setResolvingResourceId(null);
     setUnresolvedResourceId(null);
+    setDraftDescriptionTruncated(false);
     if (!open) return;
     setFormError(null);
     if (editing) {
@@ -191,8 +199,15 @@ export function ChangeFormDialog({
       const now = new Date();
       const start = new Date(now.getTime() + 60 * 60 * 1000);
       const end = new Date(now.getTime() + 3 * 60 * 60 * 1000);
+      const rawDraftDesc = initialDraft?.description ?? initialDraft?.sql ?? "";
+      const boundedDesc = rawDraftDesc
+        ? boundChangeDescriptionDraft(rawDraftDesc)
+        : { text: "", truncated: false, originalLength: 0 };
       setTitle(initialDraft?.title ?? "");
-      setDescription(initialDraft?.description ?? initialDraft?.sql ?? "");
+      setDescription(boundedDesc.text);
+      setDraftDescriptionTruncated(
+        Boolean(initialDraft?.descriptionTruncated || boundedDesc.truncated),
+      );
       setChangeType(initialDraft?.changeType ?? "deployment");
       setExecutionKind(initialDraft?.executionKind ?? "manual");
       setRiskLevel("medium");
@@ -388,8 +403,15 @@ export function ChangeFormDialog({
       setFormError(t("validation.titleRequired"));
       return;
     }
-    if (!description.trim()) {
+    const normalizedDescription = description.replace(/\r\n?/g, "\n").trim();
+    if (!normalizedDescription) {
       setFormError(t("validation.descriptionRequired"));
+      return;
+    }
+    if (Array.from(normalizedDescription).length > CHANGE_DESCRIPTION_MAX_CHARS) {
+      setFormError(
+        t("validation.descriptionTooLong", { max: CHANGE_DESCRIPTION_MAX_CHARS }),
+      );
       return;
     }
 
@@ -433,7 +455,7 @@ export function ChangeFormDialog({
       if (editing) {
         const updated = await patchChange(editing.id, {
           title: title.trim(),
-          description: description.trim(),
+          description: normalizedDescription,
           changeType,
           riskLevel,
           ...(startIso ? { plannedStartAt: startIso } : {}),
@@ -449,7 +471,7 @@ export function ChangeFormDialog({
           : undefined;
         const created = await createChange({
           title: title.trim(),
-          description: description.trim(),
+          description: normalizedDescription,
           changeType,
           ...(changeType === "database_dml" || changeType === "database_ddl"
             ? { executionKind: submitExecutionKind }
@@ -627,6 +649,17 @@ export function ChangeFormDialog({
                 className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
               >
                 {t("aiSqlDraftNotice")}
+              </p>
+            ) : null}
+            {!editing && draftDescriptionTruncated ? (
+              <p
+                role="status"
+                data-testid="change-ai-sql-truncated-notice"
+                className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+              >
+                {t("aiSqlDraftTruncatedNotice", {
+                  max: CHANGE_DESCRIPTION_MAX_CHARS,
+                })}
               </p>
             ) : null}
             <label

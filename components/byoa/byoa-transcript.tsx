@@ -6,7 +6,8 @@ import { useTranslations } from "use-intl";
 
 import { ByoaApprovalCard } from "@/components/byoa/byoa-approval-card";
 import {
-  useByoaCopilot, type ByoaTranscriptMessage, type QueryInsertHandler, type QueryInsertResult, type QueryLocalBinding,
+  useByoaCopilot, type ByoaToolCallItem, type ByoaTranscriptMessage, type ByoaTurnStatus,
+  type QueryInsertHandler, type QueryInsertResult, type QueryLocalBinding,
 } from "@/components/byoa/byoa-copilot-provider";
 import { resolveContextKind, translateBridgeError, useTemporaryCopied } from "@/components/byoa/byoa-pairing-panel";
 import { CollapsibleMotion } from "@/components/motion/collapsible-motion";
@@ -15,7 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useWalkthrough } from "@/components/walkthrough/walkthrough-provider";
 import { getWalkthroughGuide } from "@/components/walkthrough/walkthrough-registry";
-import { BRIDGE_ACTION_ALLOWED_MCP_TOOLS, filterBridgeMcpTools } from "@/lib/agent-bridge-client";
+import { BRIDGE_ACTION_ALLOWED_MCP_TOOLS, filterBridgeMcpTools, type BridgeEffortLevel } from "@/lib/agent-bridge-client";
 import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import { parseAssistantActionChips } from "@/lib/ai-custom-client";
@@ -26,6 +27,46 @@ import { cn } from "@/lib/utils";
 
 const toSqlDialect = (engine?: string | null): ByoaSqlDialect =>
   engine === "mysql" || engine === "tidb" || engine === "postgresql" || engine === "clickhouse" ? engine : "generic";
+
+const MCP_SERVER_PREFIX_PATTERNS = [
+  /^mcp__controlhub(?:_bridge)?_[a-f0-9]+__/i,
+  /^controlhub(?:_bridge)?_[a-f0-9]+(?:\.|__)/i,
+  /^mcp__[^_]+__/i,
+] as const;
+
+export function formatToolDisplayName(tool: Pick<ByoaToolCallItem, "name" | "title" | "kind">): string {
+  const name = (tool.name || "").trim();
+  const title = (tool.title || "").trim();
+  const matchedPrefix = MCP_SERVER_PREFIX_PATTERNS.find((pattern) => pattern.test(name));
+
+  if (tool.kind === "mcp" || matchedPrefix) {
+    const source = name || title;
+    if (!source) return "tool";
+    const pattern =
+      matchedPrefix ?? MCP_SERVER_PREFIX_PATTERNS.find((re) => re.test(source));
+    if (pattern) {
+      const stripped = source.replace(pattern, "").trim();
+      if (stripped) return stripped;
+    }
+    return source;
+  }
+
+  return title || name || "tool";
+}
+
+export function extractLatestReasoningLine(reasoning?: string): string {
+  if (!reasoning) return "";
+  const lines = reasoning.split(/\r?\n/);
+  for (let i = lines.length - 1; i >= 0; i -= 1) {
+    const line = lines[i]?.trim();
+    if (line) return line;
+  }
+  return "";
+}
+
+export function isSlowEffortSetting(effort: BridgeEffortLevel | ""): boolean {
+  return effort === "" || effort === "high" || effort === "xhigh";
+}
 
 function summarizeContextChips(envelope: AgentContextEnvelopeV1, t: ReturnType<typeof useTranslations<"byoa">>): string[] {
   const s = envelope.subject;
@@ -100,10 +141,187 @@ function SqlProposalCard({
   );
 }
 
-function TranscriptMessageCard({
-  message, canInsertSql, isOnQueryWorkbench, hasQueryWorkbenchHandler, operatorScope, onInsertSql, onInsertQuerySql, onDismissMobileDrawer,
+function ToolCallsList({ toolCalls }: { toolCalls: ByoaToolCallItem[] }) {
+  const t = useTranslations("byoa");
+  if (toolCalls.length === 0) return null;
+  return (
+    <div className="flex flex-wrap gap-1.5" data-testid="byoa-tool-calls">
+      {toolCalls.map((tool) => (
+        <span
+          key={tool.toolCallId}
+          data-testid={`byoa-tool-pill-${tool.toolCallId}`}
+          data-tool-status={tool.status}
+          className={cn(
+            "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]",
+            tool.status === "running" && "border-primary/35 bg-primary/8 text-foreground",
+            tool.status === "completed" && "border-[var(--status-success-border)] bg-[var(--status-success-subtle)] text-foreground",
+            tool.status === "failed" && "border-[var(--status-danger-border)] bg-[var(--status-danger-subtle)] text-destructive",
+          )}
+        >
+          {tool.status === "running" ? <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />
+            : tool.status === "completed" ? <Check className="size-3 shrink-0 text-[var(--status-success)]" aria-hidden="true" />
+            : <AlertCircle className="size-3 shrink-0 text-destructive" aria-hidden="true" />}
+          <span className="truncate font-mono">{formatToolDisplayName(tool)}</span>
+          <span className="truncate text-[10px] text-muted-foreground">
+            {tool.status === "running" ? tool.progressMessage || t("transcript.toolRunning")
+              : tool.status === "completed" ? tool.summary || t("transcript.toolCompleted")
+              : tool.summary || t("transcript.toolFailed")}
+          </span>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function LiveActivityStrip({
+  turnStatus,
+  startedAt,
+  waitingForFirstToken,
+  reasoning,
+  toolCalls,
+  reasoningOpen,
+  onToggleReasoning,
+  canHintEffort,
 }: {
-  message: ByoaTranscriptMessage; canInsertSql: boolean; isOnQueryWorkbench: boolean;
+  turnStatus: ByoaTurnStatus;
+  startedAt?: number;
+  waitingForFirstToken: boolean;
+  reasoning?: string;
+  toolCalls: ByoaToolCallItem[];
+  reasoningOpen: boolean;
+  onToggleReasoning: () => void;
+  canHintEffort: boolean;
+}) {
+  const t = useTranslations("byoa");
+  const [activityOpen, setActivityOpen] = useState(true);
+  const [fallbackStartMs] = useState<number>(() => startedAt ?? Date.now());
+  const effectiveStartMs = startedAt ?? fallbackStartMs;
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (!waitingForFirstToken) return;
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [waitingForFirstToken]);
+
+  const elapsedSeconds = Math.max(0, Math.floor((nowMs - effectiveStartMs) / 1000));
+  const activeTool = toolCalls.filter((tc) => tc.status === "running").at(-1) ?? null;
+  const hasReasoning = Boolean(reasoning && reasoning.trim().length > 0);
+  const latestReasoningLine = useMemo(() => extractLatestReasoningLine(reasoning), [reasoning]);
+  const showEffortHint = waitingForFirstToken && elapsedSeconds > 15 && canHintEffort;
+  const hasBodyContent = toolCalls.length > 0 || hasReasoning || showEffortHint;
+
+  const headline = activeTool
+    ? t("transcript.callingTool", { tool: formatToolDisplayName(activeTool) })
+    : waitingForFirstToken
+      ? hasReasoning
+        ? t("transcript.thinking")
+        : turnStatus === "starting"
+          ? t("transcript.startingTurn")
+          : t("transcript.thinking")
+      : t("transcript.generatingAnswer");
+
+  return (
+    <div
+      data-testid="byoa-live-activity-strip"
+      className="overflow-hidden rounded-lg border border-primary/25 bg-background/80"
+    >
+      <button
+        type="button"
+        data-testid="byoa-live-activity-toggle"
+        aria-expanded={activityOpen}
+        title={t("transcript.activityToggle")}
+        onClick={() => setActivityOpen((open) => !open)}
+        className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11px] text-foreground transition-colors hover:bg-muted/40"
+      >
+        <span className="flex min-w-0 items-center gap-1.5">
+          <Loader2 className="size-3 shrink-0 animate-spin text-primary" aria-hidden="true" />
+          <span data-testid="byoa-live-activity-headline" className="truncate font-medium">
+            {headline}
+          </span>
+        </span>
+        <span className="flex shrink-0 items-center gap-1.5 text-[10px] text-muted-foreground">
+          {waitingForFirstToken ? (
+            <span data-testid="byoa-live-elapsed" className="font-mono tabular-nums">
+              {t("transcript.elapsedWaiting", { seconds: elapsedSeconds })}
+            </span>
+          ) : null}
+          {activityOpen ? (
+            <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+          ) : (
+            <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+          )}
+        </span>
+      </button>
+
+      {hasBodyContent ? (
+        <CollapsibleMotion open={activityOpen}>
+          <div className="space-y-2 border-t border-border/70 px-2.5 py-2">
+            <ToolCallsList toolCalls={toolCalls} />
+
+            {hasReasoning ? (
+              <div
+                data-testid="byoa-live-reasoning"
+                className="rounded-md border border-border/75 bg-muted/25"
+              >
+                <button
+                  type="button"
+                  data-testid="byoa-reasoning-toggle"
+                  aria-expanded={reasoningOpen}
+                  title={reasoningOpen ? t("transcript.reasoningCollapse") : t("transcript.reasoningExpand")}
+                  onClick={onToggleReasoning}
+                  className="flex w-full items-center gap-1.5 px-2 py-1 text-left text-[11px] text-muted-foreground hover:text-foreground"
+                >
+                  {reasoningOpen ? (
+                    <ChevronDown className="size-3 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
+                  )}
+                  <span className="shrink-0 font-medium text-foreground/80">
+                    {waitingForFirstToken ? t("transcript.thinking") : t("transcript.reasoningToggle")}
+                  </span>
+                  {!reasoningOpen && latestReasoningLine ? (
+                    <span
+                      data-testid="byoa-live-reasoning-preview"
+                      className="min-w-0 flex-1 truncate font-mono text-[10px] text-muted-foreground"
+                    >
+                      {latestReasoningLine}
+                    </span>
+                  ) : null}
+                </button>
+                <CollapsibleMotion open={reasoningOpen}>
+                  <p
+                    data-testid="byoa-reasoning-full"
+                    className="max-h-40 overflow-y-auto border-t border-border/60 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground"
+                  >
+                    {reasoning}
+                  </p>
+                </CollapsibleMotion>
+              </div>
+            ) : null}
+
+            {showEffortHint ? (
+              <p
+                data-testid="byoa-slow-effort-hint"
+                className="rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-2 py-1.5 text-[11px] leading-snug text-amber-800 dark:text-amber-300"
+              >
+                {t("transcript.slowEffortHint")}
+              </p>
+            ) : null}
+          </div>
+        </CollapsibleMotion>
+      ) : null}
+    </div>
+  );
+}
+
+function TranscriptMessageCard({
+  message, turnStatus, canHintEffort, canInsertSql, isOnQueryWorkbench, hasQueryWorkbenchHandler, operatorScope, onInsertSql, onInsertQuerySql, onDismissMobileDrawer,
+}: {
+  message: ByoaTranscriptMessage; turnStatus: ByoaTurnStatus; canHintEffort: boolean;
+  canInsertSql: boolean; isOnQueryWorkbench: boolean;
   hasQueryWorkbenchHandler: boolean; operatorScope: string | null; onInsertSql: QueryInsertHandler;
   onInsertQuerySql: (sql: string, queryBinding?: QueryLocalBinding | null) => QueryInsertResult; onDismissMobileDrawer: () => void;
 }) {
@@ -221,6 +439,19 @@ function TranscriptMessageCard({
       : translateBridgeError(t, message.errorCode)
     : null;
 
+  const toolCalls = message.toolCalls ?? [];
+  const isActiveStreaming =
+    message.status === "streaming" &&
+    (turnStatus === "starting" || turnStatus === "streaming");
+  const hasVisibleAnswer =
+    parsedContent.cleanText.trim().length > 0 ||
+    parsedContent.chips.length > 0 ||
+    parsedContent.sqlDrafts.length > 0;
+  const waitingForFirstToken = isActiveStreaming && !hasVisibleAnswer;
+  const hasReasoning = Boolean(message.reasoning && message.reasoning.trim().length > 0);
+  const showLiveActivityStrip =
+    isActiveStreaming && (waitingForFirstToken || hasReasoning || toolCalls.length > 0);
+
   return (
     <div data-testid="byoa-assistant-message" className="space-y-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-foreground">
       <div className="flex items-center justify-between gap-2">
@@ -233,43 +464,34 @@ function TranscriptMessageCard({
           : message.status === "failed" ? <Badge variant="outline" className="border-destructive/40 text-[10px] text-destructive">{t("transcript.statusFailed")}</Badge> : null}
       </div>
 
-      {message.reasoning ? (
-        <div className="rounded-md border border-border/80 bg-background/60">
-          <button type="button" aria-expanded={reasoningOpen} onClick={() => setReasoningOpen((v) => !v)} className="flex w-full items-center gap-1.5 px-2 py-1 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground">
-            {reasoningOpen ? <ChevronDown className="size-3" aria-hidden="true" /> : <ChevronRight className="size-3" aria-hidden="true" />}
-            {t("transcript.reasoningToggle")}
-          </button>
-          <CollapsibleMotion open={reasoningOpen}>
-            <p className="border-t border-border/60 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">{message.reasoning}</p>
-          </CollapsibleMotion>
-        </div>
-      ) : null}
+      {showLiveActivityStrip ? (
+        <LiveActivityStrip
+          turnStatus={turnStatus}
+          startedAt={message.startedAt}
+          waitingForFirstToken={waitingForFirstToken}
+          reasoning={message.reasoning}
+          toolCalls={toolCalls}
+          reasoningOpen={reasoningOpen}
+          onToggleReasoning={() => setReasoningOpen((v) => !v)}
+          canHintEffort={canHintEffort}
+        />
+      ) : (
+        <>
+          {hasReasoning ? (
+            <div className="rounded-md border border-border/80 bg-background/60">
+              <button type="button" data-testid="byoa-reasoning-toggle" aria-expanded={reasoningOpen} onClick={() => setReasoningOpen((v) => !v)} className="flex w-full items-center gap-1.5 px-2 py-1 text-left text-[11px] font-medium text-muted-foreground hover:text-foreground">
+                {reasoningOpen ? <ChevronDown className="size-3" aria-hidden="true" /> : <ChevronRight className="size-3" aria-hidden="true" />}
+                {t("transcript.reasoningToggle")}
+              </button>
+              <CollapsibleMotion open={reasoningOpen}>
+                <p data-testid="byoa-reasoning-full" className="max-h-48 overflow-y-auto border-t border-border/60 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words text-muted-foreground">{message.reasoning}</p>
+              </CollapsibleMotion>
+            </div>
+          ) : null}
 
-      {message.toolCalls && message.toolCalls.length > 0 ? (
-        <div className="flex flex-wrap gap-1.5" data-testid="byoa-tool-calls">
-          {message.toolCalls.map((tool) => (
-            <span
-              key={tool.toolCallId} data-testid={`byoa-tool-pill-${tool.toolCallId}`} data-tool-status={tool.status}
-              className={cn(
-                "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px]",
-                tool.status === "running" && "border-primary/35 bg-primary/8 text-foreground",
-                tool.status === "completed" && "border-[var(--status-success-border)] bg-[var(--status-success-subtle)] text-foreground",
-                tool.status === "failed" && "border-[var(--status-danger-border)] bg-[var(--status-danger-subtle)] text-destructive",
-              )}
-            >
-              {tool.status === "running" ? <Loader2 className="size-3 animate-spin text-primary" aria-hidden="true" />
-                : tool.status === "completed" ? <Check className="size-3 text-[var(--status-success)]" aria-hidden="true" />
-                : <AlertCircle className="size-3 text-destructive" aria-hidden="true" />}
-              <span className="font-mono">{tool.title || tool.name}</span>
-              <span className="text-[10px] text-muted-foreground">
-                {tool.status === "running" ? tool.progressMessage || t("transcript.toolRunning")
-                  : tool.status === "completed" ? tool.summary || t("transcript.toolCompleted")
-                  : tool.summary || t("transcript.toolFailed")}
-              </span>
-            </span>
-          ))}
-        </div>
-      ) : null}
+          <ToolCallsList toolCalls={toolCalls} />
+        </>
+      )}
 
       {parsedContent.cleanText ? <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground">{parsedContent.cleanText}</div> : null}
 
@@ -398,11 +620,24 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
   const tAi = useTranslations("aiAssistant");
   const { identity } = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(identity);
-  const { open, setOpen, engineMode, action, contextEnvelope, messages, pendingApprovals, turnStatus, isOnQueryWorkbench: hasQueryWorkbenchHandler, canInsertSql, insertSqlIntoWorksheet, insertQuerySql, resolveApproval } = useByoaCopilot();
+  const {
+    open, setOpen, engineMode, capabilities, selectedAdapter, selectedEffort,
+    action, contextEnvelope, messages, pendingApprovals, turnStatus,
+    isOnQueryWorkbench: hasQueryWorkbenchHandler, canInsertSql,
+    insertSqlIntoWorksheet, insertQuerySql, resolveApproval,
+  } = useByoaCopilot();
   const scrollRef = useRef<HTMLDivElement>(null);
   const nearBottomRef = useRef(true);
   const last = messages.at(-1);
-  const scrollTick = `${messages.length}:${last?.content.length ?? 0}:${last?.reasoning?.length ?? 0}:${last?.toolCalls?.length ?? 0}:${pendingApprovals.length}`;
+  const lastToolSig = (last?.toolCalls ?? [])
+    .map((tc) => `${tc.status}:${tc.progressMessage?.length ?? 0}:${tc.summary?.length ?? 0}`)
+    .join(",");
+  const scrollTick = `${messages.length}:${last?.content.length ?? 0}:${last?.reasoning?.length ?? 0}:${lastToolSig}:${pendingApprovals.length}`;
+  const supportsEffort = Boolean(
+    capabilities?.adapters.find((a) => a.id === selectedAdapter)?.supportsEffort,
+  );
+  const canHintEffort =
+    engineMode === "local-agent" && supportsEffort && isSlowEffortSetting(selectedEffort);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -468,6 +703,8 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
           <TranscriptMessageCard
             key={message.id}
             message={message}
+            turnStatus={turnStatus}
+            canHintEffort={canHintEffort}
             canInsertSql={canInsertSql}
             isOnQueryWorkbench={onQueryWorkbench}
             hasQueryWorkbenchHandler={hasQueryWorkbenchHandler}

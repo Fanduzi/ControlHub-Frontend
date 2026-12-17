@@ -38,7 +38,10 @@ import { useDebounceCallback } from "@/hooks/use-debounce";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import { inferSqlChangeType } from "@/lib/byoa-sql-extract";
-import { consumePendingChangeSql } from "@/lib/byoa-sql-handoff";
+import {
+  boundChangeDescriptionDraft,
+  consumePendingChangeSql,
+} from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import { parsePositiveDecimalInteger } from "@/lib/list-page-search-params";
@@ -167,10 +170,13 @@ export function ChangesPage() {
     if (canMutate) {
       setEditingChange(null);
       if (pending) {
+        const changeType = inferSqlChangeType(pending.sql);
+        const bounded = boundChangeDescriptionDraft(pending.sql);
         setPrefillDraft({
           sql: pending.sql,
-          description: pending.sql,
-          changeType: inferSqlChangeType(pending.sql),
+          description: bounded.text,
+          descriptionTruncated: Boolean(pending.truncated || bounded.truncated),
+          changeType,
           executionKind: pending.changeMeta?.executionKind ?? "managed_sql",
           title: pending.changeMeta?.title?.trim() || t("form.aiSqlDraftDefaultTitle"),
           ...(pending.changeMeta?.targetId ? { resourceId: pending.changeMeta.targetId } : {}),

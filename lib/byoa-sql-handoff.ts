@@ -3,6 +3,47 @@ export const PENDING_CHANGE_SQL_STORAGE_KEY = "controlhub.ai.pending-change-sql.
 
 const PENDING_SQL_MAX_AGE_MS = 5 * 60 * 1000;
 const PENDING_SQL_MAX_UTF8_BYTES = 16 * 1024;
+export const CHANGE_DESCRIPTION_MAX_CHARS = 8000;
+const CHANGE_DESCRIPTION_TRUNCATION_SUFFIX =
+  "\n-- ... [truncated to 8,000-character limit]";
+const CHANGE_DESCRIPTION_TRUNCATION_SUFFIX_RUNES = Array.from(
+  CHANGE_DESCRIPTION_TRUNCATION_SUFFIX,
+);
+
+export interface BoundedChangeDescriptionResult {
+  text: string;
+  truncated: boolean;
+  originalLength: number;
+}
+
+/**
+ * Normalizes line endings to LF, keeps valid <= 8,000-rune drafts verbatim,
+ * and cleanly bounds oversized drafts by Unicode code points (matching Go's
+ * utf8.RuneCountInString) without splitting UTF-16 surrogate pairs.
+ */
+export function boundChangeDescriptionDraft(
+  raw: string,
+  maxChars = CHANGE_DESCRIPTION_MAX_CHARS,
+): BoundedChangeDescriptionResult {
+  const normalized = raw.replace(/\r\n?/g, "\n").trim();
+  const runes = Array.from(normalized);
+  const originalLength = runes.length;
+  if (originalLength <= maxChars) {
+    return { text: normalized, truncated: false, originalLength };
+  }
+  const suffixRunes = CHANGE_DESCRIPTION_TRUNCATION_SUFFIX_RUNES;
+  const suffix =
+    maxChars > suffixRunes.length ? CHANGE_DESCRIPTION_TRUNCATION_SUFFIX : "";
+  const budget = Math.max(0, maxChars - (suffix ? suffixRunes.length : 0));
+  const head = runes.slice(0, budget).join("").trimEnd();
+  return {
+    text: head
+      ? `${head}${suffix}`
+      : Array.from(suffix.trimStart()).slice(0, maxChars).join(""),
+    truncated: true,
+    originalLength,
+  };
+}
 
 export interface PendingSqlQueryBinding {
   targetId: number;
@@ -21,6 +62,7 @@ export interface PendingChangeDraftMeta {
 export interface PendingSqlHandoff {
   sql: string;
   ts: number;
+  truncated?: boolean;
   queryBinding?: PendingSqlQueryBinding;
   changeMeta?: PendingChangeDraftMeta;
 }
@@ -201,6 +243,7 @@ function readScopedPendingSql(
     return {
       sql: trimmed,
       ts: parsed.ts,
+      ...(parsed.truncated === true ? { truncated: true } : {}),
       ...(queryBinding ? { queryBinding } : {}),
       ...(changeMeta ? { changeMeta } : {}),
     };
