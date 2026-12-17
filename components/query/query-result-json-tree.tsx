@@ -54,12 +54,16 @@ export function QueryResultJsonTree({
   searchResult,
   copyAllowed = true,
   onCopyFeedback,
+  expandSignal,
+  hideControls = false,
 }: {
   tree: JsonTreeParseResult;
   searchQuery: string;
   searchResult: JsonTreeSearchResult;
   copyAllowed?: boolean;
   onCopyFeedback?: (ok: boolean) => void;
+  expandSignal?: { readonly mode: "expand" | "collapse"; readonly seq: number } | null;
+  hideControls?: boolean;
 }) {
   const t = useTranslations("queryWorkbench.result");
   const [expandedPaths, setExpandedPaths] = useState<ReadonlySet<string>>(
@@ -73,6 +77,22 @@ export function QueryResultJsonTree({
     setPrevSearchQuery(searchQuery);
     if (searchCollapsedPaths.size > 0) {
       setSearchCollapsedPaths(new Set());
+    }
+  }
+
+  const [prevExpandSeq, setPrevExpandSeq] = useState(expandSignal?.seq ?? 0);
+  if (expandSignal && expandSignal.seq !== prevExpandSeq) {
+    setPrevExpandSeq(expandSignal.seq);
+    if (expandSignal.mode === "expand") {
+      setSearchCollapsedPaths(new Set());
+      setExpandedPaths(new Set(tree.allContainerPaths));
+    } else {
+      setExpandedPaths(new Set());
+      setSearchCollapsedPaths(
+        searchQuery.length > 0 && searchResult.autoExpandPaths.size > 0
+          ? new Set(searchResult.autoExpandPaths)
+          : new Set(),
+      );
     }
   }
 
@@ -345,28 +365,30 @@ export function QueryResultJsonTree({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          data-testid="json-tree-expand-all"
-          className="h-6 px-2 text-xs"
-          onClick={handleExpandAll}
-        >
-          {t("cellViewerExpandAll")}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          data-testid="json-tree-collapse-all"
-          className="h-6 px-2 text-xs"
-          onClick={handleCollapseAll}
-        >
-          {t("cellViewerCollapseAll")}
-        </Button>
-      </div>
+      {!hideControls ? (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="json-tree-expand-all"
+            className="h-6 px-2 text-xs"
+            onClick={handleExpandAll}
+          >
+            {t("cellViewerExpandAll")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            data-testid="json-tree-collapse-all"
+            className="h-6 px-2 text-xs"
+            onClick={handleCollapseAll}
+          >
+            {t("cellViewerCollapseAll")}
+          </Button>
+        </div>
+      ) : null}
       <div
         role="tree"
         aria-label={t("cellViewerJsonTree")}

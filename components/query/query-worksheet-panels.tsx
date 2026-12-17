@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { lazy, Suspense, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import { useTranslations } from "use-intl";
 import type { EditorView } from "@codemirror/view";
@@ -54,6 +54,22 @@ import {
 } from "./worksheet-panels/worksheet-feedback-panels";
 import { WorksheetParameterInputs } from "./worksheet-panels/worksheet-parameter-inputs";
 
+const RedisWorkbenchHelper = lazy(() =>
+  import("./redis-workbench-helper").then((mod) => ({
+    default: mod.RedisWorkbenchHelper,
+  })),
+);
+const MongoWorkbenchHelper = lazy(() =>
+  import("./mongo-workbench-helper").then((mod) => ({
+    default: mod.MongoWorkbenchHelper,
+  })),
+);
+const ClickHouseWorkbenchHelper = lazy(() =>
+  import("./clickhouse-workbench-helper").then((mod) => ({
+    default: mod.ClickHouseWorkbenchHelper,
+  })),
+);
+
 export {
   ExecuteErrorPanel,
   getEngineQuickSnippets,
@@ -93,6 +109,7 @@ export function ReadyWorksheet({
   formatError,
   engine,
   clickHouseNamespace,
+  clickHouseGeneration,
   themePreference,
   editorHeight,
   isResizingEditor = false,
@@ -152,6 +169,7 @@ export function ReadyWorksheet({
   formatError: string | null;
   engine?: string;
   clickHouseNamespace?: SchemaNamespace;
+  clickHouseGeneration?: string;
   themePreference: QueryEditorThemePreference;
   editorHeight: number;
   isResizingEditor?: boolean;
@@ -207,6 +225,14 @@ export function ReadyWorksheet({
   const [maxRowsDraft, setMaxRowsDraft] = useState(() => String(maxRows));
   const [draftSource, setDraftSource] = useState({ worksheetId, maxRows });
   const [statementPosition, setStatementPosition] = useState<SqlStatementPosition | null>(null);
+  const [helperScope, setHelperScope] = useState({ worksheetId, engine });
+  const [redisStructuredView, setRedisStructuredView] = useState(false);
+  const [mongoViewMode, setMongoViewMode] = useState<"table" | "tree">("table");
+  if (helperScope.worksheetId !== worksheetId || helperScope.engine !== engine) {
+    setHelperScope({ worksheetId, engine });
+    setRedisStructuredView(false);
+    setMongoViewMode("table");
+  }
   if (draftSource.worksheetId !== worksheetId || draftSource.maxRows !== maxRows) {
     if (draftSource.worksheetId !== worksheetId) {
       setStatementPosition(null);
@@ -218,6 +244,7 @@ export function ReadyWorksheet({
   const draftResult = parseMaxRowsDraft(maxRowsDraft);
   const redis = engine === "redis";
   const mongo = engine === "mongodb";
+  const clickhouse = engine === "clickhouse";
   const quickSnippets = getEngineQuickSnippets(engine);
   const canRun = runEnabled && (redis || draftResult.valid);
   const statementLabel = t(redis ? "editor.redisCommandLabel" : "editor.statementLabel");
@@ -356,6 +383,40 @@ export function ReadyWorksheet({
             </div>
           )}
         </div>
+        {!templateMode && redis ? (
+          <Suspense fallback={null}>
+            <div className="mb-2">
+              <RedisWorkbenchHelper
+                section="toolbar"
+                statement={statement}
+                onStatementChange={onStatementChange}
+                disabled={isExecuting || explainLoading}
+                targetId={targetId}
+              />
+            </div>
+          </Suspense>
+        ) : !templateMode && mongo ? (
+          <Suspense fallback={null}>
+            <div className="mb-2">
+              <MongoWorkbenchHelper
+                section="toolbar"
+                statement={statement}
+                onStatementChange={onStatementChange}
+                disabled={isExecuting || explainLoading}
+              />
+            </div>
+          </Suspense>
+        ) : !templateMode && clickhouse ? (
+          <Suspense fallback={null}>
+            <div className="mb-2">
+              <ClickHouseWorkbenchHelper
+                section="toolbar"
+                onStatementChange={onStatementChange}
+                disabled={isExecuting || explainLoading}
+              />
+            </div>
+          </Suspense>
+        ) : null}
         {metadataError ? (
           <div
             role="alert"
@@ -498,25 +559,67 @@ export function ReadyWorksheet({
             />
           ) : result ? (
             <>
-              <ExecuteResult
-                result={result}
-                exportEnabled={exportEnabled}
-                resultDiffContext={resultDiffContext}
-                navigationCapability={
-                  previewProvenance && !isExecuting
-                    ? {
-                        sourceDatabase: previewProvenance.database,
-                        sourceObject: previewProvenance.table,
-                        foreignKeys: previewProvenance.foreignKeys,
-                        foreignKeysTruncated: previewProvenance.foreignKeysTruncated,
-                        onNavigate: (foreignKey, localValues) =>
-                          onRelatedRecordsNavigate(foreignKey, localValues),
-                      }
-                    : undefined
-                }
-                relatedRecordsTriggerRef={relatedRecordsTriggerRef}
-                onRelatedRecordsIneligible={onCloseRelatedRecords}
-              />
+              {redis ? (
+                <Suspense fallback={null}>
+                  <div className="mb-2">
+                    <RedisWorkbenchHelper
+                      section="result"
+                      statement={statement}
+                      onStatementChange={onStatementChange}
+                      result={result}
+                      targetId={targetId}
+                      structuredViewOpen={redisStructuredView}
+                      onStructuredViewOpenChange={setRedisStructuredView}
+                    />
+                  </div>
+                </Suspense>
+              ) : mongo ? (
+                <Suspense fallback={null}>
+                  <div className="mb-2">
+                    <MongoWorkbenchHelper
+                      section="result"
+                      statement={statement}
+                      onStatementChange={onStatementChange}
+                      result={result}
+                      viewMode={mongoViewMode}
+                      onViewModeChange={setMongoViewMode}
+                    />
+                  </div>
+                </Suspense>
+              ) : clickhouse ? (
+                <Suspense fallback={null}>
+                  <div className="mb-2">
+                    <ClickHouseWorkbenchHelper
+                      section="profile"
+                      onStatementChange={onStatementChange}
+                      result={result}
+                      resultPagination={resultPagination ?? result.pagination ?? null}
+                      clickHouseGeneration={clickHouseGeneration}
+                    />
+                  </div>
+                </Suspense>
+              ) : null}
+              {!(redis && redisStructuredView) && !(mongo && mongoViewMode === "tree") ? (
+                <ExecuteResult
+                  result={result}
+                  exportEnabled={exportEnabled}
+                  resultDiffContext={resultDiffContext}
+                  navigationCapability={
+                    previewProvenance && !isExecuting
+                      ? {
+                          sourceDatabase: previewProvenance.database,
+                          sourceObject: previewProvenance.table,
+                          foreignKeys: previewProvenance.foreignKeys,
+                          foreignKeysTruncated: previewProvenance.foreignKeysTruncated,
+                          onNavigate: (foreignKey, localValues) =>
+                            onRelatedRecordsNavigate(foreignKey, localValues),
+                        }
+                      : undefined
+                  }
+                  relatedRecordsTriggerRef={relatedRecordsTriggerRef}
+                  onRelatedRecordsIneligible={onCloseRelatedRecords}
+                />
+              ) : null}
               {resultPagination && (
                 <div
                   className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3"

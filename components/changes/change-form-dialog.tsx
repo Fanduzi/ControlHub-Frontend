@@ -73,6 +73,7 @@ export type ChangeFormInitialDraft = {
   changeType?: ChangeType;
   executionKind?: ChangeExecutionKind;
   sql?: string;
+  resourceId?: number;
 };
 
 export type ChangeFormDialogProps = {
@@ -182,8 +183,12 @@ export function ChangeFormDialog({
       setRiskLevel("medium");
       setScopeEnvironmentId("");
       setOwningTeamId("");
-      setResourceId("");
-      setSelectedResourceRecord(null);
+      setResourceId(initialDraft?.resourceId ? String(initialDraft.resourceId) : "");
+      setSelectedResourceRecord(
+        initialDraft?.resourceId
+          ? (resources.find((r) => r.id === initialDraft.resourceId) ?? null)
+          : null,
+      );
       setLinkedIncidentId("");
       setPlannedStartLocal(isoToLocalDateTimeInput(start.toISOString()));
       setPlannedEndLocal(isoToLocalDateTimeInput(end.toISOString()));

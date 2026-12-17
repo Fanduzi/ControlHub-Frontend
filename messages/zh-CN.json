@@ -2317,6 +2317,65 @@
       "label": "按快照分页读取 MongoDB 结果",
       "hint": "请使用以 _id 结尾的索引排序。运行会建立新的快照。"
     },
+    "redisHelper": {
+      "commandBarLabel": "只读命令助手",
+      "commandChipAria": "插入 Redis 只读命令 {command}",
+      "typeLabel": "类型",
+      "ttlLabel": "TTL",
+      "ttlNeverExpires": "永不过期",
+      "ttlMissing": "键不存在",
+      "itemsSummary": "{count} 项 · {ms} ms",
+      "viewToggleLabel": "Redis 结果视图切换",
+      "tableView": "表格视图",
+      "structuredView": "结构化视图",
+      "structuredJsonTitle": "JSON 结构树视图",
+      "structuredHashTitle": "Hash 字段键值视图（{count} 个字段）",
+      "structuredListTitle": "List 列表项视图（{count} 项）",
+      "structuredZSetTitle": "ZSet 有序集合视图（{count} 个成员）",
+      "structuredSetTitle": "Set 集合成员视图（{count} 个成员）",
+      "structuredStringTitle": "String 值视图",
+      "scoreLabel": "分数",
+      "copyValue": "复制值",
+      "copied": "已复制",
+      "emptyResult": "当前命令未返回数据。"
+    },
+    "mongoHelper": {
+      "filterHelperLabel": "只读筛选模板",
+      "templateAria": "插入 MongoDB 模板：{name}",
+      "templates": {
+        "filterByField": "按字段筛选",
+        "projectFields": "投影指定字段",
+        "sortLatest": "按时间倒序 Top 20",
+        "countDocs": "统计文档数"
+      },
+      "documentCount": "{count} 条文档",
+      "expandAll": "全部展开",
+      "collapseAll": "全部折叠",
+      "viewToggleLabel": "MongoDB 结果视图切换",
+      "tableView": "表格视图",
+      "treeView": "文档树视图",
+      "emptyDocuments": "当前查询未返回文档。",
+      "documentLabel": "文档 #{number}",
+      "copyDocument": "复制文档 JSON",
+      "copyDisallowed": "结果包含受限列，已禁止复制整条文档。",
+      "copied": "已复制"
+    },
+    "clickHouseHelper": {
+      "templatesLabel": "分析 SQL 模板",
+      "templateAria": "插入 ClickHouse 模板：{name}",
+      "templates": {
+        "topPartitions": "Top 分区统计",
+        "hourlyTrend": "按小时聚合趋势",
+        "systemTablesCheck": "系统表只读检查"
+      },
+      "profileTitle": "ClickHouse 执行画像",
+      "rowsPill": "返回 {rows} / 上限 {limit} 行",
+      "byteBudgetPill": "负载 {used} / {budget}",
+      "truncatedBadge": "结果已截断",
+      "completeBadge": "完整结果",
+      "pagePill": "第 {page} 页 · {pageSize} 行/页",
+      "generationPill": "代际 {generation}"
+    },
     "catalogSearch": {
       "title": "查找表和字段",
       "description": "搜索开发和预发环境的 SQL 目标中的表名和字段名。",
@@ -7714,8 +7773,85 @@
       "tabs": {
         "deadlocks": "死锁统计",
         "slowDigests": "慢查询摘要",
+        "pgMaintenance": "维护与索引建议",
         "history": "趋势历史",
         "remediations": "处置台账"
+      },
+      "pgMaintenance": {
+        "safeNote": "严格只读采集 pg_stat_user_tables / pg_stat_user_indexes / pg_class 系统目录元数据，绝不读取业务行数据或明文 SQL。",
+        "collectedAt": "采集时间：{time}",
+        "refresh": "刷新分析",
+        "refreshing": "分析中…",
+        "retry": "重试",
+        "targetUnreachable": "无法连接目标 PostgreSQL 实例，请检查网络连通性与只读诊断凭据后重试。",
+        "handoffFailed": "无法写入会话交接缓存，请检查浏览器存储权限后重试。",
+        "viewerReadonlyHint": "当前为只读角色（Viewer），需 Editor 或 Admin 权限方可发起变更单。",
+        "vacuumChangeTitle": "PostgreSQL 表维护：VACUUM ANALYZE {table}",
+        "dropIndexChangeTitle": "PostgreSQL 清理冗余索引：{index}（{table}）",
+        "severity": {
+          "healthy": "健康",
+          "warning": "告警",
+          "critical": "严重"
+        },
+        "kpi": {
+          "tablesAnalyzed": "已分析表数",
+          "bloatAlerts": "膨胀告警表",
+          "bloatBreakdown": "告警 {warning} · 严重 {critical}",
+          "unusedIndexes": "冗余索引数",
+          "reclaimable": "预计可释放 {bytes}",
+          "seqScanHotspots": "全表扫描热点"
+        },
+        "tables": {
+          "title": "死元组与 Autovacuum 雷达",
+          "description": "按死元组比例与数量排序，定位待回收表并一键生成受控 VACUUM (ANALYZE) 变更单。",
+          "empty": "未发现表膨胀，当前表维护状态良好。",
+          "lastAutovacuumLabel": "自动清理",
+          "lastVacuumLabel": "手动清理",
+          "lastAnalyzeLabel": "统计分析",
+          "columns": {
+            "table": "Schema.表名",
+            "tuples": "死元组 / 活元组",
+            "deadRatio": "死元组占比",
+            "size": "表体积",
+            "lastMaintenance": "最近 Vacuum / Analyze",
+            "severity": "健康度",
+            "actions": "操作"
+          }
+        },
+        "unusedIndexes": {
+          "title": "冗余 / 零扫描索引",
+          "description": "定位长期零扫描（idx_scan = 0）的非主键/非唯一二级索引，释放存储并降低写入放大。",
+          "empty": "未发现冗余索引。",
+          "columns": {
+            "table": "Schema.表名",
+            "index": "索引名称",
+            "size": "占用空间",
+            "scans": "扫描次数",
+            "actions": "操作"
+          }
+        },
+        "seqScanHotspots": {
+          "title": "全表扫描热点表",
+          "description": "识别大表上顺序扫描远高于索引扫描的热点，可一键跳转 SQL 工作台运行 EXPLAIN 深入分析。",
+          "empty": "未发现全表扫描热点。",
+          "defaultGuidance": "建议检查高频查询过滤条件并评估补充合适索引。",
+          "columns": {
+            "table": "Schema.表名",
+            "liveTuples": "活元组数",
+            "scans": "顺序扫描 / 索引扫描",
+            "seqScanPct": "顺序扫描占比",
+            "size": "表体积",
+            "guidance": "优化建议",
+            "actions": "操作"
+          }
+        },
+        "actions": {
+          "copySql": "复制 SQL",
+          "copied": "已复制",
+          "createVacuumChange": "生成 VACUUM ANALYZE 变更单",
+          "createDropIndexChange": "生成 DROP INDEX CONCURRENTLY 变更单",
+          "analyzeInWorkbench": "前往工作台分析"
+        }
       },
       "deadlocks": {
         "totalCount": "累计死锁数",

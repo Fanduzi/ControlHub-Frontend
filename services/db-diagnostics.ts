@@ -16,6 +16,7 @@ import type {
   DBRemediationCreateRequest,
   DBRemediationListQuery,
   DBRemediationListResponse,
+  PGMaintenanceAdvisorResponse,
 } from "@/types/db-diagnostics";
 
 type RequestOptions = {
@@ -65,6 +66,8 @@ export const dbDiagnosticsQueryKeys = {
     ] as const,
   targetAll: (resourceId: number) =>
     ["db-diagnostics", "target", resourceId] as const,
+  pgMaintenanceAdvisor: (resourceId: number) =>
+    ["db-diagnostics", "target", resourceId, "pg-maintenance-advisor"] as const,
 };
 
 export function listDBDiagnosticCredentials(
@@ -202,5 +205,16 @@ export function executeDatabaseRemediation(
       method: "POST",
       body: JSON.stringify(input),
     },
+  );
+}
+
+export function getDatabasePGMaintenanceAdvisor(
+  databaseId: number,
+  options?: RequestOptions,
+): Promise<PGMaintenanceAdvisorResponse> {
+  const validId = assertPositiveSafeId(databaseId, "databaseId");
+  return apiClient<PGMaintenanceAdvisorResponse>(
+    `/databases/${validId}/pg-maintenance-advisor`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
 }

@@ -1167,6 +1167,7 @@ export function QueryEditorShell({
                       ? clickHouseCatalog.namespace
                       : undefined
                   }
+                  clickHouseGeneration={worksheetTarget?.clickHouseGeneration}
                   engine={targetsById.get(activeWorksheet.targetResourceId)?.connectionContext.engine}
                   themePreference={editorThemePreference}
                   editorHeight={editorResize.editorHeight}

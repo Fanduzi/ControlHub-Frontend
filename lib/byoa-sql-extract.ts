@@ -9,7 +9,15 @@ const FORBIDDEN_KEYWORDS = new Set([
 const COMMENT_OR_LITERAL_RE =
   /--[^\n]*|\/\*[\s\S]*?\*\/|'(?:\\.|''|[^'\\])*'|"(?:""|[^"])*"|`(?:``|[^`])*`|\$([A-Za-z_][A-Za-z0-9_]*)?\$[\s\S]*?\$\1\$/g;
 
-const DDL_START_KEYWORDS = new Set(["ALTER", "CREATE", "DROP", "TRUNCATE", "RENAME"]);
+const DDL_START_KEYWORDS = new Set([
+  "ALTER",
+  "CREATE",
+  "DROP",
+  "TRUNCATE",
+  "RENAME",
+  "VACUUM",
+  "ANALYZE",
+]);
 const DML_OR_CHANGE_START_KEYWORDS = new Set([
   "INSERT", "UPDATE", "DELETE", "MERGE", "REPLACE", "ALTER", "CREATE", "DROP", "TRUNCATE", "RENAME", "WITH",
 ]);
