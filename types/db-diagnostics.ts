@@ -51,6 +51,50 @@ export interface PGTableMaintenanceItem {
   severity: PGMaintenanceSeverity;
   recommendedAction: PGMaintenanceRecommendedAction;
   suggestedSql: string;
+  hasPrimaryOrUniqueKey?: boolean;
+  repackEligible?: boolean;
+  repackTarget?: string;
+}
+
+export interface PGFreezeAgeTableItem {
+  schemaName: string;
+  tableName: string;
+  xidAge: number;
+  mxidAge: number;
+  tableSizeBytes: number;
+  suggestedSql: string;
+}
+
+export interface PGXIDHealthSummary {
+  xidAge: number;
+  xidWraparoundPct: number;
+  xidFreezeMaxAge: number;
+  mxidAge: number;
+  mxidWraparoundPct: number;
+  mxidFreezeMaxAge: number;
+  status: string;
+  topFreezeAgeTables: PGFreezeAgeTableItem[];
+}
+
+export interface PGIdleInTxSessionItem {
+  pid: number;
+  backendStart: string;
+  usename: string;
+  applicationName: string;
+  state: string;
+  xactDurationSec: number;
+  idleDurationSec: number;
+  holdingBackendXmin: boolean;
+  queryPreview?: string;
+  observationHandle?: string | null;
+}
+
+export interface PGIdleInTxSummary {
+  idleInTxCount: number;
+  maxIdleInTxSec: number;
+  oldestXminAgeSec: number;
+  status: string;
+  sessions: PGIdleInTxSessionItem[];
 }
 
 export interface PGUnusedIndexItem {
@@ -85,6 +129,8 @@ export interface PGMaintenanceAdvisorResponse {
   tables: PGTableMaintenanceItem[];
   unusedIndexes: PGUnusedIndexItem[];
   seqScanHotspots: PGSeqScanHotspotItem[];
+  xidHealth?: PGXIDHealthSummary;
+  idleInTxSummary?: PGIdleInTxSummary;
 }
 
 export type DBDiagCredentialKind = "diagnostic_ro" | "remediation_kill";
@@ -354,6 +400,7 @@ export type DBDiagLockSummary = {
   sessions: DBDiagSessionItem[];
   blockingWaits: DBDiagLockWaitEdge[];
   metadataLockWaits: DBDiagMetadataLockItem[];
+  pgIdleInTx?: PGIdleInTxSummary;
 };
 
 export type DBDiagReplicaChannel = {
@@ -525,6 +572,10 @@ export type DBDiagPGDatabaseXIDItem = {
   autovacuumFreezeMaxAge: number;
   xidFreezeRatioPct: number;
   xidWraparoundPct: number;
+  mxidAge?: number;
+  mxidFreezeMaxAge?: number;
+  mxidFreezeRatioPct?: number;
+  mxidWraparoundPct?: number;
 };
 
 export type DBDiagPGBloatXIDSummary = {
@@ -534,6 +585,11 @@ export type DBDiagPGBloatXIDSummary = {
   databases: DBDiagPGDatabaseXIDItem[];
   maxXidFreezeRatioPct: number | null;
   maxXidWraparoundPct: number | null;
+  mxidAge?: number | null;
+  mxidWraparoundPct?: number | null;
+  mxidFreezeMaxAge?: number | null;
+  mxidStatus?: string;
+  topFreezeAgeTables?: PGFreezeAgeTableItem[];
 };
 
 export type DBDiagTiDBDDLJobItem = {

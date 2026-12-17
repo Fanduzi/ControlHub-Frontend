@@ -41,6 +41,7 @@ import { inferSqlChangeType } from "@/lib/byoa-sql-extract";
 import {
   boundChangeDescriptionDraft,
   consumePendingChangeSql,
+  savePendingSqlExecPlanDraft,
 } from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
@@ -172,12 +173,29 @@ export function ChangesPage() {
       if (pending) {
         const changeType = inferSqlChangeType(pending.sql);
         const bounded = boundChangeDescriptionDraft(pending.sql);
+        const isPgRepackDraft =
+          pending.changeMeta?.executionMode === "pg_repack";
         setPrefillDraft({
           sql: pending.sql,
           description: bounded.text,
           descriptionTruncated: Boolean(pending.truncated || bounded.truncated),
-          changeType,
-          executionKind: pending.changeMeta?.executionKind ?? "managed_sql",
+          changeType: isPgRepackDraft ? "database_ddl" : changeType,
+          executionKind:
+            pending.changeMeta?.executionKind ?? "managed_sql",
+          ...(isPgRepackDraft
+            ? {
+                executionMode: "pg_repack",
+                ...(pending.changeMeta?.repackTarget
+                  ? { repackTarget: pending.changeMeta.repackTarget }
+                  : {}),
+                ...(pending.changeMeta?.database
+                  ? { database: pending.changeMeta.database }
+                  : {}),
+                ...(pending.changeMeta?.schema
+                  ? { schema: pending.changeMeta.schema }
+                  : {}),
+              }
+            : {}),
           title: pending.changeMeta?.title?.trim() || t("form.aiSqlDraftDefaultTitle"),
           ...(pending.changeMeta?.targetId ? { resourceId: pending.changeMeta.targetId } : {}),
         });
@@ -788,6 +806,14 @@ export function ChangesPage() {
             ),
           );
           if (mode === "created" && meta?.executionKind === "managed_sql") {
+            if (meta.executionMode === "pg_repack") {
+              savePendingSqlExecPlanDraft(saved.id, operatorScope, {
+                executionMode: "pg_repack",
+                repackTarget: meta.repackTarget,
+                database: meta.database,
+                schema: meta.schema,
+              });
+            }
             void refreshAll();
             router.push(`/changes/${saved.id}?managedSql=1`);
             return;

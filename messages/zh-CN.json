@@ -721,7 +721,7 @@
       "escalation_policy_conflict": "该团队下已存在同名升级策略。",
       "escalation_policy_in_use": "该升级策略已被事故升级记录引用，无法删除。",
       "escalation_policy_not_found": "未找到对应的升级策略，或超出您的权限范围。",
-      "execution_already_exists": "该执行记录已存在。",
+      "execution_already_exists": "该执行请求已存在或正在进行中，请勿重复提交，请刷新查看当前执行状态。",
       "forbidden": "你没有权限访问这些数据。",
       "forbidden_header": "该请求使用了不允许的请求头。",
       "gitops_integration_conflict": "同名或同仓库/路径范围的 GitOps SQL 集成已存在，或当前记录版本已过期。",
@@ -2897,7 +2897,7 @@
       "query_execution_not_found": "此语句已不可用。",
       "query_connection_disabled": "所选数据库连接已停用。",
       "query_connection_not_found": "未找到所选数据库连接。",
-      "execution_already_exists": "存在重复的查询执行请求键。",
+      "execution_already_exists": "相同的查询执行请求已提交并正在处理中，正在同步已有执行结果，请勿重复提交。",
       "client_execution_id_conflict": "检测到重复的执行请求，请重新点击执行。",
       "dsn_binding_mismatch": "目标凭据绑定端点与 CMDB 不一致，请联系管理员核查。",
       "schema_not_allowed": "当前目标不允许访问该 Schema 元数据。",
@@ -3069,7 +3069,11 @@
       "activeAccessGrantDb": "访问授权（{database}）至 {expiresAt}",
       "activeExportGrant": "导出授权至 {expiresAt}",
       "activeExportGrantDb": "导出授权（{database}）至 {expiresAt}",
-      "noActiveGrants": "当前目标暂无生效的临时授权。"
+      "noActiveGrants": "当前目标暂无生效的临时授权。",
+      "connectionsReadySummary": "{ready}/{total} 个连接就绪",
+      "connectionsReadinessTitle": "数据库连接就绪状态",
+      "defaultConnectionLabel": "默认连接",
+      "activeConnectionTag": "当前"
     },
     "policy": {
       "multiStatement": "多语句",
@@ -3245,7 +3249,8 @@
         "query_result_disclosure_blocked": "Explain 被结果披露策略阻止",
         "service_unavailable": "Explain 服务暂时不可用",
         "internal_error": "意外的服务器故障",
-        "unavailable": "Explain 未能完成"
+        "unavailable": "Explain 未能完成",
+        "execution_already_exists": "相同的执行计划请求已存在或正在处理中，请稍候刷新查看结果。"
       },
       "operations": {
         "table_access": "表访问",
@@ -5768,7 +5773,8 @@
       "cancel": "取消",
       "createDraft": "创建草稿",
       "saveChanges": "保存草稿",
-      "saving": "保存中..."
+      "saving": "保存中...",
+      "pgRepackDraftNotice": "已预填 PostgreSQL pg_repack 在线收缩草稿（目标表：{target}），创建后将自动带入执行计划编排。"
     },
     "detail": {
       "loadingTitle": "变更单详情",
@@ -7816,7 +7822,8 @@
         "not_found": "会话已消失",
         "failed": "失败",
         "unknown": "未知（不确定）"
-      }
+      },
+      "backendStart": "会话启动时间"
     },
     "replication": {
       "title": "复制延迟、拓扑与备份覆盖",
@@ -8012,7 +8019,50 @@
           "copied": "已复制",
           "createVacuumChange": "生成 VACUUM ANALYZE 变更单",
           "createDropIndexChange": "生成 DROP INDEX CONCURRENTLY 变更单",
-          "analyzeInWorkbench": "前往工作台分析"
+          "analyzeInWorkbench": "前往工作台分析",
+          "createFreezeVacuumChange": "生成 VACUUM FREEZE 变更单",
+          "createRepackChange": "生成 pg_repack 在线收缩变更单"
+        },
+        "freezeVacuumChangeTitle": "PostgreSQL 回卷维护：VACUUM (FREEZE, ANALYZE) {table}",
+        "repackChangeTitle": "PostgreSQL 在线收缩：pg_repack {table}",
+        "xidRadar": {
+          "title": "XID / MultiXact 回卷雷达",
+          "description": "监控事务 ID（XID）与多事务 ID（MultiXact）年龄占比，提前安排冻结维护，防范强制防回卷停机。",
+          "xidLabel": "XID 回卷占比",
+          "mxidLabel": "MultiXact 回卷占比",
+          "ageBreakdown": "当前年龄 {age} / 冻结阈值 {maxAge}",
+          "topTablesTitle": "高冻结年龄表（Top Freeze Age）",
+          "topTablesDescription": "按表级 XID / MultiXact 冻结年龄排序，支持一键生成 VACUUM (FREEZE, ANALYZE) 维护变更单。",
+          "topTablesEmpty": "暂无接近冻结阈值的表。",
+          "columns": {
+            "table": "Schema.表名",
+            "xidAge": "XID 年龄",
+            "mxidAge": "MultiXact 年龄",
+            "size": "表体积",
+            "actions": "操作"
+          }
+        },
+        "idleInTx": {
+          "title": "idle in transaction 长空闲事务",
+          "description": "识别长时间未提交的空闲事务及持有 backend_xmin 阻塞清理的会话，支持按精确 (PID, backend_start) 发起受控终止。",
+          "kpiCount": "空闲事务数",
+          "kpiMaxIdle": "最长空闲时长",
+          "kpiOldestXmin": "最老 xmin 持有时长",
+          "redactedNotice": "受限范围非管理员视角下已脱敏长空闲事务会话明细，上方聚合指标仍可查看。",
+          "empty": "当前未检测到异常的长空闲事务。",
+          "holdingXminBadge": "持有 backend_xmin",
+          "idleLabel": "空闲",
+          "xactLabel": "事务",
+          "terminateButton": "受控终止 (pg_terminate_backend)",
+          "adminOnlyTerminateHint": "仅全局管理员可执行 pg_terminate_backend 强制断连处置。",
+          "remediationUnavailableHint": "当前目标未配置可用处置凭据，无法执行受控终止。",
+          "columns": {
+            "pid": "PID / 启动时间",
+            "userApp": "用户 / 应用",
+            "state": "状态 / 清理阻塞",
+            "duration": "空闲 / 事务时长",
+            "actions": "受控处置"
+          }
         }
       },
       "deadlocks": {
@@ -8360,7 +8410,8 @@
       "mysql_inplace": "INPLACE",
       "mysql_ghost": "gh-ost",
       "tidb_native_ddl": "TiDB 原生 DDL",
-      "pg_safe_ddl": "PG 安全 DDL"
+      "pg_safe_ddl": "PG 安全 DDL",
+      "pg_repack": "pg_repack 在线收缩"
     },
     "statuses": {
       "queued": "排队中",
@@ -8454,8 +8505,20 @@
         "credentialRequired": "请选择或填写有效的正整数执行凭据 ID。",
         "databaseRequired": "请填写目标数据库名称。",
         "sqlOrPrecheckRequired": "编译计划前请先附加 SQL 预检或提供内联 SQL。",
-        "maxLagRequiredPositive": "当复制延迟检测策略为“强制检测”时，最大复制延迟必须大于 0。"
-      }
+        "maxLagRequiredPositive": "当复制延迟检测策略为“强制检测”时，最大复制延迟必须大于 0。",
+        "repackTargetRequired": "请填写 pg_repack 目标表（如 \"public\".\"orders\"）或先关联 SQL 预检。",
+        "repackWaitTimeoutRange": "pg_repack 等待超时须在 10 到 300 秒之间。",
+        "repackJobsRange": "pg_repack 并行任务数（jobs）须在 1 到 4 之间。"
+      },
+      "repackTargetLabel": "pg_repack 目标表（\"schema\".\"table\"）",
+      "repackTargetPlaceholder": "例如 \"public\".\"orders\"",
+      "repackWaitTimeoutSecLabel": "锁等待超时（秒，10–300）",
+      "repackJobsLabel": "并行任务数（jobs，1–4）",
+      "repackOnlyIndexesLabel": "仅重建索引（--only-indexes）",
+      "repackNoKillBackendLockedBadge": "--no-kill-backend 已锁定启用",
+      "repackScopeOnlyIndexes": "仅索引",
+      "repackScopeTableAndIndexes": "表与索引",
+      "boundsSummaryPgRepack": "等待超时：{waitTimeout}s · 并行数：{jobs} · 范围：{scope}"
     },
     "console": {
       "title": "实时执行控制台",
@@ -8515,7 +8578,8 @@
       "tidbStartTimeLabel": "开始 UTC 时间",
       "tidbGcLifetimeLabel": "GC 保留窗口",
       "pgWalLsnLabel": "PostgreSQL WAL LSN",
-      "pgRollbackTableLabel": "本地回滚表"
+      "pgRollbackTableLabel": "本地回滚表",
+      "runnerIdBadge": "Runner #{id}"
     },
     "admit": {
       "title": "准入并启动受控 SQL 执行",
@@ -8730,7 +8794,8 @@
         },
         "modes": {
           "mysql_ghost": "gh-ost 在线 DDL",
-          "binlogviz_flashback": "binlogviz 闪回"
+          "binlogviz_flashback": "binlogviz 闪回",
+          "pg_repack": "pg_repack 在线收缩"
         },
         "lastHeartbeat": "最近心跳：{time}",
         "neverHeartbeat": "尚无心跳",

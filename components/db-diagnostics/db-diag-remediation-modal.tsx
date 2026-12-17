@@ -83,15 +83,15 @@ export function DBDiagRemediationModal({
   const [result, setResult] = useState<DBRemediationAction | null>(null);
   const openTokenRef = useRef(0);
 
-  const handleToken = session?.observationHandle ?? null;
+  const handleToken = session?.observationHandle?.trim() || null;
   const sessionKey = session
-    ? `${session.instance ?? "local"}:${session.sessionId}:${handleToken ?? ""}`
+    ? `${session.instance ?? "local"}:${session.sessionId}:${session.backendStart ?? ""}:${handleToken ?? ""}`
     : "";
 
   useEffect(() => {
     openTokenRef.current += 1;
     setSubmitting(false);
-    if (!open || !session || !handleToken) {
+    if (!open || !session) {
       setTotpCode("");
       setErrorState(null);
       setResult(null);
@@ -109,9 +109,9 @@ export function DBDiagRemediationModal({
     return () => {
       openTokenRef.current += 1;
     };
-  }, [open, resourceId, sessionKey, initialMode, isAdmin, actions, session, handleToken]);
+  }, [open, resourceId, sessionKey, initialMode, isAdmin, actions, session]);
 
-  if (!session || !handleToken) {
+  if (!session) {
     return null;
   }
 
@@ -219,11 +219,25 @@ export function DBDiagRemediationModal({
             <div><dt className="text-muted-foreground">{t("host")}</dt><dd className="font-mono text-foreground">{session.host || session.applicationName || "—"}</dd></div>
             <div><dt className="text-muted-foreground">{t("database")}</dt><dd className="font-mono text-foreground">{session.dbName || "—"}</dd></div>
             <div><dt className="text-muted-foreground">{t("state")}</dt><dd className="text-foreground">{session.state || "—"}</dd></div>
+            {session.backendStart ? (
+              <div><dt className="text-muted-foreground">{t("backendStart")}</dt><dd data-testid="remediation-target-backend-start" className="font-mono text-foreground">{session.backendStart}</dd></div>
+            ) : null}
             {session.instance ? (
               <div><dt className="text-muted-foreground">{t("instance")}</dt><dd className="font-mono text-foreground">{session.instance}</dd></div>
             ) : null}
           </dl>
         </div>
+
+        {!handleToken ? (
+          <div
+            role="alert"
+            data-testid="remediation-handle-missing-alert"
+            className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>{t("outcomes.handleInvalidHint")}</span>
+          </div>
+        ) : null}
 
         {result ? (
           <div
@@ -476,7 +490,7 @@ export function DBDiagRemediationModal({
               <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)} disabled={submitting}>
                 {t("cancel")}
               </Button>
-              <Button type="submit" variant={isHard ? "destructive" : "default"} data-testid="remediation-submit-button" disabled={submitting}>
+              <Button type="submit" variant={isHard ? "destructive" : "default"} data-testid="remediation-submit-button" disabled={submitting || !handleToken}>
                 <StablePendingLabel pending={submitting} idle={t("submit")} pendingLabel={t("submitting")} />
               </Button>
             </DialogFooter>

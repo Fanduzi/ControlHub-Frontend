@@ -424,6 +424,15 @@ export function DatabaseDiagnosticsPage() {
             resourceId={resourceId}
             overview={overview}
             canDraftIndex={canSoftCancel}
+            canHardTerminate={canHardTerminate}
+            environmentTier={tierQuery.data ?? null}
+            onRemediate={(targetSession, mode) =>
+              setRemediationState({
+                session: targetSession,
+                mode,
+                engine: overview.engine,
+              })
+            }
           />
         </>
       )}

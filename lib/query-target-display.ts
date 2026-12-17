@@ -1,6 +1,7 @@
 import type {
   QueryKind,
   QueryTarget,
+  QueryTargetConnection,
   QueryTargetReadiness,
 } from "@/types/query-target";
 
@@ -386,4 +387,231 @@ export function credentialRuntimeStatusTone(
 /** i18n key (under the queryWorkbench namespace) for a query-kind label. */
 export function queryKindLabelKey(kind: QueryKind): string {
   return `queryKindValues.${kind}`;
+}
+
+export type ConnectionReadinessClassification = {
+  readonly readiness: QueryTargetReadiness;
+  readonly credentialState: string;
+  readonly isReady: boolean;
+};
+
+export type DerivedGovernanceReadiness = {
+  readonly source: "connections" | "target";
+  readonly readiness: QueryTargetReadiness;
+  readonly credentialState: string;
+  readonly missingFields: readonly string[];
+  readonly activeConnection: QueryTargetConnection | null;
+  readonly readyConnectionCount: number;
+  readonly totalConnectionCount: number;
+};
+
+/**
+ * Classify one composite connection row (from `target.connections[]`) into its
+ * readiness and credential state, mirroring backend `applyPGConnectionReadiness`.
+ */
+export function classifyTargetConnectionReadiness(
+  conn: QueryTargetConnection,
+  target: Pick<QueryTarget, "readiness" | "missingFields" | "governance">,
+): ConnectionReadinessClassification {
+  if (conn.runtime) {
+    switch (conn.runtime) {
+      case "secret_resolved":
+        if (!conn.enabled || conn.environmentPolicy === "disabled") {
+          return {
+            readiness: "disabled",
+            credentialState: "disabled",
+            isReady: false,
+          };
+        }
+        return {
+          readiness: "ready",
+          credentialState: "secret_resolved",
+          isReady: true,
+        };
+      case "incomplete_connection":
+        return {
+          readiness: "missing_connection",
+          credentialState: "incomplete_connection",
+          isReady: false,
+        };
+      case "disabled":
+      case "policy_blocked":
+      case "invalid_ref":
+        return {
+          readiness: "disabled",
+          credentialState: conn.runtime,
+          isReady: false,
+        };
+      case "unsupported_target":
+        return {
+          readiness: "unsupported_engine",
+          credentialState: "unsupported_target",
+          isReady: false,
+        };
+      default:
+        return {
+          readiness: "credential_required",
+          credentialState: conn.runtime,
+          isReady: false,
+        };
+    }
+  }
+
+  if (!conn.enabled || conn.environmentPolicy === "disabled") {
+    return {
+      readiness: "disabled",
+      credentialState: "disabled",
+      isReady: false,
+    };
+  }
+
+  const hasEndpointGap =
+    target.readiness === "missing_connection" &&
+    target.missingFields.some(
+      (field) => field === "host" || field === "port" || field === "engine",
+    );
+  if (hasEndpointGap) {
+    return {
+      readiness: "missing_connection",
+      credentialState: "incomplete_connection",
+      isReady: false,
+    };
+  }
+
+  const fallbackState =
+    target.governance.credentialState === "missing_readonly_credential" ||
+    target.governance.credentialState === "missing_metadata"
+      ? "configured_readonly_credential"
+      : target.governance.credentialState;
+
+  return {
+    readiness: "ready",
+    credentialState: fallbackState,
+    isReady: true,
+  };
+}
+
+/**
+ * Derive governance-panel readiness and credential state directly from
+ * `target.connections[]` whenever composite connection rows are present,
+ * ensuring the readiness indicator never contradicts the database connections
+ * list. Falls back verbatim to target-level fields for non-composite targets.
+ */
+export function deriveGovernanceReadinessFromTarget(
+  target: QueryTarget,
+  activeDatabase?: string | null,
+): DerivedGovernanceReadiness {
+  const connections = target.connections;
+  if (!Array.isArray(connections) || connections.length === 0) {
+    return {
+      source: "target",
+      readiness: target.readiness,
+      credentialState: target.governance.credentialState,
+      missingFields: target.missingFields,
+      activeConnection: null,
+      readyConnectionCount: 0,
+      totalConnectionCount: 0,
+    };
+  }
+
+  const classified = connections.map((conn) => ({
+    conn,
+    state: classifyTargetConnectionReadiness(conn, target),
+  }));
+  const readyConnectionCount = classified.filter((entry) => entry.state.isReady).length;
+  const totalConnectionCount = classified.length;
+
+  const trimmedActiveDb = activeDatabase?.trim() || "";
+  if (trimmedActiveDb) {
+    const matched = classified.find(
+      (entry) => entry.conn.database === trimmedActiveDb,
+    );
+    if (matched) {
+      return {
+        source: "connections",
+        readiness: matched.state.readiness,
+        credentialState: matched.state.credentialState,
+        missingFields:
+          matched.state.readiness === "missing_connection"
+            ? target.missingFields
+            : [],
+        activeConnection: matched.conn,
+        readyConnectionCount,
+        totalConnectionCount,
+      };
+    }
+  }
+
+  if (readyConnectionCount > 0) {
+    const hasRuntimeResolved = classified.some(
+      (entry) => entry.state.isReady && entry.conn.runtime === "secret_resolved",
+    );
+    return {
+      source: "connections",
+      readiness: "ready",
+      credentialState: hasRuntimeResolved
+        ? "secret_resolved"
+        : "configured_readonly_credential",
+      missingFields: [],
+      activeConnection: null,
+      readyConnectionCount,
+      totalConnectionCount,
+    };
+  }
+
+  if (classified.every((entry) => entry.state.readiness === "missing_connection")) {
+    return {
+      source: "connections",
+      readiness: "missing_connection",
+      credentialState: "incomplete_connection",
+      missingFields: target.missingFields,
+      activeConnection: null,
+      readyConnectionCount,
+      totalConnectionCount,
+    };
+  }
+
+  if (classified.every((entry) => entry.state.readiness === "disabled")) {
+    return {
+      source: "connections",
+      readiness: "disabled",
+      credentialState: classified[0]!.state.credentialState,
+      missingFields: [],
+      activeConnection: null,
+      readyConnectionCount,
+      totalConnectionCount,
+    };
+  }
+
+  if (classified.every((entry) => entry.state.readiness === "unsupported_engine")) {
+    return {
+      source: "connections",
+      readiness: "unsupported_engine",
+      credentialState: "unsupported_target",
+      missingFields: [],
+      activeConnection: null,
+      readyConnectionCount,
+      totalConnectionCount,
+    };
+  }
+
+  const credentialGap =
+    classified.find(
+      (entry) =>
+        entry.state.readiness === "credential_required" &&
+        (entry.state.credentialState === "missing_metadata" ||
+          entry.state.credentialState === "secret_missing" ||
+          entry.state.credentialState === "binding_mismatch"),
+    ) ?? classified.find((entry) => entry.state.readiness === "credential_required");
+
+  return {
+    source: "connections",
+    readiness: "credential_required",
+    credentialState:
+      credentialGap?.state.credentialState ?? classified[0]!.state.credentialState,
+    missingFields: target.missingFields,
+    activeConnection: null,
+    readyConnectionCount,
+    totalConnectionCount,
+  };
 }

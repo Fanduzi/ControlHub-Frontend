@@ -6,10 +6,13 @@ import { Cpu, FileCheck2, RefreshCw } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
+import { consumePendingSqlExecPlanDraft } from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
@@ -88,6 +91,8 @@ export function SqlExecPlanCard({
   const t = useTranslations("sqlExecution.plan");
   const tModes = useTranslations("sqlExecution.modes");
   const tErrors = useTranslations("errors");
+  const session = useOperatorSession();
+  const operatorScope = deriveOperatorStorageScope(session.identity);
 
   const isDraft = change.status === "draft";
   const latestPrecheck = change.latestSqlPrecheck ?? null;
@@ -211,6 +216,10 @@ export function SqlExecPlanCard({
   const [rollbackTtlHours, setRollbackTtlHours] = useState("24");
   const [cutoverRequired, setCutoverRequired] = useState(true);
   const [allowOnMaster, setAllowOnMaster] = useState(false);
+  const [repackTarget, setRepackTarget] = useState("");
+  const [repackWaitTimeoutSec, setRepackWaitTimeoutSec] = useState("60");
+  const [repackJobs, setRepackJobs] = useState("1");
+  const [repackOnlyIndexes, setRepackOnlyIndexes] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<{
@@ -221,17 +230,47 @@ export function SqlExecPlanCard({
   const [feedback, setFeedback] = useState<string | null>(null);
   const compileGenRef = useRef(0);
   const compileAbortRef = useRef<AbortController | null>(null);
+  const consumedPlanDraftKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     userTouchedDbRef.current = false;
     userTouchedSchemaRef.current = false;
     userTouchedModeRef.current = false;
+    consumedPlanDraftKeyRef.current = null;
+    setRepackTarget("");
+    setRepackWaitTimeoutSec("60");
+    setRepackJobs("1");
+    setRepackOnlyIndexes(false);
     return () => {
       compileGenRef.current += 1;
       compileAbortRef.current?.abort();
       compileAbortRef.current = null;
     };
   }, [change.id]);
+
+  // Consume any one-shot scoped pg_repack plan handoff for this exact (change.id, operatorScope)
+  // so PG Maintenance Advisor drafts prefill mode/target without leaking across scopes or changes.
+  useEffect(() => {
+    if (!isDraft || session.loading || !operatorScope) return;
+    const draftKey = `${operatorScope}:${change.id}`;
+    if (consumedPlanDraftKeyRef.current === draftKey) return;
+    consumedPlanDraftKeyRef.current = draftKey;
+    const pending = consumePendingSqlExecPlanDraft(change.id, operatorScope);
+    if (!pending) return;
+    userTouchedModeRef.current = true;
+    setExecutionMode(pending.executionMode);
+    if (pending.repackTarget) {
+      setRepackTarget(pending.repackTarget);
+    }
+    if (pending.database && !userTouchedDbRef.current) {
+      userTouchedDbRef.current = true;
+      setDatabaseName(pending.database);
+    }
+    if (pending.schema && !userTouchedSchemaRef.current) {
+      userTouchedSchemaRef.current = true;
+      setSchemaName(pending.schema);
+    }
+  }, [isDraft, session.loading, operatorScope, change.id]);
 
   const selectedCred = useMemo(
     () =>
@@ -376,19 +415,23 @@ export function SqlExecPlanCard({
   const effectiveEngine =
     selectedCred?.engine ??
     precheckEngine ??
-    (effectiveExecutionMode === "pg_safe_ddl"
+    (effectiveExecutionMode === "pg_safe_ddl" ||
+    effectiveExecutionMode === "pg_repack"
       ? "postgresql"
       : effectiveExecutionMode === "tidb_native_ddl"
         ? "tidb"
         : null);
   const showSchemaField =
-    effectiveEngine === "postgresql" || effectiveExecutionMode === "pg_safe_ddl";
+    effectiveEngine === "postgresql" ||
+    effectiveExecutionMode === "pg_safe_ddl" ||
+    effectiveExecutionMode === "pg_repack";
   const showDmlBounds = isDmlExecutionMode(effectiveExecutionMode);
   const showThrottleBounds =
     effectiveExecutionMode === "dml_batched" ||
     effectiveExecutionMode === "mysql_ghost";
   const showGhostOptions = effectiveExecutionMode === "mysql_ghost";
   const showPgDdlOptions = effectiveExecutionMode === "pg_safe_ddl";
+  const showPgRepackOptions = effectiveExecutionMode === "pg_repack";
   const showPgRollbackOptions =
     effectiveExecutionMode === "dml_batched" &&
     (effectiveEngine === "postgresql" || effectiveEngine === null);
@@ -410,7 +453,23 @@ export function SqlExecPlanCard({
       return;
     }
     const trimmedInlineSql = inlineSql.trim();
-    if (!latestPrecheck && !trimmedInlineSql) {
+    const trimmedRepackTarget = repackTarget.trim();
+    if (showPgRepackOptions) {
+      if (!trimmedRepackTarget && !latestPrecheck && !trimmedInlineSql) {
+        setFormError({ summary: t("validation.repackTargetRequired") });
+        return;
+      }
+      const parsedWait = parseOptionalInt(repackWaitTimeoutSec);
+      if (parsedWait === undefined || parsedWait < 10 || parsedWait > 300) {
+        setFormError({ summary: t("validation.repackWaitTimeoutRange") });
+        return;
+      }
+      const parsedJobs = parseOptionalInt(repackJobs);
+      if (parsedJobs === undefined || parsedJobs < 1 || parsedJobs > 4) {
+        setFormError({ summary: t("validation.repackJobsRange") });
+        return;
+      }
+    } else if (!latestPrecheck && !trimmedInlineSql) {
       setFormError({ summary: t("validation.sqlOrPrecheckRequired") });
       return;
     }
@@ -425,21 +484,40 @@ export function SqlExecPlanCard({
       return;
     }
 
+    const effectiveInlineSql =
+      trimmedInlineSql ||
+      (showPgRepackOptions && trimmedRepackTarget
+        ? `REPACK TABLE ${trimmedRepackTarget};`
+        : "");
+
     const payload: ChangeSQLExecutionPlanCreateRequest = {
       execCredentialId: parsedCredId,
       databaseName: trimmedDb,
       executionMode: effectiveExecutionMode,
       ...(latestPrecheck
         ? { precheckId: latestPrecheck.id }
-        : { sql: trimmedInlineSql }),
+        : { sql: effectiveInlineSql }),
       ...(showSchemaField && schemaName.trim()
         ? { schemaName: schemaName.trim() }
         : {}),
     };
 
-    const parsedTimeout = parseOptionalInt(statementTimeoutSec);
-    if (parsedTimeout !== undefined) {
-      payload.statementTimeoutSec = parsedTimeout;
+    if (!showPgRepackOptions) {
+      const parsedTimeout = parseOptionalInt(statementTimeoutSec);
+      if (parsedTimeout !== undefined) {
+        payload.statementTimeoutSec = parsedTimeout;
+      }
+    }
+    if (showPgRepackOptions) {
+      const parsedWait = parseOptionalInt(repackWaitTimeoutSec);
+      const parsedJobs = parseOptionalInt(repackJobs);
+      payload.pgRepackOptions = {
+        ...(trimmedRepackTarget ? { targetTable: trimmedRepackTarget } : {}),
+        ...(parsedWait !== undefined ? { waitTimeoutSec: parsedWait } : {}),
+        ...(parsedJobs !== undefined ? { jobs: parsedJobs } : {}),
+        onlyIndexes: repackOnlyIndexes,
+        noKillBackend: true,
+      };
     }
     if (showDmlBounds) {
       const parsedMaxRows = parseOptionalInt(maxAffectedRows);
@@ -781,6 +859,23 @@ export function SqlExecPlanCard({
             ) : null}
           </div>
 
+          {showPgRepackOptions ? (
+            <label className="block space-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                {t("repackTargetLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-repack-target-input"
+                aria-label={t("repackTargetLabel")}
+                value={repackTarget}
+                onChange={(e) => setRepackTarget(e.target.value)}
+                placeholder={t("repackTargetPlaceholder")}
+                disabled={submitting}
+                className="h-8 font-mono text-xs"
+              />
+            </label>
+          ) : null}
+
           {!latestPrecheck ? (
             <label className="block space-y-1 text-xs">
               <span className="font-medium text-foreground">
@@ -805,6 +900,7 @@ export function SqlExecPlanCard({
             showGhostOptions={showGhostOptions}
             showPgDdlOptions={showPgDdlOptions}
             showPgRollbackOptions={showPgRollbackOptions}
+            showPgRepackOptions={showPgRepackOptions}
             maxAffectedRows={maxAffectedRows}
             onMaxAffectedRowsChange={setMaxAffectedRows}
             statementTimeoutSec={statementTimeoutSec}
@@ -829,6 +925,12 @@ export function SqlExecPlanCard({
             onCutoverRequiredChange={setCutoverRequired}
             allowOnMaster={allowOnMaster}
             onAllowOnMasterChange={setAllowOnMaster}
+            repackWaitTimeoutSec={repackWaitTimeoutSec}
+            onRepackWaitTimeoutSecChange={setRepackWaitTimeoutSec}
+            repackJobs={repackJobs}
+            onRepackJobsChange={setRepackJobs}
+            repackOnlyIndexes={repackOnlyIndexes}
+            onRepackOnlyIndexesChange={setRepackOnlyIndexes}
           />
 
           {formError ? (

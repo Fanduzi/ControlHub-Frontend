@@ -7,6 +7,7 @@ import type { QueryTarget } from "@/types/query-target";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  deriveGovernanceReadinessFromTarget,
   formatHostPortLabel,
   readinessLabelKey,
   type TargetGroup,
@@ -94,7 +95,8 @@ function ConnectionTargetItem({
 }) {
   const t = useTranslations("queryWorkbench");
   const isActive = activeTarget?.resourceId === target.resourceId;
-  const isReady = target.readiness === "ready";
+  const effectiveReadiness = deriveGovernanceReadinessFromTarget(target).readiness;
+  const isReady = effectiveReadiness === "ready";
 
   return (
     <li>
@@ -133,7 +135,7 @@ function ConnectionTargetItem({
               <span className="text-border">·</span>
               <span className="inline-flex items-center gap-1 font-medium text-amber-800 dark:text-amber-300">
                 <TriangleAlert className="size-3 shrink-0" aria-hidden="true" />
-                {t(readinessLabelKey(target.readiness))}
+                {t(readinessLabelKey(effectiveReadiness))}
               </span>
             </>
           )}

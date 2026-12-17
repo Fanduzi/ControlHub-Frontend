@@ -61,6 +61,7 @@ const EXECUTION_MODES: readonly SQLExecMode[] = [
   "mysql_ghost",
   "tidb_native_ddl",
   "pg_safe_ddl",
+  "pg_repack",
 ];
 
 type DraftTarget = {

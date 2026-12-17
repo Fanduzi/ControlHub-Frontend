@@ -19,6 +19,7 @@ export const SQL_EXEC_MODES = [
   "mysql_ghost",
   "tidb_native_ddl",
   "pg_safe_ddl",
+  "pg_repack",
 ] as const;
 export type SQLExecMode = (typeof SQL_EXEC_MODES)[number];
 
@@ -37,7 +38,7 @@ export function getCompatibleModesForEngine(
     case "tidb":
       return ["dml_single_tx", "dml_batched", "tidb_native_ddl"];
     case "postgresql":
-      return ["dml_single_tx", "dml_batched", "pg_safe_ddl"];
+      return ["dml_single_tx", "dml_batched", "pg_safe_ddl", "pg_repack"];
   }
 }
 
@@ -171,6 +172,21 @@ export type DBExecCredentialTestResult = {
   testedAt: string;
 };
 
+export type SQLExecPGRepackOptions = {
+  targetTable?: string;
+  onlyIndexes?: boolean;
+  waitTimeoutSec?: number;
+  jobs?: number;
+  noKillBackend?: boolean;
+};
+
+export type SQLExecPGRepackBounds = {
+  onlyIndexes: boolean;
+  waitTimeoutSec: number;
+  jobs: number;
+  noKillBackend: boolean;
+};
+
 export type SQLExecPlanBounds = {
   maxAffectedRows: number;
   statementTimeoutSec: number;
@@ -186,6 +202,7 @@ export type SQLExecPlanBounds = {
   maxLockRetries?: number;
   enableLocalRollback?: boolean;
   rollbackTtlHours?: number;
+  pgRepackOptions?: SQLExecPGRepackBounds;
 };
 
 export type SQLExecPlanStep = {
@@ -284,6 +301,7 @@ export type ChangeSQLExecutionPlanCreateRequest = {
   cutoverRequired?: boolean;
   allowOnMaster?: boolean;
   criticalLoad?: string;
+  pgRepackOptions?: SQLExecPGRepackOptions;
 };
 
 export type ChangeSQLExecutionPlanListResponse = {
@@ -416,6 +434,9 @@ export type ChangeSQLExecution = {
   initiatedByUserId: number;
   workerId?: string | null;
   runnerId?: number | null;
+  jobKind?: DDLRunnerJobKind | string | null;
+  pgRepackVersion?: string | null;
+  runnerToolVersions?: DBDDLRunnerToolVersions | null;
   attemptEpoch: number;
   progressPercent: number;
   rowsMatched: number;
@@ -500,13 +521,23 @@ export type DDLRunnerStatus = (typeof DDL_RUNNER_STATUSES)[number];
 export const DDL_RUNNER_MODES = [
   "mysql_ghost",
   "binlogviz_flashback",
+  "pg_repack",
 ] as const;
 export type DDLRunnerMode = (typeof DDL_RUNNER_MODES)[number];
+
+export const DDL_RUNNER_JOB_KINDS = [
+  "mysql_ghost",
+  "binlogviz_flashback_plan",
+  "binlogviz_flashback_apply",
+  "pg_repack",
+] as const;
+export type DDLRunnerJobKind = (typeof DDL_RUNNER_JOB_KINDS)[number];
 
 export type DBDDLRunnerToolVersions = {
   runnerVersion?: string;
   ghOstVersion?: string;
   binlogvizVersion?: string;
+  pgRepackVersion?: string;
   imageDigest?: string;
 };
 

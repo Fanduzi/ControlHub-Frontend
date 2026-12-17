@@ -32,40 +32,46 @@ import { Button } from "@/components/ui/button";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
 import {
+  classifyTargetConnectionReadiness,
   credentialStateLabel,
+  deriveGovernanceReadinessFromTarget,
   missingFieldLabel,
   readinessLabelKey,
+  type DerivedGovernanceReadiness,
 } from "@/lib/query-target-display";
 import { cn } from "@/lib/utils";
 import { useAdminRole } from "@/lib/auth-role";
 
 type QueryGovernancePanelProps = {
   target: QueryTarget;
+  activeDatabase?: string | null;
   inline?: boolean;
 };
 
 function derivePrimaryBlocker(
   t: (key: string) => string,
-  target: QueryTarget,
+  derived: DerivedGovernanceReadiness,
 ): string | null {
-  if (target.readiness !== "ready") {
-    return t(readinessLabelKey(target.readiness));
+  if (derived.readiness !== "ready") {
+    return t(readinessLabelKey(derived.readiness));
   }
-  if (target.missingFields.length > 0) {
-    return missingFieldLabel(t, target.missingFields[0]);
+  if (derived.missingFields.length > 0) {
+    return missingFieldLabel(t, derived.missingFields[0]!);
   }
   return null;
 }
 
 export function QueryGovernancePanel({
   target,
+  activeDatabase = null,
   inline = false,
 }: QueryGovernancePanelProps) {
   const t = useTranslations("queryWorkbench");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const { governance } = target;
-  const blocker = derivePrimaryBlocker(t, target);
+  const derived = deriveGovernanceReadinessFromTarget(target, activeDatabase);
+  const blocker = derivePrimaryBlocker(t, derived);
   const [requestDialogOpen, setRequestDialogOpen] = useState(false);
   const [submittedNotice, setSubmittedNotice] = useState<{
     readonly targetId: number;
@@ -94,6 +100,9 @@ export function QueryGovernancePanel({
         {blocker && (
           <Badge
             variant="outline"
+            data-testid="governance-blocker-badge"
+            data-readiness={derived.readiness}
+            data-readiness-source={derived.source}
             className="gap-1.5 border-rose-600/35 bg-rose-500/10 text-rose-800 dark:text-rose-300"
           >
             <TriangleAlert className="size-3" aria-hidden />
@@ -102,10 +111,33 @@ export function QueryGovernancePanel({
           </Badge>
         )}
 
-        <Badge variant="outline" className="text-xs">
+        <Badge
+          variant="outline"
+          data-testid="governance-readiness-indicator"
+          data-readiness={derived.readiness}
+          data-readiness-source={derived.source}
+          className="text-xs"
+        >
           <span className="sr-only">{t("governance.credentialStateLabel")}</span>
-          {credentialStateLabel(t, governance.credentialState)}
+          {credentialStateLabel(t, derived.credentialState)}
         </Badge>
+        {derived.source === "connections" ? (
+          <Badge
+            variant="outline"
+            data-testid="governance-connections-summary"
+            className={cn(
+              "font-mono text-[11px]",
+              derived.readyConnectionCount > 0
+                ? "border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                : "border-amber-600/35 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+            )}
+          >
+            {t("governance.connectionsReadySummary", {
+              ready: derived.readyConnectionCount,
+              total: derived.totalConnectionCount,
+            })}
+          </Badge>
+        ) : null}
         <CredentialStatusSection compact />
 
         {activeAccessGrant && accessExpiresLabel && (
@@ -191,13 +223,13 @@ export function QueryGovernancePanel({
             <DialogHeader>
               <DialogTitle>{t("governance.title")}</DialogTitle>
             </DialogHeader>
-            {target.readiness === "missing_connection" && target.missingFields.length > 0 && (
+            {derived.readiness === "missing_connection" && derived.missingFields.length > 0 && (
               <section>
                 <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   {t("governance.missingFields")}
                 </h3>
                 <ul className="flex flex-wrap gap-1.5">
-                  {target.missingFields.map((field) => (
+                  {derived.missingFields.map((field) => (
                     <li
                       key={field}
                       className="rounded-md border border-amber-600/35 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-800 dark:text-amber-300"
@@ -208,6 +240,55 @@ export function QueryGovernancePanel({
                 </ul>
               </section>
             )}
+            {target.connections && target.connections.length > 0 ? (
+              <section data-testid="governance-connections-readiness">
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+                  {t("governance.connectionsReadinessTitle")}
+                </h3>
+                <ul className="space-y-1.5">
+                  {target.connections.map((conn) => {
+                    const rowState = classifyTargetConnectionReadiness(conn, target);
+                    const isActiveConn =
+                      Boolean(activeDatabase) && conn.database === activeDatabase;
+                    return (
+                      <li
+                        key={conn.database || "(default)"}
+                        data-testid={`governance-connection-row-${conn.database || "default"}`}
+                        data-connection-readiness={rowState.readiness}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-muted/20 px-2.5 py-1.5 text-xs"
+                      >
+                        <div className="flex items-center gap-1.5 font-mono">
+                          <span className="font-medium text-foreground">
+                            {conn.database || t("governance.defaultConnectionLabel")}
+                          </span>
+                          {isActiveConn ? (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {t("governance.activeConnectionTag")}
+                            </Badge>
+                          ) : null}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "text-[10px]",
+                              rowState.isReady
+                                ? "border-emerald-600/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300"
+                                : "border-amber-600/35 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+                            )}
+                          >
+                            {t(readinessLabelKey(rowState.readiness))}
+                          </Badge>
+                          <span className="text-[11px] text-muted-foreground">
+                            {credentialStateLabel(t, rowState.credentialState)}
+                          </span>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
             <section>
               <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                 {t("governance.credentialStateLabel")}

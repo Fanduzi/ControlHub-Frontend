@@ -28,6 +28,7 @@ import {
 import {
   isPostgresDiagEngine,
   type DBDiagOverviewResponse,
+  type DBDiagSessionItem,
 } from "@/types/db-diagnostics";
 import {
   DBDiagCapabilityBadge,
@@ -53,12 +54,18 @@ export type DBDiagInsightsTabsProps = {
   resourceId: number;
   overview: DBDiagOverviewResponse;
   canDraftIndex?: boolean;
+  canHardTerminate?: boolean;
+  environmentTier?: string | null;
+  onRemediate?: (session: DBDiagSessionItem, mode: "soft" | "hard") => void;
 };
 
 export function DBDiagInsightsTabs({
   resourceId,
   overview,
   canDraftIndex = false,
+  canHardTerminate = false,
+  environmentTier = null,
+  onRemediate,
 }: DBDiagInsightsTabsProps) {
   const t = useTranslations("dbDiagnostics.insights");
   const tRem = useTranslations("dbDiagnostics.remediation");
@@ -269,7 +276,12 @@ export function DBDiagInsightsTabs({
               resourceId={resourceId}
               targetGeneration={overview.targetGeneration}
               canCreateChange={canDraftIndex}
+              canHardTerminate={canHardTerminate}
+              environmentTier={environmentTier}
               overviewRedactedByScope={overview.detailRedactedByScope}
+              overviewSessions={overview.locks.sessions}
+              remediationAvailable={overview.remediationAvailable}
+              onRemediate={onRemediate}
             />
           </Suspense>
         ) : null}

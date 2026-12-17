@@ -54,6 +54,7 @@ import type {
 } from "@/types/change";
 import type { Resource } from "@/types/resource";
 import type { Environment } from "@/types/settings";
+import type { SQLExecMode } from "@/types/sql-execution";
 import type { TeamSummary } from "@/types/team";
 import {
   getBrowserTimeZoneLabel,
@@ -84,6 +85,10 @@ export type ChangeFormInitialDraft = {
   descriptionTruncated?: boolean;
   changeType?: ChangeType;
   executionKind?: ChangeExecutionKind;
+  executionMode?: SQLExecMode;
+  repackTarget?: string;
+  database?: string;
+  schema?: string;
   sql?: string;
   resourceId?: number;
 };
@@ -99,7 +104,13 @@ export type ChangeFormDialogProps = {
   onSaved: (
     change: ChangeRequest,
     mode: "created" | "updated",
-    meta?: { executionKind?: ChangeExecutionKind },
+    meta?: {
+      executionKind?: ChangeExecutionKind;
+      executionMode?: SQLExecMode;
+      repackTarget?: string;
+      database?: string;
+      schema?: string;
+    },
   ) => void;
 };
 
@@ -493,7 +504,25 @@ export function ChangeFormDialog({
           rollbackPlan: rollbackPlan.trim() || null,
         });
         if (openTokenRef.current !== attemptToken) return;
-        onSaved(created, "created", { executionKind: submitExecutionKind });
+        const preserveRepackDraft =
+          submitExecutionKind === "managed_sql" &&
+          changeType === "database_ddl" &&
+          initialDraft?.executionMode === "pg_repack";
+        onSaved(created, "created", {
+          executionKind: submitExecutionKind,
+          ...(preserveRepackDraft
+            ? {
+                executionMode: "pg_repack",
+                ...(initialDraft?.repackTarget
+                  ? { repackTarget: initialDraft.repackTarget }
+                  : {}),
+                ...(initialDraft?.database
+                  ? { database: initialDraft.database }
+                  : {}),
+                ...(initialDraft?.schema ? { schema: initialDraft.schema } : {}),
+              }
+            : {}),
+        });
         onOpenChange(false);
       }
     } catch (err) {
@@ -637,6 +666,18 @@ export function ChangeFormDialog({
                   className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
                 >
                   {t("managedSqlDraftHint")}
+                </p>
+              ) : null}
+              {executionKind === "managed_sql" &&
+              initialDraft?.executionMode === "pg_repack" &&
+              initialDraft.repackTarget ? (
+                <p
+                  data-testid="change-pg-repack-draft-notice"
+                  className="rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[11px] text-cyan-900 dark:text-cyan-200"
+                >
+                  {t("pgRepackDraftNotice", {
+                    target: initialDraft.repackTarget,
+                  })}
                 </p>
               ) : null}
             </div>

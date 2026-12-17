@@ -26,6 +26,8 @@ const MODE_STYLE: Record<SQLExecMode, string> = {
     "border-violet-500/40 bg-violet-500/10 text-violet-800 dark:text-violet-300",
   pg_safe_ddl:
     "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300",
+  pg_repack:
+    "border-cyan-500/45 bg-cyan-500/12 text-cyan-800 dark:text-cyan-300",
 };
 
 const STATUS_STYLE: Record<SQLExecStatus, string> = {
