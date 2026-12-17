@@ -439,6 +439,10 @@
       "title": "Query Workbench",
       "description": "Governed read-only queries · runs only against ready targets"
     },
+    "dataDictionary": {
+      "title": "Data Dictionary & ER",
+      "description": "Search tables, columns, and business notes, manage favorite tables, and explore database ER graphs"
+    },
     "schemaDiff": {
       "title": "Schema Diff",
       "description": "Compare two database schemas and generate governed DDL drafts"
@@ -545,7 +549,8 @@
     "signOutFailed": "Sign out failed. You are still signed in. Try again.",
     "openProfileModal": "Open profile and avatar settings",
     "accountMenu": "Account menu",
-    "profileAndAvatar": "Avatar & Profile"
+    "profileAndAvatar": "Avatar & Profile",
+    "commandPaletteDataDictionaryGroup": "Data Dictionary (Tables / Columns / Notes)"
   },
   "environments": {
     "all": "All",
@@ -9632,6 +9637,123 @@
         "title": "Disallow FOREIGN KEY constraints",
         "description": "Blocks FOREIGN KEY constraints in CREATE TABLE or ALTER TABLE to avoid cross-table lock contention and online DDL blockers."
       }
+    }
+  },
+  "dataDictionary": {
+    "eyebrow": "Data Discovery",
+    "title": "Data Dictionary & ER Graph",
+    "description": "Search tables, columns, SQL comments, and team business notes across governed databases, pin favorite tables, and explore full-database ER diagrams.",
+    "tabs": {
+      "ariaLabel": "Data dictionary views",
+      "search": "Global Dictionary Search",
+      "erGraph": "Database ER Diagram"
+    },
+    "favorites": {
+      "title": "Favorite Tables",
+      "count": "{count} pinned",
+      "empty": "Star frequently used tables from search results or the ER diagram for quick access.",
+      "openQuery": "Query",
+      "openEr": "ER Graph",
+      "unstar": "Remove from favorites",
+      "star": "Add to favorites",
+      "loadError": "Could not load favorite tables.",
+      "mutationError": "Could not update favorite status. Please try again."
+    },
+    "search": {
+      "placeholder": "Search tables, columns, SQL comments, or Chinese/English business notes (e.g. orders, status, pending payment)...",
+      "submit": "Search",
+      "clear": "Clear",
+      "searching": "Searching governed schema catalog...",
+      "minHint": "Type at least 2 characters for live search, or press Enter to search immediately.",
+      "resultsCount": "{count} matches",
+      "truncated": "Showing partial matches ({checked} of {limit} targets checked).",
+      "skippedSummary": "Skipped targets ({count})",
+      "noMatchesTitle": "No dictionary matches",
+      "noMatchesDescription": "No tables, columns, comments, or business notes matched \"{query}\".",
+      "error": "Dictionary search failed. Please try again.",
+      "retry": "Retry",
+      "kindTable": "Table",
+      "kindView": "View",
+      "kindColumn": "Column",
+      "sqlCommentLabel": "DB Comment",
+      "businessNoteLabel": "Business Note",
+      "noNoteYet": "No business note yet",
+      "openInWorkbench": "Query Workbench",
+      "viewInEr": "ER Graph",
+      "recentNotesTitle": "Team Business Glossary",
+      "recentNotesSubtitle": "Browse documented tables and columns, or enter a keyword above to search live schemas.",
+      "recentNotesEmptyTitle": "No team business notes yet",
+      "recentNotesEmptyDescription": "Search for a table or column above to add shared business semantics and tags.",
+      "recentNotesLoadError": "Could not load team business notes.",
+      "skipReasons": {
+        "credential_unavailable": "Query credential unavailable",
+        "unavailable": "Target unavailable",
+        "timeout": "Metadata timed out"
+      }
+    },
+    "inspector": {
+      "emptyTitle": "Select a table or column",
+      "emptyDescription": "Click any search result or glossary entry to inspect SQL comments, edit team business notes and tags, or jump to the Query Workbench.",
+      "title": "Dictionary Inspector",
+      "scopeTable": "Table-level note",
+      "scopeColumn": "Column-level note: {column}",
+      "loadingNote": "Loading business note...",
+      "noteLabel": "Business Note",
+      "notePlaceholder": "Document enum meanings, business ownership, or caveats (e.g. 0=Pending, 1=Paid, 2=Refunded)...",
+      "charCount": "{current} / {max}",
+      "tagsLabel": "Tags",
+      "tagPlaceholder": "Add a tag and press Enter (max {max})",
+      "addTag": "Add",
+      "removeTag": "Remove tag {tag}",
+      "tagsLimit": "Up to {max} tags allowed (max {len} chars each).",
+      "save": "Save Note",
+      "saving": "Saving...",
+      "delete": "Delete Note",
+      "deleting": "Deleting...",
+      "savedNotice": "Business note saved.",
+      "deletedNotice": "Business note deleted.",
+      "saveError": "Failed to save business note.",
+      "deleteError": "Failed to delete business note.",
+      "validationEmptyNote": "Please enter a business note before saving.",
+      "validationTooLong": "Business note exceeds {max} characters.",
+      "viewerReadOnly": "Read-only access: only editors and admins can edit or delete team business notes.",
+      "updatedBy": "Updated by {actor}"
+    },
+    "er": {
+      "targetLabel": "Query Target",
+      "databaseLabel": "Database",
+      "schemaLabel": "Schema",
+      "selectTargetPlaceholder": "Select a SQL query target",
+      "databasePlaceholder": "Database name",
+      "schemaPlaceholder": "public",
+      "reload": "Reload ER Graph",
+      "showInferred": "Show *_id inferred links",
+      "loadingTargets": "Loading SQL targets...",
+      "loadingGraph": "Building database ER graph...",
+      "loadingCanvas": "Loading interactive ER canvas...",
+      "noTargetsTitle": "No SQL targets available",
+      "noTargetsDescription": "Configure a MySQL, TiDB, or PostgreSQL query target to explore database ER diagrams.",
+      "selectDatabasePrompt": "Select a target and database to visualize table relationships.",
+      "emptyGraphTitle": "No tables found in this database",
+      "emptyGraphDescription": "Verify the selected database/schema or choose another target.",
+      "loadError": "Failed to load ER graph.",
+      "retry": "Retry",
+      "statsTables": "{shown} tables",
+      "statsTruncated": "Showing {shown} of {total} tables (limit reached)",
+      "statsFk": "{count} Physical FK",
+      "statsInferred": "{count} Inferred",
+      "legendFk": "Solid = Physical FOREIGN KEY",
+      "legendInferred": "Dashed = *_id Inferred Link",
+      "nodeMoreColumns": "+{count} more columns",
+      "edgesPanelTitle": "Relationships & JOIN Builder",
+      "noEdges": "No visible relationships. Enable inferred links or check foreign keys.",
+      "relationFk": "Foreign Key",
+      "relationInferred": "*_id Inferred",
+      "joinPreviewTitle": "Safe Read-Only JOIN SQL",
+      "openJoinInWorkbench": "Generate JOIN Query in Workbench",
+      "copyJoinSql": "Copy SQL",
+      "copiedJoinSql": "Copied",
+      "handoffError": "Could not prepare SQL handoff for the Query Workbench. Copy the SQL instead."
     }
   }
 }

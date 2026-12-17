@@ -10,13 +10,16 @@ import {
   ArrowLeft,
   ArrowRight,
   BookMarked,
+  Columns3,
   CopyPlus,
   Database,
   History,
   Moon,
   Plus,
   ServerCog,
+  Star,
   Sun,
+  Table2,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
@@ -37,9 +40,11 @@ import { useAdminRole } from "@/lib/auth-role";
 import { getVisibleNavigationGroups } from "@/lib/navigation";
 import { sortTargetsForPicker } from "@/lib/query-target-display";
 import { localizeResourceType } from "@/lib/resource-summary";
+import { searchDataDictionary } from "@/services/data-dictionary";
 import { getQueryTargets } from "@/services/query-targets";
 import { listResources } from "@/services/resources";
 import { useEnvironment } from "@/components/providers/environment-provider";
+import type { SchemaCatalogMatch } from "@/types/query-schema";
 import type { QueryTarget } from "@/types/query-target";
 import type { Resource } from "@/types/resource";
 
@@ -61,6 +66,8 @@ const ENGINE_DISPLAY_LABELS: Record<string, string> = {
 
 const EMPTY_QUERY_TARGET_LIMIT = 6;
 const SEARCH_QUERY_TARGET_LIMIT = 10;
+const DICTIONARY_SEARCH_LIMIT = 6;
+const DICTIONARY_MIN_QUERY_LENGTH = 2;
 
 export function formatQueryTargetEngine(engine: string): string {
   const normalized = engine.trim().toLowerCase();
@@ -92,15 +99,21 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   const [query, setQuery] = useState("");
   const [resources, setResources] = useState<Resource[]>([]);
   const [queryTargets, setQueryTargets] = useState<QueryTarget[]>([]);
+  const [dictionaryMatches, setDictionaryMatches] = useState<SchemaCatalogMatch[]>([]);
   const [isSearchingPending, setIsSearchingPending] = useState(false);
+  const [isDictionarySearching, setIsDictionarySearching] = useState(false);
   const searchGeneration = useRef(0);
+  const dictionarySearchGeneration = useRef(0);
   const trimmedQuery = query.trim().toLowerCase();
   const isSearching = trimmedQuery.length > 0;
 
   const handleQueryChange = useCallback((value: string) => {
     setQuery(value);
     setResources([]);
-    setIsSearchingPending(value.trim().length > 0);
+    setDictionaryMatches([]);
+    const trimmed = value.trim();
+    setIsSearchingPending(trimmed.length > 0);
+    setIsDictionarySearching(trimmed.length >= DICTIONARY_MIN_QUERY_LENGTH);
   }, []);
 
   useEffect(() => {
@@ -154,6 +167,55 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
     return () => clearTimeout(timer);
   }, [query]);
+
+  useEffect(() => {
+    const search = query.trim();
+    const generation = ++dictionarySearchGeneration.current;
+
+    if (!open || search.length < DICTIONARY_MIN_QUERY_LENGTH) {
+      setDictionaryMatches([]);
+      setIsDictionarySearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const response = await searchDataDictionary(search, {
+          signal: controller.signal,
+        });
+        if (
+          !controller.signal.aborted &&
+          generation === dictionarySearchGeneration.current
+        ) {
+          setDictionaryMatches(
+            Array.isArray(response?.items)
+              ? response.items.slice(0, DICTIONARY_SEARCH_LIMIT)
+              : [],
+          );
+        }
+      } catch {
+        if (
+          !controller.signal.aborted &&
+          generation === dictionarySearchGeneration.current
+        ) {
+          setDictionaryMatches([]);
+        }
+      } finally {
+        if (
+          !controller.signal.aborted &&
+          generation === dictionarySearchGeneration.current
+        ) {
+          setIsDictionarySearching(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query]);
 
   const runCommand = useCallback(
     (command: () => void) => {
@@ -265,9 +327,11 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         />
         <CommandList className="p-1">
           {isSearching &&
-          isSearchingPending &&
+          (isSearchingPending || isDictionarySearching) &&
           visibleQueryTargets.length === 0 &&
-          visibleWorksheetCommands.length === 0 ? (
+          visibleWorksheetCommands.length === 0 &&
+          resources.length === 0 &&
+          dictionaryMatches.length === 0 ? (
             <div
               role="status"
               aria-live="polite"
@@ -359,6 +423,87 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   </CommandShortcut>
                 </CommandItem>
               ))}
+            </CommandGroup>
+          )}
+
+          {dictionaryMatches.length > 0 && (
+            <CommandGroup heading={t("shell.commandPaletteDataDictionaryGroup")}>
+              {dictionaryMatches.map((match) => {
+                const qualified = [
+                  match.database,
+                  match.schema,
+                  match.object,
+                  match.column,
+                ]
+                  .filter(Boolean)
+                  .join(".");
+                const preview =
+                  match.businessNote?.trim() || match.comment?.trim() || "";
+                const engineLabel = formatQueryTargetEngine(match.engine);
+                const itemKey = JSON.stringify([
+                  match.targetId,
+                  match.database,
+                  match.schema ?? "",
+                  match.object,
+                  match.column ?? "",
+                ]);
+                return (
+                  <CommandItem
+                    key={itemKey}
+                    value={`dictionary-${itemKey}`}
+                    onSelect={() => {
+                      const params = new URLSearchParams({
+                        q: query.trim(),
+                        targetId: String(match.targetId),
+                        database: match.database,
+                        table: match.object,
+                      });
+                      if (match.schema) params.set("schema", match.schema);
+                      if (match.column) params.set("column", match.column);
+                      runCommand(() =>
+                        router.push(`/databases/dictionary?${params.toString()}`),
+                      );
+                    }}
+                  >
+                    {match.column ? (
+                      <Columns3 className="size-4 shrink-0 text-violet-600 dark:text-violet-400" />
+                    ) : (
+                      <Table2 className="size-4 shrink-0 text-primary" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-mono text-xs font-medium">
+                          {qualified}
+                        </span>
+                        {match.isFavorite ? (
+                          <Star
+                            className="size-3 shrink-0 fill-amber-400 text-amber-500"
+                            aria-hidden
+                          />
+                        ) : null}
+                      </div>
+                      {preview ? (
+                        <p className="truncate text-[11px] text-muted-foreground">
+                          {preview}
+                        </p>
+                      ) : null}
+                    </div>
+                    <CommandShortcut className="flex shrink-0 items-center gap-1.5 tracking-normal">
+                      {engineLabel ? (
+                        <Badge
+                          variant="outline"
+                          className="px-1.5 py-0 text-[10px] font-medium leading-tight"
+                        >
+                          {engineLabel}
+                        </Badge>
+                      ) : null}
+                      <span className="max-w-24 truncate">
+                        {match.displayName}
+                      </span>
+                    </CommandShortcut>
+                  </CommandItem>
+                );
+              })}
             </CommandGroup>
           )}
 

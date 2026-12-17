@@ -36,6 +36,9 @@ const SreDashboardPage = lazy(
 );
 const CmdbPage = lazy(() => import("@/app/(console)/cmdb/page"));
 const DatabasesPage = lazy(() => import("@/app/(console)/databases/page"));
+const DataDictionaryPage = lazy(
+  () => import("@/app/(console)/databases/dictionary/page"),
+);
 const SchemaDiffPage = lazy(
   () => import("@/app/(console)/databases/schema-diff/page"),
 );
@@ -132,6 +135,10 @@ export function AppRoutes() {
           <Route path="/sre-dashboard" element={<SreDashboardPage />} />
           <Route path="/cmdb" element={<CmdbPage />} />
           <Route path="/databases" element={<DatabasesPage />} />
+          <Route
+            path="/databases/dictionary"
+            element={<DataDictionaryPage />}
+          />
           <Route path="/databases/schema-diff" element={<SchemaDiffPage />} />
           <Route
             path="/databases/:id/diagnostics"

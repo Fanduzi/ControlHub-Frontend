@@ -37,6 +37,10 @@ export type SchemaCatalogMatch = {
   object: string;
   kind: ObjectKind;
   column?: string;
+  comment?: string;
+  businessNote?: string;
+  tags?: string[];
+  isFavorite?: boolean;
 };
 
 export type SchemaCatalogSearchResponse = {
