@@ -25,6 +25,8 @@ export type ScheduleKindConfigValues = {
   runbookParamsText: string;
   maxTargetsPerRun: string;
   retentionDays: string;
+  digestLookbackHours: string;
+  digestTopLimit: string;
 };
 
 export const INITIAL_KIND_CONFIG: ScheduleKindConfigValues = {
@@ -39,6 +41,8 @@ export const INITIAL_KIND_CONFIG: ScheduleKindConfigValues = {
   runbookParamsText: "",
   maxTargetsPerRun: "20",
   retentionDays: "30",
+  digestLookbackHours: "24",
+  digestTopLimit: "5",
 };
 
 function readBool(
@@ -82,6 +86,8 @@ export function extractKindConfigValues(
         : "",
     maxTargetsPerRun: readNum(safe, "maxTargetsPerRun", "20"),
     retentionDays: readNum(safe, "retentionDays", "30"),
+    digestLookbackHours: readNum(safe, "lookbackHours", "24"),
+    digestTopLimit: readNum(safe, "topLimit", "5"),
   };
 }
 
@@ -182,6 +188,22 @@ export function buildScheduledJobConfigJson(
         config: {
           maxTargetsPerRun: maxTargets,
           retentionDays: retention,
+        },
+      };
+    }
+    case "db_health_digest": {
+      const lookback = Number(values.digestLookbackHours);
+      const topLimit = Number(values.digestTopLimit);
+      if (!Number.isInteger(lookback) || lookback < 1 || lookback > 168) {
+        return { error: t("validation.digestLookbackHours") };
+      }
+      if (!Number.isInteger(topLimit) || topLimit < 1 || topLimit > 10) {
+        return { error: t("validation.digestTopLimit") };
+      }
+      return {
+        config: {
+          lookbackHours: lookback,
+          topLimit,
         },
       };
     }
@@ -509,6 +531,57 @@ export function ScheduleKindConfigFields({
               disabled={disabled}
             />
           </div>
+        </div>
+      ) : null}
+
+      {jobKind === "db_health_digest" ? (
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1">
+              <label
+                htmlFor="schedule-digest-lookback-hours"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                {t("config.digestLookbackHours")}
+              </label>
+              <Input
+                id="schedule-digest-lookback-hours"
+                data-testid="schedule-digest-lookback-hours-input"
+                type="number"
+                min={1}
+                max={168}
+                value={values.digestLookbackHours}
+                onChange={(e) =>
+                  onChange({ digestLookbackHours: e.target.value })
+                }
+                disabled={disabled}
+              />
+            </div>
+            <div className="space-y-1">
+              <label
+                htmlFor="schedule-digest-top-limit"
+                className="text-xs font-medium text-muted-foreground"
+              >
+                {t("config.digestTopLimit")}
+              </label>
+              <Input
+                id="schedule-digest-top-limit"
+                data-testid="schedule-digest-top-limit-input"
+                type="number"
+                min={1}
+                max={10}
+                value={values.digestTopLimit}
+                onChange={(e) => onChange({ digestTopLimit: e.target.value })}
+                disabled={disabled}
+              />
+            </div>
+          </div>
+          <p
+            data-testid="schedule-db-health-digest-note"
+            className="text-xs leading-relaxed text-muted-foreground"
+          >
+            {t("config.dbHealthDigestHint")}
+          </p>
         </div>
       ) : null}
     </div>

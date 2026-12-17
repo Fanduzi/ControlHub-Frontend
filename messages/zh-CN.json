@@ -4387,10 +4387,12 @@
     },
     "events": {
       "query_access_request_submitted": "查询访问申请提交",
+      "query_access_requested": "查询访问 / 明文查看申请",
       "query_access_request_approved": "查询访问申请批准",
       "query_access_request_rejected": "查询访问申请驳回",
       "query_access_request_revoked": "查询访问授权吊销",
       "query_execution_killed": "查询执行被终止",
+      "data_export_submitted": "数据导出审批提交",
       "user_created": "新增团队成员",
       "user_updated": "团队成员变更",
       "user_sessions_revoked": "成员会话已注销",
@@ -4404,16 +4406,28 @@
       "incident_mitigated": "事故已缓解",
       "incident_resolved": "事故已解决",
       "incident_escalated": "事故已升级",
+      "change_submitted": "变更单提交审批",
       "change_approved": "变更单已审批",
       "change_started": "变更单开始执行",
       "change_completed": "变更单已完成",
       "change_freeze_override": "变更封网紧急豁免",
+      "runbook_approval_requested": "受控编排审批申请",
       "runbook_executed": "受控编排已执行",
       "governance_window_created": "治理窗口已创建",
       "governance_window_cancelled": "治理窗口已取消",
       "expiry_warning": "到期雷达预警",
       "expiry_critical": "到期雷达严重告警",
-      "db_remediation_executed": "数据库会话处置已执行"
+      "db_remediation_executed": "数据库会话处置已执行",
+      "db_health_digest": "数据库健康巡检日报",
+      "gitops_sql_pr_ingested": "GitOps SQL PR 已接入"
+    },
+    "eventDescriptions": {
+      "data_export_submitted": "向飞书、钉钉、企业微信或 Slack 推送非生产环境数据导出交互式审批/驳回卡片。",
+      "query_access_request_submitted": "推送查询访问授权、临时明文查看（disclosure_reveal）与导出豁免（export_exception）的 IM 交互式审批卡片。",
+      "query_access_requested": "推送查询访问授权、临时明文查看（disclosure_reveal）与导出豁免（export_exception）的 IM 交互式审批卡片。",
+      "db_health_digest": "定时推送数据库集群健康状态、退化实例、慢查询 Top 排名、未关闭事故与待审批积压巡检日报卡片。",
+      "change_submitted": "向 IM 渠道推送待审批变更单的交互式审批卡片（严格遵循双人复核约束）。",
+      "runbook_approval_requested": "向 IM 渠道推送受控编排执行审批的交互式卡片。"
     },
     "deliveries": {
       "title": "投递历史",
@@ -4453,7 +4467,11 @@
       "urlRedactionHint": "Slack、飞书/Lark、Discord、企业微信与钉钉目标地址中的路径令牌与敏感查询参数均采用逐行 AES-256-GCM AAD 封装加密，读取与展示时自动脱敏。",
       "wecomSecretHint": "企业微信群机器人通过加密 Webhook key 鉴权并会忽略自定义 HMAC 请求头；创建时 ControlHub 仍需填写至少 16 位内部签名密钥。",
       "teamScopeLabel": "团队路由范围",
-      "teamScopeHint": "绑定特定团队以接收该团队的事故路由通知，或保持全局接收工作空间事件。"
+      "teamScopeHint": "绑定特定团队以接收该团队的事故路由通知，或保持全局接收工作空间事件。",
+      "quickEnableImApprovals": "一键订阅 IM 交互审批",
+      "quickEnableDbDigest": "一键订阅巡检日报",
+      "imApprovalBadge": "IM 交互审批",
+      "digestBadge": "巡检日报"
     },
     "deleteDialog": {
       "title": "删除 Webhook",
@@ -6986,6 +7004,7 @@
     "viewerReadOnlyNotice": "只读视图：只读用户可查看定时任务与执行历史，但无法创建、编辑、启停、删除或手动触发任务。",
     "lastRunNever": "尚未运行",
     "actions": {
+      "previewDigest": "预览巡检日报",
       "refresh": "刷新",
       "create": "新建定时任务",
       "runs": "运行记录",
@@ -7012,14 +7031,16 @@
       "tls_cert_scan": "TLS 证书巡检",
       "expiry_radar_sweep": "到期雷达扫描",
       "runbook_dry_run": "编排预演检查",
-      "db_diagnostics_sweep": "数据库诊断巡检"
+      "db_diagnostics_sweep": "数据库诊断巡检",
+      "db_health_digest": "数据库健康巡检日报"
     },
     "kindDescriptions": {
       "active_health_probe": "在 SSRF 防护下对作用域内资产执行多协议主动健康探测并写入小时级 SLO 统计桶。",
       "tls_cert_scan": "通过仅握手 TLS 连接提取 X.509 证书链与到期元数据（不发送业务流量）。",
       "expiry_radar_sweep": "仅限全局管理员的到期扫描任务，自动投递去重到期告警并可选创建生产 TLS 事故。",
       "runbook_dry_run": "对已发布的受控编排执行严格只读预演校验，不发起外部调用或变更。",
-      "db_diagnostics_sweep": "按游标轮询已绑定的数据库诊断目标，采集受控只读性能快照、清理过期历史记录，并按配置自动去重创建严重故障。"
+      "db_diagnostics_sweep": "按游标轮询已绑定的数据库诊断目标，采集受控只读性能快照、清理过期历史记录，并按配置自动去重创建严重故障。",
+      "db_health_digest": "基于已落库的诊断快照、慢查询统计、未关闭事故与待审批队列生成每日健康巡检日报，并向已订阅的 IM/JSON Webhook 推送 db.health_digest 卡片（汇总过程零额外目标库探测）。"
     },
     "statuses": {
       "enabled": "已启用",
@@ -7097,7 +7118,10 @@
       "optionalPlaceholder": "可选",
       "paramsJson": "预演参数 JSON（可选）",
       "maxTargetsPerRun": "单次巡检目标上限（1-100）",
-      "retentionDays": "快照保留天数（1-365 天）"
+      "retentionDays": "快照保留天数（1-365 天）",
+      "digestLookbackHours": "慢查询回看窗口（1-168 小时）",
+      "digestTopLimit": "退化/慢查询展示上限（1-10 条）",
+      "dbHealthDigestHint": "该任务只读聚合 ControlHub 已有诊断快照与治理审批积压，建议设置为每日 09:00（0 9 * * *），并在「设置 → 治理 Webhook」中勾选 db.health_digest 事件。"
     },
     "dialog": {
       "createTitle": "新建定时任务",
@@ -7140,7 +7164,9 @@
       "positiveInteger": "可选数字字段必须为正整数。",
       "paramsJsonObject": "编排预演参数必须为合法的 JSON 对象。",
       "maxTargetsPerRun": "单次巡检目标上限必须为 1 到 100 之间的整数。",
-      "retentionDays": "快照保留天数必须为 1 到 365 之间的整数。"
+      "retentionDays": "快照保留天数必须为 1 到 365 之间的整数。",
+      "digestLookbackHours": "慢查询回看窗口必须为 1 到 168 之间的整数小时。",
+      "digestTopLimit": "展示条数上限必须为 1 到 10 之间的整数。"
     },
     "feedback": {
       "created": "定时任务“{name}”已创建。",
@@ -7179,7 +7205,8 @@
       "runbook_not_found": "指定编排不存在或超出作用域",
       "runbook_not_published": "指定编排尚未发布",
       "runbook_dry_run_failed": "编排预演失败",
-      "db_diagnostics_sweep_failed": "数据库诊断巡检执行失败"
+      "db_diagnostics_sweep_failed": "数据库诊断巡检执行失败",
+      "db_health_digest_failed": "数据库健康巡检日报生成失败"
     },
     "runSummaryKeys": {
       "discovered": "发现目标",
@@ -7212,7 +7239,72 @@
       "lastCursorResourceId": "游标末位资源 ID",
       "persistErrors": "快照写入错误",
       "incidentErrors": "自动建单错误",
-      "budgetExhausted": "时间预算耗尽"
+      "budgetExhausted": "时间预算耗尽",
+      "totalTargets": "受管目标数",
+      "healthyCount": "健康目标",
+      "warningCount": "告警目标",
+      "criticalCount": "严重目标",
+      "unreachableCount": "不可达目标",
+      "topDegradedCount": "退化目标数",
+      "topSlowQueryCount": "慢查询指纹数",
+      "openIncidentsCount": "未关闭事故",
+      "pendingChanges": "待审批变更",
+      "pendingDataExports": "待审批导出",
+      "pendingQueryAccessRequests": "待审批查询访问",
+      "pendingDisclosureReveals": "待审批明文查看",
+      "pendingApprovalsTotal": "待审批总数",
+      "outboxEnqueued": "已入队日报事件",
+      "eventDispatched": "已投递日报事件"
+    },
+    "digestPreview": {
+      "title": "数据库健康巡检日报预览",
+      "description": "实时预览当前权限范围内的数据库健康巡检日报汇总，与定时任务投递到飞书、钉钉、企业微信或 Slack 的内容保持一致。",
+      "generatedAt": "生成时间：{time}",
+      "scopeNotice": "按当前登录操作员的实时访问范围聚合。",
+      "copyMarkdown": "复制 Markdown",
+      "copiedMarkdown": "已复制 Markdown",
+      "copyError": "无法写入剪贴板，请直接从下方 Markdown 区域手动复制。",
+      "retry": "重试",
+      "close": "关闭",
+      "kpis": {
+        "totalTargets": "数据库目标",
+        "healthy": "健康",
+        "warning": "告警",
+        "critical": "严重",
+        "openIncidents": "未关闭事故"
+      },
+      "pendingApprovals": {
+        "title": "待审批治理积压",
+        "total": "共 {count} 项待处理",
+        "changes": "变更审批",
+        "dataExports": "数据导出",
+        "queryAccessRequests": "查询访问",
+        "disclosureReveals": "明文查看"
+      },
+      "degradedTargets": {
+        "title": "重点退化数据库实例",
+        "empty": "当前作用域内全部受管数据库均处于健康状态，无退化实例。"
+      },
+      "targetStatus": {
+        "healthy": "健康",
+        "warning": "告警",
+        "critical": "严重",
+        "unreachable": "不可达"
+      },
+      "metrics": {
+        "replicationLag": "复制延迟 {sec}s",
+        "blockedSessions": "阻塞会话 {count}",
+        "maxLockWait": "最大锁等待 {ms}",
+        "xidWraparound": "XID 回卷 {pct}%",
+        "deadlocks": "死锁 {count}"
+      },
+      "slowQueries": {
+        "title": "近期 Top 慢查询指纹",
+        "empty": "近期无突出的慢查询指纹记录。",
+        "avgDuration": "均值 {duration}",
+        "executions": "{count} 次执行"
+      },
+      "markdownTitle": "Markdown 日报预览"
     }
   },
   "expiryRadar": {
@@ -8812,38 +8904,49 @@
     "nextTable": "下一张"
   },
   "disclosureDiscovery": {
-    "title": "敏感字段自动发现（仅允许收紧）",
-    "description": "零业务行读取的元数据启发式扫描：识别 PII/密钥类字段，并标出当前允许明文复制的策略以便一键收紧为脱敏或恢复默认阻断。",
+    "title": "敏感字段自动发现与一键脱敏",
+    "description": "零业务行读取的元数据与团队业务备注联合扫描：识别 PII/密钥类字段，支持一键收紧明文放行策略或为未配置敏感列批量创建脱敏不可复制（masked_no_copy）策略。",
     "databaseLabel": "数据库名",
     "databasePlaceholder": "app_db",
     "schemaLabel": "Schema（PostgreSQL）",
     "schemaPlaceholder": "public",
     "scanButton": "扫描目标元数据",
     "scanning": "正在扫描元数据…",
-    "emptyHint": "运行元数据扫描，对照当前披露策略识别可能暴露的敏感列。",
+    "emptyHint": "运行元数据扫描，对照当前披露策略与数据字典业务备注识别敏感列。",
     "summaryScanned": "已扫描 {tables} 张表 · {columns} 个字段",
     "summaryExposedRaw": "明文暴露",
     "summaryAlreadyMasked": "已脱敏",
     "summaryUnconfiguredBlocked": "默认阻断",
     "truncatedWarning": "元数据扫描已达表数量上限并截断。",
-    "invariantNote": "仅收紧安全边界：未配置的敏感列默认处于 fail-closed 阻断状态，不会批量新建策略；仅支持对已存在的 raw_copy_allowed 放行记录执行收紧或删除。",
+    "invariantNote": "安全闭环边界：绝不会将任何字段放宽为明文复制；仅支持将明文放行收紧为脱敏/删除恢复默认阻断，或为默认阻断的敏感列批量创建显式 masked_no_copy 脱敏策略，并受快照哈希防并发漂移保护。",
     "colObject": "表.字段",
     "colType": "类型",
     "colRule": "命中规则",
     "colState": "当前状态",
-    "colAction": "收紧动作",
+    "colAction": "治理动作",
     "stateExposedRaw": "明文放行",
     "stateAlreadyMasked": "已脱敏",
     "stateUnconfiguredBlocked": "默认阻断",
+    "businessNoteBadge": "来自业务备注",
     "actionTightenMasked": "收紧为脱敏不可复制",
     "actionDeletePolicy": "删除策略（恢复默认阻断）",
+    "actionCreateMasked": "新建脱敏策略 (masked_no_copy)",
     "noActionNeeded": "已受保护（无需操作）",
     "applyButton": "应用收紧（{count}）",
-    "applying": "正在应用收紧…",
+    "applyCreateMaskedButton": "一键设为脱敏（{count}）",
+    "applyMixedButton": "应用策略（收紧 {tightened} · 新建脱敏 {created}）",
+    "applying": "正在应用策略…",
     "applySuccess": "已原子收紧 {total} 条策略（{masked} 条转为脱敏，{deleted} 条删除恢复默认阻断）。",
+    "applySuccessWithCreated": "已原子应用 {total} 条策略（{masked} 条收紧为脱敏，{created} 条新建脱敏，{deleted} 条删除恢复默认阻断）。",
     "noSensitiveFound": "当前目录中未匹配到敏感字段规则。",
-    "batchCapNotice": "单次原子收紧最多提交 200 条策略。请先应用当前批次，再重新扫描处理剩余明文列。",
-    "unconfiguredBlockedHint": "发现 {count} 个高敏列尚未配置披露策略，查询时将保持默认阻断（fail-closed）。如需开放该表查询，请点击上方「浏览表结构」将其批量设为脱敏不可复制。"
+    "batchCapNotice": "单次原子提交最多包含 200 条策略。请先应用当前批次，再重新扫描处理剩余敏感列。",
+    "unconfiguredBlockedHint": "发现 {count} 个高敏列尚未配置披露策略，查询时将保持默认阻断（fail-closed）。如需开放该表查询，请点击上方「浏览表结构」将其批量设为脱敏不可复制。",
+    "unconfiguredActionableHint": "发现 {count} 个尚未配置策略的敏感列（当前默认阻断）。可直接勾选或点击右侧按钮一键批量设为脱敏（masked_no_copy），让研发在脱敏视图下安全查询。",
+    "selectAllUnconfigured": "一键全选默认阻断列为脱敏（{count}）",
+    "deselectAllUnconfigured": "取消全选默认阻断列",
+    "selectionSummary": "已选：收紧明文 {tightened} 项 · 新建脱敏 {created} 项",
+    "selectionEmptyHint": "请至少勾选一个敏感列后再应用脱敏或收紧策略。",
+    "rescanButton": "重新扫描最新状态"
   },
   "dbOnboardingHub": {
     "entryTitle": "数据库一站式接入中心",
@@ -9849,7 +9952,8 @@
     "tabs": {
       "ariaLabel": "数据字典视图",
       "search": "全局数据字典检索",
-      "erGraph": "全库 ER 关系图"
+      "erGraph": "全库 ER 关系图",
+      "piiDiscovery": "敏感字段发现 (PII)"
     },
     "favorites": {
       "title": "常用收藏表",
@@ -9978,6 +10082,18 @@
       "copyJoinSql": "复制 SQL",
       "copiedJoinSql": "已复制",
       "handoffError": "无法暂存待导入的 SQL，请直接复制 SQL 到工作台。"
+    },
+    "pii": {
+      "loadingTab": "正在加载敏感字段发现工作台...",
+      "nonAdminTitle": "敏感字段扫描与一键脱敏仅限管理员操作",
+      "nonAdminDescription": "自动扫描敏感字段（PII）及批量创建/收紧披露脱敏策略（masked_no_copy）属于管理员治理权限。请联系管理员在此处或「系统设置 → 披露策略」中执行扫描与脱敏配置。",
+      "nonAdminGlossaryTip": "提示：您仍可在「全局数据字典检索」页签中补充表与字段的业务备注及标签，管理员扫描 PII 时将自动结合团队业务备注识别隐晦敏感字段。",
+      "targetLabel": "扫描目标数据库实例",
+      "selectTargetPlaceholder": "选择支持 PII 发现的 SQL 目标",
+      "openDisclosureSettings": "完整披露策略管理",
+      "loadingTargets": "正在加载受管 SQL 目标库...",
+      "noTargetsTitle": "暂无支持敏感字段发现的 SQL 目标",
+      "noTargetsDescription": "请先配置 MySQL、MariaDB、TiDB 或 PostgreSQL 查询目标，即可在线扫描并一键脱敏敏感字段。"
     }
   }
 }

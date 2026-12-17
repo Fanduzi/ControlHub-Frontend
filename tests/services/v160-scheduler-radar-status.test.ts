@@ -14,6 +14,7 @@ import { listExpiryRadar } from "@/services/expiry-radar";
 import {
   createScheduledJob,
   deleteScheduledJob,
+  getDBHealthDigestPreview,
   getScheduledJob,
   listScheduledJobRuns,
   listScheduledJobs,
@@ -113,6 +114,17 @@ describe("v1.6.0 Scheduler, Expiry Radar, Status Page & Probe targetHost API ser
     await deleteScheduledJob(7);
     expect(mockApi).toHaveBeenCalledWith("/ops/schedules/7", {
       method: "DELETE",
+    });
+
+    const controller = new AbortController();
+    mockApi.mockResolvedValueOnce({ generatedAt: "2026-12-17T09:00:00Z" });
+    await getDBHealthDigestPreview();
+    expect(mockApi).toHaveBeenCalledWith("/ops/db-health-digest/preview");
+
+    mockApi.mockResolvedValueOnce({ generatedAt: "2026-12-17T09:00:00Z" });
+    await getDBHealthDigestPreview({ signal: controller.signal });
+    expect(mockApi).toHaveBeenCalledWith("/ops/db-health-digest/preview", {
+      signal: controller.signal,
     });
   });
 

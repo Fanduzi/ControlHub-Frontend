@@ -1,5 +1,6 @@
 import { apiClient } from "@/services/api-client";
 import type {
+  DBHealthDigestSummary,
   ScheduledJob,
   ScheduledJobCreateRequest,
   ScheduledJobListQuery,
@@ -124,4 +125,13 @@ export function triggerScheduledJob(
     method: "POST",
     body: JSON.stringify({}),
   });
+}
+
+export function getDBHealthDigestPreview(
+  options?: { signal?: AbortSignal },
+): Promise<DBHealthDigestSummary> {
+  const path = "/ops/db-health-digest/preview";
+  return options?.signal
+    ? apiClient<DBHealthDigestSummary>(path, { signal: options.signal })
+    : apiClient<DBHealthDigestSummary>(path);
 }

@@ -3,10 +3,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
+  BookMarked,
   CheckCircle2,
   Loader2,
   Radar,
+  RefreshCw,
   ShieldCheck,
+  ShieldPlus,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -28,8 +31,10 @@ import type {
 
 const MAX_DISCOVERY_APPLY_ITEMS = 200;
 
-type DisclosureDiscoveryPanelProps = {
+export type DisclosureDiscoveryPanelProps = {
   target: QueryTarget;
+  initialDatabase?: string;
+  initialSchema?: string;
   onTightened: (targetResourceId: number) => void;
 };
 
@@ -59,21 +64,77 @@ function itemKey(item: DisclosureDiscoveryItem): string {
   return `${item.objectName}::${item.columnName}::${item.currentPolicyId ?? 0}`;
 }
 
+function isExposedRawActionable(item: DisclosureDiscoveryItem): boolean {
+  return (
+    item.policyState === "exposed_raw" &&
+    item.actionable &&
+    typeof item.currentPolicyId === "number" &&
+    item.currentPolicyId > 0
+  );
+}
+
+function isUnconfiguredActionable(item: DisclosureDiscoveryItem): boolean {
+  return item.policyState === "unconfigured_blocked" && item.actionable;
+}
+
+function isItemActionable(item: DisclosureDiscoveryItem): boolean {
+  return isExposedRawActionable(item) || isUnconfiguredActionable(item);
+}
+
+function resolveDefaultAction(
+  item: DisclosureDiscoveryItem,
+): DisclosureDiscoveryApplyAction {
+  const allowed = item.allowedActions ?? [];
+  if (item.policyState === "exposed_raw") {
+    if (allowed.includes("tighten_to_masked")) return "tighten_to_masked";
+    if (allowed.includes("mask")) return "mask";
+    if (allowed.includes("delete_policy")) return "delete_policy";
+    return "tighten_to_masked";
+  }
+  if (allowed.includes("mask")) return "mask";
+  if (allowed.includes("tighten_to_masked")) return "tighten_to_masked";
+  if (
+    item.recommendedAction === "mask" ||
+    item.recommendedAction === "tighten_to_masked"
+  ) {
+    return item.recommendedAction;
+  }
+  return "mask";
+}
+
+function getBusinessNoteText(item: DisclosureDiscoveryItem): string {
+  return (item.businessNote ?? item.matchedBusinessNote ?? "").trim();
+}
+
+function isBusinessNoteAssisted(item: DisclosureDiscoveryItem): boolean {
+  return (
+    item.matchSource === "business_note" ||
+    item.matchSource === "tags" ||
+    getBusinessNoteText(item).length > 0 ||
+    (item.tags?.length ?? 0) > 0
+  );
+}
+
 export function DisclosureDiscoveryPanel({
   target,
+  initialDatabase,
+  initialSchema,
   onTightened,
 }: DisclosureDiscoveryPanelProps) {
   const t = useTranslations("disclosureDiscovery");
   const tErrors = useTranslations("errors");
   const isPG = target.connectionContext.engine.toLowerCase() === "postgresql";
 
-  const [databaseName, setDatabaseName] = useState(() =>
-    defaultDatabase(target),
+  const [databaseName, setDatabaseName] = useState(
+    () => initialDatabase?.trim() || defaultDatabase(target),
   );
-  const [schemaName, setSchemaName] = useState(() => defaultSchema(target));
+  const [schemaName, setSchemaName] = useState(
+    () => initialSchema?.trim() || defaultSchema(target),
+  );
   const [scanning, setScanning] = useState(false);
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [staleConflict, setStaleConflict] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [scanResult, setScanResult] =
     useState<DisclosureDiscoveryResponse | null>(null);
@@ -97,15 +158,16 @@ export function DisclosureDiscoveryPanel({
   useEffect(() => {
     scopeEpochRef.current += 1;
     scanAttemptRef.current += 1;
-    setDatabaseName(defaultDatabase(target));
-    setSchemaName(defaultSchema(target));
+    setDatabaseName(initialDatabase?.trim() || defaultDatabase(target));
+    setSchemaName(initialSchema?.trim() || defaultSchema(target));
     setScanResult(null);
     setSelectedActions({});
     setError(null);
+    setStaleConflict(false);
     setSuccessMessage(null);
     setScanning(false);
     setApplying(false);
-  }, [target]);
+  }, [target, initialDatabase, initialSchema]);
 
   function invalidateScope() {
     scopeEpochRef.current += 1;
@@ -114,6 +176,7 @@ export function DisclosureDiscoveryPanel({
     setScanResult(null);
     setSelectedActions({});
     setError(null);
+    setStaleConflict(false);
     setSuccessMessage(null);
   }
 
@@ -133,6 +196,7 @@ export function DisclosureDiscoveryPanel({
     const attempt = ++scanAttemptRef.current;
     setScanning(true);
     setError(null);
+    setStaleConflict(false);
     if (!options?.preserveSuccess) {
       setSuccessMessage(null);
     }
@@ -155,13 +219,8 @@ export function DisclosureDiscoveryPanel({
       let count = 0;
       for (const item of response.items) {
         if (count >= MAX_DISCOVERY_APPLY_ITEMS) break;
-        if (
-          item.policyState === "exposed_raw" &&
-          item.actionable &&
-          typeof item.currentPolicyId === "number" &&
-          item.currentPolicyId > 0
-        ) {
-          initial[itemKey(item)] = "tighten_to_masked";
+        if (isExposedRawActionable(item)) {
+          initial[itemKey(item)] = resolveDefaultAction(item);
           count += 1;
         }
       }
@@ -196,7 +255,7 @@ export function DisclosureDiscoveryPanel({
   }
 
   function toggleItem(item: DisclosureDiscoveryItem) {
-    if (scanning || applying) return;
+    if (scanning || applying || !isItemActionable(item)) return;
     const key = itemKey(item);
     setSelectedActions((prev) => {
       const next = { ...prev };
@@ -206,7 +265,7 @@ export function DisclosureDiscoveryPanel({
         if (Object.keys(next).length >= MAX_DISCOVERY_APPLY_ITEMS) {
           return prev;
         }
-        next[key] = "tighten_to_masked";
+        next[key] = resolveDefaultAction(item);
       }
       return next;
     });
@@ -221,16 +280,44 @@ export function DisclosureDiscoveryPanel({
     setSelectedActions((prev) => ({ ...prev, [key]: action }));
   }
 
-  const actionableItems = (scanResult?.items ?? []).filter(
-    (item) =>
-      item.policyState === "exposed_raw" &&
-      item.actionable &&
-      typeof item.currentPolicyId === "number" &&
-      item.currentPolicyId > 0,
+  const actionableItems = (scanResult?.items ?? []).filter(isItemActionable);
+  const actionableUnconfiguredItems = actionableItems.filter(
+    isUnconfiguredActionable,
   );
   const selectedEntries = actionableItems
     .filter((item) => itemKey(item) in selectedActions)
     .slice(0, MAX_DISCOVERY_APPLY_ITEMS);
+  const selectedExposedCount = selectedEntries.filter(
+    isExposedRawActionable,
+  ).length;
+  const selectedUnconfiguredCount = selectedEntries.filter(
+    isUnconfiguredActionable,
+  ).length;
+
+  const allUnconfiguredSelected =
+    actionableUnconfiguredItems.length > 0 &&
+    actionableUnconfiguredItems.every((item) => itemKey(item) in selectedActions);
+
+  function handleToggleAllUnconfigured() {
+    if (scanning || applying || actionableUnconfiguredItems.length === 0) return;
+    setSelectedActions((prev) => {
+      const next = { ...prev };
+      if (allUnconfiguredSelected) {
+        for (const item of actionableUnconfiguredItems) {
+          delete next[itemKey(item)];
+        }
+        return next;
+      }
+      for (const item of actionableUnconfiguredItems) {
+        if (Object.keys(next).length >= MAX_DISCOVERY_APPLY_ITEMS) break;
+        const key = itemKey(item);
+        if (!(key in next)) {
+          next[key] = resolveDefaultAction(item);
+        }
+      }
+      return next;
+    });
+  }
 
   async function handleApplyTightening() {
     if (!scanResult || selectedEntries.length === 0 || applying || scanning) {
@@ -242,6 +329,7 @@ export function DisclosureDiscoveryPanel({
     const schema = scanResult.schemaName ?? "";
     setApplying(true);
     setError(null);
+    setStaleConflict(false);
     setSuccessMessage(null);
     try {
       const result = await applyDisclosureDiscoveryTightening({
@@ -250,19 +338,31 @@ export function DisclosureDiscoveryPanel({
         ...(schema ? { schemaName: schema } : {}),
         expectedScanSha256: scanResult.scanSha256,
         items: selectedEntries.map((item) => ({
-          policyId: item.currentPolicyId!,
+          ...(typeof item.currentPolicyId === "number" &&
+          item.currentPolicyId > 0
+            ? { policyId: item.currentPolicyId }
+            : {}),
           objectName: item.objectName,
           columnName: item.columnName,
           action: selectedActions[itemKey(item)],
         })),
       });
       if (!mountedRef.current || epoch !== scopeEpochRef.current) return;
+      const createdMasked = result.createdMaskedCount ?? 0;
+      const total = result.totalAppliedCount ?? result.totalTightenedCount;
       setSuccessMessage(
-        t("applySuccess", {
-          total: result.totalTightenedCount,
-          masked: result.updatedToMaskedCount,
-          deleted: result.deletedPolicyCount,
-        }),
+        createdMasked > 0
+          ? t("applySuccessWithCreated", {
+              total,
+              masked: result.updatedToMaskedCount,
+              created: createdMasked,
+              deleted: result.deletedPolicyCount,
+            })
+          : t("applySuccess", {
+              total,
+              masked: result.updatedToMaskedCount,
+              deleted: result.deletedPolicyCount,
+            }),
       );
       setSelectedActions({});
       onTightened(targetId);
@@ -275,6 +375,10 @@ export function DisclosureDiscoveryPanel({
       });
     } catch (err: unknown) {
       if (!mountedRef.current || epoch !== scopeEpochRef.current) return;
+      const isStale =
+        err instanceof ApiError &&
+        (err.status === 409 || err.code === "disclosure_discovery_stale");
+      setStaleConflict(isStale);
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
@@ -286,6 +390,17 @@ export function DisclosureDiscoveryPanel({
       }
     }
   }
+
+  const applyButtonLabel = applying
+    ? t("applying")
+    : selectedExposedCount > 0 && selectedUnconfiguredCount > 0
+      ? t("applyMixedButton", {
+          tightened: selectedExposedCount,
+          created: selectedUnconfiguredCount,
+        })
+      : selectedUnconfiguredCount > 0
+        ? t("applyCreateMaskedButton", { count: selectedUnconfiguredCount })
+        : t("applyButton", { count: selectedEntries.length });
 
   return (
     <section
@@ -364,9 +479,22 @@ export function DisclosureDiscoveryPanel({
         <div
           role="alert"
           data-testid="disclosure-discovery-error"
-          className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          {error}
+          <span>{error}</span>
+          {staleConflict ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="xs"
+              data-testid="disclosure-discovery-rescan-button"
+              disabled={scanning}
+              onClick={() => void handleScan()}
+            >
+              <RefreshCw className="mr-1 size-3" aria-hidden />
+              {t("rescanButton")}
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
@@ -424,14 +552,40 @@ export function DisclosureDiscoveryPanel({
           {scanResult.summary.unconfiguredBlockedCount > 0 ? (
             <div
               data-testid="discovery-unconfigured-blocked-notice"
-              className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200"
             >
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              <span>
-                {t("unconfiguredBlockedHint", {
-                  count: scanResult.summary.unconfiguredBlockedCount,
-                })}
-              </span>
+              <div className="flex items-start gap-2">
+                <AlertTriangle
+                  className="mt-0.5 size-3.5 shrink-0"
+                  aria-hidden
+                />
+                <span>
+                  {actionableUnconfiguredItems.length > 0
+                    ? t("unconfiguredActionableHint", {
+                        count: actionableUnconfiguredItems.length,
+                      })
+                    : t("unconfiguredBlockedHint", {
+                        count: scanResult.summary.unconfiguredBlockedCount,
+                      })}
+                </span>
+              </div>
+              {actionableUnconfiguredItems.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  data-testid="discovery-select-all-unconfigured"
+                  disabled={scanning || applying}
+                  onClick={handleToggleAllUnconfigured}
+                >
+                  <ShieldPlus className="mr-1 size-3" aria-hidden />
+                  {allUnconfiguredSelected
+                    ? t("deselectAllUnconfigured")
+                    : t("selectAllUnconfigured", {
+                        count: actionableUnconfiguredItems.length,
+                      })}
+                </Button>
+              ) : null}
             </div>
           ) : null}
 
@@ -454,16 +608,19 @@ export function DisclosureDiscoveryPanel({
                 <tbody className="divide-y divide-border">
                   {scanResult.items.map((item) => {
                     const key = itemKey(item);
-                    const canTighten =
-                      item.policyState === "exposed_raw" &&
-                      item.actionable &&
-                      typeof item.currentPolicyId === "number" &&
-                      item.currentPolicyId > 0;
-                    const checked = canTighten && key in selectedActions;
+                    const exposedActionable = isExposedRawActionable(item);
+                    const unconfiguredActionable =
+                      isUnconfiguredActionable(item);
+                    const canAct = exposedActionable || unconfiguredActionable;
+                    const checked = canAct && key in selectedActions;
                     const atCap =
                       !checked &&
                       Object.keys(selectedActions).length >=
                         MAX_DISCOVERY_APPLY_ITEMS;
+                    const noteAssisted = isBusinessNoteAssisted(item);
+                    const noteText = getBusinessNoteText(item);
+                    const tags = item.tags ?? [];
+
                     return (
                       <tr
                         key={key}
@@ -471,7 +628,7 @@ export function DisclosureDiscoveryPanel({
                       >
                         <td className="px-3 py-2 font-mono font-medium text-foreground">
                           <label className="inline-flex items-center gap-2">
-                            {canTighten ? (
+                            {canAct ? (
                               <input
                                 type="checkbox"
                                 data-testid={`discovery-check-${item.objectName}-${item.columnName}`}
@@ -489,13 +646,49 @@ export function DisclosureDiscoveryPanel({
                         <td className="px-3 py-2 font-mono text-muted-foreground">
                           {item.dataType}
                         </td>
-                        <td className="px-3 py-2">
-                          <span className="font-mono text-foreground">
-                            {item.ruleId}
-                          </span>{" "}
-                          <span className="text-muted-foreground">
-                            ({item.category} · {item.confidence})
-                          </span>
+                        <td className="px-3 py-2 space-y-1">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-foreground">
+                              {item.ruleId}
+                            </span>
+                            <span className="text-muted-foreground">
+                              ({item.category} · {item.confidence})
+                            </span>
+                            {noteAssisted ? (
+                              <Badge
+                                variant="outline"
+                                data-testid={`discovery-business-note-badge-${item.objectName}-${item.columnName}`}
+                                className="inline-flex items-center gap-1 border-indigo-500/40 bg-indigo-500/10 px-1.5 py-0 text-[10px] font-medium text-indigo-700 dark:text-indigo-300"
+                              >
+                                <BookMarked
+                                  className="size-2.5 shrink-0"
+                                  aria-hidden
+                                />
+                                {t("businessNoteBadge")}
+                              </Badge>
+                            ) : null}
+                          </div>
+                          {noteText ? (
+                            <p
+                              data-testid={`discovery-business-note-text-${item.objectName}-${item.columnName}`}
+                              className="line-clamp-1 max-w-xs text-[11px] text-muted-foreground"
+                              title={noteText}
+                            >
+                              {noteText}
+                            </p>
+                          ) : null}
+                          {tags.length > 0 ? (
+                            <div className="flex flex-wrap gap-1">
+                              {tags.map((tag) => (
+                                <span
+                                  key={tag}
+                                  className="rounded bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                                >
+                                  #{tag}
+                                </span>
+                              ))}
+                            </div>
+                          ) : null}
                         </td>
                         <td className="px-3 py-2">
                           <Badge
@@ -506,6 +699,11 @@ export function DisclosureDiscoveryPanel({
                                   ? "secondary"
                                   : "outline"
                             }
+                            className={
+                              item.policyState === "unconfigured_blocked"
+                                ? "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                                : undefined
+                            }
                           >
                             {item.policyState === "exposed_raw"
                               ? t("stateExposedRaw")
@@ -515,12 +713,13 @@ export function DisclosureDiscoveryPanel({
                           </Badge>
                         </td>
                         <td className="px-3 py-2">
-                          {canTighten ? (
+                          {exposedActionable ? (
                             <select
                               disabled={!checked || scanning || applying}
                               data-testid={`discovery-action-${item.objectName}-${item.columnName}`}
                               value={
-                                selectedActions[key] ?? "tighten_to_masked"
+                                selectedActions[key] ??
+                                resolveDefaultAction(item)
                               }
                               onChange={(e) =>
                                 changeItemAction(
@@ -538,6 +737,22 @@ export function DisclosureDiscoveryPanel({
                                 {t("actionDeletePolicy")}
                               </option>
                             </select>
+                          ) : unconfiguredActionable ? (
+                            <Badge
+                              variant="outline"
+                              data-testid={`discovery-action-${item.objectName}-${item.columnName}`}
+                              className={
+                                checked
+                                  ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-200"
+                                  : "border-sky-500/35 bg-sky-500/5 text-sky-800 dark:text-sky-200"
+                              }
+                            >
+                              <ShieldPlus
+                                className="mr-1 size-3 shrink-0"
+                                aria-hidden
+                              />
+                              {t("actionCreateMasked")}
+                            </Badge>
                           ) : (
                             <span className="text-muted-foreground">
                               {t("noActionNeeded")}
@@ -553,17 +768,23 @@ export function DisclosureDiscoveryPanel({
           )}
 
           {actionableItems.length > 0 ? (
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                {selectedEntries.length > 0
+                  ? t("selectionSummary", {
+                      tightened: selectedExposedCount,
+                      created: selectedUnconfiguredCount,
+                    })
+                  : t("selectionEmptyHint")}
+              </p>
               <Button
                 type="button"
-                variant="destructive"
+                variant={selectedExposedCount > 0 ? "destructive" : "default"}
                 data-testid="disclosure-discovery-apply-button"
                 disabled={selectedEntries.length === 0 || applying || scanning}
                 onClick={() => void handleApplyTightening()}
               >
-                {applying
-                  ? t("applying")
-                  : t("applyButton", { count: selectedEntries.length })}
+                {applyButtonLabel}
               </Button>
             </div>
           ) : null}

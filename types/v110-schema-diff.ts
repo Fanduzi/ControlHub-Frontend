@@ -183,7 +183,15 @@ export type DisclosureDiscoveryPolicyState =
 
 export type DisclosureDiscoveryApplyAction =
   | "tighten_to_masked"
+  | "mask"
   | "delete_policy";
+
+export type DisclosureDiscoveryMatchSource =
+  | "column_name"
+  | "column_comment"
+  | "business_note"
+  | "tags"
+  | string;
 
 export type DisclosureDiscoveryItem = {
   objectName: string;
@@ -193,6 +201,10 @@ export type DisclosureDiscoveryItem = {
   category: string;
   confidence: string;
   reason: string;
+  matchSource?: DisclosureDiscoveryMatchSource;
+  businessNote?: string;
+  matchedBusinessNote?: string;
+  tags?: string[];
   policyState: DisclosureDiscoveryPolicyState;
   currentPolicyId?: number | null;
   currentMode: "raw_copy_allowed" | "masked_no_copy" | "blocked";
@@ -209,6 +221,8 @@ export type DisclosureDiscoverySummary = {
   unconfiguredBlockedCount: number;
   alreadyMaskedCount: number;
   actionableExposedRawCount: number;
+  actionableUnconfiguredCount?: number;
+  businessNoteMatchedCount?: number;
 };
 
 export type DisclosureDiscoveryResponse = {
@@ -224,7 +238,7 @@ export type DisclosureDiscoveryResponse = {
 };
 
 export type DisclosureDiscoveryApplyItem = {
-  policyId: number;
+  policyId?: number;
   objectName: string;
   columnName: string;
   action: DisclosureDiscoveryApplyAction;
@@ -240,6 +254,8 @@ export type DisclosureDiscoveryApplyRequest = {
 
 export type DisclosureDiscoveryApplyResponse = {
   updatedToMaskedCount: number;
+  createdMaskedCount?: number;
   deletedPolicyCount: number;
   totalTightenedCount: number;
+  totalAppliedCount?: number;
 };

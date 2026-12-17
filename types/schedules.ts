@@ -5,7 +5,8 @@ export type ScheduledJobKind =
   | "tls_cert_scan"
   | "expiry_radar_sweep"
   | "runbook_dry_run"
-  | "db_diagnostics_sweep";
+  | "db_diagnostics_sweep"
+  | "db_health_digest";
 
 export const SCHEDULED_JOB_KINDS: readonly ScheduledJobKind[] = [
   "active_health_probe",
@@ -13,6 +14,7 @@ export const SCHEDULED_JOB_KINDS: readonly ScheduledJobKind[] = [
   "expiry_radar_sweep",
   "runbook_dry_run",
   "db_diagnostics_sweep",
+  "db_health_digest",
 ];
 
 export type ScheduledJobStatus = "idle" | "running";
@@ -53,12 +55,18 @@ export type DBDiagnosticsSweepJobConfig = {
   retentionDays: number;
 };
 
+export type DBHealthDigestJobConfig = {
+  lookbackHours: number;
+  topLimit: number;
+};
+
 export type ScheduledJobConfigJson =
   | ActiveHealthProbeJobConfig
   | TLSCertScanJobConfig
   | ExpiryRadarSweepJobConfig
   | RunbookDryRunJobConfig
   | DBDiagnosticsSweepJobConfig
+  | DBHealthDigestJobConfig
   | Record<string, unknown>;
 
 export type ScheduledJob = {
@@ -158,3 +166,73 @@ export type ScheduledJobTriggerResponse = {
   queued: boolean;
   claimableAt: string;
 };
+
+export interface DBHealthDigestTargetItem {
+  databaseId?: number;
+  resourceId?: number;
+  databaseName?: string;
+  displayName?: string;
+  engine: string;
+  environment?: string;
+  environmentName?: string;
+  status: "healthy" | "warning" | "critical" | "unreachable";
+  summary?: string;
+  replicationLagSec?: number | null;
+  replicationLagMs?: number | null;
+  blockedSessions?: number | null;
+  maxLockWaitMs?: number | null;
+  xidWraparoundPct?: number | null;
+  pgXidFreezeRatioPct?: number | null;
+  deadlockCount?: number | null;
+  deadlockDelta?: number | null;
+  capturedAt?: string | null;
+}
+
+export interface DBHealthDigestSlowQueryItem {
+  databaseId?: number;
+  resourceId?: number;
+  databaseName?: string;
+  displayName?: string;
+  engine?: string;
+  schemaName?: string;
+  fingerprint?: string;
+  digest?: string;
+  digestPreview?: string;
+  avgDurationMs?: number;
+  avgLatencyMs?: number;
+  totalLatencyMs?: number;
+  maxLatencyMs?: number;
+  deltaTotalLatencyMs?: number | null;
+  executionCount?: number;
+  countStar?: number;
+  fullScanCount?: number;
+  capturedAt?: string;
+}
+
+export interface DBHealthDigestSummary {
+  generatedAt: string;
+  lookbackHours?: number;
+  fleetHealth: {
+    totalTargets: number;
+    healthyCount: number;
+    warningCount: number;
+    criticalCount: number;
+    unreachableCount?: number;
+    noSnapshotCount?: number;
+  };
+  topDegradedTargets: DBHealthDigestTargetItem[];
+  topSlowQueries: DBHealthDigestSlowQueryItem[];
+  pendingApprovals: {
+    changes?: number;
+    dataExports?: number;
+    queryAccessRequests?: number;
+    disclosureReveals?: number;
+    pendingChanges?: number;
+    pendingDataExports?: number;
+    pendingQueryAccessRequests?: number;
+    pendingDisclosureReveals?: number;
+    totalPending?: number;
+  };
+  openIncidentsCount: number;
+  markdownPreview: string;
+}

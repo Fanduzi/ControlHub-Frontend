@@ -22,6 +22,7 @@ import {
   Loader2,
   Lock,
   Plus,
+  Radar,
   RefreshCw,
   Save,
   Search,
@@ -85,8 +86,11 @@ import type {
 import type { QueryTarget } from "@/types/query-target";
 
 const LazyDatabaseERCanvas = lazy(() => import("./database-er-canvas"));
+const LazyDataDictionaryPiiTab = lazy(
+  () => import("./data-dictionary-pii-tab"),
+);
 
-type DictionaryTab = "search" | "er";
+type DictionaryTab = "search" | "er" | "pii";
 
 type TargetResolutionStatus =
   | "idle"
@@ -302,7 +306,9 @@ export function DataDictionaryConsole() {
 
   // Parse URL deep-link parameters as primitive values to keep effect deps stable.
   const urlNavKey = searchParams.toString();
-  const urlTab: DictionaryTab = searchParams.get("tab") === "er" ? "er" : "search";
+  const rawUrlTab = searchParams.get("tab");
+  const urlTab: DictionaryTab =
+    rawUrlTab === "er" ? "er" : rawUrlTab === "pii" ? "pii" : "search";
   const urlQ = searchParams.get("q")?.trim() ?? "";
   const urlTargetId = parsePositiveDecimalInteger(
     searchParams.get("targetId") ?? undefined,
@@ -1033,6 +1039,11 @@ export function DataDictionaryConsole() {
     setActiveTab(urlTab);
     setUrlSelectionNotFound(null);
 
+    if (urlTab === "pii") {
+      autoSelectUrlItemRef.current = null;
+      return;
+    }
+
     if (urlTab === "er") {
       autoSelectUrlItemRef.current = null;
       if (urlTargetId) {
@@ -1217,6 +1228,18 @@ export function DataDictionaryConsole() {
       }
     };
   }, [searchQuery, executeSearch]);
+
+  const handleTabChange = useCallback(
+    (nextTab: DictionaryTab) => {
+      setActiveTab(nextTab);
+      const params = new URLSearchParams(searchParams.toString());
+      params.set("tab", nextTab);
+      const nextQs = params.toString();
+      prevUrlNavKeyRef.current = nextQs;
+      router.replace(`/databases/dictionary?${nextQs}`);
+    },
+    [router, searchParams],
+  );
 
   function handleSearchSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2431,7 +2454,7 @@ export function DataDictionaryConsole() {
             data-segment-key="search"
             data-testid="dictionary-tab-search"
             aria-selected={activeTab === "search"}
-            onClick={() => setActiveTab("search")}
+            onClick={() => handleTabChange("search")}
             className={cn(
               "relative z-10 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
               activeTab === "search"
@@ -2448,7 +2471,7 @@ export function DataDictionaryConsole() {
             data-segment-key="er"
             data-testid="dictionary-tab-er"
             aria-selected={activeTab === "er"}
-            onClick={() => setActiveTab("er")}
+            onClick={() => handleTabChange("er")}
             className={cn(
               "relative z-10 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
               activeTab === "er"
@@ -2458,6 +2481,23 @@ export function DataDictionaryConsole() {
           >
             <GitFork className="size-3.5" aria-hidden />
             {t("tabs.erGraph")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            data-segment-key="pii"
+            data-testid="dictionary-tab-pii"
+            aria-selected={activeTab === "pii"}
+            onClick={() => handleTabChange("pii")}
+            className={cn(
+              "relative z-10 inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              activeTab === "pii"
+                ? "text-foreground"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Radar className="size-3.5" aria-hidden />
+            {t("tabs.piiDiscovery")}
           </button>
         </SlidingSegmentedControl>
       </div>
@@ -3981,6 +4021,47 @@ export function DataDictionaryConsole() {
             </div>
           ) : null}
         </div>
+      ) : null}
+
+      {/* TAB 3: SENSITIVE COLUMN (PII) AUTO-DISCOVERY */}
+      {activeTab === "pii" ? (
+        <Suspense
+          fallback={
+            <div
+              data-testid="dictionary-pii-suspense-fallback"
+              className="flex items-center gap-2 rounded-xl border border-border bg-card p-6 text-xs text-muted-foreground"
+            >
+              <Loader2 className="size-4 animate-spin" aria-hidden />
+              <span>{t("pii.loadingTab")}</span>
+            </div>
+          }
+        >
+          <LazyDataDictionaryPiiTab
+            role={role}
+            sessionLoading={session.loading}
+            targets={targets}
+            targetsLoading={targetsLoading}
+            targetsErrorMessage={renderDescriptorMessage(
+              targetsError,
+              t("er.targetsLoadError"),
+              tErrors,
+            )}
+            onRetryTargets={() => setTargetsReloadNonce((n) => n + 1)}
+            initialTargetId={
+              urlTab === "pii" && urlTargetId
+                ? urlTargetId
+                : erTargetId > 0
+                  ? erTargetId
+                  : undefined
+            }
+            initialDatabase={
+              urlTab === "pii" ? urlDatabase || undefined : undefined
+            }
+            initialSchema={
+              urlTab === "pii" ? urlSchema || undefined : undefined
+            }
+          />
+        </Suspense>
       ) : null}
     </div>
   );
