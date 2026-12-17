@@ -28,13 +28,30 @@ import { cn } from "@/lib/utils";
 const toSqlDialect = (engine?: string | null): ByoaSqlDialect =>
   engine === "mysql" || engine === "tidb" || engine === "postgresql" || engine === "clickhouse" ? engine : "generic";
 
+const MCP_SERVER_PREFIX_PATTERNS = [
+  /^mcp__controlhub(?:_bridge)?_[a-f0-9]+__/i,
+  /^controlhub(?:_bridge)?_[a-f0-9]+(?:\.|__)/i,
+  /^mcp__[^_]+__/i,
+] as const;
+
 export function formatToolDisplayName(tool: Pick<ByoaToolCallItem, "name" | "title" | "kind">): string {
-  const raw = (tool.title || tool.name || "tool").trim();
-  if ((tool.kind === "mcp" || raw.startsWith("controlhub_")) && raw.includes(".")) {
-    const suffix = raw.slice(raw.lastIndexOf(".") + 1).trim();
-    if (suffix) return suffix;
+  const name = (tool.name || "").trim();
+  const title = (tool.title || "").trim();
+  const matchedPrefix = MCP_SERVER_PREFIX_PATTERNS.find((pattern) => pattern.test(name));
+
+  if (tool.kind === "mcp" || matchedPrefix) {
+    const source = name || title;
+    if (!source) return "tool";
+    const pattern =
+      matchedPrefix ?? MCP_SERVER_PREFIX_PATTERNS.find((re) => re.test(source));
+    if (pattern) {
+      const stripped = source.replace(pattern, "").trim();
+      if (stripped) return stripped;
+    }
+    return source;
   }
-  return raw || "tool";
+
+  return title || name || "tool";
 }
 
 export function extractLatestReasoningLine(reasoning?: string): string {

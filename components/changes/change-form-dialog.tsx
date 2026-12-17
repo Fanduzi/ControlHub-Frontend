@@ -403,11 +403,12 @@ export function ChangeFormDialog({
       setFormError(t("validation.titleRequired"));
       return;
     }
-    if (!description.trim()) {
+    const normalizedDescription = description.replace(/\r\n?/g, "\n").trim();
+    if (!normalizedDescription) {
       setFormError(t("validation.descriptionRequired"));
       return;
     }
-    if (Array.from(description.trim()).length > CHANGE_DESCRIPTION_MAX_CHARS) {
+    if (Array.from(normalizedDescription).length > CHANGE_DESCRIPTION_MAX_CHARS) {
       setFormError(
         t("validation.descriptionTooLong", { max: CHANGE_DESCRIPTION_MAX_CHARS }),
       );
@@ -454,7 +455,7 @@ export function ChangeFormDialog({
       if (editing) {
         const updated = await patchChange(editing.id, {
           title: title.trim(),
-          description: description.trim(),
+          description: normalizedDescription,
           changeType,
           riskLevel,
           ...(startIso ? { plannedStartAt: startIso } : {}),
@@ -470,7 +471,7 @@ export function ChangeFormDialog({
           : undefined;
         const created = await createChange({
           title: title.trim(),
-          description: description.trim(),
+          description: normalizedDescription,
           changeType,
           ...(changeType === "database_dml" || changeType === "database_ddl"
             ? { executionKind: submitExecutionKind }
@@ -673,7 +674,6 @@ export function ChangeFormDialog({
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder={t("placeholders.description")}
-              maxLength={CHANGE_DESCRIPTION_MAX_CHARS}
               rows={3}
               disabled={submitting}
             />

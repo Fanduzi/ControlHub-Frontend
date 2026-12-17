@@ -6,6 +6,9 @@ const PENDING_SQL_MAX_UTF8_BYTES = 16 * 1024;
 export const CHANGE_DESCRIPTION_MAX_CHARS = 8000;
 const CHANGE_DESCRIPTION_TRUNCATION_SUFFIX =
   "\n-- ... [truncated to 8,000-character limit]";
+const CHANGE_DESCRIPTION_TRUNCATION_SUFFIX_RUNES = Array.from(
+  CHANGE_DESCRIPTION_TRUNCATION_SUFFIX,
+);
 
 export interface BoundedChangeDescriptionResult {
   text: string;
@@ -14,33 +17,29 @@ export interface BoundedChangeDescriptionResult {
 }
 
 /**
- * Keeps normal change SQL/descriptions verbatim while cleanly bounding
- * oversized drafts to the backend's 8,000-character (rune) limit without
- * splitting UTF-16 surrogate pairs.
+ * Normalizes line endings to LF, keeps valid <= 8,000-rune drafts verbatim,
+ * and cleanly bounds oversized drafts by Unicode code points (matching Go's
+ * utf8.RuneCountInString) without splitting UTF-16 surrogate pairs.
  */
 export function boundChangeDescriptionDraft(
   raw: string,
   maxChars = CHANGE_DESCRIPTION_MAX_CHARS,
 ): BoundedChangeDescriptionResult {
-  const trimmed = raw.trim();
-  const chars = Array.from(trimmed);
-  const originalLength = chars.length;
-  if (originalLength <= maxChars && trimmed.length <= maxChars) {
-    return { text: trimmed, truncated: false, originalLength };
+  const normalized = raw.replace(/\r\n?/g, "\n").trim();
+  const runes = Array.from(normalized);
+  const originalLength = runes.length;
+  if (originalLength <= maxChars) {
+    return { text: normalized, truncated: false, originalLength };
   }
+  const suffixRunes = CHANGE_DESCRIPTION_TRUNCATION_SUFFIX_RUNES;
   const suffix =
-    maxChars > CHANGE_DESCRIPTION_TRUNCATION_SUFFIX.length
-      ? CHANGE_DESCRIPTION_TRUNCATION_SUFFIX
-      : "";
-  const budget = Math.max(0, maxChars - suffix.length);
-  let out = "";
-  for (const ch of chars) {
-    if (out.length + ch.length > budget) break;
-    out += ch;
-  }
-  const head = out.trimEnd();
+    maxChars > suffixRunes.length ? CHANGE_DESCRIPTION_TRUNCATION_SUFFIX : "";
+  const budget = Math.max(0, maxChars - (suffix ? suffixRunes.length : 0));
+  const head = runes.slice(0, budget).join("").trimEnd();
   return {
-    text: head ? `${head}${suffix}` : suffix.trimStart().slice(0, maxChars),
+    text: head
+      ? `${head}${suffix}`
+      : Array.from(suffix.trimStart()).slice(0, maxChars).join(""),
     truncated: true,
     originalLength,
   };
@@ -146,7 +145,6 @@ function saveScopedPendingSql(
   scope: string | null,
   queryBinding?: PendingSqlQueryBinding | null,
   changeMeta?: PendingChangeDraftMeta | null,
-  truncated = false,
 ): boolean {
   if (typeof window === "undefined" || !scope) return false;
   const trimmed = sql.trim();
@@ -173,7 +171,6 @@ function saveScopedPendingSql(
     const payload: PendingSqlHandoff = {
       sql: trimmed,
       ts: Date.now(),
-      ...(truncated ? { truncated: true } : {}),
       ...(sanitizedBinding ? { queryBinding: sanitizedBinding } : {}),
       ...(sanitizedChangeMeta ? { changeMeta: sanitizedChangeMeta } : {}),
     };
@@ -286,22 +283,12 @@ export function savePendingChangeSql(
   scope: string | null,
   changeMeta?: PendingChangeDraftMeta | null,
 ): boolean {
-  if (typeof window === "undefined" || !scope) return false;
-  const trimmed = sql.trim();
-  if (
-    !trimmed ||
-    new TextEncoder().encode(trimmed).byteLength > PENDING_SQL_MAX_UTF8_BYTES
-  ) {
-    return false;
-  }
-  const bounded = boundChangeDescriptionDraft(trimmed);
   return saveScopedPendingSql(
     scopedPendingChangeSqlKey,
-    bounded.text,
+    sql,
     scope,
     undefined,
     changeMeta,
-    bounded.truncated,
   );
 }
 

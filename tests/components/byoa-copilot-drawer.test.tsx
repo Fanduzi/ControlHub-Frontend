@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
+import { formatToolDisplayName } from "@/components/byoa/byoa-transcript";
 import {
   ByoaCopilotProvider,
   useByoaCopilotActions,
@@ -454,6 +455,30 @@ describe("ByoaCopilotDrawer", () => {
       expect(screen.getByTestId("byoa-tool-pill-tc_mcp_1")).toHaveAttribute("data-tool-status", "completed");
       expect(screen.getByTestId("byoa-tool-pill-tc_mcp_1")).toHaveTextContent("3 个目标");
 
+      // Pi-shaped MCP tool name with dotted table argument in title strips only the MCP server prefix from tool.name.
+      await push({
+        seq: 5,
+        type: "tool.started",
+        payload: {
+          toolCallId: "tc_pi_1",
+          name: "mcp__controlhub_bridge_deadbeef__describe_table",
+          title: "mcp__controlhub_bridge_deadbeef__describe_table: public.orders",
+          kind: "mcp",
+        },
+      });
+      expect(screen.getByTestId("byoa-live-activity-headline")).toHaveTextContent(
+        "正在调用实时工具：describe_table…",
+      );
+      const piPill = screen.getByTestId("byoa-tool-pill-tc_pi_1");
+      expect(piPill).toHaveTextContent("describe_table");
+      expect(piPill.textContent).not.toContain("mcp__controlhub_bridge_deadbeef__");
+      expect(piPill.textContent).not.toContain("orders");
+      await push({
+        seq: 6,
+        type: "tool.completed",
+        payload: { toolCallId: "tc_pi_1", status: "completed", summary: "12 列" },
+      });
+
       // Advance past 15s (total 16s) on default effort -> shows subtle Low/Medium effort hint.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(4_000);
@@ -470,15 +495,16 @@ describe("ByoaCopilotDrawer", () => {
       expect(toggleBtn).toHaveAttribute("aria-expanded", "true");
 
       // First visible answer token hides elapsed counter & slow-effort hint while rendering text.
-      await push({ seq: 5, type: "message.delta", payload: { delta: "当前共检测到 3 个数据库目标。" } });
+      await push({ seq: 7, type: "message.delta", payload: { delta: "当前共检测到 3 个数据库目标。" } });
       expect(screen.queryByTestId("byoa-live-elapsed")).toBeNull();
       expect(screen.queryByTestId("byoa-slow-effort-hint")).toBeNull();
       expect(screen.getByText("当前共检测到 3 个数据库目标。")).toBeVisible();
 
       // Turn completion removes live strip while preserving completed tool pill & collapsible reasoning.
-      await push({ seq: 6, type: "turn.completed", payload: { stopReason: "end_turn" } });
+      await push({ seq: 8, type: "turn.completed", payload: { stopReason: "end_turn" } });
       expect(screen.queryByTestId("byoa-live-activity-strip")).toBeNull();
       expect(screen.getByTestId("byoa-tool-pill-tc_mcp_1")).toHaveAttribute("data-tool-status", "completed");
+      expect(screen.getByTestId("byoa-tool-pill-tc_pi_1")).toHaveAttribute("data-tool-status", "completed");
       expect(screen.getByTestId("byoa-reasoning-toggle")).toBeVisible();
     } finally {
       vi.useRealTimers();
@@ -583,5 +609,57 @@ describe("ByoaCopilotDrawer", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("extracts Pi & Codex MCP tool labels from tool.name without splitting dotted arguments while preserving non-MCP titles", () => {
+    expect(
+      formatToolDisplayName({
+        name: "mcp__controlhub_bridge_deadbeef__describe_table",
+        title: "mcp__controlhub_bridge_deadbeef__describe_table: public.orders",
+        kind: "mcp",
+      }),
+    ).toBe("describe_table");
+    expect(
+      formatToolDisplayName({
+        name: "controlhub_bridge_deadbeef.list_targets",
+        title: "controlhub_bridge_deadbeef.list_targets: public.orders",
+        kind: "mcp",
+      }),
+    ).toBe("list_targets");
+    expect(
+      formatToolDisplayName({
+        name: "controlhub_9a2f1c.list_targets",
+        title: "controlhub_9a2f1c.list_targets",
+        kind: "mcp",
+      }),
+    ).toBe("list_targets");
+    expect(
+      formatToolDisplayName({
+        name: "mcp__github__get_issue",
+        title: "mcp__github__get_issue: org/repo.git",
+        kind: "mcp",
+      }),
+    ).toBe("get_issue");
+    expect(
+      formatToolDisplayName({
+        name: "describe_table",
+        title: "describe_table: public.orders",
+        kind: "mcp",
+      }),
+    ).toBe("describe_table");
+    expect(
+      formatToolDisplayName({
+        name: "read",
+        title: "read: src/app.tsx",
+        kind: "read",
+      }),
+    ).toBe("read: src/app.tsx");
+    expect(
+      formatToolDisplayName({
+        name: "commandExecution",
+        title: "rg orders sql/public.orders.sql",
+        kind: "command",
+      }),
+    ).toBe("rg orders sql/public.orders.sql");
   });
 });

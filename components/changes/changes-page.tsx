@@ -170,12 +170,13 @@ export function ChangesPage() {
     if (canMutate) {
       setEditingChange(null);
       if (pending) {
+        const changeType = inferSqlChangeType(pending.sql);
         const bounded = boundChangeDescriptionDraft(pending.sql);
         setPrefillDraft({
-          sql: bounded.text,
+          sql: pending.sql,
           description: bounded.text,
           descriptionTruncated: Boolean(pending.truncated || bounded.truncated),
-          changeType: inferSqlChangeType(pending.sql),
+          changeType,
           executionKind: pending.changeMeta?.executionKind ?? "managed_sql",
           title: pending.changeMeta?.title?.trim() || t("form.aiSqlDraftDefaultTitle"),
           ...(pending.changeMeta?.targetId ? { resourceId: pending.changeMeta.targetId } : {}),
