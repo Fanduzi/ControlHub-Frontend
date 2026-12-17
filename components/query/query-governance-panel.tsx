@@ -240,7 +240,9 @@ export function QueryGovernancePanel({
                 </ul>
               </section>
             )}
-            {target.connections && target.connections.length > 0 ? (
+            {derived.source === "connections" &&
+            target.connections &&
+            target.connections.length > 0 ? (
               <section data-testid="governance-connections-readiness">
                 <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
                   {t("governance.connectionsReadinessTitle")}

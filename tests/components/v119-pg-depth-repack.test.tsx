@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { configure, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { IntlProvider } from "use-intl";
@@ -71,6 +71,37 @@ vi.mock("@/services/resources", async () => {
   return {
     ...actual,
     listAllResources: vi.fn().mockResolvedValue([]),
+    listResources: vi.fn().mockResolvedValue({
+      items: [],
+      pageInfo: {
+        page: 1,
+        pageSize: 100,
+        totalItems: 0,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    }),
+  };
+});
+
+vi.mock("@/services/settings", async () => {
+  const actual = await vi.importActual<typeof import("@/services/settings")>(
+    "@/services/settings",
+  );
+  return {
+    ...actual,
+    listEnvironments: vi.fn().mockResolvedValue([]),
+  };
+});
+
+vi.mock("@/services/teams", async () => {
+  const actual = await vi.importActual<typeof import("@/services/teams")>(
+    "@/services/teams",
+  );
+  return {
+    ...actual,
+    listPublicTeams: vi.fn().mockResolvedValue({ items: [] }),
   };
 });
 
@@ -79,28 +110,43 @@ vi.mock("@/lib/clipboard", () => ({
 }));
 
 import { ChangeFormDialog } from "@/components/changes/change-form-dialog";
+import { ChangesPage } from "@/components/changes/changes-page";
 import { ChangeSqlExecutionPanel } from "@/components/changes/sql-execution/change-sql-execution-panel";
+import {
+  areRfc3339NanoInstantsEqual,
+  parseRfc3339NanoInstant,
+} from "@/components/db-diagnostics/db-diag-badges";
 import { DBDiagPGAdvisorTab } from "@/components/db-diagnostics/db-diag-pg-advisor-tab";
+import { DBDiagRemediationModal } from "@/components/db-diagnostics/db-diag-remediation-modal";
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
 import { ExplainPanel } from "@/components/query/query-explain-panel";
 import { QueryGovernancePanel } from "@/components/query/query-governance-panel";
+import { ReadyWorksheet } from "@/components/query/query-worksheet-panels";
 import { executeErrorCopyCode } from "@/components/query/result-table/result-helpers";
 import { DBDDLRunnersTab } from "@/components/settings/db-execution/db-ddl-runners-tab";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import {
   consumePendingChangeSql,
   consumePendingSqlExecPlanDraft,
+  savePendingChangeSql,
   savePendingSqlExecPlanDraft,
 } from "@/lib/byoa-sql-handoff";
 import { CONTROLLED_ERROR_CODES } from "@/lib/controlled-error-codes";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { deriveGovernanceReadinessFromTarget } from "@/lib/query-target-display";
 import { AppNavigationProvider } from "@/lib/router";
+import { SchemaCatalog } from "@/lib/schema-catalog";
+import {
+  useWorksheetSessionVersion,
+  WorksheetSession,
+} from "@/lib/worksheet-session";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 import packageJson from "@/package.json";
 import { FALLBACK_RELEASE_TAG } from "@/services/agent-bridge";
 import { createChange } from "@/services/changes";
+import { QueryExecuteError } from "@/services/query-executions";
+import { listResources } from "@/services/resources";
 import type { ChangeRequest } from "@/types/change";
 import type {
   DBDiagSessionItem,
@@ -108,6 +154,7 @@ import type {
 } from "@/types/db-diagnostics";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
 import type { QueryTarget } from "@/types/query-target";
+import type { Resource } from "@/types/resource";
 import type {
   ChangeSQLExecution,
   ChangeSQLExecutionPlan,
@@ -122,6 +169,18 @@ vi.mock("@/services/changes", async () => {
   return {
     ...actual,
     createChange: vi.fn(),
+    listChanges: vi.fn().mockResolvedValue({
+      items: [],
+      pageInfo: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 0,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    }),
+    listGovernanceWindows: vi.fn().mockResolvedValue({ items: [] }),
   };
 });
 
@@ -202,7 +261,8 @@ function buildDepthAdvisorResponse(
 ): PGMaintenanceAdvisorResponse {
   return {
     databaseId: 42,
-    databaseName: "orders_prod_pg",
+    databaseName: "instance42",
+    catalogDatabase: "orders_prod_pg",
     engine: "postgresql",
     collectedAt: "2026-12-17T12:00:00Z",
     detailRedactedByScope: false,
@@ -484,10 +544,67 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       expect(handoff?.changeMeta).toEqual({
         targetId: 42,
         database: "orders_prod_pg",
+        inventoryLabel: "instance42",
         title:
           "PostgreSQL 回卷维护：VACUUM (FREEZE, ANALYZE) public.ledger_entries",
         executionKind: "manual",
       });
+    });
+
+    it("never leaks inventory label as execution database and carries real catalogDatabase into manual freeze instructions", async () => {
+      const user = userEvent.setup();
+      // Case A: catalogDatabase absent -> handoff MUST omit database (never use inventory label "instance42")
+      mockGetAdvisor.mockResolvedValueOnce(
+        buildDepthAdvisorResponse({
+          databaseName: "instance42",
+          catalogDatabase: undefined,
+        }),
+      );
+
+      const { unmount } = renderApp(<DBDiagPGAdvisorTab resourceId={42} />, {
+        identity: EDITOR_OPERATOR,
+        locale: "en",
+      });
+
+      await user.click(
+        await screen.findByTestId("pg-advisor-repack-btn-public.orders"),
+      );
+      const pendingNoCatalog = consumePendingChangeSql(EDITOR_SCOPE);
+      expect(pendingNoCatalog?.changeMeta?.database).toBeUndefined();
+      expect(pendingNoCatalog?.changeMeta?.inventoryLabel).toBe("instance42");
+      unmount();
+
+      // Case B: manual freeze handoff with catalogDatabase="ledger" & inventoryLabel="instance42"
+      // carries both distinctly into ChangesPage form instructions
+      savePendingChangeSql(
+        'VACUUM (FREEZE, ANALYZE) "public"."ledger_entries";',
+        EDITOR_SCOPE,
+        {
+          targetId: 42,
+          database: "ledger",
+          inventoryLabel: "instance42",
+          title:
+            "PostgreSQL Wraparound Maintenance: VACUUM (FREEZE, ANALYZE) public.ledger_entries",
+          executionKind: "manual",
+        },
+      );
+
+      renderApp(<ChangesPage />, {
+        identity: EDITOR_OPERATOR,
+        locale: "en",
+        initialEntry: "/changes?newChange=1",
+      });
+
+      const descInput = await screen.findByTestId("change-description-input");
+      expect(descInput).toHaveValue(
+        '-- Target database: ledger\n-- Inventory resource: instance42\nVACUUM (FREEZE, ANALYZE) "public"."ledger_entries";',
+      );
+      expect(
+        screen.getByTestId("change-manual-db-context-notice"),
+      ).toHaveTextContent("ledger");
+      expect(
+        screen.getByTestId("change-manual-db-context-notice"),
+      ).toHaveTextContent("instance42");
     });
 
     it("respects detailRedactedByScope by keeping aggregate radar & idle counts visible while redacting table/session rows", async () => {
@@ -695,6 +812,234 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       expect(screen.getByTestId("remediation-submit-button")).toBeDisabled();
     });
 
+    it("enforces full-precision RFC3339Nano backendStart matching, positive PID, and preserves real session dbName without inventory override", async () => {
+      // Pure helper checks: sub-millisecond instants NEVER collide, timezone equivalents match
+      expect(
+        parseRfc3339NanoInstant("2026-12-17T10:15:30.123456Z"),
+      ).toEqual({ epochSec: 1797502530, nanos: 123456000 });
+      expect(
+        areRfc3339NanoInstantsEqual(
+          "2026-12-17T10:15:30.123456Z",
+          "2026-12-17T10:15:30.123789Z",
+        ),
+      ).toBe(false);
+      expect(
+        areRfc3339NanoInstantsEqual(
+          "2026-12-17T10:15:30.123456Z",
+          "2026-12-17T18:15:30.123456+08:00",
+        ),
+      ).toBe(true);
+      expect(
+        areRfc3339NanoInstantsEqual("2026-12-17T10:15:30Z", ""),
+      ).toBe(false);
+
+      const user = userEvent.setup();
+
+      // Case 1: Sub-millisecond mismatch (.123456Z vs .123789Z) MUST NOT adopt overview handle or overwrite dbName with inventory label
+      const subMsData = buildDepthAdvisorResponse({
+        databaseName: "PG instance 42",
+        catalogDatabase: "ledger",
+      });
+      subMsData.idleInTxSummary!.sessions[0]!.backendStart =
+        "2026-12-17T10:15:30.123456Z";
+      mockGetAdvisor.mockResolvedValueOnce(subMsData);
+
+      const onRemediateSubMs = vi.fn();
+      const subMsUi = renderApp(
+        <DBDiagPGAdvisorTab
+          resourceId={42}
+          overviewSessions={[
+            {
+              sessionId: "48210",
+              threadId: null,
+              dbUser: "checkout_app",
+              host: "10.2.3.4",
+              dbName: "ledger",
+              command: "idle in transaction",
+              state: "idle in transaction",
+              timeSec: 920,
+              trxId: null,
+              trxAgeSec: 950,
+              rowsLocked: null,
+              rowsModified: null,
+              lockType: null,
+              lockMode: null,
+              lockStatus: null,
+              objectSchema: null,
+              objectName: null,
+              indexName: null,
+              blockingSessionId: null,
+              isRootBlocker: true,
+              blockedCount: 0,
+              waitAgeMs: null,
+              actionable: true,
+              backendStart: "2026-12-17T10:15:30.123789Z",
+              observationHandle: "overview-subms-mismatch",
+            },
+          ]}
+          onRemediate={onRemediateSubMs}
+        />,
+        { identity: ADMIN_OPERATOR, locale: "en" },
+      );
+
+      await user.click(
+        await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
+      );
+      expect(onRemediateSubMs).toHaveBeenCalledTimes(1);
+      expect(onRemediateSubMs.mock.calls[0]![0]).toMatchObject({
+        sessionId: "48210",
+        backendStart: "2026-12-17T10:15:30.123456Z",
+        observationHandle: null,
+        dbName: "",
+      });
+      subMsUi.unmount();
+
+      // Case 2: Missing overview backendStart MUST NOT match; exact match preserves overview dbName="ledger" (NOT "PG instance 42")
+      const exactData = buildDepthAdvisorResponse({
+        databaseName: "PG instance 42",
+        catalogDatabase: "other_db",
+      });
+      exactData.idleInTxSummary!.sessions[0]!.backendStart =
+        "2026-12-17T10:15:30.123456Z";
+      exactData.idleInTxSummary!.sessions[0]!.observationHandle = "advisor-h";
+      mockGetAdvisor.mockResolvedValueOnce(exactData);
+
+      const onRemediateExact = vi.fn();
+      const exactUi = renderApp(
+        <DBDiagPGAdvisorTab
+          resourceId={42}
+          overviewSessions={[
+            {
+              sessionId: "48210",
+              threadId: null,
+              dbUser: "checkout_app",
+              host: "10.2.3.4",
+              dbName: "ledger",
+              command: "idle in transaction",
+              state: "idle in transaction",
+              timeSec: 920,
+              trxId: null,
+              trxAgeSec: 950,
+              rowsLocked: null,
+              rowsModified: null,
+              lockType: null,
+              lockMode: null,
+              lockStatus: null,
+              objectSchema: null,
+              objectName: null,
+              indexName: null,
+              blockingSessionId: null,
+              isRootBlocker: true,
+              blockedCount: 0,
+              waitAgeMs: null,
+              actionable: true,
+              backendStart: "2026-12-17T10:15:30.123456000Z",
+              observationHandle: "overview-h",
+            },
+          ]}
+          onRemediate={onRemediateExact}
+        />,
+        { identity: ADMIN_OPERATOR, locale: "en" },
+      );
+
+      await user.click(
+        await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
+      );
+      expect(onRemediateExact.mock.calls[0]![0]).toMatchObject({
+        sessionId: "48210",
+        backendStart: "2026-12-17T10:15:30.123456Z",
+        dbName: "ledger",
+        observationHandle: "advisor-h",
+      });
+      exactUi.unmount();
+
+      // Case 3: Missing advisor backendStart or non-positive PID disables terminate button even when observationHandle exists
+      const invalidIdData = buildDepthAdvisorResponse({
+        databaseName: "PG instance 42",
+      });
+      invalidIdData.idleInTxSummary!.sessions = [
+        {
+          ...invalidIdData.idleInTxSummary!.sessions[0]!,
+          pid: 48210,
+          backendStart: "",
+          observationHandle: "advisor-no-start",
+        },
+        {
+          ...invalidIdData.idleInTxSummary!.sessions[0]!,
+          pid: 0,
+          backendStart: "2026-12-17T10:15:30Z",
+          observationHandle: "advisor-zero-pid",
+        },
+      ];
+      mockGetAdvisor.mockResolvedValueOnce(invalidIdData);
+
+      const invalidUi = renderApp(<DBDiagPGAdvisorTab resourceId={42} />, {
+        identity: ADMIN_OPERATOR,
+        locale: "en",
+      });
+      expect(
+        await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
+      ).toBeDisabled();
+      expect(
+        screen.getByTestId("pg-advisor-idle-terminate-btn-0"),
+      ).toBeDisabled();
+      invalidUi.unmount();
+
+      // Case 4: Modal itself refuses PG submit without valid backendStart and displays explicit Unknown database placeholder
+      const modalUi = renderApp(
+        <DBDiagRemediationModal
+          open
+          onOpenChange={vi.fn()}
+          resourceId={42}
+          resourceName="PG instance 42"
+          engine="postgresql"
+          environmentTier="staging"
+          session={{
+            sessionId: "48210",
+            threadId: null,
+            dbUser: "checkout_app",
+            host: "",
+            dbName: "",
+            command: "idle in transaction",
+            state: "idle in transaction",
+            timeSec: 920,
+            trxId: null,
+            trxAgeSec: 950,
+            rowsLocked: null,
+            rowsModified: null,
+            lockType: null,
+            lockMode: null,
+            lockStatus: null,
+            objectSchema: null,
+            objectName: null,
+            indexName: null,
+            blockingSessionId: null,
+            isRootBlocker: true,
+            blockedCount: 0,
+            waitAgeMs: null,
+            actionable: true,
+            backendStart: "",
+            observationHandle: "advisor-no-start",
+          }}
+          initialMode="hard"
+          isAdmin
+          onCompleted={vi.fn()}
+        />,
+        { identity: ADMIN_OPERATOR, locale: "en" },
+      );
+      expect(
+        screen.getByTestId("remediation-target-database"),
+      ).toHaveTextContent("Unknown database");
+      expect(
+        screen.getByTestId("remediation-target-resource"),
+      ).toHaveTextContent("PG instance 42");
+      expect(
+        screen.getByTestId("remediation-identity-invalid-alert"),
+      ).toBeVisible();
+      expect(screen.getByTestId("remediation-submit-button")).toBeDisabled();
+      modalUi.unmount();
+    });
+
     it("disables pg_terminate_backend button for non-admin editors", async () => {
       mockGetAdvisor.mockResolvedValueOnce(buildDepthAdvisorResponse());
 
@@ -737,6 +1082,7 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       expect(pending?.changeMeta).toEqual({
         targetId: 42,
         database: "orders_prod_pg",
+        inventoryLabel: "instance42",
         schema: "public",
         title: "PostgreSQL 在线收缩：pg_repack public.orders",
         executionKind: "managed_sql",
@@ -810,6 +1156,278 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       });
       // One-shot consumption prevents stale replay
       expect(consumePendingSqlExecPlanDraft(91, EDITOR_SCOPE)).toBeNull();
+    });
+
+    it("invalidates pg_repack prefill metadata & notice when resource changes (42 -> 43) or SQL directive is edited", async () => {
+      const user = userEvent.setup();
+      const mockCreateChange = vi.mocked(createChange);
+      mockCreateChange.mockImplementation(async (input) =>
+        buildPgChange({
+          id: 92,
+          resourceId: input.resourceId ?? null,
+          description: input.description,
+        }),
+      );
+      const resources: Resource[] = [42, 43].map((id) => ({
+        id,
+        name: `pg-${id}`,
+        displayName: `pg-${id}`,
+        resourceType: "database_instance",
+        resourceSubtype: "postgresql",
+        environmentId: 1,
+        ownerId: 1,
+        lifecycleStatus: "active",
+        healthStatus: "healthy",
+        labels: {},
+        createdAt: "2026-12-17T00:00:00Z",
+        updatedAt: "2026-12-17T00:00:00Z",
+        archivedAt: null,
+        archivedBy: null,
+        archiveReason: null,
+      }));
+
+      // Case 1: Retarget resource 42 -> 43 in ChangeFormDialog
+      const onSavedRetarget = vi.fn();
+      const ui1 = renderApp(
+        <ChangeFormDialog
+          open
+          onOpenChange={vi.fn()}
+          editing={null}
+          initialDraft={{
+            title: "PostgreSQL Online Compaction: pg_repack public.orders",
+            description: 'REPACK TABLE "public"."orders";',
+            changeType: "database_ddl",
+            executionKind: "managed_sql",
+            executionMode: "pg_repack",
+            repackTarget: '"public"."orders"',
+            database: "ledger",
+            schema: "public",
+            resourceId: 42,
+          }}
+          environments={[]}
+          teams={[]}
+          resources={resources}
+          onSaved={onSavedRetarget}
+        />,
+        { identity: EDITOR_OPERATOR, locale: "en" },
+      );
+
+      expect(
+        screen.getByTestId("change-pg-repack-draft-notice"),
+      ).toBeVisible();
+
+      await user.click(screen.getByTestId("change-resource-select"));
+      await user.click(await screen.findByTestId("change-resource-option-43"));
+
+      expect(screen.queryByTestId("change-pg-repack-draft-notice")).toBeNull();
+      expect(
+        screen.getByTestId("change-pg-repack-draft-cleared-notice"),
+      ).toBeVisible();
+
+      await user.click(screen.getByTestId("change-form-submit"));
+      await waitFor(() => expect(onSavedRetarget).toHaveBeenCalledTimes(1));
+      expect(onSavedRetarget.mock.calls[0]![0].resourceId).toBe(43);
+      expect(onSavedRetarget.mock.calls[0]![2]).toEqual({
+        executionKind: "managed_sql",
+      });
+      ui1.unmount();
+
+      // Case 2: Editing SQL directive away from original repack draft clears banner and metadata
+      const onSavedEditedSql = vi.fn();
+      const ui2 = renderApp(
+        <ChangeFormDialog
+          open
+          onOpenChange={vi.fn()}
+          editing={null}
+          initialDraft={{
+            title: "PostgreSQL Online Compaction: pg_repack public.orders",
+            description: 'REPACK TABLE "public"."orders";',
+            changeType: "database_ddl",
+            executionKind: "managed_sql",
+            executionMode: "pg_repack",
+            repackTarget: '"public"."orders"',
+            database: "ledger",
+            schema: "public",
+            resourceId: 42,
+          }}
+          environments={[]}
+          teams={[]}
+          resources={resources}
+          onSaved={onSavedEditedSql}
+        />,
+        { identity: EDITOR_OPERATOR, locale: "en" },
+      );
+
+      const desc = screen.getByTestId("change-description-input");
+      await user.clear(desc);
+      await user.type(desc, 'ALTER TABLE "public"."other" ADD COLUMN note text;');
+
+      expect(screen.queryByTestId("change-pg-repack-draft-notice")).toBeNull();
+      await user.click(screen.getByTestId("change-form-submit"));
+      await waitFor(() => expect(onSavedEditedSql).toHaveBeenCalledTimes(1));
+      expect(onSavedEditedSql.mock.calls[0]![2]).toEqual({
+        executionKind: "managed_sql",
+      });
+      ui2.unmount();
+
+      // Case 3: End-to-end ChangesPage guard never stores a pending plan draft when resource 42 -> 43
+      vi.mocked(listResources).mockResolvedValueOnce({
+        items: resources,
+        pageInfo: {
+          page: 1,
+          pageSize: 100,
+          totalItems: 2,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      });
+      savePendingChangeSql('REPACK TABLE "public"."orders";', EDITOR_SCOPE, {
+        targetId: 42,
+        database: "ledger",
+        schema: "public",
+        title: "PostgreSQL Online Compaction: pg_repack public.orders",
+        executionKind: "managed_sql",
+        executionMode: "pg_repack",
+        repackTarget: '"public"."orders"',
+      });
+      const ui3 = renderApp(<ChangesPage />, {
+        identity: EDITOR_OPERATOR,
+        locale: "en",
+        initialEntry: "/changes?newChange=1",
+      });
+
+      await user.click(await screen.findByTestId("change-resource-select"));
+      await user.click(await screen.findByTestId("change-resource-option-43"));
+      await user.click(screen.getByTestId("change-form-submit"));
+
+      await waitFor(() =>
+        expect(screen.getByTestId("current-location")).toHaveTextContent(
+          "/changes/92?managedSql=1",
+        ),
+      );
+      expect(consumePendingSqlExecPlanDraft(92, EDITOR_SCOPE)).toBeNull();
+      ui3.unmount();
+    });
+
+    it("preserves one-shot pg_repack plan prefill across React StrictMode mount and requires explicit DB selection when catalog DB is unknown or disallowed", async () => {
+      mockListScopedExecCreds.mockResolvedValue({
+        items: [
+          {
+            id: 19,
+            name: "prod-pg-exec",
+            resourceId: 42,
+            engine: "postgresql",
+            allowedDatabases: ["ledger"],
+            allowedModes: ["pg_safe_ddl", "pg_repack"],
+            maxDmlRowsPerChange: 10_000,
+            enabled: true,
+          },
+        ],
+      });
+      mockListExecPlans.mockResolvedValue({
+        items: [],
+        pageInfo: {
+          page: 1,
+          pageSize: 20,
+          totalItems: 0,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      });
+
+      try {
+        configure({ reactStrictMode: true });
+
+        // Case A: StrictMode + real catalogDatabase="ledger" -> retains pg_repack, target, and ledger
+        savePendingSqlExecPlanDraft(77, ADMIN_SCOPE, {
+          executionMode: "pg_repack",
+          repackTarget: '"public"."orders"',
+          database: "ledger",
+          schema: "public",
+        });
+        const uiA = renderApp(
+          <ChangeSqlExecutionPanel
+            change={buildPgChange({ id: 77, status: "draft" })}
+            canMutate
+            isAdmin
+          />,
+          { identity: ADMIN_OPERATOR, locale: "en" },
+        );
+        await waitFor(() =>
+          expect(
+            screen.getByTestId("sql-exec-plan-credential-select"),
+          ).toHaveValue("19"),
+        );
+        expect(screen.getByTestId("sql-exec-plan-mode-select")).toHaveValue(
+          "pg_repack",
+        );
+        expect(screen.getByTestId("sql-exec-plan-database-input")).toHaveValue(
+          "ledger",
+        );
+        expect(
+          screen.getByTestId("sql-exec-plan-repack-target-input"),
+        ).toHaveValue('"public"."orders"');
+        uiA.unmount();
+
+        // Case B: StrictMode + unknown catalog database (no database in draft) -> leaves DB unselected ("")
+        savePendingSqlExecPlanDraft(78, ADMIN_SCOPE, {
+          executionMode: "pg_repack",
+          repackTarget: '"public"."orders"',
+          schema: "public",
+        });
+        const uiB = renderApp(
+          <ChangeSqlExecutionPanel
+            change={buildPgChange({ id: 78, status: "draft" })}
+            canMutate
+            isAdmin
+          />,
+          { identity: ADMIN_OPERATOR, locale: "en" },
+        );
+        await waitFor(() =>
+          expect(
+            screen.getByTestId("sql-exec-plan-credential-select"),
+          ).toHaveValue("19"),
+        );
+        expect(screen.getByTestId("sql-exec-plan-mode-select")).toHaveValue(
+          "pg_repack",
+        );
+        expect(screen.getByTestId("sql-exec-plan-database-input")).toHaveValue(
+          "",
+        );
+        expect(
+          screen.getByTestId("sql-exec-plan-repack-target-input"),
+        ).toHaveValue('"public"."orders"');
+        uiB.unmount();
+
+        // Case C: Disallowed draft database ("instance42" vs allowed ["ledger"]) is rejected & cleared
+        savePendingSqlExecPlanDraft(79, ADMIN_SCOPE, {
+          executionMode: "pg_repack",
+          repackTarget: '"public"."orders"',
+          database: "instance42",
+          schema: "public",
+        });
+        const uiC = renderApp(
+          <ChangeSqlExecutionPanel
+            change={buildPgChange({ id: 79, status: "draft" })}
+            canMutate
+            isAdmin
+          />,
+          { identity: ADMIN_OPERATOR, locale: "en" },
+        );
+        await waitFor(() =>
+          expect(
+            screen.getByTestId("sql-exec-plan-credential-select"),
+          ).toHaveValue("19"),
+        );
+        expect(screen.getByTestId("sql-exec-plan-database-input")).toHaveValue(
+          "",
+        );
+        uiC.unmount();
+      } finally {
+        configure({ reactStrictMode: false });
+      }
     });
 
     it("compiles a bounded pg_repack plan with locked noKillBackend and renders live progress, version & cancel controls", async () => {
@@ -976,10 +1594,9 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
         execCredentialPolicyVersion: 2,
         engine: "postgresql",
         executionMode: "pg_repack",
-        jobKind: "pg_repack",
         initiatedByUserId: 1,
         runnerId: 7,
-        pgRepackVersion: "1.5.0",
+        runnerToolVersion: "1.5.3",
         attemptEpoch: 1,
         progressPercent: 64,
         rowsMatched: 0,
@@ -1046,7 +1663,7 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
 
       expect(
         await screen.findByTestId("sql-exec-pg-repack-version-badge"),
-      ).toHaveTextContent("pg_repack 1.5.0");
+      ).toHaveTextContent("pg_repack 1.5.3");
       expect(screen.getByTestId("sql-exec-runner-id-badge")).toHaveTextContent(
         "Runner #7",
       );
@@ -1067,6 +1684,80 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       await waitFor(() => {
         expect(mockControlExec).toHaveBeenCalledWith(77, { action: "cancel" });
       });
+    });
+
+    it("never shows fabricated pg_repack defaults when plans list is empty or misses execution.planId, and hides version badge when runnerToolVersion is absent", async () => {
+      const runningExecWithoutVersion: ChangeSQLExecution = {
+        id: 951,
+        executionKey: "EXEC-2026-0951",
+        changeRequestId: 77,
+        planId: 601,
+        precheckId: 0,
+        targetResourceId: 42,
+        canonicalDbKey: "ledger",
+        status: "running",
+        execCredentialId: 19,
+        execCredentialPolicyVersion: 2,
+        engine: "postgresql",
+        executionMode: "pg_repack",
+        initiatedByUserId: 1,
+        runnerId: 7,
+        attemptEpoch: 1,
+        progressPercent: 45,
+        rowsMatched: 0,
+        rowsAffected: 0,
+        currentBatch: 1,
+        controlSignal: "none",
+        signalSeq: 0,
+        ackedSignalSeq: 0,
+        startedAt: "2026-12-17T12:10:00Z",
+        finishedAt: null,
+        version: 2,
+        createdAt: "2026-12-17T12:10:00Z",
+        updatedAt: "2026-12-17T12:11:00Z",
+        steps: [],
+      };
+
+      mockListExecPlans.mockResolvedValue({
+        items: [],
+        pageInfo: {
+          page: 1,
+          pageSize: 20,
+          totalItems: 0,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      });
+      mockGetExec.mockResolvedValue(runningExecWithoutVersion);
+
+      renderApp(
+        <ChangeSqlExecutionPanel
+          change={buildPgChange({
+            id: 77,
+            status: "executing",
+            approvedSqlExecutionPlanId: 601,
+            startedAt: "2026-12-17T12:10:00Z",
+          })}
+          canMutate
+          isAdmin
+        />,
+        { identity: ADMIN_OPERATOR, locale: "en" },
+      );
+
+      await screen.findByTestId("sql-exec-progress-bar");
+      expect(
+        screen.queryByTestId("sql-exec-pg-repack-version-badge"),
+      ).toBeNull();
+      expect(
+        await screen.findByTestId("sql-exec-pg-repack-bounds-unavailable"),
+      ).toHaveTextContent("#601");
+      expect(
+        screen.getByTestId("sql-exec-pg-repack-summary").textContent,
+      ).not.toContain("Wait timeout: 60s");
+      expect(
+        screen.getByTestId("sql-exec-pg-repack-summary").textContent,
+      ).not.toContain("Table + indexes");
     });
 
     it("displays pgRepackVersion badge and pg_repack mode option in DDL Runners admin settings", async () => {
@@ -1172,6 +1863,136 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       expect(screen.getByRole("alert")).toHaveTextContent("相同的执行计划请求已存在");
       expect(screen.getByRole("alert").textContent).not.toContain(
         "execution_already_exists",
+      );
+    });
+
+    it("surfaces localized execution_already_exists notice on the keyed PG 409 Run path while preserving keyed state recovery", async () => {
+      const execute = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new QueryExecuteError(409, "execution_already_exists", "already exists"),
+        );
+      const listExecutions = vi.fn().mockImplementation(
+        (_id: number, params?: { clientExecutionId?: string }) =>
+          Promise.resolve({
+            items: [
+              {
+                kind: "execution" as const,
+                id: 501,
+                targetResourceId: 42,
+                engine: "postgresql",
+                database: "orders",
+                schema: "public",
+                clientExecutionId: params?.clientExecutionId ?? null,
+                statementDigest: "abc",
+                statementPreview: "select 1",
+                status: "succeeded" as const,
+                remoteState: null,
+                rowCount: 1,
+                durationMs: 12,
+                truncated: false,
+                createdAt: "2026-12-17T12:00:00Z",
+              },
+            ],
+            nextCursor: null,
+          }),
+      );
+
+      const session = new WorksheetSession({
+        initialTargetId: 42,
+        engineFor: () => "postgresql",
+        defaultSchemaFor: () => "public",
+        ports: {
+          execute: execute as never,
+          listExecutions: listExecutions as never,
+        },
+      });
+      const schemaStore = new SchemaCatalog();
+      session.selectConnection(session.active.id, "orders");
+      session.editStatement("SELECT 1");
+
+      function LiveKeyedWorksheetHarness() {
+        useWorksheetSessionVersion(session);
+        const ws = session.active;
+        return (
+          <ReadyWorksheet
+            worksheetId={ws.id}
+            statement={ws.statement}
+            executedStatement={ws.executedStatement}
+            onStatementChange={(v) => session.editStatement(v)}
+            parameters={ws.parameters}
+            parameterValues={ws.parameterValues}
+            onParameterValueChange={vi.fn()}
+            templateMode={false}
+            templateFieldErrors={ws.templateFieldErrors}
+            maxRows={ws.maxRows}
+            onMaxRowsChange={vi.fn()}
+            onMaxRowsDraftValidityChange={vi.fn()}
+            runEnabled
+            isExecuting={ws.isExecuting}
+            onRun={() => void session.run()}
+            onRunBatch={async () => false}
+            batch={null}
+            onCancel={() => session.cancel()}
+            onRefreshCancellation={() => session.refreshCancellation()}
+            cancellation={ws.cancellation}
+            explainEnabled={false}
+            explainState={ws.explain}
+            onExplain={vi.fn()}
+            onCloseExplain={vi.fn()}
+            result={ws.result}
+            resultPagination={ws.resultPagination}
+            currentPage={ws.currentPage}
+            pageSize={ws.pageSize}
+            onPreviousPage={vi.fn()}
+            onNextPage={vi.fn()}
+            onPageSizeChange={vi.fn()}
+            error={ws.error}
+            errorScope={ws.errorScope}
+            formatError={ws.formatError}
+            isSqlInsertTarget
+            schemaStore={schemaStore}
+            targetId={42}
+            engine="postgresql"
+            activeDatabase={ws.activeDatabase}
+            completionDatabase={ws.activeDatabase}
+            activeSchema={ws.activeSchema}
+            metadataError={false}
+            onRetryMetadata={vi.fn()}
+            previewProvenance={ws.previewProvenance}
+            relatedRecords={ws.relatedRecords}
+            onRelatedRecordsNavigate={vi.fn()}
+            onCloseRelatedRecords={vi.fn()}
+            editorHeight={200}
+            onEditorResizePointerDown={vi.fn()}
+            onEditorResizeHandleRef={vi.fn()}
+            onEditorResizeCommit={vi.fn()}
+            exportEnabled={false}
+            themePreference="system"
+          />
+        );
+      }
+
+      const user = userEvent.setup();
+      renderApp(<LiveKeyedWorksheetHarness />, {
+        identity: ADMIN_OPERATOR,
+        locale: "en",
+      });
+
+      await user.click(screen.getByRole("button", { name: /^run$/i }));
+
+      const notice = await screen.findByTestId("duplicate-execution-notice");
+      expect(notice).toHaveTextContent(
+        enMessages.queryWorkbench.error.execution_already_exists,
+      );
+      expect(notice.textContent).not.toContain("execution_already_exists");
+      expect(session.active.error).toBeNull();
+      expect(await screen.findByTestId("cancel-outcome")).toBeVisible();
+
+      const key = execute.mock.calls[0]![1].clientExecutionId;
+      expect(listExecutions).toHaveBeenCalledWith(
+        42,
+        expect.objectContaining({ clientExecutionId: key, database: "orders" }),
       );
     });
 
@@ -1308,6 +2129,128 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       expect(derivedBroken.readiness).toBe("credential_required");
       expect(derivedBroken.credentialState).toBe("secret_missing");
       expect(derivedBroken.readyConnectionCount).toBe(0);
+    });
+
+    it("restricts composite connections[] readiness to PostgreSQL (preserving Redis/MongoDB/ClickHouse) and hardens PG unmatched DB & missing runtime", async () => {
+      const user = userEvent.setup();
+
+      // Non-PG engines (Redis, MongoDB, ClickHouse) with unsupported_target credential rows retain authoritative target readiness
+      for (const engine of ["redis", "mongodb", "clickhouse"] as const) {
+        const target = buildPgQueryTarget({
+          readiness: "ready",
+          missingFields: [],
+          connectionContext: {
+            environment: "Production",
+            owner: "DBA",
+            engine,
+            host: "10.0.1.50",
+            port: 6379,
+          },
+          governance: {
+            executionEnabled: true,
+            credentialState: "secret_resolved",
+            auditRequired: true,
+            safetyState: "readonly_sandbox_enabled",
+            safetyNote: "Ready",
+            policyNotes: [],
+          },
+          connections: [
+            {
+              database: "",
+              defaultSchema: "",
+              enabled: true,
+              environmentPolicy: "all_environments",
+              runtime: "unsupported_target",
+            },
+          ],
+        });
+
+        const derived = deriveGovernanceReadinessFromTarget(target, null);
+        expect(derived.source).toBe("target");
+        expect(derived.readiness).toBe("ready");
+        expect(derived.credentialState).toBe("secret_resolved");
+
+        if (engine === "redis") {
+          const ui = renderApp(<QueryGovernancePanel target={target} inline />, {
+            identity: ADMIN_OPERATOR,
+            locale: "en",
+          });
+          expect(screen.queryByTestId("governance-blocker-badge")).toBeNull();
+          expect(
+            screen.getByTestId("governance-readiness-indicator"),
+          ).toHaveAttribute("data-readiness", "ready");
+          expect(
+            screen.getByTestId("governance-readiness-indicator"),
+          ).toHaveAttribute("data-readiness-source", "target");
+
+          await user.click(
+            screen.getByRole("button", { name: /governance.*details/i }),
+          );
+          expect(
+            screen.queryByTestId("governance-connections-readiness"),
+          ).toBeNull();
+          ui.unmount();
+        }
+      }
+
+      // PG unmatched active database must NOT misreport a ready sibling as matched
+      const pgUnmatched = buildPgQueryTarget({
+        readiness: "credential_required",
+        governance: {
+          executionEnabled: false,
+          credentialState: "secret_missing",
+          auditRequired: true,
+          safetyState: "credential_missing",
+          safetyNote: "",
+          policyNotes: [],
+        },
+        connections: [
+          {
+            database: "live",
+            defaultSchema: "public",
+            enabled: true,
+            environmentPolicy: "all_environments",
+            runtime: "secret_resolved",
+          },
+        ],
+      });
+      const derivedUnmatched = deriveGovernanceReadinessFromTarget(
+        pgUnmatched,
+        "removed",
+      );
+      expect(derivedUnmatched.source).toBe("connections");
+      expect(derivedUnmatched.readiness).toBe("credential_required");
+      expect(derivedUnmatched.credentialState).toBe("missing_metadata");
+      expect(derivedUnmatched.activeConnection).toBeNull();
+
+      // PG connection row with missing runtime must conservatively report credential_required / secret_missing
+      const pgMissingRuntime = buildPgQueryTarget({
+        readiness: "credential_required",
+        governance: {
+          executionEnabled: false,
+          credentialState: "secret_missing",
+          auditRequired: true,
+          safetyState: "credential_missing",
+          safetyNote: "",
+          policyNotes: [],
+        },
+        connections: [
+          {
+            database: "live",
+            defaultSchema: "public",
+            enabled: true,
+            environmentPolicy: "all_environments",
+            runtime: undefined,
+          },
+        ],
+      });
+      const derivedMissingRuntime = deriveGovernanceReadinessFromTarget(
+        pgMissingRuntime,
+        "live",
+      );
+      expect(derivedMissingRuntime.readiness).toBe("credential_required");
+      expect(derivedMissingRuntime.credentialState).toBe("secret_missing");
+      expect(derivedMissingRuntime.readyConnectionCount).toBe(0);
     });
 
     it("enforces bounded pg_repack plan options (waitTimeoutSec 10..300, jobs 1..4) and 100% zh-CN/en locale key parity", async () => {

@@ -79,6 +79,7 @@ export interface PGXIDHealthSummary {
 export interface PGIdleInTxSessionItem {
   pid: number;
   backendStart: string;
+  dbName?: string;
   usename: string;
   applicationName: string;
   state: string;
@@ -122,6 +123,7 @@ export interface PGSeqScanHotspotItem {
 export interface PGMaintenanceAdvisorResponse {
   databaseId: number;
   databaseName: string;
+  catalogDatabase?: string;
   engine: string;
   collectedAt: string;
   detailRedactedByScope: boolean;

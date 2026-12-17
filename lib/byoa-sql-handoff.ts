@@ -71,6 +71,7 @@ export interface PendingChangeDraftMeta {
   title?: string | null;
   targetId?: number | null;
   database?: string | null;
+  inventoryLabel?: string | null;
   schema?: string | null;
   executionKind?: "managed_sql" | "manual" | null;
   executionMode?: SQLExecMode | null;
@@ -153,6 +154,14 @@ function sanitizePendingChangeMeta(
     if (typeof candidate.database !== "string") return null;
     const trimmedDb = candidate.database.trim().slice(0, 128);
     if (trimmedDb) out.database = trimmedDb;
+  }
+  if (
+    candidate.inventoryLabel !== undefined &&
+    candidate.inventoryLabel !== null
+  ) {
+    if (typeof candidate.inventoryLabel !== "string") return null;
+    const trimmedLabel = candidate.inventoryLabel.trim().slice(0, 128);
+    if (trimmedLabel) out.inventoryLabel = trimmedLabel;
   }
   if (candidate.schema !== undefined && candidate.schema !== null) {
     if (typeof candidate.schema !== "string") return null;

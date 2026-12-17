@@ -5774,7 +5774,11 @@
       "createDraft": "创建草稿",
       "saveChanges": "保存草稿",
       "saving": "保存中...",
-      "pgRepackDraftNotice": "已预填 PostgreSQL pg_repack 在线收缩草稿（目标表：{target}），创建后将自动带入执行计划编排。"
+      "pgRepackDraftNotice": "已预填 PostgreSQL pg_repack 在线收缩草稿（目标表：{target}），创建后将自动带入执行计划编排。",
+      "pgRepackDraftClearedNotice": "由于目标资源、变更类型或 SQL 内容已修改，预填的 pg_repack 目标绑定已清除，请在执行计划卡片中重新确认目标参数。",
+      "manualCatalogDbWithResourceNotice": "目标 PostgreSQL 数据库：{database}（资产实例：{resource}）",
+      "manualCatalogDbNotice": "目标 PostgreSQL 数据库：{database}",
+      "manualCatalogDbUnknownNotice": "资产实例 {resource} 的目标 PostgreSQL 数据库未知，请在手动执行前明确核实目标数据库。"
     },
     "detail": {
       "loadingTitle": "变更单详情",
@@ -7812,7 +7816,8 @@
         "failedTitle": "处置执行失败",
         "staleHint": "下发信号前实时会话身份已变更。请关闭弹窗并刷新实时诊断以获取新的观测句柄。",
         "notFoundHint": "目标会话在信号下发前已自行结束。",
-        "handleInvalidHint": "一次性观测句柄已过期或已被使用，请刷新实时诊断重新获取。"
+        "handleInvalidHint": "一次性观测句柄已过期或已被使用，请刷新实时诊断重新获取。",
+        "pgIdentityInvalidHint": "PostgreSQL 会话身份不完整（需要正整数 PID 和有效的后端启动时间戳），请刷新实时诊断后再重试。"
       },
       "statuses": {
         "intent_committed": "意图已落盘",
@@ -7823,7 +7828,9 @@
         "failed": "失败",
         "unknown": "未知（不确定）"
       },
-      "backendStart": "会话启动时间"
+      "backendStart": "会话启动时间",
+      "unknownDatabase": "未知数据库",
+      "inventoryResource": "资产实例"
     },
     "replication": {
       "title": "复制延迟、拓扑与备份覆盖",
@@ -8025,6 +8032,7 @@
         },
         "freezeVacuumChangeTitle": "PostgreSQL 回卷维护：VACUUM (FREEZE, ANALYZE) {table}",
         "repackChangeTitle": "PostgreSQL 在线收缩：pg_repack {table}",
+        "catalogDatabaseBadge": "目标数据库：{database}",
         "xidRadar": {
           "title": "XID / MultiXact 回卷雷达",
           "description": "监控事务 ID（XID）与多事务 ID（MultiXact）年龄占比，提前安排冻结维护，防范强制防回卷停机。",
@@ -8056,6 +8064,7 @@
           "terminateButton": "受控终止 (pg_terminate_backend)",
           "adminOnlyTerminateHint": "仅全局管理员可执行 pg_terminate_backend 强制断连处置。",
           "remediationUnavailableHint": "当前目标未配置可用处置凭据，无法执行受控终止。",
+          "missingIdentityHint": "会话缺少有效的正整数 PID 或后端启动时间戳，已禁用终止操作。",
           "columns": {
             "pid": "PID / 启动时间",
             "userApp": "用户 / 应用",
@@ -8527,6 +8536,8 @@
       "admitButton": "发起受控执行（Step-Up TOTP）",
       "approvedPlanLoading": "正在加载已批准的执行计划 #{planId}，加载完成后方可发起准入...",
       "approvedPlanMissing": "已批准的执行计划 #{planId} 尚未出现在当前计划列表中，请刷新计划后再发起执行。",
+      "pgRepackPlanLoading": "正在加载 pg_repack 执行计划 #{planId} 的参数边界...",
+      "pgRepackPlanUnavailable": "当前已加载的计划列表中尚未包含执行计划 #{planId} 的参数边界。",
       "refreshPlansButton": "刷新计划",
       "waitingApprovalNotice": "请先提交变更并完成双人审批，再发起受控 SQL 执行。",
       "pollingActive": "正在自动轮询实时执行状态",

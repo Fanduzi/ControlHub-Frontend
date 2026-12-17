@@ -230,30 +230,64 @@ export function SqlExecPlanCard({
   const [feedback, setFeedback] = useState<string | null>(null);
   const compileGenRef = useRef(0);
   const compileAbortRef = useRef<AbortController | null>(null);
+  const lastChangeIdRef = useRef<number>(change.id);
   const consumedPlanDraftKeyRef = useRef<string | null>(null);
+  const draftDatabaseRef = useRef<string | null>(null);
+  const draftRequiresExplicitDbRef = useRef(false);
 
   useEffect(() => {
-    userTouchedDbRef.current = false;
-    userTouchedSchemaRef.current = false;
-    userTouchedModeRef.current = false;
-    consumedPlanDraftKeyRef.current = null;
-    setRepackTarget("");
-    setRepackWaitTimeoutSec("60");
-    setRepackJobs("1");
-    setRepackOnlyIndexes(false);
+    if (lastChangeIdRef.current !== change.id) {
+      lastChangeIdRef.current = change.id;
+      userTouchedDbRef.current = false;
+      userTouchedSchemaRef.current = false;
+      userTouchedModeRef.current = false;
+      consumedPlanDraftKeyRef.current = null;
+      draftDatabaseRef.current = null;
+      draftRequiresExplicitDbRef.current = false;
+      setCredentialId("");
+      setDatabaseName(precheckDatabase);
+      setSchemaName(precheckSchema);
+      setExecutionMode(
+        defaultSqlExecModeForChange(change.changeType, precheckEngine),
+      );
+      setRepackTarget("");
+      setRepackWaitTimeoutSec("60");
+      setRepackJobs("1");
+      setRepackOnlyIndexes(false);
+    }
     return () => {
       compileGenRef.current += 1;
       compileAbortRef.current?.abort();
       compileAbortRef.current = null;
     };
+    // Only reset draft/form state when change.id genuinely changes,
+    // preserving applied one-shot drafts across React StrictMode replay.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [change.id]);
 
+  const selectedCred = useMemo(
+    () =>
+      matchingCredentials.find((c) => String(c.id) === credentialId.trim()) ??
+      null,
+    [matchingCredentials, credentialId],
+  );
+
   // Consume any one-shot scoped pg_repack plan handoff for this exact (change.id, operatorScope)
-  // so PG Maintenance Advisor drafts prefill mode/target without leaking across scopes or changes.
+  // so PG Maintenance Advisor drafts prefill mode/target without leaking across scopes or changes
+  // and without being dropped by React StrictMode effect replay.
   useEffect(() => {
     if (!isDraft || session.loading || !operatorScope) return;
     const draftKey = `${operatorScope}:${change.id}`;
     if (consumedPlanDraftKeyRef.current === draftKey) return;
+    if (consumedPlanDraftKeyRef.current !== null) {
+      // Actor scope changed on the same change: clear prior actor's draft state.
+      userTouchedDbRef.current = false;
+      userTouchedSchemaRef.current = false;
+      userTouchedModeRef.current = false;
+      draftDatabaseRef.current = null;
+      draftRequiresExplicitDbRef.current = false;
+      setRepackTarget("");
+    }
     consumedPlanDraftKeyRef.current = draftKey;
     const pending = consumePendingSqlExecPlanDraft(change.id, operatorScope);
     if (!pending) return;
@@ -262,22 +296,36 @@ export function SqlExecPlanCard({
     if (pending.repackTarget) {
       setRepackTarget(pending.repackTarget);
     }
-    if (pending.database && !userTouchedDbRef.current) {
-      userTouchedDbRef.current = true;
-      setDatabaseName(pending.database);
+    if (pending.database) {
+      draftDatabaseRef.current = pending.database;
+      draftRequiresExplicitDbRef.current = false;
+      if (!userTouchedDbRef.current) {
+        const draftDbAllowed =
+          !selectedCred ||
+          selectedCred.allowedDatabases.length === 0 ||
+          selectedCred.allowedDatabases.includes(pending.database);
+        if (draftDbAllowed) {
+          setDatabaseName(pending.database);
+        } else {
+          draftRequiresExplicitDbRef.current = true;
+          setDatabaseName("");
+        }
+      }
+    } else if (pending.executionMode === "pg_repack") {
+      draftDatabaseRef.current = null;
+      draftRequiresExplicitDbRef.current = true;
+      if (!userTouchedDbRef.current) {
+        setDatabaseName("");
+      }
     }
     if (pending.schema && !userTouchedSchemaRef.current) {
       userTouchedSchemaRef.current = true;
       setSchemaName(pending.schema);
     }
+    // Intentionally scoped to draft identity; selectedCred validation is also
+    // enforced when credentials resolve below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDraft, session.loading, operatorScope, change.id]);
-
-  const selectedCred = useMemo(
-    () =>
-      matchingCredentials.find((c) => String(c.id) === credentialId.trim()) ??
-      null,
-    [matchingCredentials, credentialId],
-  );
 
   // Hydrate database/schema/mode from the exact matching precheck while untouched.
   useEffect(() => {
@@ -332,7 +380,28 @@ export function SqlExecPlanCard({
     );
     const effectiveAllowed = allowedModes.length > 0 ? allowedModes : compatible;
     if (!userTouchedDbRef.current && !waitingForPrecheckDetails) {
-      if (
+      const draftDb = draftDatabaseRef.current;
+      if (draftRequiresExplicitDbRef.current) {
+        if (
+          precheckDatabase &&
+          (first.allowedDatabases.length === 0 ||
+            first.allowedDatabases.includes(precheckDatabase))
+        ) {
+          setDatabaseName(precheckDatabase);
+        } else {
+          setDatabaseName("");
+        }
+      } else if (draftDb) {
+        if (
+          first.allowedDatabases.length === 0 ||
+          first.allowedDatabases.includes(draftDb)
+        ) {
+          setDatabaseName(draftDb);
+        } else {
+          draftRequiresExplicitDbRef.current = true;
+          setDatabaseName("");
+        }
+      } else if (
         precheckDatabase &&
         (first.allowedDatabases.length === 0 ||
           first.allowedDatabases.includes(precheckDatabase))
@@ -375,6 +444,7 @@ export function SqlExecPlanCard({
       !isDraft ||
       waitingForPrecheckDetails ||
       userTouchedDbRef.current ||
+      draftRequiresExplicitDbRef.current ||
       !selectedCred ||
       databaseName !== "" ||
       precheckDatabase !== "" ||
@@ -677,7 +747,20 @@ export function SqlExecPlanCard({
                           ));
 
                       if (!manualDbAllowed) {
-                        if (
+                        const draftDb = draftDatabaseRef.current;
+                        if (draftRequiresExplicitDbRef.current) {
+                          setDatabaseName("");
+                        } else if (draftDb) {
+                          if (
+                            nextCred.allowedDatabases.length === 0 ||
+                            nextCred.allowedDatabases.includes(draftDb)
+                          ) {
+                            setDatabaseName(draftDb);
+                          } else {
+                            draftRequiresExplicitDbRef.current = true;
+                            setDatabaseName("");
+                          }
+                        } else if (
                           !userTouchedDbRef.current &&
                           precheckDatabase &&
                           (nextCred.allowedDatabases.length === 0 ||
@@ -823,6 +906,7 @@ export function SqlExecPlanCard({
                 value={databaseName}
                 onChange={(e) => {
                   userTouchedDbRef.current = true;
+                  draftRequiresExplicitDbRef.current = false;
                   setDatabaseName(e.target.value);
                 }}
                 placeholder={t("databasePlaceholder")}

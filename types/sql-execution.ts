@@ -434,9 +434,7 @@ export type ChangeSQLExecution = {
   initiatedByUserId: number;
   workerId?: string | null;
   runnerId?: number | null;
-  jobKind?: DDLRunnerJobKind | string | null;
-  pgRepackVersion?: string | null;
-  runnerToolVersions?: DBDDLRunnerToolVersions | null;
+  runnerToolVersion?: string | null;
   attemptEpoch: number;
   progressPercent: number;
   rowsMatched: number;

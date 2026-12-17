@@ -28,6 +28,7 @@ vi.mock("@/services/db-diagnostics", async () => {
     ...actual,
     getDatabaseDiagnosticsOverview: vi.fn(),
     getDatabaseDiagnosticsHistory: vi.fn(),
+    getDatabasePGMaintenanceAdvisor: vi.fn(),
     listDatabaseRemediations: vi.fn(),
     executeDatabaseRemediation: vi.fn(),
   };
@@ -74,16 +75,19 @@ import {
   executeDatabaseRemediation,
   getDatabaseDiagnosticsHistory,
   getDatabaseDiagnosticsOverview,
+  getDatabasePGMaintenanceAdvisor,
   listDatabaseRemediations,
 } from "@/services/db-diagnostics";
 import { getResourceById } from "@/services/resources";
 import type {
   DBDiagOverviewResponse,
   DBRemediationAction,
+  PGMaintenanceAdvisorResponse,
 } from "@/types/db-diagnostics";
 
 const mockOverview = vi.mocked(getDatabaseDiagnosticsOverview);
 const mockHistory = vi.mocked(getDatabaseDiagnosticsHistory);
+const mockPGAdvisor = vi.mocked(getDatabasePGMaintenanceAdvisor);
 const mockRemediations = vi.mocked(listDatabaseRemediations);
 const mockExecuteRemediation = vi.mocked(executeDatabaseRemediation);
 
@@ -265,30 +269,37 @@ function buildMySQLOverview(
 function renderWorkspace({
   route = "/databases/10/diagnostics",
   locale = "en",
+  queryClient,
 }: {
   route?: string;
   locale?: "en" | "zh-CN";
+  queryClient?: QueryClient;
 } = {}) {
-  const qc = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  return render(
-    <QueryClientProvider client={qc}>
-      <IntlProvider
-        locale={locale}
-        messages={locale === "zh-CN" ? zhMessages : enMessages}
-      >
-        <MemoryRouter initialEntries={[route]}>
-          <Routes>
-            <Route
-              path="/databases/:id/diagnostics"
-              element={<DatabaseDiagnosticsPage />}
-            />
-          </Routes>
-        </MemoryRouter>
-      </IntlProvider>
-    </QueryClientProvider>,
-  );
+  const qc =
+    queryClient ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+  return {
+    queryClient: qc,
+    ...render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider
+          locale={locale}
+          messages={locale === "zh-CN" ? zhMessages : enMessages}
+        >
+          <MemoryRouter initialEntries={[route]}>
+            <Routes>
+              <Route
+                path="/databases/:id/diagnostics"
+                element={<DatabaseDiagnosticsPage />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    ),
+  };
 }
 
 describe("v1.8.0 /databases/:id/diagnostics workspace", () => {
@@ -1052,6 +1063,189 @@ describe("v1.8.0 /databases/:id/diagnostics workspace", () => {
     renderWorkspace({ route: "/databases/11/diagnostics" });
     expect(
       await screen.findByTestId("db-diag-pg-slots-empty"),
+    ).toBeInTheDocument();
+  });
+
+  it("closes pending remediation modal when background overview updates generation/redaction, and refetches PG advisor after observed_ended", async () => {
+    const basePgOverview = buildMySQLOverview({
+      resourceId: 10,
+      resourceName: "prod-pg-10",
+      targetGeneration: 3,
+      engine: "postgresql",
+      serverFlavor: "postgresql",
+      serverVersion: "16.4",
+      detailRedactedByScope: false,
+      remediationAvailable: true,
+      binlogBackup: undefined,
+    });
+    const basePgAdvisor: PGMaintenanceAdvisorResponse = {
+      databaseId: 10,
+      databaseName: "prod-pg-10",
+      catalogDatabase: "ledger",
+      engine: "postgresql",
+      collectedAt: "2026-12-17T12:00:00Z",
+      detailRedactedByScope: false,
+      summary: {
+        tablesAnalyzed: 12,
+        bloatWarningCount: 0,
+        bloatCriticalCount: 0,
+        unusedIndexCount: 0,
+        unusedIndexReclaimableBytes: 0,
+        seqScanHotspotCount: 0,
+      },
+      tables: [],
+      unusedIndexes: [],
+      seqScanHotspots: [],
+      idleInTxSummary: {
+        idleInTxCount: 1,
+        maxIdleInTxSec: 920,
+        oldestXminAgeSec: 920,
+        status: "critical",
+        sessions: [
+          {
+            pid: 48210,
+            backendStart: "2026-12-17T10:15:30.123456Z",
+            dbName: "ledger",
+            usename: "checkout_app",
+            applicationName: "checkout-worker",
+            state: "idle in transaction",
+            xactDurationSec: 950,
+            idleDurationSec: 920,
+            holdingBackendXmin: true,
+            queryPreview: "UPDATE orders SET status = $1",
+            observationHandle: "cv1.advisor-handle-48210",
+          },
+        ],
+      },
+    };
+
+    // Case 1 (P1 #4): Background overview generation 3 -> 4 + redaction closes pending modal immediately
+    mockOverview.mockResolvedValue(basePgOverview);
+    mockPGAdvisor.mockResolvedValue(basePgAdvisor);
+
+    const user = userEvent.setup();
+    const { queryClient, unmount } = renderWorkspace({
+      route: "/databases/10/diagnostics",
+    });
+
+    await user.click(await screen.findByTestId("db-diag-tab-pgMaintenance"));
+    await user.click(
+      await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
+    );
+
+    expect(
+      await screen.findByTestId("db-diag-remediation-modal"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("remediation-target-session-id"),
+    ).toHaveTextContent("48210");
+    expect(
+      screen.getByTestId("remediation-target-database"),
+    ).toHaveTextContent("ledger");
+    expect(
+      screen.getByTestId("remediation-target-resource"),
+    ).toHaveTextContent("prod-pg-10");
+    expect(screen.getByTestId("remediation-submit-button")).toBeEnabled();
+
+    mockOverview.mockResolvedValue({
+      ...basePgOverview,
+      targetGeneration: 4,
+      detailRedactedByScope: true,
+      remediationAvailable: false,
+    });
+    mockPGAdvisor.mockResolvedValue({
+      ...basePgAdvisor,
+      detailRedactedByScope: true,
+      idleInTxSummary: {
+        ...basePgAdvisor.idleInTxSummary!,
+        sessions: [],
+      },
+    });
+    await queryClient.invalidateQueries({
+      queryKey: ["db-diagnostics", "target", 10],
+    });
+
+    expect(
+      await screen.findByTestId("pg-advisor-idle-in-tx-redacted"),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("db-diag-remediation-modal"),
+      ).not.toBeInTheDocument();
+    });
+    expect(
+      screen.queryByTestId("remediation-target-session-id"),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    // Case 2 (P2 #5): Completing observed_ended invalidates & refetches PG Maintenance Advisor and removes terminated PID
+    mockOverview.mockClear();
+    mockPGAdvisor.mockClear();
+    mockExecuteRemediation.mockClear();
+
+    mockOverview.mockResolvedValue(basePgOverview);
+    mockPGAdvisor
+      .mockResolvedValueOnce(basePgAdvisor)
+      .mockResolvedValueOnce({
+        ...basePgAdvisor,
+        idleInTxSummary: {
+          ...basePgAdvisor.idleInTxSummary!,
+          idleInTxCount: 0,
+          maxIdleInTxSec: 0,
+          oldestXminAgeSec: 0,
+          status: "healthy",
+          sessions: [],
+        },
+      });
+    mockExecuteRemediation.mockResolvedValueOnce({
+      id: 99,
+      actionKey: "REM-2026-0099",
+      idempotencyKey: "rem-10-pg",
+      resourceId: 10,
+      targetGeneration: 3,
+      engine: "postgresql",
+      actionKind: "pg_terminate_backend",
+      targetSessionRef: "48210",
+      fingerprintJson: {},
+      reason: "End long idle transaction blocking autovacuum",
+      actorUserId: 1,
+      stepUpProofRef: "totp-verified",
+      status: "observed_ended",
+      outcomeCode: null,
+      outcomeSummary: "backend terminated and exited",
+      linkedIncidentId: null,
+      createdAt: "2026-12-17T12:01:00Z",
+      updatedAt: "2026-12-17T12:01:01Z",
+    });
+
+    renderWorkspace({ route: "/databases/10/diagnostics" });
+
+    await user.click(await screen.findByTestId("db-diag-tab-pgMaintenance"));
+    await user.click(
+      await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
+    );
+    await user.type(
+      screen.getByTestId("remediation-reason-input"),
+      "End long idle transaction blocking autovacuum",
+    );
+    await user.type(screen.getByTestId("remediation-totp-input"), "123456");
+    await user.click(screen.getByTestId("remediation-submit-button"));
+
+    expect(
+      await screen.findByTestId("remediation-outcome-panel"),
+    ).toHaveAttribute("data-outcome-status", "observed_ended");
+
+    await user.click(await screen.findByTestId("remediation-close-button"));
+
+    await waitFor(() => {
+      expect(mockOverview).toHaveBeenCalledTimes(2);
+      expect(mockPGAdvisor).toHaveBeenCalledTimes(2);
+    });
+    expect(
+      screen.queryByTestId("pg-advisor-idle-terminate-btn-48210"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("pg-advisor-idle-in-tx-empty"),
     ).toBeInTheDocument();
   });
 });

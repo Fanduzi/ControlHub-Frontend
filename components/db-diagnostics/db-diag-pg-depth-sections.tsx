@@ -31,7 +31,7 @@ import type {
   PGMaintenanceSeverity,
   PGXIDHealthSummary,
 } from "@/types/db-diagnostics";
-import { formatSec } from "./db-diag-badges";
+import { formatSec, hasValidPgSessionIdentity } from "./db-diag-badges";
 
 function normalizeStatusSeverity(status: string | null | undefined): PGMaintenanceSeverity {
   const normalized = (status ?? "").trim().toLowerCase();
@@ -266,18 +266,20 @@ export function PGIdleInTxSection({
   isRedactedByScope,
   canHardTerminate,
   remediationAvailable,
+  refreshing = false,
   onTerminateSession,
 }: {
   summary: PGIdleInTxSummary;
   isRedactedByScope: boolean;
   canHardTerminate: boolean;
   remediationAvailable: boolean;
+  refreshing?: boolean;
   onTerminateSession: (session: PGIdleInTxSessionItem) => void;
 }) {
   const t = useTranslations("dbDiagnostics.insights.pgMaintenance");
   const severity = normalizeStatusSeverity(summary.status);
   const sessions = Array.isArray(summary.sessions) ? summary.sessions : [];
-  const canTerminate = canHardTerminate && remediationAvailable;
+  const canTerminate = canHardTerminate && remediationAvailable && !refreshing;
 
   return (
     <section
@@ -371,13 +373,22 @@ export function PGIdleInTxSection({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {sessions.map((sess) => {
-                const rowKey = `${sess.pid}:${sess.backendStart}`;
+              {sessions.map((sess, idx) => {
+                const rowKey = `${sess.pid}:${sess.backendStart}:${idx}`;
+                const hasValidIdentity = hasValidPgSessionIdentity(
+                  sess.pid,
+                  sess.backendStart,
+                );
+                const rowCanTerminate = canTerminate && hasValidIdentity;
                 const disabledHint = !canHardTerminate
                   ? t("idleInTx.adminOnlyTerminateHint")
                   : !remediationAvailable
                     ? t("idleInTx.remediationUnavailableHint")
-                    : undefined;
+                    : !hasValidIdentity
+                      ? t("idleInTx.missingIdentityHint")
+                      : refreshing
+                        ? t("refreshing")
+                        : undefined;
                 return (
                   <TableRow
                     key={rowKey}
@@ -398,6 +409,11 @@ export function PGIdleInTxSection({
                       <div className="font-mono text-[11px] text-muted-foreground">
                         {sess.applicationName || "—"}
                       </div>
+                      {sess.dbName?.trim() ? (
+                        <div className="font-mono text-[11px] text-muted-foreground">
+                          {sess.dbName.trim()}
+                        </div>
+                      ) : null}
                     </TableCell>
                     <TableCell className="text-xs">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -433,7 +449,7 @@ export function PGIdleInTxSection({
                         size="sm"
                         variant="outline"
                         data-testid={`pg-advisor-idle-terminate-btn-${sess.pid}`}
-                        disabled={!canTerminate}
+                        disabled={!rowCanTerminate}
                         title={disabledHint}
                         onClick={() => onTerminateSession(sess)}
                         className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"

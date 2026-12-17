@@ -115,7 +115,12 @@ export function navigateWorksheetRelated(
           // never a re-POST, never a fresh key. A client_execution_id_conflict
           // instead stops right here as the explicit error above.
           rt.patch(worksheetId, {
-            cancellation: { phase: "requested", key: attempt.key, database: attempt.database },
+            cancellation: {
+              phase: "requested",
+              key: attempt.key,
+              database: attempt.database,
+              reason: "duplicate_submission",
+            },
           });
           void rt.probeExecutionState(
             worksheetId,

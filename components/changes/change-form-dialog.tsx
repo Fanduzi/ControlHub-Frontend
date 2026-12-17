@@ -88,6 +88,7 @@ export type ChangeFormInitialDraft = {
   executionMode?: SQLExecMode;
   repackTarget?: string;
   database?: string;
+  inventoryLabel?: string;
   schema?: string;
   sql?: string;
   resourceId?: number;
@@ -159,7 +160,9 @@ export function ChangeFormDialog({
   const [rollbackPlan, setRollbackPlan] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [repackDraftInvalidated, setRepackDraftInvalidated] = useState(false);
   const openTokenRef = useRef(0);
+  const initialRepackDescriptionRef = useRef("");
   const userTouchedExecKindRef = useRef(false);
   const userTouchedStartRef = useRef(false);
   const userTouchedEndRef = useRef(false);
@@ -182,6 +185,8 @@ export function ChangeFormDialog({
     setResolvingResourceId(null);
     setUnresolvedResourceId(null);
     setDraftDescriptionTruncated(false);
+    setRepackDraftInvalidated(false);
+    initialRepackDescriptionRef.current = "";
     if (!open) return;
     setFormError(null);
     if (editing) {
@@ -216,6 +221,7 @@ export function ChangeFormDialog({
         : { text: "", truncated: false, originalLength: 0 };
       setTitle(initialDraft?.title ?? "");
       setDescription(boundedDesc.text);
+      initialRepackDescriptionRef.current = boundedDesc.text.trim();
       setDraftDescriptionTruncated(
         Boolean(initialDraft?.descriptionTruncated || boundedDesc.truncated),
       );
@@ -394,6 +400,24 @@ export function ChangeFormDialog({
     !isResolvingSelectedResource &&
     unresolvedResourceId === resourceId;
 
+  const hasInitialRepackDraft =
+    !editing && initialDraft?.executionMode === "pg_repack";
+  const initialRepackResourceId =
+    typeof initialDraft?.resourceId === "number" &&
+    Number.isSafeInteger(initialDraft.resourceId) &&
+    initialDraft.resourceId > 0
+      ? initialDraft.resourceId
+      : null;
+  const isPgRepackDraftActive =
+    hasInitialRepackDraft &&
+    !repackDraftInvalidated &&
+    executionKind === "managed_sql" &&
+    changeType === "database_ddl" &&
+    initialRepackResourceId !== null &&
+    resourceId === String(initialRepackResourceId) &&
+    Boolean(initialDraft?.repackTarget?.trim()) &&
+    description.trim() === initialRepackDescriptionRef.current;
+
   function handleDialogOpenChange(
     nextOpen: boolean,
     eventDetails?: { cancel?: () => void },
@@ -505,9 +529,8 @@ export function ChangeFormDialog({
         });
         if (openTokenRef.current !== attemptToken) return;
         const preserveRepackDraft =
-          submitExecutionKind === "managed_sql" &&
-          changeType === "database_ddl" &&
-          initialDraft?.executionMode === "pg_repack";
+          isPgRepackDraftActive &&
+          created.resourceId === initialRepackResourceId;
         onSaved(created, "created", {
           executionKind: submitExecutionKind,
           ...(preserveRepackDraft
@@ -668,9 +691,7 @@ export function ChangeFormDialog({
                   {t("managedSqlDraftHint")}
                 </p>
               ) : null}
-              {executionKind === "managed_sql" &&
-              initialDraft?.executionMode === "pg_repack" &&
-              initialDraft.repackTarget ? (
+              {isPgRepackDraftActive && initialDraft?.repackTarget ? (
                 <p
                   data-testid="change-pg-repack-draft-notice"
                   className="rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[11px] text-cyan-900 dark:text-cyan-200"
@@ -678,6 +699,34 @@ export function ChangeFormDialog({
                   {t("pgRepackDraftNotice", {
                     target: initialDraft.repackTarget,
                   })}
+                </p>
+              ) : hasInitialRepackDraft && executionKind === "managed_sql" ? (
+                <p
+                  data-testid="change-pg-repack-draft-cleared-notice"
+                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+                >
+                  {t("pgRepackDraftClearedNotice")}
+                </p>
+              ) : null}
+              {executionKind === "manual" &&
+              (initialDraft?.database || initialDraft?.inventoryLabel) ? (
+                <p
+                  data-testid="change-manual-db-context-notice"
+                  className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+                >
+                  {initialDraft.database
+                    ? initialDraft.inventoryLabel &&
+                      initialDraft.inventoryLabel !== initialDraft.database
+                      ? t("manualCatalogDbWithResourceNotice", {
+                          database: initialDraft.database,
+                          resource: initialDraft.inventoryLabel,
+                        })
+                      : t("manualCatalogDbNotice", {
+                          database: initialDraft.database,
+                        })
+                    : t("manualCatalogDbUnknownNotice", {
+                        resource: initialDraft.inventoryLabel ?? "",
+                      })}
                 </p>
               ) : null}
             </div>
@@ -713,7 +762,16 @@ export function ChangeFormDialog({
               id="change-description"
               data-testid="change-description-input"
               value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              onChange={(e) => {
+                const nextDescription = e.target.value;
+                setDescription(nextDescription);
+                if (
+                  hasInitialRepackDraft &&
+                  nextDescription.trim() !== initialRepackDescriptionRef.current
+                ) {
+                  setRepackDraftInvalidated(true);
+                }
+              }}
               placeholder={t("placeholders.description")}
               rows={3}
               disabled={submitting}
@@ -745,6 +803,9 @@ export function ChangeFormDialog({
                       ) {
                         setResourceId("");
                         setSelectedResourceRecord(null);
+                        if (hasInitialRepackDraft) {
+                          setRepackDraftInvalidated(true);
+                        }
                       }
                     }
                   }}
@@ -894,6 +955,9 @@ export function ChangeFormDialog({
                               onSelect={() => {
                                 setResourceId("");
                                 setSelectedResourceRecord(null);
+                                if (hasInitialRepackDraft) {
+                                  setRepackDraftInvalidated(true);
+                                }
                                 setResourcePickerOpen(false);
                               }}
                             >
@@ -915,7 +979,15 @@ export function ChangeFormDialog({
                                 value={String(res.id)}
                                 data-testid={`change-resource-option-${res.id}`}
                                 onSelect={() => {
-                                  setResourceId(String(res.id));
+                                  const nextResourceId = String(res.id);
+                                  if (
+                                    hasInitialRepackDraft &&
+                                    nextResourceId !==
+                                      String(initialRepackResourceId ?? "")
+                                  ) {
+                                    setRepackDraftInvalidated(true);
+                                  }
+                                  setResourceId(nextResourceId);
                                   setSelectedResourceRecord(res);
                                   if (!scopeEnvironmentId && res.environmentId) {
                                     setScopeEnvironmentId(
@@ -966,6 +1038,9 @@ export function ChangeFormDialog({
                         setSelectedResourceRecord(null);
                         setResolvingResourceId(null);
                         setUnresolvedResourceId(null);
+                        if (hasInitialRepackDraft) {
+                          setRepackDraftInvalidated(true);
+                        }
                       }}
                     >
                       <X className="size-3.5" aria-hidden />

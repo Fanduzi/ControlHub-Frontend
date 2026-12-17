@@ -260,19 +260,13 @@ export function SqlExecLiveConsole({
   const orphan = execution?.recoveryCoords?.orphanGuidance ?? null;
   const coords = execution?.recoveryCoords ?? null;
   const isPgRepackExecution = execution?.executionMode === "pg_repack";
-  const stepPgRepackVersion = execution?.steps?.reduce<string | null>(
-    (found, step) => {
-      if (found) return found;
-      const v = step.telemetry?.pgRepackVersion;
-      return typeof v === "string" && v.trim() ? v.trim() : null;
-    },
-    null,
-  );
-  const livePgRepackVersion =
-    execution?.pgRepackVersion?.trim() ||
-    execution?.runnerToolVersions?.pgRepackVersion?.trim() ||
-    stepPgRepackVersion ||
-    null;
+  const livePgRepackVersion = isPgRepackExecution
+    ? (execution?.runnerToolVersion?.trim() || null)
+    : null;
+  const exactPgRepackBounds =
+    isPgRepackExecution && executionPlan
+      ? (executionPlan.bounds.pgRepackOptions ?? null)
+      : null;
 
   return (
     <div
@@ -405,7 +399,9 @@ export function SqlExecLiveConsole({
                   data-testid="sql-exec-pg-repack-version-badge"
                   className="font-mono text-[10px]"
                 >
-                  pg_repack {livePgRepackVersion}
+                  {livePgRepackVersion.startsWith("pg_repack")
+                    ? livePgRepackVersion
+                    : `pg_repack ${livePgRepackVersion}`}
                 </Badge>
               ) : null}
               {execution.runnerId ? (
@@ -422,26 +418,56 @@ export function SqlExecLiveConsole({
             {isPgRepackExecution ? (
               <div
                 data-testid="sql-exec-pg-repack-summary"
-                className="flex flex-wrap items-center gap-2 rounded border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
               >
-                <span>
-                  {tPlan("boundsSummaryPgRepack", {
-                    waitTimeout:
-                      activePlan?.bounds.pgRepackOptions?.waitTimeoutSec ?? 60,
-                    jobs: activePlan?.bounds.pgRepackOptions?.jobs ?? 1,
-                    scope: activePlan?.bounds.pgRepackOptions?.onlyIndexes
-                      ? tPlan("repackScopeOnlyIndexes")
-                      : tPlan("repackScopeTableAndIndexes"),
-                  })}
-                </span>
-                <Badge
-                  variant="outline"
-                  data-testid="sql-exec-live-repack-no-kill-badge"
-                  className="gap-1 border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-800 dark:text-emerald-300"
-                >
-                  <Lock className="size-3" aria-hidden />
-                  {tPlan("repackNoKillBackendLockedBadge")}
-                </Badge>
+                {exactPgRepackBounds ? (
+                  <>
+                    <span data-testid="sql-exec-pg-repack-bounds-text">
+                      {tPlan("boundsSummaryPgRepack", {
+                        waitTimeout: exactPgRepackBounds.waitTimeoutSec,
+                        jobs: exactPgRepackBounds.jobs,
+                        scope: exactPgRepackBounds.onlyIndexes
+                          ? tPlan("repackScopeOnlyIndexes")
+                          : tPlan("repackScopeTableAndIndexes"),
+                      })}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      data-testid="sql-exec-live-repack-no-kill-badge"
+                      className="gap-1 border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-800 dark:text-emerald-300"
+                    >
+                      <Lock className="size-3" aria-hidden />
+                      {tPlan("repackNoKillBackendLockedBadge")}
+                    </Badge>
+                  </>
+                ) : plansLoading ? (
+                  <span
+                    data-testid="sql-exec-pg-repack-bounds-loading"
+                    className="font-sans text-muted-foreground"
+                  >
+                    {t("pgRepackPlanLoading", { planId: execution.planId })}
+                  </span>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 font-sans text-amber-900 dark:text-amber-200">
+                    <span data-testid="sql-exec-pg-repack-bounds-unavailable">
+                      {t("pgRepackPlanUnavailable", {
+                        planId: execution.planId,
+                      })}
+                    </span>
+                    {onRefetchPlans ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-testid="sql-exec-refresh-repack-plan-button"
+                        onClick={onRefetchPlans}
+                      >
+                        <RefreshCw className="mr-1 size-3" aria-hidden />
+                        {t("refreshPlansButton")}
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
               </div>
             ) : null}
 

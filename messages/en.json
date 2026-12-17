@@ -5774,7 +5774,11 @@
       "createDraft": "Create draft",
       "saveChanges": "Save draft",
       "saving": "Saving...",
-      "pgRepackDraftNotice": "Prefilled PostgreSQL pg_repack online compaction draft (target: {target}); creating this change will prefill execution plan compilation."
+      "pgRepackDraftNotice": "Prefilled PostgreSQL pg_repack online compaction draft (target: {target}); creating this change will prefill execution plan compilation.",
+      "pgRepackDraftClearedNotice": "Prefilled pg_repack target binding was cleared because the target resource, change type, or SQL directive changed. Reconfirm target parameters in the execution plan card.",
+      "manualCatalogDbWithResourceNotice": "Target PostgreSQL database: {database} (inventory resource: {resource})",
+      "manualCatalogDbNotice": "Target PostgreSQL database: {database}",
+      "manualCatalogDbUnknownNotice": "Target PostgreSQL database is unknown for inventory resource {resource} — verify the exact database before running manually."
     },
     "detail": {
       "loadingTitle": "Change request",
@@ -7812,7 +7816,8 @@
         "failedTitle": "Remediation failed",
         "staleHint": "The live session identity changed before the signal could be sent. Close this dialog and refresh live diagnostics for a fresh observation handle.",
         "notFoundHint": "The session had already exited before signaling.",
-        "handleInvalidHint": "The single-use observation handle expired or was already consumed. Refresh live diagnostics to capture a new handle."
+        "handleInvalidHint": "The single-use observation handle expired or was already consumed. Refresh live diagnostics to capture a new handle.",
+        "pgIdentityInvalidHint": "PostgreSQL session identity is incomplete (requires a positive PID and valid backend start timestamp). Refresh live diagnostics before retrying."
       },
       "statuses": {
         "intent_committed": "Intent Committed",
@@ -7823,7 +7828,9 @@
         "failed": "Failed",
         "unknown": "Unknown (Indeterminate)"
       },
-      "backendStart": "Backend start"
+      "backendStart": "Backend start",
+      "unknownDatabase": "Unknown database",
+      "inventoryResource": "Inventory resource"
     },
     "replication": {
       "title": "Replication, Topology & Backup Coverage",
@@ -8025,6 +8032,7 @@
         },
         "freezeVacuumChangeTitle": "PostgreSQL Wraparound Maintenance: VACUUM (FREEZE, ANALYZE) {table}",
         "repackChangeTitle": "PostgreSQL Online Compaction: pg_repack {table}",
+        "catalogDatabaseBadge": "Catalog DB: {database}",
         "xidRadar": {
           "title": "XID / MultiXact Wraparound Radar",
           "description": "Monitors Transaction ID (XID) and MultiXact ID wraparound ratios so freeze maintenance is scheduled ahead of emergency autovacuum.",
@@ -8056,6 +8064,7 @@
           "terminateButton": "Terminate (pg_terminate_backend)",
           "adminOnlyTerminateHint": "Only Global Administrators can execute pg_terminate_backend session termination.",
           "remediationUnavailableHint": "No active remediation credential is configured for this target.",
+          "missingIdentityHint": "Session is missing a valid positive PID or backend start timestamp; termination is disabled.",
           "columns": {
             "pid": "PID / Backend Start",
             "userApp": "User / Application",
@@ -8527,6 +8536,8 @@
       "admitButton": "Execute Plan (Step-Up TOTP)",
       "approvedPlanLoading": "Loading approved execution plan #{planId} before execution admission...",
       "approvedPlanMissing": "Approved execution plan #{planId} is not yet in the loaded plan list. Refresh plans before admitting execution.",
+      "pgRepackPlanLoading": "Loading pg_repack execution plan #{planId} bounds...",
+      "pgRepackPlanUnavailable": "Execution plan #{planId} bounds are unavailable in the loaded plan list.",
       "refreshPlansButton": "Refresh Plans",
       "waitingApprovalNotice": "Submit and obtain two-person approval for the latest compiled plan before admitting execution.",
       "pollingActive": "Auto-polling live execution state",

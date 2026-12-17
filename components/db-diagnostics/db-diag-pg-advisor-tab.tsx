@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Check,
@@ -41,9 +42,13 @@ import { formatDateTime } from "@/lib/format";
 import { useRouter } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
-import { getDatabasePGMaintenanceAdvisor } from "@/services/db-diagnostics";
+import {
+  dbDiagnosticsQueryKeys,
+  getDatabasePGMaintenanceAdvisor,
+} from "@/services/db-diagnostics";
 import type {
   DBDiagSessionItem,
+  DBRemediationAction,
   PGFreezeAgeTableItem,
   PGIdleInTxSessionItem,
   PGMaintenanceAdvisorResponse,
@@ -52,6 +57,10 @@ import type {
   PGTableMaintenanceItem,
   PGUnusedIndexItem,
 } from "@/types/db-diagnostics";
+import {
+  areRfc3339NanoInstantsEqual,
+  hasValidPgSessionIdentity,
+} from "./db-diag-badges";
 import {
   PGFreezeAgeTablesSection,
   PGIdleInTxSection,
@@ -144,6 +153,20 @@ function severityToneClass(severity: PGMaintenanceSeverity): string {
   }
 }
 
+function normalizeAdvisorResponse(
+  resp: PGMaintenanceAdvisorResponse,
+): PGMaintenanceAdvisorResponse {
+  return {
+    ...resp,
+    detailRedactedByScope: Boolean(resp.detailRedactedByScope),
+    tables: Array.isArray(resp.tables) ? resp.tables : [],
+    unusedIndexes: Array.isArray(resp.unusedIndexes) ? resp.unusedIndexes : [],
+    seqScanHotspots: Array.isArray(resp.seqScanHotspots)
+      ? resp.seqScanHotspots
+      : [],
+  };
+}
+
 export function DBDiagPGAdvisorTab({
   resourceId,
   targetGeneration,
@@ -160,95 +183,103 @@ export function DBDiagPGAdvisorTab({
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const router = useRouter();
+  const queryClient = useQueryClient();
   const session = useOperatorSession();
 
   const operatorScope = deriveOperatorStorageScope(session.identity);
+  const actorUserId = session.identity?.userId ?? null;
   const role = session.loading ? null : (session.identity?.role ?? null);
   const effectiveCanCreateChange =
     canCreateChange ?? (role === "admin" || role === "editor");
   const effectiveCanHardTerminate = canHardTerminate ?? role === "admin";
 
-  const [advisor, setAdvisor] = useState<PGMaintenanceAdvisorResponse | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<unknown>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
-  const [localRemediationSession, setLocalRemediationSession] =
-    useState<DBDiagSessionItem | null>(null);
+  const [localRemediationState, setLocalRemediationState] = useState<{
+    actorUserId: number | null;
+    resourceId: number;
+    targetGeneration: number | undefined;
+    session: DBDiagSessionItem;
+    completedAction: DBRemediationAction | null;
+  } | null>(null);
 
-  const requestGenRef = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevTargetGenRef = useRef<number | undefined>(targetGeneration);
 
-  const loadAdvisor = useCallback(
-    async (mode: "initial" | "refresh") => {
-      requestGenRef.current += 1;
-      const gen = requestGenRef.current;
-
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      setError(null);
-      setHandoffError(null);
-      if (mode === "initial") {
-        setAdvisor(null);
-        setLoading(true);
-        setRefreshing(false);
-      } else {
-        setRefreshing(true);
-      }
-
-      try {
-        const resp = await getDatabasePGMaintenanceAdvisor(resourceId, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || gen !== requestGenRef.current) {
-          return;
-        }
-        setAdvisor({
-          ...resp,
-          detailRedactedByScope: Boolean(resp.detailRedactedByScope),
-          tables: Array.isArray(resp.tables) ? resp.tables : [],
-          unusedIndexes: Array.isArray(resp.unusedIndexes)
-            ? resp.unusedIndexes
-            : [],
-          seqScanHotspots: Array.isArray(resp.seqScanHotspots)
-            ? resp.seqScanHotspots
-            : [],
-        });
-        setError(null);
-      } catch (err) {
-        if (controller.signal.aborted || gen !== requestGenRef.current) {
-          return;
-        }
-        if (isHardRefusalError(err)) {
-          setAdvisor(null);
-        }
-        setError(err);
-      } finally {
-        if (!controller.signal.aborted && gen === requestGenRef.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [resourceId],
-  );
+  const advisorQuery = useQuery({
+    queryKey: dbDiagnosticsQueryKeys.pgMaintenanceAdvisor(resourceId),
+    queryFn: async ({ signal }) =>
+      normalizeAdvisorResponse(
+        await getDatabasePGMaintenanceAdvisor(resourceId, { signal }),
+      ),
+    retry: false,
+    staleTime: 0,
+  });
 
   useEffect(() => {
-    void loadAdvisor("initial");
     return () => {
-      requestGenRef.current += 1;
-      abortRef.current?.abort();
+      void queryClient.cancelQueries({
+        queryKey: dbDiagnosticsQueryKeys.pgMaintenanceAdvisor(resourceId),
+      });
+    };
+  }, [queryClient, resourceId]);
+
+  useEffect(() => {
+    if (prevTargetGenRef.current !== targetGeneration) {
+      prevTargetGenRef.current = targetGeneration;
+      setHandoffError(null);
+      void advisorQuery.refetch();
+    }
+  }, [targetGeneration, advisorQuery]);
+
+  useEffect(() => {
+    return () => {
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current);
       }
     };
-  }, [loadAdvisor, targetGeneration]);
+  }, []);
+
+  const error = advisorQuery.isError ? advisorQuery.error : null;
+  const advisor =
+    error && isHardRefusalError(error) ? null : (advisorQuery.data ?? null);
+  const loading = advisorQuery.isPending;
+  const refreshing = advisorQuery.isFetching && !advisorQuery.isPending;
+
+  const isRedactedByScope =
+    overviewRedactedByScope || advisor?.detailRedactedByScope === true;
+
+  const isLocalRemediationValid = (() => {
+    if (!localRemediationState) return false;
+    if (localRemediationState.completedAction !== null) {
+      return (
+        localRemediationState.resourceId === resourceId &&
+        localRemediationState.actorUserId === actorUserId
+      );
+    }
+    if (localRemediationState.resourceId !== resourceId) return false;
+    if (localRemediationState.actorUserId !== actorUserId) return false;
+    if (localRemediationState.targetGeneration !== targetGeneration) {
+      return false;
+    }
+    if (
+      isRedactedByScope ||
+      !remediationAvailable ||
+      !effectiveCanHardTerminate
+    ) {
+      return false;
+    }
+    return true;
+  })();
+
+  useEffect(() => {
+    if (localRemediationState && !isLocalRemediationValid) {
+      setLocalRemediationState(null);
+    }
+  }, [localRemediationState, isLocalRemediationValid]);
+
+  const catalogDatabase = advisor?.catalogDatabase?.trim() || null;
+  const inventoryLabel = advisor?.databaseName?.trim() || null;
 
   async function handleCopySql(key: string, sql: string) {
     const ok = await copyToClipboard(sql);
@@ -268,7 +299,8 @@ export function DBDiagPGAdvisorTab({
     const fqTable = `${item.schemaName}.${item.tableName}`;
     const saved = savePendingChangeSql(item.suggestedSql, operatorScope, {
       targetId: resourceId,
-      database: advisor?.databaseName || null,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("vacuumChangeTitle", { table: fqTable }),
       executionKind: "manual",
     });
@@ -288,7 +320,8 @@ export function DBDiagPGAdvisorTab({
       `VACUUM (FREEZE, ANALYZE) ${quotePgIdentifier(item.schemaName)}.${quotePgIdentifier(item.tableName)};`;
     const saved = savePendingChangeSql(sql, operatorScope, {
       targetId: resourceId,
-      database: advisor?.databaseName || null,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("freezeVacuumChangeTitle", { table: fqTable }),
       executionKind: "manual",
     });
@@ -309,7 +342,8 @@ export function DBDiagPGAdvisorTab({
     const sql = `REPACK TABLE ${target};`;
     const saved = savePendingChangeSql(sql, operatorScope, {
       targetId: resourceId,
-      database: advisor?.databaseName || null,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
       schema: item.schemaName || null,
       title: t("repackChangeTitle", { table: fqTable }),
       executionKind: "managed_sql",
@@ -325,28 +359,24 @@ export function DBDiagPGAdvisorTab({
   }
 
   function handleTerminateIdleInTxSession(item: PGIdleInTxSessionItem) {
-    if (!effectiveCanHardTerminate || !remediationAvailable) return;
+    if (!effectiveCanHardTerminate || !remediationAvailable || refreshing) return;
+    if (!hasValidPgSessionIdentity(item.pid, item.backendStart)) return;
+
     const pidStr = String(item.pid);
-    const targetBackendStartMs = item.backendStart
-      ? Date.parse(item.backendStart)
-      : Number.NaN;
+    const exactMatches = overviewSessions.filter(
+      (s) =>
+        s.sessionId === pidStr &&
+        areRfc3339NanoInstantsEqual(item.backendStart, s.backendStart),
+    );
     const matchedOverviewSession =
-      overviewSessions.find((s) => {
-        if (s.sessionId !== pidStr) return false;
-        if (!item.backendStart || !s.backendStart) return true;
-        if (s.backendStart === item.backendStart) return true;
-        const overviewMs = Date.parse(s.backendStart);
-        return (
-          Number.isFinite(targetBackendStartMs) &&
-          Number.isFinite(overviewMs) &&
-          overviewMs === targetBackendStartMs
-        );
-      }) ?? null;
+      exactMatches.length === 1 ? exactMatches[0]! : null;
 
     const resolvedHandle =
       item.observationHandle?.trim() ||
       matchedOverviewSession?.observationHandle?.trim() ||
       null;
+    const resolvedSessionDbName =
+      item.dbName?.trim() || matchedOverviewSession?.dbName?.trim() || "";
 
     const targetSession: DBDiagSessionItem = {
       ...(matchedOverviewSession ?? {
@@ -354,7 +384,7 @@ export function DBDiagPGAdvisorTab({
         threadId: null,
         dbUser: item.usename,
         host: "",
-        dbName: advisor?.databaseName ?? "",
+        dbName: resolvedSessionDbName,
         command: "idle in transaction",
         state: item.state,
         timeSec: item.idleDurationSec,
@@ -378,9 +408,9 @@ export function DBDiagPGAdvisorTab({
       dbUser: item.usename || matchedOverviewSession?.dbUser || "",
       applicationName:
         item.applicationName || matchedOverviewSession?.applicationName,
-      dbName: advisor?.databaseName || matchedOverviewSession?.dbName || "",
+      dbName: resolvedSessionDbName,
       state: item.state || matchedOverviewSession?.state || "",
-      backendStart: item.backendStart || matchedOverviewSession?.backendStart,
+      backendStart: item.backendStart.trim(),
       timeSec: item.idleDurationSec,
       trxAgeSec: item.xactDurationSec,
       observationHandle: resolvedHandle,
@@ -389,7 +419,13 @@ export function DBDiagPGAdvisorTab({
     if (onRemediate) {
       onRemediate(targetSession, "hard");
     } else {
-      setLocalRemediationSession(targetSession);
+      setLocalRemediationState({
+        actorUserId,
+        resourceId,
+        targetGeneration,
+        session: targetSession,
+        completedAction: null,
+      });
     }
   }
 
@@ -398,7 +434,8 @@ export function DBDiagPGAdvisorTab({
     const fqTable = `${item.schemaName}.${item.tableName}`;
     const saved = savePendingChangeSql(item.suggestedSql, operatorScope, {
       targetId: resourceId,
-      database: advisor?.databaseName || null,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("dropIndexChangeTitle", {
         index: item.indexName,
         table: fqTable,
@@ -495,7 +532,10 @@ export function DBDiagPGAdvisorTab({
             size="sm"
             variant="outline"
             data-testid="pg-advisor-retry-btn"
-            onClick={() => void loadAdvisor("initial")}
+            onClick={() => {
+              setHandoffError(null);
+              void advisorQuery.refetch();
+            }}
           >
             <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
             {t("retry")}
@@ -511,8 +551,6 @@ export function DBDiagPGAdvisorTab({
 
   const bloatAlertCount =
     advisor.summary.bloatWarningCount + advisor.summary.bloatCriticalCount;
-  const isRedactedByScope =
-    overviewRedactedByScope || advisor.detailRedactedByScope === true;
 
   return (
     <div
@@ -537,6 +575,15 @@ export function DBDiagPGAdvisorTab({
               {advisor.databaseName}
             </Badge>
           ) : null}
+          {catalogDatabase && catalogDatabase !== inventoryLabel ? (
+            <Badge
+              variant="secondary"
+              data-testid="pg-advisor-catalog-database-badge"
+              className="gap-1 font-mono text-[11px]"
+            >
+              {t("catalogDatabaseBadge", { database: catalogDatabase })}
+            </Badge>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <span className="tabular-nums">
@@ -550,7 +597,10 @@ export function DBDiagPGAdvisorTab({
             size="sm"
             data-testid="pg-advisor-refresh-btn"
             disabled={refreshing}
-            onClick={() => void loadAdvisor("refresh")}
+            onClick={() => {
+              setHandoffError(null);
+              void advisorQuery.refetch();
+            }}
           >
             <RefreshCw
               className={cn("mr-1.5 size-3.5", refreshing && "animate-spin")}
@@ -576,7 +626,10 @@ export function DBDiagPGAdvisorTab({
             size="sm"
             variant="outline"
             data-testid="pg-advisor-retry-btn"
-            onClick={() => void loadAdvisor("refresh")}
+            onClick={() => {
+              setHandoffError(null);
+              void advisorQuery.refetch();
+            }}
           >
             {t("retry")}
           </Button>
@@ -676,6 +729,7 @@ export function DBDiagPGAdvisorTab({
           isRedactedByScope={isRedactedByScope}
           canHardTerminate={effectiveCanHardTerminate}
           remediationAvailable={remediationAvailable}
+          refreshing={refreshing}
           onTerminateSession={handleTerminateIdleInTxSession}
         />
       ) : null}
@@ -1119,20 +1173,26 @@ export function DBDiagPGAdvisorTab({
         </>
       )}
 
-      {!onRemediate && localRemediationSession ? (
+      {!onRemediate && localRemediationState && isLocalRemediationValid ? (
         <DBDiagRemediationModal
           open
           onOpenChange={(nextOpen) => {
-            if (!nextOpen) setLocalRemediationSession(null);
+            if (!nextOpen) setLocalRemediationState(null);
           }}
           resourceId={resourceId}
+          resourceName={inventoryLabel}
           engine="postgresql"
           environmentTier={environmentTier}
-          session={localRemediationSession}
+          session={localRemediationState.session}
           initialMode="hard"
           isAdmin={effectiveCanHardTerminate}
-          onCompleted={() => {
-            void loadAdvisor("refresh");
+          onCompleted={(action) => {
+            setLocalRemediationState((prev) =>
+              prev ? { ...prev, completedAction: action } : null,
+            );
+            void queryClient.invalidateQueries({
+              queryKey: dbDiagnosticsQueryKeys.pgMaintenanceAdvisor(resourceId),
+            });
           }}
         />
       ) : null}

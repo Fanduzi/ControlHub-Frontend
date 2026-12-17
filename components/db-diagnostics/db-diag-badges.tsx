@@ -217,3 +217,112 @@ export function generateRemediationIdempotencyKey(resourceId: number): string {
   const randomPart = Math.random().toString(36).slice(2, 12);
   return `rem-${resourceId}-${Date.now()}-${randomPart}`.slice(0, 64);
 }
+
+export type Rfc3339NanoInstant = {
+  readonly epochSec: number;
+  readonly nanos: number;
+};
+
+const RFC3339_NANO_RE =
+  /^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?([Zz]|([+-])(\d{2}):(\d{2}))$/;
+
+/**
+ * Parses an RFC3339 / RFC3339Nano timestamp into exact UTC epoch seconds +
+ * 9-digit nanoseconds without truncating sub-millisecond precision (unlike Date.parse).
+ */
+export function parseRfc3339NanoInstant(
+  value: string | null | undefined,
+): Rfc3339NanoInstant | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const match = RFC3339_NANO_RE.exec(trimmed);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  const frac = match[7] ?? "";
+  const tz = match[8]!;
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second);
+  if (!Number.isFinite(utcMs)) return null;
+  const check = new Date(utcMs);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day ||
+    check.getUTCHours() !== hour ||
+    check.getUTCMinutes() !== minute ||
+    check.getUTCSeconds() !== second
+  ) {
+    return null;
+  }
+
+  let offsetSec = 0;
+  if (tz !== "Z" && tz !== "z") {
+    const sign = match[9] === "-" ? -1 : 1;
+    const tzHour = Number(match[10]);
+    const tzMin = Number(match[11]);
+    if (tzHour > 23 || tzMin > 59) return null;
+    offsetSec = sign * (tzHour * 3600 + tzMin * 60);
+  }
+
+  const epochSec = Math.floor(utcMs / 1000) - offsetSec;
+  const nanos = frac ? Number(frac.padEnd(9, "0")) : 0;
+  if (!Number.isSafeInteger(epochSec) || !Number.isSafeInteger(nanos)) {
+    return null;
+  }
+  return { epochSec, nanos };
+}
+
+export function areRfc3339NanoInstantsEqual(
+  a: string | null | undefined,
+  b: string | null | undefined,
+): boolean {
+  const parsedA = parseRfc3339NanoInstant(a);
+  const parsedB = parseRfc3339NanoInstant(b);
+  if (!parsedA || !parsedB) return false;
+  return (
+    parsedA.epochSec === parsedB.epochSec && parsedA.nanos === parsedB.nanos
+  );
+}
+
+export function isValidPositivePgPid(
+  value: number | string | null | undefined,
+): boolean {
+  if (typeof value === "number") {
+    return Number.isSafeInteger(value) && value > 0;
+  }
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!/^[1-9]\d*$/.test(trimmed)) return false;
+    const parsed = Number(trimmed);
+    return Number.isSafeInteger(parsed) && parsed > 0;
+  }
+  return false;
+}
+
+export function hasValidPgSessionIdentity(
+  pid: number | string | null | undefined,
+  backendStart: string | null | undefined,
+): boolean {
+  return (
+    isValidPositivePgPid(pid) && parseRfc3339NanoInstant(backendStart) !== null
+  );
+}

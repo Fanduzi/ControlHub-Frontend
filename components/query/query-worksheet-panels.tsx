@@ -358,6 +358,17 @@ export function ReadyWorksheet({
         pgDatabaseUnselected={engine === "postgresql" && activeDatabase === null}
       />
 
+      {cancellation.phase !== "idle" &&
+      cancellation.reason === "duplicate_submission" ? (
+        <div
+          role="status"
+          data-testid="duplicate-execution-notice"
+          className="flex flex-wrap items-center gap-2 border-b border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-950 dark:text-amber-200"
+        >
+          <span>{t("error.execution_already_exists")}</span>
+        </div>
+      ) : null}
+
       {cancellation.phase === "resolved" ? (
         <div
           role="status"

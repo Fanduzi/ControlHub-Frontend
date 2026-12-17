@@ -171,25 +171,55 @@ export function ChangesPage() {
     if (canMutate) {
       setEditingChange(null);
       if (pending) {
-        const changeType = inferSqlChangeType(pending.sql);
-        const bounded = boundChangeDescriptionDraft(pending.sql);
         const isPgRepackDraft =
           pending.changeMeta?.executionMode === "pg_repack";
+        const resolvedExecutionKind =
+          pending.changeMeta?.executionKind ?? "managed_sql";
+        let rawDraftText = pending.sql;
+        if (
+          resolvedExecutionKind === "manual" &&
+          (pending.changeMeta?.database || pending.changeMeta?.inventoryLabel)
+        ) {
+          const headerLines: string[] = [];
+          if (pending.changeMeta.database) {
+            headerLines.push(
+              `-- Target database: ${pending.changeMeta.database}`,
+            );
+          } else {
+            headerLines.push(
+              "-- Target database: (unknown - select target PostgreSQL database explicitly)",
+            );
+          }
+          if (
+            pending.changeMeta.inventoryLabel &&
+            pending.changeMeta.inventoryLabel !== pending.changeMeta.database
+          ) {
+            headerLines.push(
+              `-- Inventory resource: ${pending.changeMeta.inventoryLabel}`,
+            );
+          }
+          rawDraftText = `${headerLines.join("\n")}\n${pending.sql}`;
+        }
+        const bounded = boundChangeDescriptionDraft(rawDraftText);
         setPrefillDraft({
           sql: pending.sql,
           description: bounded.text,
           descriptionTruncated: Boolean(pending.truncated || bounded.truncated),
-          changeType: isPgRepackDraft ? "database_ddl" : changeType,
-          executionKind:
-            pending.changeMeta?.executionKind ?? "managed_sql",
+          changeType: isPgRepackDraft
+            ? "database_ddl"
+            : inferSqlChangeType(pending.sql),
+          executionKind: resolvedExecutionKind,
+          ...(pending.changeMeta?.database
+            ? { database: pending.changeMeta.database }
+            : {}),
+          ...(pending.changeMeta?.inventoryLabel
+            ? { inventoryLabel: pending.changeMeta.inventoryLabel }
+            : {}),
           ...(isPgRepackDraft
             ? {
                 executionMode: "pg_repack",
                 ...(pending.changeMeta?.repackTarget
                   ? { repackTarget: pending.changeMeta.repackTarget }
-                  : {}),
-                ...(pending.changeMeta?.database
-                  ? { database: pending.changeMeta.database }
                   : {}),
                 ...(pending.changeMeta?.schema
                   ? { schema: pending.changeMeta.schema }
@@ -806,7 +836,13 @@ export function ChangesPage() {
             ),
           );
           if (mode === "created" && meta?.executionKind === "managed_sql") {
-            if (meta.executionMode === "pg_repack") {
+            const expectedResourceId = prefillDraft?.resourceId ?? null;
+            if (
+              meta.executionMode === "pg_repack" &&
+              prefillDraft?.executionMode === "pg_repack" &&
+              expectedResourceId !== null &&
+              saved.resourceId === expectedResourceId
+            ) {
               savePendingSqlExecPlanDraft(saved.id, operatorScope, {
                 executionMode: "pg_repack",
                 repackTarget: meta.repackTarget,

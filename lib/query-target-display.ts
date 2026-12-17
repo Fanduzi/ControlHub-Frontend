@@ -478,31 +478,34 @@ export function classifyTargetConnectionReadiness(
     };
   }
 
-  const fallbackState =
-    target.governance.credentialState === "missing_readonly_credential" ||
-    target.governance.credentialState === "missing_metadata"
-      ? "configured_readonly_credential"
-      : target.governance.credentialState;
-
   return {
-    readiness: "ready",
-    credentialState: fallbackState,
-    isReady: true,
+    readiness: "credential_required",
+    credentialState: "secret_missing",
+    isReady: false,
   };
 }
 
 /**
  * Derive governance-panel readiness and credential state directly from
- * `target.connections[]` whenever composite connection rows are present,
- * ensuring the readiness indicator never contradicts the database connections
- * list. Falls back verbatim to target-level fields for non-composite targets.
+ * `target.connections[]` for PostgreSQL composite targets whenever connection
+ * rows are present, ensuring the readiness indicator never contradicts the
+ * database connections list. Retains authoritative target-level worksheet
+ * readiness verbatim for non-PostgreSQL engines (Redis, MongoDB, ClickHouse,
+ * MySQL, TiDB) and non-composite targets.
  */
 export function deriveGovernanceReadinessFromTarget(
   target: QueryTarget,
   activeDatabase?: string | null,
 ): DerivedGovernanceReadiness {
+  const normalizedEngine = (target.connectionContext.engine ?? "")
+    .trim()
+    .toLowerCase();
   const connections = target.connections;
-  if (!Array.isArray(connections) || connections.length === 0) {
+  if (
+    normalizedEngine !== "postgresql" ||
+    !Array.isArray(connections) ||
+    connections.length === 0
+  ) {
     return {
       source: "target",
       readiness: target.readiness,
@@ -540,6 +543,15 @@ export function deriveGovernanceReadinessFromTarget(
         totalConnectionCount,
       };
     }
+    return {
+      source: "connections",
+      readiness: "credential_required",
+      credentialState: "missing_metadata",
+      missingFields: target.missingFields,
+      activeConnection: null,
+      readyConnectionCount,
+      totalConnectionCount,
+    };
   }
 
   if (readyConnectionCount > 0) {

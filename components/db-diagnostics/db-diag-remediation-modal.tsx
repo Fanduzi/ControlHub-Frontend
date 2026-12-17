@@ -30,6 +30,7 @@ import {
 } from "@/types/db-diagnostics";
 import {
   generateRemediationIdempotencyKey,
+  hasValidPgSessionIdentity,
   remediationStatusToneClass,
 } from "./db-diag-badges";
 
@@ -37,6 +38,7 @@ export type DBDiagRemediationModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   resourceId: number;
+  resourceName?: string | null;
   engine: DBDiagEngine;
   environmentTier: string | null;
   session: DBDiagSessionItem | null;
@@ -55,6 +57,7 @@ export function DBDiagRemediationModal({
   open,
   onOpenChange,
   resourceId,
+  resourceName = null,
   engine,
   environmentTier,
   session,
@@ -84,6 +87,11 @@ export function DBDiagRemediationModal({
   const openTokenRef = useRef(0);
 
   const handleToken = session?.observationHandle?.trim() || null;
+  const pgIdentityValid =
+    engine !== "postgresql" ||
+    (session !== null &&
+      hasValidPgSessionIdentity(session.sessionId, session.backendStart));
+  const canSubmitTarget = Boolean(handleToken) && pgIdentityValid;
   const sessionKey = session
     ? `${session.instance ?? "local"}:${session.sessionId}:${session.backendStart ?? ""}:${handleToken ?? ""}`
     : "";
@@ -132,7 +140,7 @@ export function DBDiagRemediationModal({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!handleToken || isTerminalOutcome || submitting) return;
+    if (!canSubmitTarget || !handleToken || isTerminalOutcome || submitting) return;
     setErrorState(null);
 
     if (trimmedReason.length < 10 || trimmedReason.length > 500) {
@@ -217,10 +225,13 @@ export function DBDiagRemediationModal({
             <div><dt className="text-muted-foreground">{t("sessionId")}</dt><dd data-testid="remediation-target-session-id" className="font-mono font-semibold text-foreground">{session.sessionId}</dd></div>
             <div><dt className="text-muted-foreground">{t("dbUser")}</dt><dd className="font-mono text-foreground">{session.dbUser || "—"}</dd></div>
             <div><dt className="text-muted-foreground">{t("host")}</dt><dd className="font-mono text-foreground">{session.host || session.applicationName || "—"}</dd></div>
-            <div><dt className="text-muted-foreground">{t("database")}</dt><dd className="font-mono text-foreground">{session.dbName || "—"}</dd></div>
+            <div><dt className="text-muted-foreground">{t("database")}</dt><dd data-testid="remediation-target-database" className="font-mono text-foreground">{session.dbName?.trim() || t("unknownDatabase")}</dd></div>
             <div><dt className="text-muted-foreground">{t("state")}</dt><dd className="text-foreground">{session.state || "—"}</dd></div>
             {session.backendStart ? (
               <div><dt className="text-muted-foreground">{t("backendStart")}</dt><dd data-testid="remediation-target-backend-start" className="font-mono text-foreground">{session.backendStart}</dd></div>
+            ) : null}
+            {resourceName?.trim() ? (
+              <div><dt className="text-muted-foreground">{t("inventoryResource")}</dt><dd data-testid="remediation-target-resource" className="font-mono text-foreground">{resourceName.trim()}</dd></div>
             ) : null}
             {session.instance ? (
               <div><dt className="text-muted-foreground">{t("instance")}</dt><dd className="font-mono text-foreground">{session.instance}</dd></div>
@@ -236,6 +247,17 @@ export function DBDiagRemediationModal({
           >
             <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
             <span>{t("outcomes.handleInvalidHint")}</span>
+          </div>
+        ) : null}
+
+        {!pgIdentityValid ? (
+          <div
+            role="alert"
+            data-testid="remediation-identity-invalid-alert"
+            className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          >
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>{t("outcomes.pgIdentityInvalidHint")}</span>
           </div>
         ) : null}
 
@@ -490,7 +512,7 @@ export function DBDiagRemediationModal({
               <Button type="button" variant="outline" onClick={() => handleDialogOpenChange(false)} disabled={submitting}>
                 {t("cancel")}
               </Button>
-              <Button type="submit" variant={isHard ? "destructive" : "default"} data-testid="remediation-submit-button" disabled={submitting || !handleToken}>
+              <Button type="submit" variant={isHard ? "destructive" : "default"} data-testid="remediation-submit-button" disabled={submitting || !canSubmitTarget}>
                 <StablePendingLabel pending={submitting} idle={t("submit")} pendingLabel={t("submitting")} />
               </Button>
             </DialogFooter>

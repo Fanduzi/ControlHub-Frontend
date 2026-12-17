@@ -69,12 +69,15 @@ export type CancellationOutcome =
  * was cancelled; `requested` from the user's cancel intent until the bounded
  * history probe resolves; `resolved` carries the observed outcome.
  */
+export type CancellationReason = "cancel" | "duplicate_submission";
+
 export type CancellationState =
   | { readonly phase: "idle" }
   | {
       readonly phase: "requested";
       readonly key: string;
       readonly database: string | null;
+      readonly reason?: CancellationReason;
     }
   | {
       readonly phase: "resolved";
@@ -87,6 +90,7 @@ export type CancellationState =
        */
       readonly requestId: string | null;
       readonly outcome: CancellationOutcome;
+      readonly reason?: CancellationReason;
     };
 
 export type PreviewProvenance = {

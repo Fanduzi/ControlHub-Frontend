@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -43,6 +43,7 @@ import type {
   DBDiagEngine,
   DBDiagExternalStatus,
   DBDiagSessionItem,
+  DBRemediationAction,
 } from "@/types/db-diagnostics";
 import {
   DBDiagCapabilityBadge,
@@ -105,15 +106,21 @@ export function DatabaseDiagnosticsPage() {
   const resourceId = isPositiveInt ? Number(id) : NaN;
   const validId = isPositiveInt && Number.isSafeInteger(resourceId);
 
+  const actorUserId = session.identity?.userId ?? null;
   const role = session.loading ? null : (session.identity?.role ?? null);
   const isAdmin = role === "admin";
   const canSoftCancel = role === "admin" || role === "editor";
   const canHardTerminate = role === "admin";
 
   const [remediationState, setRemediationState] = useState<{
+    actorUserId: number | null;
+    resourceId: number;
+    targetGeneration: number;
     session: DBDiagSessionItem;
     mode: "soft" | "hard";
     engine: DBDiagEngine;
+    resourceName: string;
+    completedAction: DBRemediationAction | null;
   } | null>(null);
 
   const overviewQuery = useQuery({
@@ -146,6 +153,41 @@ export function DatabaseDiagnosticsPage() {
     retry: false,
   });
 
+  const overview = overviewQuery.data;
+  const overviewError =
+    overviewQuery.isError && overviewQuery.error instanceof ApiError
+      ? overviewQuery.error
+      : null;
+
+  const isRemediationStateValid = (() => {
+    if (!remediationState) return false;
+    if (remediationState.completedAction !== null) {
+      return (
+        remediationState.resourceId === resourceId &&
+        remediationState.actorUserId === actorUserId
+      );
+    }
+    if (!overview || overviewQuery.isError) return false;
+    if (remediationState.resourceId !== resourceId) return false;
+    if (remediationState.actorUserId !== actorUserId) return false;
+    if (remediationState.targetGeneration !== overview.targetGeneration) {
+      return false;
+    }
+    if (remediationState.engine !== overview.engine) return false;
+    if (overview.detailRedactedByScope || !overview.remediationAvailable) {
+      return false;
+    }
+    if (remediationState.mode === "hard" && !canHardTerminate) return false;
+    if (remediationState.mode === "soft" && !canSoftCancel) return false;
+    return true;
+  })();
+
+  useEffect(() => {
+    if (remediationState && !isRemediationStateValid) {
+      setRemediationState(null);
+    }
+  }, [remediationState, isRemediationStateValid]);
+
   if (!validId) {
     return (
       <div className="space-y-6" data-testid="db-diagnostics-invalid">
@@ -166,12 +208,6 @@ export function DatabaseDiagnosticsPage() {
       </div>
     );
   }
-
-  const overview = overviewQuery.data;
-  const overviewError =
-    overviewQuery.isError && overviewQuery.error instanceof ApiError
-      ? overviewQuery.error
-      : null;
 
   return (
     <div
@@ -411,9 +447,14 @@ export function DatabaseDiagnosticsPage() {
             canHardTerminate={canHardTerminate}
             onRemediate={(targetSession, mode) =>
               setRemediationState({
+                actorUserId,
+                resourceId,
+                targetGeneration: overview.targetGeneration,
                 session: targetSession,
                 mode,
                 engine: overview.engine,
+                resourceName: overview.resourceName,
+                completedAction: null,
               })
             }
           />
@@ -428,28 +469,37 @@ export function DatabaseDiagnosticsPage() {
             environmentTier={tierQuery.data ?? null}
             onRemediate={(targetSession, mode) =>
               setRemediationState({
+                actorUserId,
+                resourceId,
+                targetGeneration: overview.targetGeneration,
                 session: targetSession,
                 mode,
                 engine: overview.engine,
+                resourceName: overview.resourceName,
+                completedAction: null,
               })
             }
           />
         </>
       )}
 
-      {remediationState ? (
+      {remediationState && isRemediationStateValid ? (
         <DBDiagRemediationModal
           open
           onOpenChange={(open) => {
             if (!open) setRemediationState(null);
           }}
           resourceId={resourceId}
+          resourceName={remediationState.resourceName}
           engine={remediationState.engine}
           environmentTier={tierQuery.data ?? null}
           session={remediationState.session}
           initialMode={remediationState.mode}
           isAdmin={isAdmin}
-          onCompleted={() => {
+          onCompleted={(action) => {
+            setRemediationState((prev) =>
+              prev ? { ...prev, completedAction: action } : null,
+            );
             void queryClient.invalidateQueries({
               queryKey: dbDiagnosticsQueryKeys.targetAll(resourceId),
             });
