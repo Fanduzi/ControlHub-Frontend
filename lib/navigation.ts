@@ -12,6 +12,7 @@ import {
   GitPullRequestArrow,
   HeartPulse,
   LayoutDashboard,
+  ListChecks,
   Network,
   Radar,
   Settings,
@@ -55,6 +56,7 @@ export type ConsoleSectionId =
   | "investigations"
   | "audits"
   | "alertIntegrations"
+  | "sqlAuditRules"
   | "machinePrincipals"
   | "settings";
 
@@ -236,6 +238,13 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         icon: BellRing,
         supportsEnvironment: false,
         adminOnly: true,
+      },
+      {
+        id: "sqlAuditRules",
+        group: "governance",
+        href: "/settings/sql-audit-rules",
+        icon: ListChecks,
+        supportsEnvironment: false,
       },
       {
         id: "machinePrincipals",

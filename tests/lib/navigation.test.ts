@@ -52,6 +52,7 @@ describe("console navigation", () => {
     const nonAdminGroups = getVisibleNavigationGroups(false);
     const governance = nonAdminGroups.find((group) => group.id === "governance");
     expect(governance?.items.map((item) => item.id)).toEqual([
+      "sqlAuditRules",
       "machinePrincipals",
       "settings",
     ]);
@@ -72,12 +73,16 @@ describe("console navigation", () => {
 
   it("prefers the most specific nested route match so sibling settings entries do not double-highlight", () => {
     expect(getConsoleSectionId("/settings/machine-principals")).toBe("machinePrincipals");
+    expect(getConsoleSectionId("/settings/sql-audit-rules")).toBe("sqlAuditRules");
     expect(getConsoleSectionId("/settings/security")).toBe("settings");
     expect(getConsoleNavigationItem("/query-other")).toBeUndefined();
 
     const machinePrincipals = consoleNavigation.find((item) => item.id === "machinePrincipals")!;
+    const sqlAuditRules = consoleNavigation.find((item) => item.id === "sqlAuditRules")!;
     const settings = consoleNavigation.find((item) => item.id === "settings")!;
     expect(isConsoleNavigationItemActive(machinePrincipals, "/settings/machine-principals")).toBe(true);
+    expect(isConsoleNavigationItemActive(sqlAuditRules, "/settings/sql-audit-rules")).toBe(true);
+    expect(isConsoleNavigationItemActive(settings, "/settings/sql-audit-rules")).toBe(false);
     expect(isConsoleNavigationItemActive(settings, "/settings/machine-principals")).toBe(false);
     expect(isConsoleNavigationItemActive(settings, "/settings/security")).toBe(true);
   });

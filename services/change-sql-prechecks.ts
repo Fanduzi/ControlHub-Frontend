@@ -12,12 +12,20 @@ export function lintChangeSql(
   input: SQLLintRequest,
   options?: { signal?: AbortSignal },
 ): Promise<SQLLintResponse> {
+  const body: Record<string, unknown> = {
+    engine: input.engine,
+    sql: input.sql,
+  };
+  if (
+    typeof input.environmentId === "number" &&
+    Number.isInteger(input.environmentId) &&
+    input.environmentId >= 0
+  ) {
+    body.environmentId = input.environmentId;
+  }
   return apiClient<SQLLintResponse>("/changes/sql-lint", {
     method: "POST",
-    body: JSON.stringify({
-      engine: input.engine,
-      sql: input.sql,
-    }),
+    body: JSON.stringify(body),
     ...(options?.signal ? { signal: options.signal } : {}),
   });
 }

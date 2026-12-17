@@ -386,7 +386,9 @@
       "slo_deleted": "删除 SLO 指标",
       "status_component_created": "创建状态页组件",
       "status_component_updated": "更新状态页组件",
-      "status_component_deleted": "删除状态页组件"
+      "status_component_deleted": "删除状态页组件",
+      "sql_audit_rules_updated": "更新 SQL 审核规则",
+      "sql_audit_rules_reset": "重置或套用 SQL 审核规则预设"
     },
     "results": {
       "success": "成功",
@@ -456,6 +458,10 @@
     "audits": {
       "title": "审计",
       "description": "最近的基线变更与操作动作"
+    },
+    "sqlAuditRules": {
+      "title": "SQL 审核规则",
+      "description": "按环境配置 SQL 静态检查与结构治理规则"
     },
     "machinePrincipals": {
       "title": "机器主体",
@@ -1514,6 +1520,12 @@
         "description": "配置签名的 GitHub/GitLab SQL PR Webhook，并将不可变修订人工采纳进入多环境渐进式发布。",
         "adminAction": "管理 GitOps SQL",
         "nonAdminAction": "查看 GitOps 修订"
+      },
+      "sqlAuditRules": {
+        "title": "SQL 审核规则引擎",
+        "description": "按环境分级配置 23 项 SQL 静态风险与 DBA 结构治理规则，支持一键套用 Dev/Staging/Prod 预设与在线试跑验证。",
+        "adminAction": "管理审核规则",
+        "nonAdminAction": "查看审核规则"
       }
     }
   },
@@ -5791,7 +5803,13 @@
           "DDL_DROP_COLUMN_OR_INDEX": "DDL 删除列、索引或约束",
           "DML_UNBOUNDED_BATCH": "无批处理上限的 DML 操作",
           "LIVE_TARGET_TABLE_MISSING": "目标库中缺少引用表",
-          "SELECT_STAR_OR_MISSING_LIMIT": "存在 SELECT * 或缺少 LIMIT"
+          "SELECT_STAR_OR_MISSING_LIMIT": "存在 SELECT * 或缺少 LIMIT",
+          "DDL_REQUIRE_PRIMARY_KEY": "建表缺少主键约束",
+          "DDL_REQUIRE_TABLE_COMMENT": "建表缺少表级注释",
+          "DDL_REQUIRE_COLUMN_COMMENT": "列定义缺少字段注释",
+          "DDL_REQUIRE_UTF8MB4": "字符集未使用 utf8mb4",
+          "DDL_MAX_INDEXES_PER_TABLE": "单表二级索引数量超限",
+          "DDL_DISALLOW_FOREIGN_KEY": "禁止使用外键约束"
         },
         "historyLoading": "正在加载预检历史…",
         "historyError": "加载预检历史失败。",
@@ -9413,6 +9431,207 @@
       "changeImpactCheck": "发布变更前如何借助拓扑评估影响范围？",
       "incidentTriageSteps": "推荐的线上故障排查与复盘流程是什么？",
       "postmortemChecklist": "一份高质量故障复盘草稿应包含哪些要素？"
+    }
+  },
+  "sqlAuditRules": {
+    "eyebrow": "SQL 治理与规范引擎",
+    "title": "SQL 审核规则",
+    "description": "按全局默认与各运行环境分级定制 SQL 静态风险检查与 DBA 结构规范，实时作用于变更预检与在线试跑。",
+    "backToSettings": "返回设置",
+    "globalDefault": "全局默认",
+    "globalDefaultBadge": "全局继承基线",
+    "environmentScopeLabel": "审核规则生效环境",
+    "environmentsLoadError": "未能加载全部环境列表，当前仅展示全局默认策略。",
+    "loading": "正在加载 SQL 审核规则…",
+    "retry": "重新加载",
+    "readOnlyNotice": "当前账号为只读查看模式：可浏览各环境生效的 SQL 审核策略，仅系统管理员可修改规则或套用预设。",
+    "summary": {
+      "enabled": "已启用",
+      "overrides": "自定义覆盖",
+      "locked": "安全锁定",
+      "total": "规则总数"
+    },
+    "presets": {
+      "title": "一键预设策略",
+      "description": "为「{env}」快速套用行业分级 DBA 审核基线，或恢复默认继承配置。",
+      "dev_relaxed": "宽松 Dev",
+      "staging_standard": "标准 Staging",
+      "prod_strict": "严苛 Prod",
+      "default": "恢复默认",
+      "applying": "正在应用预设…",
+      "appliedFeedback": "已为「{env}」应用「{preset}」预设策略。"
+    },
+    "filters": {
+      "searchPlaceholder": "按规则名称、编码或说明搜索…",
+      "clearFilters": "清空筛选",
+      "showingCount": "当前显示 {shown} / {total} 条规则",
+      "noMatchTitle": "没有匹配的 SQL 审核规则",
+      "noMatchDescription": "尝试调整分类标签或清空关键词搜索。"
+    },
+    "categories": {
+      "all": "全部",
+      "security": "安全",
+      "destructive": "破坏性",
+      "availability": "可用性",
+      "transaction": "事务",
+      "schema": "结构规范",
+      "performance": "性能",
+      "compatibility": "兼容性",
+      "syntax": "语法"
+    },
+    "sources": {
+      "builtin": "内置默认",
+      "global_override": "全局覆盖",
+      "environment_override": "环境覆盖"
+    },
+    "severities": {
+      "low": "低风险 (Low)",
+      "medium": "中风险 (Medium)",
+      "high": "高风险 (High)",
+      "critical": "严重风险 (Critical)"
+    },
+    "ruleRow": {
+      "lockedBadge": "安全锁定",
+      "lockedTooltip": "该规则属于强制安全基线（防 RCE、提权及解析失败兜底），禁止关闭或降低风险等级。",
+      "modifiedBadge": "未保存",
+      "enableAria": "切换规则 {code} 启用状态",
+      "severityAria": "选择规则 {code} 风险等级",
+      "thresholdAria": "配置规则 {code} 数值阈值",
+      "enabledState": "已启用",
+      "disabledState": "已关闭",
+      "thresholdLabel": "阈值",
+      "thresholdRange": "允许范围：{min} - {max}",
+      "thresholdInvalid": "请输入 {min} 到 {max} 之间的整数。",
+      "defaultLabel": "默认：{severity}"
+    },
+    "saveBar": {
+      "unsavedCount": "已修改 {count} 条规则",
+      "invalidThresholds": "存在超出允许范围的阈值，请修正后再保存。",
+      "discard": "放弃修改",
+      "save": "保存当前环境规则",
+      "saving": "保存中…",
+      "savedFeedback": "已保存「{env}」的 SQL 审核规则配置。"
+    },
+    "tester": {
+      "title": "在线 SQL 审核试跑",
+      "description": "使用「{env}」当前在服务端生效的规则策略即时测试 DDL/DML 语句，验证告警级别与整改建议。",
+      "engineLabel": "目标引擎",
+      "engineMysql": "MySQL / TiDB",
+      "enginePostgresql": "PostgreSQL",
+      "samplesLabel": "快速示例",
+      "sampleMissingPk": "缺少主键的建表",
+      "sampleUpdateNoWhere": "无 WHERE 更新",
+      "sampleFkManyIndexes": "外键与多索引建表",
+      "sqlLabel": "测试 SQL 脚本",
+      "sqlPlaceholder": "输入待试跑审核的 DDL 或 DML SQL 语句…",
+      "byteCounter": "{bytes} / {max} UTF-8 字节",
+      "byteLimitExceeded": "SQL 超过 65,536 UTF-8 字节上限。",
+      "emptySqlError": "请输入需要试跑审核的 SQL 语句。",
+      "unsavedWarning": "当前有 {count} 条未保存的规则修改；试跑审核将按服务端已保存的「{env}」规则执行，建议先保存规则后再试跑。",
+      "saveFirstAction": "立即保存",
+      "viewerNotice": "当前只读角色无权运行在线 SQL 试跑审核（需 Editor 或 Admin 权限）。",
+      "runButton": "立即按当前环境试跑审核",
+      "running": "正在试跑审核…",
+      "resultSummary": "「{env}」试跑完成：{statements} 条语句 · 命中 {findings} 条风险项",
+      "noFindings": "未检出违规项，当前 SQL 符合该环境的审核规则策略。",
+      "findingsTruncated": "风险项列表已按 64 条安全上限截断。",
+      "statementIndex": "语句 #{index}",
+      "scriptLevel": "脚本级",
+      "suggestionPrefix": "建议："
+    },
+    "rules": {
+      "RCE_FILE_EXFIL": {
+        "title": "文件读写或远程代码执行风险",
+        "description": "拦截 LOAD_FILE、INTO OUTFILE/DUMPFILE、COPY TO/FROM PROGRAM 等可能导致服务器文件泄露或命令执行的语句。"
+      },
+      "PRIVILEGE_ESCALATION": {
+        "title": "权限或角色提升风险",
+        "description": "拦截 GRANT、REVOKE、ALTER USER、CREATE ROLE 等高危账号与权限变更语句，防止越权提权。"
+      },
+      "SQL_PARSE_ERROR": {
+        "title": "SQL 解析失败（按高风险拦截）",
+        "description": "当语句无法被 MySQL 或 PostgreSQL AST 语法树完整解析时采用失败关闭策略，避免畸形 SQL 绕过审核。"
+      },
+      "DESTRUCTIVE_DROP_DATABASE": {
+        "title": "破坏性 DROP DATABASE / SCHEMA",
+        "description": "拦截直接删除整个数据库或 Schema 的操作，防止灾难性数据清空。"
+      },
+      "DESTRUCTIVE_DROP_OR_TRUNCATE": {
+        "title": "破坏性 DROP TABLE / TRUNCATE",
+        "description": "拦截删除表或整表截断操作，确保不可逆数据销毁必须经过高等级风险审批。"
+      },
+      "DML_MISSING_WHERE": {
+        "title": "UPDATE / DELETE 缺少 WHERE 条件",
+        "description": "拦截不带 WHERE 过滤条件的 UPDATE 或 DELETE 语句，防止意外全表修改或删库。"
+      },
+      "DML_TAUTOLOGY_WHERE": {
+        "title": "UPDATE / DELETE 存在永真 WHERE 条件",
+        "description": "识别并拦截如 WHERE 1=1、OR TRUE 等恒为真的过滤条件，防止逻辑上退化为全表更新或删除。"
+      },
+      "DDL_LOCK_RISK": {
+        "title": "在线 DDL 锁表风险",
+        "description": "检查可能引发长时间元数据锁或表重建的 ALTER TABLE / CREATE INDEX 语句，建议明确在线算法或使用外部 DDL Runner。"
+      },
+      "MYSQL_EXECUTABLE_COMMENT": {
+        "title": "MySQL 可执行注释块",
+        "description": "检出 /*!50000 ... */ 形式的 MySQL 版本条件可执行注释，防止在注释中隐蔽夹带危险语句。"
+      },
+      "DYNAMIC_SQL_OR_DO_BLOCK": {
+        "title": "动态 SQL 或 DO 代码块",
+        "description": "检出 PREPARE/EXECUTE 动态拼接 SQL 及 PostgreSQL DO 匿名代码块，避免运行时绕过静态审核。"
+      },
+      "MULTI_STATEMENT_DDL_DML_MIX": {
+        "title": "多语句混用 DDL 与 DML",
+        "description": "拦截同一脚本中同时混合结构变更与数据变更，降低 MySQL 隐式提交导致的部分回滚风险。"
+      },
+      "LIVE_IMPACT_HIGH_ROWS": {
+        "title": "实时评估影响行数过高或全表扫描",
+        "description": "在目标库只读预检中，当预估扫描或影响行数超过配置阈值或出现全表扫描时触发告警。"
+      },
+      "MULTI_STATEMENT_SCRIPT": {
+        "title": "多语句 SQL 脚本",
+        "description": "提示脚本包含多条分号分隔语句，便于审批人关注事务边界与分步执行顺序。"
+      },
+      "DDL_DROP_COLUMN_OR_INDEX": {
+        "title": "DDL 删除列、索引或约束",
+        "description": "提醒删列、删索引或删约束可能破坏线上应用兼容性或导致慢查询回退。"
+      },
+      "DML_UNBOUNDED_BATCH": {
+        "title": "无批处理上限的 DML 操作",
+        "description": "提醒未指定 LIMIT 批次大小的 UPDATE/DELETE 操作可能产生大事务、主从复制延迟与行锁争用。"
+      },
+      "LIVE_TARGET_TABLE_MISSING": {
+        "title": "目标库中缺少引用表",
+        "description": "只读预检连接目标数据库后，发现脚本引用的基表在目标库中不存在。"
+      },
+      "SELECT_STAR_OR_MISSING_LIMIT": {
+        "title": "存在 SELECT * 或缺少 LIMIT",
+        "description": "检查脚本中的 SELECT * 或缺少行数限制的查询，避免大结果集与列变更耦合。"
+      },
+      "DDL_REQUIRE_PRIMARY_KEY": {
+        "title": "建表必须包含主键",
+        "description": "要求 CREATE TABLE 显式声明 PRIMARY KEY，避免 InnoDB 隐式行 ID 导致主从复制异常及在线归档失败。"
+      },
+      "DDL_REQUIRE_TABLE_COMMENT": {
+        "title": "建表必须包含表级注释",
+        "description": "要求 MySQL CREATE TABLE 显式填写表级 COMMENT，沉淀清晰的数据字典与业务归属说明。"
+      },
+      "DDL_REQUIRE_COLUMN_COMMENT": {
+        "title": "列定义必须包含字段注释",
+        "description": "要求 MySQL CREATE TABLE 与 ALTER TABLE ADD COLUMN 的每个字段具备 COMMENT 注释。"
+      },
+      "DDL_REQUIRE_UTF8MB4": {
+        "title": "字符集必须使用 utf8mb4",
+        "description": "检查 MySQL CREATE TABLE 与 ALTER TABLE 显式指定的字符集，禁止使用 latin1、utf8mb3 等非 utf8mb4 编码。"
+      },
+      "DDL_MAX_INDEXES_PER_TABLE": {
+        "title": "单表二级索引数量上限",
+        "description": "检查 CREATE TABLE 定义的二级索引与唯一索引总数，超过阈值时告警，防止写入放大与优化器选错索引。"
+      },
+      "DDL_DISALLOW_FOREIGN_KEY": {
+        "title": "禁止使用外键约束",
+        "description": "拦截 CREATE TABLE 与 ALTER TABLE 中的 FOREIGN KEY 定义，避免高并发写入锁竞争与在线 DDL 迁移阻塞。"
+      }
     }
   }
 }

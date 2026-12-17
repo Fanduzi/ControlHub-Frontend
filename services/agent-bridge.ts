@@ -10,7 +10,7 @@ export interface AgentBridgeInstallInfo {
 }
 
 export const DEFAULT_AGENT_BRIDGE_INSTALL_INFO: AgentBridgeInstallInfo = {
-  version: "v1.13.1",
+  version: "v1.14.0",
   defaultListenAddr: "127.0.0.1:4318",
   githubReleaseBaseUrl:
     "https://github.com/Fanduzi/ControlHub/releases/download",

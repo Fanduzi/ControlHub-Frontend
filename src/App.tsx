@@ -103,6 +103,9 @@ const DBExecutionSettingsPage = lazy(
 const GitOpsSqlSettingsPage = lazy(
   () => import("@/app/(console)/settings/gitops-sql/page"),
 );
+const SqlAuditRulesSettingsPage = lazy(
+  () => import("@/app/(console)/settings/sql-audit-rules/page"),
+);
 
 export function AppRoutes() {
   return (
@@ -197,6 +200,10 @@ export function AppRoutes() {
           <Route
             path="/settings/gitops-sql"
             element={<GitOpsSqlSettingsPage />}
+          />
+          <Route
+            path="/settings/sql-audit-rules"
+            element={<SqlAuditRulesSettingsPage />}
           />
         </Route>
         <Route path="*" element={<NotFound />} />
