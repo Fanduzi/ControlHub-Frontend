@@ -152,4 +152,132 @@ describe("v1.14.0 SQL audit rule engine service contracts", () => {
       environmentId: 2,
     });
   });
+
+  it("rejects negative, fractional, and unsafe environmentId fail-closed without calling fetch while preserving intentional 0", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const invalidIds = [
+      -1,
+      -100,
+      1.5,
+      0.25,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+    ];
+
+    for (const badId of invalidIds) {
+      await expect(getSQLAuditRules(badId)).rejects.toThrow(
+        /environmentId must be a non-negative safe integer/,
+      );
+      await expect(
+        updateSQLAuditRules({
+          environmentId: badId,
+          rules: [
+            {
+              ruleCode: "DDL_REQUIRE_PRIMARY_KEY",
+              enabled: true,
+              severity: "high",
+            },
+          ],
+        }),
+      ).rejects.toThrow(/environmentId must be a non-negative safe integer/);
+      await expect(
+        resetSQLAuditRules({
+          environmentId: badId,
+          preset: "default",
+        }),
+      ).rejects.toThrow(/environmentId must be a non-negative safe integer/);
+      await expect(
+        lintChangeSql({
+          engine: "mysql",
+          sql: "SELECT 1",
+          environmentId: badId,
+        }),
+      ).rejects.toThrow(/environmentId must be a non-negative safe integer/);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    // Intentional 0 (Global Default) continues to work across all endpoints
+    const okJson = (payload: unknown) =>
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    fetchMock
+      .mockResolvedValueOnce(
+        okJson({
+          environmentId: 0,
+          environmentName: "Global Default",
+          isGlobalDefault: true,
+          rules: [],
+        }),
+      )
+      .mockResolvedValueOnce(
+        okJson({
+          environmentId: 0,
+          environmentName: "Global Default",
+          isGlobalDefault: true,
+          rules: [],
+        }),
+      )
+      .mockResolvedValueOnce(
+        okJson({
+          environmentId: 0,
+          environmentName: "Global Default",
+          isGlobalDefault: true,
+          rules: [],
+        }),
+      )
+      .mockResolvedValueOnce(
+        okJson({
+          engine: "mysql",
+          sqlSha256: "b".repeat(64),
+          statementCount: 1,
+          riskLevel: "low",
+          hasCriticalFindings: false,
+          findingsTruncated: false,
+          findings: [],
+        }),
+      );
+
+    await getSQLAuditRules(0);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe(
+      "/api/proxy/sql-audit-rules?environmentId=0",
+    );
+    await updateSQLAuditRules({
+      environmentId: 0,
+      rules: [
+        {
+          ruleCode: "DDL_REQUIRE_PRIMARY_KEY",
+          enabled: true,
+          severity: "high",
+        },
+      ],
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body))).toEqual({
+      environmentId: 0,
+      rules: [
+        {
+          ruleCode: "DDL_REQUIRE_PRIMARY_KEY",
+          enabled: true,
+          severity: "high",
+        },
+      ],
+    });
+    await resetSQLAuditRules({ environmentId: 0, preset: "default" });
+    expect(JSON.parse(String(fetchMock.mock.calls[2]?.[1]?.body))).toEqual({
+      environmentId: 0,
+      preset: "default",
+    });
+    await lintChangeSql({
+      engine: "mysql",
+      sql: "SELECT 1",
+      environmentId: 0,
+    });
+    expect(JSON.parse(String(fetchMock.mock.calls[3]?.[1]?.body))).toEqual({
+      engine: "mysql",
+      sql: "SELECT 1",
+      environmentId: 0,
+    });
+  });
 });

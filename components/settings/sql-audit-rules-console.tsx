@@ -96,13 +96,28 @@ const SOURCE_BADGE_STYLE: Record<SQLAuditRuleSource, string> = {
     "border-primary/40 bg-primary/10 text-primary",
 };
 
-const SAMPLE_SQLS = {
-  missingPk:
-    "CREATE TABLE orders_audit (\n  order_id BIGINT NOT NULL,\n  payload VARCHAR(255)\n) ENGINE=InnoDB DEFAULT CHARSET=latin1;",
-  updateNoWhere: "UPDATE orders SET status = 'archived';",
-  fkManyIndexes:
-    "CREATE TABLE line_items (\n  id BIGINT PRIMARY KEY,\n  order_id BIGINT NOT NULL,\n  sku VARCHAR(64),\n  status VARCHAR(32),\n  region VARCHAR(32),\n  created_at DATETIME,\n  updated_at DATETIME,\n  tenant_id BIGINT,\n  KEY idx_order (order_id),\n  KEY idx_sku (sku),\n  KEY idx_status (status),\n  KEY idx_region (region),\n  KEY idx_created (created_at),\n  KEY idx_tenant (tenant_id),\n  CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders(id)\n);",
-} as const;
+type SampleSqlKey = "missingPk" | "updateNoWhere" | "fkManyIndexes";
+
+type LoadErrorDescriptor =
+  | { kind: "api"; code?: string; status: number }
+  | { kind: "unavailable" };
+
+const SAMPLE_SQLS: Record<SQLPrecheckEngine, Record<SampleSqlKey, string>> = {
+  mysql: {
+    missingPk:
+      "CREATE TABLE orders_audit (\n  order_id BIGINT NOT NULL,\n  payload VARCHAR(255)\n) ENGINE=InnoDB DEFAULT CHARSET=latin1;",
+    updateNoWhere: "UPDATE orders SET status = 'archived';",
+    fkManyIndexes:
+      "CREATE TABLE line_items (\n  id BIGINT PRIMARY KEY,\n  order_id BIGINT NOT NULL,\n  sku VARCHAR(64),\n  status VARCHAR(32),\n  region VARCHAR(32),\n  created_at DATETIME,\n  updated_at DATETIME,\n  tenant_id BIGINT,\n  KEY idx_order (order_id),\n  KEY idx_sku (sku),\n  KEY idx_status (status),\n  KEY idx_region (region),\n  KEY idx_created (created_at),\n  KEY idx_tenant (tenant_id),\n  CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders(id)\n);",
+  },
+  postgresql: {
+    missingPk:
+      "CREATE TABLE orders_audit (\n  order_id BIGINT NOT NULL,\n  payload VARCHAR(255)\n);",
+    updateNoWhere: "UPDATE orders SET status = 'archived';",
+    fkManyIndexes:
+      "CREATE TABLE line_items (\n  id BIGINT PRIMARY KEY,\n  order_id BIGINT NOT NULL,\n  sku VARCHAR(64),\n  status VARCHAR(32),\n  region VARCHAR(32),\n  created_at TIMESTAMPTZ,\n  updated_at TIMESTAMPTZ,\n  tenant_id BIGINT,\n  CONSTRAINT uq_line_items_order UNIQUE (order_id),\n  CONSTRAINT uq_line_items_sku UNIQUE (sku),\n  CONSTRAINT uq_line_items_status UNIQUE (status),\n  CONSTRAINT uq_line_items_region UNIQUE (region),\n  CONSTRAINT uq_line_items_created UNIQUE (created_at),\n  CONSTRAINT uq_line_items_tenant UNIQUE (tenant_id),\n  CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders(id)\n);",
+  },
+};
 
 function utf8ByteLength(value: string): number {
   return new TextEncoder().encode(value).length;
@@ -165,7 +180,7 @@ export function SqlAuditRulesConsole() {
 
   const [policy, setPolicy] = useState<SQLAuditRulePolicyResponse | null>(null);
   const [loadingPolicy, setLoadingPolicy] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<LoadErrorDescriptor | null>(null);
 
   const [drafts, setDrafts] = useState<Record<string, RuleDraft>>({});
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>("all");
@@ -179,7 +194,7 @@ export function SqlAuditRulesConsole() {
 
   // Built-in Live SQL Dry-Run Tester state
   const [dryRunEngine, setDryRunEngine] = useState<SQLPrecheckEngine>("mysql");
-  const [dryRunSql, setDryRunSql] = useState<string>(SAMPLE_SQLS.missingPk);
+  const [dryRunSql, setDryRunSql] = useState<string>(SAMPLE_SQLS.mysql.missingPk);
   const [dryRunning, setDryRunning] = useState(false);
   const [dryRunError, setDryRunError] = useState<string | null>(null);
   const [dryRunResult, setDryRunResult] = useState<{
@@ -191,6 +206,7 @@ export function SqlAuditRulesConsole() {
   const loadGenRef = useRef(0);
   const loadAbortRef = useRef<AbortController | null>(null);
   const mutationGenRef = useRef(0);
+  const writingRef = useRef(false);
   const lintGenRef = useRef(0);
   const lintAbortRef = useRef<AbortController | null>(null);
   const selectedEnvIdRef = useRef(selectedEnvId);
@@ -198,6 +214,22 @@ export function SqlAuditRulesConsole() {
   useEffect(() => {
     selectedEnvIdRef.current = selectedEnvId;
   }, [selectedEnvId]);
+
+  const invalidateDryRun = useCallback(() => {
+    lintGenRef.current += 1;
+    lintAbortRef.current?.abort();
+    lintAbortRef.current = null;
+    setDryRunning(false);
+    setDryRunError(null);
+    setDryRunResult(null);
+  }, []);
+
+  const cancelInFlightPolicyLoad = useCallback(() => {
+    loadGenRef.current += 1;
+    loadAbortRef.current?.abort();
+    loadAbortRef.current = null;
+    setLoadingPolicy(false);
+  }, []);
 
   // Fetch environments once on mount
   useEffect(() => {
@@ -218,60 +250,54 @@ export function SqlAuditRulesConsole() {
     };
   }, []);
 
-  const loadPolicy = useCallback(
-    async (envId: number) => {
-      const gen = ++loadGenRef.current;
-      loadAbortRef.current?.abort();
-      const controller = new AbortController();
-      loadAbortRef.current = controller;
+  const loadPolicy = useCallback(async (envId: number) => {
+    if (writingRef.current) return;
+    const gen = ++loadGenRef.current;
+    loadAbortRef.current?.abort();
+    const controller = new AbortController();
+    loadAbortRef.current = controller;
 
-      setLoadingPolicy(true);
-      setLoadError(null);
-      try {
-        const res = await getSQLAuditRules(envId, {
-          signal: controller.signal,
-        });
-        if (gen !== loadGenRef.current || controller.signal.aborted) {
-          return;
-        }
-        setPolicy(res);
-        setDrafts({});
-      } catch (err: unknown) {
-        if (
-          gen !== loadGenRef.current ||
-          controller.signal.aborted ||
-          isAbortError(err)
-        ) {
-          return;
-        }
-        setLoadError(
-          err instanceof ApiError
-            ? controlledErrorCopy(tErrors, err)
-            : tErrors("unavailable"),
-        );
-      } finally {
-        if (gen === loadGenRef.current) {
-          setLoadingPolicy(false);
-        }
+    setLoadingPolicy(true);
+    setLoadError(null);
+    try {
+      const res = await getSQLAuditRules(envId, {
+        signal: controller.signal,
+      });
+      if (gen !== loadGenRef.current || controller.signal.aborted) {
+        return;
       }
-    },
-    [tErrors],
-  );
+      setPolicy(res);
+      setDrafts({});
+    } catch (err: unknown) {
+      if (
+        gen !== loadGenRef.current ||
+        controller.signal.aborted ||
+        isAbortError(err)
+      ) {
+        return;
+      }
+      setLoadError(
+        err instanceof ApiError
+          ? { kind: "api", code: err.code, status: err.status }
+          : { kind: "unavailable" },
+      );
+    } finally {
+      if (gen === loadGenRef.current) {
+        loadAbortRef.current = null;
+        setLoadingPolicy(false);
+      }
+    }
+  }, []);
 
   // Load rules whenever selected environment changes; abort in-flight loads & dry-runs
   useEffect(() => {
     setActionError(null);
     setFeedback(null);
     setDrafts({});
-    lintGenRef.current += 1;
-    lintAbortRef.current?.abort();
-    lintAbortRef.current = null;
-    setDryRunning(false);
-    setDryRunError(null);
-    setDryRunResult(null);
+    invalidateDryRun();
 
     void loadPolicy(selectedEnvId);
-  }, [loadPolicy, selectedEnvId]);
+  }, [invalidateDryRun, loadPolicy, selectedEnvId]);
 
   // Abort all in-flight work on unmount
   useEffect(() => {
@@ -280,11 +306,27 @@ export function SqlAuditRulesConsole() {
       loadAbortRef.current?.abort();
       loadAbortRef.current = null;
       mutationGenRef.current += 1;
+      writingRef.current = false;
       lintGenRef.current += 1;
       lintAbortRef.current?.abort();
       lintAbortRef.current = null;
     };
   }, []);
+
+  const loadErrorMessage = useMemo(() => {
+    if (!loadError) return null;
+    if (loadError.kind === "api") {
+      return controlledErrorCopy(tErrors, loadError);
+    }
+    return tErrors("unavailable");
+  }, [loadError, tErrors]);
+
+  const busy = saving || applyingPreset !== null;
+  const hasLoadedActivePolicy =
+    policy !== null &&
+    !loadingPolicy &&
+    loadError === null &&
+    policy.environmentId === selectedEnvId;
 
   const selectedEnvLabel = useMemo(() => {
     if (selectedEnvId === 0) {
@@ -298,7 +340,10 @@ export function SqlAuditRulesConsole() {
     return `#${selectedEnvId}`;
   }, [environments, policy, selectedEnvId, t]);
 
-  const rules = useMemo(() => policy?.rules ?? [], [policy?.rules]);
+  const rules = useMemo(
+    () => (hasLoadedActivePolicy ? (policy?.rules ?? []) : []),
+    [hasLoadedActivePolicy, policy?.rules],
+  );
 
   const getEffectiveDraft = useCallback(
     (rule: SQLAuditRuleEffectiveItem): RuleDraft => {
@@ -447,11 +492,36 @@ export function SqlAuditRulesConsole() {
     });
   }
 
+  function handleSelectEnv(envId: number) {
+    if (busy || writingRef.current || envId === selectedEnvId) return;
+    setSelectedEnvId(envId);
+  }
+
+  function handleSelectDryRunEngine(nextEngine: SQLPrecheckEngine) {
+    if (nextEngine === dryRunEngine) return;
+    invalidateDryRun();
+    const prevSamples = SAMPLE_SQLS[dryRunEngine];
+    const nextSamples = SAMPLE_SQLS[nextEngine];
+    const matchedSample = (
+      ["missingPk", "updateNoWhere", "fkManyIndexes"] as const
+    ).find((key) => dryRunSql === prevSamples[key]);
+    setDryRunEngine(nextEngine);
+    if (matchedSample) {
+      setDryRunSql(nextSamples[matchedSample]);
+    }
+  }
+
+  function handleApplySampleSql(sampleKey: SampleSqlKey) {
+    invalidateDryRun();
+    setDryRunSql(SAMPLE_SQLS[dryRunEngine][sampleKey]);
+  }
+
   async function handleSaveRules() {
     if (
       !canEditRules ||
-      saving ||
-      applyingPreset !== null ||
+      busy ||
+      writingRef.current ||
+      !hasLoadedActivePolicy ||
       dirtyEntries.length === 0 ||
       hasInvalidThresholds
     ) {
@@ -459,6 +529,9 @@ export function SqlAuditRulesConsole() {
     }
     const envId = selectedEnvId;
     const envLabel = selectedEnvLabel;
+    writingRef.current = true;
+    cancelInFlightPolicyLoad();
+    invalidateDryRun();
     const gen = ++mutationGenRef.current;
 
     setSaving(true);
@@ -472,6 +545,7 @@ export function SqlAuditRulesConsole() {
       if (gen !== mutationGenRef.current || selectedEnvIdRef.current !== envId) {
         return;
       }
+      setLoadError(null);
       setPolicy(updated);
       setDrafts({});
       setFeedback(t("saveBar.savedFeedback", { env: envLabel }));
@@ -486,15 +560,26 @@ export function SqlAuditRulesConsole() {
       );
     } finally {
       if (gen === mutationGenRef.current) {
+        writingRef.current = false;
         setSaving(false);
       }
     }
   }
 
   async function handleApplyPreset(preset: SQLAuditRulePreset) {
-    if (!canEditRules || saving || applyingPreset !== null) return;
+    if (
+      !canEditRules ||
+      busy ||
+      writingRef.current ||
+      !hasLoadedActivePolicy
+    ) {
+      return;
+    }
     const envId = selectedEnvId;
     const envLabel = selectedEnvLabel;
+    writingRef.current = true;
+    cancelInFlightPolicyLoad();
+    invalidateDryRun();
     const gen = ++mutationGenRef.current;
 
     setApplyingPreset(preset);
@@ -508,6 +593,7 @@ export function SqlAuditRulesConsole() {
       if (gen !== mutationGenRef.current || selectedEnvIdRef.current !== envId) {
         return;
       }
+      setLoadError(null);
       setPolicy(updated);
       setDrafts({});
       setFeedback(
@@ -527,6 +613,7 @@ export function SqlAuditRulesConsole() {
       );
     } finally {
       if (gen === mutationGenRef.current) {
+        writingRef.current = false;
         setApplyingPreset(null);
       }
     }
@@ -536,7 +623,9 @@ export function SqlAuditRulesConsole() {
   const dryRunTooLarge = dryRunBytes > MAX_SQL_PRECHECK_BYTES;
 
   async function handleRunDryRun() {
-    if (!canDryRun || dryRunning) return;
+    if (!canDryRun || dryRunning || busy || writingRef.current) return;
+    invalidateDryRun();
+
     const trimmed = dryRunSql.trim();
     if (!trimmed) {
       setDryRunError(t("tester.emptySqlError"));
@@ -550,12 +639,12 @@ export function SqlAuditRulesConsole() {
     const envId = selectedEnvId;
     const envLabel = selectedEnvLabel;
     const gen = ++lintGenRef.current;
-    lintAbortRef.current?.abort();
     const controller = new AbortController();
     lintAbortRef.current = controller;
 
     setDryRunning(true);
     setDryRunError(null);
+    setDryRunResult(null);
     try {
       const response = await lintChangeSql(
         {
@@ -593,12 +682,11 @@ export function SqlAuditRulesConsole() {
       );
     } finally {
       if (gen === lintGenRef.current) {
+        lintAbortRef.current = null;
         setDryRunning(false);
       }
     }
   }
-
-  const busy = saving || applyingPreset !== null;
 
   return (
     <div className="space-y-6 pb-8" data-testid="sql-audit-rules-console">
@@ -629,13 +717,14 @@ export function SqlAuditRulesConsole() {
             type="button"
             role="tab"
             aria-selected={selectedEnvId === 0}
+            disabled={busy}
             data-testid="sql-audit-env-tab-0"
-            onClick={() => setSelectedEnvId(0)}
+            onClick={() => handleSelectEnv(0)}
             className={cn(
-              "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+              "inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed",
               selectedEnvId === 0
                 ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                : "text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50",
             )}
           >
             <ShieldCheck className="size-3.5 shrink-0" aria-hidden />
@@ -650,13 +739,14 @@ export function SqlAuditRulesConsole() {
                 type="button"
                 role="tab"
                 aria-selected={active}
+                disabled={busy}
                 data-testid={`sql-audit-env-tab-${env.id}`}
-                onClick={() => setSelectedEnvId(env.id)}
+                onClick={() => handleSelectEnv(env.id)}
                 className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
+                  "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition-colors disabled:cursor-not-allowed",
                   active
                     ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                    : "text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50",
                 )}
               >
                 <span>{env.name}</span>
@@ -726,7 +816,7 @@ export function SqlAuditRulesConsole() {
                         ? "ghost"
                         : "outline"
                   }
-                  disabled={busy || loadingPolicy}
+                  disabled={busy || !hasLoadedActivePolicy}
                   data-testid={`sql-audit-preset-${preset}`}
                   onClick={() => void handleApplyPreset(preset)}
                   className={cn(
@@ -770,7 +860,7 @@ export function SqlAuditRulesConsole() {
       ) : null}
 
       {/* Summary Stats */}
-      {policy && !loadingPolicy && !loadError ? (
+      {hasLoadedActivePolicy ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="rounded-xl border border-border bg-card px-4 py-3">
             <p className="text-xs text-muted-foreground">
@@ -885,20 +975,25 @@ export function SqlAuditRulesConsole() {
             <Loader2 className="size-4 animate-spin" aria-hidden />
             <span>{t("loading")}</span>
           </div>
-        ) : loadError ? (
+        ) : loadErrorMessage ? (
           <div
             role="alert"
             data-testid="sql-audit-load-error"
             className="flex flex-col items-center justify-center gap-3 rounded-lg border border-rose-500/35 bg-rose-500/5 px-4 py-8 text-center"
           >
             <p className="text-sm text-rose-700 dark:text-rose-300">
-              {loadError}
+              {loadErrorMessage}
             </p>
             <Button
               type="button"
               size="sm"
               variant="outline"
-              onClick={() => void loadPolicy(selectedEnvId)}
+              disabled={busy || loadingPolicy}
+              data-testid="sql-audit-retry-btn"
+              onClick={() => {
+                if (busy || writingRef.current) return;
+                void loadPolicy(selectedEnvId);
+              }}
             >
               {t("retry")}
             </Button>
@@ -1258,7 +1353,7 @@ export function SqlAuditRulesConsole() {
               type="button"
               aria-pressed={dryRunEngine === "mysql"}
               data-testid="sql-audit-engine-mysql"
-              onClick={() => setDryRunEngine("mysql")}
+              onClick={() => handleSelectDryRunEngine("mysql")}
               className={cn(
                 "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                 dryRunEngine === "mysql"
@@ -1272,7 +1367,7 @@ export function SqlAuditRulesConsole() {
               type="button"
               aria-pressed={dryRunEngine === "postgresql"}
               data-testid="sql-audit-engine-postgresql"
-              onClick={() => setDryRunEngine("postgresql")}
+              onClick={() => handleSelectDryRunEngine("postgresql")}
               className={cn(
                 "rounded-md px-2.5 py-1 text-xs font-medium transition-colors",
                 dryRunEngine === "postgresql"
@@ -1336,10 +1431,7 @@ export function SqlAuditRulesConsole() {
             size="sm"
             variant="outline"
             data-testid="sql-audit-sample-missing-pk"
-            onClick={() => {
-              setDryRunSql(SAMPLE_SQLS.missingPk);
-              setDryRunError(null);
-            }}
+            onClick={() => handleApplySampleSql("missingPk")}
             className="h-7 text-xs"
           >
             {t("tester.sampleMissingPk")}
@@ -1349,10 +1441,7 @@ export function SqlAuditRulesConsole() {
             size="sm"
             variant="outline"
             data-testid="sql-audit-sample-update-no-where"
-            onClick={() => {
-              setDryRunSql(SAMPLE_SQLS.updateNoWhere);
-              setDryRunError(null);
-            }}
+            onClick={() => handleApplySampleSql("updateNoWhere")}
             className="h-7 text-xs"
           >
             {t("tester.sampleUpdateNoWhere")}
@@ -1362,10 +1451,7 @@ export function SqlAuditRulesConsole() {
             size="sm"
             variant="outline"
             data-testid="sql-audit-sample-fk-indexes"
-            onClick={() => {
-              setDryRunSql(SAMPLE_SQLS.fkManyIndexes);
-              setDryRunError(null);
-            }}
+            onClick={() => handleApplySampleSql("fkManyIndexes")}
             className="h-7 text-xs"
           >
             {t("tester.sampleFkManyIndexes")}
@@ -1400,8 +1486,8 @@ export function SqlAuditRulesConsole() {
             rows={5}
             value={dryRunSql}
             onChange={(e) => {
+              invalidateDryRun();
               setDryRunSql(e.target.value);
-              if (dryRunError) setDryRunError(null);
             }}
             placeholder={t("tester.sqlPlaceholder")}
             data-testid="sql-audit-dry-run-input"
@@ -1413,7 +1499,7 @@ export function SqlAuditRulesConsole() {
           <Button
             type="button"
             size="sm"
-            disabled={!canDryRun || dryRunning || dryRunTooLarge}
+            disabled={!canDryRun || dryRunning || busy || dryRunTooLarge}
             data-testid="sql-audit-dry-run-btn"
             onClick={() => void handleRunDryRun()}
           >

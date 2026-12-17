@@ -45,6 +45,8 @@ import { useOperatorSession } from "@/components/providers/operator-session-prov
 import { SqlAuditRulesConsole } from "@/components/settings/sql-audit-rules-console";
 import { useAdminRole } from "@/lib/auth-role";
 import enMessages from "@/messages/en.json";
+import zhMessages from "@/messages/zh-CN.json";
+import { ApiError } from "@/services/api-client";
 import { lintChangeSql } from "@/services/change-sql-prechecks";
 import { listEnvironments } from "@/services/settings";
 import {
@@ -850,6 +852,10 @@ describe("v1.14.0 SqlAuditRulesConsole (/settings/sql-audit-rules)", () => {
         expect.objectContaining({ signal: expect.any(AbortSignal) }),
       );
     });
+    const pgFkSql = mockLintChangeSql.mock.calls[0]?.[0]?.sql ?? "";
+    expect(pgFkSql).not.toContain("KEY idx_");
+    expect(pgFkSql).not.toContain("DATETIME");
+    expect(pgFkSql.match(/\bUNIQUE\b/g)).toHaveLength(6);
 
     const result = await screen.findByTestId("sql-audit-dry-run-result");
     expect(result).toHaveTextContent('Dry-run for "Production": 1 statement(s) · 2 finding(s)');
@@ -867,5 +873,357 @@ describe("v1.14.0 SqlAuditRulesConsole (/settings/sql-audit-rules)", () => {
     await waitFor(() => {
       expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
     });
+  });
+
+  it("invalidates dry-run results and ignores delayed responses across SQL edits, sample picks, engine switches, reruns, and saves/resets", async () => {
+    const user = userEvent.setup();
+    const passResponse = {
+      engine: "mysql" as const,
+      sqlSha256: "a".repeat(64),
+      statementCount: 1,
+      riskLevel: "low" as const,
+      hasCriticalFindings: false,
+      findingsTruncated: false,
+      findings: [],
+    };
+
+    renderConsole();
+    await screen.findByTestId("sql-audit-rule-list");
+
+    // 1. Run default MySQL sample -> green pass appears; selecting another sample immediately clears it
+    mockLintChangeSql.mockResolvedValueOnce(passResponse);
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    expect(await screen.findByTestId("sql-audit-dry-run-pass")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("sql-audit-sample-update-no-where"));
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+
+    // 2. Previous passing verdict is cleared at the start of a failed rerun (never remains beside an error)
+    mockLintChangeSql.mockResolvedValueOnce(passResponse);
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    expect(await screen.findByTestId("sql-audit-dry-run-pass")).toBeInTheDocument();
+
+    mockLintChangeSql.mockRejectedValueOnce(new Error("boom"));
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    expect(await screen.findByTestId("sql-audit-dry-run-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+
+    // 3. Delayed response aborted & ignored on SQL edit
+    let resolveEditLint!: (value: typeof passResponse) => void;
+    let editLintSignal: AbortSignal | undefined;
+    mockLintChangeSql.mockImplementationOnce((_req, options) => {
+      editLintSignal = options?.signal;
+      return new Promise((resolve) => {
+        resolveEditLint = resolve;
+      });
+    });
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    await waitFor(() => expect(editLintSignal).toBeDefined());
+
+    await user.type(screen.getByTestId("sql-audit-dry-run-input"), " -- edited");
+    expect(editLintSignal?.aborted).toBe(true);
+    resolveEditLint(passResponse);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+
+    // 4. Delayed error aborted & ignored on sample pick
+    let rejectSampleLint!: (err: unknown) => void;
+    let sampleLintSignal: AbortSignal | undefined;
+    mockLintChangeSql.mockImplementationOnce((_req, options) => {
+      sampleLintSignal = options?.signal;
+      return new Promise((_resolve, reject) => {
+        rejectSampleLint = reject;
+      });
+    });
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    await waitFor(() => expect(sampleLintSignal).toBeDefined());
+
+    await user.click(screen.getByTestId("sql-audit-sample-missing-pk"));
+    expect(sampleLintSignal?.aborted).toBe(true);
+    rejectSampleLint(new Error("late failure"));
+    await new Promise((r) => setTimeout(r, 15));
+    expect(screen.queryByTestId("sql-audit-dry-run-error")).toBeNull();
+
+    // 5. Delayed response aborted & ignored on engine switch
+    let resolveEngineLint!: (value: typeof passResponse) => void;
+    let engineLintSignal: AbortSignal | undefined;
+    mockLintChangeSql.mockImplementationOnce((_req, options) => {
+      engineLintSignal = options?.signal;
+      return new Promise((resolve) => {
+        resolveEngineLint = resolve;
+      });
+    });
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    await waitFor(() => expect(engineLintSignal).toBeDefined());
+
+    await user.click(screen.getByTestId("sql-audit-engine-postgresql"));
+    expect(engineLintSignal?.aborted).toBe(true);
+    resolveEngineLint(passResponse);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+
+    // 6. Delayed response aborted & ignored on Save, and Run button stays disabled while Save is in flight
+    let resolveSaveLint!: (value: typeof passResponse) => void;
+    let saveLintSignal: AbortSignal | undefined;
+    mockLintChangeSql.mockImplementationOnce((_req, options) => {
+      saveLintSignal = options?.signal;
+      return new Promise((resolve) => {
+        resolveSaveLint = resolve;
+      });
+    });
+    let resolveSave!: (value: SQLAuditRulePolicyResponse) => void;
+    mockUpdateSQLAuditRules.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+
+    await user.click(screen.getByTestId("sql-audit-toggle-DDL_REQUIRE_PRIMARY_KEY"));
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    await waitFor(() => expect(saveLintSignal).toBeDefined());
+
+    await user.click(screen.getByTestId("sql-audit-save-btn"));
+    expect(saveLintSignal?.aborted).toBe(true);
+    expect(screen.getByTestId("sql-audit-dry-run-btn")).toBeDisabled();
+
+    resolveSaveLint(passResponse);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+
+    resolveSave(
+      buildPolicy(0, "Global Default", {
+        DDL_REQUIRE_PRIMARY_KEY: {
+          enabled: true,
+          severity: "high",
+          source: "global_override",
+        },
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("sql-audit-dry-run-btn")).toBeEnabled();
+    });
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+
+    // 7. Preset Reset also clears prior passing verdict and aborts/ignores delayed dry-run
+    mockLintChangeSql.mockResolvedValueOnce(passResponse);
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    expect(await screen.findByTestId("sql-audit-dry-run-pass")).toBeInTheDocument();
+
+    let resolveResetLint!: (value: typeof passResponse) => void;
+    let resetLintSignal: AbortSignal | undefined;
+    mockLintChangeSql.mockImplementationOnce((_req, options) => {
+      resetLintSignal = options?.signal;
+      return new Promise((resolve) => {
+        resolveResetLint = resolve;
+      });
+    });
+    mockResetSQLAuditRules.mockResolvedValueOnce(
+      buildPolicy(0, "Global Default"),
+    );
+
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    await waitFor(() => expect(resetLintSignal).toBeDefined());
+    await user.click(screen.getByTestId("sql-audit-preset-default"));
+    expect(resetLintSignal?.aborted).toBe(true);
+    resolveResetLint(passResponse);
+    await new Promise((r) => setTimeout(r, 15));
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+
+    // 8. Validation failure on whitespace-only SQL clears prior verdict and shows emptySqlError
+    await user.clear(screen.getByTestId("sql-audit-dry-run-input"));
+    await user.type(screen.getByTestId("sql-audit-dry-run-input"), "   ");
+    await user.click(screen.getByTestId("sql-audit-dry-run-btn"));
+    expect(screen.getByTestId("sql-audit-dry-run-error")).toBeInTheDocument();
+    expect(screen.queryByTestId("sql-audit-dry-run-result")).toBeNull();
+  });
+
+  it("gates presets on loaded active policy and serializes scope switching/reads against in-flight writes", async () => {
+    const user = userEvent.setup();
+
+    let stagingLoadAttempts = 0;
+    let resolveStaleProdGet!: (value: SQLAuditRulePolicyResponse) => void;
+    let staleProdSignal: AbortSignal | undefined;
+    mockGetSQLAuditRules.mockImplementation((envId = 0, options) => {
+      if (envId === 0) {
+        return Promise.resolve(buildPolicy(0, "Global Default"));
+      }
+      if (envId === 1) {
+        stagingLoadAttempts += 1;
+        if (stagingLoadAttempts === 1) {
+          return Promise.reject(new ApiError(500, "staging failed"));
+        }
+        return Promise.resolve(buildPolicy(1, "Staging"));
+      }
+      staleProdSignal = options?.signal;
+      return new Promise((resolve) => {
+        resolveStaleProdGet = resolve;
+      });
+    });
+
+    renderConsole();
+    await screen.findByTestId("sql-audit-rule-list");
+
+    // 1. Switch to Staging -> GET fails -> presets MUST stay disabled until Staging loads cleanly
+    await user.click(await screen.findByTestId("sql-audit-env-tab-1"));
+    expect(await screen.findByTestId("sql-audit-load-error")).toBeInTheDocument();
+    expect(screen.getByTestId("sql-audit-preset-default")).toBeDisabled();
+    expect(screen.getByTestId("sql-audit-preset-prod_strict")).toBeDisabled();
+    expect(mockResetSQLAuditRules).not.toHaveBeenCalled();
+
+    // Retry recovers Staging -> presets re-enable
+    await user.click(screen.getByTestId("sql-audit-retry-btn"));
+    await screen.findByTestId("sql-audit-rule-list");
+    expect(screen.getByTestId("sql-audit-preset-prod_strict")).toBeEnabled();
+
+    // Start an in-flight Production GET, then return to Staging and let Staging load cleanly
+    await user.click(screen.getByTestId("sql-audit-env-tab-2"));
+    await waitFor(() => expect(staleProdSignal).toBeDefined());
+    await user.click(screen.getByTestId("sql-audit-env-tab-1"));
+    expect(staleProdSignal?.aborted).toBe(true);
+    await screen.findByTestId("sql-audit-rule-list");
+    expect(screen.getByTestId("sql-audit-preset-prod_strict")).toBeEnabled();
+
+    // 2. Start preset write on Staging -> scope tabs and dry-run button are disabled while write is in flight
+    let resolvePreset!: (value: SQLAuditRulePolicyResponse) => void;
+    mockResetSQLAuditRules.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolvePreset = resolve;
+        }),
+    );
+
+    await user.click(screen.getByTestId("sql-audit-preset-prod_strict"));
+    expect(screen.getByTestId("sql-audit-env-tab-0")).toBeDisabled();
+    expect(screen.getByTestId("sql-audit-env-tab-1")).toBeDisabled();
+    expect(screen.getByTestId("sql-audit-env-tab-2")).toBeDisabled();
+    expect(screen.getByTestId("sql-audit-dry-run-btn")).toBeDisabled();
+
+    resolvePreset(
+      buildPolicy(1, "Staging", {
+        DDL_REQUIRE_PRIMARY_KEY: {
+          enabled: true,
+          severity: "critical",
+          source: "environment_override",
+        },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("sql-audit-env-tab-0")).toBeEnabled();
+      expect(screen.getByTestId("sql-audit-env-tab-2")).toBeEnabled();
+    });
+
+    // Stale earlier GET resolving AFTER preset write completes MUST NOT overwrite saved rules
+    resolveStaleProdGet(
+      buildPolicy(1, "Staging", {
+        DDL_REQUIRE_PRIMARY_KEY: {
+          enabled: false,
+          severity: "low",
+          source: "builtin",
+        },
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 15));
+
+    expect(
+      screen.getByTestId("sql-audit-toggle-DDL_REQUIRE_PRIMARY_KEY"),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByTestId("sql-audit-load-error")).toBeNull();
+
+    // 3. Also verify Save (PUT) disables scope tabs while in flight
+    let resolveSave!: (value: SQLAuditRulePolicyResponse) => void;
+    mockUpdateSQLAuditRules.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveSave = resolve;
+        }),
+    );
+    await user.click(screen.getByTestId("sql-audit-toggle-DDL_REQUIRE_UTF8MB4"));
+    await user.click(screen.getByTestId("sql-audit-save-btn"));
+    expect(screen.getByTestId("sql-audit-env-tab-0")).toBeDisabled();
+    expect(screen.getByTestId("sql-audit-env-tab-1")).toBeDisabled();
+    expect(screen.getByTestId("sql-audit-env-tab-2")).toBeDisabled();
+
+    resolveSave(
+      buildPolicy(1, "Staging", {
+        DDL_REQUIRE_PRIMARY_KEY: {
+          enabled: true,
+          severity: "critical",
+          source: "environment_override",
+        },
+        DDL_REQUIRE_UTF8MB4: {
+          enabled: true,
+          severity: "medium",
+          source: "environment_override",
+        },
+      }),
+    );
+    await waitFor(() => {
+      expect(screen.getByTestId("sql-audit-env-tab-0")).toBeEnabled();
+    });
+  });
+
+  it("preserves unsaved rule drafts and does not re-fetch when switching UI language between en and zh-CN", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SqlAuditRulesConsole />
+      </IntlProvider>,
+    );
+    await screen.findByTestId("sql-audit-rule-list");
+    expect(mockGetSQLAuditRules).toHaveBeenCalledTimes(1);
+
+    // Edit a rule so unsaved draft exists
+    const pkToggle = screen.getByTestId("sql-audit-toggle-DDL_REQUIRE_PRIMARY_KEY");
+    expect(pkToggle).toHaveAttribute("aria-checked", "false");
+    await user.click(pkToggle);
+    expect(pkToggle).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("sql-audit-save-bar")).toBeInTheDocument();
+
+    // Switch UI locale from en -> zh-CN
+    rerender(
+      <IntlProvider locale="zh-CN" messages={zhMessages}>
+        <SqlAuditRulesConsole />
+      </IntlProvider>,
+    );
+
+    // Must NOT trigger a re-fetch and MUST preserve unsaved rule draft
+    expect(mockGetSQLAuditRules).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByTestId("sql-audit-toggle-DDL_REQUIRE_PRIMARY_KEY"),
+    ).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByTestId("sql-audit-save-bar")).toBeInTheDocument();
+  });
+
+  it("uses engine-specific dry-run sample SQL for MySQL vs PostgreSQL and preserves custom SQL across engine switches", async () => {
+    const user = userEvent.setup();
+    renderConsole();
+    await screen.findByTestId("sql-audit-rule-list");
+
+    const sqlInput = screen.getByTestId(
+      "sql-audit-dry-run-input",
+    ) as HTMLTextAreaElement;
+    // Initial MySQL missing-PK sample includes MySQL table options
+    expect(sqlInput.value).toContain("ENGINE=InnoDB DEFAULT CHARSET=latin1");
+
+    // Switching to PostgreSQL swaps the unmodified built-in sample to valid PostgreSQL DDL
+    await user.click(screen.getByTestId("sql-audit-engine-postgresql"));
+    expect(sqlInput.value).toContain("CREATE TABLE orders_audit");
+    expect(sqlInput.value).not.toContain("ENGINE=InnoDB");
+    expect(sqlInput.value).not.toContain("DEFAULT CHARSET");
+
+    // PostgreSQL FK + indexes sample uses 6 UNIQUE constraints & TIMESTAMPTZ (no MySQL KEY syntax)
+    await user.click(screen.getByTestId("sql-audit-sample-fk-indexes"));
+    expect(sqlInput.value).toContain("FOREIGN KEY");
+    expect(sqlInput.value).toContain("TIMESTAMPTZ");
+    expect(sqlInput.value).not.toContain("KEY idx_");
+    expect(sqlInput.value.match(/\bUNIQUE\b/g)).toHaveLength(6);
+
+    // Custom SQL is preserved when switching back to MySQL
+    await user.clear(sqlInput);
+    await user.type(sqlInput, "SELECT 42;");
+    await user.click(screen.getByTestId("sql-audit-engine-mysql"));
+    expect(sqlInput.value).toBe("SELECT 42;");
   });
 });

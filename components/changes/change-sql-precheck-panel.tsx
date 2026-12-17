@@ -291,7 +291,20 @@ export function ChangeSqlPrecheckPanel({
     setBusyMode("lint");
     const { gen, signal } = beginLintRequest();
     try {
-      const result = await lintChangeSql({ engine, sql: sqlText }, { signal });
+      const scopeEnvId =
+        typeof change.scopeEnvironmentId === "number" &&
+        Number.isSafeInteger(change.scopeEnvironmentId) &&
+        change.scopeEnvironmentId > 0
+          ? change.scopeEnvironmentId
+          : undefined;
+      const result = await lintChangeSql(
+        {
+          engine,
+          sql: sqlText,
+          ...(scopeEnvId !== undefined ? { environmentId: scopeEnvId } : {}),
+        },
+        { signal },
+      );
       if (gen !== lintGenRef.current || signal.aborted) return;
       setPreviewResult(result);
       setSelectedHistoryId(null);

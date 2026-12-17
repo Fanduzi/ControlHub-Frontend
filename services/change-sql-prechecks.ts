@@ -8,7 +8,7 @@ import type {
   SQLLintResponse,
 } from "@/types/change-sql-precheck";
 
-export function lintChangeSql(
+export async function lintChangeSql(
   input: SQLLintRequest,
   options?: { signal?: AbortSignal },
 ): Promise<SQLLintResponse> {
@@ -16,12 +16,17 @@ export function lintChangeSql(
     engine: input.engine,
     sql: input.sql,
   };
-  if (
-    typeof input.environmentId === "number" &&
-    Number.isInteger(input.environmentId) &&
-    input.environmentId >= 0
-  ) {
-    body.environmentId = input.environmentId;
+  if (input.environmentId !== undefined) {
+    if (
+      typeof input.environmentId !== "number" ||
+      !Number.isSafeInteger(input.environmentId) ||
+      input.environmentId < 0
+    ) {
+      throw new RangeError(
+        "environmentId must be a non-negative safe integer",
+      );
+    }
+    body.environmentId = input.environmentId === 0 ? 0 : input.environmentId;
   }
   return apiClient<SQLLintResponse>("/changes/sql-lint", {
     method: "POST",

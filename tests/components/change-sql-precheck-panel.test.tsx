@@ -749,4 +749,86 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
       expect(screen.getByTestId("sql-precheck-attach-button")).toBeEnabled();
     });
   });
+
+  it("passes scopeEnvironmentId to lintChangeSql for scoped changes and omits environmentId for unscoped changes", async () => {
+    const user = userEvent.setup();
+    lintChangeSqlMock.mockResolvedValue({
+      engine: "postgresql",
+      sqlSha256: "e".repeat(64),
+      statementCount: 1,
+      riskLevel: "high",
+      hasCriticalFindings: false,
+      findingsTruncated: false,
+      findings: [],
+    });
+
+    const { unmount } = render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <ChangeSqlPrecheckPanel
+            key={101}
+            change={makeChange({ id: 101, scopeEnvironmentId: 2 })}
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.selectOptions(
+      screen.getByTestId("sql-precheck-engine-select"),
+      "postgresql",
+    );
+    await user.type(
+      screen.getByTestId("sql-precheck-sql-input"),
+      "CREATE TABLE audit_test (id INT);",
+    );
+    await user.click(screen.getByTestId("sql-precheck-lint-button"));
+
+    await waitFor(() => {
+      expect(lintChangeSqlMock).toHaveBeenCalledWith(
+        {
+          engine: "postgresql",
+          sql: "CREATE TABLE audit_test (id INT);",
+          environmentId: 2,
+        },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+
+    unmount();
+    lintChangeSqlMock.mockClear();
+
+    render(
+      <QueryClientProvider client={createQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <ChangeSqlPrecheckPanel
+            key={102}
+            change={makeChange({ id: 102, scopeEnvironmentId: null })}
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await user.type(
+      screen.getByTestId("sql-precheck-sql-input"),
+      "SELECT 1;",
+    );
+    await user.click(screen.getByTestId("sql-precheck-lint-button"));
+
+    await waitFor(() => {
+      expect(lintChangeSqlMock).toHaveBeenCalledWith(
+        {
+          engine: "mysql",
+          sql: "SELECT 1;",
+        },
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
+    });
+    const unscopedPayload = lintChangeSqlMock.mock.calls[0]?.[0] as Record<
+      string,
+      unknown
+    >;
+    expect("environmentId" in unscopedPayload).toBe(false);
+  });
 });
