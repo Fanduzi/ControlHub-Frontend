@@ -27,6 +27,7 @@ const EXPLAIN_ERROR_COPY_CODES = new Set([
   "schema_validation_failed",
   "query_connection_not_found",
   "query_connection_disabled",
+  "execution_already_exists",
   "dsn_binding_mismatch",
   "query_explain_not_supported",
   "query_result_disclosure_blocked",

@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   Check,
   Copy,
   Database,
   FilePlus2,
+  PackageCheck,
   RefreshCw,
   Search,
   Shield,
@@ -40,20 +42,42 @@ import { formatDateTime } from "@/lib/format";
 import { useRouter } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
-import { getDatabasePGMaintenanceAdvisor } from "@/services/db-diagnostics";
+import {
+  dbDiagnosticsQueryKeys,
+  getDatabasePGMaintenanceAdvisor,
+} from "@/services/db-diagnostics";
 import type {
+  DBDiagSessionItem,
+  DBRemediationAction,
+  PGFreezeAgeTableItem,
+  PGIdleInTxSessionItem,
   PGMaintenanceAdvisorResponse,
   PGMaintenanceSeverity,
   PGSeqScanHotspotItem,
   PGTableMaintenanceItem,
   PGUnusedIndexItem,
 } from "@/types/db-diagnostics";
+import {
+  areRfc3339NanoInstantsEqual,
+  hasValidPgSessionIdentity,
+} from "./db-diag-badges";
+import {
+  PGFreezeAgeTablesSection,
+  PGIdleInTxSection,
+  PGXidRadarCard,
+} from "./db-diag-pg-depth-sections";
+import { DBDiagRemediationModal } from "./db-diag-remediation-modal";
 
 export type DBDiagPGAdvisorTabProps = {
   resourceId: number;
   targetGeneration?: number;
   canCreateChange?: boolean;
+  canHardTerminate?: boolean;
+  environmentTier?: string | null;
   overviewRedactedByScope?: boolean;
+  overviewSessions?: readonly DBDiagSessionItem[];
+  remediationAvailable?: boolean;
+  onRemediate?: (session: DBDiagSessionItem, mode: "soft" | "hard") => void;
 };
 
 function isHardRefusalError(error: unknown): boolean {
@@ -129,103 +153,133 @@ function severityToneClass(severity: PGMaintenanceSeverity): string {
   }
 }
 
+function normalizeAdvisorResponse(
+  resp: PGMaintenanceAdvisorResponse,
+): PGMaintenanceAdvisorResponse {
+  return {
+    ...resp,
+    detailRedactedByScope: Boolean(resp.detailRedactedByScope),
+    tables: Array.isArray(resp.tables) ? resp.tables : [],
+    unusedIndexes: Array.isArray(resp.unusedIndexes) ? resp.unusedIndexes : [],
+    seqScanHotspots: Array.isArray(resp.seqScanHotspots)
+      ? resp.seqScanHotspots
+      : [],
+  };
+}
+
 export function DBDiagPGAdvisorTab({
   resourceId,
   targetGeneration,
   canCreateChange,
+  canHardTerminate,
+  environmentTier = null,
   overviewRedactedByScope = false,
+  overviewSessions = [],
+  remediationAvailable = true,
+  onRemediate,
 }: DBDiagPGAdvisorTabProps) {
   const t = useTranslations("dbDiagnostics.insights.pgMaintenance");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const router = useRouter();
+  const queryClient = useQueryClient();
   const session = useOperatorSession();
 
   const operatorScope = deriveOperatorStorageScope(session.identity);
+  const actorUserId = session.identity?.userId ?? null;
   const role = session.loading ? null : (session.identity?.role ?? null);
   const effectiveCanCreateChange =
     canCreateChange ?? (role === "admin" || role === "editor");
+  const effectiveCanHardTerminate = canHardTerminate ?? role === "admin";
 
-  const [advisor, setAdvisor] = useState<PGMaintenanceAdvisorResponse | null>(
-    null,
-  );
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<unknown>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [localRemediationState, setLocalRemediationState] = useState<{
+    actorUserId: number | null;
+    resourceId: number;
+    targetGeneration: number | undefined;
+    session: DBDiagSessionItem;
+    completedAction: DBRemediationAction | null;
+  } | null>(null);
 
-  const requestGenRef = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevTargetGenRef = useRef<number | undefined>(targetGeneration);
 
-  const loadAdvisor = useCallback(
-    async (mode: "initial" | "refresh") => {
-      requestGenRef.current += 1;
-      const gen = requestGenRef.current;
-
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      setError(null);
-      setHandoffError(null);
-      if (mode === "initial") {
-        setAdvisor(null);
-        setLoading(true);
-        setRefreshing(false);
-      } else {
-        setRefreshing(true);
-      }
-
-      try {
-        const resp = await getDatabasePGMaintenanceAdvisor(resourceId, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || gen !== requestGenRef.current) {
-          return;
-        }
-        setAdvisor({
-          ...resp,
-          detailRedactedByScope: Boolean(resp.detailRedactedByScope),
-          tables: Array.isArray(resp.tables) ? resp.tables : [],
-          unusedIndexes: Array.isArray(resp.unusedIndexes)
-            ? resp.unusedIndexes
-            : [],
-          seqScanHotspots: Array.isArray(resp.seqScanHotspots)
-            ? resp.seqScanHotspots
-            : [],
-        });
-        setError(null);
-      } catch (err) {
-        if (controller.signal.aborted || gen !== requestGenRef.current) {
-          return;
-        }
-        if (isHardRefusalError(err)) {
-          setAdvisor(null);
-        }
-        setError(err);
-      } finally {
-        if (!controller.signal.aborted && gen === requestGenRef.current) {
-          setLoading(false);
-          setRefreshing(false);
-        }
-      }
-    },
-    [resourceId],
-  );
+  const advisorQuery = useQuery({
+    queryKey: dbDiagnosticsQueryKeys.pgMaintenanceAdvisor(resourceId),
+    queryFn: async ({ signal }) =>
+      normalizeAdvisorResponse(
+        await getDatabasePGMaintenanceAdvisor(resourceId, { signal }),
+      ),
+    retry: false,
+    staleTime: 0,
+  });
 
   useEffect(() => {
-    void loadAdvisor("initial");
     return () => {
-      requestGenRef.current += 1;
-      abortRef.current?.abort();
+      void queryClient.cancelQueries({
+        queryKey: dbDiagnosticsQueryKeys.pgMaintenanceAdvisor(resourceId),
+      });
+    };
+  }, [queryClient, resourceId]);
+
+  useEffect(() => {
+    if (prevTargetGenRef.current !== targetGeneration) {
+      prevTargetGenRef.current = targetGeneration;
+      setHandoffError(null);
+      void advisorQuery.refetch();
+    }
+  }, [targetGeneration, advisorQuery]);
+
+  useEffect(() => {
+    return () => {
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current);
       }
     };
-  }, [loadAdvisor, targetGeneration]);
+  }, []);
+
+  const error = advisorQuery.isError ? advisorQuery.error : null;
+  const advisor =
+    error && isHardRefusalError(error) ? null : (advisorQuery.data ?? null);
+  const loading = advisorQuery.isPending;
+  const refreshing = advisorQuery.isFetching && !advisorQuery.isPending;
+
+  const isRedactedByScope =
+    overviewRedactedByScope || advisor?.detailRedactedByScope === true;
+
+  const isLocalRemediationValid = (() => {
+    if (!localRemediationState) return false;
+    if (localRemediationState.completedAction !== null) {
+      return (
+        localRemediationState.resourceId === resourceId &&
+        localRemediationState.actorUserId === actorUserId
+      );
+    }
+    if (localRemediationState.resourceId !== resourceId) return false;
+    if (localRemediationState.actorUserId !== actorUserId) return false;
+    if (localRemediationState.targetGeneration !== targetGeneration) {
+      return false;
+    }
+    if (
+      isRedactedByScope ||
+      !remediationAvailable ||
+      !effectiveCanHardTerminate
+    ) {
+      return false;
+    }
+    return true;
+  })();
+
+  useEffect(() => {
+    if (localRemediationState && !isLocalRemediationValid) {
+      setLocalRemediationState(null);
+    }
+  }, [localRemediationState, isLocalRemediationValid]);
+
+  const catalogDatabase = advisor?.catalogDatabase?.trim() || null;
+  const inventoryLabel = advisor?.databaseName?.trim() || null;
 
   async function handleCopySql(key: string, sql: string) {
     const ok = await copyToClipboard(sql);
@@ -245,7 +299,8 @@ export function DBDiagPGAdvisorTab({
     const fqTable = `${item.schemaName}.${item.tableName}`;
     const saved = savePendingChangeSql(item.suggestedSql, operatorScope, {
       targetId: resourceId,
-      database: advisor?.databaseName || null,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("vacuumChangeTitle", { table: fqTable }),
       executionKind: "manual",
     });
@@ -257,12 +312,130 @@ export function DBDiagPGAdvisorTab({
     router.push("/changes?newChange=1");
   }
 
+  function handleCreateFreezeVacuumChange(item: PGFreezeAgeTableItem) {
+    if (!effectiveCanCreateChange) return;
+    const fqTable = `${item.schemaName}.${item.tableName}`;
+    const sql =
+      item.suggestedSql.trim() ||
+      `VACUUM (FREEZE, ANALYZE) ${quotePgIdentifier(item.schemaName)}.${quotePgIdentifier(item.tableName)};`;
+    const saved = savePendingChangeSql(sql, operatorScope, {
+      targetId: resourceId,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
+      title: t("freezeVacuumChangeTitle", { table: fqTable }),
+      executionKind: "manual",
+    });
+    if (!saved) {
+      setHandoffError(t("handoffFailed"));
+      return;
+    }
+    setHandoffError(null);
+    router.push("/changes?newChange=1");
+  }
+
+  function handleCreateRepackChange(item: PGTableMaintenanceItem) {
+    if (!effectiveCanCreateChange || !item.repackEligible) return;
+    const fqTable = `${item.schemaName}.${item.tableName}`;
+    const target =
+      item.repackTarget?.trim() ||
+      `${quotePgIdentifier(item.schemaName)}.${quotePgIdentifier(item.tableName)}`;
+    const sql = `REPACK TABLE ${target};`;
+    const saved = savePendingChangeSql(sql, operatorScope, {
+      targetId: resourceId,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
+      schema: item.schemaName || null,
+      title: t("repackChangeTitle", { table: fqTable }),
+      executionKind: "managed_sql",
+      executionMode: "pg_repack",
+      repackTarget: target,
+    });
+    if (!saved) {
+      setHandoffError(t("handoffFailed"));
+      return;
+    }
+    setHandoffError(null);
+    router.push("/changes?newChange=1");
+  }
+
+  function handleTerminateIdleInTxSession(item: PGIdleInTxSessionItem) {
+    if (!effectiveCanHardTerminate || !remediationAvailable || refreshing) return;
+    if (!hasValidPgSessionIdentity(item.pid, item.backendStart)) return;
+
+    const pidStr = String(item.pid);
+    const exactMatches = overviewSessions.filter(
+      (s) =>
+        s.sessionId === pidStr &&
+        areRfc3339NanoInstantsEqual(item.backendStart, s.backendStart),
+    );
+    const matchedOverviewSession =
+      exactMatches.length === 1 ? exactMatches[0]! : null;
+
+    const resolvedHandle =
+      item.observationHandle?.trim() ||
+      matchedOverviewSession?.observationHandle?.trim() ||
+      null;
+    const resolvedSessionDbName =
+      item.dbName?.trim() || matchedOverviewSession?.dbName?.trim() || "";
+
+    const targetSession: DBDiagSessionItem = {
+      ...(matchedOverviewSession ?? {
+        sessionId: pidStr,
+        threadId: null,
+        dbUser: item.usename,
+        host: "",
+        dbName: resolvedSessionDbName,
+        command: "idle in transaction",
+        state: item.state,
+        timeSec: item.idleDurationSec,
+        trxId: null,
+        trxAgeSec: item.xactDurationSec,
+        rowsLocked: null,
+        rowsModified: null,
+        lockType: null,
+        lockMode: null,
+        lockStatus: null,
+        objectSchema: null,
+        objectName: null,
+        indexName: null,
+        blockingSessionId: null,
+        isRootBlocker: item.holdingBackendXmin,
+        blockedCount: 0,
+        waitAgeMs: null,
+        actionable: Boolean(resolvedHandle),
+      }),
+      sessionId: pidStr,
+      dbUser: item.usename || matchedOverviewSession?.dbUser || "",
+      applicationName:
+        item.applicationName || matchedOverviewSession?.applicationName,
+      dbName: resolvedSessionDbName,
+      state: item.state || matchedOverviewSession?.state || "",
+      backendStart: item.backendStart.trim(),
+      timeSec: item.idleDurationSec,
+      trxAgeSec: item.xactDurationSec,
+      observationHandle: resolvedHandle,
+    };
+
+    if (onRemediate) {
+      onRemediate(targetSession, "hard");
+    } else {
+      setLocalRemediationState({
+        actorUserId,
+        resourceId,
+        targetGeneration,
+        session: targetSession,
+        completedAction: null,
+      });
+    }
+  }
+
   function handleCreateDropIndexChange(item: PGUnusedIndexItem) {
     if (!effectiveCanCreateChange || !item.suggestedSql.trim()) return;
     const fqTable = `${item.schemaName}.${item.tableName}`;
     const saved = savePendingChangeSql(item.suggestedSql, operatorScope, {
       targetId: resourceId,
-      database: advisor?.databaseName || null,
+      database: catalogDatabase,
+      ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("dropIndexChangeTitle", {
         index: item.indexName,
         table: fqTable,
@@ -359,7 +532,10 @@ export function DBDiagPGAdvisorTab({
             size="sm"
             variant="outline"
             data-testid="pg-advisor-retry-btn"
-            onClick={() => void loadAdvisor("initial")}
+            onClick={() => {
+              setHandoffError(null);
+              void advisorQuery.refetch();
+            }}
           >
             <RefreshCw className="mr-1.5 size-3.5" aria-hidden />
             {t("retry")}
@@ -375,8 +551,6 @@ export function DBDiagPGAdvisorTab({
 
   const bloatAlertCount =
     advisor.summary.bloatWarningCount + advisor.summary.bloatCriticalCount;
-  const isRedactedByScope =
-    overviewRedactedByScope || advisor.detailRedactedByScope === true;
 
   return (
     <div
@@ -401,6 +575,15 @@ export function DBDiagPGAdvisorTab({
               {advisor.databaseName}
             </Badge>
           ) : null}
+          {catalogDatabase && catalogDatabase !== inventoryLabel ? (
+            <Badge
+              variant="secondary"
+              data-testid="pg-advisor-catalog-database-badge"
+              className="gap-1 font-mono text-[11px]"
+            >
+              {t("catalogDatabaseBadge", { database: catalogDatabase })}
+            </Badge>
+          ) : null}
         </div>
         <div className="flex items-center gap-2">
           <span className="tabular-nums">
@@ -414,7 +597,10 @@ export function DBDiagPGAdvisorTab({
             size="sm"
             data-testid="pg-advisor-refresh-btn"
             disabled={refreshing}
-            onClick={() => void loadAdvisor("refresh")}
+            onClick={() => {
+              setHandoffError(null);
+              void advisorQuery.refetch();
+            }}
           >
             <RefreshCw
               className={cn("mr-1.5 size-3.5", refreshing && "animate-spin")}
@@ -440,7 +626,10 @@ export function DBDiagPGAdvisorTab({
             size="sm"
             variant="outline"
             data-testid="pg-advisor-retry-btn"
-            onClick={() => void loadAdvisor("refresh")}
+            onClick={() => {
+              setHandoffError(null);
+              void advisorQuery.refetch();
+            }}
           >
             {t("retry")}
           </Button>
@@ -530,6 +719,21 @@ export function DBDiagPGAdvisorTab({
         </div>
       </div>
 
+      {advisor.xidHealth ? (
+        <PGXidRadarCard xidHealth={advisor.xidHealth} />
+      ) : null}
+
+      {advisor.idleInTxSummary ? (
+        <PGIdleInTxSection
+          summary={advisor.idleInTxSummary}
+          isRedactedByScope={isRedactedByScope}
+          canHardTerminate={effectiveCanHardTerminate}
+          remediationAvailable={remediationAvailable}
+          refreshing={refreshing}
+          onTerminateSession={handleTerminateIdleInTxSession}
+        />
+      ) : null}
+
       {isRedactedByScope ? (
         <div
           role="status"
@@ -541,6 +745,21 @@ export function DBDiagPGAdvisorTab({
         </div>
       ) : (
         <>
+          {advisor.xidHealth ? (
+            <PGFreezeAgeTablesSection
+              tables={
+                Array.isArray(advisor.xidHealth.topFreezeAgeTables)
+                  ? advisor.xidHealth.topFreezeAgeTables
+                  : []
+              }
+              formatBytes={formatAdvisorBytes}
+              copiedKey={copiedKey}
+              effectiveCanCreateChange={effectiveCanCreateChange}
+              onCopySql={(key, sql) => void handleCopySql(key, sql)}
+              onCreateFreezeVacuumChange={handleCreateFreezeVacuumChange}
+            />
+          ) : null}
+
           {/* Section 1: Dead-Tuple & Autovacuum Radar */}
           <section
             data-testid="pg-advisor-tables-section"
@@ -647,50 +866,76 @@ export function DBDiagPGAdvisorTab({
                         </Badge>
                       </TableCell>
                       <TableCell className="text-right">
-                        {hasSql ? (
+                        {hasSql || item.repackEligible ? (
                           <div className="flex flex-wrap justify-end gap-1.5">
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="ghost"
-                              data-testid={`pg-advisor-copy-vacuum-${rowKey}`}
-                              onClick={() =>
-                                void handleCopySql(copyId, item.suggestedSql)
-                              }
-                              className="h-7 px-2 text-xs"
-                            >
-                              {copiedKey === copyId ? (
-                                <Check
-                                  className="mr-1 size-3.5 text-emerald-600"
+                            {hasSql ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="ghost"
+                                  data-testid={`pg-advisor-copy-vacuum-${rowKey}`}
+                                  onClick={() =>
+                                    void handleCopySql(copyId, item.suggestedSql)
+                                  }
+                                  className="h-7 px-2 text-xs"
+                                >
+                                  {copiedKey === copyId ? (
+                                    <Check
+                                      className="mr-1 size-3.5 text-emerald-600"
+                                      aria-hidden
+                                    />
+                                  ) : (
+                                    <Copy className="mr-1 size-3.5" aria-hidden />
+                                  )}
+                                  {copiedKey === copyId
+                                    ? t("actions.copied")
+                                    : t("actions.copySql")}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  data-testid={`pg-advisor-vacuum-btn-${rowKey}`}
+                                  disabled={!effectiveCanCreateChange}
+                                  title={
+                                    effectiveCanCreateChange
+                                      ? item.suggestedSql
+                                      : t("viewerReadonlyHint")
+                                  }
+                                  onClick={() => handleCreateVacuumChange(item)}
+                                  className="h-7 px-2 text-xs"
+                                >
+                                  <FilePlus2
+                                    className="mr-1 size-3.5"
+                                    aria-hidden
+                                  />
+                                  {t("actions.createVacuumChange")}
+                                </Button>
+                              </>
+                            ) : null}
+                            {item.repackEligible ? (
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="secondary"
+                                data-testid={`pg-advisor-repack-btn-${rowKey}`}
+                                disabled={!effectiveCanCreateChange}
+                                title={
+                                  effectiveCanCreateChange
+                                    ? item.repackTarget || rowKey
+                                    : t("viewerReadonlyHint")
+                                }
+                                onClick={() => handleCreateRepackChange(item)}
+                                className="h-7 px-2 text-xs"
+                              >
+                                <PackageCheck
+                                  className="mr-1 size-3.5"
                                   aria-hidden
                                 />
-                              ) : (
-                                <Copy className="mr-1 size-3.5" aria-hidden />
-                              )}
-                              {copiedKey === copyId
-                                ? t("actions.copied")
-                                : t("actions.copySql")}
-                            </Button>
-                            <Button
-                              type="button"
-                              size="sm"
-                              variant="outline"
-                              data-testid={`pg-advisor-vacuum-btn-${rowKey}`}
-                              disabled={!effectiveCanCreateChange}
-                              title={
-                                effectiveCanCreateChange
-                                  ? item.suggestedSql
-                                  : t("viewerReadonlyHint")
-                              }
-                              onClick={() => handleCreateVacuumChange(item)}
-                              className="h-7 px-2 text-xs"
-                            >
-                              <FilePlus2
-                                className="mr-1 size-3.5"
-                                aria-hidden
-                              />
-                              {t("actions.createVacuumChange")}
-                            </Button>
+                                {t("actions.createRepackChange")}
+                              </Button>
+                            ) : null}
                           </div>
                         ) : (
                           <span className="text-xs text-muted-foreground">
@@ -927,6 +1172,30 @@ export function DBDiagPGAdvisorTab({
           </section>
         </>
       )}
+
+      {!onRemediate && localRemediationState && isLocalRemediationValid ? (
+        <DBDiagRemediationModal
+          open
+          onOpenChange={(nextOpen) => {
+            if (!nextOpen) setLocalRemediationState(null);
+          }}
+          resourceId={resourceId}
+          resourceName={inventoryLabel}
+          engine="postgresql"
+          environmentTier={environmentTier}
+          session={localRemediationState.session}
+          initialMode="hard"
+          isAdmin={effectiveCanHardTerminate}
+          onCompleted={(action) => {
+            setLocalRemediationState((prev) =>
+              prev ? { ...prev, completedAction: action } : null,
+            );
+            void queryClient.invalidateQueries({
+              queryKey: dbDiagnosticsQueryKeys.pgMaintenanceAdvisor(resourceId),
+            });
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -400,6 +400,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     ).toBeNull();
 
     // 1. VACUUM ANALYZE change handoff -> /changes?newChange=1 (governed manual change)
+    // Without catalogDatabase, must NOT pass CMDB inventory label as execution database.
     await user.click(screen.getByTestId("pg-advisor-vacuum-btn-public.orders"));
     expect(screen.getByTestId("current-location")).toHaveTextContent(
       "/changes?newChange=1",
@@ -408,7 +409,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(vacuumPending?.sql).toBe('VACUUM (ANALYZE) "public"."orders";');
     expect(vacuumPending?.changeMeta).toEqual({
       targetId: 42,
-      database: "v1160-orders-pg-staging",
+      inventoryLabel: "v1160-orders-pg-staging",
       title: "PostgreSQL 表维护：VACUUM ANALYZE public.orders",
       executionKind: "manual",
     });
@@ -426,7 +427,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     );
     expect(dropPending?.changeMeta).toEqual({
       targetId: 42,
-      database: "v1160-orders-pg-staging",
+      inventoryLabel: "v1160-orders-pg-staging",
       title: "PostgreSQL 清理冗余索引：idx_orders_legacy_ref（public.orders）",
       executionKind: "managed_sql",
     });

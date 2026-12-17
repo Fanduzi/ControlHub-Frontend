@@ -721,7 +721,7 @@
       "escalation_policy_conflict": "An escalation policy with this name already exists for the team.",
       "escalation_policy_in_use": "Escalation policy is referenced by incident escalation history and cannot be deleted.",
       "escalation_policy_not_found": "Escalation policy not found or outside your permitted scope.",
-      "execution_already_exists": "This execution already exists.",
+      "execution_already_exists": "This execution already exists or is already in progress. Avoid duplicate submission and refresh to inspect its current status.",
       "forbidden": "You do not have permission to access this data.",
       "forbidden_header": "This request used a disallowed header.",
       "gitops_integration_conflict": "A GitOps SQL integration with this name or repository/path scope already exists, or the record version is stale.",
@@ -2897,7 +2897,7 @@
       "query_execution_not_found": "This statement is no longer available.",
       "query_connection_disabled": "The selected database connection is disabled.",
       "query_connection_not_found": "The selected database connection was not found.",
-      "execution_already_exists": "A query execution with this key already exists.",
+      "execution_already_exists": "This query execution was already submitted and is in progress. Syncing the existing execution instead of re-submitting.",
       "client_execution_id_conflict": "Duplicate execution request detected. Run again with a fresh request.",
       "dsn_binding_mismatch": "Target credential binding no longer matches the CMDB endpoint.",
       "schema_not_allowed": "Schema access is not permitted for this target.",
@@ -3069,7 +3069,11 @@
       "activeAccessGrantDb": "Access grant ({database}) until {expiresAt}",
       "activeExportGrant": "Export grant until {expiresAt}",
       "activeExportGrantDb": "Export grant ({database}) until {expiresAt}",
-      "noActiveGrants": "No active time-bounded grants on this target."
+      "noActiveGrants": "No active time-bounded grants on this target.",
+      "connectionsReadySummary": "{ready}/{total} connections ready",
+      "connectionsReadinessTitle": "Database connections readiness",
+      "defaultConnectionLabel": "Default connection",
+      "activeConnectionTag": "Active"
     },
     "policy": {
       "multiStatement": "Multi-statement",
@@ -3245,7 +3249,8 @@
         "query_result_disclosure_blocked": "Explain blocked by result disclosure policy",
         "service_unavailable": "Explain service is temporarily unavailable",
         "internal_error": "Unexpected server failure",
-        "unavailable": "Explain could not be completed"
+        "unavailable": "Explain could not be completed",
+        "execution_already_exists": "This explain execution already exists or is in progress. Refresh shortly to view the result."
       },
       "operations": {
         "table_access": "Table access",
@@ -5768,7 +5773,12 @@
       "cancel": "Cancel",
       "createDraft": "Create draft",
       "saveChanges": "Save draft",
-      "saving": "Saving..."
+      "saving": "Saving...",
+      "pgRepackDraftNotice": "Prefilled PostgreSQL pg_repack online compaction draft (target: {target}); creating this change will prefill execution plan compilation.",
+      "pgRepackDraftClearedNotice": "Prefilled pg_repack target binding was cleared because the target resource, change type, or SQL directive changed. Reconfirm target parameters in the execution plan card.",
+      "manualCatalogDbWithResourceNotice": "Target PostgreSQL database: {database} (inventory resource: {resource})",
+      "manualCatalogDbNotice": "Target PostgreSQL database: {database}",
+      "manualCatalogDbUnknownNotice": "Target PostgreSQL database is unknown for inventory resource {resource} — verify the exact database before running manually."
     },
     "detail": {
       "loadingTitle": "Change request",
@@ -7806,7 +7816,8 @@
         "failedTitle": "Remediation failed",
         "staleHint": "The live session identity changed before the signal could be sent. Close this dialog and refresh live diagnostics for a fresh observation handle.",
         "notFoundHint": "The session had already exited before signaling.",
-        "handleInvalidHint": "The single-use observation handle expired or was already consumed. Refresh live diagnostics to capture a new handle."
+        "handleInvalidHint": "The single-use observation handle expired or was already consumed. Refresh live diagnostics to capture a new handle.",
+        "pgIdentityInvalidHint": "PostgreSQL session identity is incomplete (requires a positive PID and valid backend start timestamp). Refresh live diagnostics before retrying."
       },
       "statuses": {
         "intent_committed": "Intent Committed",
@@ -7816,7 +7827,10 @@
         "not_found": "Session Gone",
         "failed": "Failed",
         "unknown": "Unknown (Indeterminate)"
-      }
+      },
+      "backendStart": "Backend start",
+      "unknownDatabase": "Unknown database",
+      "inventoryResource": "Inventory resource"
     },
     "replication": {
       "title": "Replication, Topology & Backup Coverage",
@@ -8012,7 +8026,52 @@
           "copied": "Copied",
           "createVacuumChange": "Create VACUUM ANALYZE Change",
           "createDropIndexChange": "Create DROP INDEX CONCURRENTLY Change",
-          "analyzeInWorkbench": "Analyze in Workbench"
+          "analyzeInWorkbench": "Analyze in Workbench",
+          "createFreezeVacuumChange": "Create VACUUM FREEZE Change",
+          "createRepackChange": "Create pg_repack Online Compaction Change"
+        },
+        "freezeVacuumChangeTitle": "PostgreSQL Wraparound Maintenance: VACUUM (FREEZE, ANALYZE) {table}",
+        "repackChangeTitle": "PostgreSQL Online Compaction: pg_repack {table}",
+        "catalogDatabaseBadge": "Catalog DB: {database}",
+        "xidRadar": {
+          "title": "XID / MultiXact Wraparound Radar",
+          "description": "Monitors Transaction ID (XID) and MultiXact ID wraparound ratios so freeze maintenance is scheduled ahead of emergency autovacuum.",
+          "xidLabel": "XID Wraparound",
+          "mxidLabel": "MultiXact Wraparound",
+          "ageBreakdown": "Age {age} / freeze max {maxAge}",
+          "topTablesTitle": "Top Freeze-Age Tables",
+          "topTablesDescription": "Ranked by table-level XID / MultiXact freeze age with one-click VACUUM (FREEZE, ANALYZE) change drafting.",
+          "topTablesEmpty": "No tables approaching freeze-age thresholds.",
+          "columns": {
+            "table": "Schema.Table",
+            "xidAge": "XID Age",
+            "mxidAge": "MultiXact Age",
+            "size": "Table Size",
+            "actions": "Actions"
+          }
+        },
+        "idleInTx": {
+          "title": "Long Idle-in-Transaction Sessions",
+          "description": "Detects long-lived uncommitted transactions and vacuum xmin blockers with one-click controlled pg_terminate_backend handoff pinned to exact (PID, backend_start).",
+          "kpiCount": "Idle-in-Tx Sessions",
+          "kpiMaxIdle": "Max Idle Duration",
+          "kpiOldestXmin": "Oldest xmin Age",
+          "redactedNotice": "Idle-in-transaction session rows are redacted for scoped non-admin operators. Aggregate counts above remain visible.",
+          "empty": "No long-running idle-in-transaction sessions detected.",
+          "holdingXminBadge": "Holding backend_xmin",
+          "idleLabel": "Idle",
+          "xactLabel": "Tx",
+          "terminateButton": "Terminate (pg_terminate_backend)",
+          "adminOnlyTerminateHint": "Only Global Administrators can execute pg_terminate_backend session termination.",
+          "remediationUnavailableHint": "No active remediation credential is configured for this target.",
+          "missingIdentityHint": "Session is missing a valid positive PID or backend start timestamp; termination is disabled.",
+          "columns": {
+            "pid": "PID / Backend Start",
+            "userApp": "User / Application",
+            "state": "State / Vacuum Blocker",
+            "duration": "Idle / Tx Duration",
+            "actions": "Controlled Remediation"
+          }
         }
       },
       "deadlocks": {
@@ -8360,7 +8419,8 @@
       "mysql_inplace": "INPLACE",
       "mysql_ghost": "gh-ost",
       "tidb_native_ddl": "TiDB Native",
-      "pg_safe_ddl": "PG Safe DDL"
+      "pg_safe_ddl": "PG Safe DDL",
+      "pg_repack": "pg_repack"
     },
     "statuses": {
       "queued": "Queued",
@@ -8454,8 +8514,20 @@
         "credentialRequired": "Select or enter a valid positive execution credential ID.",
         "databaseRequired": "Target database name is required.",
         "sqlOrPrecheckRequired": "Attach a SQL precheck or provide inline SQL before compiling a plan.",
-        "maxLagRequiredPositive": "Max replication lag must be greater than 0 when lag check mode is required."
-      }
+        "maxLagRequiredPositive": "Max replication lag must be greater than 0 when lag check mode is required.",
+        "repackTargetRequired": "Provide a pg_repack target table (e.g. \"public\".\"orders\") or attach a SQL precheck.",
+        "repackWaitTimeoutRange": "pg_repack waitTimeoutSec must be between 10 and 300 seconds.",
+        "repackJobsRange": "pg_repack jobs must be between 1 and 4."
+      },
+      "repackTargetLabel": "pg_repack target table (\"schema\".\"table\")",
+      "repackTargetPlaceholder": "e.g. \"public\".\"orders\"",
+      "repackWaitTimeoutSecLabel": "Wait timeout (sec, 10–300)",
+      "repackJobsLabel": "Parallel jobs (1–4)",
+      "repackOnlyIndexesLabel": "Rebuild indexes only (--only-indexes)",
+      "repackNoKillBackendLockedBadge": "--no-kill-backend locked ON",
+      "repackScopeOnlyIndexes": "Indexes only",
+      "repackScopeTableAndIndexes": "Table + indexes",
+      "boundsSummaryPgRepack": "Wait timeout: {waitTimeout}s · Jobs: {jobs} · Scope: {scope}"
     },
     "console": {
       "title": "Live Execution Console",
@@ -8464,6 +8536,8 @@
       "admitButton": "Execute Plan (Step-Up TOTP)",
       "approvedPlanLoading": "Loading approved execution plan #{planId} before execution admission...",
       "approvedPlanMissing": "Approved execution plan #{planId} is not yet in the loaded plan list. Refresh plans before admitting execution.",
+      "pgRepackPlanLoading": "Loading pg_repack execution plan #{planId} bounds...",
+      "pgRepackPlanUnavailable": "Execution plan #{planId} bounds are unavailable in the loaded plan list.",
       "refreshPlansButton": "Refresh Plans",
       "waitingApprovalNotice": "Submit and obtain two-person approval for the latest compiled plan before admitting execution.",
       "pollingActive": "Auto-polling live execution state",
@@ -8515,7 +8589,8 @@
       "tidbStartTimeLabel": "Start UTC",
       "tidbGcLifetimeLabel": "GC lifetime",
       "pgWalLsnLabel": "PostgreSQL WAL LSN",
-      "pgRollbackTableLabel": "Local rollback table"
+      "pgRollbackTableLabel": "Local rollback table",
+      "runnerIdBadge": "Runner #{id}"
     },
     "admit": {
       "title": "Admit Managed SQL Execution",
@@ -8730,7 +8805,8 @@
         },
         "modes": {
           "mysql_ghost": "gh-ost Online DDL",
-          "binlogviz_flashback": "binlogviz Flashback"
+          "binlogviz_flashback": "binlogviz Flashback",
+          "pg_repack": "pg_repack Online Compaction"
         },
         "lastHeartbeat": "Last heartbeat: {time}",
         "neverHeartbeat": "No heartbeat yet",

@@ -125,7 +125,12 @@ export function refreshActiveCancellation(rt: SessionRuntime): void {
   if (state.phase !== "resolved" || state.outcome.kind === "terminal") return;
   if (state.requestId !== null && worksheet.requestId !== state.requestId) return;
   rt.patch(worksheet.id, {
-    cancellation: { phase: "requested", key: state.key, database: state.database },
+    cancellation: {
+      phase: "requested",
+      key: state.key,
+      database: state.database,
+      ...(state.reason ? { reason: state.reason } : {}),
+    },
   });
   void probeWorksheetExecutionState(
     rt,
@@ -191,6 +196,10 @@ export async function probeWorksheetExecutionState(
     ws.cancellation.key === key;
   const resolveOutcome = (outcome: CancellationOutcome): void => {
     const ws = rt.getWorksheet(worksheetId);
+    const reason =
+      ws && ws.cancellation.phase === "requested"
+        ? ws.cancellation.reason
+        : undefined;
     if (!owns(ws)) {
       // Ownership drifted while the phase is still keyed to this probe
       // (e.g. the requestId moved): resolve unknown rather than leave the
@@ -203,13 +212,21 @@ export async function probeWorksheetExecutionState(
             database,
             requestId,
             outcome: { kind: "unknown" },
+            ...(reason ? { reason } : {}),
           },
         });
       }
       return;
     }
     rt.patch(worksheetId, {
-      cancellation: { phase: "resolved", key, database, requestId, outcome },
+      cancellation: {
+        phase: "resolved",
+        key,
+        database,
+        requestId,
+        outcome,
+        ...(reason ? { reason } : {}),
+      },
     });
   };
 

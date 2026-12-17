@@ -1,7 +1,9 @@
 "use client";
 
+import { Lock } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import type { SQLExecLagCheckMode } from "@/types/sql-execution";
 
@@ -18,6 +20,7 @@ export type SqlExecPlanBoundsFieldsProps = {
   showGhostOptions: boolean;
   showPgDdlOptions: boolean;
   showPgRollbackOptions: boolean;
+  showPgRepackOptions?: boolean;
   maxAffectedRows: string;
   onMaxAffectedRowsChange: (v: string) => void;
   statementTimeoutSec: string;
@@ -42,6 +45,12 @@ export type SqlExecPlanBoundsFieldsProps = {
   onCutoverRequiredChange: (v: boolean) => void;
   allowOnMaster: boolean;
   onAllowOnMasterChange: (v: boolean) => void;
+  repackWaitTimeoutSec?: string;
+  onRepackWaitTimeoutSecChange?: (v: string) => void;
+  repackJobs?: string;
+  onRepackJobsChange?: (v: string) => void;
+  repackOnlyIndexes?: boolean;
+  onRepackOnlyIndexesChange?: (v: boolean) => void;
 };
 
 export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
@@ -69,21 +78,60 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
           </label>
         ) : null}
 
-        <label className="space-y-1 text-xs">
-          <span className="font-medium text-foreground">
-            {t("statementTimeoutSecLabel")}
-          </span>
-          <Input
-            data-testid="sql-exec-plan-timeout-input"
-            type="number"
-            min={1}
-            max={300}
-            value={props.statementTimeoutSec}
-            onChange={(e) => props.onStatementTimeoutSecChange(e.target.value)}
-            disabled={props.disabled}
-            className="h-8 text-xs"
-          />
-        </label>
+        {!props.showPgRepackOptions ? (
+          <label className="space-y-1 text-xs">
+            <span className="font-medium text-foreground">
+              {t("statementTimeoutSecLabel")}
+            </span>
+            <Input
+              data-testid="sql-exec-plan-timeout-input"
+              type="number"
+              min={1}
+              max={300}
+              value={props.statementTimeoutSec}
+              onChange={(e) => props.onStatementTimeoutSecChange(e.target.value)}
+              disabled={props.disabled}
+              className="h-8 text-xs"
+            />
+          </label>
+        ) : null}
+
+        {props.showPgRepackOptions ? (
+          <>
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                {t("repackWaitTimeoutSecLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-repack-wait-timeout-input"
+                type="number"
+                min={10}
+                max={300}
+                value={props.repackWaitTimeoutSec ?? "60"}
+                onChange={(e) =>
+                  props.onRepackWaitTimeoutSecChange?.(e.target.value)
+                }
+                disabled={props.disabled}
+                className="h-8 text-xs"
+              />
+            </label>
+            <label className="space-y-1 text-xs">
+              <span className="font-medium text-foreground">
+                {t("repackJobsLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-repack-jobs-input"
+                type="number"
+                min={1}
+                max={4}
+                value={props.repackJobs ?? "1"}
+                onChange={(e) => props.onRepackJobsChange?.(e.target.value)}
+                disabled={props.disabled}
+                className="h-8 text-xs"
+              />
+            </label>
+          </>
+        ) : null}
 
         {props.showThrottleBounds ? (
           <>
@@ -225,6 +273,34 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
               />
             </label>
           ) : null}
+        </div>
+      ) : null}
+
+      {props.showPgRepackOptions ? (
+        <div
+          data-testid="sql-exec-plan-repack-options"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-2 text-xs"
+        >
+          <label className="flex items-center gap-2 font-medium text-foreground">
+            <input
+              type="checkbox"
+              data-testid="sql-exec-plan-repack-only-indexes-checkbox"
+              checked={Boolean(props.repackOnlyIndexes)}
+              onChange={(e) =>
+                props.onRepackOnlyIndexesChange?.(e.target.checked)
+              }
+              disabled={props.disabled}
+            />
+            <span>{t("repackOnlyIndexesLabel")}</span>
+          </label>
+          <Badge
+            variant="outline"
+            data-testid="sql-exec-plan-repack-no-kill-badge"
+            className="gap-1 border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-800 dark:text-emerald-300"
+          >
+            <Lock className="size-3" aria-hidden />
+            {t("repackNoKillBackendLockedBadge")}
+          </Badge>
         </div>
       ) : null}
 

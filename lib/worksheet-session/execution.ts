@@ -166,6 +166,7 @@ export async function applyWorksheetPage(
           phase: "requested",
           key: clientExecutionId,
           database: attemptDatabase,
+          reason: "duplicate_submission",
         },
       });
       void rt.probeExecutionState(

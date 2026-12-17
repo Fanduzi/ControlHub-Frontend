@@ -1,5 +1,20 @@
+import type { SQLExecMode } from "@/types/sql-execution";
+
 export const PENDING_QUERY_SQL_STORAGE_KEY = "controlhub.ai.pending-query-sql.v1" as const;
 export const PENDING_CHANGE_SQL_STORAGE_KEY = "controlhub.ai.pending-change-sql.v1" as const;
+export const PENDING_SQL_EXEC_PLAN_DRAFT_STORAGE_KEY =
+  "controlhub.sql-exec.pending-plan-draft.v1" as const;
+
+const VALID_SQL_EXEC_MODE_SET = new Set<string>([
+  "dml_single_tx",
+  "dml_batched",
+  "mysql_instant",
+  "mysql_inplace",
+  "mysql_ghost",
+  "tidb_native_ddl",
+  "pg_safe_ddl",
+  "pg_repack",
+] satisfies readonly SQLExecMode[]);
 
 const PENDING_SQL_MAX_AGE_MS = 5 * 60 * 1000;
 const PENDING_SQL_MAX_UTF8_BYTES = 16 * 1024;
@@ -56,7 +71,20 @@ export interface PendingChangeDraftMeta {
   title?: string | null;
   targetId?: number | null;
   database?: string | null;
+  inventoryLabel?: string | null;
+  schema?: string | null;
   executionKind?: "managed_sql" | "manual" | null;
+  executionMode?: SQLExecMode | null;
+  repackTarget?: string | null;
+}
+
+export interface PendingSqlExecPlanDraft {
+  changeId: number;
+  executionMode: SQLExecMode;
+  repackTarget?: string;
+  database?: string;
+  schema?: string;
+  ts: number;
 }
 
 export interface PendingSqlHandoff {
@@ -127,6 +155,19 @@ function sanitizePendingChangeMeta(
     const trimmedDb = candidate.database.trim().slice(0, 128);
     if (trimmedDb) out.database = trimmedDb;
   }
+  if (
+    candidate.inventoryLabel !== undefined &&
+    candidate.inventoryLabel !== null
+  ) {
+    if (typeof candidate.inventoryLabel !== "string") return null;
+    const trimmedLabel = candidate.inventoryLabel.trim().slice(0, 128);
+    if (trimmedLabel) out.inventoryLabel = trimmedLabel;
+  }
+  if (candidate.schema !== undefined && candidate.schema !== null) {
+    if (typeof candidate.schema !== "string") return null;
+    const trimmedSchema = candidate.schema.trim().slice(0, 128);
+    if (trimmedSchema) out.schema = trimmedSchema;
+  }
   if (candidate.executionKind !== undefined && candidate.executionKind !== null) {
     if (
       candidate.executionKind !== "managed_sql" &&
@@ -135,6 +176,20 @@ function sanitizePendingChangeMeta(
       return null;
     }
     out.executionKind = candidate.executionKind;
+  }
+  if (candidate.executionMode !== undefined && candidate.executionMode !== null) {
+    if (
+      typeof candidate.executionMode !== "string" ||
+      !VALID_SQL_EXEC_MODE_SET.has(candidate.executionMode)
+    ) {
+      return null;
+    }
+    out.executionMode = candidate.executionMode;
+  }
+  if (candidate.repackTarget !== undefined && candidate.repackTarget !== null) {
+    if (typeof candidate.repackTarget !== "string") return null;
+    const trimmedTarget = candidate.repackTarget.trim().slice(0, 256);
+    if (trimmedTarget) out.repackTarget = trimmedTarget;
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -298,11 +353,125 @@ export function consumePendingChangeSql(
   return readScopedPendingSql(scopedPendingChangeSqlKey, scope, true);
 }
 
+export function scopedPendingSqlExecPlanDraftKey(
+  changeId: number,
+  scope: string,
+): string {
+  return `${PENDING_SQL_EXEC_PLAN_DRAFT_STORAGE_KEY}:${scope}:${changeId}`;
+}
+
+export function savePendingSqlExecPlanDraft(
+  changeId: number,
+  scope: string | null,
+  draft: {
+    executionMode: SQLExecMode;
+    repackTarget?: string | null;
+    database?: string | null;
+    schema?: string | null;
+  },
+): boolean {
+  if (
+    typeof window === "undefined" ||
+    !scope ||
+    !Number.isSafeInteger(changeId) ||
+    changeId <= 0 ||
+    !VALID_SQL_EXEC_MODE_SET.has(draft.executionMode)
+  ) {
+    return false;
+  }
+  const repackTarget = draft.repackTarget?.trim().slice(0, 256);
+  const database = draft.database?.trim().slice(0, 128);
+  const schema = draft.schema?.trim().slice(0, 128);
+  try {
+    const payload: PendingSqlExecPlanDraft = {
+      changeId,
+      executionMode: draft.executionMode,
+      ...(repackTarget ? { repackTarget } : {}),
+      ...(database ? { database } : {}),
+      ...(schema ? { schema } : {}),
+      ts: Date.now(),
+    };
+    window.sessionStorage.setItem(
+      scopedPendingSqlExecPlanDraftKey(changeId, scope),
+      JSON.stringify(payload),
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function consumePendingSqlExecPlanDraft(
+  changeId: number,
+  scope: string | null,
+): PendingSqlExecPlanDraft | null {
+  if (
+    typeof window === "undefined" ||
+    !scope ||
+    !Number.isSafeInteger(changeId) ||
+    changeId <= 0
+  ) {
+    return null;
+  }
+  const storageKey = scopedPendingSqlExecPlanDraftKey(changeId, scope);
+  try {
+    const raw = window.sessionStorage.getItem(storageKey);
+    if (!raw) return null;
+    removeScopedStorageKey(storageKey);
+    const parsed = JSON.parse(raw) as Partial<PendingSqlExecPlanDraft> | null;
+    if (
+      !parsed ||
+      parsed.changeId !== changeId ||
+      typeof parsed.ts !== "number" ||
+      !Number.isFinite(parsed.ts) ||
+      Date.now() - parsed.ts > PENDING_SQL_MAX_AGE_MS ||
+      typeof parsed.executionMode !== "string" ||
+      !VALID_SQL_EXEC_MODE_SET.has(parsed.executionMode)
+    ) {
+      return null;
+    }
+    const repackTarget =
+      typeof parsed.repackTarget === "string"
+        ? parsed.repackTarget.trim().slice(0, 256)
+        : undefined;
+    const database =
+      typeof parsed.database === "string"
+        ? parsed.database.trim().slice(0, 128)
+        : undefined;
+    const schema =
+      typeof parsed.schema === "string"
+        ? parsed.schema.trim().slice(0, 128)
+        : undefined;
+    return {
+      changeId,
+      executionMode: parsed.executionMode as SQLExecMode,
+      ...(repackTarget ? { repackTarget } : {}),
+      ...(database ? { database } : {}),
+      ...(schema ? { schema } : {}),
+      ts: parsed.ts,
+    };
+  } catch {
+    removeScopedStorageKey(storageKey);
+    return null;
+  }
+}
+
 export function clearPendingSqlHandoffs(scope: string | null): void {
   if (typeof window === "undefined" || !scope) return;
   try {
     window.sessionStorage.removeItem(scopedPendingQuerySqlKey(scope));
     window.sessionStorage.removeItem(scopedPendingChangeSqlKey(scope));
+    const planPrefix = `${PENDING_SQL_EXEC_PLAN_DRAFT_STORAGE_KEY}:${scope}:`;
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.sessionStorage.length; i += 1) {
+      const k = window.sessionStorage.key(i);
+      if (k && k.startsWith(planPrefix)) {
+        keysToRemove.push(k);
+      }
+    }
+    for (const k of keysToRemove) {
+      window.sessionStorage.removeItem(k);
+    }
   } catch {
     // Ignore storage errors cleanly.
   }

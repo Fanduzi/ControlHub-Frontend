@@ -6,6 +6,7 @@ import {
   AlertOctagon,
   ArrowLeftRight,
   Gauge,
+  Lock,
   Pause,
   Play,
   RefreshCw,
@@ -70,6 +71,7 @@ export function SqlExecLiveConsole({
   onChangeMutated,
 }: SqlExecLiveConsoleProps) {
   const t = useTranslations("sqlExecution.console");
+  const tPlan = useTranslations("sqlExecution.plan");
   const tCutover = useTranslations("sqlExecution.cutover");
   const tReconcile = useTranslations("sqlExecution.reconcile");
   const tErrors = useTranslations("errors");
@@ -257,6 +259,14 @@ export function SqlExecLiveConsole({
     (execution !== null && isActiveSQLExecStatus(execution.status));
   const orphan = execution?.recoveryCoords?.orphanGuidance ?? null;
   const coords = execution?.recoveryCoords ?? null;
+  const isPgRepackExecution = execution?.executionMode === "pg_repack";
+  const livePgRepackVersion = isPgRepackExecution
+    ? (execution?.runnerToolVersion?.trim() || null)
+    : null;
+  const exactPgRepackBounds =
+    isPgRepackExecution && executionPlan
+      ? (executionPlan.bounds.pgRepackOptions ?? null)
+      : null;
 
   return (
     <div
@@ -383,7 +393,83 @@ export function SqlExecLiveConsole({
               </span>
               <SqlExecStatusBadge status={execution.status} />
               <SqlExecModeBadge mode={execution.executionMode} />
+              {livePgRepackVersion ? (
+                <Badge
+                  variant="outline"
+                  data-testid="sql-exec-pg-repack-version-badge"
+                  className="font-mono text-[10px]"
+                >
+                  {livePgRepackVersion.startsWith("pg_repack")
+                    ? livePgRepackVersion
+                    : `pg_repack ${livePgRepackVersion}`}
+                </Badge>
+              ) : null}
+              {execution.runnerId ? (
+                <Badge
+                  variant="secondary"
+                  data-testid="sql-exec-runner-id-badge"
+                  className="font-mono text-[10px]"
+                >
+                  {t("runnerIdBadge", { id: execution.runnerId })}
+                </Badge>
+              ) : null}
             </div>
+
+            {isPgRepackExecution ? (
+              <div
+                data-testid="sql-exec-pg-repack-summary"
+                className="flex flex-wrap items-center justify-between gap-2 rounded border border-cyan-500/30 bg-cyan-500/5 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+              >
+                {exactPgRepackBounds ? (
+                  <>
+                    <span data-testid="sql-exec-pg-repack-bounds-text">
+                      {tPlan("boundsSummaryPgRepack", {
+                        waitTimeout: exactPgRepackBounds.waitTimeoutSec,
+                        jobs: exactPgRepackBounds.jobs,
+                        scope: exactPgRepackBounds.onlyIndexes
+                          ? tPlan("repackScopeOnlyIndexes")
+                          : tPlan("repackScopeTableAndIndexes"),
+                      })}
+                    </span>
+                    <Badge
+                      variant="outline"
+                      data-testid="sql-exec-live-repack-no-kill-badge"
+                      className="gap-1 border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-800 dark:text-emerald-300"
+                    >
+                      <Lock className="size-3" aria-hidden />
+                      {tPlan("repackNoKillBackendLockedBadge")}
+                    </Badge>
+                  </>
+                ) : plansLoading ? (
+                  <span
+                    data-testid="sql-exec-pg-repack-bounds-loading"
+                    className="font-sans text-muted-foreground"
+                  >
+                    {t("pgRepackPlanLoading", { planId: execution.planId })}
+                  </span>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 font-sans text-amber-900 dark:text-amber-200">
+                    <span data-testid="sql-exec-pg-repack-bounds-unavailable">
+                      {t("pgRepackPlanUnavailable", {
+                        planId: execution.planId,
+                      })}
+                    </span>
+                    {onRefetchPlans ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-testid="sql-exec-refresh-repack-plan-button"
+                        onClick={onRefetchPlans}
+                      >
+                        <RefreshCw className="mr-1 size-3" aria-hidden />
+                        {t("refreshPlansButton")}
+                      </Button>
+                    ) : null}
+                  </div>
+                )}
+              </div>
+            ) : null}
 
             <div className="space-y-1">
               <div className="flex items-center justify-between text-[11px] text-muted-foreground">
@@ -540,8 +626,9 @@ export function SqlExecLiveConsole({
                 {t("controlsTitle")}
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                {execution.status === "queued" ||
-                execution.status === "running" ? (
+                {!isPgRepackExecution &&
+                (execution.status === "queued" ||
+                  execution.status === "running") ? (
                   <Button
                     type="button"
                     size="sm"
@@ -554,7 +641,7 @@ export function SqlExecLiveConsole({
                     {t("pauseButton")}
                   </Button>
                 ) : null}
-                {execution.status === "paused" ? (
+                {!isPgRepackExecution && execution.status === "paused" ? (
                   <Button
                     type="button"
                     size="sm"
@@ -580,77 +667,79 @@ export function SqlExecLiveConsole({
                 </Button>
               </div>
 
-              <form
-                onSubmit={(e) => void handleThrottleSubmit(e)}
-                className="space-y-2 border-t border-border pt-2.5"
-              >
-                <p className="font-medium text-foreground">
-                  {t("updateThrottleTitle")}
-                </p>
-                <div className="grid gap-2 sm:grid-cols-4">
-                  <Input
-                    aria-label={t("batchSizeLabel")}
-                    data-testid="sql-exec-throttle-batch-input"
-                    type="number"
-                    min={100}
-                    max={5000}
-                    value={throttleBatchSize}
-                    onChange={(e) =>
-                      setThrottleDraft((prev) => ({
-                        ...prev,
-                        batchSize: e.target.value,
-                      }))
-                    }
-                    disabled={controlBusy !== null}
-                    className="h-8 text-xs"
-                  />
-                  <Input
-                    aria-label={t("sleepMsLabel")}
-                    data-testid="sql-exec-throttle-sleep-input"
-                    type="number"
-                    min={0}
-                    max={10000}
-                    value={throttleSleepMs}
-                    onChange={(e) =>
-                      setThrottleDraft((prev) => ({
-                        ...prev,
-                        sleepMs: e.target.value,
-                      }))
-                    }
-                    disabled={controlBusy !== null}
-                    className="h-8 text-xs"
-                  />
-                  <Input
-                    aria-label={t("maxLagLabel")}
-                    data-testid="sql-exec-throttle-lag-input"
-                    type="number"
-                    min={0}
-                    max={60000}
-                    value={throttleMaxLagMs}
-                    onChange={(e) =>
-                      setThrottleDraft((prev) => ({
-                        ...prev,
-                        maxLagMs: e.target.value,
-                      }))
-                    }
-                    disabled={controlBusy !== null}
-                    className="h-8 text-xs"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="outline"
-                    data-testid="sql-exec-control-throttle-submit"
-                    disabled={controlBusy !== null}
-                  >
-                    <StablePendingLabel
-                      pending={controlBusy === "throttle_update"}
-                      idle={t("applyThrottleButton")}
-                      pendingLabel={t("applyingThrottle")}
+              {!isPgRepackExecution ? (
+                <form
+                  onSubmit={(e) => void handleThrottleSubmit(e)}
+                  className="space-y-2 border-t border-border pt-2.5"
+                >
+                  <p className="font-medium text-foreground">
+                    {t("updateThrottleTitle")}
+                  </p>
+                  <div className="grid gap-2 sm:grid-cols-4">
+                    <Input
+                      aria-label={t("batchSizeLabel")}
+                      data-testid="sql-exec-throttle-batch-input"
+                      type="number"
+                      min={100}
+                      max={5000}
+                      value={throttleBatchSize}
+                      onChange={(e) =>
+                        setThrottleDraft((prev) => ({
+                          ...prev,
+                          batchSize: e.target.value,
+                        }))
+                      }
+                      disabled={controlBusy !== null}
+                      className="h-8 text-xs"
                     />
-                  </Button>
-                </div>
-              </form>
+                    <Input
+                      aria-label={t("sleepMsLabel")}
+                      data-testid="sql-exec-throttle-sleep-input"
+                      type="number"
+                      min={0}
+                      max={10000}
+                      value={throttleSleepMs}
+                      onChange={(e) =>
+                        setThrottleDraft((prev) => ({
+                          ...prev,
+                          sleepMs: e.target.value,
+                        }))
+                      }
+                      disabled={controlBusy !== null}
+                      className="h-8 text-xs"
+                    />
+                    <Input
+                      aria-label={t("maxLagLabel")}
+                      data-testid="sql-exec-throttle-lag-input"
+                      type="number"
+                      min={0}
+                      max={60000}
+                      value={throttleMaxLagMs}
+                      onChange={(e) =>
+                        setThrottleDraft((prev) => ({
+                          ...prev,
+                          maxLagMs: e.target.value,
+                        }))
+                      }
+                      disabled={controlBusy !== null}
+                      className="h-8 text-xs"
+                    />
+                    <Button
+                      type="submit"
+                      size="sm"
+                      variant="outline"
+                      data-testid="sql-exec-control-throttle-submit"
+                      disabled={controlBusy !== null}
+                    >
+                      <StablePendingLabel
+                        pending={controlBusy === "throttle_update"}
+                        idle={t("applyThrottleButton")}
+                        pendingLabel={t("applyingThrottle")}
+                      />
+                    </Button>
+                  </div>
+                </form>
+              ) : null}
             </div>
           ) : null}
 

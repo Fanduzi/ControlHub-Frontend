@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldAlert } from "lucide-react";
+import { Lock, ShieldAlert } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
@@ -57,18 +57,45 @@ export function SqlExecPlanSummary({
           {plan.targetEnvironmentTier}
         </div>
         <div data-testid="sql-exec-plan-bounds-summary">
-          {plan.executionMode === "dml_single_tx" ||
-          (plan.bounds.batchSize <= 0 && plan.bounds.maxLagMs <= 0)
-            ? t("boundsSummarySingleTx", {
-                maxRows: plan.bounds.maxAffectedRows,
-                timeout: plan.bounds.statementTimeoutSec,
-              })
-            : t("boundsSummary", {
-                maxRows: plan.bounds.maxAffectedRows,
-                timeout: plan.bounds.statementTimeoutSec,
-                batch: plan.bounds.batchSize,
-                lag: plan.bounds.maxLagMs,
-              })}
+          {plan.executionMode === "pg_repack" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <span data-testid="sql-exec-plan-repack-bounds">
+                {t("boundsSummaryPgRepack", {
+                  waitTimeout: plan.bounds.pgRepackOptions?.waitTimeoutSec ?? 60,
+                  jobs: plan.bounds.pgRepackOptions?.jobs ?? 1,
+                  scope: plan.bounds.pgRepackOptions?.onlyIndexes
+                    ? t("repackScopeOnlyIndexes")
+                    : t("repackScopeTableAndIndexes"),
+                })}
+              </span>
+              {plan.renderedSteps[0]?.objectName ? (
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {plan.renderedSteps[0].objectName}
+                </Badge>
+              ) : null}
+              <Badge
+                variant="outline"
+                data-testid="sql-exec-plan-summary-no-kill-badge"
+                className="gap-1 border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-800 dark:text-emerald-300"
+              >
+                <Lock className="size-3" aria-hidden />
+                {t("repackNoKillBackendLockedBadge")}
+              </Badge>
+            </div>
+          ) : plan.executionMode === "dml_single_tx" ||
+            (plan.bounds.batchSize <= 0 && plan.bounds.maxLagMs <= 0) ? (
+            t("boundsSummarySingleTx", {
+              maxRows: plan.bounds.maxAffectedRows,
+              timeout: plan.bounds.statementTimeoutSec,
+            })
+          ) : (
+            t("boundsSummary", {
+              maxRows: plan.bounds.maxAffectedRows,
+              timeout: plan.bounds.statementTimeoutSec,
+              batch: plan.bounds.batchSize,
+              lag: plan.bounds.maxLagMs,
+            })
+          )}
         </div>
       </div>
 

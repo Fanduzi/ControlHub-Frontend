@@ -303,6 +303,10 @@ test.describe("Operator session BFF boundary (38X-1C)", () => {
     await page.goto("/overview");
     await expect(page).toHaveURL(/\/overview/);
     await expect(page.locator("nav")).toBeVisible();
+    // Wait for the overview data query to settle before deleting the session
+    // cookie so an in-flight /api/proxy/overview/summary fetch cannot race
+    // logout and trip the page error boundary with ApiError: unauthorized.
+    await expect(page.locator("main h1")).toBeVisible();
     assertNoCredentialLeak(await storageSnapshot(page));
 
     const logout = await page.request.delete(

@@ -322,6 +322,15 @@ export function DBDDLRunnersTab({
                         binlogviz {runner.toolVersions.binlogvizVersion}
                       </Badge>
                     ) : null}
+                    {runner.toolVersions?.pgRepackVersion ? (
+                      <Badge
+                        variant="outline"
+                        data-testid={`db-ddl-runner-pgrepack-${runner.id}`}
+                        className="font-mono text-[10px]"
+                      >
+                        pg_repack {runner.toolVersions.pgRepackVersion}
+                      </Badge>
+                    ) : null}
                     {runner.pinnedImageDigest ? (
                       <Badge
                         variant="outline"

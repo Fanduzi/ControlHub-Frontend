@@ -273,7 +273,11 @@ export function TargetContextControls({
             <span className="hidden xl:inline">{t("schema.mysqlDatabaseHint")}</span>
           </div>
         ) : null}
-        <QueryGovernancePanel target={worksheetTarget} inline />
+        <QueryGovernancePanel
+          target={worksheetTarget}
+          activeDatabase={activeConnection?.database ?? activeWorksheet.activeDatabase}
+          inline
+        />
       </div>
       {isRedisTarget && worksheetTarget.availableActions.redisKeySearch && (
         <div className="border-b border-border px-3 py-1.5">

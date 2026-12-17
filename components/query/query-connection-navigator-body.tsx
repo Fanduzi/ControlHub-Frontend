@@ -18,6 +18,7 @@ import {
   ALL_FILTER_VALUE,
   QUERY_KIND_OPTIONS,
   READINESS_OPTIONS,
+  deriveGovernanceReadinessFromTarget,
   formatHostPortLabel,
   isAllFilter,
   queryKindLabelKey,
@@ -208,7 +209,9 @@ export function ActiveConnectionSummary({ target }: { readonly target: QueryTarg
         <Badge variant="secondary" className="text-xs">
           {target.connectionContext.environment}
         </Badge>
-        <ActiveStatusBadge readiness={target.readiness} />
+        <ActiveStatusBadge
+          readiness={deriveGovernanceReadinessFromTarget(target).readiness}
+        />
         <HostPortBadge target={target} />
       </div>
     </section>

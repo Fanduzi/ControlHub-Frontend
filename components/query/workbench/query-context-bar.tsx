@@ -7,7 +7,11 @@ import { Check, Database, ListTree, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { QueryWorkbenchNavigator } from "@/components/query/query-workbench-navigator";
-import { readinessLabelKey, type WorkbenchFilters } from "@/lib/query-target-display";
+import {
+  deriveGovernanceReadinessFromTarget,
+  readinessLabelKey,
+  type WorkbenchFilters,
+} from "@/lib/query-target-display";
 import { cn } from "@/lib/utils";
 import type { QueryTarget } from "@/types/query-target";
 import type { PageInfo } from "@/types/resource";
@@ -106,7 +110,8 @@ export function QueryContextBar({
   }
 
   const isProduction = target.connectionContext.environment === "production";
-  const isReady = target.readiness === "ready";
+  const derivedReadiness = deriveGovernanceReadinessFromTarget(target, activeDatabase);
+  const isReady = derivedReadiness.readiness === "ready";
   const truncatedName =
     target.displayName.length > 32 ? `${target.displayName.slice(0, 30)}…` : target.displayName;
 
@@ -151,7 +156,7 @@ export function QueryContextBar({
           ) : (
             <TriangleAlert className="size-3" aria-hidden />
           )}
-          {t(readinessLabelKey(target.readiness))}
+          {t(readinessLabelKey(derivedReadiness.readiness))}
         </Badge>
       </div>
 
