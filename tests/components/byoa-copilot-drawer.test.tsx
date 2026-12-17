@@ -150,15 +150,27 @@ describe("ByoaCopilotDrawer", () => {
     expect(screen.getByTestId("byoa-pairing-code-input")).toHaveValue("");
   });
 
-  it("renders unattached guidance without composer when no context is attached, and shows scope notice + redaction badge when grounded", async () => {
+  it("shows page-aware local welcome and composer on any page without prior context click, and preserves grounded scope notice + redaction badge", async () => {
     const user = userEvent.setup();
-    stubBridgeFetch();
+    const fetchMock = stubBridgeFetch([
+      { seq: 1, type: "message.delta", payload: { delta: "Ready on current page." } },
+      { seq: 2, type: "turn.completed", payload: { stopReason: "end_turn" } },
+    ]);
     const { unmount } = renderDrawer();
 
     await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-OK");
     await user.click(screen.getByTestId("byoa-connect-button"));
-    expect(await screen.findByTestId("byoa-unattached-guidance")).toBeVisible();
-    expect(screen.queryByTestId("byoa-prompt-input")).toBeNull();
+    expect(await screen.findByTestId("byoa-local-welcome")).toBeVisible();
+    const promptInput = screen.getByTestId("byoa-prompt-input");
+    expect(promptInput).toBeVisible();
+    await user.type(promptInput, "Inspect overview status");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    await waitFor(() => expect(screen.getByText("Ready on current page.")).toBeVisible());
+    const sessionCall = fetchMock.mock.calls.find(([u, i]) => String(u).endsWith("/v1/sessions") && i?.method === "POST");
+    expect(JSON.parse(String(sessionCall?.[1]?.body))).toMatchObject({
+      action: "console_assistant",
+      context: expect.objectContaining({ kind: "page_assistant" }),
+    });
     unmount();
 
     const invEnvelope = buildServiceInvestigationContext({

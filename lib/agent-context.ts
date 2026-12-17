@@ -15,7 +15,8 @@ export type AgentContextKind =
   | "service_investigation"
   | "saved_investigation"
   | "topology"
-  | "incident";
+  | "incident"
+  | "page_assistant";
 
 export interface AgentContextEnvironment {
   id?: number | null;
@@ -112,6 +113,16 @@ export interface TopologyContextInput {
   problemCount?: number | null;
 }
 
+export interface PageAssistantContextInput {
+  origin?: string | null;
+  path: string;
+  environment?: AgentContextEnvironment | null;
+  pageTitle?: string | null;
+  environmentName?: string | null;
+  summary?: string | null;
+  recommendedMcpTools?: readonly string[];
+}
+
 export interface ControlHubMcpConfigInput {
   origin?: string | null;
   tokenPlaceholderOrSecret?: string | null;
@@ -183,10 +194,46 @@ const SECRET_LIKE_PATTERNS: readonly RegExp[] = [
 ];
 
 const SAFE_IDENTIFIER_MAX_LEN = 128;
+const SAFE_SUMMARY_MAX_LEN = 512;
+const SAFE_MCP_TOOL_RE = /^[a-z][a-z0-9_]{0,63}$/;
+const DEFAULT_PAGE_ASSISTANT_MCP_TOOLS: readonly string[] = [
+  "get_mcp_capabilities",
+  "list_targets",
+  "list_resources",
+  "describe_table",
+  "explain_query",
+  "list_changes",
+  "list_incidents",
+];
 // Unicode letters/digits match Backend ValidateConnectionName, which only bounds
 // rune count; combining marks keep decomposed and Indic names; hyphen sits last so it stays a literal.
 const SAFE_DB_IDENTIFIER_RE = /^[\p{L}\p{N}_.$](?:[\p{L}\p{N}\p{M}_.$ -]{0,126}[\p{L}\p{N}\p{M}_.$-])?$/u;
 const SAFE_EVENT_IDENTIFIER_RE = /^[A-Za-z0-9._:-]{1,128}$/;
+
+function normalizeSafeInternalPath(value: string | null | undefined): string {
+  const trimmed = normalizeNonEmptyString(value);
+  if (!trimmed) return "/overview";
+  const withoutQuery = trimmed.split(/[?#]/, 1)[0] ?? "";
+  if (
+    !withoutQuery.startsWith("/") ||
+    withoutQuery.startsWith("//") ||
+    withoutQuery.length > 256 ||
+    /[\u0000-\u001f\u007f\s\\]/.test(withoutQuery) ||
+    containsSecretLikePattern(withoutQuery)
+  ) {
+    return "/overview";
+  }
+  return withoutQuery;
+}
+
+function normalizeBoundedText(
+  value: string | null | undefined,
+  maxLen: number,
+): string | undefined {
+  const trimmed = normalizeNonEmptyString(value);
+  if (!trimmed || containsSecretLikePattern(trimmed)) return undefined;
+  return Array.from(trimmed).slice(0, maxLen).join("");
+}
 
 export function containsSecretLikePattern(value: string): boolean {
   return SECRET_LIKE_PATTERNS.some((pattern) => pattern.test(value));
@@ -617,6 +664,37 @@ export function buildTopologyContext(input: TopologyContextInput): AgentContextE
       "get_service_investigation",
       "get_deployment_investigation",
     ],
+  });
+}
+
+export function buildPageAssistantContext(
+  input: PageAssistantContextInput,
+): AgentContextEnvelopeV1 {
+  const safeTools = Array.from(
+    new Set(
+      (input.recommendedMcpTools ?? []).filter(
+        (tool): tool is string =>
+          typeof tool === "string" &&
+          SAFE_MCP_TOOL_RE.test(tool) &&
+          !containsSecretLikePattern(tool),
+      ),
+    ),
+  );
+  return createEnvelope({
+    kind: "page_assistant",
+    origin: input.origin,
+    path: normalizeSafeInternalPath(input.path),
+    environment: input.environment,
+    subject: {
+      pageTitle: normalizeBoundedText(input.pageTitle, SAFE_IDENTIFIER_MAX_LEN),
+      environmentName: normalizeBoundedText(
+        input.environmentName,
+        SAFE_IDENTIFIER_MAX_LEN,
+      ),
+      summary: normalizeBoundedText(input.summary, SAFE_SUMMARY_MAX_LEN),
+    },
+    recommendedMcpTools:
+      safeTools.length > 0 ? safeTools : DEFAULT_PAGE_ASSISTANT_MCP_TOOLS,
   });
 }
 

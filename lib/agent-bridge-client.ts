@@ -1,4 +1,9 @@
-import { containsSecretLikePattern, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
+import {
+  DEFAULT_MCP_URL_PLACEHOLDER,
+  containsSecretLikePattern,
+  resolveConfiguredControlHubMcpUrl,
+  type AgentContextEnvelopeV1,
+} from "@/lib/agent-context";
 
 export const AGENT_BRIDGE_PROTOCOL_VERSION = "controlhub.agent-bridge/v1" as const;
 export const DEFAULT_BRIDGE_URL = "http://127.0.0.1:4318" as const;
@@ -10,7 +15,8 @@ export type BridgeAction =
   | "query_assist"
   | "investigation_draft"
   | "topology_qa"
-  | "incident_triage";
+  | "incident_triage"
+  | "console_assistant";
 
 export type BridgeEffortLevel = "low" | "medium" | "high" | "xhigh";
 
@@ -35,6 +41,22 @@ export const BRIDGE_ACTION_ALLOWED_MCP_TOOLS: Record<BridgeAction, readonly stri
     "list_investigations", "get_investigation",
     "get_postmortem_draft", "save_postmortem_draft",
   ],
+  console_assistant: [
+    "get_mcp_capabilities",
+    "list_targets", "describe_table", "run_readonly_query", "search_redis_keys",
+    "get_pg_lock_evidence", "explain_query", "explain_column_masking",
+    "list_resources", "get_resource_profile",
+    "traverse_topology", "get_blast_radius",
+    "get_service_investigation", "get_deployment_investigation",
+    "list_investigations", "get_investigation", "save_investigation_draft",
+    "list_incidents", "get_incident", "list_changes", "get_change",
+    "list_governance_windows", "list_runbooks", "get_runbook", "dry_run_runbook",
+    "get_sre_metrics", "list_service_slos", "list_discovery_runs",
+    "get_postmortem_draft", "save_postmortem_draft",
+    "lint_sql_change", "create_sql_change_draft", "run_sql_change_precheck",
+    "diff_database_schema",
+    "list_my_query_access_requests", "request_query_access",
+  ],
 };
 
 export const filterBridgeMcpTools = (action: BridgeAction, tools: readonly string[]): string[] =>
@@ -57,9 +79,17 @@ export interface BridgeCapabilities {
   protocolVersion: string;
   bridgeVersion: string;
   mcpConfigured: boolean;
+  mcpToolCount?: number;
+  mcpBinaryAvailable?: boolean;
+  mcpUnavailableReason?: string;
   persistentPairing?: boolean;
   adapters: BridgeAdapterInfo[];
   workspaces: BridgeWorkspaceInfo[];
+}
+export interface BridgeMcpConfigureInput {
+  mcpUrl: string;
+  personalToken: string;
+  allowInsecureLoopback?: boolean;
 }
 export interface BridgeHealthResponse {
   ok: boolean;
@@ -180,6 +210,43 @@ export function resolveSafeBrowserOrigin(): string | undefined {
     return (parsed.protocol === "http:" || parsed.protocol === "https:") && parsed.origin !== "null" ? parsed.origin : undefined;
   } catch {
     return undefined;
+  }
+}
+
+export function resolveRealtimeMcpTargetOrigin(
+  rawOrigin?: string,
+): { mcpUrl: string; allowInsecureLoopback: boolean } | null {
+  if (rawOrigin === undefined) {
+    const configured = resolveConfiguredControlHubMcpUrl();
+    if (configured !== DEFAULT_MCP_URL_PLACEHOLDER) {
+      return { mcpUrl: configured, allowInsecureLoopback: false };
+    }
+  }
+  const candidate = rawOrigin ?? resolveSafeBrowserOrigin();
+  if (!candidate || candidate === "null" || containsSecretLikePattern(candidate)) {
+    return null;
+  }
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.origin === "null" || parsed.username || parsed.password) {
+      return null;
+    }
+    if (parsed.protocol === "https:") {
+      return { mcpUrl: parsed.origin, allowInsecureLoopback: false };
+    }
+    if (parsed.protocol === "http:") {
+      const host = parsed.hostname.toLowerCase();
+      if (host === "127.0.0.1" || host === "[::1]" || host === "::1") {
+        return { mcpUrl: parsed.origin, allowInsecureLoopback: true };
+      }
+      if (host === "localhost") {
+        const portSuffix = parsed.port ? `:${parsed.port}` : "";
+        return { mcpUrl: `http://127.0.0.1${portSuffix}`, allowInsecureLoopback: true };
+      }
+    }
+    return null;
+  } catch {
+    return null;
   }
 }
 
@@ -349,6 +416,45 @@ export async function getBridgeCapabilities(bridgeUrl: string, sessionToken: str
 
 export async function rescanBridgeCapabilities(bridgeUrl: string, sessionToken: string, options?: BridgeRequestOptions): Promise<BridgeCapabilities> {
   const { status, data } = await bridgeJson<unknown>(bridgeUrl, "/v1/rescan", { method: "POST", headers: authHeaders(sessionToken) }, options);
+  return validateCapabilities(data, status);
+}
+
+export async function configureBridgeMcp(
+  bridgeUrl: string,
+  sessionToken: string,
+  input: BridgeMcpConfigureInput,
+  options?: BridgeRequestOptions,
+): Promise<BridgeCapabilities> {
+  const { status, data } = await bridgeJson<unknown>(
+    bridgeUrl,
+    "/v1/mcp/configure",
+    {
+      method: "POST",
+      headers: authHeaders(sessionToken, { "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        mcpUrl: input.mcpUrl,
+        personalToken: input.personalToken,
+        ...(typeof input.allowInsecureLoopback === "boolean"
+          ? { allowInsecureLoopback: input.allowInsecureLoopback }
+          : {}),
+      }),
+    },
+    options,
+  );
+  return validateCapabilities(data, status);
+}
+
+export async function clearBridgeMcp(
+  bridgeUrl: string,
+  sessionToken: string,
+  options?: BridgeRequestOptions,
+): Promise<BridgeCapabilities> {
+  const { status, data } = await bridgeJson<unknown>(
+    bridgeUrl,
+    "/v1/mcp/configure",
+    { method: "DELETE", headers: authHeaders(sessionToken) },
+    options,
+  );
   return validateCapabilities(data, status);
 }
 

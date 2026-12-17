@@ -15,11 +15,14 @@ import {
   ShieldCheck,
   Sparkles,
   Terminal,
+  Zap,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { useByoaCopilot } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaInstallerCard } from "@/components/byoa/byoa-installer-card";
+import { translateBridgeError } from "@/components/byoa/byoa-pairing-panel";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -106,6 +109,15 @@ function MascotPreviewGlyph({
   );
 }
 
+const KNOWN_MCP_ERROR_CODES = new Set([
+  "viewer_forbidden",
+  "personal_token_forbidden",
+  "mfa_enrollment_required",
+  "mcp_binary_not_found",
+  "https_required",
+  "token_mint_failed",
+]);
+
 export function ByoaSettingsModal({
   open,
   onOpenChange,
@@ -114,6 +126,9 @@ export function ByoaSettingsModal({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations("aiAssistant.settings");
+  const tAi = useTranslations("aiAssistant");
+  const tByoa = useTranslations("byoa");
+  const { identity } = useOperatorSession();
   const idPrefix = useId();
   const {
     engineMode,
@@ -127,6 +142,11 @@ export function ByoaSettingsModal({
     capabilities,
     rescanning,
     rescanCapabilities,
+    mcpBusy,
+    mcpErrorCode,
+    enableRealtimeMcp,
+    disableRealtimeMcp,
+    turnStatus,
     customConfig,
     updateCustomConfig,
   } = useByoaCopilot();
@@ -181,6 +201,26 @@ export function ByoaSettingsModal({
   }, []);
 
   const isConnected = connectionStatus === "connected";
+  const isViewer = identity?.role === "viewer";
+  const mcpBinaryMissing = capabilities?.mcpBinaryAvailable === false;
+  const mcpToolCount =
+    typeof capabilities?.mcpToolCount === "number" && capabilities.mcpToolCount > 0
+      ? capabilities.mcpToolCount
+      : 36;
+  const mcpActionBusy =
+    mcpBusy || turnStatus === "starting" || turnStatus === "streaming" || turnStatus === "canceling";
+  const mcpErrorText = mcpErrorCode
+    ? KNOWN_MCP_ERROR_CODES.has(mcpErrorCode)
+      ? tAi(`mcp.errors.${mcpErrorCode}`)
+      : translateBridgeError(tByoa, mcpErrorCode)
+    : null;
+  const mcpInlineHint = !capabilities?.mcpConfigured
+    ? mcpBinaryMissing
+      ? tAi("mcp.errors.mcp_binary_not_found")
+      : isViewer
+        ? tAi("mcp.errors.viewer_forbidden")
+        : null
+    : null;
   const availableAdapters = (capabilities?.adapters ?? []).filter(
     (a) => a.available,
   );
@@ -500,6 +540,91 @@ export function ByoaSettingsModal({
                 </div>
 
                 {!isConnected ? <ByoaInstallerCard compact /> : null}
+
+                {isConnected ? (
+                  <div
+                    data-testid="byoa-settings-mcp-card"
+                    className="space-y-2.5 rounded-xl border border-border bg-card p-3"
+                  >
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-xs font-medium text-foreground">
+                            {tAi("mcp.settingsTitle")}
+                          </p>
+                          <Badge
+                            variant="outline"
+                            data-testid="byoa-settings-mcp-badge"
+                            className={cn(
+                              "text-[10px]",
+                              capabilities?.mcpConfigured
+                                ? "border-[var(--status-success-border)] bg-[var(--status-success-subtle)] text-foreground"
+                                : "border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] text-foreground",
+                            )}
+                          >
+                            {capabilities?.mcpConfigured
+                              ? tAi("mcp.readyWithCount", { count: mcpToolCount })
+                              : tByoa("controls.mcpNotConfigured")}
+                          </Badge>
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-muted-foreground">
+                          {tAi("mcp.settingsDescription")}
+                        </p>
+                      </div>
+                      <div className="shrink-0">
+                        {capabilities?.mcpConfigured ? (
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={mcpActionBusy}
+                            data-testid="byoa-settings-mcp-disable"
+                            onClick={() => void disableRealtimeMcp()}
+                            className="gap-1 text-xs text-muted-foreground hover:text-destructive"
+                          >
+                            {mcpBusy ? (
+                              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                            ) : null}
+                            {tAi("mcp.disableButton")}
+                          </Button>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="xs"
+                            disabled={mcpActionBusy || isViewer || mcpBinaryMissing}
+                            data-testid="byoa-settings-mcp-enable"
+                            onClick={() => void enableRealtimeMcp()}
+                            className="gap-1 text-xs"
+                          >
+                            {mcpBusy ? (
+                              <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                            ) : (
+                              <Zap className="size-3" aria-hidden="true" />
+                            )}
+                            {mcpBusy ? tAi("mcp.enablingButton") : tAi("mcp.enableButton")}
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                    {mcpInlineHint ? (
+                      <p
+                        data-testid="byoa-settings-mcp-hint"
+                        className="rounded-md border border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] px-2.5 py-1.5 text-[11px] text-amber-800 dark:text-amber-300"
+                      >
+                        {mcpInlineHint}
+                      </p>
+                    ) : null}
+                    {mcpErrorText ? (
+                      <p
+                        role="alert"
+                        data-testid="byoa-settings-mcp-error"
+                        className="rounded-md border border-[var(--status-danger-border)] bg-[var(--status-danger-subtle)] px-2.5 py-1.5 text-[11px] text-destructive"
+                      >
+                        {mcpErrorText}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 <div className="space-y-2 rounded-xl border border-border bg-card p-3">
                   <div className="space-y-0.5">

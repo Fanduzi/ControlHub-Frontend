@@ -3,7 +3,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import {
   Bot, Eye, History, KeyRound, Loader2, PanelRight, PictureInPicture2,
-  RotateCcw, Send, Settings2, Sparkles, Square, Terminal, Trash2, Unplug, X,
+  RotateCcw, Send, Settings2, Sparkles, Square, Terminal, Trash2, Unplug, X, Zap,
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 import { usePathname } from "@/lib/router";
@@ -32,12 +32,21 @@ const ByoaSettingsModalLazy = lazy(() =>
   })),
 );
 
-const QUICK_PROMPT_KEYS: Record<BridgeAction, readonly string[]> = {
+const QUICK_PROMPT_KEYS: Partial<Record<BridgeAction, readonly string[]>> = {
   query_assist: ["explain", "diagnose", "draftSql"],
   investigation_draft: ["correlate", "dependencies"],
   topology_qa: ["blastRadius", "spof"],
   incident_triage: ["triage", "draftPostmortem"],
 };
+
+const KNOWN_MCP_ERROR_CODES = new Set([
+  "viewer_forbidden",
+  "personal_token_forbidden",
+  "mfa_enrollment_required",
+  "mcp_binary_not_found",
+  "https_required",
+  "token_mint_failed",
+]);
 
 const EFFORT_LEVELS: readonly BridgeEffortLevel[] = ["low", "medium", "high", "xhigh"];
 
@@ -47,7 +56,8 @@ export function ByoaCopilotDrawer() {
   const tWalkthrough = useTranslations("walkthrough");
   const locale = useLocale();
   const {
-    open, setOpen, settingsOpen, setSettingsOpen, pairedBridgeUrl, connectionStatus, capabilities, action, contextEnvelope,
+    open, setOpen, settingsOpen, setSettingsOpen, pairedBridgeUrl, connectionStatus, capabilities,
+    mcpBusy, mcpErrorCode, enableRealtimeMcp, disableRealtimeMcp, action, contextEnvelope,
     selectedAdapter, setSelectedAdapter, selectedWorkspaceId, setSelectedWorkspaceId,
     selectedModel, setSelectedModel, selectedEffort, setSelectedEffort,
     engineMode, setEngineMode, layoutMode, setLayoutMode, customConfig,
@@ -144,10 +154,32 @@ export function ByoaCopilotDrawer() {
         ? "connected"
         : "idle";
 
-  const showLocalComposer = isLocalMode && isConnected && Boolean(action && contextEnvelope);
+  const showLocalComposer = isLocalMode && isConnected;
   const showCustomComposer = isCustomMode;
   const showComposer = showLocalComposer || showCustomComposer;
   const composerDisabled = isLocalMode ? !hasAvailableAdapter : !isCustomReady;
+  const isViewer = identity?.role === "viewer";
+  const mcpBinaryMissing = capabilities?.mcpBinaryAvailable === false;
+  const mcpToolCount =
+    typeof capabilities?.mcpToolCount === "number" && capabilities.mcpToolCount > 0
+      ? capabilities.mcpToolCount
+      : null;
+  const mcpErrorText = mcpErrorCode
+    ? KNOWN_MCP_ERROR_CODES.has(mcpErrorCode)
+      ? tAi(`mcp.errors.${mcpErrorCode}`)
+      : translateBridgeError(t, mcpErrorCode)
+    : null;
+  const mcpInlineHint = !capabilities?.mcpConfigured
+    ? mcpBinaryMissing
+      ? tAi("mcp.errors.mcp_binary_not_found")
+      : isViewer
+        ? tAi("mcp.errors.viewer_forbidden")
+        : null
+    : null;
+  const entityQuickPromptKeys =
+    isLocalMode && action && action !== "console_assistant" && contextEnvelope
+      ? QUICK_PROMPT_KEYS[action] ?? null
+      : null;
 
   async function submitCurrentPrompt() {
     if (!canSubmitPrompt || composerDisabled) return;
@@ -161,7 +193,12 @@ export function ByoaCopilotDrawer() {
       });
       return;
     }
-    await sendTurn(draftPrompt);
+    await sendTurn(draftPrompt, {
+      pathname,
+      pageTitle: currentPageName,
+      environmentId: envContext?.currentEnvironmentId ?? null,
+      environmentName: currentEnvironmentName,
+    });
   }
 
   async function handlePromptSubmit(event: FormEvent) {
@@ -248,9 +285,14 @@ export function ByoaCopilotDrawer() {
                           selectThread(thread.id);
                           setHistoryOpen(false);
                         }}
-                        className="min-w-0 flex-1 truncate text-left font-medium text-foreground"
+                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left font-medium text-foreground"
                       >
-                        {thread.title}
+                        <span className="min-w-0 flex-1 truncate">{thread.title}</span>
+                        <Badge variant="outline" className="shrink-0 px-1 py-0 text-[9px] font-normal text-muted-foreground">
+                          {thread.engineMode === "local-agent"
+                            ? tAi("header.engineBadgeLocal")
+                            : tAi("header.engineBadgeCustom")}
+                        </Badge>
                       </button>
                       <Button
                         type="button"
@@ -537,11 +579,60 @@ export function ByoaCopilotDrawer() {
                 </div>
               ) : null}
 
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                <span className="truncate font-mono text-muted-foreground">{pairedBridgeUrl}</span>
-                <Badge variant="outline" data-testid="byoa-mcp-badge" className={cn("text-[10px]", capabilities?.mcpConfigured ? "border-[var(--status-success-border)] bg-[var(--status-success-subtle)] text-foreground" : "border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] text-foreground")}>
-                  {capabilities?.mcpConfigured ? t("controls.mcpReady") : t("controls.mcpNotConfigured")}
-                </Badge>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="truncate font-mono text-muted-foreground">{pairedBridgeUrl}</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge variant="outline" data-testid="byoa-mcp-badge" className={cn("text-[10px]", capabilities?.mcpConfigured ? "border-[var(--status-success-border)] bg-[var(--status-success-subtle)] text-foreground" : "border-[var(--status-warning-border)] bg-[var(--status-warning-subtle)] text-foreground")}>
+                      {capabilities?.mcpConfigured
+                        ? mcpToolCount
+                          ? tAi("mcp.readyWithCount", { count: mcpToolCount })
+                          : t("controls.mcpReady")
+                        : t("controls.mcpNotConfigured")}
+                    </Badge>
+                    {capabilities?.mcpConfigured ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        disabled={mcpBusy || composerBusy}
+                        data-testid="byoa-mcp-disable-button"
+                        onClick={() => void disableRealtimeMcp()}
+                        className="h-5 px-1.5 text-[10px] text-muted-foreground hover:text-destructive"
+                      >
+                        {mcpBusy ? <Loader2 className="size-3 animate-spin" aria-hidden="true" /> : null}
+                        {tAi("mcp.disableButton")}
+                      </Button>
+                    ) : (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        disabled={mcpBusy || composerBusy || isViewer || mcpBinaryMissing}
+                        data-testid="byoa-mcp-enable-button"
+                        onClick={() => void enableRealtimeMcp()}
+                        className="h-5 gap-1 border-primary/40 bg-primary/8 px-2 text-[10px] font-medium text-primary hover:bg-primary/15"
+                      >
+                        {mcpBusy ? (
+                          <Loader2 className="size-3 animate-spin" aria-hidden="true" />
+                        ) : (
+                          <Zap className="size-3" aria-hidden="true" />
+                        )}
+                        {mcpBusy ? tAi("mcp.enablingButton") : tAi("mcp.enableButton")}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+                {mcpInlineHint ? (
+                  <p data-testid="byoa-mcp-hint" className="text-[11px] leading-snug text-amber-800 dark:text-amber-300">
+                    {mcpInlineHint}
+                  </p>
+                ) : null}
+                {mcpErrorText ? (
+                  <p role="alert" data-testid="byoa-mcp-error" className="text-[11px] leading-snug text-destructive">
+                    {mcpErrorText}
+                  </p>
+                ) : null}
               </div>
             </div>
           ) : (
@@ -570,8 +661,8 @@ export function ByoaCopilotDrawer() {
           {showComposer ? (
             <form onSubmit={(e) => void handlePromptSubmit(e)} className="shrink-0 space-y-2 border-t border-border bg-background/80 p-3">
               <div className="flex flex-wrap gap-1.5">
-                {isLocalMode && action
-                  ? QUICK_PROMPT_KEYS[action].map((chipKey) => {
+                {entityQuickPromptKeys && action
+                  ? entityQuickPromptKeys.map((chipKey) => {
                       const chipPrompt = t(`quickPrompts.${action}.${chipKey}`);
                       return (
                         <button

@@ -333,6 +333,8 @@ export type AssistantActionChip =
   | { type: "navigate"; path: string; label: string };
 
 const ACTION_CHIP_RE = /\[\[(WALKTHROUGH|NAVIGATE):([^|\]]+)\|([^\]]+)\]\]/g;
+const SQL_DRAFT_CHIP_RE = /\[\[SQL_DRAFT:([\s\S]+?)\]\]/g;
+const MAX_SQL_DRAFT_UTF8_BYTES = 16 * 1024;
 
 function isSafeInternalPath(path: string): boolean {
   const trimmed = path.trim();
@@ -346,11 +348,26 @@ function isSafeInternalPath(path: string): boolean {
 export function parseAssistantActionChips(rawContent: string): {
   cleanText: string;
   chips: AssistantActionChip[];
+  sqlDrafts: string[];
 } {
   const chips: AssistantActionChip[] = [];
+  const sqlDrafts: string[] = [];
   const seen = new Set<string>();
+  const seenSql = new Set<string>();
 
   const cleanText = rawContent
+    .replace(SQL_DRAFT_CHIP_RE, (_match, rawSql: string) => {
+      const sql = rawSql.trim();
+      if (
+        sql &&
+        new TextEncoder().encode(sql).byteLength <= MAX_SQL_DRAFT_UTF8_BYTES &&
+        !seenSql.has(sql)
+      ) {
+        seenSql.add(sql);
+        sqlDrafts.push(sql);
+      }
+      return "";
+    })
     .replace(ACTION_CHIP_RE, (_match, rawKind: string, rawTarget: string, rawLabel: string) => {
       const target = rawTarget.trim();
       const label = rawLabel.trim();
@@ -376,5 +393,5 @@ export function parseAssistantActionChips(rawContent: string): {
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
-  return { cleanText, chips };
+  return { cleanText, chips, sqlDrafts };
 }

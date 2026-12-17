@@ -3828,7 +3828,9 @@
     "actions": {
       "query_assist": "查询辅助",
       "investigation_draft": "排查草稿",
-      "topology_qa": "拓扑问答"
+      "topology_qa": "拓扑问答",
+      "incident_triage": "故障研判",
+      "console_assistant": "页面助手"
     },
     "context": {
       "attachedHeading": "已关联控制台上下文",
@@ -3861,7 +3863,9 @@
         "query_execution": "执行记录",
         "service_investigation": "实时服务排查",
         "saved_investigation": "已保存排查",
-        "topology": "拓扑图"
+        "topology": "拓扑图",
+        "incident": "故障事件",
+        "page_assistant": "当前控制台页面"
       }
     },
     "quickPrompts": {
@@ -5595,6 +5599,8 @@
         "executionManagedSql": "受控 SQL — 不可变执行计划、Step-Up TOTP 与受控回滚"
       },
       "managedSqlDraftHint": "创建草稿后，系统将自动打开变更详情页中的受控 SQL 执行控制台，供您附加 SQL 预检并编译不可变执行计划。",
+      "aiSqlDraftDefaultTitle": "AI SQL 变更草稿",
+      "aiSqlDraftNotice": "已自动填入 AI 助手生成的受控 SQL 草稿，请确认变更标题与目标数据库实例后创建。",
       "validation": {
         "titleRequired": "请填写变更标题。",
         "descriptionRequired": "请填写变更描述。",
@@ -9222,6 +9228,8 @@
     "customConfigurePromptHint": "请先在设置中填写 API Key 和模型名称，即可开始对话。",
     "customWelcomeTitle": "感知当前页面的 ControlHub AI 助手",
     "customWelcomeDescription": "可直接针对当前页面提问、咨询 SQL 与治理流程，或让助手一键发起交互式实景指引。密钥仅保存在本地浏览器，不上传数据库。",
+    "localWelcomeTitle": "感知当前页面的本机 Agent 助手",
+    "localWelcomeDescription": "可在任意控制台页面直接发起对话。点击上方“一键开启实时连库 (MCP)”后，本机 Agent 即可实时查询真实库表结构、EXPLAIN 计划、慢查询并起草受控变更单。",
     "engineSwitchAria": "切换 AI 引擎",
     "engines": {
       "localAgent": "本机 Agent",
@@ -9236,7 +9244,30 @@
       "deleteThread": "删除对话",
       "switchToFloating": "切回悬浮抽屉",
       "switchToDocked": "切回右侧分屏",
-      "settingsTooltip": "AI 助手外观与引擎设置"
+      "settingsTooltip": "AI 助手外观与引擎设置",
+      "engineBadgeLocal": "本机",
+      "engineBadgeCustom": "API"
+    },
+    "mcp": {
+      "readyWithCount": "● 实时连库已就绪（{count} 个受控工具）",
+      "enableButton": "一键开启实时连库 (MCP)",
+      "enablingButton": "正在开启实时连库…",
+      "disableButton": "断开实时连库",
+      "settingsTitle": "实时连库 (MCP)",
+      "settingsDescription": "一键签发个人受控只读/草稿令牌并直连本机回环桥接（绝不存入浏览器 localStorage），立即解锁 36 个受控数据库与运维工具。",
+      "errors": {
+        "viewer_forbidden": "当前账号为只读 Viewer 角色，暂不支持一键签发个人 MCP 令牌。请联系管理员授予 Editor 或 Admin 权限。",
+        "personal_token_forbidden": "个人 MCP 令牌功能未启用或当前账号受限，请联系系统管理员。",
+        "mfa_enrollment_required": "请先在安全设置中完成 TOTP 双因素认证绑定，再开启实时连库 (MCP)。",
+        "mcp_binary_not_found": "本机未检测到 controlhub-mcp 组件，请重新运行一键安装脚本以同步安装。",
+        "https_required": "开启实时连库 (MCP) 需通过 HTTPS 或本机回环地址访问 ControlHub。",
+        "token_mint_failed": "签发个人 MCP 令牌失败，请稍后重试。"
+      }
+    },
+    "sqlHandoff": {
+      "insertWorkbench": "填入查询工作台",
+      "insertedWorkbench": "已填入查询工作台",
+      "draftChange": "一键转为变更单"
     },
     "controls": {
       "modelLabel": "模型",
@@ -9351,6 +9382,9 @@
       "overviewStartGuide": "手把手带我快速熟悉 ControlHub 核心操作流程",
       "bridgeSetupGuide": "如何一键安装并配对本机 Agent Bridge？",
       "queryExplainGuide": "带我操作一次只读 SQL 查询与 EXPLAIN 分析",
+      "generateReadOnlySql": "用自然语言生成只读 SQL",
+      "inspectSchemaRecommendQuery": "查看库表结构并推荐查询",
+      "explainOptimizeCurrentSql": "解释并优化当前 SQL",
       "readOnlyBoundary": "SQL 工作台有哪些只读与脱敏保护机制？",
       "slowQueryTips": "如何安全排查一条执行较慢的 SQL？",
       "submitDmlGuide": "手把手带我提交一条 DML / DDL 变更工单",

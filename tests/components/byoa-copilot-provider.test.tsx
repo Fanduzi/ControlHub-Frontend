@@ -8,6 +8,7 @@ import {
   useByoaCopilotActions,
   useByoaCopilotStatus,
 } from "@/components/byoa/byoa-copilot-provider";
+import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
 import {
   AGENT_BRIDGE_PROTOCOL_VERSION,
   BRIDGE_PERSISTED_TOKEN_STORAGE_KEY,
@@ -15,6 +16,11 @@ import {
   savePersistedBridgeToken,
 } from "@/lib/agent-bridge-client";
 import { buildQueryErrorContext, buildTopologyContext } from "@/lib/agent-context";
+import {
+  deriveOperatorStorageScope,
+  scopedAiThreadsStorageKey,
+} from "@/lib/ai-assistant-prefs";
+import type { OperatorSessionIdentity } from "@/types/operator-session";
 
 const CAPS = {
   protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
@@ -610,5 +616,296 @@ describe("ByoaCopilotProvider", () => {
       result.current.setSelectedAdapter("pi");
     });
     expect(result.current.selectedModel).toBe("");
+  });
+
+  it("supports unrestricted page-aware console_assistant local chat and persists local threads to operator-scoped storage", async () => {
+    const operator: OperatorSessionIdentity = {
+      userId: 77,
+      email: "local-op@controlhub.local",
+      displayName: "Local Operator",
+      role: "editor",
+    };
+    const scope = deriveOperatorStorageScope(operator)!;
+    const createdSessions: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_unrestricted",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: CAPS,
+        });
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        createdSessions.push(JSON.parse(String(init.body)));
+        return Response.json(
+          { sessionId: "s-page-1", adapter: "codex", action: "console_assistant", createdAt: "now" },
+          { status: 201 },
+        );
+      }
+      if (url.includes("/events")) {
+        return sseResponse([
+          { seq: 1, sessionId: "s-page-1", turnId: "t-page-1", type: "message.delta", payload: { delta: "Found 2 databases." } },
+          { seq: 2, sessionId: "s-page-1", turnId: "t-page-1", type: "turn.completed", payload: { stopReason: "end_turn" } },
+        ]);
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t-page-1" }, { status: 202 });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const operatorWrapper = ({ children }: { children: ReactNode }) => (
+      <OperatorSessionProvider initialIdentity={operator}>
+        <ByoaCopilotProvider>{children}</ByoaCopilotProvider>
+      </OperatorSessionProvider>
+    );
+    const { result } = renderHook(useByoaCopilot, { wrapper: operatorWrapper });
+
+    await act(async () => {
+      await result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-UNRESTRICTED");
+      await result.current.sendTurn("List my databases", {
+        pathname: "/overview",
+        pageTitle: "Overview",
+        environmentId: 2,
+        environmentName: "Production",
+      });
+    });
+
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("idle"));
+    expect(createdSessions).toHaveLength(1);
+    expect(createdSessions[0]).toMatchObject({
+      action: "console_assistant",
+      context: {
+        kind: "page_assistant",
+        path: "/overview",
+        environment: { id: 2 },
+        subject: { pageTitle: "Overview", environmentName: "Production" },
+      },
+    });
+    expect(result.current.threads).toHaveLength(1);
+    expect(result.current.threads[0]).toMatchObject({
+      engineMode: "local-agent",
+      pagePath: "/overview",
+      title: "List my databases",
+    });
+    const stored = JSON.parse(
+      window.localStorage.getItem(scopedAiThreadsStorageKey(scope)) || "[]",
+    ) as Array<{ engineMode: string; messages: Array<{ content: string }> }>;
+    expect(stored).toHaveLength(1);
+    expect(stored[0]?.engineMode).toBe("local-agent");
+    expect(stored[0]?.messages.at(-1)?.content).toBe("Found 2 databases.");
+  });
+
+  it("enables and disables realtime MCP in one click without persisting chmp_ tokens, closes pre-MCP sessions, and enforces viewer/binary guards", async () => {
+    const editor: OperatorSessionIdentity = {
+      userId: 88,
+      email: "editor@controlhub.local",
+      displayName: "Editor",
+      role: "editor",
+    };
+    const unconfiguredCaps = {
+      ...CAPS,
+      bridgeVersion: "v1.13.1",
+      mcpConfigured: false,
+      mcpToolCount: 0,
+      mcpBinaryAvailable: true,
+      mcpUnavailableReason: "missing_token",
+    };
+    const configuredCaps = {
+      ...CAPS,
+      bridgeVersion: "v1.13.1",
+      mcpConfigured: true,
+      mcpToolCount: 36,
+      mcpBinaryAvailable: true,
+      mcpUnavailableReason: "",
+    };
+
+    const mcpConfigureBodies: Array<Record<string, unknown>> = [];
+    const principalCreateBodies: Array<Record<string, unknown>> = [];
+    let revokedCredentialIds: string[] = [];
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_mcp",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: unconfiguredCaps,
+        });
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        return Response.json(
+          { sessionId: "s-pre-mcp", adapter: "codex", action: "console_assistant", createdAt: "now" },
+          { status: 201 },
+        );
+      }
+      if (url.includes("/events")) {
+        return sseResponse([
+          { seq: 1, sessionId: "s-pre-mcp", turnId: "t1", type: "turn.completed", payload: { stopReason: "end_turn" } },
+        ]);
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t1" }, { status: 202 });
+      if (url.endsWith("/me/machine-principals") && init?.method === "POST") {
+        principalCreateBodies.push(JSON.parse(String(init.body)));
+        return Response.json(
+          {
+            principal: { id: 501, name: "AI Assistant MCP", createdByUserId: 88, ownerUserId: 88, createdAt: "now" },
+            credential: { id: 901, machinePrincipalId: 501, scopes: ["governed-select"], expiresAt: "2099-01-01T00:00:00Z", lastUsedAt: null, revokedAt: null, rotatedFromCredentialId: null, createdAt: "now" },
+            secret: "chmp_realtime_secret_never_persist",
+          },
+          { status: 201 },
+        );
+      }
+      if (url.includes("/me/machine-credentials/") && url.endsWith("/revoke")) {
+        revokedCredentialIds.push(url);
+        return new Response(null, { status: 204 });
+      }
+      if (url.endsWith("/v1/mcp/configure") && init?.method === "POST") {
+        mcpConfigureBodies.push(JSON.parse(String(init.body)));
+        return Response.json(configuredCaps);
+      }
+      if (url.endsWith("/v1/mcp/configure") && init?.method === "DELETE") {
+        return Response.json(unconfiguredCaps);
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const editorWrapper = ({ children }: { children: ReactNode }) => (
+      <OperatorSessionProvider initialIdentity={editor}>
+        <ByoaCopilotProvider>{children}</ByoaCopilotProvider>
+      </OperatorSessionProvider>
+    );
+    const { result } = renderHook(useByoaCopilot, { wrapper: editorWrapper });
+
+    await act(async () => {
+      await result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-MCP");
+      await result.current.sendTurn("Before MCP");
+    });
+    await vi.waitFor(() => expect(result.current.turnStatus).toBe("idle"));
+    expect(result.current.capabilities?.mcpConfigured).toBe(false);
+
+    // Enable realtime MCP -> mints personal token -> calls POST /v1/mcp/configure -> closes pre-MCP session.
+    await act(async () => {
+      expect(await result.current.enableRealtimeMcp()).toEqual({ ok: true });
+    });
+    expect(principalCreateBodies).toHaveLength(1);
+    expect(principalCreateBodies[0]).toMatchObject({
+      name: "AI Assistant MCP",
+      lifetimeDays: 30,
+    });
+    expect(mcpConfigureBodies).toHaveLength(1);
+    expect(mcpConfigureBodies[0]).toMatchObject({
+      personalToken: "chmp_realtime_secret_never_persist",
+      allowInsecureLoopback: true,
+    });
+    expect(result.current.capabilities?.mcpConfigured).toBe(true);
+    expect(result.current.capabilities?.mcpToolCount).toBe(36);
+    expect(
+      fetchMock.mock.calls.some(([u, i]) => String(u).endsWith("/v1/sessions/s-pre-mcp") && i?.method === "DELETE"),
+    ).toBe(true);
+    // Secret NEVER touches localStorage or sessionStorage!
+    expect(JSON.stringify(Object.entries(window.localStorage))).not.toContain("chmp_realtime_secret_never_persist");
+    expect(JSON.stringify(Object.entries(window.sessionStorage))).not.toContain("chmp_realtime_secret_never_persist");
+    expect(revokedCredentialIds).toHaveLength(0);
+
+    // Disable realtime MCP -> DELETE /v1/mcp/configure -> flips back to unconfigured.
+    await act(async () => {
+      expect(await result.current.disableRealtimeMcp()).toEqual({ ok: true });
+    });
+    expect(result.current.capabilities?.mcpConfigured).toBe(false);
+
+    // Viewer role is blocked before calling /me/machine-principals.
+    const viewer: OperatorSessionIdentity = {
+      userId: 99,
+      email: "viewer@controlhub.local",
+      displayName: "Viewer",
+      role: "viewer",
+    };
+    const viewerWrapper = ({ children }: { children: ReactNode }) => (
+      <OperatorSessionProvider initialIdentity={viewer}>
+        <ByoaCopilotProvider>{children}</ByoaCopilotProvider>
+      </OperatorSessionProvider>
+    );
+    const viewerHook = renderHook(useByoaCopilot, { wrapper: viewerWrapper });
+    await act(async () => {
+      await viewerHook.result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-VIEWER");
+      expect(await viewerHook.result.current.enableRealtimeMcp()).toEqual({
+        ok: false,
+        errorCode: "viewer_forbidden",
+      });
+    });
+    expect(principalCreateBodies).toHaveLength(1);
+
+    // Missing controlhub-mcp binary blocks before minting a personal token.
+    const missingBinCaps = {
+      ...unconfiguredCaps,
+      mcpBinaryAvailable: false,
+      mcpUnavailableReason: "mcp_binary_not_found",
+    };
+    const missingBinFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_nobin",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: missingBinCaps,
+        });
+      }
+      if (url.endsWith("/me/machine-principals") && init?.method === "POST") {
+        throw new Error("must not mint token when mcpBinaryAvailable is false");
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", missingBinFetch);
+    const noBinHook = renderHook(useByoaCopilot, { wrapper: editorWrapper });
+    await act(async () => {
+      await noBinHook.result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-NOBIN");
+      expect(await noBinHook.result.current.enableRealtimeMcp()).toEqual({
+        ok: false,
+        errorCode: "mcp_binary_not_found",
+      });
+    });
+
+    // Bridge configure failure after minting revokes the minted credential cleanly.
+    revokedCredentialIds = [];
+    const rollbackFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_rb",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: unconfiguredCaps,
+        });
+      }
+      if (url.endsWith("/me/machine-principals") && init?.method === "POST") {
+        return Response.json(
+          {
+            principal: { id: 601, name: "AI Assistant MCP", createdByUserId: 88, ownerUserId: 88, createdAt: "now" },
+            credential: { id: 999, machinePrincipalId: 601, scopes: ["governed-select"], expiresAt: "2099-01-01T00:00:00Z", lastUsedAt: null, revokedAt: null, rotatedFromCredentialId: null, createdAt: "now" },
+            secret: "chmp_rollback_secret",
+          },
+          { status: 201 },
+        );
+      }
+      if (url.endsWith("/v1/mcp/configure") && init?.method === "POST") {
+        return Response.json({ code: "bad_request" }, { status: 400 });
+      }
+      if (url.includes("/me/machine-credentials/999/revoke")) {
+        revokedCredentialIds.push(url);
+        return new Response(null, { status: 204 });
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", rollbackFetch);
+    const rbHook = renderHook(useByoaCopilot, { wrapper: editorWrapper });
+    await act(async () => {
+      await rbHook.result.current.pair(DEFAULT_BRIDGE_URL, "PAIR-RB");
+      expect(await rbHook.result.current.enableRealtimeMcp()).toEqual({
+        ok: false,
+        errorCode: "bad_request",
+      });
+    });
+    await vi.waitFor(() => expect(revokedCredentialIds).toHaveLength(1));
   });
 });

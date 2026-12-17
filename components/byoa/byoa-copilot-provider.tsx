@@ -4,15 +4,16 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import {
-  BridgeClientError, DEFAULT_BRIDGE_URL, cancelBridgeTurn, checkBridgeHealth, clearPersistedBridgeToken,
-  closeBridgeSession, createBridgeSession, disconnectBridge, filterBridgeMcpTools, getBridgeCapabilities,
-  isBridgeAuthError, loadPersistedBridgeToken, normalizeBridgeErrorCode, normalizeLoopbackBridgeUrl,
-  pairBridge, rescanBridgeCapabilities, resolveBridgeApproval, resolveSafeBrowserOrigin,
-  savePersistedBridgeToken, startBridgeTurn, streamBridgeEvents,
+  BridgeClientError, DEFAULT_BRIDGE_URL, cancelBridgeTurn, checkBridgeHealth, clearBridgeMcp,
+  clearPersistedBridgeToken, closeBridgeSession, configureBridgeMcp, createBridgeSession,
+  disconnectBridge, filterBridgeMcpTools, getBridgeCapabilities, isBridgeAuthError,
+  loadPersistedBridgeToken, normalizeBridgeErrorCode, normalizeLoopbackBridgeUrl, pairBridge,
+  rescanBridgeCapabilities, resolveBridgeApproval, resolveRealtimeMcpTargetOrigin,
+  resolveSafeBrowserOrigin, savePersistedBridgeToken, startBridgeTurn, streamBridgeEvents,
   type BridgeAction, type BridgeApprovalDecision, type BridgeApprovalOption, type BridgeCapabilities,
   type BridgeEffortLevel, type BridgeEvent,
 } from "@/lib/agent-bridge-client";
-import type { AgentContextEnvelopeV1 } from "@/lib/agent-context";
+import { buildPageAssistantContext, type AgentContextEnvelopeV1 } from "@/lib/agent-context";
 import {
   DEFAULT_AI_PREFS,
   DEFAULT_CUSTOM_API_CONFIG,
@@ -23,6 +24,9 @@ import {
   type AiAssistantPreferences, type AiConversationThread, type AiCustomApiConfig,
   type AiEngineMode, type AiFloatingPosition, type AiLayoutMode, type AiMascotStyle,
 } from "@/lib/ai-assistant-prefs";
+import { clearPendingSqlHandoffs } from "@/lib/byoa-sql-handoff";
+import { ApiError } from "@/services/api-client";
+import type { PersonalMachineScope } from "@/types/machine-principal";
 
 export type ByoaConnectionStatus = "disconnected" | "pairing" | "connected";
 export type ByoaTurnStatus = "idle" | "starting" | "streaming" | "canceling" | "error";
@@ -42,13 +46,26 @@ export interface ByoaPendingApproval {
   options?: BridgeApprovalOption[]; submitting?: boolean;
 }
 export type QueryLocalBinding = Readonly<{ targetId: number; engine?: string | null; database?: string | null; schema?: string | null }>;
-export type QuerySqlDraft = QueryLocalBinding & { sql: string };
+export type QuerySqlDraft = {
+  sql: string;
+  targetId?: number;
+  engine?: string | null;
+  database?: string | null;
+  schema?: string | null;
+};
 export type QueryInsertResult = { ok: true } | { ok: false; reason: "limit" | "capacity" | "unavailable" | "target_mismatch" };
 export type QueryInsertHandler = (draft: QuerySqlDraft) => QueryInsertResult;
 export interface OpenWithContextInput {
   action: BridgeAction; envelope: AgentContextEnvelopeV1; localQueryBinding?: QueryLocalBinding; initialPrompt?: string;
 }
 export interface PairResult { ok: boolean; errorCode?: string }
+export interface McpActionResult { ok: boolean; errorCode?: string }
+export interface LocalTurnPageContext {
+  pathname: string;
+  pageTitle?: string | null;
+  environmentId?: number | null;
+  environmentName?: string | null;
+}
 export interface CustomTurnPageContext {
   pathname: string;
   pageName: string;
@@ -57,6 +74,20 @@ export interface CustomTurnPageContext {
   locale: string;
 }
 type BridgeConnection = Readonly<{ bridgeUrl: string; sessionToken: string; persistent: boolean }>;
+
+const REALTIME_MCP_PRINCIPAL_NAME = "AI Assistant MCP" as const;
+const REALTIME_MCP_LIFETIME_DAYS = 30;
+const REALTIME_MCP_SCOPES: PersonalMachineScope[] = [
+  "governed-select",
+  "inventory:read",
+  "relations:read",
+  "investigations:read",
+  "investigations:draft",
+  "ops:read",
+  "postmortem:draft",
+  "sql_change:draft",
+  "query_access:request",
+];
 
 export const byoaStatusDotClass = (status: "approval" | "streaming" | "connected" | "idle"): string =>
   status === "approval" ? "bg-[var(--status-warning)] animate-pulse motion-reduce:animate-none"
@@ -71,6 +102,8 @@ interface ProviderState {
   connectionErrorCode: string | null;
   capabilities: BridgeCapabilities | null;
   rescanning: boolean;
+  mcpBusy: boolean;
+  mcpErrorCode: string | null;
   action: BridgeAction | null;
   contextEnvelope: AgentContextEnvelopeV1 | null;
   selectedAdapter: string;
@@ -97,6 +130,8 @@ function createInitialState(operatorScope: string | null = null): ProviderState 
     connectionErrorCode: null,
     capabilities: null,
     rescanning: false,
+    mcpBusy: false,
+    mcpErrorCode: null,
     action: null,
     contextEnvelope: null,
     selectedAdapter: "",
@@ -141,13 +176,16 @@ export interface ByoaCopilotContextValue extends Omit<ProviderState, "querySqlSu
   setSelectedWorkspaceId: (workspaceId: string) => void;
   setDraftPrompt: (prompt: string) => void;
   insertSqlIntoWorksheet: QueryInsertHandler;
+  insertQuerySql: (sql: string) => QueryInsertResult;
   registerQueryInsertHandler: (handler: QueryInsertHandler, options?: { sqlSupported?: boolean }) => () => void;
   openWithContext: (input: OpenWithContextInput) => void;
   pair: (bridgeUrlInput: string, pairingCode: string) => Promise<PairResult>;
   autoConnectPersisted: () => Promise<boolean>;
   rescanCapabilities: () => Promise<BridgeCapabilities | null>;
+  enableRealtimeMcp: () => Promise<McpActionResult>;
+  disableRealtimeMcp: () => Promise<McpActionResult>;
   disconnect: () => Promise<void>;
-  sendTurn: (promptText?: string) => Promise<void>;
+  sendTurn: (promptText?: string, pageContext?: LocalTurnPageContext) => Promise<void>;
   sendCustomTurn: (promptText: string, pageContext: CustomTurnPageContext) => Promise<void>;
   cancelTurn: () => Promise<void>;
   resolveApproval: (approvalId: string, decision: BridgeApprovalDecision, optionId?: string) => Promise<void>;
@@ -187,11 +225,14 @@ const ByoaCopilotContext = createContext<ByoaCopilotContextValue>({
   setSelectedWorkspaceId: NOOP,
   setDraftPrompt: NOOP,
   insertSqlIntoWorksheet: () => ({ ok: false, reason: "unavailable" }),
+  insertQuerySql: () => ({ ok: false, reason: "unavailable" }),
   registerQueryInsertHandler: () => NOOP,
   openWithContext: NOOP,
   pair: async () => ({ ok: false, errorCode: "unavailable" }),
   autoConnectPersisted: async () => false,
   rescanCapabilities: async () => null,
+  enableRealtimeMcp: async () => ({ ok: false, errorCode: "unavailable" }),
+  disableRealtimeMcp: async () => ({ ok: false, errorCode: "unavailable" }),
   disconnect: NOOP_ASYNC,
   sendTurn: NOOP_ASYNC,
   sendCustomTurn: NOOP_ASYNC,
@@ -317,6 +358,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const { provided: operatorSessionProvided, identity: operatorIdentity } = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(operatorIdentity);
   const operatorScopeRef = useRef<string | null>(operatorScope);
+  const operatorIdentityRef = useRef(operatorIdentity);
+  operatorIdentityRef.current = operatorIdentity;
 
   const [state, setState] = useState<ProviderState>(() => createInitialState(operatorScope));
   const stateRef = useRef(state);
@@ -344,6 +387,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const connectionRef = useRef<BridgeConnection | null>(null);
   const connectionGenRef = useRef(0);
   const activeTurnEngineRef = useRef<"local" | "custom" | null>(null);
+  const activeTurnPagePathRef = useRef<string>("/overview");
   const sessionRef = useRef({ sessionId: null as string | null, activeAssistantMsgId: null as string | null, activeTurnId: null as string | null, lastSeq: 0 });
   const requestIdRef = useRef(0);
   const localQueryBindingRef = useRef<QueryLocalBinding | null>(null);
@@ -397,7 +441,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const previous = connectionRef.current;
     connectionRef.current = null;
     update({
-      connectionStatus: "disconnected", connectionErrorCode, capabilities: null, rescanning: false, messages: [],
+      connectionStatus: "disconnected", connectionErrorCode, capabilities: null, rescanning: false,
+      mcpBusy: false, mcpErrorCode: null, messages: [],
       pendingApprovals: [], turnStatus: "idle", streamReconnecting: false, turnErrorCode: null,
     });
     return previous;
@@ -433,8 +478,18 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         messages: finalMessages,
       };
     });
-    if (status === "completed" && finalMessages.length > 0 && originatingEngine === "custom") {
-      persistActiveMessages(finalMessages, stateRef.current.contextEnvelope?.path ?? "/overview", "custom-api");
+    if (
+      status === "completed" &&
+      finalMessages.length > 0 &&
+      (originatingEngine === "custom" || originatingEngine === "local")
+    ) {
+      const mode: AiEngineMode =
+        originatingEngine === "local" ? "local-agent" : "custom-api";
+      const pagePath =
+        activeTurnPagePathRef.current ||
+        stateRef.current.contextEnvelope?.path ||
+        "/overview";
+      persistActiveMessages(finalMessages, pagePath, mode);
     }
   }, [persistActiveMessages, update]);
 
@@ -528,6 +583,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       // Operator changed or signed out: clear active bridge connection, persisted
       // token, and all in-memory assistant state before loading the next scope.
       clearPersistedBridgeToken();
+      clearPendingSqlHandoffs(prevScope);
       const previousConnection = clearConnection(null);
       if (previousConnection) {
         void disconnectBridge(previousConnection.bridgeUrl, previousConnection.sessionToken).catch(() => {});
@@ -833,9 +889,15 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     const nextBinding = input.action === "query_assist" && input.localQueryBinding &&
       input.localQueryBinding.targetId === envelope.subject.targetId ? { ...input.localQueryBinding } : null;
     const prev = stateRef.current;
-    if (prev.action && (prev.action !== input.action ||
-      contextSubjectSignature(prev.contextEnvelope) !== contextSubjectSignature(envelope) ||
-      (input.action === "query_assist" && !bindingsEqual(localQueryBindingRef.current, nextBinding)))) {
+    const switchingFromImplicitSession =
+      !prev.action && sessionRef.current.sessionId !== null;
+    const switchingExplicitContext = Boolean(
+      prev.action &&
+        (prev.action !== input.action ||
+          contextSubjectSignature(prev.contextEnvelope) !== contextSubjectSignature(envelope) ||
+          (input.action === "query_assist" && !bindingsEqual(localQueryBindingRef.current, nextBinding))),
+    );
+    if (switchingFromImplicitSession || switchingExplicitContext) {
       void resetSession();
     }
     localQueryBindingRef.current = nextBinding;
@@ -855,6 +917,11 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const insertSqlIntoWorksheet = useCallback<QueryInsertHandler>((draft) => {
     const reg = queryInsertHandlerRef.current;
     return reg?.sqlSupported ? reg.handler(draft) : { ok: false, reason: "unavailable" };
+  }, []);
+
+  const insertQuerySql = useCallback((sql: string): QueryInsertResult => {
+    const reg = queryInsertHandlerRef.current;
+    return reg?.sqlSupported ? reg.handler({ sql }) : { ok: false, reason: "unavailable" };
   }, []);
 
   const setSelectedAdapter = useCallback((selectedAdapter: string) => {
@@ -976,6 +1043,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
             selectedAdapter: nextAdapter,
             prefs: nextPrefs,
             rescanning: false,
+            mcpErrorCode: null,
           };
         });
         return fresh;
@@ -1012,18 +1080,184 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
   }, [autoConnectPersisted, detachAndCloseBridgeSessionOnly, handleAuthExpired, update]);
 
+  const enableRealtimeMcp = useCallback(async (): Promise<McpActionResult> => {
+    const connection = connectionRef.current;
+    const cur = stateRef.current;
+    if (!connection) {
+      return { ok: false, errorCode: "disconnected" };
+    }
+    if (cur.mcpBusy) {
+      return { ok: false, errorCode: "in_progress" };
+    }
+    if (cur.capabilities?.mcpBinaryAvailable === false) {
+      update({ mcpErrorCode: "mcp_binary_not_found" });
+      return { ok: false, errorCode: "mcp_binary_not_found" };
+    }
+    if (operatorIdentityRef.current?.role === "viewer") {
+      update({ mcpErrorCode: "viewer_forbidden" });
+      return { ok: false, errorCode: "viewer_forbidden" };
+    }
+    const targetOrigin = resolveRealtimeMcpTargetOrigin();
+    if (!targetOrigin) {
+      update({ mcpErrorCode: "https_required" });
+      return { ok: false, errorCode: "https_required" };
+    }
+
+    const gen = connectionGenRef.current;
+    update({ mcpBusy: true, mcpErrorCode: null });
+
+    let mintedCredentialId: number | null = null;
+    try {
+      const { createOwnMachinePrincipal, revokeOwnMachineCredential } = await import(
+        "@/services/machine-principals"
+      );
+      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+        return { ok: false };
+      }
+
+      let personalToken = "";
+      try {
+        const issue = await createOwnMachinePrincipal({
+          name: REALTIME_MCP_PRINCIPAL_NAME,
+          lifetimeDays: REALTIME_MCP_LIFETIME_DAYS,
+          scopes: REALTIME_MCP_SCOPES,
+        });
+        mintedCredentialId = issue.credential.id;
+        personalToken = issue.secret;
+      } catch (err) {
+        if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+          return { ok: false };
+        }
+        let code = "token_mint_failed";
+        if (err instanceof ApiError) {
+          if (err.code === "mfa_enrollment_required") {
+            code = "mfa_enrollment_required";
+          } else if (err.status === 403 || err.code === "forbidden") {
+            code =
+              operatorIdentityRef.current?.role === "viewer"
+                ? "viewer_forbidden"
+                : "personal_token_forbidden";
+          }
+        }
+        update({ mcpBusy: false, mcpErrorCode: code });
+        return { ok: false, errorCode: code };
+      }
+
+      if (!personalToken.startsWith("chmp_")) {
+        if (mintedCredentialId !== null) {
+          void revokeOwnMachineCredential(mintedCredentialId).catch(() => {});
+        }
+        update({ mcpBusy: false, mcpErrorCode: "token_mint_failed" });
+        return { ok: false, errorCode: "token_mint_failed" };
+      }
+
+      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+        if (mintedCredentialId !== null) {
+          void revokeOwnMachineCredential(mintedCredentialId).catch(() => {});
+        }
+        return { ok: false };
+      }
+
+      try {
+        const updatedCaps = await configureBridgeMcp(
+          connection.bridgeUrl,
+          connection.sessionToken,
+          {
+            mcpUrl: targetOrigin.mcpUrl,
+            personalToken,
+            allowInsecureLoopback: targetOrigin.allowInsecureLoopback,
+          },
+        );
+        if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+          return { ok: false };
+        }
+        if (sessionRef.current.sessionId) {
+          detachAndCloseBridgeSessionOnly();
+        }
+        update({
+          capabilities: updatedCaps,
+          mcpBusy: false,
+          mcpErrorCode: null,
+        });
+        return { ok: true };
+      } catch (err) {
+        if (mintedCredentialId !== null) {
+          void revokeOwnMachineCredential(mintedCredentialId).catch(() => {});
+        }
+        if (isBridgeAuthError(err)) {
+          handleAuthExpired(connection);
+          return { ok: false, errorCode: "session_expired" };
+        }
+        if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+          return { ok: false };
+        }
+        const code = mapErrorCode(err);
+        update({ mcpBusy: false, mcpErrorCode: code });
+        return { ok: false, errorCode: code };
+      }
+    } catch (err) {
+      if (connectionGenRef.current === gen && connectionRef.current === connection) {
+        const code = mapErrorCode(err);
+        update({ mcpBusy: false, mcpErrorCode: code });
+        return { ok: false, errorCode: code };
+      }
+      return { ok: false };
+    }
+  }, [detachAndCloseBridgeSessionOnly, handleAuthExpired, update]);
+
+  const disableRealtimeMcp = useCallback(async (): Promise<McpActionResult> => {
+    const connection = connectionRef.current;
+    if (!connection) {
+      return { ok: false, errorCode: "disconnected" };
+    }
+    if (stateRef.current.mcpBusy) {
+      return { ok: false, errorCode: "in_progress" };
+    }
+    const gen = connectionGenRef.current;
+    update({ mcpBusy: true, mcpErrorCode: null });
+    try {
+      const updatedCaps = await clearBridgeMcp(
+        connection.bridgeUrl,
+        connection.sessionToken,
+      );
+      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+        return { ok: false };
+      }
+      if (sessionRef.current.sessionId) {
+        detachAndCloseBridgeSessionOnly();
+      }
+      update({
+        capabilities: updatedCaps,
+        mcpBusy: false,
+        mcpErrorCode: null,
+      });
+      return { ok: true };
+    } catch (err) {
+      if (isBridgeAuthError(err)) {
+        handleAuthExpired(connection);
+        return { ok: false, errorCode: "session_expired" };
+      }
+      if (connectionGenRef.current !== gen || connectionRef.current !== connection) {
+        return { ok: false };
+      }
+      const code = mapErrorCode(err);
+      update({ mcpBusy: false, mcpErrorCode: code });
+      return { ok: false, errorCode: code };
+    }
+  }, [detachAndCloseBridgeSessionOnly, handleAuthExpired, update]);
+
   const disconnect = useCallback(async () => {
     clearPersistedBridgeToken();
     const connection = clearConnection(null);
     if (connection) await disconnectBridge(connection.bridgeUrl, connection.sessionToken).catch(() => {});
   }, [clearConnection]);
 
-  const sendTurn = useCallback(async (promptText?: string) => {
+  const sendTurn = useCallback(async (promptText?: string, pageContext?: LocalTurnPageContext) => {
     const connection = connectionRef.current;
     const cur = stateRef.current;
     const draft = promptText ?? cur.draftPrompt;
     const prompt = draft.trim();
-    if (!connection || !cur.action || !cur.contextEnvelope || !prompt) return;
+    if (!connection || !prompt) return;
     if (cur.turnStatus === "starting" || cur.turnStatus === "streaming" || cur.turnStatus === "canceling") return;
 
     const adapterInfo = cur.capabilities?.adapters.find((a) => a.id === cur.selectedAdapter);
@@ -1031,14 +1265,35 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       update({ turnStatus: "error", turnErrorCode: "no_adapter_available" });
       return;
     }
+
+    const useExplicitEntityContext = Boolean(
+      cur.action && cur.contextEnvelope && cur.action !== "console_assistant",
+    );
+    const effectiveAction: BridgeAction = useExplicitEntityContext
+      ? cur.action!
+      : "console_assistant";
+    const baseEnvelope: AgentContextEnvelopeV1 = useExplicitEntityContext
+      ? cur.contextEnvelope!
+      : buildPageAssistantContext({
+          origin: resolveSafeBrowserOrigin(),
+          path: pageContext?.pathname ?? cur.contextEnvelope?.path ?? "/overview",
+          environment:
+            typeof pageContext?.environmentId === "number"
+              ? { id: pageContext.environmentId }
+              : cur.contextEnvelope?.environment ?? undefined,
+          pageTitle: pageContext?.pageTitle,
+          environmentName: pageContext?.environmentName,
+        });
     const context: AgentContextEnvelopeV1 = {
-      ...cur.contextEnvelope,
-      ...(cur.contextEnvelope.recommendedMcpTools
-        ? { recommendedMcpTools: filterBridgeMcpTools(cur.action, cur.contextEnvelope.recommendedMcpTools) } : {}),
+      ...baseEnvelope,
+      ...(baseEnvelope.recommendedMcpTools
+        ? { recommendedMcpTools: filterBridgeMcpTools(effectiveAction, baseEnvelope.recommendedMcpTools) }
+        : {}),
     };
 
     const reqId = ++requestIdRef.current;
     activeTurnEngineRef.current = "local";
+    activeTurnPagePathRef.current = context.path || "/overview";
     const turnController = new AbortController();
     abortsRef.current.turn = turnController;
     const userMsgId = nextMessageId("user");
@@ -1052,7 +1307,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         ...prev.messages,
         { id: userMsgId, role: "user", content: prompt },
         { id: assistantMsgId, role: "assistant", content: "", reasoning: "", toolCalls: [], status: "streaming",
-          queryBinding: cur.action === "query_assist" ? localQueryBindingRef.current : undefined },
+          queryBinding: effectiveAction === "query_assist" ? localQueryBindingRef.current : undefined },
       ],
     }));
 
@@ -1072,7 +1327,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         const created = await createBridgeSession(connection.bridgeUrl, connection.sessionToken, {
           adapter: cur.selectedAdapter,
           ...(cur.selectedWorkspaceId ? { workspaceId: cur.selectedWorkspaceId } : {}),
-          action: cur.action,
+          action: effectiveAction,
           context,
           ...(effectiveModel ? { model: effectiveModel } : {}),
           ...(effectiveEffort ? { effort: effectiveEffort } : {}),
@@ -1226,7 +1481,9 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     }
     localQueryBindingRef.current = null;
     const nextEngineMode: AiEngineMode =
-      found.engineMode === "local-agent" ? "local-agent" : "custom-api";
+      found.engineMode === "local-agent" || (found.engineMode as string) === "local"
+        ? "local-agent"
+        : "custom-api";
     update((prev) => {
       const nextPrefs =
         prev.prefs.engineMode === nextEngineMode
@@ -1301,6 +1558,8 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     connectionErrorCode: state.connectionErrorCode,
     capabilities: state.capabilities,
     rescanning: state.rescanning,
+    mcpBusy: state.mcpBusy,
+    mcpErrorCode: state.mcpErrorCode,
     action: state.action,
     contextEnvelope: state.contextEnvelope,
     selectedAdapter: state.selectedAdapter,
@@ -1327,15 +1586,17 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     setOpen, toggleOpen, setSettingsOpen, setEngineMode, setLayoutMode, setMascotStyle,
     setFloatingPosition, setCodexEphemeral, setSelectedModel, setSelectedEffort,
     updateCustomConfig, setSelectedAdapter, setSelectedWorkspaceId, setDraftPrompt,
-    insertSqlIntoWorksheet, registerQueryInsertHandler, openWithContext, pair,
-    autoConnectPersisted, rescanCapabilities, disconnect, sendTurn, sendCustomTurn,
+    insertSqlIntoWorksheet, insertQuerySql, registerQueryInsertHandler, openWithContext, pair,
+    autoConnectPersisted, rescanCapabilities, enableRealtimeMcp, disableRealtimeMcp,
+    disconnect, sendTurn, sendCustomTurn,
     cancelTurn, resolveApproval, resetSession, selectThread, deleteThread,
   }), [
     state, setOpen, toggleOpen, setSettingsOpen, setEngineMode, setLayoutMode, setMascotStyle,
     setFloatingPosition, setCodexEphemeral, setSelectedModel, setSelectedEffort,
     updateCustomConfig, setSelectedAdapter, setSelectedWorkspaceId, setDraftPrompt,
-    insertSqlIntoWorksheet, registerQueryInsertHandler, openWithContext, pair,
-    autoConnectPersisted, rescanCapabilities, disconnect, sendTurn, sendCustomTurn,
+    insertSqlIntoWorksheet, insertQuerySql, registerQueryInsertHandler, openWithContext, pair,
+    autoConnectPersisted, rescanCapabilities, enableRealtimeMcp, disableRealtimeMcp,
+    disconnect, sendTurn, sendCustomTurn,
     cancelTurn, resolveApproval, resetSession, selectThread, deleteThread,
   ]);
 

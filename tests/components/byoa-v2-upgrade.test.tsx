@@ -5,9 +5,10 @@ import { useEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const routerPush = vi.fn();
+let mockPathname = "/query";
 vi.mock("@/lib/router", () => ({
   useRouter: () => ({ push: routerPush, replace: vi.fn() }),
-  usePathname: () => "/query",
+  usePathname: () => mockPathname,
   useSearchParams: () => new URLSearchParams(),
 }));
 
@@ -15,6 +16,7 @@ import { ByoaCopilotDrawer } from "@/components/byoa/byoa-copilot-drawer";
 import {
   ByoaCopilotProvider,
   useByoaCopilotActions,
+  type QueryInsertHandler,
 } from "@/components/byoa/byoa-copilot-provider";
 import { ByoaFloatingTrigger } from "@/components/byoa/byoa-floating-trigger";
 import { OperatorSessionProvider } from "@/components/providers/operator-session-provider";
@@ -32,6 +34,10 @@ import {
   scopedCustomApiConfigStorageKey,
 } from "@/lib/ai-assistant-prefs";
 import { parseAssistantActionChips } from "@/lib/ai-custom-client";
+import {
+  scopedPendingChangeSqlKey,
+  scopedPendingQuerySqlKey,
+} from "@/lib/byoa-sql-handoff";
 import en from "@/messages/en.json";
 import zhCN from "@/messages/zh-CN.json";
 import type { OperatorSessionIdentity } from "@/types/operator-session";
@@ -44,11 +50,21 @@ const DEFAULT_TEST_OPERATOR: OperatorSessionIdentity = {
 };
 const DEFAULT_TEST_SCOPE = deriveOperatorStorageScope(DEFAULT_TEST_OPERATOR)!;
 
-function OpenDrawerHarness({ openInitially = true }: { openInitially?: boolean }) {
-  const { setOpen } = useByoaCopilotActions();
+function OpenDrawerHarness({
+  openInitially = true,
+  onInsert,
+}: {
+  openInitially?: boolean;
+  onInsert?: QueryInsertHandler;
+}) {
+  const { setOpen, registerQueryInsertHandler } = useByoaCopilotActions();
   useEffect(() => {
     if (openInitially) setOpen(true);
   }, [openInitially, setOpen]);
+  useEffect(() => {
+    if (!onInsert) return;
+    return registerQueryInsertHandler(onInsert, { sqlSupported: true });
+  }, [onInsert, registerQueryInsertHandler]);
   return (
     <>
       <ByoaFloatingTrigger />
@@ -61,13 +77,14 @@ function renderAiApp(
   locale: "zh-CN" | "en" = "zh-CN",
   openInitially = true,
   identity: OperatorSessionIdentity | null = DEFAULT_TEST_OPERATOR,
+  onInsert?: QueryInsertHandler,
 ) {
   return render(
     <IntlProvider locale={locale} messages={locale === "zh-CN" ? zhCN : en}>
       <OperatorSessionProvider initialIdentity={identity}>
         <WalkthroughProvider>
           <ByoaCopilotProvider>
-            <OpenDrawerHarness openInitially={openInitially} />
+            <OpenDrawerHarness openInitially={openInitially} onInsert={onInsert} />
           </ByoaCopilotProvider>
         </WalkthroughProvider>
       </OperatorSessionProvider>
@@ -91,7 +108,9 @@ describe("AI Assistant 2.0 (v1.13.0)", () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     window.localStorage.clear();
+    window.sessionStorage.clear();
     routerPush.mockClear();
+    mockPathname = "/query";
   });
 
   it("toggles docked ↔ floating mode, switches mascot styles in settings, and persists preferences", async () => {
@@ -292,7 +311,7 @@ describe("AI Assistant 2.0 (v1.13.0)", () => {
       { type: "walkthrough", guideId: "onboard-database", label: "Onboard" },
     ]);
 
-    for (const ns of ["profile", "presence", "walkthrough", "aiAssistant", "shell", "byoa"] as const) {
+    for (const ns of ["profile", "presence", "walkthrough", "aiAssistant", "shell", "byoa", "changes"] as const) {
       expect(
         collectLeafKeys(en[ns] as unknown as Record<string, unknown>),
         `Parity mismatch in namespace: ${ns}`,
@@ -659,5 +678,231 @@ describe("AI Assistant 2.0 (v1.13.0)", () => {
     expect(await screen.findByTestId("walkthrough-overlay")).toBeVisible();
 
     Object.defineProperty(window, "innerWidth", { configurable: true, value: 1024 });
+  });
+
+  it("supports unrestricted Local Agent chat on /overview, persists local history, parses Action Chips & SQL drafts, and hands off SQL across pages", async () => {
+    const user = userEvent.setup();
+    mockPathname = "/overview";
+
+    const sessionBodies: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_v21",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: {
+            protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+            bridgeVersion: "v1.13.1",
+            mcpConfigured: true,
+            mcpToolCount: 36,
+            mcpBinaryAvailable: true,
+            adapters: [{ id: "pi", displayName: "Pi Coding Agent", available: true }],
+            workspaces: [],
+          },
+        });
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        sessionBodies.push(JSON.parse(String(init.body)));
+        return Response.json(
+          { sessionId: "s-v21", adapter: "pi", action: "console_assistant", createdAt: "now" },
+          { status: 201 },
+        );
+      }
+      if (url.includes("/events")) {
+        const reply = [
+          "建议先查看 orders 慢查询，再加索引：",
+          "[[SQL_DRAFT:SELECT id, status FROM orders WHERE status = 'pending' LIMIT 20;]]",
+          "```sql",
+          "ALTER TABLE orders ADD INDEX idx_status (status);",
+          "```",
+          "[[WALKTHROUGH:query-workbench-flow|实景演练 SQL 工作台]]",
+          "[[NAVIGATE:/databases|前往数据库清单]]",
+        ].join("\n");
+        const sse = [
+          `data: ${JSON.stringify({ seq: 1, sessionId: "s-v21", turnId: "t1", type: "turn.delta", payload: { delta: reply } })}\n\n`,
+          `data: ${JSON.stringify({ seq: 2, sessionId: "s-v21", turnId: "t1", type: "turn.completed", payload: { stopReason: "end_turn" } })}\n\n`,
+        ].join("");
+        return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t1" }, { status: 202 });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderAiApp("zh-CN", true);
+
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-V21");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+
+    expect(await screen.findByTestId("byoa-mcp-badge")).toHaveTextContent(
+      "● 实时连库已就绪（36 个受控工具）",
+    );
+    expect(screen.getByTestId("byoa-current-page-pill")).toHaveTextContent("当前页：总览");
+
+    // Composer is immediately visible on /overview without clicking any entity trigger!
+    const input = screen.getByTestId("byoa-prompt-input");
+    await user.type(input, "帮我看看 orders 表的慢查询并给优化建议");
+    await user.click(screen.getByTestId("byoa-send-button"));
+
+    // Action chips AND SQL draft loop buttons appear on Local Agent reply!
+    expect(await screen.findByTestId("byoa-action-chip-walkthrough-query-workbench-flow")).toBeVisible();
+    expect(screen.getByTestId("byoa-action-chip-navigate")).toHaveTextContent("前往数据库清单");
+    expect(screen.getByTestId("byoa-sql-draft-card")).toHaveTextContent("SELECT id, status FROM orders");
+    const workbenchBtn = screen.getByTestId("byoa-insert-sql-workbench");
+    const changeBtn = screen.getByTestId("byoa-draft-change-sql");
+    expect(workbenchBtn).toHaveTextContent("填入查询工作台");
+    expect(changeBtn).toHaveTextContent("一键转为变更单");
+
+    // Local conversation persisted in history count & operator-scoped localStorage!
+    expect(screen.getByTestId("byoa-history-count")).toHaveTextContent("1");
+    expect(
+      window.localStorage.getItem(scopedAiThreadsStorageKey(DEFAULT_TEST_SCOPE)),
+    ).toContain('"engineMode":"local-agent"');
+    expect(sessionBodies[0]).toMatchObject({
+      action: "console_assistant",
+      context: expect.objectContaining({ kind: "page_assistant", path: "/overview" }),
+    });
+
+    // Cross-page handoff: 填入查询工作台 writes operator-scoped sessionStorage and pushes /query.
+    await user.click(workbenchBtn);
+    expect(
+      JSON.parse(window.sessionStorage.getItem(scopedPendingQuerySqlKey(DEFAULT_TEST_SCOPE)) || "{}"),
+    ).toMatchObject({
+      sql: "SELECT id, status FROM orders WHERE status = 'pending' LIMIT 20;",
+    });
+    expect(routerPush).toHaveBeenCalledWith("/query");
+
+    // Cross-page handoff: 一键转为变更单 writes operator-scoped sessionStorage and pushes /changes?newChange=1.
+    await user.click(changeBtn);
+    expect(
+      JSON.parse(window.sessionStorage.getItem(scopedPendingChangeSqlKey(DEFAULT_TEST_SCOPE)) || "{}"),
+    ).toMatchObject({
+      sql: "ALTER TABLE orders ADD INDEX idx_status (status);",
+    });
+    expect(routerPush).toHaveBeenCalledWith("/changes?newChange=1");
+  });
+
+  it("enables and disables realtime MCP from drawer & settings modal, shows viewer/missing-binary inline hints, and inserts SQL directly on /query", async () => {
+    const user = userEvent.setup();
+    mockPathname = "/query";
+    const onInsert = vi.fn<QueryInsertHandler>().mockReturnValue({ ok: true });
+
+    const unconfiguredCaps = {
+      protocolVersion: AGENT_BRIDGE_PROTOCOL_VERSION,
+      bridgeVersion: "v1.13.1",
+      mcpConfigured: false,
+      mcpToolCount: 0,
+      mcpBinaryAvailable: true,
+      mcpUnavailableReason: "missing_token",
+      adapters: [{ id: "codex", displayName: "Codex", available: true }],
+      workspaces: [],
+    };
+    const configuredCaps = {
+      ...unconfiguredCaps,
+      mcpConfigured: true,
+      mcpToolCount: 36,
+      mcpUnavailableReason: "",
+    };
+
+    const fetchMock = vi.fn<typeof fetch>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/v1/pair")) {
+        return Response.json({
+          sessionToken: "tok_mcp_ui",
+          expiresAt: "2099-01-01T00:00:00Z",
+          capabilities: unconfiguredCaps,
+        });
+      }
+      if (url.endsWith("/me/machine-principals") && init?.method === "POST") {
+        return Response.json(
+          {
+            principal: { id: 10, name: "AI Assistant MCP", createdByUserId: 101, ownerUserId: 101, createdAt: "now" },
+            credential: { id: 20, machinePrincipalId: 10, scopes: ["governed-select"], expiresAt: "2099-01-01T00:00:00Z", lastUsedAt: null, revokedAt: null, rotatedFromCredentialId: null, createdAt: "now" },
+            secret: "chmp_ui_live_secret",
+          },
+          { status: 201 },
+        );
+      }
+      if (url.endsWith("/v1/mcp/configure") && init?.method === "POST") {
+        return Response.json(configuredCaps);
+      }
+      if (url.endsWith("/v1/mcp/configure") && init?.method === "DELETE") {
+        return Response.json(unconfiguredCaps);
+      }
+      if (url.endsWith("/v1/sessions") && init?.method === "POST") {
+        return Response.json({ sessionId: "s-q", adapter: "codex", action: "console_assistant", createdAt: "now" }, { status: 201 });
+      }
+      if (url.includes("/events")) {
+        const sse = [
+          `data: ${JSON.stringify({ seq: 1, sessionId: "s-q", turnId: "t-q", type: "message.delta", payload: { delta: "```sql\nSELECT count(*) FROM orders;\n```" } })}\n\n`,
+          `data: ${JSON.stringify({ seq: 2, sessionId: "s-q", turnId: "t-q", type: "turn.completed", payload: { stopReason: "end_turn" } })}\n\n`,
+        ].join("");
+        return new Response(sse, { status: 200, headers: { "content-type": "text/event-stream" } });
+      }
+      if (url.endsWith("/turns")) return Response.json({ turnId: "t-q" }, { status: 202 });
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const view = renderAiApp("zh-CN", true, DEFAULT_TEST_OPERATOR, onInsert);
+
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-MCP-UI");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+
+    // Natural-language SQL starter chips on /query!
+    expect(await screen.findByTestId("byoa-page-starter-generateReadOnlySql")).toHaveTextContent(
+      "用自然语言生成只读 SQL",
+    );
+    expect(screen.getByTestId("byoa-page-starter-inspectSchemaRecommendQuery")).toHaveTextContent(
+      "查看库表结构并推荐查询",
+    );
+    expect(screen.getByTestId("byoa-page-starter-explainOptimizeCurrentSql")).toHaveTextContent(
+      "解释并优化当前 SQL",
+    );
+
+    // One-click enable MCP in drawer status strip -> flips to 36 tools!
+    expect(screen.getByTestId("byoa-mcp-badge")).toHaveTextContent("MCP 未配置");
+    await user.click(screen.getByTestId("byoa-mcp-enable-button"));
+    await waitFor(() =>
+      expect(screen.getByTestId("byoa-mcp-badge")).toHaveTextContent(
+        "● 实时连库已就绪（36 个受控工具）",
+      ),
+    );
+
+    // Settings Modal also reflects live 36-tool MCP state and supports disconnect!
+    await user.click(screen.getByTestId("byoa-settings-trigger"));
+    expect(await screen.findByTestId("byoa-settings-mcp-badge")).toHaveTextContent(
+      "● 实时连库已就绪（36 个受控工具）",
+    );
+    await user.click(screen.getByTestId("byoa-settings-mcp-disable"));
+    await waitFor(() =>
+      expect(screen.getByTestId("byoa-settings-mcp-badge")).toHaveTextContent("MCP 未配置"),
+    );
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("byoa-settings-modal")).toBeNull());
+
+    // On /query, clicking 填入查询工作台 calls insertQuerySql directly (no navigation)!
+    await user.type(screen.getByTestId("byoa-prompt-input"), "统计订单总数");
+    await user.click(screen.getByTestId("byoa-send-button"));
+    const insertBtn = await screen.findByTestId("byoa-insert-sql-workbench");
+    await user.click(insertBtn);
+    expect(onInsert).toHaveBeenCalledWith({ sql: "SELECT count(*) FROM orders;" });
+    expect(insertBtn).toHaveTextContent("已填入查询工作台");
+    expect(routerPush).not.toHaveBeenCalled();
+
+    // Viewer role sees inline hint and disabled MCP enable button.
+    view.unmount();
+    const viewer: OperatorSessionIdentity = {
+      userId: 303,
+      email: "viewer@controlhub.local",
+      displayName: "Viewer",
+      role: "viewer",
+    };
+    renderAiApp("zh-CN", true, viewer);
+    await user.type(screen.getByTestId("byoa-pairing-code-input"), "PAIR-V");
+    await user.click(screen.getByTestId("byoa-connect-button"));
+    expect(await screen.findByTestId("byoa-mcp-enable-button")).toBeDisabled();
+    expect(screen.getByTestId("byoa-mcp-hint")).toHaveTextContent("Viewer");
   });
 });

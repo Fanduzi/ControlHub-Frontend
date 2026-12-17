@@ -3828,7 +3828,9 @@
     "actions": {
       "query_assist": "Query Assist",
       "investigation_draft": "Investigation Draft",
-      "topology_qa": "Topology Q&A"
+      "topology_qa": "Topology Q&A",
+      "incident_triage": "Incident Triage",
+      "console_assistant": "Page Assistant"
     },
     "context": {
       "attachedHeading": "Attached surface",
@@ -3861,7 +3863,9 @@
         "query_execution": "Execution record",
         "service_investigation": "Live service investigation",
         "saved_investigation": "Saved investigation",
-        "topology": "Topology graph"
+        "topology": "Topology graph",
+        "incident": "Incident",
+        "page_assistant": "Current console page"
       }
     },
     "quickPrompts": {
@@ -5595,6 +5599,8 @@
         "executionManagedSql": "Managed SQL — Governed execution plan, Step-Up TOTP & rollback"
       },
       "managedSqlDraftHint": "After creating the draft, ControlHub opens the Managed SQL Execution Console on the change detail page where you attach a SQL precheck and compile the immutable execution plan.",
+      "aiSqlDraftDefaultTitle": "AI SQL Change Draft",
+      "aiSqlDraftNotice": "Pre-filled from the AI Assistant SQL draft. Confirm the title and target database instance before creating the draft.",
       "validation": {
         "titleRequired": "Change title is required.",
         "descriptionRequired": "Change description is required.",
@@ -9222,6 +9228,8 @@
     "customConfigurePromptHint": "Configure your API key and model in Settings to start chatting.",
     "customWelcomeTitle": "Context-aware ControlHub AI Assistant",
     "customWelcomeDescription": "Ask questions about the current page, SQL best practices, or request a step-by-step spotlight walkthrough. Your API key stays strictly in local browser storage.",
+    "localWelcomeTitle": "Page-aware Local Agent Copilot",
+    "localWelcomeDescription": "Chat directly on any ControlHub page. Enable Live DB (MCP) above to let your local agent inspect real schemas, EXPLAIN plans, slow queries, and draft governed change tickets.",
     "engineSwitchAria": "Select AI engine",
     "engines": {
       "localAgent": "Local Agent",
@@ -9236,7 +9244,30 @@
       "deleteThread": "Delete conversation",
       "switchToFloating": "Switch to floating drawer",
       "switchToDocked": "Switch to docked split-pane",
-      "settingsTooltip": "AI appearance & engine settings"
+      "settingsTooltip": "AI appearance & engine settings",
+      "engineBadgeLocal": "Local",
+      "engineBadgeCustom": "API"
+    },
+    "mcp": {
+      "readyWithCount": "● Live DB ready ({count} governed tools)",
+      "enableButton": "Enable Live DB (MCP)",
+      "enablingButton": "Enabling Live DB…",
+      "disableButton": "Disconnect Live DB",
+      "settingsTitle": "Real-Time DB Connection (MCP)",
+      "settingsDescription": "One click mints a scoped personal token and configures your local loopback bridge in memory/0600 file (never saved in browser localStorage), unlocking 36 governed read-only and draft tools.",
+      "errors": {
+        "viewer_forbidden": "Viewer role cannot mint personal MCP tokens. Ask an administrator to grant Editor or Admin access.",
+        "personal_token_forbidden": "Personal MCP tokens are disabled or restricted for this account. Contact your administrator.",
+        "mfa_enrollment_required": "Enroll TOTP MFA in your security settings before enabling Live DB (MCP).",
+        "mcp_binary_not_found": "controlhub-mcp binary was not detected on this machine. Re-run the one-click Agent Bridge installer to install it.",
+        "https_required": "Live DB (MCP) requires accessing ControlHub over HTTPS or a local loopback origin.",
+        "token_mint_failed": "Could not mint a personal MCP token right now. Please retry."
+      }
+    },
+    "sqlHandoff": {
+      "insertWorkbench": "Insert into Query Workbench",
+      "insertedWorkbench": "Inserted into Workbench",
+      "draftChange": "Draft Change Ticket"
     },
     "controls": {
       "modelLabel": "Model",
@@ -9351,6 +9382,9 @@
       "overviewStartGuide": "Walk me through the core ControlHub workflows",
       "bridgeSetupGuide": "How do I install and pair the Local Agent Bridge?",
       "queryExplainGuide": "Guide me through running a read-only SQL query and EXPLAIN",
+      "generateReadOnlySql": "Generate read-only SQL from natural language",
+      "inspectSchemaRecommendQuery": "Inspect schema & recommend queries",
+      "explainOptimizeCurrentSql": "Explain & optimize current SQL",
       "readOnlyBoundary": "What read-only and masking safeguards apply here?",
       "slowQueryTips": "How should I troubleshoot a slow query safely?",
       "submitDmlGuide": "Walk me through submitting a DML/DDL change ticket",

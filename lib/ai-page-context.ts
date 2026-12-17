@@ -28,7 +28,11 @@ const PAGE_DESCRIPTORS: readonly PageAiDescriptor[] = [
     routePrefix: "/query",
     pageKey: "queryWorkbench",
     walkthroughIds: ["query-workbench-flow", "data-export-ticket"],
-    starterPromptKeys: ["queryExplainGuide", "readOnlyBoundary", "slowQueryTips"],
+    starterPromptKeys: [
+      "generateReadOnlySql",
+      "inspectSchemaRecommendQuery",
+      "explainOptimizeCurrentSql",
+    ],
   },
   {
     routePrefix: "/changes",
@@ -135,9 +139,10 @@ export function buildReadOnlyPageSystemPrompt(input: {
     roleLine,
     envLine,
     contextLine,
-    "When helpful to guide the operator step-by-step or jump to a console page, you may append structured action chips on their own line:",
+    "When helpful to guide the operator step-by-step, jump to a console page, or propose SQL for the workbench or change ticket, you may append structured action chips on their own line:",
     "- Interactive spotlight walkthrough: [[WALKTHROUGH:<guideId>|<short button label>]]",
     "- Direct page navigation: [[NAVIGATE:<internal-path>|<short button label>]]",
+    "- SQL draft (or fenced ```sql ... ``` block): [[SQL_DRAFT:<sql statement>]]",
     "Valid <guideId> values:",
     guideCatalog,
   ]
