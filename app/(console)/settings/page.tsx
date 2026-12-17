@@ -24,6 +24,7 @@ import { QueryApprovalEntry } from "@/components/settings/query-approval-entry";
 import { QueryCredentialEntry } from "@/components/settings/query-credential-entry";
 import { QueryDisclosureEntry } from "@/components/settings/query-disclosure-entry";
 import { SecurityPolicyEntry } from "@/components/settings/security-policy/security-policy-entry";
+import { SqlAuditRulesEntry } from "@/components/settings/sql-audit-rules-entry";
 import { SystemDiagnosticsSection } from "@/components/settings/system-diagnostics-section";
 import { TeamsEntry } from "@/components/settings/teams/teams-entry";
 import { TeamMembersEntry } from "@/components/settings/team-members-entry";
@@ -195,6 +196,7 @@ export default function SettingsPage() {
                   <DBExecutionEntry />
                   <WorkbookEnginesEntry />
                   <GitOpsSqlEntry />
+                  <SqlAuditRulesEntry />
                 </div>
               </DetailPanel>
 
@@ -249,6 +251,7 @@ export default function SettingsPage() {
               <DBExecutionEntry />
               <WorkbookEnginesEntry />
               <GitOpsSqlEntry />
+              <SqlAuditRulesEntry />
             </div>
           </DetailPanel>
 

@@ -386,7 +386,9 @@
       "slo_deleted": "SLO deleted",
       "status_component_created": "Status component created",
       "status_component_updated": "Status component updated",
-      "status_component_deleted": "Status component deleted"
+      "status_component_deleted": "Status component deleted",
+      "sql_audit_rules_updated": "SQL audit rules updated",
+      "sql_audit_rules_reset": "SQL audit rules reset or preset applied"
     },
     "results": {
       "success": "success",
@@ -456,6 +458,10 @@
     "audits": {
       "title": "Audits",
       "description": "Recent baseline changes and operator actions"
+    },
+    "sqlAuditRules": {
+      "title": "SQL Audit Rules",
+      "description": "Configure per-environment SQL static and schema audit policies"
     },
     "machinePrincipals": {
       "title": "Machine principals",
@@ -1514,6 +1520,12 @@
         "description": "Configure signed GitHub/GitLab SQL PR webhooks and adopt immutable revisions into progressive rollouts.",
         "adminAction": "Manage GitOps SQL",
         "nonAdminAction": "View GitOps Revisions"
+      },
+      "sqlAuditRules": {
+        "title": "SQL Audit Rule Engine",
+        "description": "Configure 23 static risk and DBA schema governance SQL rules per environment, with one-click Dev/Staging/Prod presets and live dry-run testing.",
+        "adminAction": "Manage Audit Rules",
+        "nonAdminAction": "View Audit Rules"
       }
     }
   },
@@ -5791,7 +5803,13 @@
           "DDL_DROP_COLUMN_OR_INDEX": "DDL drops column, index, or constraint",
           "DML_UNBOUNDED_BATCH": "Unbounded DML batch size",
           "LIVE_TARGET_TABLE_MISSING": "Referenced table missing on target",
-          "SELECT_STAR_OR_MISSING_LIMIT": "SELECT * or missing LIMIT"
+          "SELECT_STAR_OR_MISSING_LIMIT": "SELECT * or missing LIMIT",
+          "DDL_REQUIRE_PRIMARY_KEY": "CREATE TABLE missing PRIMARY KEY",
+          "DDL_REQUIRE_TABLE_COMMENT": "CREATE TABLE missing table COMMENT",
+          "DDL_REQUIRE_COLUMN_COMMENT": "Column definition missing COMMENT",
+          "DDL_REQUIRE_UTF8MB4": "Charset is not utf8mb4",
+          "DDL_MAX_INDEXES_PER_TABLE": "Too many secondary indexes on table",
+          "DDL_DISALLOW_FOREIGN_KEY": "FOREIGN KEY constraint disallowed"
         },
         "historyLoading": "Loading precheck history...",
         "historyError": "Failed to load precheck history.",
@@ -9413,6 +9431,207 @@
       "changeImpactCheck": "How to assess change impact before deploying?",
       "incidentTriageSteps": "What is the recommended incident triage workflow?",
       "postmortemChecklist": "What belongs in a postmortem draft?"
+    }
+  },
+  "sqlAuditRules": {
+    "eyebrow": "SQL Governance & Policy Engine",
+    "title": "SQL Audit Rules",
+    "description": "Customize static SQL risk checks and DBA schema governance policies globally or per environment for change prechecks and live dry-runs.",
+    "backToSettings": "Back to Settings",
+    "globalDefault": "Global Default",
+    "globalDefaultBadge": "Inherited baseline",
+    "environmentScopeLabel": "Audit rule target environment",
+    "environmentsLoadError": "Could not load all environments; showing Global Default policy only.",
+    "loading": "Loading SQL audit rules...",
+    "retry": "Retry",
+    "readOnlyNotice": "Read-only mode: you can inspect effective SQL audit policies per environment. Only administrators can edit rules or apply presets.",
+    "summary": {
+      "enabled": "Enabled",
+      "overrides": "Overrides",
+      "locked": "Locked",
+      "total": "Total rules"
+    },
+    "presets": {
+      "title": "One-Click Presets",
+      "description": "Apply a curated DBA governance baseline to \"{env}\" or revert to default inheritance.",
+      "dev_relaxed": "Relaxed Dev",
+      "staging_standard": "Standard Staging",
+      "prod_strict": "Strict Prod",
+      "default": "Reset Default",
+      "applying": "Applying preset...",
+      "appliedFeedback": "Applied \"{preset}\" preset to \"{env}\"."
+    },
+    "filters": {
+      "searchPlaceholder": "Search by rule title, code, or description...",
+      "clearFilters": "Clear filters",
+      "showingCount": "Showing {shown} of {total} rules",
+      "noMatchTitle": "No matching SQL audit rules",
+      "noMatchDescription": "Try another category filter or clear your search query."
+    },
+    "categories": {
+      "all": "All",
+      "security": "Security",
+      "destructive": "Destructive",
+      "availability": "Availability",
+      "transaction": "Transaction",
+      "schema": "Schema",
+      "performance": "Performance",
+      "compatibility": "Compatibility",
+      "syntax": "Syntax"
+    },
+    "sources": {
+      "builtin": "Built-in default",
+      "global_override": "Global override",
+      "environment_override": "Environment override"
+    },
+    "severities": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "critical": "Critical"
+    },
+    "ruleRow": {
+      "lockedBadge": "Locked",
+      "lockedTooltip": "This security baseline rule (RCE, privilege escalation, or fail-closed parse guard) cannot be disabled or downgraded.",
+      "modifiedBadge": "Unsaved",
+      "enableAria": "Toggle rule {code}",
+      "severityAria": "Select severity for rule {code}",
+      "thresholdAria": "Set numeric threshold for rule {code}",
+      "enabledState": "Enabled",
+      "disabledState": "Disabled",
+      "thresholdLabel": "Threshold",
+      "thresholdRange": "Range: {min}–{max}",
+      "thresholdInvalid": "Enter an integer between {min} and {max}.",
+      "defaultLabel": "Default: {severity}"
+    },
+    "saveBar": {
+      "unsavedCount": "{count} rule(s) modified",
+      "invalidThresholds": "Fix out-of-range thresholds before saving.",
+      "discard": "Discard changes",
+      "save": "Save rules for environment",
+      "saving": "Saving...",
+      "savedFeedback": "Saved SQL audit rules for \"{env}\"."
+    },
+    "tester": {
+      "title": "Live SQL Audit Dry-Run",
+      "description": "Test DDL/DML statements directly against the active server policy for \"{env}\" to preview findings and recommendations.",
+      "engineLabel": "SQL Engine",
+      "engineMysql": "MySQL / TiDB",
+      "enginePostgresql": "PostgreSQL",
+      "samplesLabel": "Quick samples",
+      "sampleMissingPk": "CREATE TABLE missing PK",
+      "sampleUpdateNoWhere": "UPDATE without WHERE",
+      "sampleFkManyIndexes": "FK & excessive indexes",
+      "sqlLabel": "Test SQL Script",
+      "sqlPlaceholder": "Paste DDL or DML SQL statements to dry-run audit...",
+      "byteCounter": "{bytes} / {max} UTF-8 bytes",
+      "byteLimitExceeded": "SQL exceeds the 65,536 UTF-8 byte limit.",
+      "emptySqlError": "Enter SQL statements to dry-run audit.",
+      "unsavedWarning": "You have {count} unsaved rule edit(s). Dry-run evaluates saved server rules for \"{env}\"—save first to test your edits.",
+      "saveFirstAction": "Save now",
+      "viewerNotice": "Viewer accounts are read-only and cannot execute SQL dry-run lint (requires Editor or Admin role).",
+      "runButton": "Dry-run audit for current environment",
+      "running": "Running dry-run...",
+      "resultSummary": "Dry-run for \"{env}\": {statements} statement(s) · {findings} finding(s)",
+      "noFindings": "No enabled rules triggered. SQL satisfies this environment's audit policy.",
+      "findingsTruncated": "Findings list was truncated at the 64-finding safety cap.",
+      "statementIndex": "Stmt #{index}",
+      "scriptLevel": "Script",
+      "suggestionPrefix": "Suggestion: "
+    },
+    "rules": {
+      "RCE_FILE_EXFIL": {
+        "title": "File I/O or RCE capability",
+        "description": "Blocks LOAD_FILE, INTO OUTFILE/DUMPFILE, COPY TO/FROM PROGRAM, and similar file or command execution primitives."
+      },
+      "PRIVILEGE_ESCALATION": {
+        "title": "Privilege or role escalation",
+        "description": "Blocks GRANT, REVOKE, ALTER USER, and CREATE ROLE statements to prevent unauthorized privilege changes."
+      },
+      "SQL_PARSE_ERROR": {
+        "title": "SQL parse error (fail-closed)",
+        "description": "Fails closed whenever SQL cannot be parsed cleanly by the MySQL or PostgreSQL AST parser so malformed syntax never bypasses checks."
+      },
+      "DESTRUCTIVE_DROP_DATABASE": {
+        "title": "Destructive DROP DATABASE / SCHEMA",
+        "description": "Flags statements that drop an entire database or schema to prevent catastrophic data loss."
+      },
+      "DESTRUCTIVE_DROP_OR_TRUNCATE": {
+        "title": "Destructive DROP TABLE / TRUNCATE",
+        "description": "Flags irreversible table drops or truncations so destructive changes require high-severity approval."
+      },
+      "DML_MISSING_WHERE": {
+        "title": "UPDATE / DELETE missing WHERE clause",
+        "description": "Flags UPDATE or DELETE statements lacking a WHERE predicate to prevent unintended full-table mutations."
+      },
+      "DML_TAUTOLOGY_WHERE": {
+        "title": "UPDATE / DELETE with tautology WHERE",
+        "description": "Detects always-true predicates such as WHERE 1=1 or OR TRUE that degenerate into full-table updates or deletes."
+      },
+      "DDL_LOCK_RISK": {
+        "title": "Online DDL lock risk",
+        "description": "Detects ALTER TABLE or CREATE INDEX statements that may acquire blocking metadata locks or trigger table rebuilds."
+      },
+      "MYSQL_EXECUTABLE_COMMENT": {
+        "title": "MySQL executable comment block",
+        "description": "Flags MySQL version-gated executable comments (/*!50000 ... */) that can hide dangerous SQL from visual review."
+      },
+      "DYNAMIC_SQL_OR_DO_BLOCK": {
+        "title": "Dynamic SQL or DO block",
+        "description": "Flags PREPARE/EXECUTE dynamic SQL and PostgreSQL DO anonymous code blocks whose runtime SQL escapes static inspection."
+      },
+      "MULTI_STATEMENT_DDL_DML_MIX": {
+        "title": "Mixed DDL & DML multi-statement script",
+        "description": "Flags scripts mixing DDL and DML in one submission, reducing partial-rollback hazards caused by implicit DDL commits."
+      },
+      "LIVE_IMPACT_HIGH_ROWS": {
+        "title": "High live row blast radius or full scan",
+        "description": "Triggers during read-only live target inspection when estimated impacted rows exceed the configured threshold or require a full scan."
+      },
+      "MULTI_STATEMENT_SCRIPT": {
+        "title": "Multi-statement SQL script",
+        "description": "Highlights scripts containing multiple semicolon-separated statements so reviewers verify ordering and transaction boundaries."
+      },
+      "DDL_DROP_COLUMN_OR_INDEX": {
+        "title": "DDL drops column, index, or constraint",
+        "description": "Warns when dropping columns, indexes, or constraints could break live application queries or regress execution plans."
+      },
+      "DML_UNBOUNDED_BATCH": {
+        "title": "Unbounded DML batch size",
+        "description": "Warns when UPDATE/DELETE lacks a LIMIT batch cap, risking long transactions, replication lag, and lock contention."
+      },
+      "LIVE_TARGET_TABLE_MISSING": {
+        "title": "Referenced table missing on target",
+        "description": "Flags statements referencing a base table not found in the live target database catalog during read-only precheck."
+      },
+      "SELECT_STAR_OR_MISSING_LIMIT": {
+        "title": "SELECT * or missing LIMIT",
+        "description": "Flags SELECT * or unbounded SELECT statements to avoid oversized result sets and fragile column coupling."
+      },
+      "DDL_REQUIRE_PRIMARY_KEY": {
+        "title": "Require PRIMARY KEY on CREATE TABLE",
+        "description": "Requires every CREATE TABLE to define an explicit PRIMARY KEY for safe InnoDB replication and online schema changes."
+      },
+      "DDL_REQUIRE_TABLE_COMMENT": {
+        "title": "Require table COMMENT on CREATE TABLE",
+        "description": "Requires MySQL CREATE TABLE statements to specify a table-level COMMENT documenting business ownership."
+      },
+      "DDL_REQUIRE_COLUMN_COMMENT": {
+        "title": "Require column COMMENT on DDL",
+        "description": "Requires columns defined in MySQL CREATE TABLE or ALTER TABLE ADD COLUMN to include a descriptive COMMENT."
+      },
+      "DDL_REQUIRE_UTF8MB4": {
+        "title": "Require utf8mb4 charset",
+        "description": "Flags MySQL CREATE TABLE or ALTER TABLE statements declaring a charset other than utf8mb4 (such as latin1 or utf8mb3)."
+      },
+      "DDL_MAX_INDEXES_PER_TABLE": {
+        "title": "Maximum secondary indexes per table",
+        "description": "Flags CREATE TABLE statements defining more secondary/unique indexes than the configured threshold to curb write amplification."
+      },
+      "DDL_DISALLOW_FOREIGN_KEY": {
+        "title": "Disallow FOREIGN KEY constraints",
+        "description": "Blocks FOREIGN KEY constraints in CREATE TABLE or ALTER TABLE to avoid cross-table lock contention and online DDL blockers."
+      }
     }
   }
 }

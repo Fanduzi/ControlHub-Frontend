@@ -28,7 +28,13 @@ export type SQLPrecheckRuleCode =
   | "DDL_DROP_COLUMN_OR_INDEX"
   | "DML_UNBOUNDED_BATCH"
   | "LIVE_TARGET_TABLE_MISSING"
-  | "SELECT_STAR_OR_MISSING_LIMIT";
+  | "SELECT_STAR_OR_MISSING_LIMIT"
+  | "DDL_REQUIRE_PRIMARY_KEY"
+  | "DDL_REQUIRE_TABLE_COMMENT"
+  | "DDL_REQUIRE_COLUMN_COMMENT"
+  | "DDL_REQUIRE_UTF8MB4"
+  | "DDL_MAX_INDEXES_PER_TABLE"
+  | "DDL_DISALLOW_FOREIGN_KEY";
 
 export type SQLPrecheckFindingCategory =
   | "security"
@@ -52,6 +58,7 @@ export type SQLPrecheckFinding = {
 export type SQLLintRequest = {
   engine: SQLPrecheckEngine;
   sql: string;
+  environmentId?: number;
 };
 
 export type SQLLintResponse = {
