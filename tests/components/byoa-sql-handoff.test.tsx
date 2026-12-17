@@ -67,11 +67,14 @@ import { OperatorSessionProvider } from "@/components/providers/operator-session
 import { useSqlFileAndCopilot } from "@/components/query/editor-shell/use-sql-file-and-copilot";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import {
+  CHANGE_DESCRIPTION_MAX_CHARS,
+  boundChangeDescriptionDraft,
   savePendingChangeSql,
   savePendingQuerySql,
   scopedPendingChangeSqlKey,
   scopedPendingQuerySqlKey,
 } from "@/lib/byoa-sql-handoff";
+import { createChange } from "@/services/changes";
 import { AppNavigationProvider } from "@/lib/router";
 import type { WorksheetSession } from "@/lib/worksheet-session";
 import zhCN from "@/messages/zh-CN.json";
@@ -261,6 +264,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
               <AppNavigationProvider>
                 <Routes>
                   <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
                 </Routes>
               </AppNavigationProvider>
             </MemoryRouter>
@@ -479,6 +483,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
               <AppNavigationProvider>
                 <Routes>
                   <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
                 </Routes>
               </AppNavigationProvider>
             </MemoryRouter>
@@ -547,6 +552,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
               <AppNavigationProvider>
                 <Routes>
                   <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
                 </Routes>
               </AppNavigationProvider>
             </MemoryRouter>
@@ -564,5 +570,119 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(
       screen.getByTestId("change-resource-unresolved-warning"),
     ).toBeVisible();
+  });
+
+  it("caps oversized AI change SQL drafts to 8,000 characters with a truncation notice while keeping normal SQL verbatim and submittable", async () => {
+    // 1. Unit checks for boundChangeDescriptionDraft: exact boundary stays verbatim, oversized caps cleanly.
+    const boundaryPrefix = "ALTER TABLE orders ADD COLUMN note_";
+    const boundarySuffix = " TEXT;";
+    const exactBoundarySql = `${boundaryPrefix}${"x".repeat(CHANGE_DESCRIPTION_MAX_CHARS - boundaryPrefix.length - boundarySuffix.length)}${boundarySuffix}`;
+    expect(exactBoundarySql.length).toBe(CHANGE_DESCRIPTION_MAX_CHARS);
+    const exactResult = boundChangeDescriptionDraft(exactBoundarySql);
+    expect(exactResult).toEqual({
+      text: exactBoundarySql,
+      truncated: false,
+      originalLength: exactBoundarySql.length,
+    });
+
+    const oversizedSql = `ALTER TABLE orders ADD INDEX idx_long_handoff (created_at);\n-- ${"a".repeat(10_500)}`;
+    const bounded = boundChangeDescriptionDraft(oversizedSql);
+    expect(bounded.truncated).toBe(true);
+    expect(bounded.originalLength).toBeGreaterThan(CHANGE_DESCRIPTION_MAX_CHARS);
+    expect(bounded.text.length).toBeLessThanOrEqual(CHANGE_DESCRIPTION_MAX_CHARS);
+    expect(Array.from(bounded.text).length).toBeLessThanOrEqual(CHANGE_DESCRIPTION_MAX_CHARS);
+    expect(bounded.text.startsWith("ALTER TABLE orders ADD INDEX idx_long_handoff (created_at);")).toBe(true);
+    expect(bounded.text).toContain("truncated to 8,000-character limit");
+
+    // Surrogate-pair safety (4-byte UTF-8 emojis straddling the 8,000 boundary).
+    const emojiOversized = `UPDATE notes SET body = '${"🚀".repeat(4500)}';`;
+    const boundedEmoji = boundChangeDescriptionDraft(emojiOversized);
+    expect(boundedEmoji.truncated).toBe(true);
+    expect(boundedEmoji.text.length).toBeLessThanOrEqual(CHANGE_DESCRIPTION_MAX_CHARS);
+    expect(Array.from(boundedEmoji.text).length).toBeLessThanOrEqual(CHANGE_DESCRIPTION_MAX_CHARS);
+    expect(boundedEmoji.text).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/);
+
+    // 2. Full handoff into /changes?newChange=1 -> ChangeFormDialog pre-fills <= 8,000 chars, shows truncation notice, and submits cleanly!
+    vi.mocked(createChange).mockResolvedValueOnce({
+      id: 777,
+      changeKey: "CHG-777",
+      title: "AI SQL 变更草稿",
+      description: bounded.text,
+      changeType: "database_ddl",
+      executionKind: "managed_sql",
+      riskLevel: "medium",
+      status: "draft",
+      createdAt: "2026-12-17T00:00:00Z",
+      updatedAt: "2026-12-17T00:00:00Z",
+    } as never);
+
+    expect(savePendingChangeSql(oversizedSql, SCOPE_A)).toBe(true);
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="zh-CN" messages={zhCN}>
+          <OperatorSessionProvider initialIdentity={OPERATOR_A}>
+            <MemoryRouter initialEntries={["/changes?newChange=1"]}>
+              <AppNavigationProvider>
+                <Routes>
+                  <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
+                </Routes>
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
+    expect(screen.getByTestId("change-type-select")).toHaveValue("database_ddl");
+    expect(screen.getByTestId("change-execution-kind-select")).toHaveValue("managed_sql");
+    expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
+    expect(screen.getByTestId("change-ai-sql-truncated-notice")).toBeVisible();
+
+    const descInput = screen.getByTestId("change-description-input") as HTMLTextAreaElement;
+    expect(descInput.value.length).toBeLessThanOrEqual(CHANGE_DESCRIPTION_MAX_CHARS);
+    expect(descInput.value).toContain("truncated to 8,000-character limit");
+
+    // Submit the form -> createChange receives a valid <= 8,000-char description!
+    const submitBtn = screen.getByTestId("change-form-submit");
+    await act(async () => {
+      submitBtn.click();
+    });
+    await waitFor(() => expect(createChange).toHaveBeenCalledTimes(1));
+    const submittedPayload = vi.mocked(createChange).mock.calls[0]?.[0];
+    expect(submittedPayload?.description.length).toBeLessThanOrEqual(CHANGE_DESCRIPTION_MAX_CHARS);
+    unmount();
+
+    // 3. Normal SQL handoff stays verbatim and does NOT show the truncation notice.
+    const normalSql = "ALTER TABLE orders ADD INDEX idx_normal (created_at);";
+    expect(savePendingChangeSql(normalSql, SCOPE_A)).toBe(true);
+    const queryClient2 = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient2}>
+        <IntlProvider locale="zh-CN" messages={zhCN}>
+          <OperatorSessionProvider initialIdentity={OPERATOR_A}>
+            <MemoryRouter initialEntries={["/changes?newChange=1"]}>
+              <AppNavigationProvider>
+                <Routes>
+                  <Route path="/changes" element={<ChangesPage />} />
+                  <Route path="/changes/:id" element={<div data-testid="change-detail-route" />} />
+                </Routes>
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
+    expect(screen.getByTestId("change-description-input")).toHaveValue(normalSql);
+    expect(screen.queryByTestId("change-ai-sql-truncated-notice")).toBeNull();
   });
 });

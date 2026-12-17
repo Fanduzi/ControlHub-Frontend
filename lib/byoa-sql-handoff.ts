@@ -3,6 +3,48 @@ export const PENDING_CHANGE_SQL_STORAGE_KEY = "controlhub.ai.pending-change-sql.
 
 const PENDING_SQL_MAX_AGE_MS = 5 * 60 * 1000;
 const PENDING_SQL_MAX_UTF8_BYTES = 16 * 1024;
+export const CHANGE_DESCRIPTION_MAX_CHARS = 8000;
+const CHANGE_DESCRIPTION_TRUNCATION_SUFFIX =
+  "\n-- ... [truncated to 8,000-character limit]";
+
+export interface BoundedChangeDescriptionResult {
+  text: string;
+  truncated: boolean;
+  originalLength: number;
+}
+
+/**
+ * Keeps normal change SQL/descriptions verbatim while cleanly bounding
+ * oversized drafts to the backend's 8,000-character (rune) limit without
+ * splitting UTF-16 surrogate pairs.
+ */
+export function boundChangeDescriptionDraft(
+  raw: string,
+  maxChars = CHANGE_DESCRIPTION_MAX_CHARS,
+): BoundedChangeDescriptionResult {
+  const trimmed = raw.trim();
+  const chars = Array.from(trimmed);
+  const originalLength = chars.length;
+  if (originalLength <= maxChars && trimmed.length <= maxChars) {
+    return { text: trimmed, truncated: false, originalLength };
+  }
+  const suffix =
+    maxChars > CHANGE_DESCRIPTION_TRUNCATION_SUFFIX.length
+      ? CHANGE_DESCRIPTION_TRUNCATION_SUFFIX
+      : "";
+  const budget = Math.max(0, maxChars - suffix.length);
+  let out = "";
+  for (const ch of chars) {
+    if (out.length + ch.length > budget) break;
+    out += ch;
+  }
+  const head = out.trimEnd();
+  return {
+    text: head ? `${head}${suffix}` : suffix.trimStart().slice(0, maxChars),
+    truncated: true,
+    originalLength,
+  };
+}
 
 export interface PendingSqlQueryBinding {
   targetId: number;
@@ -21,6 +63,7 @@ export interface PendingChangeDraftMeta {
 export interface PendingSqlHandoff {
   sql: string;
   ts: number;
+  truncated?: boolean;
   queryBinding?: PendingSqlQueryBinding;
   changeMeta?: PendingChangeDraftMeta;
 }
@@ -103,6 +146,7 @@ function saveScopedPendingSql(
   scope: string | null,
   queryBinding?: PendingSqlQueryBinding | null,
   changeMeta?: PendingChangeDraftMeta | null,
+  truncated = false,
 ): boolean {
   if (typeof window === "undefined" || !scope) return false;
   const trimmed = sql.trim();
@@ -129,6 +173,7 @@ function saveScopedPendingSql(
     const payload: PendingSqlHandoff = {
       sql: trimmed,
       ts: Date.now(),
+      ...(truncated ? { truncated: true } : {}),
       ...(sanitizedBinding ? { queryBinding: sanitizedBinding } : {}),
       ...(sanitizedChangeMeta ? { changeMeta: sanitizedChangeMeta } : {}),
     };
@@ -201,6 +246,7 @@ function readScopedPendingSql(
     return {
       sql: trimmed,
       ts: parsed.ts,
+      ...(parsed.truncated === true ? { truncated: true } : {}),
       ...(queryBinding ? { queryBinding } : {}),
       ...(changeMeta ? { changeMeta } : {}),
     };
@@ -240,12 +286,22 @@ export function savePendingChangeSql(
   scope: string | null,
   changeMeta?: PendingChangeDraftMeta | null,
 ): boolean {
+  if (typeof window === "undefined" || !scope) return false;
+  const trimmed = sql.trim();
+  if (
+    !trimmed ||
+    new TextEncoder().encode(trimmed).byteLength > PENDING_SQL_MAX_UTF8_BYTES
+  ) {
+    return false;
+  }
+  const bounded = boundChangeDescriptionDraft(trimmed);
   return saveScopedPendingSql(
     scopedPendingChangeSqlKey,
-    sql,
+    bounded.text,
     scope,
     undefined,
     changeMeta,
+    bounded.truncated,
   );
 }
 

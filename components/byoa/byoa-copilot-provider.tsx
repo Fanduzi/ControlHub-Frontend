@@ -38,7 +38,7 @@ export interface ByoaToolCallItem {
 export interface ByoaTranscriptMessage {
   id: string; role: "user" | "assistant"; turnId?: string; content: string; reasoning?: string;
   toolCalls?: ByoaToolCallItem[]; status?: "streaming" | "completed" | "failed" | "canceled";
-  errorCode?: string; queryBinding?: QueryLocalBinding | null;
+  errorCode?: string; queryBinding?: QueryLocalBinding | null; startedAt?: number;
 }
 export interface ByoaPendingApproval {
   approvalId: string; sessionId: string; kind: "command" | "file_change" | "permission" | string;
@@ -74,6 +74,22 @@ export interface CustomTurnPageContext {
   locale: string;
 }
 type BridgeConnection = Readonly<{ bridgeUrl: string; sessionToken: string; persistent: boolean }>;
+type SessionRuntimeConfig = Readonly<{
+  adapter: string;
+  workspaceId: string;
+  model?: string;
+  effort?: BridgeEffortLevel;
+  ephemeral?: boolean;
+}>;
+const isTurnBusy = (status: ByoaTurnStatus): boolean =>
+  status === "starting" || status === "streaming" || status === "canceling";
+const sessionConfigsEqual = (a: SessionRuntimeConfig | null, b: SessionRuntimeConfig): boolean =>
+  a !== null &&
+  a.adapter === b.adapter &&
+  a.workspaceId === b.workspaceId &&
+  a.model === b.model &&
+  a.effort === b.effort &&
+  a.ephemeral === b.ephemeral;
 
 const REALTIME_MCP_PRINCIPAL_NAME = "AI Assistant MCP" as const;
 const REALTIME_MCP_LIFETIME_DAYS = 30;
@@ -404,7 +420,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   } | null>(null);
   const activeTurnEngineRef = useRef<"local" | "custom" | null>(null);
   const activeTurnPagePathRef = useRef<string>("/overview");
-  const sessionRef = useRef({ sessionId: null as string | null, activeAssistantMsgId: null as string | null, activeTurnId: null as string | null, lastSeq: 0 });
+  const sessionRef = useRef({
+    sessionId: null as string | null,
+    activeAssistantMsgId: null as string | null,
+    activeTurnId: null as string | null,
+    lastSeq: 0,
+    sessionConfig: null as SessionRuntimeConfig | null,
+  });
   const requestIdRef = useRef(0);
   const localQueryBindingRef = useRef<QueryLocalBinding | null>(null);
   const abortsRef = useRef({
@@ -440,7 +462,13 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     abortsRef.current.sse?.abort();
     abortsRef.current.sse = null;
     const sessionId = sessionRef.current.sessionId;
-    sessionRef.current = { sessionId: null, activeAssistantMsgId: null, activeTurnId: null, lastSeq: 0 };
+    sessionRef.current = {
+      sessionId: null,
+      activeAssistantMsgId: null,
+      activeTurnId: null,
+      lastSeq: 0,
+      sessionConfig: null,
+    };
     resolvingApprovalIdsRef.current.clear();
     return sessionId;
   }, []);
@@ -904,20 +932,23 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
   const setMascotStyle = useCallback((mascotStyle: AiMascotStyle) => updatePrefs({ mascotStyle }), [updatePrefs]);
   const setFloatingPosition = useCallback((floatingPosition: AiFloatingPosition | null) => updatePrefs({ floatingPosition }), [updatePrefs]);
   const setCodexEphemeral = useCallback((codexEphemeral: boolean) => {
+    if (stateRef.current.prefs.codexEphemeral === codexEphemeral) return;
     updatePrefs({ codexEphemeral });
-    if (sessionRef.current.sessionId && stateRef.current.turnStatus === "idle") {
+    if (sessionRef.current.sessionId && !isTurnBusy(stateRef.current.turnStatus)) {
       detachAndCloseBridgeSessionOnly();
     }
   }, [detachAndCloseBridgeSessionOnly, updatePrefs]);
   const setSelectedModel = useCallback((selectedModel: string) => {
+    if (stateRef.current.prefs.selectedModel === selectedModel) return;
     updatePrefs({ selectedModel });
-    if (sessionRef.current.sessionId && stateRef.current.turnStatus === "idle") {
+    if (sessionRef.current.sessionId && !isTurnBusy(stateRef.current.turnStatus)) {
       detachAndCloseBridgeSessionOnly();
     }
   }, [detachAndCloseBridgeSessionOnly, updatePrefs]);
   const setSelectedEffort = useCallback((selectedEffort: BridgeEffortLevel | "") => {
+    if (stateRef.current.prefs.selectedEffort === selectedEffort) return;
     updatePrefs({ selectedEffort });
-    if (sessionRef.current.sessionId && stateRef.current.turnStatus === "idle") {
+    if (sessionRef.current.sessionId && !isTurnBusy(stateRef.current.turnStatus)) {
       detachAndCloseBridgeSessionOnly();
     }
   }, [detachAndCloseBridgeSessionOnly, updatePrefs]);
@@ -1462,6 +1493,29 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         : {}),
     };
 
+    const effectiveModel = adapterInfo?.supportsModelSelection
+      ? (cur.prefs.selectedModel.trim() || adapterInfo.defaultModel || undefined)
+      : undefined;
+    const effectiveEffort = adapterInfo?.supportsEffort && cur.prefs.selectedEffort
+      ? cur.prefs.selectedEffort
+      : undefined;
+    const effectiveEphemeral = adapterInfo?.supportsEphemeralToggle
+      ? cur.prefs.codexEphemeral
+      : undefined;
+    const desiredSessionConfig: SessionRuntimeConfig = {
+      adapter: cur.selectedAdapter,
+      workspaceId: cur.selectedWorkspaceId,
+      model: effectiveModel,
+      effort: effectiveEffort,
+      ephemeral: effectiveEphemeral,
+    };
+    if (
+      sessionRef.current.sessionId &&
+      !sessionConfigsEqual(sessionRef.current.sessionConfig, desiredSessionConfig)
+    ) {
+      detachAndCloseBridgeSessionOnly();
+    }
+
     const reqId = ++requestIdRef.current;
     const startMcpGen = mcpGenRef.current;
     activeTurnEngineRef.current = "local";
@@ -1470,6 +1524,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     abortsRef.current.turn = turnController;
     const userMsgId = nextMessageId("user");
     const assistantMsgId = nextMessageId("assistant");
+    const startedAt = Date.now();
     sessionRef.current.activeAssistantMsgId = assistantMsgId;
     sessionRef.current.activeTurnId = null;
 
@@ -1479,6 +1534,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         ...prev.messages,
         { id: userMsgId, role: "user", content: prompt },
         { id: assistantMsgId, role: "assistant", content: "", reasoning: "", toolCalls: [], status: "streaming",
+          startedAt,
           queryBinding: effectiveAction === "query_assist" ? localQueryBindingRef.current : undefined },
       ],
     }));
@@ -1491,15 +1547,6 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     try {
       let sessionId = sessionRef.current.sessionId;
       if (!sessionId) {
-        const effectiveModel = adapterInfo?.supportsModelSelection
-          ? (cur.prefs.selectedModel.trim() || adapterInfo.defaultModel || undefined)
-          : undefined;
-        const effectiveEffort = adapterInfo?.supportsEffort && cur.prefs.selectedEffort
-          ? cur.prefs.selectedEffort
-          : undefined;
-        const effectiveEphemeral = adapterInfo?.supportsEphemeralToggle
-          ? cur.prefs.codexEphemeral
-          : undefined;
         const created = await createBridgeSession(connection.bridgeUrl, connection.sessionToken, {
           adapter: cur.selectedAdapter,
           ...(cur.selectedWorkspaceId ? { workspaceId: cur.selectedWorkspaceId } : {}),
@@ -1519,6 +1566,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
         sessionId = created.sessionId;
         sessionRef.current.sessionId = sessionId;
         sessionRef.current.lastSeq = 0;
+        sessionRef.current.sessionConfig = desiredSessionConfig;
       }
       await ensureEventStream(connection, sessionId, reqId);
       if (!stillCurrent() || sessionRef.current.activeAssistantMsgId !== assistantMsgId) {
@@ -1562,7 +1610,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
     } finally {
       if (abortsRef.current.turn === turnController) abortsRef.current.turn = null;
     }
-  }, [closeSessionBestEffort, detachSession, ensureEventStream, finishTurn, handleAuthExpired, update]);
+  }, [closeSessionBestEffort, detachAndCloseBridgeSessionOnly, detachSession, ensureEventStream, finishTurn, handleAuthExpired, update]);
 
   const sendCustomTurn = useCallback(async (promptText: string, pageContext: CustomTurnPageContext) => {
     const cur = stateRef.current;
@@ -1578,6 +1626,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
 
     const userMsgId = nextMessageId("user");
     const assistantMsgId = nextMessageId("assistant");
+    const startedAt = Date.now();
     sessionRef.current.activeAssistantMsgId = assistantMsgId;
     sessionRef.current.activeTurnId = null;
     const historySnapshot = cur.messages.slice(-12);
@@ -1590,7 +1639,7 @@ export function ByoaCopilotProvider({ children }: { children: ReactNode }) {
       messages: [
         ...prev.messages,
         { id: userMsgId, role: "user", content: prompt },
-        { id: assistantMsgId, role: "assistant", content: "", status: "streaming" },
+        { id: assistantMsgId, role: "assistant", content: "", status: "streaming", startedAt },
       ],
     }));
 
