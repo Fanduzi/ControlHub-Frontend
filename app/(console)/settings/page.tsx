@@ -19,6 +19,7 @@ import { GovernanceWebhooksEntry } from "@/components/settings/governance-webhoo
 import { ImCallbacksEntry } from "@/components/settings/im-callbacks/im-callbacks-entry";
 import { LanguageSwitcher } from "@/components/settings/language-switcher";
 import { MachinePrincipalEntry } from "@/components/settings/machine-principal-entry";
+import { OnboardingEntry } from "@/components/settings/onboarding/onboarding-entry";
 import { OwnersSection } from "@/components/settings/owners-section";
 import { QueryApprovalEntry } from "@/components/settings/query-approval-entry";
 import { QueryCredentialEntry } from "@/components/settings/query-credential-entry";
@@ -217,6 +218,9 @@ export default function SettingsPage() {
                 description={t("pages.settings.sections.integrationsAndSystem.description")}
               >
                 <div className="grid gap-3 lg:grid-cols-2">
+                  <div className="lg:col-span-2">
+                    <OnboardingEntry />
+                  </div>
                   <AlertIntegrationsEntry />
                   <GovernanceWebhooksEntry />
                   <ImCallbacksEntry />
@@ -228,6 +232,8 @@ export default function SettingsPage() {
         </>
       ) : (
         <>
+          <OnboardingEntry />
+
           <DetailPanel
             title={t("pages.settings.sections.accountAndSecurity.title")}
             description={t("pages.settings.sections.accountAndSecurity.description")}

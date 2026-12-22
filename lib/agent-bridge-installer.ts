@@ -121,6 +121,40 @@ function resolveValidatedInstallInputs(params: {
   };
 }
 
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/g;
+
+/**
+ * Builds a checked Unix one-line installer command that downloads to a
+ * temporary file, verifies the download is non-empty, and removes the temp
+ * file on exit before invoking `sh`. Prevents `curl | bash` from masking
+ * download failures or executing truncated scripts.
+ */
+export function buildCheckedUnixInstallOneLiner(
+  installUrl: string,
+  pairCode?: string,
+): string {
+  const cleanedUrl = installUrl.replace(CONTROL_CHARS_RE, "");
+  const quotedUrl = `'${cleanedUrl.replace(/'/g, "'\\''")}'`;
+  const runCmd = pairCode
+    ? `CONTROLHUB_PAIR_CODE='${pairCode}' sh "$tmp"`
+    : `sh "$tmp"`;
+  return `(tmp="$(mktemp)" && trap 'rm -f "$tmp"' EXIT && curl -fsSL ${quotedUrl} -o "$tmp" && [ -s "$tmp" ] && ${runCmd})`;
+}
+
+/**
+ * Builds a checked PowerShell one-line installer command that verifies the
+ * downloaded script is non-empty before invoking `iex`.
+ */
+export function buildCheckedWindowsInstallOneLiner(
+  installUrl: string,
+  pairCode?: string,
+): string {
+  const cleanedUrl = installUrl.replace(CONTROL_CHARS_RE, "");
+  const quotedUrl = `'${cleanedUrl.replace(/'/g, "''")}'`;
+  const prefix = pairCode ? `$env:CONTROLHUB_PAIR_CODE='${pairCode}'; ` : "";
+  return `${prefix}$s = irm ${quotedUrl}; if ([string]::IsNullOrWhiteSpace($s)) { throw 'Download failed' }; iex $s`;
+}
+
 export function buildInstallOneLiner(params: {
   os: InstallerOs;
   origin?: string;
@@ -130,10 +164,10 @@ export function buildInstallOneLiner(params: {
   const { installUrl, pairCode } = resolveValidatedInstallInputs(params);
 
   if (params.os === "windows") {
-    return `$env:CONTROLHUB_PAIR_CODE='${pairCode}'; $s = irm '${installUrl}'; if ([string]::IsNullOrWhiteSpace($s)) { throw 'Download failed' }; iex $s`;
+    return buildCheckedWindowsInstallOneLiner(installUrl, pairCode);
   }
 
-  return `(tmp="$(mktemp)" && trap 'rm -f "$tmp"' EXIT && curl -fsSL '${installUrl}' -o "$tmp" && [ -s "$tmp" ] && CONTROLHUB_PAIR_CODE='${pairCode}' sh "$tmp")`;
+  return buildCheckedUnixInstallOneLiner(installUrl, pairCode);
 }
 
 export interface InstallerDownloadPayload {

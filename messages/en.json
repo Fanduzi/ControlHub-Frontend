@@ -410,10 +410,12 @@
   "navigation": {
     "_label": "Navigation",
     "groups": {
-      "operations": "Operations",
-      "inventory": "Inventory & Topology",
-      "workbench": "Data Workbench",
-      "governance": "Governance & Settings"
+      "pinned": "Core",
+      "workbench": "Data Platform",
+      "operations": "Changes & Incidents",
+      "inventory": "Assets & Topology",
+      "opsTools": "Automation & Dashboards",
+      "governance": "Governance & Setup"
     },
     "overview": {
       "title": "Overview",
@@ -512,6 +514,10 @@
     "expiryRadar": {
       "title": "Expiry Radar",
       "description": "Unified TLS certificate, machine credential, and JIT query grant expirations"
+    },
+    "onboarding": {
+      "title": "Onboarding & Setup",
+      "description": "Guided company onboarding for Kubernetes, cloud, hosts, databases, alerts, SSO, and local AI"
     }
   },
   "shell": {
@@ -550,7 +556,9 @@
     "openProfileModal": "Open profile and avatar settings",
     "accountMenu": "Account menu",
     "profileAndAvatar": "Avatar & Profile",
-    "commandPaletteDataDictionaryGroup": "Data Dictionary (Tables / Columns / Notes)"
+    "commandPaletteDataDictionaryGroup": "Data Dictionary (Tables / Columns / Notes)",
+    "commandPalettePagesGroup": "Pages & Settings",
+    "commandPaletteSettingsGroup": "Settings Shortcuts"
   },
   "environments": {
     "all": "All",
@@ -1531,6 +1539,12 @@
         "description": "Configure 23 static risk and DBA schema governance SQL rules per environment, with one-click Dev/Staging/Prod presets and live dry-run testing.",
         "adminAction": "Manage Audit Rules",
         "nonAdminAction": "View Audit Rules"
+      },
+      "onboarding": {
+        "title": "Company Onboarding & Integration Wizard",
+        "description": "Inspect live deployment status, mint scoped collector tokens, and copy production-ready YAML/CLI snippets for Kubernetes, cloud, hosts, databases, Prometheus, SSO, and local AI.",
+        "adminAction": "Open Onboarding Wizard",
+        "nonAdminCopy": "Administrator access required"
       }
     }
   },
@@ -10180,6 +10194,236 @@
       "pinnedTargetLoadError": "Failed to resolve target #{targetId}.",
       "noTargetsTitle": "No eligible SQL targets available",
       "noTargetsDescription": "Configure a MySQL, MariaDB, TiDB, or PostgreSQL query target to scan for sensitive columns and apply one-click masking."
+    }
+  },
+  "onboardingWizard": {
+    "eyebrow": "Governance & Setup",
+    "title": "Company Onboarding & Integration Wizard",
+    "description": "Review live platform readiness and generate copy-ready integration manifests for Kubernetes, cloud accounts, Linux hosts, databases, Prometheus alerts, SSO/IM approvals, and local AI.",
+    "actions": {
+      "backToSettings": "Back to Settings",
+      "refresh": "Refresh Status",
+      "retry": "Retry",
+      "copy": "Copy",
+      "copied": "Copied",
+      "copyFailed": "Copy failed. Select the snippet text manually."
+    },
+    "adminGuard": {
+      "title": "Administrator access required",
+      "description": "The live onboarding summary and collector token issuance are restricted to workspace administrators."
+    },
+    "status": {
+      "enabled": "Enabled",
+      "disabled": "Off",
+      "configured": "Configured",
+      "notConfigured": "Not configured",
+      "loading": "Loading...",
+      "unavailable": "Unavailable"
+    },
+    "runtimeFlags": {
+      "pgHttpEntries": "PG HTTP Entries",
+      "metricsEnabled": "Prometheus /metrics",
+      "deploymentInvestigation": "Deployment Investigation",
+      "builtinScheduler": "Built-in Scheduler",
+      "personalQueryTokens": "Personal AI Tokens",
+      "catalogCollectorConfigured": "Git Catalog Collector",
+      "oidcConfigured": "OIDC SSO"
+    },
+    "overview": {
+      "title": "Live Platform Readiness",
+      "description": "Real-time counts and runtime feature flags reported by this ControlHub server.",
+      "assetsCard": {
+        "title": "Active Assets by Origin",
+        "description": "Total active resources across manual registration and automated collectors.",
+        "origins": {
+          "manual": "Manual",
+          "k8s": "Kubernetes",
+          "cloud": "Cloud",
+          "host": "Host",
+          "git": "Git Catalog",
+          "other": "Other"
+        }
+      },
+      "databasesCard": {
+        "title": "Databases & Query Engines",
+        "description": "Active database instances wired into governed SQL, workbooks, and diagnostics.",
+        "readySqlTargets": "Ready SQL Targets",
+        "workbookEngines": "Workbook Engines",
+        "diagnosticTargets": "Diagnostic Targets",
+        "ddlRunners": "DDL Runners"
+      },
+      "integrationsCard": {
+        "title": "Integrations & Automation",
+        "description": "Active inbound alerts, approval channels, credentials, and schedules.",
+        "metrics": {
+          "alerts": "Alerts",
+          "imCallbacks": "IM Callbacks",
+          "webhooks": "Webhooks",
+          "ddlRunners": "DDL Runners",
+          "machinePrincipals": "Machine Tokens",
+          "schedules": "Schedules"
+        }
+      }
+    },
+    "wizard": {
+      "title": "Guided Integration Snippets",
+      "description": "Customize target parameters and copy hardened manifests or commands tailored to this ControlHub origin.",
+      "originLabel": "Server Origin",
+      "resetOrigin": "Use current server",
+      "tabsAriaLabel": "Onboarding integration tabs"
+    },
+    "environmentField": {
+      "selectPlaceholder": "Select environment",
+      "customOption": "Custom ID or slug...",
+      "customPlaceholder": "Numeric ID (e.g. 1) or slug",
+      "numericSingleScopeHint": "Using numeric environment ID #{id} skips GET /environments, so single-scope inventory:ingest is sufficient.",
+      "slugDualScopeHint": "Non-numeric environment slugs resolve via GET /environments, so minted collector tokens request both inventory:read and inventory:ingest. Select a numeric environment ID to keep a single ingest-only scope.",
+      "noEnvironmentsHint": "No workspace environments are available yet. Enter a positive numeric environment ID for single-scope inventory:ingest, or enter a slug to request inventory:read + inventory:ingest."
+    },
+    "tokenMint": {
+      "title": "Optional Scoped Collector Token",
+      "description": "Mint a least-privilege machine principal token in memory only (never stored in browser storage) to inject into the snippet below.",
+      "nameLabel": "Machine principal name",
+      "namePlaceholder": "e.g. {prefix}",
+      "createButton": "Create Scoped Token",
+      "creating": "Creating...",
+      "oneTimeTitle": "One-time token minted for {name}",
+      "injectedHint": "Injected into this integration's snippet below. Copy or apply it now; once cleared, switched, or navigated away, it cannot be recovered.",
+      "scopeMismatchHint": "Current in-memory token carries {mintedScope}, while this snippet requires {requiredScope}. Mint a matching token or clear the current one.",
+      "originMismatchHint": "Tokens minted here belong only to {issuingOrigin} and are never injected into snippets targeting {targetOrigin}. Snippets retain the placeholder — open the Onboarding Wizard on {targetOrigin} to mint a credential for that server.",
+      "originInvalidHint": "Enter a valid http(s):// Server Origin matching this ControlHub server ({issuingOrigin}) to mint and inject a scoped token. Snippets currently use the example origin and a placeholder token.",
+      "catalogBindingTitle": "Bind Principal ID #{principalId} on the ControlHub Server",
+      "catalogBindingHint": "Set this server environment variable and restart ControlHub so /admin/catalog/scans accepts this principal:",
+      "catalogAlreadyConfiguredHint": "A catalog collector principal is already configured on this server. Update CONTROLHUB_CATALOG_COLLECTOR_ID={principalId} to switch to this principal, or rotate the existing configured principal's credential under Machine Principals.",
+      "managePrincipalsLink": "Open Machine Principals",
+      "expiresAt": "Expires: {time}",
+      "copyToken": "Copy token",
+      "clearToken": "Clear token"
+    },
+    "tabs": {
+      "k8s": {
+        "label": "Kubernetes",
+        "fields": {
+          "namespace": "Namespace",
+          "schedule": "CronJob Schedule",
+          "clusterName": "Cluster Label",
+          "environment": "Environment",
+          "imageTag": "Image Tag"
+        },
+        "manifestTitle": "Read-Only Kubernetes Collector Manifest",
+        "manifestDescription": "Includes ServiceAccount, read-only ClusterRole (no Secrets/ConfigMaps), ClusterRoleBinding, Secret, and hardened CronJob running controlhub collect k8s."
+      },
+      "cloudHost": {
+        "label": "Cloud & Host",
+        "fields": {
+          "provider": "Discovery Source",
+          "region": "Region",
+          "accountLabel": "Account Label",
+          "environment": "Environment",
+          "repoPath": "Catalog Checkout Path"
+        },
+        "providers": {
+          "aws": "AWS (EC2 / RDS / ElastiCache / ELB)",
+          "aliyun": "Aliyun (ECS / RDS / Redis / SLB)",
+          "tencent": "TencentCloud (CVM / CDB / Redis / CLB)",
+          "host": "Linux Host (Pure-Go stdlib)",
+          "git": "Git Service Catalog (catalog-sync)"
+        },
+        "cliTitle": "One-Shot Discovery CLI Command",
+        "cliDescription": "Run with read-only credentials via environment variables; secrets are never passed as CLI flags.",
+        "scheduleTitle": "Recurring Cron / systemd Schedule",
+        "scheduleDescription": "Keep collector tokens in a root-only 0600 environment file and run every 15 minutes.",
+        "gitLocalRefHint": "Scans the local checkout's committed revision (--ref HEAD). Replace --ref HEAD with --fetch-main only when you explicitly want to fetch upstream main before scanning.",
+        "gitHttpWarning": "controlhub-catalog-sync requires an https:// CONTROLHUB_CATALOG_URL outside loopback fixture mode. Switch Server Origin to your HTTPS endpoint before deploying.",
+        "gitExistingPrincipalHint": "A Git catalog collector principal is already configured on this server. You can rotate its existing credential in Machine Principals instead of rebinding CONTROLHUB_CATALOG_COLLECTOR_ID."
+      },
+      "databases": {
+        "label": "Databases & DDL Runner",
+        "hubTitle": "Database Onboarding Hub",
+        "hubDescription": "Onboard MySQL, PostgreSQL, TiDB, ClickHouse, Redis, or MongoDB instances step by step with isolated credentials and diagnostics.",
+        "links": {
+          "databases": {
+            "title": "Database Inventory",
+            "description": "Register instances and clusters, verify readiness, and inspect operational posture."
+          },
+          "queryCredentials": {
+            "title": "SQL Query Credentials",
+            "description": "Configure encrypted read-only credentials for governed Query Workbench execution."
+          },
+          "workbookEngines": {
+            "title": "Workbook Engines",
+            "description": "Manage ClickHouse, Redis, and MongoDB read-only workbench targets."
+          },
+          "dbDiagnostics": {
+            "title": "DB Diagnostics Targets",
+            "description": "Enable live session, lock, replication, slow-query, and PG advisor diagnostics."
+          },
+          "piiDiscovery": {
+            "title": "PII Discovery & Masking",
+            "description": "Auto-discover sensitive columns and bulk-apply masked_no_copy disclosure policies."
+          },
+          "dbExecution": {
+            "title": "SQL Execution & DDL Runners",
+            "description": "Register external controlhub-ddl-runner workers for gh-ost, binlogviz, and pg_repack."
+          }
+        },
+        "runnerNameLabel": "DDL Runner Container Name",
+        "ddlRunnerTitle": "External controlhub-ddl-runner Deployment",
+        "ddlRunnerDescription": "Deploy the hardened non-root runner container after minting a one-time chdr_* token in SQL Execution settings.",
+        "ddlHttpWarning": "controlhub-ddl-runner rejects plain http:// CONTROLHUB_URL by default (unless --allow-insecure-local-dev is explicitly enabled for local development). Use an https:// Server Origin for normal deployments."
+      },
+      "observability": {
+        "label": "Prometheus & Alerts",
+        "metricsStatusLabel": "Prometheus /metrics Endpoint",
+        "alertIntegrationsLabel": "Active Alert Integrations",
+        "deploymentInvestigationLabel": "Deployment Investigation",
+        "scrapeIntervalLabel": "Scrape Interval",
+        "openAlertIntegrations": "Configure Alertmanager Webhooks",
+        "prometheusTitle": "Prometheus scrape_configs YAML",
+        "prometheusDescription": "Zero-DB-scrape bearer-authenticated /metrics target aligned with ControlHub alert rules and Grafana dashboard.",
+        "investigationTitle": "Deployment Investigation Environment Flags",
+        "investigationDescription": "Enable CONTROLHUB_DEPLOYMENT_INVESTIGATION=on on non-production instances to correlate deployments with Prometheus signals."
+      },
+      "ssoIm": {
+        "label": "SSO & IM Approvals",
+        "cards": {
+          "security": {
+            "title": "OIDC SSO, MFA & Envelope KMS",
+            "description": "Configure enterprise OIDC login, team/role sync, workspace MFA rules, and external KMS encryption.",
+            "action": "Open Security Policy"
+          },
+          "imCallbacks": {
+            "title": "IM Interactive Approvals",
+            "description": "Wire Feishu, DingTalk, WeCom, or Slack callback endpoints for one-click SQL, export, and change approvals.",
+            "action": "Manage IM Callbacks"
+          },
+          "webhooks": {
+            "title": "Outbound Governance Webhooks",
+            "description": "Deliver signed change, incident, export, and audit events to downstream automation systems.",
+            "action": "Manage Webhooks"
+          },
+          "schedules": {
+            "title": "Built-in HA Scheduler",
+            "description": "Automate active health probes, TLS certificate scans, expiry sweeps, and daily DB health digests.",
+            "action": "Open Schedules"
+          }
+        }
+      },
+      "localAi": {
+        "label": "Local AI (BYOA + MCP)",
+        "byoaTitle": "Local Agent Bridge & Personal MCP Tokens",
+        "byoaDescription": "Connect Claude Code or Codex locally over loopback-only BYOA bridge, or issue scoped personal tokens for MCP read-only queries.",
+        "personalTokensOn": "Personal AI Tokens: On",
+        "personalTokensOff": "Personal AI Tokens: Off",
+        "personalTokensLoading": "Personal AI Tokens: Loading...",
+        "personalTokensUnavailable": "Personal AI Tokens: Unavailable",
+        "openAiSettings": "Open Local AI Settings",
+        "manageMcpTokens": "Manage Personal AI Tokens",
+        "unixTitle": "macOS / Linux One-Line Installer",
+        "unixDescription": "Installs and starts the loopback-only controlhub-agent-bridge binary from this ControlHub origin.",
+        "windowsTitle": "Windows PowerShell One-Line Installer",
+        "windowsDescription": "Downloads and launches the Windows controlhub-agent-bridge helper in PowerShell."
+      }
     }
   }
 }

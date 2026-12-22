@@ -117,10 +117,13 @@ describe("CommandPalette", () => {
     renderPalette();
 
     expect(screen.getByText("New resource")).toBeInTheDocument();
-    expect(screen.getByText("Operations")).toBeInTheDocument();
-    expect(screen.getByText("Inventory & Topology")).toBeInTheDocument();
-    expect(screen.getByText("Data Workbench")).toBeInTheDocument();
-    expect(screen.getByText("Governance & Settings")).toBeInTheDocument();
+    expect(screen.getByText("Core")).toBeInTheDocument();
+    expect(screen.getByText("Data Platform")).toBeInTheDocument();
+    expect(screen.getByText("Changes & Incidents")).toBeInTheDocument();
+    expect(screen.getByText("Assets & Topology")).toBeInTheDocument();
+    expect(screen.getByText("Automation & Dashboards")).toBeInTheDocument();
+    expect(screen.getByText("Governance & Setup")).toBeInTheDocument();
+    expect(screen.getByText("Settings Shortcuts")).toBeInTheDocument();
     expect(screen.getByText("Overview")).toBeInTheDocument();
   });
 

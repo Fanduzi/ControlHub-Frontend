@@ -60,6 +60,9 @@ const InvestigationDetailPage = lazy(
   () => import("@/app/(console)/investigations/[id]/page"),
 );
 const SettingsPage = lazy(() => import("@/app/(console)/settings/page"));
+const OnboardingSettingsPage = lazy(
+  () => import("@/app/(console)/settings/onboarding/page"),
+);
 const SecurityPolicyPage = lazy(
   () => import("@/app/(console)/settings/security/page"),
 );
@@ -160,6 +163,10 @@ export function AppRoutes() {
             element={<InvestigationDetailPage />}
           />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route
+            path="/settings/onboarding"
+            element={<OnboardingSettingsPage />}
+          />
           <Route path="/settings/security" element={<SecurityPolicyPage />} />
           <Route path="/settings/teams" element={<TeamsSettingsPage />} />
           <Route
