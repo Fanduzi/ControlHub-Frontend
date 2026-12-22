@@ -113,18 +113,42 @@ describe("CommandPalette", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("shows the create-resource command and domain navigation groups for administrators", () => {
+  it("shows the create-resource command and all dual-workspace domain navigation groups for administrators", () => {
     renderPalette();
 
     expect(screen.getByText("New resource")).toBeInTheDocument();
-    expect(screen.getByText("Core")).toBeInTheDocument();
-    expect(screen.getByText("Data Platform")).toBeInTheDocument();
-    expect(screen.getByText("Changes & Incidents")).toBeInTheDocument();
+    expect(screen.getByText("Home")).toBeInTheDocument();
+    expect(screen.getByText("Query & Schema")).toBeInTheDocument();
+    expect(screen.getByText("Data Requests")).toBeInTheDocument();
     expect(screen.getByText("Assets & Topology")).toBeInTheDocument();
+    expect(screen.getByText("Changes & Response")).toBeInTheDocument();
     expect(screen.getByText("Automation & Dashboards")).toBeInTheDocument();
     expect(screen.getByText("Governance & Setup")).toBeInTheDocument();
     expect(screen.getByText("Settings Shortcuts")).toBeInTheDocument();
     expect(screen.getByText("Overview")).toBeInTheDocument();
+  });
+
+  it("searches across both Database and SRE workspaces regardless of current page", async () => {
+    pathname = "/query";
+    listResourcesMock.mockResolvedValue({
+      items: [],
+      pageInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
+    });
+    const user = userEvent.setup();
+
+    renderPalette();
+    const input = screen.getByPlaceholderText(
+      "Search resources, owners, hostname, IP, IDs",
+    );
+
+    await user.type(input, "incidents");
+    const incidentsOption = await screen.findByRole("option", {
+      name: /Incidents/i,
+    });
+    await user.click(incidentsOption);
+    await waitFor(() =>
+      expect(routerPushMock).toHaveBeenCalledWith("/incidents"),
+    );
   });
 
   it("opens saved investigations for non-admin operators", async () => {

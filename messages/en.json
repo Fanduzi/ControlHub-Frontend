@@ -410,10 +410,11 @@
   "navigation": {
     "_label": "Navigation",
     "groups": {
-      "pinned": "Core",
-      "workbench": "Data Platform",
-      "operations": "Changes & Incidents",
+      "pinned": "Home",
+      "workbench": "Query & Schema",
+      "dataGovernance": "Data Requests",
       "inventory": "Assets & Topology",
+      "operations": "Changes & Response",
       "opsTools": "Automation & Dashboards",
       "governance": "Governance & Setup"
     },
@@ -540,6 +541,11 @@
     "notificationMyPendingQueryAccess": "My query access requests",
     "noNotifications": "No pending notifications",
     "workspace": "Workspace",
+    "workspaceSwitcher": "Switch workspace",
+    "workspaces": {
+      "database": "Database",
+      "sre": "SRE & Ops"
+    },
     "openCommandPalette": "Open command palette",
     "commandPaletteHint": "Search resources or run a workspace command.",
     "profile": "Profile",

@@ -123,6 +123,7 @@ try {
   // 5. Bob opens the top-level sidebar Investigations entry, filters Shared, and inspects Alice's shared run.
   const bobCtx = await operatorContext();
   const bobPage = await signIn(bobCtx, bobEmail, bobPassword);
+  await bobPage.locator('aside button[data-workspace-tab="sre"]').click();
   await bobPage.getByRole("link", { name: "Investigations", exact: true }).first().click();
   await expect(bobPage).toHaveURL(/\/investigations$/);
   await expect(bobPage.getByText(personalConclusion)).toHaveCount(0);

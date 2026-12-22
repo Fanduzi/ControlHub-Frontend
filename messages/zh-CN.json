@@ -410,10 +410,11 @@
   "navigation": {
     "_label": "导航",
     "groups": {
-      "pinned": "核心入口",
-      "workbench": "数据平台",
-      "operations": "变更与事故",
+      "pinned": "首页",
+      "workbench": "数据探索",
+      "dataGovernance": "数据工单",
       "inventory": "资产与拓扑",
+      "operations": "变更与响应",
       "opsTools": "自动化与大盘",
       "governance": "治理与接入"
     },
@@ -540,6 +541,11 @@
     "notificationMyPendingQueryAccess": "我的查询访问申请",
     "noNotifications": "暂无待处理通知",
     "workspace": "工作区",
+    "workspaceSwitcher": "切换工作空间",
+    "workspaces": {
+      "database": "数据库",
+      "sre": "运维 SRE"
+    },
     "openCommandPalette": "打开命令面板",
     "commandPaletteHint": "搜索资源或运行工作区命令。",
     "profile": "个人资料",

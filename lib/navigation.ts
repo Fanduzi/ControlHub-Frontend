@@ -27,15 +27,29 @@ import {
 } from "lucide-react";
 
 /**
+ * Primary console workspaces separating Database Studio workflows from
+ * SRE & Ops workflows inside the sidebar switcher.
+ */
+export type ConsoleWorkspaceId = "database" | "sre";
+
+/**
+ * Navigation group visibility scope: `"shared"` groups stay visible in both
+ * workspaces; workspace-scoped groups render when their workspace is active.
+ */
+export type ConsoleNavigationScope = "shared" | ConsoleWorkspaceId;
+
+/**
  * Typed domain groups for the console navigation shell (sidebar + command
- * palette). `pinned` stays always expanded without a group header; the five
- * domain groups collapse independently with persisted preferences.
+ * palette). `pinned` and `governance` stay shared across both workspaces;
+ * `workbench` and `dataGovernance` belong to `"database"`, while `inventory`,
+ * `operations`, and collapsible `opsTools` belong to `"sre"`.
  */
 export type ConsoleNavigationGroupId =
   | "pinned"
   | "workbench"
-  | "operations"
+  | "dataGovernance"
   | "inventory"
+  | "operations"
   | "opsTools"
   | "governance";
 
@@ -105,16 +119,21 @@ export type ConsoleSearchableNavigationItem = {
 
 export type ConsoleNavigationGroup = {
   id: ConsoleNavigationGroupId;
+  workspace: ConsoleNavigationScope;
   labelKey: `navigation.groups.${ConsoleNavigationGroupId}`;
   collapsible: boolean;
+  showLabel?: boolean;
+  defaultCollapsed?: boolean;
   items: readonly ConsoleNavigationItem[];
 };
 
 export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
   {
     id: "pinned",
+    workspace: "shared",
     labelKey: "navigation.groups.pinned",
     collapsible: false,
+    showLabel: false,
     items: [
       {
         id: "overview",
@@ -124,21 +143,23 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         supportsEnvironment: true,
         keywords: ["overview", "home", "dashboard", "概览", "首页"],
       },
+    ],
+  },
+  {
+    id: "workbench",
+    workspace: "database",
+    labelKey: "navigation.groups.workbench",
+    collapsible: false,
+    showLabel: true,
+    items: [
       {
         id: "query",
-        group: "pinned",
+        group: "workbench",
         href: "/query",
         icon: SquareTerminal,
         supportsEnvironment: true,
         keywords: ["query", "sql", "workbench", "查询", "工作台"],
       },
-    ],
-  },
-  {
-    id: "workbench",
-    labelKey: "navigation.groups.workbench",
-    collapsible: true,
-    items: [
       {
         id: "databases",
         group: "workbench",
@@ -163,9 +184,18 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         supportsEnvironment: false,
         keywords: ["schema", "diff", "ddl", "结构比对"],
       },
+    ],
+  },
+  {
+    id: "dataGovernance",
+    workspace: "database",
+    labelKey: "navigation.groups.dataGovernance",
+    collapsible: false,
+    showLabel: true,
+    items: [
       {
         id: "dataExports",
-        group: "workbench",
+        group: "dataGovernance",
         href: "/query/exports",
         icon: Download,
         supportsEnvironment: false,
@@ -173,7 +203,7 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
       },
       {
         id: "queryApprovals",
-        group: "workbench",
+        group: "dataGovernance",
         href: "/settings/query-approvals",
         icon: ShieldCheck,
         supportsEnvironment: false,
@@ -183,9 +213,36 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
     ],
   },
   {
+    id: "inventory",
+    workspace: "sre",
+    labelKey: "navigation.groups.inventory",
+    collapsible: false,
+    showLabel: true,
+    items: [
+      {
+        id: "resources",
+        group: "inventory",
+        href: "/resources",
+        icon: ServerCog,
+        supportsEnvironment: true,
+        keywords: ["resources", "inventory", "cmdb", "hosts", "资源"],
+      },
+      {
+        id: "topology",
+        group: "inventory",
+        href: "/topology",
+        icon: Network,
+        supportsEnvironment: true,
+        keywords: ["topology", "graph", "blast", "拓扑"],
+      },
+    ],
+  },
+  {
     id: "operations",
+    workspace: "sre",
     labelKey: "navigation.groups.operations",
-    collapsible: true,
+    collapsible: false,
+    showLabel: true,
     items: [
       {
         id: "changes",
@@ -222,32 +279,12 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
     ],
   },
   {
-    id: "inventory",
-    labelKey: "navigation.groups.inventory",
-    collapsible: true,
-    items: [
-      {
-        id: "resources",
-        group: "inventory",
-        href: "/resources",
-        icon: ServerCog,
-        supportsEnvironment: true,
-        keywords: ["resources", "inventory", "cmdb", "hosts", "资源"],
-      },
-      {
-        id: "topology",
-        group: "inventory",
-        href: "/topology",
-        icon: Network,
-        supportsEnvironment: true,
-        keywords: ["topology", "graph", "blast", "拓扑"],
-      },
-    ],
-  },
-  {
     id: "opsTools",
+    workspace: "sre",
     labelKey: "navigation.groups.opsTools",
     collapsible: true,
+    showLabel: true,
+    defaultCollapsed: true,
     items: [
       {
         id: "schedules",
@@ -293,8 +330,10 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
   },
   {
     id: "governance",
+    workspace: "shared",
     labelKey: "navigation.groups.governance",
-    collapsible: true,
+    collapsible: false,
+    showLabel: true,
     items: [
       {
         id: "onboarding",
@@ -379,6 +418,18 @@ export const consoleQuickJumpEntries: readonly ConsoleQuickJumpEntry[] = [
 export const consoleNavigation: readonly ConsoleNavigationItem[] =
   consoleNavigationGroups.flatMap((group) => group.items);
 
+const workspaceBySectionId = new Map<
+  ConsoleSectionId,
+  ConsoleWorkspaceId | null
+>(
+  consoleNavigationGroups.flatMap((group) =>
+    group.items.map((item) => [
+      item.id,
+      group.workspace === "shared" ? null : group.workspace,
+    ]),
+  ),
+);
+
 export function getVisibleNavigationGroups(
   isAdmin: boolean | null,
   groups: readonly ConsoleNavigationGroup[] = consoleNavigationGroups,
@@ -390,14 +441,22 @@ export function getVisibleNavigationGroups(
     );
     if (items.length > 0) {
       visible.push({
-        id: group.id,
-        labelKey: group.labelKey,
-        collapsible: group.collapsible,
+        ...group,
         items,
       });
     }
   }
   return visible;
+}
+
+export function getVisibleNavigationGroupsForWorkspace(
+  isAdmin: boolean | null,
+  workspace: ConsoleWorkspaceId,
+  groups: readonly ConsoleNavigationGroup[] = consoleNavigationGroups,
+): ConsoleNavigationGroup[] {
+  return getVisibleNavigationGroups(isAdmin, groups).filter(
+    (group) => group.workspace === "shared" || group.workspace === workspace,
+  );
 }
 
 export function getVisibleQuickJumpEntries(
@@ -464,6 +523,20 @@ export function getConsoleNavigationGroupId(
   pathname: string,
 ): ConsoleNavigationGroupId | undefined {
   return getConsoleNavigationItem(pathname)?.group;
+}
+
+export function getWorkspaceForSection(
+  sectionId: ConsoleSectionId,
+): ConsoleWorkspaceId | null {
+  return workspaceBySectionId.get(sectionId) ?? null;
+}
+
+export function getWorkspaceForPathname(
+  pathname: string,
+): ConsoleWorkspaceId | null {
+  const item = getConsoleNavigationItem(pathname);
+  if (!item) return null;
+  return getWorkspaceForSection(item.id);
 }
 
 export function isConsoleNavigationItemActive(

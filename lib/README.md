@@ -55,12 +55,15 @@ must carry a `cellTruncated` boolean matrix whose row count matches `rows`
 and whose row width matches `columns`; missing, misaligned, or non-boolean
 matrices are controlled failures, never repaired or guessed.
 
-`navigation.ts` defines the extensible typed domain-group registry
-(`consoleNavigationGroups`: `operations`, `inventory`, `workbench`,
-`governance`), flattens it to `consoleNavigation`, filters `adminOnly` entries
-(omitting empty groups via `getVisibleNavigationGroups`), and resolves active
-routes by longest boundary-safe path match (`getConsoleNavigationItem` /
-`getConsoleSectionId`). `machine-principal-copy.ts` supplies
+`navigation.ts` defines the extensible typed dual-workspace domain-group registry
+(`consoleNavigationGroups`: shared `pinned` & `governance`, `"database"`
+`workbench` & `dataGovernance`, and `"sre"` `inventory`, `operations`, &
+collapsible `opsTools`), flattens it to `consoleNavigation`, filters `adminOnly`
+entries (omitting empty groups via `getVisibleNavigationGroups` /
+`getVisibleNavigationGroupsForWorkspace`), maps sections and routes to their
+owning workspace (`getWorkspaceForSection` / `getWorkspaceForPathname`), and
+resolves active routes by longest boundary-safe path match
+(`getConsoleNavigationItem` / `getConsoleSectionId`). `machine-principal-copy.ts` supplies
 the localized one-time-secret, expiry, and explicit-rotation copy for that
 admin UI.
 
