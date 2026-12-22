@@ -3,6 +3,7 @@ import type { OnboardingSummaryResponse } from "@/types/onboarding";
 
 export const onboardingQueryKeys = {
   summary: () => ["admin", "onboarding", "summary"] as const,
+  environments: () => ["admin", "onboarding", "environments"] as const,
 };
 
 export function getOnboardingSummary(options?: {

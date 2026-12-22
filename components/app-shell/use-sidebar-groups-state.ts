@@ -32,6 +32,7 @@ const listeners = new Set<() => void>();
 let cachedRaw: string | null | undefined = undefined;
 let cachedOverrides: SidebarGroupOverrides = EMPTY_OVERRIDES;
 let fallbackOverrides: SidebarGroupOverrides = EMPTY_OVERRIDES;
+let preferFallback = false;
 
 function parseOverrides(raw: string | null): SidebarGroupOverrides {
   if (!raw) return EMPTY_OVERRIDES;
@@ -58,6 +59,9 @@ function parseOverrides(raw: string | null): SidebarGroupOverrides {
 }
 
 function getSnapshot(): SidebarGroupOverrides {
+  if (preferFallback) {
+    return fallbackOverrides;
+  }
   try {
     const raw = localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY);
     if (raw !== cachedRaw) {
@@ -81,6 +85,7 @@ function subscribe(listener: () => void) {
     const handleStorage = (event: StorageEvent) => {
       if (event.key === null || event.key === SIDEBAR_GROUPS_STORAGE_KEY) {
         cachedRaw = undefined;
+        preferFallback = false;
         listener();
       }
     };
@@ -110,8 +115,11 @@ function writeOverrides(next: SidebarGroupOverrides) {
     localStorage.setItem(SIDEBAR_GROUPS_STORAGE_KEY, serialized);
     cachedRaw = serialized;
     cachedOverrides = frozen;
+    fallbackOverrides = frozen;
+    preferFallback = false;
   } catch {
     fallbackOverrides = frozen;
+    preferFallback = true;
   }
   emitChange();
 }
@@ -219,4 +227,5 @@ export function resetSidebarGroupsStateCacheForTests() {
   cachedRaw = undefined;
   cachedOverrides = EMPTY_OVERRIDES;
   fallbackOverrides = EMPTY_OVERRIDES;
+  preferFallback = false;
 }

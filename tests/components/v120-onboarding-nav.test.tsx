@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { IntlProvider } from "use-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import type { OnboardingSummaryResponse } from "@/types/onboarding";
 
 const {
   getOnboardingSummaryMock,
+  listEnvironmentsMock,
   createMachinePrincipalMock,
   copyToClipboardMock,
   listResourcesMock,
@@ -22,6 +23,7 @@ const {
   pendingApprovalsState,
 } = vi.hoisted(() => ({
   getOnboardingSummaryMock: vi.fn(),
+  listEnvironmentsMock: vi.fn(),
   createMachinePrincipalMock: vi.fn(),
   copyToClipboardMock: vi.fn(),
   listResourcesMock: vi.fn(),
@@ -83,6 +85,14 @@ vi.mock("@/services/onboarding", async (importOriginal) => {
   };
 });
 
+vi.mock("@/services/settings", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/services/settings")>();
+  return {
+    ...actual,
+    listEnvironments: (...args: unknown[]) => listEnvironmentsMock(...args),
+  };
+});
+
 vi.mock("@/services/machine-principals", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@/services/machine-principals")>();
@@ -123,14 +133,18 @@ import {
   buildK8sCollectorManifest,
   buildLocalAiSnippets,
   buildPrometheusScrapeYaml,
+  cronEscapeCommand,
+  k8sArgYamlDoubleQuote,
   MACHINE_TOKEN_PLACEHOLDER,
   normalizeOnboardingOrigin,
   psSingleQuote,
   shellSingleQuote,
+  systemdDoubleQuote,
   yamlDoubleQuote,
 } from "@/components/settings/onboarding/onboarding-snippets";
 import { OnboardingWizardPage } from "@/components/settings/onboarding/onboarding-wizard-page";
 import { OPEN_BYOA_SETTINGS_EVENT } from "@/lib/ai-assistant-prefs";
+import { ApiError } from "@/services/api-client";
 
 function makeQueryClient() {
   return new QueryClient({
@@ -161,6 +175,7 @@ function buildSampleSummary(
         cloud: 10,
         host: 4,
         git: 2,
+        other: 0,
       },
       activeDatabaseInstances: 9,
       readySqlQueryTargets: 7,
@@ -195,6 +210,18 @@ function renderWithProviders(
   );
 }
 
+async function selectDropdownOption(
+  user: ReturnType<typeof userEvent.setup>,
+  triggerTestId: string,
+  optionTestId: string,
+) {
+  const trigger = screen.getByTestId(triggerTestId);
+  await user.click(trigger);
+  await waitFor(() => expect(trigger).toHaveAttribute("aria-expanded", "true"));
+  const option = await screen.findByTestId(optionTestId);
+  await user.click(option);
+}
+
 describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboarding Wizard", () => {
   beforeEach(() => {
     window.localStorage.clear();
@@ -210,7 +237,28 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
       isAdmin: true,
     };
     vi.clearAllMocks();
+    getOnboardingSummaryMock.mockReset();
+    createMachinePrincipalMock.mockReset();
+    listEnvironmentsMock.mockReset();
     copyToClipboardMock.mockResolvedValue(true);
+    listEnvironmentsMock.mockResolvedValue([
+      {
+        id: 1,
+        name: "Production",
+        slug: "prod",
+        tier: "production",
+        description: "",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: 2,
+        name: "Staging",
+        slug: "staging",
+        tier: "staging",
+        description: "",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ]);
     listResourcesMock.mockResolvedValue({
       items: [],
       pageInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
@@ -414,6 +462,91 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         screen.getByTestId("sidebar-group-badge-operations"),
       ).toHaveTextContent("4");
     });
+
+    it("falls back to in-memory group overrides when localStorage.getItem works but setItem throws QuotaExceededError", async () => {
+      const user = userEvent.setup();
+      const setItemSpy = vi
+        .spyOn(Storage.prototype, "setItem")
+        .mockImplementation(() => {
+          throw new DOMException("Quota exceeded", "QuotaExceededError");
+        });
+
+      try {
+        renderWithProviders(<Sidebar pathname="/overview" />);
+
+        const opsToggle = document.querySelector<HTMLButtonElement>(
+          '[data-nav-group-toggle="opsTools"]',
+        )!;
+        expect(opsToggle).toHaveAttribute("aria-expanded", "false");
+        expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
+
+        await user.click(opsToggle);
+        expect(opsToggle).toHaveAttribute("aria-expanded", "true");
+        expect(screen.getByRole("link", { name: "Schedules" })).toBeVisible();
+
+        // Cross-tab storage event supersedes the in-memory fallback cleanly
+        setItemSpy.mockRestore();
+        window.localStorage.setItem(
+          SIDEBAR_GROUPS_STORAGE_KEY,
+          JSON.stringify({ opsTools: true }),
+        );
+        act(() => {
+          window.dispatchEvent(
+            new StorageEvent("storage", { key: SIDEBAR_GROUPS_STORAGE_KEY }),
+          );
+        });
+        await waitFor(() =>
+          expect(opsToggle).toHaveAttribute("aria-expanded", "false"),
+        );
+        expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
+      } finally {
+        setItemSpy.mockRestore();
+      }
+    });
+
+    it("assigns unique per-sidebar aria-controls panel IDs when desktop and mobile sidebars mount simultaneously", () => {
+      renderWithProviders(
+        <div>
+          <div data-testid="desktop-slot">
+            <Sidebar pathname="/overview" />
+          </div>
+          <div data-testid="mobile-slot">
+            <Sidebar pathname="/overview" onNavigate={vi.fn()} />
+          </div>
+        </div>,
+      );
+
+      const desktopSlot = screen.getByTestId("desktop-slot");
+      const mobileSlot = screen.getByTestId("mobile-slot");
+      const desktopToggles = desktopSlot.querySelectorAll<HTMLButtonElement>(
+        "[data-nav-group-toggle]",
+      );
+      const mobileToggles = mobileSlot.querySelectorAll<HTMLButtonElement>(
+        "[data-nav-group-toggle]",
+      );
+
+      expect(desktopToggles.length).toBeGreaterThan(0);
+      expect(mobileToggles.length).toBe(desktopToggles.length);
+
+      const seenPanelIds = new Set<string>();
+      for (const [slot, toggles] of [
+        [desktopSlot, desktopToggles],
+        [mobileSlot, mobileToggles],
+      ] as const) {
+        const aside = slot.querySelector("aside");
+        expect(aside).not.toBeNull();
+        for (const toggle of toggles) {
+          const panelId = toggle.getAttribute("aria-controls");
+          expect(panelId).toBeTruthy();
+          expect(seenPanelIds.has(panelId!)).toBe(false);
+          seenPanelIds.add(panelId!);
+
+          const resolvedPanel = document.getElementById(panelId!);
+          expect(resolvedPanel).not.toBeNull();
+          expect(aside!.contains(resolvedPanel)).toBe(true);
+        }
+      }
+    });
   });
 
   describe("2. Cmd+K Secondary Settings Quick-Jump & Bilingual Search", () => {
@@ -484,12 +617,13 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
   });
 
   describe("3. Live Company Onboarding & Integration Wizard (/settings/onboarding)", () => {
-    it("blocks non-admin operators without firing GET /admin/onboarding/summary", () => {
+    it("blocks non-admin operators without firing GET /admin/onboarding/summary or GET /environments", () => {
       roleState.isAdmin = false;
       renderWithProviders(<OnboardingWizardPage />);
 
       expect(screen.getByTestId("onboarding-admin-guard")).toBeVisible();
       expect(getOnboardingSummaryMock).not.toHaveBeenCalled();
+      expect(listEnvironmentsMock).not.toHaveBeenCalled();
     });
 
     it("renders OnboardingEntry card with admin CTA for admins and restricted copy for non-admins", () => {
@@ -561,7 +695,7 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
       );
     });
 
-    it("mints a one-time scoped machine principal strictly in memory, injects it into matching snippets, and clears it cleanly", async () => {
+    it("defaults to loaded numeric environment ID with single-scope ingest, clears minted tokens on tab/provider/origin/role changes, and ignores late mint responses after Clear", async () => {
       const user = userEvent.setup();
       getOnboardingSummaryMock.mockResolvedValue(buildSampleSummary());
       createMachinePrincipalMock.mockResolvedValueOnce({
@@ -584,15 +718,26 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         secret: "chmp_ephemeral_secret_987654",
       });
 
-      renderWithProviders(<OnboardingWizardPage />);
+      const queryClient = makeQueryClient();
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <OnboardingWizardPage />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
       await screen.findByTestId("onboarding-server-version");
+      await screen.findByTestId("onboarding-k8s-env-select");
 
-      // Before minting: placeholder appears in K8s YAML
+      // Default environment resolves to numeric Production ID #1 so single-scope ingest works
+      expect(screen.getByTestId("onboarding-k8s-yaml").textContent).toContain(
+        '"--environment"\n                - "1"',
+      );
       expect(screen.getByTestId("onboarding-k8s-yaml")).toHaveTextContent(
         MACHINE_TOKEN_PLACEHOLDER,
       );
 
-      // Type principal name & mint scoped token
+      // Mint scoped token for K8s
       await user.type(
         screen.getByTestId("onboarding-token-name-input"),
         "prod-k8s-collector",
@@ -625,15 +770,11 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         "chmp_ephemeral_secret_987654",
       );
 
-      // Switch to Cloud & Host tab -> AWS uses inventory:ingest so token is injected
+      // Switching tabs MUST clear the minted token so principals are never reused across collectors
       await user.click(screen.getByTestId("onboarding-tab-cloudHost"));
-      expect(screen.getByTestId("onboarding-cloud-cli")).toHaveTextContent(
-        "chmp_ephemeral_secret_987654",
-      );
-
-      // Switch provider to Git Service Catalog (requires inventory:catalog-sync) -> MUST NOT inject inventory:ingest token!
-      await user.click(screen.getByTestId("onboarding-cloud-provider-select"));
-      await user.click(screen.getByTestId("onboarding-cloud-provider-git"));
+      expect(
+        screen.queryByTestId("onboarding-minted-token-banner"),
+      ).toBeNull();
       expect(screen.getByTestId("onboarding-cloud-cli")).toHaveTextContent(
         MACHINE_TOKEN_PLACEHOLDER,
       );
@@ -641,17 +782,620 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         "chmp_ephemeral_secret_987654",
       );
 
-      // Clear token -> wipes banner and reverts K8s YAML back to placeholder
+      // Mint on Cloud AWS -> switch provider to Aliyun -> MUST clear minted token
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 92,
+          name: "aws-collector",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 192,
+          machinePrincipalId: 92,
+          scopes: ["inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_aws_secret_111",
+      });
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      expect(
+        await screen.findByTestId("onboarding-minted-token-secret"),
+      ).toHaveTextContent("chmp_aws_secret_111");
+      expect(screen.getByTestId("onboarding-cloud-cli")).toHaveTextContent(
+        "chmp_aws_secret_111",
+      );
+
+      await selectDropdownOption(
+        user,
+        "onboarding-cloud-provider-select",
+        "onboarding-cloud-provider-aliyun",
+      );
+      expect(
+        screen.queryByTestId("onboarding-minted-token-banner"),
+      ).toBeNull();
+      expect(screen.getByTestId("onboarding-cloud-cli")).toHaveTextContent(
+        MACHINE_TOKEN_PLACEHOLDER,
+      );
+      expect(screen.getByTestId("onboarding-cloud-cli")).not.toHaveTextContent(
+        "chmp_aws_secret_111",
+      );
+
+      // Role drop & restore without unmount MUST clear minted token
+      await user.click(screen.getByTestId("onboarding-tab-k8s"));
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 93,
+          name: "role-check-k8s",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 193,
+          machinePrincipalId: 93,
+          scopes: ["inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_role_drop_secret_222",
+      });
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      expect(
+        await screen.findByTestId("onboarding-minted-token-secret"),
+      ).toHaveTextContent("chmp_role_drop_secret_222");
+
+      roleState.isAdmin = false;
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <OnboardingWizardPage />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(screen.getByTestId("onboarding-admin-guard")).toBeVisible();
+
+      roleState.isAdmin = true;
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <OnboardingWizardPage />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(
+        screen.queryByTestId("onboarding-minted-token-banner"),
+      ).toBeNull();
+      expect(screen.getByTestId("onboarding-k8s-yaml")).not.toHaveTextContent(
+        "chmp_role_drop_secret_222",
+      );
+
+      // Deferred second mint after Clear MUST NOT resurrect a secret banner
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 94,
+          name: "first-mint",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 194,
+          machinePrincipalId: 94,
+          scopes: ["inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_first_visible_333",
+      });
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      expect(
+        await screen.findByTestId("onboarding-minted-token-secret"),
+      ).toHaveTextContent("chmp_first_visible_333");
+
+      let resolveSecondMint!: (value: unknown) => void;
+      createMachinePrincipalMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveSecondMint = resolve;
+          }),
+      );
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
       await user.click(screen.getByTestId("onboarding-clear-token-btn"));
       expect(
         screen.queryByTestId("onboarding-minted-token-banner"),
       ).toBeNull();
-      await user.click(screen.getByTestId("onboarding-tab-k8s"));
+
+      resolveSecondMint({
+        principal: {
+          id: 95,
+          name: "late-mint",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 195,
+          machinePrincipalId: 95,
+          scopes: ["inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_late_stale_444",
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("onboarding-minted-token-banner"),
+        ).toBeNull(),
+      );
       expect(screen.getByTestId("onboarding-k8s-yaml")).toHaveTextContent(
         MACHINE_TOKEN_PLACEHOLDER,
       );
       expect(screen.getByTestId("onboarding-k8s-yaml")).not.toHaveTextContent(
-        "chmp_ephemeral_secret_987654",
+        "chmp_late_stale_444",
+      );
+    });
+
+    it("binds minted tokens strictly to the issuing origin and invalidates in-flight/active tokens when origin changes or becomes invalid", async () => {
+      const user = userEvent.setup();
+      getOnboardingSummaryMock.mockResolvedValue(buildSampleSummary());
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 101,
+          name: "origin-bound-k8s",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 201,
+          machinePrincipalId: 101,
+          scopes: ["inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_origin_bound_secret_555",
+      });
+
+      renderWithProviders(<OnboardingWizardPage />);
+      await screen.findByTestId("onboarding-server-version");
+      await screen.findByTestId("onboarding-k8s-env-select");
+
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      expect(
+        await screen.findByTestId("onboarding-minted-token-secret"),
+      ).toHaveTextContent("chmp_origin_bound_secret_555");
+
+      // Change Server Origin to a different server -> clears token, disables minting, retains placeholder
+      const originInput = screen.getByTestId("onboarding-origin-input");
+      await user.clear(originInput);
+      await user.type(originInput, "https://second.test");
+
+      expect(
+        screen.queryByTestId("onboarding-minted-token-banner"),
+      ).toBeNull();
+      expect(
+        screen.getByTestId("onboarding-origin-mismatch-note"),
+      ).toBeVisible();
+      expect(screen.getByTestId("onboarding-mint-token-btn")).toBeDisabled();
+      expect(screen.getByTestId("onboarding-k8s-yaml")).toHaveTextContent(
+        "https://second.test",
+      );
+      expect(screen.getByTestId("onboarding-k8s-yaml")).toHaveTextContent(
+        MACHINE_TOKEN_PLACEHOLDER,
+      );
+      expect(screen.getByTestId("onboarding-k8s-yaml")).not.toHaveTextContent(
+        "chmp_origin_bound_secret_555",
+      );
+
+      // Invalid origin -> still placeholder + mismatch note
+      await user.clear(originInput);
+      await user.type(originInput, "not-a-valid-origin");
+      expect(
+        screen.getByTestId("onboarding-origin-mismatch-note"),
+      ).toBeVisible();
+      expect(screen.getByTestId("onboarding-k8s-yaml")).toHaveTextContent(
+        MACHINE_TOKEN_PLACEHOLDER,
+      );
+
+      // Reset origin back to current server -> start deferred mint -> change origin before resolve -> ignored
+      await user.click(screen.getByTestId("onboarding-reset-origin-btn"));
+      expect(
+        screen.queryByTestId("onboarding-origin-mismatch-note"),
+      ).toBeNull();
+
+      let resolveDeferredOriginMint!: (value: unknown) => void;
+      createMachinePrincipalMock.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveDeferredOriginMint = resolve;
+          }),
+      );
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      await user.clear(originInput);
+      await user.type(originInput, "https://third.test");
+
+      resolveDeferredOriginMint({
+        principal: {
+          id: 102,
+          name: "deferred-origin",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 202,
+          machinePrincipalId: 102,
+          scopes: ["inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_deferred_origin_666",
+      });
+
+      await waitFor(() =>
+        expect(
+          screen.queryByTestId("onboarding-minted-token-banner"),
+        ).toBeNull(),
+      );
+      expect(screen.getByTestId("onboarding-k8s-yaml")).toHaveTextContent(
+        MACHINE_TOKEN_PLACEHOLDER,
+      );
+      expect(screen.getByTestId("onboarding-k8s-yaml")).not.toHaveTextContent(
+        "chmp_deferred_origin_666",
+      );
+    });
+
+    it("switches to inventory:read + inventory:ingest when custom slug or empty environment list is used, and displays Git catalog principal ID binding & HTTPS warnings", async () => {
+      const user = userEvent.setup();
+      getOnboardingSummaryMock.mockResolvedValue(
+        buildSampleSummary({
+          runtimeFlags: {
+            pgHttpEntries: true,
+            metricsEnabled: true,
+            deploymentInvestigation: false,
+            builtinScheduler: true,
+            personalQueryTokens: true,
+            catalogCollectorConfigured: true,
+            oidcConfigured: true,
+          },
+        }),
+      );
+
+      renderWithProviders(<OnboardingWizardPage />);
+      await screen.findByTestId("onboarding-server-version");
+      await screen.findByTestId("onboarding-k8s-env-select");
+
+      // Switch to Staging (#2) from dropdown -> emits numeric ID "2" with single-scope inventory:ingest
+      await selectDropdownOption(
+        user,
+        "onboarding-k8s-env-select",
+        "onboarding-k8s-env-option-2",
+      );
+      expect(screen.getByTestId("onboarding-k8s-yaml").textContent).toContain(
+        '"--environment"\n                - "2"',
+      );
+      expect(
+        screen.getByTestId("onboarding-k8s-env-scope-note"),
+      ).toHaveAttribute("data-mode", "numeric");
+
+      // Mint ingest-only token on numeric env #2, then switch to custom slug -> clears ingest-only token!
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 109,
+          name: "numeric-k8s",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 209,
+          machinePrincipalId: 109,
+          scopes: ["inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_numeric_only_709",
+      });
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      expect(
+        await screen.findByTestId("onboarding-minted-token-secret"),
+      ).toHaveTextContent("chmp_numeric_only_709");
+
+      // Switch to custom environment slug -> clears ingest-only token & requires inventory:read + inventory:ingest
+      await selectDropdownOption(
+        user,
+        "onboarding-k8s-env-select",
+        "onboarding-k8s-env-option-custom",
+      );
+      expect(
+        screen.queryByTestId("onboarding-minted-token-banner"),
+      ).toBeNull();
+      expect(screen.getByTestId("onboarding-k8s-yaml")).toHaveTextContent(
+        MACHINE_TOKEN_PLACEHOLDER,
+      );
+      expect(screen.getByTestId("onboarding-k8s-yaml")).not.toHaveTextContent(
+        "chmp_numeric_only_709",
+      );
+      const customEnvInput = screen.getByTestId("onboarding-k8s-env");
+      await user.clear(customEnvInput);
+      await user.type(customEnvInput, "staging");
+
+      expect(
+        screen.getByTestId("onboarding-k8s-env-scope-note"),
+      ).toHaveAttribute("data-mode", "slug");
+
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 110,
+          name: "slug-k8s",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 210,
+          machinePrincipalId: 110,
+          scopes: ["inventory:read", "inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_dual_scope_777",
+      });
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      await waitFor(() =>
+        expect(createMachinePrincipalMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scopes: ["inventory:read", "inventory:ingest"],
+          }),
+        ),
+      );
+
+      // Switch to Cloud & Host -> Git Service Catalog -> mint shows CONTROLHUB_CATALOG_COLLECTOR_ID binding & HTTP warning
+      await user.click(screen.getByTestId("onboarding-tab-cloudHost"));
+      await selectDropdownOption(
+        user,
+        "onboarding-cloud-provider-select",
+        "onboarding-cloud-provider-git",
+      );
+
+      // jsdom default origin is http://localhost:3000 -> Git HTTP warning is shown
+      expect(
+        screen.getByTestId("onboarding-git-http-warning"),
+      ).toBeVisible();
+      expect(screen.getByTestId("onboarding-cloud-cli")).toHaveTextContent(
+        "--ref HEAD",
+      );
+      expect(screen.getByTestId("onboarding-cloud-cli")).not.toHaveTextContent(
+        "--fetch-main",
+      );
+
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 42,
+          name: "git-catalog-prod",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 242,
+          machinePrincipalId: 42,
+          scopes: ["inventory:catalog-sync"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_git_catalog_888",
+      });
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      const bindingBox = await screen.findByTestId(
+        "onboarding-catalog-principal-binding",
+      );
+      expect(bindingBox).toHaveTextContent(
+        "CONTROLHUB_CATALOG_COLLECTOR_ID=42",
+      );
+      expect(bindingBox).toHaveTextContent(/rotate the existing/i);
+    });
+
+    it("requests inventory:read + inventory:ingest when no environments exist yet", async () => {
+      const user = userEvent.setup();
+      getOnboardingSummaryMock.mockResolvedValue(buildSampleSummary());
+      listEnvironmentsMock.mockResolvedValue([]);
+
+      renderWithProviders(<OnboardingWizardPage />);
+      await screen.findByTestId("onboarding-server-version");
+
+      expect(screen.getByTestId("onboarding-k8s-env")).toHaveValue("production");
+      expect(
+        screen.getByTestId("onboarding-k8s-env-scope-note"),
+      ).toHaveAttribute("data-mode", "slug");
+
+      createMachinePrincipalMock.mockResolvedValueOnce({
+        principal: {
+          id: 111,
+          name: "empty-env-k8s",
+          createdByUserId: 1,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        credential: {
+          id: 211,
+          machinePrincipalId: 111,
+          scopes: ["inventory:read", "inventory:ingest"],
+          expiresAt: "2027-01-21T03:00:00Z",
+          lastUsedAt: null,
+          revokedAt: null,
+          rotatedFromCredentialId: null,
+          createdAt: "2026-12-22T03:00:00Z",
+        },
+        secret: "chmp_empty_env_999",
+      });
+      await user.click(screen.getByTestId("onboarding-mint-token-btn"));
+      await waitFor(() =>
+        expect(createMachinePrincipalMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            scopes: ["inventory:read", "inventory:ingest"],
+          }),
+        ),
+      );
+    });
+
+    it("renders explicit loading/unavailable states instead of false/0 when summary is pending or fails, and preserves real false/0 once loaded", async () => {
+      const user = userEvent.setup();
+
+      // Case 0: summary is still pending -> shows loading/— instead of Off/0
+      getOnboardingSummaryMock.mockImplementationOnce(
+        () => new Promise(() => {}),
+      );
+      const pendingRender = renderWithProviders(<OnboardingWizardPage />);
+      expect(
+        screen.getByTestId("onboarding-summary-skeleton"),
+      ).toBeVisible();
+      await user.click(screen.getByTestId("onboarding-tab-observability"));
+      expect(
+        screen.getByTestId("onboarding-obs-metrics-status"),
+      ).toHaveAttribute("data-status", "loading");
+      expect(
+        screen.getByTestId("onboarding-obs-metrics-status"),
+      ).toHaveTextContent(enMessages.onboardingWizard.status.loading);
+      expect(
+        screen.getByTestId("onboarding-obs-alerts-count"),
+      ).toHaveTextContent("—");
+      await user.click(screen.getByTestId("onboarding-tab-localAi"));
+      expect(
+        screen.getByTestId("onboarding-local-ai-personal-tokens-badge"),
+      ).toHaveTextContent(
+        enMessages.onboardingWizard.tabs.localAi.personalTokensLoading,
+      );
+      pendingRender.unmount();
+
+      // Case 1: summary fails (HTTP 500)
+      getOnboardingSummaryMock.mockRejectedValueOnce(
+        new ApiError(500, "Internal server error", undefined, "internal_error"),
+      );
+
+      const { unmount } = renderWithProviders(<OnboardingWizardPage />);
+      await screen.findByTestId("onboarding-summary-error");
+
+      // Databases tab shows '—' unavailable badge, not 0
+      await user.click(screen.getByTestId("onboarding-tab-databases"));
+      expect(
+        screen.getByTestId("onboarding-db-count-databases"),
+      ).toHaveAttribute("data-status", "unavailable");
+      expect(
+        screen.getByTestId("onboarding-db-count-databases"),
+      ).toHaveTextContent("—");
+
+      // Observability tab shows unavailable, NOT Off or 0
+      await user.click(screen.getByTestId("onboarding-tab-observability"));
+      expect(
+        screen.getByTestId("onboarding-obs-metrics-status"),
+      ).toHaveAttribute("data-status", "unavailable");
+      expect(
+        screen.getByTestId("onboarding-obs-metrics-status"),
+      ).not.toHaveTextContent(enMessages.onboardingWizard.status.disabled);
+      expect(
+        screen.getByTestId("onboarding-obs-alerts-count"),
+      ).toHaveTextContent("—");
+      expect(
+        screen.getByTestId("onboarding-obs-alerts-count"),
+      ).not.toHaveTextContent("0");
+      expect(
+        screen.getByTestId("onboarding-obs-investigation-status"),
+      ).not.toHaveTextContent(enMessages.onboardingWizard.status.disabled);
+
+      // SSO & IM tab shows Unavailable / '—', NOT Not configured or 0
+      await user.click(screen.getByTestId("onboarding-tab-ssoIm"));
+      expect(
+        screen.getByTestId("onboarding-sso-badge-security"),
+      ).toHaveTextContent(enMessages.onboardingWizard.status.unavailable);
+      expect(
+        screen.getByTestId("onboarding-sso-badge-imCallbacks"),
+      ).toHaveTextContent("—");
+
+      // Local AI tab shows Unavailable, NOT Personal AI Tokens: Off
+      await user.click(screen.getByTestId("onboarding-tab-localAi"));
+      expect(
+        screen.getByTestId("onboarding-local-ai-personal-tokens-badge"),
+      ).toHaveTextContent(
+        enMessages.onboardingWizard.tabs.localAi.personalTokensUnavailable,
+      );
+      unmount();
+
+      // Case 2: summary resolves with real false and 0 values -> renders real Off / Not configured / 0
+      getOnboardingSummaryMock.mockResolvedValueOnce(
+        buildSampleSummary({
+          runtimeFlags: {
+            pgHttpEntries: false,
+            metricsEnabled: false,
+            deploymentInvestigation: false,
+            builtinScheduler: false,
+            personalQueryTokens: false,
+            catalogCollectorConfigured: false,
+            oidcConfigured: false,
+          },
+          assets: {
+            totalActiveResources: 0,
+            byOrigin: { manual: 0, k8s: 0, cloud: 0, host: 0, git: 0, other: 0 },
+            activeDatabaseInstances: 0,
+            readySqlQueryTargets: 0,
+            managedWorkbookEngines: 0,
+            enabledDiagnosticTargets: 0,
+          },
+          integrations: {
+            activeAlertIntegrations: 0,
+            activeImCallbacks: 0,
+            activeWebhooks: 0,
+            activeDdlRunners: 0,
+            activeMachinePrincipals: 0,
+            activeSchedules: 0,
+          },
+        }),
+      );
+      renderWithProviders(<OnboardingWizardPage />);
+      await screen.findByTestId("onboarding-server-version");
+
+      await user.click(screen.getByTestId("onboarding-tab-observability"));
+      expect(
+        screen.getByTestId("onboarding-obs-metrics-status"),
+      ).toHaveTextContent(enMessages.onboardingWizard.status.disabled);
+      expect(
+        screen.getByTestId("onboarding-obs-alerts-count"),
+      ).toHaveTextContent("0");
+
+      await user.click(screen.getByTestId("onboarding-tab-ssoIm"));
+      expect(
+        screen.getByTestId("onboarding-sso-badge-security"),
+      ).toHaveTextContent(enMessages.onboardingWizard.status.notConfigured);
+      expect(
+        screen.getByTestId("onboarding-sso-badge-imCallbacks"),
+      ).toHaveTextContent("0");
+
+      await user.click(screen.getByTestId("onboarding-tab-localAi"));
+      expect(
+        screen.getByTestId("onboarding-local-ai-personal-tokens-badge"),
+      ).toHaveTextContent(
+        enMessages.onboardingWizard.tabs.localAi.personalTokensOff,
       );
     });
 
@@ -676,8 +1420,17 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
           within(dbPanel).getByTestId("onboarding-db-link-piiDiscovery"),
         ).toHaveAttribute("href", "/databases/dictionary?tab=pii");
         expect(
+          within(dbPanel).getByTestId("onboarding-ddl-http-warning"),
+        ).toBeVisible();
+        expect(
           within(dbPanel).getByTestId("onboarding-ddl-runner-snippet"),
         ).toHaveTextContent("ghcr.io/fanduzi/controlhub-ddl-runner:v1.20.0");
+        expect(
+          within(dbPanel).getByTestId("onboarding-ddl-runner-snippet"),
+        ).toHaveTextContent("CONTROLHUB_URL=");
+        expect(
+          within(dbPanel).getByTestId("onboarding-ddl-runner-snippet"),
+        ).not.toHaveTextContent("CONTROLHUB_SERVER_URL=");
 
         // Tab 4: Prometheus & Alerts
         await user.click(screen.getByTestId("onboarding-tab-observability"));
@@ -745,12 +1498,12 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
       );
     });
 
-    it("generates hardened read-only Kubernetes YAML without secret/configmap access and safely quotes adversarial inputs", () => {
+    it("generates least-privilege read-only Kubernetes YAML, escapes $(VAR) in Container.args, and safely quotes adversarial inputs", () => {
       const yaml = buildK8sCollectorManifest({
         origin: "https://ch.corp.internal",
         namespace: 'ops"\n  injected: yes',
         schedule: "*/5 * * * *\nmalicious: true",
-        clusterName: "prod: #cluster [1]",
+        clusterName: "zone-$(HOSTNAME)",
         environment: "prod'$(whoami)",
         imageTag: "v1.20.0; rm -rf /",
         token: "chmp_tok\"en\nline2",
@@ -758,13 +1511,21 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
 
       // Invalid image tag falls back safely to v1.20.0
       expect(yaml).toContain('"ghcr.io/fanduzi/controlhub:v1.20.0"');
-      // Adversarial inputs stay safely quoted on single lines
+      // Adversarial inputs stay safely quoted on single lines and escape $ as $$ in Container.args
       expect(yaml).toContain('namespace: "ops\\"  injected: yes"');
       expect(yaml).toContain('schedule: "*/5 * * * *malicious: true"');
-      expect(yaml).toContain('"prod: #cluster [1]"');
-      expect(yaml).toContain('"prod\'$(whoami)"');
+      expect(yaml).toContain('"zone-$$(HOSTNAME)"');
+      expect(yaml).toContain('"prod\'$$(whoami)"');
+      expect(k8sArgYamlDoubleQuote("a$(B)$C")).toBe('"a$$(B)$$C"');
       expect(yaml).toContain('CONTROLHUB_COLLECTOR_TOKEN: "chmp_tok\\"enline2"');
-      // Never grants ClusterRole access to secrets or configmaps
+      // Least-privilege ClusterRole: strictly get/list on nodes, services, deployments, statefulsets, ingresses
+      expect(yaml).toContain('resources: ["nodes", "services"]');
+      expect(yaml).toContain('resources: ["deployments", "statefulsets"]');
+      expect(yaml).toContain('resources: ["ingresses"]');
+      expect(yaml).toContain('verbs: ["get", "list"]');
+      expect(yaml).not.toMatch(/resources:.*namespaces/i);
+      expect(yaml).not.toMatch(/resources:.*daemonsets/i);
+      expect(yaml).not.toMatch(/verbs:.*watch/i);
       expect(yaml).not.toMatch(/resources:.*secrets/i);
       expect(yaml).not.toMatch(/resources:.*configmaps/i);
       // Hardened pod securityContext
@@ -773,34 +1534,80 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
       expect(yaml).toContain("allowPrivilegeEscalation: false");
     });
 
-    it("generates safely quoted CLI snippets for Cloud, Host, Git, DDL Runner, Prometheus, and Local AI", () => {
+    it("generates safely quoted CLI, cron, systemd, Aliyun, DDL Runner, Prometheus, and checked Local AI snippets", () => {
       const aws = buildCloudHostSnippet({
         provider: "aws",
         origin: "https://ch.corp.internal",
         region: "us-east-1'; touch /tmp/pwn",
-        environment: "prod",
-        accountLabel: "main'acct",
+        environment: "1",
+        accountLabel: "/srv/100%team/$foo\"bar\\baz",
       });
       expect(aws.requiredScope).toBe("inventory:ingest");
+      expect(aws.requiredScopes).toEqual(["inventory:ingest"]);
       expect(aws.cliCommand).toContain(
         "--region 'us-east-1'\\''; touch /tmp/pwn'",
       );
-      expect(aws.cliCommand).toContain("--account-label 'main'\\''acct'");
+      expect(aws.scheduleSnippet).toContain(
+        '--account-label "/srv/100%%team/$$foo\\"bar\\\\baz"',
+      );
+      expect(systemdDoubleQuote('/srv/100%team/$foo"bar\\baz')).toBe(
+        '"/srv/100%%team/$$foo\\"bar\\\\baz"',
+      );
 
+      // Aliyun uses backend default ALIBABA_CLOUD_ACCESS_KEY_* env vars
+      const aliyun = buildCloudHostSnippet({
+        provider: "aliyun",
+        origin: "https://ch.corp.internal",
+        environment: "1",
+      });
+      expect(aliyun.cliCommand).toContain("ALIBABA_CLOUD_ACCESS_KEY_ID=");
+      expect(aliyun.cliCommand).toContain("ALIBABA_CLOUD_ACCESS_KEY_SECRET=");
+      expect(aliyun.cliCommand).not.toContain("ALICLOUD_ACCESS_KEY_");
+
+      // Non-numeric slug requires both inventory:read and inventory:ingest
+      const hostSlug = buildCloudHostSnippet({
+        provider: "host",
+        origin: "https://ch.corp.internal",
+        environment: "/srv/100%team/$foo",
+      });
+      expect(hostSlug.requiredScopes).toEqual([
+        "inventory:read",
+        "inventory:ingest",
+      ]);
+      expect(hostSlug.scheduleSnippet).toContain("'/srv/100\\%team/$foo'");
+
+      // Git catalog sync uses --ref HEAD and escapes % for /etc/cron.d
       const git = buildCloudHostSnippet({
         provider: "git",
         origin: "https://ch.corp.internal",
-        repoPath: "/srv/my'repo",
+        repoPath: "/srv/100%team/$foo",
       });
       expect(git.requiredScope).toBe("inventory:catalog-sync");
-      expect(git.cliCommand).toContain("--repo '/srv/my'\\''repo'");
+      expect(git.requiredScopes).toEqual(["inventory:catalog-sync"]);
+      expect(git.cliCommand).toContain("--repo '/srv/100%team/$foo'");
+      expect(git.cliCommand).toContain("--ref HEAD");
+      expect(git.cliCommand).not.toContain("--fetch-main");
+      expect(git.scheduleSnippet).toContain("--repo '/srv/100\\%team/$foo'");
+      expect(git.scheduleSnippet).toContain("--ref HEAD");
+      expect(git.scheduleSnippet).not.toContain("--fetch-main");
+      expect(cronEscapeCommand("echo '100%ok'")).toBe("echo '100\\%ok'");
 
+      // DDL Runner uses CONTROLHUB_URL, writable /tmp tmpfs, and WORK_DIR
       const ddl = buildDdlRunnerSnippet({
         origin: "https://ch.corp.internal",
         imageTag: "v1.20.0",
         runnerName: "runner'01",
       });
       expect(ddl).toContain("--name 'runner'\\''01'");
+      expect(ddl).toContain("--read-only");
+      expect(ddl).toContain("--tmpfs /tmp:rw,noexec,nosuid,size=64m");
+      expect(ddl).toContain(
+        "-e 'CONTROLHUB_URL=https://ch.corp.internal'",
+      );
+      expect(ddl).not.toContain("CONTROLHUB_SERVER_URL");
+      expect(ddl).toContain(
+        "-e 'CONTROLHUB_DDL_RUNNER_WORK_DIR=/tmp/ddl-runner-work'",
+      );
       expect(ddl).toContain("ghcr.io/fanduzi/controlhub-ddl-runner:v1.20.0");
 
       const prom = buildPrometheusScrapeYaml({
@@ -810,12 +1617,14 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
       expect(prom).toContain('scrape_interval: "15s\\"  evil: true"');
       expect(prom).toContain('- "ch.corp.internal:9443"');
 
+      // Local AI uses checked download (no bare curl | bash)
       const ai = buildLocalAiSnippets("https://ch.corp.internal");
       expect(ai.unixOneLiner).toBe(
-        "curl -fsSL 'https://ch.corp.internal/agent-bridge/install.sh' | bash",
+        `(tmp="$(mktemp)" && trap 'rm -f "$tmp"' EXIT && curl -fsSL 'https://ch.corp.internal/agent-bridge/install.sh' -o "$tmp" && [ -s "$tmp" ] && sh "$tmp")`,
       );
+      expect(ai.unixOneLiner).not.toContain("| bash");
       expect(ai.windowsOneLiner).toBe(
-        "irm 'https://ch.corp.internal/agent-bridge/install.ps1' | iex",
+        `$s = irm 'https://ch.corp.internal/agent-bridge/install.ps1'; if ([string]::IsNullOrWhiteSpace($s)) { throw 'Download failed' }; iex $s`,
       );
     });
   });

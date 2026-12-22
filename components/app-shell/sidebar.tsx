@@ -1,5 +1,6 @@
 "use client";
 
+import { useId } from "react";
 import Link from "@/lib/link";
 import { useSearchParams } from "@/lib/router";
 import { useTranslations } from "use-intl";
@@ -36,6 +37,7 @@ export function Sidebar({
   onNavigate,
 }: SidebarProps) {
   const t = useTranslations();
+  const sidebarId = useId();
   const searchParams = useSearchParams();
   const isAdmin = useAdminRole();
   const pendingApprovals = useOptionalPendingApprovals();
@@ -111,7 +113,7 @@ export function Sidebar({
         <div className={cn("flex flex-col", collapsed ? "gap-2" : "gap-2")}>
           {visibleGroups.map((group, groupIndex) => {
             const isExpanded = collapsed || isGroupExpanded(group);
-            const panelId = `sidebar-nav-group-${group.id}`;
+            const panelId = `${sidebarId}-sidebar-nav-group-${group.id}`;
             const groupBadgeCount = group.items.reduce(
               (sum, item) => sum + getItemBadgeCount(item.id),
               0,

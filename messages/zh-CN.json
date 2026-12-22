@@ -10216,7 +10216,9 @@
       "enabled": "已启用",
       "disabled": "未开启",
       "configured": "已配置",
-      "notConfigured": "未配置"
+      "notConfigured": "未配置",
+      "loading": "加载中...",
+      "unavailable": "暂不可用"
     },
     "runtimeFlags": {
       "pgHttpEntries": "PG HTTP 入口",
@@ -10267,7 +10269,16 @@
       "title": "分场景引导接入配置",
       "description": "自定义集群、区域与环境参数，实时生成适配当前 ControlHub 地址的安全清单与 CLI 命令。",
       "originLabel": "服务端地址",
+      "resetOrigin": "恢复当前服务地址",
       "tabsAriaLabel": "企业接入向导页签"
+    },
+    "environmentField": {
+      "selectPlaceholder": "选择目标环境",
+      "customOption": "自定义 ID 或 Slug...",
+      "customPlaceholder": "数字 ID（如 1）或环境 Slug",
+      "numericSingleScopeHint": "使用数字环境 ID #{id} 可跳过 GET /environments 查询，仅需单一 inventory:ingest 作用域。",
+      "slugDualScopeHint": "非数字环境 Slug 需调用 GET /environments 解析，因此签发的采集令牌将同时请求 inventory:read 与 inventory:ingest。选择数字环境 ID 可保持单一 inventory:ingest 作用域。",
+      "noEnvironmentsHint": "暂未加载到工作区环境。输入正整数环境 ID 可保持单一 inventory:ingest 作用域，输入 Slug 则会请求 inventory:read + inventory:ingest。"
     },
     "tokenMint": {
       "title": "一键签发最小权限采集令牌（可选）",
@@ -10277,8 +10288,14 @@
       "createButton": "签发限定令牌",
       "creating": "签发中...",
       "oneTimeTitle": "已为 {name} 签发一次性令牌",
-      "injectedHint": "已自动填入下方匹配作用域的配置片段。请立即复制或下发；清除令牌或离开页面后将无法再次查看。",
+      "injectedHint": "已自动填入下方当前集成的配置片段。请立即复制或下发；清除、切换页签或离开页面后将无法再次查看。",
       "scopeMismatchHint": "当前内存中的令牌作用域为 {mintedScope}，而当前配置需要 {requiredScope}。请重新签发匹配作用域的令牌或先清除当前令牌。",
+      "originMismatchHint": "此处签发的令牌仅属于当前服务端（{issuingOrigin}），绝不会注入指向 {targetOrigin} 的配置片段。当前片段将继续保留占位符，请前往 {targetOrigin} 打开接入向导签发令牌。",
+      "originInvalidHint": "请输入与当前 ControlHub 服务端（{issuingOrigin}）一致的有效 http(s):// 地址后再签发令牌。当前片段将回退为示例地址与占位符。",
+      "catalogBindingTitle": "在 ControlHub 服务端绑定主体 ID #{principalId}",
+      "catalogBindingHint": "请在服务端配置以下环境变量并重启 ControlHub，以允许 /admin/catalog/scans 接收该主体上报：",
+      "catalogAlreadyConfiguredHint": "当前服务端已配置目录采集主体。您可以更新 CONTROLHUB_CATALOG_COLLECTOR_ID={principalId} 以切换到新主体，或前往「机器主体」直接轮换既有主体的凭据。",
+      "managePrincipalsLink": "打开机器主体",
       "expiresAt": "到期时间：{time}",
       "copyToken": "复制令牌",
       "clearToken": "清除令牌"
@@ -10315,7 +10332,10 @@
         "cliTitle": "单次采集验证命令",
         "cliDescription": "通过环境变量传入只读凭据，绝不将任何密钥写入命令行参数。",
         "scheduleTitle": "定时巡检 Cron / systemd 配置",
-        "scheduleDescription": "建议将令牌保存在仅 root 可读的 0600 环境文件中，每 15 分钟增量上报一次。"
+        "scheduleDescription": "建议将令牌保存在仅 root 可读的 0600 环境文件中，每 15 分钟增量上报一次。",
+        "gitLocalRefHint": "默认扫描本地检出仓库的已提交版本（--ref HEAD）。仅在需要显式拉取上游 main 分支时，再将 --ref HEAD 替换为 --fetch-main。",
+        "gitHttpWarning": "除回环测试模式外，controlhub-catalog-sync 要求 CONTROLHUB_CATALOG_URL 使用 https://。正式部署前请将服务端地址切换为 HTTPS。",
+        "gitExistingPrincipalHint": "当前服务端已配置 Git 服务目录采集主体，您也可以直接在「机器主体」中轮换其凭据，无需重新修改 CONTROLHUB_CATALOG_COLLECTOR_ID。"
       },
       "databases": {
         "label": "数据库与 DDL Runner",
@@ -10349,7 +10369,8 @@
         },
         "runnerNameLabel": "DDL Runner 容器名称",
         "ddlRunnerTitle": "外部 controlhub-ddl-runner 部署命令",
-        "ddlRunnerDescription": "先在「受控 SQL 执行」页面注册执行器并获取一次性 chdr_* 令牌，再以只读加固容器启动。"
+        "ddlRunnerDescription": "先在「受控 SQL 执行」页面注册执行器并获取一次性 chdr_* 令牌，再以只读加固容器启动。",
+        "ddlHttpWarning": "controlhub-ddl-runner 默认拒绝明文 http:// CONTROLHUB_URL（除非本地开发显式开启 --allow-insecure-local-dev）。常规部署请使用 https:// 服务端地址。"
       },
       "observability": {
         "label": "Prometheus 与告警",
@@ -10394,6 +10415,8 @@
         "byoaDescription": "通过仅监听本机回环地址的 Agent Bridge 连接 Claude Code / Codex，或签发个人只读 MCP 令牌。",
         "personalTokensOn": "个人 AI 令牌：已开启",
         "personalTokensOff": "个人 AI 令牌：未开启",
+        "personalTokensLoading": "个人 AI 令牌：加载中...",
+        "personalTokensUnavailable": "个人 AI 令牌：暂不可用",
         "openAiSettings": "打开本地 AI 设置",
         "manageMcpTokens": "管理个人 AI 令牌",
         "unixTitle": "macOS / Linux 一键安装命令",

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   InstallerInputError,
+  buildCheckedUnixInstallOneLiner,
   buildInstallOneLiner,
   buildInstallerDownloadPayload,
   generateClientPairingCode,
@@ -156,6 +157,25 @@ describe("agent-bridge-installer", () => {
       }
       expect(emptyStatus).toBe(1);
       expect(emptyStdout).not.toContain("Done!");
+
+      // Case 3: unpaired checked Unix one-liner also propagates curl status 22 (never masks as 0)
+      writeFileSync(curlStub, "#!/bin/sh\nexit 22\n", "utf8");
+      chmodSync(curlStub, 0o755);
+      const oneLiner = buildCheckedUnixInstallOneLiner(
+        "http://127.0.0.1:8080/agent-bridge/install.sh",
+      );
+      let oneLinerStatus = 0;
+      try {
+        execFileSync("/bin/sh", ["-c", oneLiner], {
+          env: {
+            PATH: `${workdir}:/usr/bin:/bin`,
+          },
+          encoding: "utf8",
+        });
+      } catch (err) {
+        oneLinerStatus = (err as { status?: number }).status ?? 0;
+      }
+      expect(oneLinerStatus).toBe(22);
     } finally {
       rmSync(workdir, { recursive: true, force: true });
     }

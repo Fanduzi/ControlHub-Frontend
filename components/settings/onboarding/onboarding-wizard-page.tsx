@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   BellRing,
   Bot,
@@ -36,10 +37,13 @@ import {
   buildK8sCollectorManifest,
   buildLocalAiSnippets,
   buildPrometheusScrapeYaml,
+  DEFAULT_ONBOARDING_ORIGIN,
   defaultImageTagFromVersion,
   defaultRegionForProvider,
-  normalizeOnboardingOrigin,
-  requiredScopeForCloudProvider,
+  isPlainHttpOrigin,
+  isPositiveNumericEnvironmentId,
+  parseValidOnboardingOrigin,
+  requiredScopesForCollector,
   type CloudHostProvider,
   type OnboardingMintScope,
 } from "@/components/settings/onboarding/onboarding-snippets";
@@ -75,6 +79,7 @@ import {
   getOnboardingSummary,
   onboardingQueryKeys,
 } from "@/services/onboarding";
+import { listEnvironments } from "@/services/settings";
 import type { OnboardingRuntimeFlags } from "@/types/onboarding";
 
 type OnboardingTabId =
@@ -85,12 +90,29 @@ type OnboardingTabId =
   | "ssoIm"
   | "localAi";
 
+type MintableTabId = "k8s" | "cloudHost";
+
 type MintedScopedToken = {
+  tab: MintableTabId;
+  provider: CloudHostProvider | null;
+  origin: string;
+  principalId: number;
   principalName: string;
+  scopes: readonly OnboardingMintScope[];
   secret: string;
-  scope: OnboardingMintScope;
   expiresAt: string;
 };
+
+const CUSTOM_ENV_VALUE = "__custom__" as const;
+
+function scopesEqual(
+  a: readonly OnboardingMintScope[],
+  b: readonly OnboardingMintScope[],
+): boolean {
+  return (
+    a.length === b.length && a.every((scope, index) => scope === b[index])
+  );
+}
 
 const RUNTIME_FLAG_KEYS: readonly (keyof OnboardingRuntimeFlags)[] = [
   "pgHttpEntries",
@@ -207,21 +229,31 @@ export function OnboardingWizardPage() {
 
   const [activeTab, setActiveTab] = useState<OnboardingTabId>("k8s");
 
-  // Shared server origin (defaults to current browser origin)
-  const defaultOrigin = useMemo(() => {
+  // Trusted issuing origin of the current ControlHub browser session
+  const issuingOrigin = useMemo(() => {
     if (typeof window !== "undefined" && window.location?.origin) {
-      return normalizeOnboardingOrigin(window.location.origin);
+      return parseValidOnboardingOrigin(window.location.origin);
     }
-    return normalizeOnboardingOrigin();
+    return null;
   }, []);
   const [customOrigin, setCustomOrigin] = useState<string | null>(null);
-  const origin = customOrigin ?? defaultOrigin;
+  const originInput =
+    customOrigin ?? issuingOrigin ?? DEFAULT_ONBOARDING_ORIGIN;
+  const parsedOrigin = parseValidOnboardingOrigin(originInput);
+  const effectiveOrigin = parsedOrigin ?? DEFAULT_ONBOARDING_ORIGIN;
+  const isOriginValid = parsedOrigin !== null;
+  const isOriginMatchingIssuer =
+    issuingOrigin !== null &&
+    parsedOrigin !== null &&
+    parsedOrigin === issuingOrigin;
+  const isHttpOrigin = isPlainHttpOrigin(effectiveOrigin);
 
   // Kubernetes tab fields
   const [k8sNamespace, setK8sNamespace] = useState("controlhub-system");
   const [k8sSchedule, setK8sSchedule] = useState("*/15 * * * *");
   const [k8sClusterName, setK8sClusterName] = useState("prod-k8s-01");
-  const [k8sEnvironment, setK8sEnvironment] = useState("production");
+  const [k8sEnvChoice, setK8sEnvChoice] = useState<string | null>(null);
+  const [k8sCustomEnv, setK8sCustomEnv] = useState("production");
   const [customImageTag, setCustomImageTag] = useState<string | null>(null);
 
   // Cloud & Host tab fields
@@ -229,7 +261,8 @@ export function OnboardingWizardPage() {
   const [cloudRegion, setCloudRegion] = useState(
     defaultRegionForProvider("aws"),
   );
-  const [cloudEnvironment, setCloudEnvironment] = useState("production");
+  const [cloudEnvChoice, setCloudEnvChoice] = useState<string | null>(null);
+  const [cloudCustomEnv, setCloudCustomEnv] = useState("production");
   const [cloudAccountLabel, setCloudAccountLabel] = useState("prod-main");
   const [gitRepoPath, setGitRepoPath] = useState("/srv/controlhub-catalog");
 
@@ -238,24 +271,35 @@ export function OnboardingWizardPage() {
   const [scrapeInterval, setScrapeInterval] = useState("30s");
 
   // Ephemeral in-memory scoped machine principal secret (NEVER persisted!)
+  const mintRequestSeqRef = useRef(0);
   const [mintedToken, setMintedToken] = useState<MintedScopedToken | null>(
     null,
   );
   const [mintPrincipalName, setMintPrincipalName] = useState("");
-  const [mintingScope, setMintingScope] =
-    useState<OnboardingMintScope | null>(null);
+  const [minting, setMinting] = useState(false);
   const [mintError, setMintError] = useState<string | null>(null);
   const [tokenCopied, setTokenCopied] = useState(false);
   const tokenCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     return () => {
+      mintRequestSeqRef.current += 1;
       if (tokenCopyTimerRef.current) {
         clearTimeout(tokenCopyTimerRef.current);
         tokenCopyTimerRef.current = null;
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (isAdmin !== true) {
+      mintRequestSeqRef.current += 1;
+      setMintedToken(null);
+      setMinting(false);
+      setMintError(null);
+      setTokenCopied(false);
+    }
+  }, [isAdmin]);
 
   const summaryQuery = useQuery({
     queryKey: onboardingQueryKeys.summary(),
@@ -264,25 +308,92 @@ export function OnboardingWizardPage() {
     retry: false,
   });
 
+  const environmentsQuery = useQuery({
+    queryKey: onboardingQueryKeys.environments(),
+    queryFn: () => listEnvironments(),
+    enabled: isAdmin === true,
+    retry: false,
+  });
+
   const summary = summaryQuery.data;
+  const summaryStatus: "ready" | "loading" | "unavailable" = summary
+    ? "ready"
+    : summaryQuery.isPending
+      ? "loading"
+      : "unavailable";
+
+  const environments = useMemo(
+    () => environmentsQuery.data ?? [],
+    [environmentsQuery.data],
+  );
+  const defaultEnvironmentId = useMemo(() => {
+    if (environments.length === 0) return null;
+    const preferred =
+      environments.find(
+        (env) =>
+          env.tier === "production" ||
+          env.slug.toLowerCase() === "prod" ||
+          env.slug.toLowerCase() === "production",
+      ) ?? environments[0];
+    return String(preferred.id);
+  }, [environments]);
+
+  const k8sEnvSelectValue =
+    environments.length > 0
+      ? (k8sEnvChoice ?? defaultEnvironmentId ?? CUSTOM_ENV_VALUE)
+      : CUSTOM_ENV_VALUE;
+  const k8sEnvironment =
+    k8sEnvSelectValue === CUSTOM_ENV_VALUE ? k8sCustomEnv : k8sEnvSelectValue;
+
+  const cloudEnvSelectValue =
+    environments.length > 0
+      ? (cloudEnvChoice ?? defaultEnvironmentId ?? CUSTOM_ENV_VALUE)
+      : CUSTOM_ENV_VALUE;
+  const cloudEnvironment =
+    cloudEnvSelectValue === CUSTOM_ENV_VALUE
+      ? cloudCustomEnv
+      : cloudEnvSelectValue;
+
   const defaultImageTag = defaultImageTagFromVersion(summary?.serverVersion);
   const effectiveImageTag = customImageTag ?? defaultImageTag;
 
+  const k8sRequiredScopes = useMemo(
+    () => requiredScopesForCollector("k8s", k8sEnvironment),
+    [k8sEnvironment],
+  );
+  const cloudRequiredScopes = useMemo(
+    () => requiredScopesForCollector(cloudProvider, cloudEnvironment),
+    [cloudProvider, cloudEnvironment],
+  );
+
   const activeK8sToken =
-    mintedToken && mintedToken.scope === "inventory:ingest"
+    isAdmin === true &&
+    isOriginMatchingIssuer &&
+    issuingOrigin !== null &&
+    mintedToken !== null &&
+    mintedToken.tab === "k8s" &&
+    mintedToken.provider === null &&
+    mintedToken.origin === issuingOrigin &&
+    scopesEqual(mintedToken.scopes, k8sRequiredScopes)
       ? mintedToken.secret
       : null;
 
-  const cloudRequiredScope = requiredScopeForCloudProvider(cloudProvider);
   const activeCloudToken =
-    mintedToken && mintedToken.scope === cloudRequiredScope
+    isAdmin === true &&
+    isOriginMatchingIssuer &&
+    issuingOrigin !== null &&
+    mintedToken !== null &&
+    mintedToken.tab === "cloudHost" &&
+    mintedToken.provider === cloudProvider &&
+    mintedToken.origin === issuingOrigin &&
+    scopesEqual(mintedToken.scopes, cloudRequiredScopes)
       ? mintedToken.secret
       : null;
 
   const k8sManifest = useMemo(
     () =>
       buildK8sCollectorManifest({
-        origin,
+        origin: effectiveOrigin,
         namespace: k8sNamespace,
         schedule: k8sSchedule,
         clusterName: k8sClusterName,
@@ -291,7 +402,7 @@ export function OnboardingWizardPage() {
         token: activeK8sToken,
       }),
     [
-      origin,
+      effectiveOrigin,
       k8sNamespace,
       k8sSchedule,
       k8sClusterName,
@@ -305,7 +416,7 @@ export function OnboardingWizardPage() {
     () =>
       buildCloudHostSnippet({
         provider: cloudProvider,
-        origin,
+        origin: effectiveOrigin,
         region: cloudRegion,
         environment: cloudEnvironment,
         accountLabel: cloudAccountLabel,
@@ -314,7 +425,7 @@ export function OnboardingWizardPage() {
       }),
     [
       cloudProvider,
-      origin,
+      effectiveOrigin,
       cloudRegion,
       cloudEnvironment,
       cloudAccountLabel,
@@ -326,68 +437,168 @@ export function OnboardingWizardPage() {
   const ddlRunnerSnippet = useMemo(
     () =>
       buildDdlRunnerSnippet({
-        origin,
+        origin: effectiveOrigin,
         imageTag: effectiveImageTag,
         runnerName: ddlRunnerName,
       }),
-    [origin, effectiveImageTag, ddlRunnerName],
+    [effectiveOrigin, effectiveImageTag, ddlRunnerName],
   );
 
   const prometheusYaml = useMemo(
     () =>
       buildPrometheusScrapeYaml({
-        origin,
+        origin: effectiveOrigin,
         scrapeInterval,
       }),
-    [origin, scrapeInterval],
+    [effectiveOrigin, scrapeInterval],
   );
 
   const deploymentInvestigationEnv = useMemo(
-    () => buildDeploymentInvestigationEnvSnippet(origin),
-    [origin],
+    () => buildDeploymentInvestigationEnvSnippet(effectiveOrigin),
+    [effectiveOrigin],
   );
 
-  const localAiSnippets = useMemo(() => buildLocalAiSnippets(origin), [origin]);
+  const localAiSnippets = useMemo(
+    () => buildLocalAiSnippets(effectiveOrigin),
+    [effectiveOrigin],
+  );
+
+  function invalidateMintState() {
+    mintRequestSeqRef.current += 1;
+    setMintedToken(null);
+    setMinting(false);
+    setMintError(null);
+    setTokenCopied(false);
+  }
+
+  function handleTabChange(nextTab: OnboardingTabId) {
+    if (nextTab === activeTab) return;
+    invalidateMintState();
+    setActiveTab(nextTab);
+  }
+
+  function handleOriginChange(nextValue: string) {
+    setCustomOrigin(nextValue);
+    invalidateMintState();
+  }
+
+  function handleResetOrigin() {
+    setCustomOrigin(null);
+    invalidateMintState();
+  }
 
   function handleProviderChange(nextProvider: CloudHostProvider) {
+    if (nextProvider !== cloudProvider) {
+      invalidateMintState();
+    }
     setCloudProvider(nextProvider);
     const nextRegion = defaultRegionForProvider(nextProvider);
     if (nextRegion) {
       setCloudRegion(nextRegion);
     }
-    setMintError(null);
+  }
+
+  function handleK8sEnvChoiceChange(nextChoice: string) {
+    const nextEnv =
+      nextChoice === CUSTOM_ENV_VALUE ? k8sCustomEnv : nextChoice;
+    if (
+      !scopesEqual(
+        requiredScopesForCollector("k8s", nextEnv),
+        k8sRequiredScopes,
+      )
+    ) {
+      invalidateMintState();
+    }
+    setK8sEnvChoice(nextChoice);
+  }
+
+  function handleK8sCustomEnvChange(nextValue: string) {
+    if (
+      !scopesEqual(
+        requiredScopesForCollector("k8s", nextValue),
+        k8sRequiredScopes,
+      )
+    ) {
+      invalidateMintState();
+    }
+    setK8sCustomEnv(nextValue);
+  }
+
+  function handleCloudEnvChoiceChange(nextChoice: string) {
+    const nextEnv =
+      nextChoice === CUSTOM_ENV_VALUE ? cloudCustomEnv : nextChoice;
+    if (
+      !scopesEqual(
+        requiredScopesForCollector(cloudProvider, nextEnv),
+        cloudRequiredScopes,
+      )
+    ) {
+      invalidateMintState();
+    }
+    setCloudEnvChoice(nextChoice);
+  }
+
+  function handleCloudCustomEnvChange(nextValue: string) {
+    if (
+      !scopesEqual(
+        requiredScopesForCollector(cloudProvider, nextValue),
+        cloudRequiredScopes,
+      )
+    ) {
+      invalidateMintState();
+    }
+    setCloudCustomEnv(nextValue);
   }
 
   async function handleMintScopedToken(
-    scope: OnboardingMintScope,
+    tab: MintableTabId,
+    provider: CloudHostProvider | null,
+    scopes: readonly OnboardingMintScope[],
     defaultPrefix: string,
   ) {
-    if (mintingScope !== null) return;
+    if (
+      isAdmin !== true ||
+      !isOriginMatchingIssuer ||
+      issuingOrigin === null ||
+      minting
+    ) {
+      return;
+    }
+    const requestSeq = mintRequestSeqRef.current + 1;
+    mintRequestSeqRef.current = requestSeq;
     setMintError(null);
-    setMintingScope(scope);
+    setMinting(true);
     const suffix = Date.now().toString(36).slice(-5);
     const requestedName =
       mintPrincipalName.trim() || `${defaultPrefix}-${suffix}`;
     try {
       const issued = await createMachinePrincipal({
         name: requestedName,
-        scopes: [scope],
+        scopes: [...scopes],
       });
+      if (mintRequestSeqRef.current !== requestSeq) return;
       setMintedToken({
+        tab,
+        provider,
+        origin: issuingOrigin,
+        principalId: issued.principal.id,
         principalName: issued.principal.name,
+        scopes: [...scopes],
         secret: issued.secret,
-        scope,
         expiresAt: issued.credential.expiresAt,
       });
       setTokenCopied(false);
     } catch (err) {
+      if (mintRequestSeqRef.current !== requestSeq) return;
       setMintError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setMintingScope(null);
+      if (mintRequestSeqRef.current === requestSeq) {
+        setMinting(false);
+      }
     }
   }
 
@@ -402,31 +613,172 @@ export function OnboardingWizardPage() {
   }
 
   function handleClearMintedToken() {
-    setMintedToken(null);
-    setTokenCopied(false);
-    setMintError(null);
+    invalidateMintState();
+  }
+
+  function renderEnvironmentSelector(params: {
+    prefix: "k8s" | "cloud";
+    label: string;
+    selectValue: string;
+    customValue: string;
+    onSelectChange: (nextChoice: string) => void;
+    onCustomChange: (nextValue: string) => void;
+  }) {
+    const {
+      prefix,
+      label,
+      selectValue,
+      customValue,
+      onSelectChange,
+      onCustomChange,
+    } = params;
+    const selectedEnv = environments.find(
+      (env) => String(env.id) === selectValue,
+    );
+    const inputId = `onboarding-${prefix}-env`;
+
+    return (
+      <div className="space-y-1">
+        <label htmlFor={inputId} className="text-xs font-medium text-foreground">
+          {label}
+        </label>
+        {environments.length > 0 ? (
+          <div className="space-y-1.5">
+            <Select
+              value={selectValue}
+              onValueChange={(value) => {
+                if (value) {
+                  onSelectChange(value);
+                }
+              }}
+            >
+              <SelectTrigger
+                id={selectValue === CUSTOM_ENV_VALUE ? undefined : inputId}
+                data-testid={`onboarding-${prefix}-env-select`}
+                className="h-8 w-full text-xs"
+              >
+                <SelectValue placeholder={t("environmentField.selectPlaceholder")}>
+                  {selectValue === CUSTOM_ENV_VALUE
+                    ? t("environmentField.customOption")
+                    : selectedEnv
+                      ? `${selectedEnv.name} (#${selectedEnv.id})`
+                      : selectValue}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {environments.map((env) => (
+                  <SelectItem
+                    key={env.id}
+                    value={String(env.id)}
+                    data-testid={`onboarding-${prefix}-env-option-${env.id}`}
+                  >
+                    {env.name} ({env.slug} · #{env.id})
+                  </SelectItem>
+                ))}
+                <SelectItem
+                  value={CUSTOM_ENV_VALUE}
+                  data-testid={`onboarding-${prefix}-env-option-custom`}
+                >
+                  {t("environmentField.customOption")}
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            {selectValue === CUSTOM_ENV_VALUE ? (
+              <Input
+                id={inputId}
+                data-testid={`onboarding-${prefix}-env`}
+                value={customValue}
+                onChange={(e) => onCustomChange(e.target.value)}
+                placeholder={t("environmentField.customPlaceholder")}
+                className="h-8 font-mono text-xs"
+              />
+            ) : null}
+          </div>
+        ) : (
+          <Input
+            id={inputId}
+            data-testid={`onboarding-${prefix}-env`}
+            value={customValue}
+            onChange={(e) => onCustomChange(e.target.value)}
+            placeholder={t("environmentField.customPlaceholder")}
+            className="h-8 font-mono text-xs"
+          />
+        )}
+      </div>
+    );
+  }
+
+  function renderEnvironmentScopeHint(
+    prefix: "k8s" | "cloud",
+    environmentValue: string,
+  ) {
+    const isNumeric = isPositiveNumericEnvironmentId(environmentValue);
+    if (isNumeric) {
+      return (
+        <p
+          data-testid={`onboarding-${prefix}-env-scope-note`}
+          data-mode="numeric"
+          className="text-xs text-muted-foreground"
+        >
+          {t("environmentField.numericSingleScopeHint", {
+            id: environmentValue.trim(),
+          })}
+        </p>
+      );
+    }
+    return (
+      <div
+        data-testid={`onboarding-${prefix}-env-scope-note`}
+        data-mode="slug"
+        className="flex items-start gap-2 rounded-md border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200"
+      >
+        <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+        <p>
+          {environments.length === 0
+            ? t("environmentField.noEnvironmentsHint")
+            : t("environmentField.slugDualScopeHint")}
+        </p>
+      </div>
+    );
   }
 
   function renderScopedTokenBar(
-    requiredScope: OnboardingMintScope,
+    tab: MintableTabId,
+    provider: CloudHostProvider | null,
+    requiredScopes: readonly OnboardingMintScope[],
     defaultPrefix: string,
   ) {
-    const scopeMatches = mintedToken?.scope === requiredScope;
-    const isMinting = mintingScope === requiredScope;
+    const matchingMintedToken =
+      mintedToken !== null &&
+      isOriginMatchingIssuer &&
+      issuingOrigin !== null &&
+      mintedToken.tab === tab &&
+      mintedToken.provider === provider &&
+      mintedToken.origin === issuingOrigin &&
+      scopesEqual(mintedToken.scopes, requiredScopes)
+        ? mintedToken
+        : null;
+    const isCatalogSync = requiredScopes.includes("inventory:catalog-sync");
 
     return (
       <div
-        data-testid={`onboarding-token-bar-${requiredScope}`}
+        data-testid={`onboarding-token-bar-${requiredScopes.join("+")}`}
         className="space-y-3 rounded-lg border border-border bg-background/80 p-3.5"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0 space-y-0.5">
-            <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+            <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-foreground">
               <KeyRound className="size-4 text-primary" aria-hidden="true" />
               {t("tokenMint.title")}
-              <Badge variant="outline" className="font-mono text-[10px]">
-                {requiredScope}
-              </Badge>
+              {requiredScopes.map((scope) => (
+                <Badge
+                  key={scope}
+                  variant="outline"
+                  className="font-mono text-[10px]"
+                >
+                  {scope}
+                </Badge>
+              ))}
             </p>
             <p className="text-xs text-muted-foreground">
               {t("tokenMint.description")}
@@ -441,22 +793,64 @@ export function OnboardingWizardPage() {
               })}
               aria-label={t("tokenMint.nameLabel")}
               data-testid="onboarding-token-name-input"
+              disabled={!isOriginMatchingIssuer}
               className="h-8 w-48 text-xs"
             />
             <Button
               type="button"
               size="sm"
-              disabled={mintingScope !== null}
+              disabled={minting || !isOriginMatchingIssuer}
               data-testid="onboarding-mint-token-btn"
               onClick={() =>
-                void handleMintScopedToken(requiredScope, defaultPrefix)
+                void handleMintScopedToken(
+                  tab,
+                  provider,
+                  requiredScopes,
+                  defaultPrefix,
+                )
               }
             >
               <KeyRound className="mr-1.5 size-3.5" aria-hidden="true" />
-              {isMinting ? t("tokenMint.creating") : t("tokenMint.createButton")}
+              {minting ? t("tokenMint.creating") : t("tokenMint.createButton")}
             </Button>
           </div>
         </div>
+
+        {!isOriginMatchingIssuer ? (
+          <div
+            data-testid="onboarding-origin-mismatch-note"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200"
+          >
+            <div className="flex items-start gap-2">
+              <AlertTriangle
+                className="mt-0.5 size-3.5 shrink-0"
+                aria-hidden="true"
+              />
+              <span>
+                {!isOriginValid
+                  ? t("tokenMint.originInvalidHint", {
+                      issuingOrigin: issuingOrigin ?? DEFAULT_ONBOARDING_ORIGIN,
+                    })
+                  : t("tokenMint.originMismatchHint", {
+                      issuingOrigin: issuingOrigin ?? DEFAULT_ONBOARDING_ORIGIN,
+                      targetOrigin: parsedOrigin,
+                    })}
+              </span>
+            </div>
+            {issuingOrigin ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="onboarding-reset-origin-btn"
+                onClick={handleResetOrigin}
+                className="h-7 shrink-0 text-xs"
+              >
+                {t("wizard.resetOrigin")}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
 
         {mintError ? (
           <p
@@ -468,7 +862,7 @@ export function OnboardingWizardPage() {
           </p>
         ) : null}
 
-        {mintedToken ? (
+        {matchingMintedToken ? (
           <div
             data-testid="onboarding-minted-token-banner"
             className="space-y-2 rounded-md border border-amber-500/45 bg-amber-500/10 p-3 text-xs text-amber-950 dark:text-amber-200"
@@ -482,20 +876,13 @@ export function OnboardingWizardPage() {
                 <div className="space-y-0.5">
                   <p className="font-semibold">
                     {t("tokenMint.oneTimeTitle", {
-                      name: mintedToken.principalName,
+                      name: matchingMintedToken.principalName,
                     })}
                   </p>
-                  <p className="opacity-90">
-                    {scopeMatches
-                      ? t("tokenMint.injectedHint")
-                      : t("tokenMint.scopeMismatchHint", {
-                          mintedScope: mintedToken.scope,
-                          requiredScope,
-                        })}
-                  </p>
+                  <p className="opacity-90">{t("tokenMint.injectedHint")}</p>
                   <p className="text-[11px] opacity-80">
                     {t("tokenMint.expiresAt", {
-                      time: formatDateTime(mintedToken.expiresAt, locale),
+                      time: formatDateTime(matchingMintedToken.expiresAt, locale),
                     })}
                   </p>
                 </div>
@@ -533,8 +920,40 @@ export function OnboardingWizardPage() {
               data-testid="onboarding-minted-token-secret"
               className="block break-all rounded border border-amber-500/30 bg-background/80 px-2.5 py-1.5 font-mono text-[11px] text-foreground select-all"
             >
-              {mintedToken.secret}
+              {matchingMintedToken.secret}
             </code>
+
+            {isCatalogSync ? (
+              <div
+                data-testid="onboarding-catalog-principal-binding"
+                className="space-y-1.5 rounded border border-amber-500/35 bg-background/85 p-2.5 text-foreground"
+              >
+                <p className="font-semibold">
+                  {t("tokenMint.catalogBindingTitle", {
+                    principalId: matchingMintedToken.principalId,
+                  })}
+                </p>
+                <p className="text-muted-foreground">
+                  {t("tokenMint.catalogBindingHint")}
+                </p>
+                <code className="block rounded border border-border bg-muted/40 px-2 py-1 font-mono text-[11px] select-all">
+                  {`CONTROLHUB_CATALOG_COLLECTOR_ID=${matchingMintedToken.principalId}`}
+                </code>
+                {summary?.runtimeFlags.catalogCollectorConfigured ? (
+                  <p className="text-muted-foreground">
+                    {t("tokenMint.catalogAlreadyConfiguredHint", {
+                      principalId: matchingMintedToken.principalId,
+                    })}{" "}
+                    <Link
+                      href="/settings/machine-principals"
+                      className="font-medium text-primary underline-offset-2 hover:underline"
+                    >
+                      {t("tokenMint.managePrincipalsLink")}
+                    </Link>
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>
@@ -773,7 +1192,7 @@ export function OnboardingWizardPage() {
                         </p>
                       </div>
                     ))}
-                    {(summary.assets.byOrigin.other ?? 0) > 0 ? (
+                    {summary.assets.byOrigin.other > 0 ? (
                       <div className="rounded-md border border-border bg-muted/25 px-2.5 py-1.5">
                         <p className="text-[11px] text-muted-foreground">
                           {t("overview.assetsCard.origins.other")}
@@ -896,8 +1315,8 @@ export function OnboardingWizardPage() {
             <Input
               id="onboarding-origin-input"
               data-testid="onboarding-origin-input"
-              value={origin}
-              onChange={(e) => setCustomOrigin(e.target.value)}
+              value={originInput}
+              onChange={(e) => handleOriginChange(e.target.value)}
               placeholder="https://controlhub.example.com"
               className="h-8 w-56 font-mono text-xs sm:w-64"
             />
@@ -920,7 +1339,7 @@ export function OnboardingWizardPage() {
                   role="tab"
                   aria-selected={selected}
                   data-testid={`onboarding-tab-${tab.id}`}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => handleTabChange(tab.id)}
                   className={cn(
                     "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium transition-colors",
                     selected
@@ -988,21 +1407,14 @@ export function OnboardingWizardPage() {
                     className="h-8 font-mono text-xs"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label
-                    htmlFor="onboarding-k8s-env"
-                    className="text-xs font-medium text-foreground"
-                  >
-                    {t("tabs.k8s.fields.environment")}
-                  </label>
-                  <Input
-                    id="onboarding-k8s-env"
-                    data-testid="onboarding-k8s-env"
-                    value={k8sEnvironment}
-                    onChange={(e) => setK8sEnvironment(e.target.value)}
-                    className="h-8 font-mono text-xs"
-                  />
-                </div>
+                {renderEnvironmentSelector({
+                  prefix: "k8s",
+                  label: t("tabs.k8s.fields.environment"),
+                  selectValue: k8sEnvSelectValue,
+                  customValue: k8sCustomEnv,
+                  onSelectChange: handleK8sEnvChoiceChange,
+                  onCustomChange: handleK8sCustomEnvChange,
+                })}
                 <div className="space-y-1">
                   <label
                     htmlFor="onboarding-k8s-image-tag"
@@ -1020,7 +1432,14 @@ export function OnboardingWizardPage() {
                 </div>
               </div>
 
-              {renderScopedTokenBar("inventory:ingest", "k8s-collector")}
+              {renderEnvironmentScopeHint("k8s", k8sEnvironment)}
+
+              {renderScopedTokenBar(
+                "k8s",
+                null,
+                k8sRequiredScopes,
+                "k8s-collector",
+              )}
 
               <CodeSnippetBlock
                 title={t("tabs.k8s.manifestTitle")}
@@ -1136,27 +1555,63 @@ export function OnboardingWizardPage() {
                   </div>
                 ) : null}
 
-                {cloudProvider !== "git" ? (
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="onboarding-cloud-env"
-                      className="text-xs font-medium text-foreground"
-                    >
-                      {t("tabs.cloudHost.fields.environment")}
-                    </label>
-                    <Input
-                      id="onboarding-cloud-env"
-                      data-testid="onboarding-cloud-env"
-                      value={cloudEnvironment}
-                      onChange={(e) => setCloudEnvironment(e.target.value)}
-                      className="h-8 font-mono text-xs"
-                    />
-                  </div>
-                ) : null}
+                {cloudProvider !== "git"
+                  ? renderEnvironmentSelector({
+                      prefix: "cloud",
+                      label: t("tabs.cloudHost.fields.environment"),
+                      selectValue: cloudEnvSelectValue,
+                      customValue: cloudCustomEnv,
+                      onSelectChange: handleCloudEnvChoiceChange,
+                      onCustomChange: handleCloudCustomEnvChange,
+                    })
+                  : null}
               </div>
 
+              {cloudProvider !== "git"
+                ? renderEnvironmentScopeHint("cloud", cloudEnvironment)
+                : null}
+
+              {cloudProvider === "git" ? (
+                <div className="space-y-2">
+                  <p
+                    data-testid="onboarding-git-ref-note"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {t("tabs.cloudHost.gitLocalRefHint")}
+                  </p>
+                  {summary?.runtimeFlags.catalogCollectorConfigured ? (
+                    <p
+                      data-testid="onboarding-git-existing-principal-note"
+                      className="text-xs text-muted-foreground"
+                    >
+                      {t("tabs.cloudHost.gitExistingPrincipalHint")}{" "}
+                      <Link
+                        href="/settings/machine-principals"
+                        className="font-medium text-primary underline-offset-2 hover:underline"
+                      >
+                        {t("tokenMint.managePrincipalsLink")}
+                      </Link>
+                    </p>
+                  ) : null}
+                  {isHttpOrigin ? (
+                    <div
+                      data-testid="onboarding-git-http-warning"
+                      className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200"
+                    >
+                      <AlertTriangle
+                        className="mt-0.5 size-3.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      <span>{t("tabs.cloudHost.gitHttpWarning")}</span>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
               {renderScopedTokenBar(
-                cloudSnippet.requiredScope,
+                "cloudHost",
+                cloudProvider,
+                cloudSnippet.requiredScopes,
                 cloudProvider === "git"
                   ? "git-catalog-sync"
                   : `${cloudProvider}-collector`,
@@ -1215,31 +1670,37 @@ export function OnboardingWizardPage() {
                     {
                       key: "databases",
                       href: "/databases",
+                      hasCount: true,
                       count: summary?.assets.activeDatabaseInstances,
                     },
                     {
                       key: "queryCredentials",
                       href: "/settings/query-credentials",
+                      hasCount: true,
                       count: summary?.assets.readySqlQueryTargets,
                     },
                     {
                       key: "workbookEngines",
                       href: "/settings/workbook-engines",
+                      hasCount: true,
                       count: summary?.assets.managedWorkbookEngines,
                     },
                     {
                       key: "dbDiagnostics",
                       href: "/settings/db-diagnostics",
+                      hasCount: true,
                       count: summary?.assets.enabledDiagnosticTargets,
                     },
                     {
                       key: "piiDiscovery",
                       href: "/databases/dictionary?tab=pii",
+                      hasCount: false,
                       count: undefined,
                     },
                     {
                       key: "dbExecution",
                       href: "/settings/db-execution",
+                      hasCount: true,
                       count: summary?.integrations.activeDdlRunners,
                     },
                   ] as const
@@ -1254,13 +1715,32 @@ export function OnboardingWizardPage() {
                       <span className="text-sm font-medium text-foreground">
                         {t(`tabs.databases.links.${item.key}.title`)}
                       </span>
-                      {typeof item.count === "number" ? (
-                        <Badge
-                          variant="secondary"
-                          className="font-mono text-[11px] tabular-nums"
-                        >
-                          {item.count}
-                        </Badge>
+                      {item.hasCount ? (
+                        summaryStatus === "ready" &&
+                        typeof item.count === "number" ? (
+                          <Badge
+                            variant="secondary"
+                            data-testid={`onboarding-db-count-${item.key}`}
+                            data-status="ready"
+                            className="font-mono text-[11px] tabular-nums"
+                          >
+                            {item.count}
+                          </Badge>
+                        ) : (
+                          <Badge
+                            variant="outline"
+                            data-testid={`onboarding-db-count-${item.key}`}
+                            data-status={summaryStatus}
+                            title={
+                              summaryStatus === "loading"
+                                ? t("status.loading")
+                                : t("status.unavailable")
+                            }
+                            className="font-mono text-[11px] text-muted-foreground"
+                          >
+                            —
+                          </Badge>
+                        )
                       ) : (
                         <ExternalLink
                           className="size-3.5 text-muted-foreground group-hover:text-primary"
@@ -1307,6 +1787,19 @@ export function OnboardingWizardPage() {
                 </div>
               </div>
 
+              {isHttpOrigin ? (
+                <div
+                  data-testid="onboarding-ddl-http-warning"
+                  className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200"
+                >
+                  <AlertTriangle
+                    className="mt-0.5 size-3.5 shrink-0"
+                    aria-hidden="true"
+                  />
+                  <span>{t("tabs.databases.ddlHttpWarning")}</span>
+                </div>
+              ) : null}
+
               <CodeSnippetBlock
                 title={t("tabs.databases.ddlRunnerTitle")}
                 description={t("tabs.databases.ddlRunnerDescription")}
@@ -1332,50 +1825,93 @@ export function OnboardingWizardPage() {
                   <p className="text-xs text-muted-foreground">
                     {t("tabs.observability.metricsStatusLabel")}
                   </p>
-                  <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                    {summary?.runtimeFlags.metricsEnabled ? (
-                      <CheckCircle2
-                        className="size-4 text-emerald-600 dark:text-emerald-400"
-                        aria-hidden="true"
-                      />
+                  <p
+                    data-testid="onboarding-obs-metrics-status"
+                    data-status={summaryStatus}
+                    className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-foreground"
+                  >
+                    {summary ? (
+                      <>
+                        {summary.runtimeFlags.metricsEnabled ? (
+                          <CheckCircle2
+                            className="size-4 text-emerald-600 dark:text-emerald-400"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <XCircle
+                            className="size-4 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {summary.runtimeFlags.metricsEnabled
+                          ? t("status.enabled")
+                          : t("status.disabled")}
+                      </>
                     ) : (
-                      <XCircle
-                        className="size-4 text-muted-foreground"
-                        aria-hidden="true"
-                      />
+                      <span className="text-muted-foreground">
+                        —{" "}
+                        {summaryStatus === "loading"
+                          ? t("status.loading")
+                          : t("status.unavailable")}
+                      </span>
                     )}
-                    {summary?.runtimeFlags.metricsEnabled
-                      ? t("status.enabled")
-                      : t("status.disabled")}
                   </p>
                 </div>
                 <div className="rounded-lg border border-border bg-background p-3.5">
                   <p className="text-xs text-muted-foreground">
                     {t("tabs.observability.alertIntegrationsLabel")}
                   </p>
-                  <p className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground">
-                    {summary?.integrations.activeAlertIntegrations ?? 0}
+                  <p
+                    data-testid="onboarding-obs-alerts-count"
+                    data-status={summaryStatus}
+                    className="mt-1 font-mono text-sm font-semibold tabular-nums text-foreground"
+                  >
+                    {summary ? (
+                      summary.integrations.activeAlertIntegrations
+                    ) : (
+                      <span className="font-sans text-muted-foreground">
+                        —{" "}
+                        {summaryStatus === "loading"
+                          ? t("status.loading")
+                          : t("status.unavailable")}
+                      </span>
+                    )}
                   </p>
                 </div>
                 <div className="rounded-lg border border-border bg-background p-3.5">
                   <p className="text-xs text-muted-foreground">
                     {t("tabs.observability.deploymentInvestigationLabel")}
                   </p>
-                  <p className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-foreground">
-                    {summary?.runtimeFlags.deploymentInvestigation ? (
-                      <CheckCircle2
-                        className="size-4 text-emerald-600 dark:text-emerald-400"
-                        aria-hidden="true"
-                      />
+                  <p
+                    data-testid="onboarding-obs-investigation-status"
+                    data-status={summaryStatus}
+                    className="mt-1 flex items-center gap-1.5 text-sm font-semibold text-foreground"
+                  >
+                    {summary ? (
+                      <>
+                        {summary.runtimeFlags.deploymentInvestigation ? (
+                          <CheckCircle2
+                            className="size-4 text-emerald-600 dark:text-emerald-400"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <XCircle
+                            className="size-4 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        )}
+                        {summary.runtimeFlags.deploymentInvestigation
+                          ? t("status.enabled")
+                          : t("status.disabled")}
+                      </>
                     ) : (
-                      <XCircle
-                        className="size-4 text-muted-foreground"
-                        aria-hidden="true"
-                      />
+                      <span className="text-muted-foreground">
+                        —{" "}
+                        {summaryStatus === "loading"
+                          ? t("status.loading")
+                          : t("status.unavailable")}
+                      </span>
                     )}
-                    {summary?.runtimeFlags.deploymentInvestigation
-                      ? t("status.enabled")
-                      : t("status.disabled")}
                   </p>
                 </div>
               </div>
@@ -1444,31 +1980,45 @@ export function OnboardingWizardPage() {
                     {
                       key: "security",
                       href: "/settings/security",
-                      badge: summary?.runtimeFlags.oidcConfigured
-                        ? t("status.configured")
-                        : t("status.notConfigured"),
+                      badge: summary
+                        ? summary.runtimeFlags.oidcConfigured
+                          ? t("status.configured")
+                          : t("status.notConfigured")
+                        : summaryStatus === "loading"
+                          ? t("status.loading")
+                          : t("status.unavailable"),
                       active: Boolean(summary?.runtimeFlags.oidcConfigured),
                     },
                     {
                       key: "imCallbacks",
                       href: "/settings/im-callbacks",
-                      badge: String(summary?.integrations.activeImCallbacks ?? 0),
+                      badge: summary
+                        ? String(summary.integrations.activeImCallbacks)
+                        : "—",
                       active:
-                        (summary?.integrations.activeImCallbacks ?? 0) > 0,
+                        summary !== undefined &&
+                        summary.integrations.activeImCallbacks > 0,
                     },
                     {
                       key: "webhooks",
                       href: "/settings/webhooks",
-                      badge: String(summary?.integrations.activeWebhooks ?? 0),
-                      active: (summary?.integrations.activeWebhooks ?? 0) > 0,
+                      badge: summary
+                        ? String(summary.integrations.activeWebhooks)
+                        : "—",
+                      active:
+                        summary !== undefined &&
+                        summary.integrations.activeWebhooks > 0,
                     },
                     {
                       key: "schedules",
                       href: "/schedules",
-                      badge: String(summary?.integrations.activeSchedules ?? 0),
+                      badge: summary
+                        ? String(summary.integrations.activeSchedules)
+                        : "—",
                       active:
-                        Boolean(summary?.runtimeFlags.builtinScheduler) &&
-                        (summary?.integrations.activeSchedules ?? 0) > 0,
+                        summary !== undefined &&
+                        Boolean(summary.runtimeFlags.builtinScheduler) &&
+                        summary.integrations.activeSchedules > 0,
                     },
                   ] as const
                 ).map((card) => (
@@ -1484,6 +2034,15 @@ export function OnboardingWizardPage() {
                       </span>
                       <Badge
                         variant={card.active ? "secondary" : "outline"}
+                        data-testid={`onboarding-sso-badge-${card.key}`}
+                        data-status={summaryStatus}
+                        title={
+                          summaryStatus === "ready"
+                            ? undefined
+                            : summaryStatus === "loading"
+                              ? t("status.loading")
+                              : t("status.unavailable")
+                        }
                         className="font-mono text-[11px]"
                       >
                         {card.badge}
@@ -1517,10 +2076,19 @@ export function OnboardingWizardPage() {
                       aria-hidden="true"
                     />
                     {t("tabs.localAi.byoaTitle")}
-                    <Badge variant="outline" className="text-[10px]">
-                      {summary?.runtimeFlags.personalQueryTokens
-                        ? t("tabs.localAi.personalTokensOn")
-                        : t("tabs.localAi.personalTokensOff")}
+                    <Badge
+                      variant="outline"
+                      data-testid="onboarding-local-ai-personal-tokens-badge"
+                      data-status={summaryStatus}
+                      className="text-[10px]"
+                    >
+                      {summary
+                        ? summary.runtimeFlags.personalQueryTokens
+                          ? t("tabs.localAi.personalTokensOn")
+                          : t("tabs.localAi.personalTokensOff")
+                        : summaryStatus === "loading"
+                          ? t("tabs.localAi.personalTokensLoading")
+                          : t("tabs.localAi.personalTokensUnavailable")}
                     </Badge>
                   </p>
                   <p className="text-xs text-muted-foreground">

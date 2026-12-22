@@ -14,7 +14,7 @@ export type OnboardingAssetsByOrigin = {
   cloud: number;
   host: number;
   git: number;
-  other?: number;
+  other: number;
 };
 
 export type OnboardingAssetsSummary = {
@@ -35,9 +35,11 @@ export type OnboardingIntegrationsSummary = {
   activeSchedules: number;
 };
 
+export type OnboardingEnvironmentMode = "production" | "nonproduction";
+
 export type OnboardingSummaryResponse = {
   serverVersion: string;
-  environmentMode: string;
+  environmentMode: OnboardingEnvironmentMode;
   runtimeFlags: OnboardingRuntimeFlags;
   assets: OnboardingAssetsSummary;
   integrations: OnboardingIntegrationsSummary;

@@ -1,3 +1,7 @@
+import {
+  buildCheckedUnixInstallOneLiner,
+  buildCheckedWindowsInstallOneLiner,
+} from "@/lib/agent-bridge-installer";
 import { FALLBACK_RELEASE_TAG } from "@/services/agent-bridge";
 
 export const DEFAULT_ONBOARDING_ORIGIN = "https://controlhub.example.com" as const;
@@ -5,7 +9,10 @@ export const MACHINE_TOKEN_PLACEHOLDER = "<CONTROLHUB_MACHINE_TOKEN>" as const;
 export const DDL_RUNNER_TOKEN_PLACEHOLDER = "<CHDR_RUNNER_TOKEN>" as const;
 
 export type CloudHostProvider = "aws" | "aliyun" | "tencent" | "host" | "git";
-export type OnboardingMintScope = "inventory:ingest" | "inventory:catalog-sync";
+export type OnboardingMintScope =
+  | "inventory:ingest"
+  | "inventory:read"
+  | "inventory:catalog-sync";
 
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/g;
 const SAFE_IMAGE_TAG_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -48,12 +55,45 @@ export function yamlDoubleQuote(raw: string): string {
 }
 
 /**
- * Normalizes a browser/server origin to `http(s)://host[:port]` without userinfo,
- * path, query, or fragment. Falls back to `DEFAULT_ONBOARDING_ORIGIN`.
+ * YAML 1.2 double-quoted scalar for Kubernetes `Container.args`, additionally
+ * escaping `$` as `$$` so kubelet does not expand `$(VAR_NAME)` references.
  */
-export function normalizeOnboardingOrigin(rawOrigin?: string): string {
+export function k8sArgYamlDoubleQuote(raw: string): string {
+  return yamlDoubleQuote(raw).split("$").join("$$");
+}
+
+/**
+ * Escapes `%` as `\%` for `/etc/cron.d` command lines where cron treats raw `%`
+ * as a newline/stdin separator even inside shell single quotes.
+ */
+export function cronEscapeCommand(command: string): string {
+  return command.split("%").join("\\%");
+}
+
+/**
+ * Quotes a single argument for systemd `ExecStart=` using double quotes,
+ * escaping backslashes, double quotes, `%` specifiers (`%%`), and `$`
+ * environment substitution (`$$`).
+ */
+export function systemdDoubleQuote(raw: string): string {
+  const cleaned = raw.replace(CONTROL_CHARS_RE, "");
+  const escaped = cleaned
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .split("%")
+    .join("%%")
+    .split("$")
+    .join("$$");
+  return `"${escaped}"`;
+}
+
+/**
+ * Parses and normalizes an `http(s)://host[:port]` origin without userinfo.
+ * Returns `null` when the input is empty or invalid.
+ */
+export function parseValidOnboardingOrigin(rawOrigin?: string): string | null {
   const trimmed = (rawOrigin ?? "").replace(CONTROL_CHARS_RE, "").trim();
-  if (!trimmed) return DEFAULT_ONBOARDING_ORIGIN;
+  if (!trimmed) return null;
   try {
     const parsed = new URL(trimmed);
     if (
@@ -63,12 +103,38 @@ export function normalizeOnboardingOrigin(rawOrigin?: string): string {
       !parsed.host ||
       parsed.origin === "null"
     ) {
-      return DEFAULT_ONBOARDING_ORIGIN;
+      return null;
     }
     return parsed.origin;
   } catch {
-    return DEFAULT_ONBOARDING_ORIGIN;
+    return null;
   }
+}
+
+/**
+ * Normalizes a browser/server origin to `http(s)://host[:port]` without userinfo,
+ * path, query, or fragment. Falls back to `DEFAULT_ONBOARDING_ORIGIN`.
+ */
+export function normalizeOnboardingOrigin(rawOrigin?: string): string {
+  return parseValidOnboardingOrigin(rawOrigin) ?? DEFAULT_ONBOARDING_ORIGIN;
+}
+
+/**
+ * Returns true when the provided origin is a valid plain `http://` origin.
+ */
+export function isPlainHttpOrigin(rawOrigin?: string): boolean {
+  const valid = parseValidOnboardingOrigin(rawOrigin);
+  if (!valid) return false;
+  return new URL(valid).protocol === "http:";
+}
+
+/**
+ * Returns true when an environment selector represents a positive numeric ID
+ * that `controlhub collect` resolves directly without calling `GET /environments`.
+ */
+export function isPositiveNumericEnvironmentId(raw?: string | null): boolean {
+  const cleaned = (raw ?? "").replace(CONTROL_CHARS_RE, "").trim();
+  return /^[1-9]\d*$/.test(cleaned);
 }
 
 /**
@@ -108,6 +174,26 @@ export function requiredScopeForCloudProvider(
   provider: CloudHostProvider,
 ): OnboardingMintScope {
   return provider === "git" ? "inventory:catalog-sync" : "inventory:ingest";
+}
+
+/**
+ * Computes the minimal machine-principal scopes required for a collector:
+ * - Git catalog sync requires exclusive `["inventory:catalog-sync"]`.
+ * - K8s / Cloud / Host with a positive numeric `--environment <id>` only need
+ *   `["inventory:ingest"]`.
+ * - Non-numeric environment slugs resolve via `GET /environments`, requiring
+ *   both `["inventory:read", "inventory:ingest"]`.
+ */
+export function requiredScopesForCollector(
+  provider: "k8s" | CloudHostProvider,
+  environment?: string | null,
+): OnboardingMintScope[] {
+  if (provider === "git") {
+    return ["inventory:catalog-sync"];
+  }
+  return isPositiveNumericEnvironmentId(environment)
+    ? ["inventory:ingest"]
+    : ["inventory:read", "inventory:ingest"];
 }
 
 function resolveTokenOrPlaceholder(mintedToken?: string | null): string {
@@ -163,14 +249,14 @@ export function buildK8sCollectorManifest(options: K8sManifestOptions): string {
     `  name: "controlhub-k8s-collector-readonly"`,
     "rules:",
     `  - apiGroups: [""]`,
-    `    resources: ["nodes", "namespaces", "services"]`,
-    `    verbs: ["get", "list", "watch"]`,
+    `    resources: ["nodes", "services"]`,
+    `    verbs: ["get", "list"]`,
     `  - apiGroups: ["apps"]`,
-    `    resources: ["deployments", "statefulsets", "daemonsets"]`,
-    `    verbs: ["get", "list", "watch"]`,
+    `    resources: ["deployments", "statefulsets"]`,
+    `    verbs: ["get", "list"]`,
     `  - apiGroups: ["networking.k8s.io"]`,
     `    resources: ["ingresses"]`,
-    `    verbs: ["get", "list", "watch"]`,
+    `    verbs: ["get", "list"]`,
     "---",
     "apiVersion: rbac.authorization.k8s.io/v1",
     "kind: ClusterRoleBinding",
@@ -217,11 +303,11 @@ export function buildK8sCollectorManifest(options: K8sManifestOptions): string {
     `                - "collect"`,
     `                - "k8s"`,
     `                - "--server-url"`,
-    `                - ${yamlDoubleQuote(origin)}`,
+    `                - ${k8sArgYamlDoubleQuote(origin)}`,
     `                - "--environment"`,
-    `                - ${yamlDoubleQuote(environment)}`,
+    `                - ${k8sArgYamlDoubleQuote(environment)}`,
     `                - "--cluster-name"`,
-    `                - ${yamlDoubleQuote(clusterName)}`,
+    `                - ${k8sArgYamlDoubleQuote(clusterName)}`,
     `                - "--auto-confirm"`,
     "              env:",
     `                - name: "CONTROLHUB_COLLECTOR_TOKEN"`,
@@ -253,6 +339,7 @@ export type CloudHostSnippetOptions = {
 
 export type CloudHostSnippetResult = {
   requiredScope: OnboardingMintScope;
+  requiredScopes: OnboardingMintScope[];
   cliCommand: string;
   scheduleSnippet: string;
 };
@@ -267,6 +354,10 @@ export function buildCloudHostSnippet(
   );
   const token = resolveTokenOrPlaceholder(options.token);
   const requiredScope = requiredScopeForCloudProvider(options.provider);
+  const requiredScopes = requiredScopesForCollector(
+    options.provider,
+    environment,
+  );
 
   if (options.provider === "host") {
     const cliCommand = [
@@ -277,12 +368,15 @@ export function buildCloudHostSnippet(
       "  --auto-confirm",
     ].join("\n");
 
+    const hostCronCommand = cronEscapeCommand(
+      `. /etc/controlhub/collector.env && /usr/local/bin/controlhub collect host --server-url ${shellSingleQuote(origin)} --environment ${shellSingleQuote(environment)} --auto-confirm`,
+    );
     const scheduleSnippet = [
       "# /etc/cron.d/controlhub-host-collector (chmod 644; store token in /etc/controlhub/collector.env chmod 600)",
-      `*/15 * * * * root . /etc/controlhub/collector.env && /usr/local/bin/controlhub collect host --server-url ${shellSingleQuote(origin)} --environment ${shellSingleQuote(environment)} --auto-confirm`,
+      `*/15 * * * * root ${hostCronCommand}`,
     ].join("\n");
 
-    return { requiredScope, cliCommand, scheduleSnippet };
+    return { requiredScope, requiredScopes, cliCommand, scheduleSnippet };
   }
 
   if (options.provider === "git") {
@@ -295,15 +389,18 @@ export function buildCloudHostSnippet(
       `export CONTROLHUB_CATALOG_TOKEN=${shellSingleQuote(token)}`,
       "controlhub-catalog-sync \\",
       `  --repo ${shellSingleQuote(repoPath)} \\`,
-      "  --fetch-main",
+      "  --ref HEAD",
     ].join("\n");
 
+    const gitCronCommand = cronEscapeCommand(
+      `. /etc/controlhub/catalog.env && /usr/local/bin/controlhub-catalog-sync --repo ${shellSingleQuote(repoPath)} --ref HEAD`,
+    );
     const scheduleSnippet = [
       "# /etc/cron.d/controlhub-catalog-sync (or run from CI on push to main)",
-      `*/15 * * * * root . /etc/controlhub/catalog.env && /usr/local/bin/controlhub-catalog-sync --repo ${shellSingleQuote(repoPath)} --fetch-main`,
+      `*/15 * * * * root ${gitCronCommand}`,
     ].join("\n");
 
-    return { requiredScope, cliCommand, scheduleSnippet };
+    return { requiredScope, requiredScopes, cliCommand, scheduleSnippet };
   }
 
   const defaultRegion = defaultRegionForProvider(options.provider);
@@ -321,8 +418,8 @@ export function buildCloudHostSnippet(
         ]
       : options.provider === "aliyun"
         ? [
-            `export ALICLOUD_ACCESS_KEY_ID='<READONLY_ALICLOUD_ACCESS_KEY_ID>'`,
-            `export ALICLOUD_ACCESS_KEY_SECRET='<READONLY_ALICLOUD_ACCESS_KEY_SECRET>'`,
+            `export ALIBABA_CLOUD_ACCESS_KEY_ID='<READONLY_ALIBABA_CLOUD_ACCESS_KEY_ID>'`,
+            `export ALIBABA_CLOUD_ACCESS_KEY_SECRET='<READONLY_ALIBABA_CLOUD_ACCESS_KEY_SECRET>'`,
           ]
         : [
             `export TENCENTCLOUD_SECRET_ID='<READONLY_TENCENTCLOUD_SECRET_ID>'`,
@@ -346,7 +443,7 @@ export function buildCloudHostSnippet(
     "[Service]",
     "Type=oneshot",
     "EnvironmentFile=/etc/controlhub/cloud-collector.env",
-    `ExecStart=/usr/local/bin/controlhub collect cloud --provider ${shellSingleQuote(options.provider)} --region ${shellSingleQuote(region)} --environment ${shellSingleQuote(environment)} --account-label ${shellSingleQuote(accountLabel)} --server-url ${shellSingleQuote(origin)} --auto-confirm`,
+    `ExecStart=/usr/local/bin/controlhub collect cloud --provider ${systemdDoubleQuote(options.provider)} --region ${systemdDoubleQuote(region)} --environment ${systemdDoubleQuote(environment)} --account-label ${systemdDoubleQuote(accountLabel)} --server-url ${systemdDoubleQuote(origin)} --auto-confirm`,
     "",
     "# /etc/systemd/system/controlhub-cloud-collector.timer",
     "[Timer]",
@@ -354,7 +451,7 @@ export function buildCloudHostSnippet(
     "Persistent=true",
   ].join("\n");
 
-  return { requiredScope, cliCommand, scheduleSnippet };
+  return { requiredScope, requiredScopes, cliCommand, scheduleSnippet };
 }
 
 export type DdlRunnerSnippetOptions = {
@@ -383,8 +480,10 @@ export function buildDdlRunnerSnippet(
     `  --name ${shellSingleQuote(runnerName)} \\`,
     "  --restart unless-stopped \\",
     "  --read-only --cap-drop=ALL --security-opt=no-new-privileges:true \\",
-    `  -e ${shellSingleQuote(`CONTROLHUB_SERVER_URL=${origin}`)} \\`,
+    "  --tmpfs /tmp:rw,noexec,nosuid,size=64m \\",
+    `  -e ${shellSingleQuote(`CONTROLHUB_URL=${origin}`)} \\`,
     `  -e ${shellSingleQuote(`CONTROLHUB_DDL_RUNNER_TOKEN=${DDL_RUNNER_TOKEN_PLACEHOLDER}`)} \\`,
+    "  -e 'CONTROLHUB_DDL_RUNNER_WORK_DIR=/tmp/ddl-runner-work' \\",
     `  ${shellSingleQuote(image)}`,
   ].join("\n");
 }
@@ -441,7 +540,7 @@ export function buildLocalAiSnippets(rawOrigin?: string): LocalAiSnippets {
   const unixUrl = `${origin}/agent-bridge/install.sh`;
   const windowsUrl = `${origin}/agent-bridge/install.ps1`;
   return {
-    unixOneLiner: `curl -fsSL ${shellSingleQuote(unixUrl)} | bash`,
-    windowsOneLiner: `irm ${psSingleQuote(windowsUrl)} | iex`,
+    unixOneLiner: buildCheckedUnixInstallOneLiner(unixUrl),
+    windowsOneLiner: buildCheckedWindowsInstallOneLiner(windowsUrl),
   };
 }

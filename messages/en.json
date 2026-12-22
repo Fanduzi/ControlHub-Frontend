@@ -10216,7 +10216,9 @@
       "enabled": "Enabled",
       "disabled": "Off",
       "configured": "Configured",
-      "notConfigured": "Not configured"
+      "notConfigured": "Not configured",
+      "loading": "Loading...",
+      "unavailable": "Unavailable"
     },
     "runtimeFlags": {
       "pgHttpEntries": "PG HTTP Entries",
@@ -10267,7 +10269,16 @@
       "title": "Guided Integration Snippets",
       "description": "Customize target parameters and copy hardened manifests or commands tailored to this ControlHub origin.",
       "originLabel": "Server Origin",
+      "resetOrigin": "Use current server",
       "tabsAriaLabel": "Onboarding integration tabs"
+    },
+    "environmentField": {
+      "selectPlaceholder": "Select environment",
+      "customOption": "Custom ID or slug...",
+      "customPlaceholder": "Numeric ID (e.g. 1) or slug",
+      "numericSingleScopeHint": "Using numeric environment ID #{id} skips GET /environments, so single-scope inventory:ingest is sufficient.",
+      "slugDualScopeHint": "Non-numeric environment slugs resolve via GET /environments, so minted collector tokens request both inventory:read and inventory:ingest. Select a numeric environment ID to keep a single ingest-only scope.",
+      "noEnvironmentsHint": "No workspace environments are available yet. Enter a positive numeric environment ID for single-scope inventory:ingest, or enter a slug to request inventory:read + inventory:ingest."
     },
     "tokenMint": {
       "title": "Optional Scoped Collector Token",
@@ -10277,8 +10288,14 @@
       "createButton": "Create Scoped Token",
       "creating": "Creating...",
       "oneTimeTitle": "One-time token minted for {name}",
-      "injectedHint": "Injected into matching snippets below. Copy or apply it now; once cleared or navigated away, it cannot be recovered.",
+      "injectedHint": "Injected into this integration's snippet below. Copy or apply it now; once cleared, switched, or navigated away, it cannot be recovered.",
       "scopeMismatchHint": "Current in-memory token carries {mintedScope}, while this snippet requires {requiredScope}. Mint a matching token or clear the current one.",
+      "originMismatchHint": "Tokens minted here belong only to {issuingOrigin} and are never injected into snippets targeting {targetOrigin}. Snippets retain the placeholder — open the Onboarding Wizard on {targetOrigin} to mint a credential for that server.",
+      "originInvalidHint": "Enter a valid http(s):// Server Origin matching this ControlHub server ({issuingOrigin}) to mint and inject a scoped token. Snippets currently use the example origin and a placeholder token.",
+      "catalogBindingTitle": "Bind Principal ID #{principalId} on the ControlHub Server",
+      "catalogBindingHint": "Set this server environment variable and restart ControlHub so /admin/catalog/scans accepts this principal:",
+      "catalogAlreadyConfiguredHint": "A catalog collector principal is already configured on this server. Update CONTROLHUB_CATALOG_COLLECTOR_ID={principalId} to switch to this principal, or rotate the existing configured principal's credential under Machine Principals.",
+      "managePrincipalsLink": "Open Machine Principals",
       "expiresAt": "Expires: {time}",
       "copyToken": "Copy token",
       "clearToken": "Clear token"
@@ -10315,7 +10332,10 @@
         "cliTitle": "One-Shot Discovery CLI Command",
         "cliDescription": "Run with read-only credentials via environment variables; secrets are never passed as CLI flags.",
         "scheduleTitle": "Recurring Cron / systemd Schedule",
-        "scheduleDescription": "Keep collector tokens in a root-only 0600 environment file and run every 15 minutes."
+        "scheduleDescription": "Keep collector tokens in a root-only 0600 environment file and run every 15 minutes.",
+        "gitLocalRefHint": "Scans the local checkout's committed revision (--ref HEAD). Replace --ref HEAD with --fetch-main only when you explicitly want to fetch upstream main before scanning.",
+        "gitHttpWarning": "controlhub-catalog-sync requires an https:// CONTROLHUB_CATALOG_URL outside loopback fixture mode. Switch Server Origin to your HTTPS endpoint before deploying.",
+        "gitExistingPrincipalHint": "A Git catalog collector principal is already configured on this server. You can rotate its existing credential in Machine Principals instead of rebinding CONTROLHUB_CATALOG_COLLECTOR_ID."
       },
       "databases": {
         "label": "Databases & DDL Runner",
@@ -10349,7 +10369,8 @@
         },
         "runnerNameLabel": "DDL Runner Container Name",
         "ddlRunnerTitle": "External controlhub-ddl-runner Deployment",
-        "ddlRunnerDescription": "Deploy the hardened non-root runner container after minting a one-time chdr_* token in SQL Execution settings."
+        "ddlRunnerDescription": "Deploy the hardened non-root runner container after minting a one-time chdr_* token in SQL Execution settings.",
+        "ddlHttpWarning": "controlhub-ddl-runner rejects plain http:// CONTROLHUB_URL by default (unless --allow-insecure-local-dev is explicitly enabled for local development). Use an https:// Server Origin for normal deployments."
       },
       "observability": {
         "label": "Prometheus & Alerts",
@@ -10394,6 +10415,8 @@
         "byoaDescription": "Connect Claude Code or Codex locally over loopback-only BYOA bridge, or issue scoped personal tokens for MCP read-only queries.",
         "personalTokensOn": "Personal AI Tokens: On",
         "personalTokensOff": "Personal AI Tokens: Off",
+        "personalTokensLoading": "Personal AI Tokens: Loading...",
+        "personalTokensUnavailable": "Personal AI Tokens: Unavailable",
         "openAiSettings": "Open Local AI Settings",
         "manageMcpTokens": "Manage Personal AI Tokens",
         "unixTitle": "macOS / Linux One-Line Installer",
