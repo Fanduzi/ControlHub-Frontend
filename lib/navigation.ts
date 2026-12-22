@@ -12,60 +12,69 @@ import {
   Gauge,
   GitPullRequestArrow,
   HeartPulse,
+  KeyRound,
   LayoutDashboard,
   ListChecks,
   Network,
   Radar,
-  Settings,
+  Rocket,
   ServerCog,
+  Settings,
   ShieldCheck,
   Siren,
   SquareTerminal,
-  KeyRound,
   type LucideIcon,
 } from "lucide-react";
 
 /**
  * Typed domain groups for the console navigation shell (sidebar + command
- * palette). Company-ops surfaces (`/incidents`, `/oncall`,
- * `/settings/alert-integrations`) register directly into `consoleNavigationGroups`
- * without touching shell plumbing.
+ * palette). `pinned` stays always expanded without a group header; the five
+ * domain groups collapse independently with persisted preferences.
  */
 export type ConsoleNavigationGroupId =
+  | "pinned"
+  | "workbench"
   | "operations"
   | "inventory"
-  | "workbench"
+  | "opsTools"
   | "governance";
 
 export type ConsoleSectionId =
   | "overview"
-  | "status"
-  | "incidents"
-  | "oncall"
-  | "changes"
-  | "runbooks"
-  | "schedules"
-  | "expiryRadar"
-  | "sreDashboard"
-  | "resources"
-  | "databases"
-  | "topology"
   | "query"
+  | "databases"
   | "dataDictionary"
   | "schemaDiff"
   | "dataExports"
   | "queryApprovals"
+  | "changes"
+  | "incidents"
   | "investigations"
+  | "oncall"
+  | "resources"
+  | "topology"
+  | "schedules"
+  | "expiryRadar"
+  | "runbooks"
+  | "status"
+  | "sreDashboard"
+  | "onboarding"
   | "audits"
-  | "alertIntegrations"
-  | "sqlAuditRules"
-  | "machinePrincipals"
   | "settings";
 
+export type ConsoleQuickJumpSectionId =
+  | "alertIntegrations"
+  | "sqlAuditRules"
+  | "machinePrincipals";
+
+export type ConsoleSearchableSectionId =
+  | ConsoleSectionId
+  | ConsoleQuickJumpSectionId;
+
 /**
- * Console navigation entry. `adminOnly` items (audits, alertIntegrations) are hidden for
- * non-admin operators — presentation mirrors the server-owned access
- * matrix, which remains the authorization authority.
+ * Console navigation entry. `adminOnly` items are hidden for non-admin
+ * operators — presentation mirrors the server-owned access matrix, which
+ * remains the authorization authority.
  */
 export type ConsoleNavigationItem = {
   id: ConsoleSectionId;
@@ -74,121 +83,69 @@ export type ConsoleNavigationItem = {
   icon: LucideIcon;
   supportsEnvironment: boolean;
   adminOnly?: true;
+  keywords?: readonly string[];
+};
+
+export type ConsoleQuickJumpEntry = {
+  id: ConsoleQuickJumpSectionId;
+  href: string;
+  icon: LucideIcon;
+  adminOnly?: true;
+  keywords?: readonly string[];
+};
+
+export type ConsoleSearchableNavigationItem = {
+  id: ConsoleSearchableSectionId;
+  href: string;
+  icon: LucideIcon;
+  adminOnly?: true;
+  keywords?: readonly string[];
+  kind: "primary" | "settingsShortcut";
 };
 
 export type ConsoleNavigationGroup = {
   id: ConsoleNavigationGroupId;
   labelKey: `navigation.groups.${ConsoleNavigationGroupId}`;
+  collapsible: boolean;
   items: readonly ConsoleNavigationItem[];
 };
 
 export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
   {
-    id: "operations",
-    labelKey: "navigation.groups.operations",
+    id: "pinned",
+    labelKey: "navigation.groups.pinned",
+    collapsible: false,
     items: [
       {
         id: "overview",
-        group: "operations",
+        group: "pinned",
         href: "/overview",
         icon: LayoutDashboard,
         supportsEnvironment: true,
+        keywords: ["overview", "home", "dashboard", "概览", "首页"],
       },
       {
-        id: "status",
-        group: "operations",
-        href: "/status",
-        icon: HeartPulse,
-        supportsEnvironment: false,
-      },
-      {
-        id: "incidents",
-        group: "operations",
-        href: "/incidents",
-        icon: Siren,
+        id: "query",
+        group: "pinned",
+        href: "/query",
+        icon: SquareTerminal,
         supportsEnvironment: true,
-      },
-      {
-        id: "oncall",
-        group: "operations",
-        href: "/oncall",
-        icon: CalendarClock,
-        supportsEnvironment: false,
-      },
-      {
-        id: "changes",
-        group: "operations",
-        href: "/changes",
-        icon: GitPullRequestArrow,
-        supportsEnvironment: true,
-      },
-      {
-        id: "runbooks",
-        group: "operations",
-        href: "/runbooks",
-        icon: BookOpenCheck,
-        supportsEnvironment: true,
-      },
-      {
-        id: "schedules",
-        group: "operations",
-        href: "/schedules",
-        icon: Clock,
-        supportsEnvironment: false,
-      },
-      {
-        id: "expiryRadar",
-        group: "operations",
-        href: "/expiry-radar",
-        icon: Radar,
-        supportsEnvironment: false,
-      },
-      {
-        id: "sreDashboard",
-        group: "operations",
-        href: "/sre-dashboard",
-        icon: Gauge,
-        supportsEnvironment: false,
-      },
-    ],
-  },
-  {
-    id: "inventory",
-    labelKey: "navigation.groups.inventory",
-    items: [
-      {
-        id: "resources",
-        group: "inventory",
-        href: "/resources",
-        icon: ServerCog,
-        supportsEnvironment: true,
-      },
-      {
-        id: "databases",
-        group: "inventory",
-        href: "/databases",
-        icon: Database,
-        supportsEnvironment: true,
-      },
-      {
-        id: "topology",
-        group: "inventory",
-        href: "/topology",
-        icon: Network,
-        supportsEnvironment: true,
+        keywords: ["query", "sql", "workbench", "查询", "工作台"],
       },
     ],
   },
   {
     id: "workbench",
     labelKey: "navigation.groups.workbench",
+    collapsible: true,
     items: [
       {
-        id: "query",
+        id: "databases",
         group: "workbench",
-        href: "/query",
-        icon: SquareTerminal,
+        href: "/databases",
+        icon: Database,
         supportsEnvironment: true,
+        keywords: ["databases", "mysql", "postgres", "tidb", "redis", "数据库"],
       },
       {
         id: "dataDictionary",
@@ -196,6 +153,7 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/databases/dictionary",
         icon: BookMarked,
         supportsEnvironment: false,
+        keywords: ["dictionary", "schema", "er", "pii", "数据字典"],
       },
       {
         id: "schemaDiff",
@@ -203,6 +161,7 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/databases/schema-diff",
         icon: ArrowRightLeft,
         supportsEnvironment: false,
+        keywords: ["schema", "diff", "ddl", "结构比对"],
       },
       {
         id: "dataExports",
@@ -210,6 +169,7 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/query/exports",
         icon: Download,
         supportsEnvironment: false,
+        keywords: ["export", "csv", "ndjson", "数据导出"],
       },
       {
         id: "queryApprovals",
@@ -218,20 +178,143 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         icon: ShieldCheck,
         supportsEnvironment: false,
         adminOnly: true,
+        keywords: ["approval", "jit", "grant", "查询审批"],
+      },
+    ],
+  },
+  {
+    id: "operations",
+    labelKey: "navigation.groups.operations",
+    collapsible: true,
+    items: [
+      {
+        id: "changes",
+        group: "operations",
+        href: "/changes",
+        icon: GitPullRequestArrow,
+        supportsEnvironment: true,
+        keywords: ["changes", "ddl", "dml", "rollout", "变更"],
+      },
+      {
+        id: "incidents",
+        group: "operations",
+        href: "/incidents",
+        icon: Siren,
+        supportsEnvironment: true,
+        keywords: ["incidents", "alert", "postmortem", "事故"],
       },
       {
         id: "investigations",
-        group: "workbench",
+        group: "operations",
         href: "/investigations",
         icon: FileSearch,
         supportsEnvironment: false,
+        keywords: ["investigations", "deployment", "排查"],
+      },
+      {
+        id: "oncall",
+        group: "operations",
+        href: "/oncall",
+        icon: CalendarClock,
+        supportsEnvironment: false,
+        keywords: ["oncall", "rotation", "escalation", "值班", "排班"],
+      },
+    ],
+  },
+  {
+    id: "inventory",
+    labelKey: "navigation.groups.inventory",
+    collapsible: true,
+    items: [
+      {
+        id: "resources",
+        group: "inventory",
+        href: "/resources",
+        icon: ServerCog,
+        supportsEnvironment: true,
+        keywords: ["resources", "inventory", "cmdb", "hosts", "资源"],
+      },
+      {
+        id: "topology",
+        group: "inventory",
+        href: "/topology",
+        icon: Network,
+        supportsEnvironment: true,
+        keywords: ["topology", "graph", "blast", "拓扑"],
+      },
+    ],
+  },
+  {
+    id: "opsTools",
+    labelKey: "navigation.groups.opsTools",
+    collapsible: true,
+    items: [
+      {
+        id: "schedules",
+        group: "opsTools",
+        href: "/schedules",
+        icon: Clock,
+        supportsEnvironment: false,
+        keywords: ["schedules", "cron", "probe", "定时任务"],
+      },
+      {
+        id: "expiryRadar",
+        group: "opsTools",
+        href: "/expiry-radar",
+        icon: Radar,
+        supportsEnvironment: false,
+        keywords: ["expiry", "tls", "certificate", "radar", "到期雷达"],
+      },
+      {
+        id: "runbooks",
+        group: "opsTools",
+        href: "/runbooks",
+        icon: BookOpenCheck,
+        supportsEnvironment: true,
+        keywords: ["runbooks", "sop", "automation", "受控编排"],
+      },
+      {
+        id: "status",
+        group: "opsTools",
+        href: "/status",
+        icon: HeartPulse,
+        supportsEnvironment: false,
+        keywords: ["status", "slo", "service", "服务状态"],
+      },
+      {
+        id: "sreDashboard",
+        group: "opsTools",
+        href: "/sre-dashboard",
+        icon: Gauge,
+        supportsEnvironment: false,
+        keywords: ["sre", "mtta", "mttr", "运营大盘"],
       },
     ],
   },
   {
     id: "governance",
     labelKey: "navigation.groups.governance",
+    collapsible: true,
     items: [
+      {
+        id: "onboarding",
+        group: "governance",
+        href: "/settings/onboarding",
+        icon: Rocket,
+        supportsEnvironment: false,
+        adminOnly: true,
+        keywords: [
+          "onboarding",
+          "setup",
+          "wizard",
+          "k8s",
+          "cloud",
+          "prometheus",
+          "sso",
+          "企业接入",
+          "接入向导",
+        ],
+      },
       {
         id: "audits",
         group: "governance",
@@ -239,28 +322,7 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         icon: Activity,
         supportsEnvironment: true,
         adminOnly: true,
-      },
-      {
-        id: "alertIntegrations",
-        group: "governance",
-        href: "/settings/alert-integrations",
-        icon: BellRing,
-        supportsEnvironment: false,
-        adminOnly: true,
-      },
-      {
-        id: "sqlAuditRules",
-        group: "governance",
-        href: "/settings/sql-audit-rules",
-        icon: ListChecks,
-        supportsEnvironment: false,
-      },
-      {
-        id: "machinePrincipals",
-        group: "governance",
-        href: "/settings/machine-principals",
-        icon: KeyRound,
-        supportsEnvironment: false,
+        keywords: ["audits", "logs", "trail", "审计"],
       },
       {
         id: "settings",
@@ -268,7 +330,48 @@ export const consoleNavigationGroups: readonly ConsoleNavigationGroup[] = [
         href: "/settings",
         icon: Settings,
         supportsEnvironment: false,
+        keywords: ["settings", "preferences", "config", "设置"],
       },
+    ],
+  },
+] as const;
+
+/**
+ * Secondary `/settings/*` shortcuts removed from the primary left sidebar to
+ * keep vertical density scannable on laptop screens, while remaining 1-click
+ * jumpable inside the Cmd+K Command Palette and `/settings`.
+ */
+export const consoleQuickJumpEntries: readonly ConsoleQuickJumpEntry[] = [
+  {
+    id: "alertIntegrations",
+    href: "/settings/alert-integrations",
+    icon: BellRing,
+    adminOnly: true,
+    keywords: [
+      "alert integrations",
+      "alertmanager",
+      "webhook",
+      "告警集成",
+      "告警接入",
+    ],
+  },
+  {
+    id: "sqlAuditRules",
+    href: "/settings/sql-audit-rules",
+    icon: ListChecks,
+    keywords: ["sql audit rules", "sql rules", "lint", "SQL 审核规则", "审核规则"],
+  },
+  {
+    id: "machinePrincipals",
+    href: "/settings/machine-principals",
+    icon: KeyRound,
+    keywords: [
+      "machine principals",
+      "ai query tokens",
+      "mcp",
+      "token",
+      "机器主体",
+      "AI 查询令牌",
     ],
   },
 ] as const;
@@ -282,16 +385,55 @@ export function getVisibleNavigationGroups(
 ): ConsoleNavigationGroup[] {
   const visible: ConsoleNavigationGroup[] = [];
   for (const group of groups) {
-    const items = group.items.filter((item) => isAdmin === true || !item.adminOnly);
+    const items = group.items.filter(
+      (item) => isAdmin === true || !item.adminOnly,
+    );
     if (items.length > 0) {
       visible.push({
         id: group.id,
         labelKey: group.labelKey,
+        collapsible: group.collapsible,
         items,
       });
     }
   }
   return visible;
+}
+
+export function getVisibleQuickJumpEntries(
+  isAdmin: boolean | null,
+  entries: readonly ConsoleQuickJumpEntry[] = consoleQuickJumpEntries,
+): ConsoleQuickJumpEntry[] {
+  return entries.filter((entry) => isAdmin === true || !entry.adminOnly);
+}
+
+export function getSearchableNavigationItems(
+  isAdmin: boolean | null,
+): ConsoleSearchableNavigationItem[] {
+  const primary: ConsoleSearchableNavigationItem[] = getVisibleNavigationGroups(
+    isAdmin,
+  ).flatMap((group) =>
+    group.items.map((item) => ({
+      id: item.id,
+      href: item.href,
+      icon: item.icon,
+      adminOnly: item.adminOnly,
+      keywords: item.keywords,
+      kind: "primary" as const,
+    })),
+  );
+
+  const shortcuts: ConsoleSearchableNavigationItem[] =
+    getVisibleQuickJumpEntries(isAdmin).map((entry) => ({
+      id: entry.id,
+      href: entry.href,
+      icon: entry.icon,
+      adminOnly: entry.adminOnly,
+      keywords: entry.keywords,
+      kind: "settingsShortcut" as const,
+    }));
+
+  return [...primary, ...shortcuts];
 }
 
 function matchesNavigationHref(pathname: string, href: string): boolean {
@@ -312,8 +454,16 @@ export function getConsoleNavigationItem(
   return matched;
 }
 
-export function getConsoleSectionId(pathname: string): ConsoleSectionId | undefined {
+export function getConsoleSectionId(
+  pathname: string,
+): ConsoleSectionId | undefined {
   return getConsoleNavigationItem(pathname)?.id;
+}
+
+export function getConsoleNavigationGroupId(
+  pathname: string,
+): ConsoleNavigationGroupId | undefined {
+  return getConsoleNavigationItem(pathname)?.group;
 }
 
 export function isConsoleNavigationItemActive(

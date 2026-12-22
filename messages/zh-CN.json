@@ -410,10 +410,12 @@
   "navigation": {
     "_label": "导航",
     "groups": {
-      "operations": "运行运维",
+      "pinned": "核心入口",
+      "workbench": "数据平台",
+      "operations": "变更与事故",
       "inventory": "资产与拓扑",
-      "workbench": "数据工作台",
-      "governance": "治理与设置"
+      "opsTools": "自动化与大盘",
+      "governance": "治理与接入"
     },
     "overview": {
       "title": "概览",
@@ -512,6 +514,10 @@
     "expiryRadar": {
       "title": "到期雷达",
       "description": "统一追踪 TLS 证书、机器凭据与临时查询授权的到期风险"
+    },
+    "onboarding": {
+      "title": "企业接入向导",
+      "description": "一站式引导接入 Kubernetes、云主机、数据库、告警监控、SSO 与本地 AI"
     }
   },
   "shell": {
@@ -550,7 +556,9 @@
     "openProfileModal": "打开个人资料与头像设置",
     "accountMenu": "账号菜单",
     "profileAndAvatar": "头像与资料",
-    "commandPaletteDataDictionaryGroup": "数据字典（表 / 字段 / 业务备注）"
+    "commandPaletteDataDictionaryGroup": "数据字典（表 / 字段 / 业务备注）",
+    "commandPalettePagesGroup": "页面与设置",
+    "commandPaletteSettingsGroup": "设置快捷入口"
   },
   "environments": {
     "all": "全部",
@@ -1531,6 +1539,12 @@
         "description": "按环境分级配置 23 项 SQL 静态风险与 DBA 结构治理规则，支持一键套用 Dev/Staging/Prod 预设与在线试跑验证。",
         "adminAction": "管理审核规则",
         "nonAdminAction": "查看审核规则"
+      },
+      "onboarding": {
+        "title": "企业接入与集成向导",
+        "description": "实时查看实例运行状态、按最小权限签发采集器令牌，并一键复制 Kubernetes、云主机、数据库、Prometheus 告警、SSO 与本地 AI 接入配置。",
+        "adminAction": "打开接入向导",
+        "nonAdminCopy": "仅限管理员操作"
       }
     }
   },
@@ -10180,6 +10194,213 @@
       "pinnedTargetLoadError": "加载目标 #{targetId} 失败。",
       "noTargetsTitle": "暂无支持敏感字段发现的 SQL 目标",
       "noTargetsDescription": "请先配置 MySQL、MariaDB、TiDB 或 PostgreSQL 查询目标，即可在线扫描并一键脱敏敏感字段。"
+    }
+  },
+  "onboardingWizard": {
+    "eyebrow": "治理与接入",
+    "title": "企业接入与集成向导",
+    "description": "实时检查平台接入状态，并生成可直接复制使用的 Kubernetes、云账号、Linux 主机、数据库、Prometheus 告警、SSO/IM 审批与本地 AI 集成清单。",
+    "actions": {
+      "backToSettings": "返回系统设置",
+      "refresh": "刷新状态",
+      "retry": "重试",
+      "copy": "复制",
+      "copied": "已复制",
+      "copyFailed": "复制失败，请手动选中代码片段复制。"
+    },
+    "adminGuard": {
+      "title": "需要管理员权限",
+      "description": "实时接入概览与采集器机器令牌签发仅限工作区管理员访问。"
+    },
+    "status": {
+      "enabled": "已启用",
+      "disabled": "未开启",
+      "configured": "已配置",
+      "notConfigured": "未配置"
+    },
+    "runtimeFlags": {
+      "pgHttpEntries": "PG HTTP 入口",
+      "metricsEnabled": "Prometheus /metrics",
+      "deploymentInvestigation": "发布排查模式",
+      "builtinScheduler": "内置高可用调度器",
+      "personalQueryTokens": "个人 AI 令牌",
+      "catalogCollectorConfigured": "Git 服务目录采集",
+      "oidcConfigured": "OIDC 单点登录"
+    },
+    "overview": {
+      "title": "平台实时接入态势",
+      "description": "当前 ControlHub 服务端上报的运行特性开关与在线资产/集成统计。",
+      "assetsCard": {
+        "title": "在线资产来源分布",
+        "description": "手动登记与各类只读自动采集器汇聚的活跃资源总数。",
+        "origins": {
+          "manual": "手动登记",
+          "k8s": "Kubernetes",
+          "cloud": "公有云",
+          "host": "Linux 主机",
+          "git": "Git 服务目录",
+          "other": "其他"
+        }
+      },
+      "databasesCard": {
+        "title": "数据库与查询引擎",
+        "description": "已接入受控 SQL 查询、多引擎工作簿与实时诊断的活跃数据库实例。",
+        "readySqlTargets": "就绪 SQL 目标",
+        "workbookEngines": "工作簿引擎",
+        "diagnosticTargets": "已启用诊断",
+        "ddlRunners": "在线 DDL Runner"
+      },
+      "integrationsCard": {
+        "title": "集成通道与自动化",
+        "description": "当前生效的入站告警、IM 审批回调、治理 Webhook、机器令牌与定时任务。",
+        "metrics": {
+          "alerts": "告警集成",
+          "imCallbacks": "IM 审批回调",
+          "webhooks": "治理 Webhook",
+          "ddlRunners": "DDL Runner",
+          "machinePrincipals": "机器主体",
+          "schedules": "定时任务"
+        }
+      }
+    },
+    "wizard": {
+      "title": "分场景引导接入配置",
+      "description": "自定义集群、区域与环境参数，实时生成适配当前 ControlHub 地址的安全清单与 CLI 命令。",
+      "originLabel": "服务端地址",
+      "tabsAriaLabel": "企业接入向导页签"
+    },
+    "tokenMint": {
+      "title": "一键签发最小权限采集令牌（可选）",
+      "description": "按最小所需作用域签发机器主体令牌并仅保存在当前页面内存中（绝不写入浏览器存储），自动注入下方配置。",
+      "nameLabel": "机器主体名称",
+      "namePlaceholder": "例如 {prefix}",
+      "createButton": "签发限定令牌",
+      "creating": "签发中...",
+      "oneTimeTitle": "已为 {name} 签发一次性令牌",
+      "injectedHint": "已自动填入下方匹配作用域的配置片段。请立即复制或下发；清除令牌或离开页面后将无法再次查看。",
+      "scopeMismatchHint": "当前内存中的令牌作用域为 {mintedScope}，而当前配置需要 {requiredScope}。请重新签发匹配作用域的令牌或先清除当前令牌。",
+      "expiresAt": "到期时间：{time}",
+      "copyToken": "复制令牌",
+      "clearToken": "清除令牌"
+    },
+    "tabs": {
+      "k8s": {
+        "label": "Kubernetes",
+        "fields": {
+          "namespace": "命名空间",
+          "schedule": "CronJob 调度表达式",
+          "clusterName": "集群标识",
+          "environment": "目标环境",
+          "imageTag": "镜像标签"
+        },
+        "manifestTitle": "只读 Kubernetes 采集器完整清单",
+        "manifestDescription": "包含 ServiceAccount、最小权限只读 ClusterRole（不包含 Secret/ConfigMap）、ClusterRoleBinding、Secret 与加固 CronJob。"
+      },
+      "cloudHost": {
+        "label": "公有云与主机",
+        "fields": {
+          "provider": "采集来源",
+          "region": "地域 Region",
+          "accountLabel": "账号别名",
+          "environment": "目标环境",
+          "repoPath": "Git 目录仓库路径"
+        },
+        "providers": {
+          "aws": "AWS（EC2 / RDS / ElastiCache / ELB）",
+          "aliyun": "阿里云（ECS / RDS / Redis / SLB）",
+          "tencent": "腾讯云（CVM / CDB / Redis / CLB）",
+          "host": "Linux 主机（纯 Go 标准库零 exec）",
+          "git": "Git 服务目录（catalog-sync）"
+        },
+        "cliTitle": "单次采集验证命令",
+        "cliDescription": "通过环境变量传入只读凭据，绝不将任何密钥写入命令行参数。",
+        "scheduleTitle": "定时巡检 Cron / systemd 配置",
+        "scheduleDescription": "建议将令牌保存在仅 root 可读的 0600 环境文件中，每 15 分钟增量上报一次。"
+      },
+      "databases": {
+        "label": "数据库与 DDL Runner",
+        "hubTitle": "数据库一站式接入中心",
+        "hubDescription": "引导完成 MySQL、PostgreSQL、TiDB、ClickHouse、Redis 与 MongoDB 实例登记、隔离凭据配置与诊断接入。",
+        "links": {
+          "databases": {
+            "title": "数据库资产清单",
+            "description": "登记实例与集群、查看就绪状态与运行健康度。"
+          },
+          "queryCredentials": {
+            "title": "只读查询凭据",
+            "description": "为查询工作台配置加密隔离的只读数据库账号。"
+          },
+          "workbookEngines": {
+            "title": "多引擎工作簿配置",
+            "description": "管理 ClickHouse、Redis 与 MongoDB 工作簿目标。"
+          },
+          "dbDiagnostics": {
+            "title": "数据库诊断目标",
+            "description": "开启会话、锁等待、主从复制、慢查询与 PG 维护顾问。"
+          },
+          "piiDiscovery": {
+            "title": "敏感字段扫描与脱敏",
+            "description": "自动识别敏感字段并一键批量应用 masked_no_copy 脱敏策略。"
+          },
+          "dbExecution": {
+            "title": "受控 SQL 执行与 DDL Runner",
+            "description": "注册外部 controlhub-ddl-runner 执行器以支持 gh-ost、binlogviz 与 pg_repack。"
+          }
+        },
+        "runnerNameLabel": "DDL Runner 容器名称",
+        "ddlRunnerTitle": "外部 controlhub-ddl-runner 部署命令",
+        "ddlRunnerDescription": "先在「受控 SQL 执行」页面注册执行器并获取一次性 chdr_* 令牌，再以只读加固容器启动。"
+      },
+      "observability": {
+        "label": "Prometheus 与告警",
+        "metricsStatusLabel": "Prometheus /metrics 指标端点",
+        "alertIntegrationsLabel": "活跃告警集成数",
+        "deploymentInvestigationLabel": "服务发布排查模式",
+        "scrapeIntervalLabel": "抓取间隔",
+        "openAlertIntegrations": "配置 Alertmanager 入站告警",
+        "prometheusTitle": "Prometheus scrape_configs 配置",
+        "prometheusDescription": "零数据库查询、Bearer 鉴权的 /metrics 抓取配置，可直接搭配官方告警规则与 Grafana 看板。",
+        "investigationTitle": "发布排查特性环境变量指南",
+        "investigationDescription": "在非生产实例启用 CONTROLHUB_DEPLOYMENT_INVESTIGATION=on 即可开启发布回执与 Prometheus 延迟/错误率关联排查。"
+      },
+      "ssoIm": {
+        "label": "SSO 与 IM 审批",
+        "cards": {
+          "security": {
+            "title": "OIDC 单点登录、MFA 与外部 KMS",
+            "description": "配置企业 OIDC 登录、团队/角色自动同步、工作区 MFA 强制策略与外部 KMS 信封加密。",
+            "action": "打开安全策略"
+          },
+          "imCallbacks": {
+            "title": "IM 卡片交互审批",
+            "description": "接入飞书、钉钉、企业微信或 Slack 交互回调，在聊天窗口一键审批 SQL、导出与变更单。",
+            "action": "管理 IM 回调"
+          },
+          "webhooks": {
+            "title": "出站治理 Webhook",
+            "description": "将变更、事故、数据导出与审计事件以签名方式推送到企业内部自动化系统。",
+            "action": "管理 Webhook"
+          },
+          "schedules": {
+            "title": "内置高可用定时调度",
+            "description": "配置主动健康探测、TLS 证书扫描、到期雷达巡检与每日数据库健康日报。",
+            "action": "打开定时任务"
+          }
+        }
+      },
+      "localAi": {
+        "label": "本地 AI（BYOA + MCP）",
+        "byoaTitle": "本地 Agent Bridge 与个人 MCP 令牌",
+        "byoaDescription": "通过仅监听本机回环地址的 Agent Bridge 连接 Claude Code / Codex，或签发个人只读 MCP 令牌。",
+        "personalTokensOn": "个人 AI 令牌：已开启",
+        "personalTokensOff": "个人 AI 令牌：未开启",
+        "openAiSettings": "打开本地 AI 设置",
+        "manageMcpTokens": "管理个人 AI 令牌",
+        "unixTitle": "macOS / Linux 一键安装命令",
+        "unixDescription": "直接从当前 ControlHub 实例下载并启动仅限回环访问的 controlhub-agent-bridge。",
+        "windowsTitle": "Windows PowerShell 一键安装命令",
+        "windowsDescription": "在 PowerShell 中下载并启动 Windows 版 controlhub-agent-bridge。"
+      }
     }
   }
 }

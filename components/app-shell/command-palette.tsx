@@ -37,7 +37,12 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 
 import { useAdminRole } from "@/lib/auth-role";
-import { getVisibleNavigationGroups } from "@/lib/navigation";
+import {
+  getSearchableNavigationItems,
+  getVisibleNavigationGroups,
+  getVisibleQuickJumpEntries,
+  type ConsoleSearchableSectionId,
+} from "@/lib/navigation";
 import { sortTargetsForPicker } from "@/lib/query-target-display";
 import { localizeResourceType } from "@/lib/resource-summary";
 import { searchDataDictionary } from "@/services/data-dictionary";
@@ -95,17 +100,47 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     () => getVisibleNavigationGroups(isAdmin),
     [isAdmin],
   );
+  const visibleQuickJumpEntries = useMemo(
+    () => getVisibleQuickJumpEntries(isAdmin),
+    [isAdmin],
+  );
+  const searchableNavigationItems = useMemo(
+    () => getSearchableNavigationItems(isAdmin),
+    [isAdmin],
+  );
   const { environments } = useEnvironment();
   const [query, setQuery] = useState("");
   const [resources, setResources] = useState<Resource[]>([]);
   const [queryTargets, setQueryTargets] = useState<QueryTarget[]>([]);
-  const [dictionaryMatches, setDictionaryMatches] = useState<SchemaCatalogMatch[]>([]);
+  const [dictionaryMatches, setDictionaryMatches] = useState<
+    SchemaCatalogMatch[]
+  >([]);
   const [isSearchingPending, setIsSearchingPending] = useState(false);
   const [isDictionarySearching, setIsDictionarySearching] = useState(false);
   const searchGeneration = useRef(0);
   const dictionarySearchGeneration = useRef(0);
   const trimmedQuery = query.trim().toLowerCase();
   const isSearching = trimmedQuery.length > 0;
+
+  const getNavigationLabel = useCallback(
+    (sectionId: ConsoleSearchableSectionId): string => {
+      if (sectionId === "machinePrincipals" && isAdmin === false) {
+        return t("navigation.machinePrincipals.personalTitle");
+      }
+      return t(`navigation.${sectionId}.title`);
+    },
+    [isAdmin, t],
+  );
+
+  const getNavigationDescription = useCallback(
+    (sectionId: ConsoleSearchableSectionId): string => {
+      if (sectionId === "machinePrincipals" && isAdmin === false) {
+        return t("navigation.machinePrincipals.personalDescription");
+      }
+      return t(`navigation.${sectionId}.description`);
+    },
+    [isAdmin, t],
+  );
 
   const handleQueryChange = useCallback((value: string) => {
     setQuery(value);
@@ -120,7 +155,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
-        if (!open && document.querySelector('[data-byoa-modal-open="true"]')) return;
+        if (!open && document.querySelector('[data-byoa-modal-open="true"]'))
+          return;
         onOpenChange(!open);
       }
     }
@@ -131,12 +167,19 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
-    void getQueryTargets({ page: 1, pageSize: 50 }, { signal: controller.signal })
+    void getQueryTargets(
+      { page: 1, pageSize: 50 },
+      { signal: controller.signal },
+    )
       .then((response) => {
         if (controller.signal.aborted) return;
         const items = Array.isArray(response?.items) ? response.items : [];
-        const enabled = sortTargetsForPicker(items.filter(isEnabledQueryTarget));
-        setQueryTargets((prev) => (enabled.length === 0 && prev.length === 0 ? prev : enabled));
+        const enabled = sortTargetsForPicker(
+          items.filter(isEnabledQueryTarget),
+        );
+        setQueryTargets((prev) =>
+          enabled.length === 0 && prev.length === 0 ? prev : enabled,
+        );
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -155,7 +198,8 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     const timer = setTimeout(async () => {
       try {
         const response = await listResources({ q: search, pageSize: 10 });
-        if (generation === searchGeneration.current) setResources(response.items);
+        if (generation === searchGeneration.current)
+          setResources(response.items);
       } catch {
         if (generation === searchGeneration.current) setResources([]);
       } finally {
@@ -228,9 +272,35 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   );
 
   const environmentNames = useMemo(
-    () => new Map(environments.map((environment) => [environment.id, environment.name])),
+    () =>
+      new Map(
+        environments.map((environment) => [environment.id, environment.name]),
+      ),
     [environments],
   );
+
+  const visibleSearchNavItems = useMemo(() => {
+    if (!trimmedQuery) return [];
+    return searchableNavigationItems.filter((item) => {
+      const title = getNavigationLabel(item.id);
+      const description = getNavigationDescription(item.id);
+      const haystack = [
+        title,
+        description,
+        item.id,
+        item.href,
+        ...(item.keywords ?? []),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(trimmedQuery);
+    });
+  }, [
+    trimmedQuery,
+    searchableNavigationItems,
+    getNavigationLabel,
+    getNavigationDescription,
+  ]);
 
   const visibleQueryTargets = useMemo(() => {
     if (!trimmedQuery) {
@@ -328,6 +398,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
         <CommandList className="p-1">
           {isSearching &&
           (isSearchingPending || isDictionarySearching) &&
+          visibleSearchNavItems.length === 0 &&
           visibleQueryTargets.length === 0 &&
           visibleWorksheetCommands.length === 0 &&
           resources.length === 0 &&
@@ -348,6 +419,30 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
             </CommandEmpty>
           )}
 
+          {isSearching && visibleSearchNavItems.length > 0 && (
+            <CommandGroup heading={t("shell.commandPalettePagesGroup")}>
+              {visibleSearchNavItems.map((item) => {
+                const Icon = item.icon;
+                const label = getNavigationLabel(item.id);
+                return (
+                  <CommandItem
+                    key={`search-nav-${item.id}`}
+                    value={`nav-${item.id}`}
+                    onSelect={() => runCommand(() => router.push(item.href))}
+                  >
+                    <Icon className="size-4" />
+                    <span className="truncate font-medium">{label}</span>
+                    {item.kind === "settingsShortcut" ? (
+                      <CommandShortcut className="tracking-normal">
+                        {t("navigation.settings.title")}
+                      </CommandShortcut>
+                    ) : null}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          )}
+
           {!isSearching &&
             visibleNavigationGroups.map((group) => (
               <CommandGroup key={group.id} heading={t(group.labelKey)}>
@@ -360,27 +455,53 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                       onSelect={() => runCommand(() => router.push(item.href))}
                     >
                       <Icon className="size-4" />
-                      {t(`navigation.${item.id}.title`)}
+                      {getNavigationLabel(item.id)}
                     </CommandItem>
                   );
                 })}
               </CommandGroup>
             ))}
 
+          {!isSearching && visibleQuickJumpEntries.length > 0 && (
+            <CommandGroup heading={t("shell.commandPaletteSettingsGroup")}>
+              {visibleQuickJumpEntries.map((entry) => {
+                const Icon = entry.icon;
+                return (
+                  <CommandItem
+                    key={entry.id}
+                    value={entry.id}
+                    onSelect={() => runCommand(() => router.push(entry.href))}
+                  >
+                    <Icon className="size-4" />
+                    {getNavigationLabel(entry.id)}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          )}
+
           {visibleQueryTargets.length > 0 && (
-            <CommandGroup heading={t("queryWorkbench.commands.queryTargetsGroup")}>
+            <CommandGroup
+              heading={t("queryWorkbench.commands.queryTargetsGroup")}
+            >
               {visibleQueryTargets.map((target) => {
-                const engineLabel = formatQueryTargetEngine(target.connectionContext.engine);
+                const engineLabel = formatQueryTargetEngine(
+                  target.connectionContext.engine,
+                );
                 return (
                   <CommandItem
                     key={target.resourceId}
                     value={`query-target-${target.resourceId}`}
                     onSelect={() =>
-                      runCommand(() => router.push(`/query?targetId=${target.resourceId}`))
+                      runCommand(() =>
+                        router.push(`/query?targetId=${target.resourceId}`),
+                      )
                     }
                   >
                     <Database className="size-4" />
-                    <span className="truncate font-medium">{target.displayName}</span>
+                    <span className="truncate font-medium">
+                      {target.displayName}
+                    </span>
                     <CommandShortcut className="flex items-center gap-1.5 tracking-normal">
                       {engineLabel ? (
                         <Badge
@@ -415,11 +536,16 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   <CommandShortcut className="flex gap-1 tracking-normal">
                     <span>{localizeResourceType(resource.resourceType, t)}</span>
                     <span>·</span>
-                    <span>{environmentNames.get(resource.environmentId) ?? String(resource.environmentId)}</span>
+                    <span>
+                      {environmentNames.get(resource.environmentId) ??
+                        String(resource.environmentId)}
+                    </span>
                     <span>·</span>
-                    <span>{t.has(`statusValues.${resource.healthStatus}`)
-                      ? t(`statusValues.${resource.healthStatus}`)
-                      : resource.healthStatus}</span>
+                    <span>
+                      {t.has(`statusValues.${resource.healthStatus}`)
+                        ? t(`statusValues.${resource.healthStatus}`)
+                        : resource.healthStatus}
+                    </span>
                   </CommandShortcut>
                 </CommandItem>
               ))}
@@ -427,7 +553,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           )}
 
           {dictionaryMatches.length > 0 && (
-            <CommandGroup heading={t("shell.commandPaletteDataDictionaryGroup")}>
+            <CommandGroup
+              heading={t("shell.commandPaletteDataDictionaryGroup")}
+            >
               {dictionaryMatches.map((match) => {
                 const qualified = [
                   match.database,
@@ -461,7 +589,9 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                       if (match.schema) params.set("schema", match.schema);
                       if (match.column) params.set("column", match.column);
                       runCommand(() =>
-                        router.push(`/databases/dictionary?${params.toString()}`),
+                        router.push(
+                          `/databases/dictionary?${params.toString()}`,
+                        ),
                       );
                     }}
                   >
@@ -509,23 +639,29 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
 
           {visibleWorksheetCommands.length > 0 && (
             <CommandGroup heading={t("queryWorkbench.commands.group")}>
-              {visibleWorksheetCommands.map(({ id, icon: Icon, label, shortcut }) => (
-                <CommandItem
-                  key={id}
-                  value={`query-${id}-worksheet`}
-                  onSelect={() =>
-                    runCommand(() => {
-                      window.dispatchEvent(
-                        new CustomEvent("query-worksheet-command", { detail: { command: id } }),
-                      );
-                    })
-                  }
-                >
-                  <Icon className="size-4" />
-                  <span>{label}</span>
-                  {shortcut ? <CommandShortcut>{shortcut}</CommandShortcut> : null}
-                </CommandItem>
-              ))}
+              {visibleWorksheetCommands.map(
+                ({ id, icon: Icon, label, shortcut }) => (
+                  <CommandItem
+                    key={id}
+                    value={`query-${id}-worksheet`}
+                    onSelect={() =>
+                      runCommand(() => {
+                        window.dispatchEvent(
+                          new CustomEvent("query-worksheet-command", {
+                            detail: { command: id },
+                          }),
+                        );
+                      })
+                    }
+                  >
+                    <Icon className="size-4" />
+                    <span>{label}</span>
+                    {shortcut ? (
+                      <CommandShortcut>{shortcut}</CommandShortcut>
+                    ) : null}
+                  </CommandItem>
+                ),
+              )}
             </CommandGroup>
           )}
 

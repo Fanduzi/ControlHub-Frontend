@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Sidebar } from "@/components/app-shell/sidebar";
+import { resetSidebarGroupsStateCacheForTests } from "@/components/app-shell/use-sidebar-groups-state";
 import messages from "@/messages/en.json";
 
 let isAdmin = true;
@@ -44,6 +45,8 @@ vi.mock("@/components/providers/environment-provider", () => ({
 
 describe("Sidebar", () => {
   beforeEach(() => {
+    window.localStorage.clear();
+    resetSidebarGroupsStateCacheForTests();
     isAdmin = true;
     currentEnvironmentId = "";
     environments = [
@@ -80,7 +83,7 @@ describe("Sidebar", () => {
     expect(screen.getByRole("link", { name: "Investigations" })).toHaveAttribute("href", "/investigations");
   });
 
-  it("shows the audits navigation for administrators", () => {
+  it("shows the audits and onboarding navigation for administrators and omits secondary settings shortcuts", () => {
     render(
       <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
@@ -88,10 +91,16 @@ describe("Sidebar", () => {
     );
 
     expect(screen.getByRole("link", { name: "Audits" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Machine principals" })).toHaveAttribute(
-      "href",
-      "/settings/machine-principals",
-    );
+    expect(
+      screen.getByRole("link", { name: "Onboarding & Setup" }),
+    ).toHaveAttribute("href", "/settings/onboarding");
+    expect(
+      screen.queryByRole("link", { name: "Machine principals" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("link", { name: "Alert Integrations" }),
+    ).toBeNull();
+    expect(screen.queryByRole("link", { name: "SQL Audit Rules" })).toBeNull();
   });
 
   it("renders the console navigation groups in the agreed order", () => {
@@ -345,10 +354,13 @@ describe("Sidebar", () => {
       </IntlProvider>,
     );
 
-    expect(screen.getByText("Operations")).toBeInTheDocument();
-    expect(screen.getByText("Inventory & Topology")).toBeInTheDocument();
-    expect(screen.getByText("Data Workbench")).toBeInTheDocument();
-    expect(screen.getByText("Governance & Settings")).toBeInTheDocument();
+    expect(screen.getByText("Data Platform")).toBeInTheDocument();
+    expect(screen.getByText("Changes & Incidents")).toBeInTheDocument();
+    expect(screen.getByText("Assets & Topology")).toBeInTheDocument();
+    expect(screen.getByText("Automation & Dashboards")).toBeInTheDocument();
+    expect(screen.getByText("Governance & Setup")).toBeInTheDocument();
+    // Pinned core group renders no heading label in the sidebar.
+    expect(screen.queryByText("Core")).toBeNull();
 
     rerender(
       <IntlProvider locale="en" messages={messages}>
@@ -356,24 +368,37 @@ describe("Sidebar", () => {
       </IntlProvider>,
     );
 
-    expect(screen.queryByText("Operations")).toBeNull();
-    expect(screen.queryByText("Inventory & Topology")).toBeNull();
+    expect(screen.queryByText("Data Platform")).toBeNull();
+    expect(screen.queryByText("Assets & Topology")).toBeNull();
   });
 
-  it("highlights only Machine principals and not Settings on /settings/machine-principals", () => {
-    render(
+  it("highlights Onboarding & Setup on /settings/onboarding and Settings on secondary /settings/* routes", () => {
+    const { rerender } = render(
+      <IntlProvider locale="en" messages={messages}>
+        <Sidebar pathname="/settings/onboarding" />
+      </IntlProvider>,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Onboarding & Setup" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Settings" })).not.toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+
+    rerender(
       <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/settings/machine-principals" />
       </IntlProvider>,
     );
 
-    expect(screen.getByRole("link", { name: "Machine principals" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute(
       "aria-current",
       "page",
     );
-    expect(screen.getByRole("link", { name: "Settings" })).not.toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    expect(
+      screen.getByRole("link", { name: "Onboarding & Setup" }),
+    ).not.toHaveAttribute("aria-current", "page");
   });
 });

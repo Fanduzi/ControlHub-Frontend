@@ -600,7 +600,7 @@ describe("v1.12.1 UX & Dogfood Polish Regressions", () => {
     expect(consumeQueryWorkbenchHandoff(42)).toBeNull();
   });
 
-  it("shows AI Query Tokens in Sidebar for non-admins and uses English comma in OverviewContent", () => {
+  it("keeps non-admin Sidebar concise with developer quick access in OverviewContent and English commas", () => {
     roleState.isAdmin = false;
     const unhealthyResource: ResourceListViewModel = {
       id: 7,
@@ -642,9 +642,7 @@ describe("v1.12.1 UX & Dogfood Polish Regressions", () => {
       </QueryClientProvider>,
     );
 
-    expect(
-      screen.getByRole("link", { name: "AI Query Tokens" }),
-    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Audits" })).toBeNull();
     expect(
       screen.getByTestId("overview-developer-quick-access"),
     ).toBeInTheDocument();
