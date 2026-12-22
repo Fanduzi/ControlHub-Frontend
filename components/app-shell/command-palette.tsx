@@ -36,6 +36,7 @@ import {
 } from "@/components/ui/command";
 import { Skeleton } from "@/components/ui/skeleton";
 
+import { syncWorkspaceForNavigation } from "@/components/app-shell/use-workspace-state";
 import { useAdminRole } from "@/lib/auth-role";
 import {
   getSearchableNavigationItems,
@@ -271,6 +272,16 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
     [onOpenChange],
   );
 
+  const navigateTo = useCallback(
+    (href: string) => {
+      runCommand(() => {
+        syncWorkspaceForNavigation(href);
+        router.push(href);
+      });
+    },
+    [router, runCommand],
+  );
+
   const environmentNames = useMemo(
     () =>
       new Map(
@@ -428,7 +439,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   <CommandItem
                     key={`search-nav-${item.id}`}
                     value={`nav-${item.id}`}
-                    onSelect={() => runCommand(() => router.push(item.href))}
+                    onSelect={() => navigateTo(item.href)}
                   >
                     <Icon className="size-4" />
                     <span className="truncate font-medium">{label}</span>
@@ -452,7 +463,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     <CommandItem
                       key={item.id}
                       value={item.id}
-                      onSelect={() => runCommand(() => router.push(item.href))}
+                      onSelect={() => navigateTo(item.href)}
                     >
                       <Icon className="size-4" />
                       {getNavigationLabel(item.id)}
@@ -470,7 +481,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                   <CommandItem
                     key={entry.id}
                     value={entry.id}
-                    onSelect={() => runCommand(() => router.push(entry.href))}
+                    onSelect={() => navigateTo(entry.href)}
                   >
                     <Icon className="size-4" />
                     {getNavigationLabel(entry.id)}
@@ -493,9 +504,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                     key={target.resourceId}
                     value={`query-target-${target.resourceId}`}
                     onSelect={() =>
-                      runCommand(() =>
-                        router.push(`/query?targetId=${target.resourceId}`),
-                      )
+                      navigateTo(`/query?targetId=${target.resourceId}`)
                     }
                   >
                     <Database className="size-4" />
@@ -527,9 +536,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                 <CommandItem
                   key={resource.id}
                   value={resource.displayName}
-                  onSelect={() =>
-                    runCommand(() => router.push(`/resources/${resource.id}`))
-                  }
+                  onSelect={() => navigateTo(`/resources/${resource.id}`)}
                 >
                   <ServerCog className="size-4" />
                   <span className="font-medium">{resource.displayName}</span>
@@ -588,11 +595,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                       });
                       if (match.schema) params.set("schema", match.schema);
                       if (match.column) params.set("column", match.column);
-                      runCommand(() =>
-                        router.push(
-                          `/databases/dictionary?${params.toString()}`,
-                        ),
-                      );
+                      navigateTo(`/databases/dictionary?${params.toString()}`);
                     }}
                   >
                     {match.column ? (

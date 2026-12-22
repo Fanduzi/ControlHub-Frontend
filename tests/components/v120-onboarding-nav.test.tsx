@@ -126,6 +126,10 @@ import {
   resetSidebarGroupsStateCacheForTests,
   SIDEBAR_GROUPS_STORAGE_KEY,
 } from "@/components/app-shell/use-sidebar-groups-state";
+import {
+  resetWorkspaceStateCacheForTests,
+  SIDEBAR_WORKSPACE_STORAGE_KEY,
+} from "@/components/app-shell/use-workspace-state";
 import { OnboardingEntry } from "@/components/settings/onboarding/onboarding-entry";
 import {
   buildCloudHostSnippet,
@@ -227,6 +231,7 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
     window.localStorage.clear();
     window.sessionStorage.clear();
     resetSidebarGroupsStateCacheForTests();
+    resetWorkspaceStateCacheForTests();
     roleState.isAdmin = true;
     pendingApprovalsState.value = {
       pendingChanges: 0,
@@ -277,148 +282,200 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
     window.localStorage.clear();
     window.sessionStorage.clear();
     resetSidebarGroupsStateCacheForTests();
+    resetWorkspaceStateCacheForTests();
   });
 
-  it("pins package.json and agent-bridge FALLBACK_RELEASE_TAG to 1.20.0 / v1.20.0", () => {
-    expect(packageJson.version).toBe("1.20.0");
-    expect(FALLBACK_RELEASE_TAG).toBe("v1.20.0");
+  it("pins package.json and agent-bridge FALLBACK_RELEASE_TAG to 1.20.1 / v1.20.1", () => {
+    expect(packageJson.version).toBe("1.20.1");
+    expect(FALLBACK_RELEASE_TAG).toBe("v1.20.1");
   });
 
-  describe("1. Collapsible Sidebar Groups, Role Defaults, Persistence & Aggregated Badges", () => {
-    it("applies role-aware default collapse states without flashing inventory closed while role loads", () => {
-      // Admin: inventory expanded, opsTools collapsed
-      const { rerender } = renderWithProviders(
-        <Sidebar pathname="/overview" onToggleCollapse={vi.fn()} />,
-      );
-
-      expect(
-        document.querySelector('[data-nav-group-toggle="pinned"]'),
-      ).toBeNull();
-      expect(screen.getByRole("link", { name: "Overview" })).toBeVisible();
-      expect(
-        screen.getByRole("link", { name: "Query Workbench" }),
-      ).toBeVisible();
-
-      expect(
-        document.querySelector('[data-nav-group-toggle="inventory"]'),
-      ).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByRole("link", { name: "Resources" })).toBeVisible();
-
-      expect(
-        document.querySelector('[data-nav-group-toggle="opsTools"]'),
-      ).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
-
-      // Role still loading (isAdmin === null): inventory stays expanded to prevent admin E2E flash
-      roleState.isAdmin = null;
-      rerender(
-        <QueryClientProvider client={makeQueryClient()}>
-          <IntlProvider locale="en" messages={enMessages}>
-            <Sidebar pathname="/overview" onToggleCollapse={vi.fn()} />
-          </IntlProvider>
-        </QueryClientProvider>,
-      );
-      expect(
-        document.querySelector('[data-nav-group-toggle="inventory"]'),
-      ).toHaveAttribute("aria-expanded", "true");
-      expect(screen.getByRole("link", { name: "Resources" })).toBeVisible();
-
-      // Non-admin (isAdmin === false): both inventory and opsTools default collapsed
-      roleState.isAdmin = false;
-      rerender(
-        <QueryClientProvider client={makeQueryClient()}>
-          <IntlProvider locale="en" messages={enMessages}>
-            <Sidebar pathname="/overview" onToggleCollapse={vi.fn()} />
-          </IntlProvider>
-        </QueryClientProvider>,
-      );
-      expect(
-        document.querySelector('[data-nav-group-toggle="inventory"]'),
-      ).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByRole("link", { name: "Resources" })).toBeNull();
-      expect(
-        document.querySelector('[data-nav-group-toggle="opsTools"]'),
-      ).toHaveAttribute("aria-expanded", "false");
-      expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
-    });
-
-    it("persists manual toggles under controlhub.sidebar.groups.v1 and keeps E2E collapse selector unambiguous", async () => {
-      const user = userEvent.setup();
-      const { unmount } = renderWithProviders(
-        <Sidebar pathname="/overview" onToggleCollapse={vi.fn()} />,
-      );
-
-      // E2E safety: group toggles must NEVER contain 'collapse' or 'expand' text/aria-label
-      const groupToggles = document.querySelectorAll<HTMLButtonElement>(
-        "[data-nav-group-toggle]",
-      );
-      expect(groupToggles.length).toBe(5);
-      for (const toggle of groupToggles) {
-        expect(toggle.textContent ?? "").not.toMatch(/collapse|expand/i);
-        expect(toggle.getAttribute("aria-label") ?? "").not.toMatch(
-          /collapse|expand|展开|收起/i,
-        );
-      }
-
-      // Expand opsTools and collapse workbench
-      await user.click(
-        document.querySelector<HTMLButtonElement>(
-          '[data-nav-group-toggle="opsTools"]',
-        )!,
-      );
-      expect(screen.getByRole("link", { name: "Schedules" })).toBeVisible();
-
-      await user.click(
-        document.querySelector<HTMLButtonElement>(
-          '[data-nav-group-toggle="workbench"]',
-        )!,
-      );
-      expect(screen.queryByRole("link", { name: "Databases" })).toBeNull();
-
-      const stored = JSON.parse(
-        window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) ?? "{}",
-      );
-      expect(stored).toEqual({ opsTools: false, workbench: true });
-
-      // Unmount and remount to prove persistence across reloads
-      unmount();
-      resetSidebarGroupsStateCacheForTests();
+  describe("1. Dual Workspace Switcher, Route Sync, Persistence, Badges & Collapsible opsTools", () => {
+    it("defaults to Database workspace on /overview with Overview pinned above switcher, Query Workbench #1, and shared Governance at bottom", () => {
       renderWithProviders(
         <Sidebar pathname="/overview" onToggleCollapse={vi.fn()} />,
       );
 
-      expect(screen.getByRole("link", { name: "Schedules" })).toBeVisible();
-      expect(screen.queryByRole("link", { name: "Databases" })).toBeNull();
+      // Pinned group contains ONLY Overview and renders no heading label
+      const pinnedGroup = document.querySelector('[data-nav-group="pinned"]')!;
+      expect(within(pinnedGroup as HTMLElement).getAllByRole("link")).toHaveLength(1);
+      expect(screen.getByRole("link", { name: "Overview" })).toBeVisible();
+      expect(
+        document.querySelector('[data-nav-group-toggle="pinned"]'),
+      ).toBeNull();
+
+      // Switcher sits below pinned Overview and defaults to Database
+      const switcher = screen.getByTestId("sidebar-workspace-switcher");
+      expect(switcher).toHaveAttribute("role", "group");
+      const dbTab = document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="database"]',
+      )!;
+      const sreTab = document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="sre"]',
+      )!;
+      expect(dbTab).toHaveAttribute("aria-pressed", "true");
+      expect(sreTab).toHaveAttribute("aria-pressed", "false");
+
+      // Query Workbench is #1 inside Database workbench group
+      const workbenchLinks = within(
+        document.querySelector('[data-nav-group="workbench"]') as HTMLElement,
+      ).getAllByRole("link");
+      expect(workbenchLinks.map((el) => el.getAttribute("href"))).toEqual([
+        "/query",
+        "/databases",
+        "/databases/dictionary",
+        "/databases/schema-diff",
+      ]);
+
+      // Data Requests group is visible; SRE groups are hidden
+      expect(screen.getByRole("link", { name: "Data Exports" })).toBeVisible();
+      expect(
+        screen.getByRole("link", { name: "Query Access Approvals" }),
+      ).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Resources" })).toBeNull();
+      expect(screen.queryByRole("link", { name: "Changes" })).toBeNull();
+
+      // Shared Governance group is visible at bottom
+      expect(
+        screen.getByRole("link", { name: "Onboarding & Setup" }),
+      ).toBeVisible();
+      expect(screen.getByRole("link", { name: "Audits" })).toBeVisible();
+      expect(screen.getByRole("link", { name: "Settings" })).toBeVisible();
     });
 
-    it("auto-expands the active group without wiping saved collapse preferences for other groups", () => {
-      window.localStorage.setItem(
-        SIDEBAR_GROUPS_STORAGE_KEY,
-        JSON.stringify({ opsTools: true, inventory: true }),
+    it("switches workspaces immediately in place on /query and /resources without navigation, persists across reloads, and keeps E2E collapse selector unambiguous", async () => {
+      const user = userEvent.setup();
+      const { unmount } = renderWithProviders(
+        <Sidebar pathname="/query" onToggleCollapse={vi.fn()} />,
       );
-      resetSidebarGroupsStateCacheForTests();
 
-      renderWithProviders(<Sidebar pathname="/schedules" />);
+      // E2E safety: switcher buttons and group toggles must NEVER contain 'collapse' or 'expand'
+      const nonCollapseButtons = document.querySelectorAll<HTMLButtonElement>(
+        "button[data-workspace-tab], button[data-nav-group-toggle]",
+      );
+      expect(nonCollapseButtons.length).toBeGreaterThanOrEqual(2);
+      for (const btn of nonCollapseButtons) {
+        expect(btn.textContent ?? "").not.toMatch(/collapse|expand/i);
+        expect(btn.getAttribute("aria-label") ?? "").not.toMatch(
+          /collapse|expand|展开|收起/i,
+        );
+      }
 
-      // opsTools auto-expands because /schedules is active
+      // Click SRE & Ops pill while staying on /query -> switches in place immediately without navigating
+      await user.click(
+        document.querySelector<HTMLButtonElement>(
+          'button[data-workspace-tab="sre"]',
+        )!,
+      );
+      expect(routerPushMock).not.toHaveBeenCalled();
       expect(
-        document.querySelector('[data-nav-group-toggle="opsTools"]'),
-      ).toHaveAttribute("aria-expanded", "true");
-      const schedulesLink = screen.getByRole("link", { name: "Schedules" });
-      expect(schedulesLink).toHaveAttribute("aria-current", "page");
+        document.querySelector('button[data-workspace-tab="sre"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("link", { name: "Resources" })).toBeVisible();
+      expect(screen.getByRole("link", { name: "Changes" })).toBeVisible();
+      expect(screen.getByRole("link", { name: "Settings" })).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Databases" })).toBeNull();
+      expect(
+        window.localStorage.getItem(SIDEBAR_WORKSPACE_STORAGE_KEY),
+      ).toBe("sre");
 
-      // Other group's saved collapsed preference stays intact
+      // Unmount and remount on shared /overview -> restores persisted "sre" workspace
+      unmount();
+      resetWorkspaceStateCacheForTests();
+      renderWithProviders(
+        <Sidebar pathname="/overview" onToggleCollapse={vi.fn()} />,
+      );
       expect(
-        document.querySelector('[data-nav-group-toggle="inventory"]'),
-      ).toHaveAttribute("aria-expanded", "false");
-      expect(
-        JSON.parse(
-          window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) ?? "{}",
-        ),
-      ).toEqual({ opsTools: true, inventory: true });
+        document.querySelector('button[data-workspace-tab="sre"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("link", { name: "Resources" })).toBeVisible();
     });
 
-    it("renders an aggregated amber pending badge on collapsed group headers so approvals are never hidden", async () => {
+    it("syncs workspace immediately on route mount/change without flash and keeps chosen workspace on shared routes", async () => {
+      const user = userEvent.setup();
+      // Even with empty storage (default "database"), mounting on /resources immediately activates "sre"
+      const { rerender } = renderWithProviders(
+        <Sidebar pathname="/resources" onToggleCollapse={vi.fn()} />,
+      );
+      expect(
+        document.querySelector('button[data-workspace-tab="sre"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+
+      // Navigating to shared /settings keeps "sre"
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar pathname="/settings" onToggleCollapse={vi.fn()} />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(
+        document.querySelector('button[data-workspace-tab="sre"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("link", { name: "Resources" })).toBeVisible();
+
+      // Navigating to /settings/query-approvals (Database-owned) auto-syncs to "database"
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar
+              pathname="/settings/query-approvals"
+              onToggleCollapse={vi.fn()}
+            />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(
+        document.querySelector('button[data-workspace-tab="database"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        screen.getByRole("link", { name: "Query Access Approvals" }),
+      ).toHaveAttribute("aria-current", "page");
+
+      // Explicit click to "sre" while on /settings/query-approvals sticks in place
+      await user.click(
+        document.querySelector<HTMLButtonElement>(
+          'button[data-workspace-tab="sre"]',
+        )!,
+      );
+      expect(
+        document.querySelector('button[data-workspace-tab="sre"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+
+      // Visiting shared /overview keeps the chosen "sre" workspace
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar pathname="/overview" onToggleCollapse={vi.fn()} />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(
+        document.querySelector('button[data-workspace-tab="sre"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+
+      // Visiting /databases auto-syncs back to "database"
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar pathname="/databases" onToggleCollapse={vi.fn()} />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(
+        document.querySelector('button[data-workspace-tab="database"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+
+    it("shows cross-workspace amber badge ONLY on the inactive workspace tab and respects role visibility", async () => {
       const user = userEvent.setup();
       pendingApprovalsState.value = {
         pendingChanges: 4,
@@ -429,12 +486,13 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         isAdmin: true,
       };
 
-      renderWithProviders(<Sidebar pathname="/overview" />);
+      const { rerender } = renderWithProviders(
+        <Sidebar pathname="/overview" />,
+      );
 
-      // While expanded, group header does not show aggregated pill (items show individual badges)
-      expect(
-        screen.queryByTestId("sidebar-group-badge-workbench"),
-      ).toBeNull();
+      // Active = database: database badge hidden (items show individual badges); inactive sre badge shows 4
+      expect(screen.queryByTestId("workspace-badge-database")).toBeNull();
+      expect(screen.getByTestId("workspace-badge-sre")).toHaveTextContent("4");
       expect(screen.getByTestId("sidebar-badge-dataExports")).toHaveTextContent(
         "2",
       );
@@ -442,28 +500,171 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         screen.getByTestId("sidebar-badge-queryApprovals"),
       ).toHaveTextContent("3");
 
-      // Collapse workbench -> shows 2 + 3 = 5 aggregated badge on group header
+      // Switch to SRE workspace: sre badge hides, inactive database badge shows 2 + 3 = 5
       await user.click(
         document.querySelector<HTMLButtonElement>(
-          '[data-nav-group-toggle="workbench"]',
+          'button[data-workspace-tab="sre"]',
         )!,
       );
-      expect(
-        screen.getByTestId("sidebar-group-badge-workbench"),
-      ).toHaveTextContent("5");
+      expect(screen.queryByTestId("workspace-badge-sre")).toBeNull();
+      expect(screen.getByTestId("workspace-badge-database")).toHaveTextContent(
+        "5",
+      );
+      expect(screen.getByTestId("sidebar-badge-changes")).toHaveTextContent(
+        "4",
+      );
 
-      // Collapse operations -> shows 4 aggregated badge for changes
-      await user.click(
-        document.querySelector<HTMLButtonElement>(
-          '[data-nav-group-toggle="operations"]',
-        )!,
+      // Non-admin in SRE workspace: admin-only queryApprovals count must NOT leak into database badge;
+      // non-admin sees pendingDataExports (2) + readyDataExports (1) = 3
+      roleState.isAdmin = false;
+      pendingApprovalsState.value = {
+        ...pendingApprovalsState.value,
+        isAdmin: false,
+      };
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar pathname="/overview" />
+          </IntlProvider>
+        </QueryClientProvider>,
       );
-      expect(
-        screen.getByTestId("sidebar-group-badge-operations"),
-      ).toHaveTextContent("4");
+      expect(screen.getByTestId("workspace-badge-database")).toHaveTextContent(
+        "3",
+      );
+
+      // Collapsed icon-rail mode still renders the inactive amber dot badge & tooltips
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar pathname="/overview" collapsed />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(screen.getByTestId("workspace-badge-database")).toBeInTheDocument();
+      expect(screen.queryByTestId("workspace-badge-sre")).toBeNull();
     });
 
-    it("falls back to in-memory group overrides when localStorage.getItem works but setItem throws QuotaExceededError", async () => {
+    it("keeps opsTools collapsed by default in SRE workspace, persists toggles, and auto-expands on active /schedules route", async () => {
+      const user = userEvent.setup();
+      const { unmount } = renderWithProviders(
+        <Sidebar pathname="/resources" onToggleCollapse={vi.fn()} />,
+      );
+
+      const opsToggle = document.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(opsToggle).toHaveAttribute("aria-expanded", "false");
+      expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
+
+      // Expand opsTools -> persists under controlhub.sidebar.groups.v1
+      await user.click(opsToggle);
+      expect(opsToggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("link", { name: "Schedules" })).toBeVisible();
+      expect(
+        JSON.parse(
+          window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) ?? "{}",
+        ),
+      ).toEqual({ opsTools: false });
+
+      // Persist explicit collapsed override, then mount on /schedules -> auto-expands without wiping saved override
+      unmount();
+      window.localStorage.setItem(
+        SIDEBAR_GROUPS_STORAGE_KEY,
+        JSON.stringify({ opsTools: true }),
+      );
+      resetSidebarGroupsStateCacheForTests();
+      resetWorkspaceStateCacheForTests();
+
+      renderWithProviders(<Sidebar pathname="/schedules" />);
+      expect(
+        document.querySelector('button[data-workspace-tab="sre"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      const forcedOpsToggle = document.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(forcedOpsToggle).toHaveAttribute("aria-expanded", "true");
+      expect(forcedOpsToggle).toBeDisabled();
+      expect(screen.getByRole("link", { name: "Schedules" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+      expect(
+        JSON.parse(
+          window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) ?? "{}",
+        ),
+      ).toEqual({ opsTools: true });
+    });
+
+    it("keeps active Ops Tools disclosure disabled without mutating saved expanded preference when leaving back to /resources", async () => {
+      const user = userEvent.setup();
+      window.localStorage.setItem(
+        SIDEBAR_GROUPS_STORAGE_KEY,
+        JSON.stringify({ opsTools: false }),
+      );
+      resetSidebarGroupsStateCacheForTests();
+      resetWorkspaceStateCacheForTests();
+
+      const { rerender } = renderWithProviders(
+        <Sidebar pathname="/schedules" />,
+      );
+
+      const opsToggle = document.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(opsToggle).toBeDisabled();
+      expect(opsToggle).toHaveAttribute("aria-expanded", "true");
+
+      // Repeated clicks on the forced-open active disclosure must not clobber storage
+      await user.click(opsToggle);
+      await user.click(opsToggle);
+      expect(
+        JSON.parse(
+          window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) ?? "{}",
+        ),
+      ).toEqual({ opsTools: false });
+
+      // Leaving /schedules back to /resources keeps opsTools expanded as saved
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar pathname="/resources" />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      const resourcesOpsToggle = document.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(resourcesOpsToggle).not.toBeDisabled();
+      expect(resourcesOpsToggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("link", { name: "Schedules" })).toBeVisible();
+    });
+
+    it("omits decorative tab icon on badged inactive workspace pill to preserve label space on narrow sidebars", () => {
+      pendingApprovalsState.value = {
+        ...pendingApprovalsState.value,
+        pendingChanges: 120,
+        pendingDataExports: 0,
+        readyDataExports: 0,
+        pendingQueryAccess: 0,
+        isAdmin: true,
+      };
+
+      renderWithProviders(<Sidebar pathname="/overview" />);
+      const dbTab = document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="database"]',
+      )!;
+      const sreTab = document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="sre"]',
+      )!;
+
+      expect(dbTab.querySelector("svg")).not.toBeNull();
+      expect(sreTab.querySelector("svg")).toBeNull();
+      expect(screen.getByTestId("workspace-badge-sre")).toHaveTextContent(
+        "99+",
+      );
+    });
+
+    it("falls back to in-memory overrides on QuotaExceededError and recovers on cross-tab storage events for both workspace and opsTools", async () => {
       const user = userEvent.setup();
       const setItemSpy = vi
         .spyOn(Storage.prototype, "setItem")
@@ -474,17 +675,26 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
       try {
         renderWithProviders(<Sidebar pathname="/overview" />);
 
+        // Switch workspace under QuotaExceededError -> works via in-memory fallback
+        await user.click(
+          document.querySelector<HTMLButtonElement>(
+            'button[data-workspace-tab="sre"]',
+          )!,
+        );
+        expect(
+          document.querySelector('button[data-workspace-tab="sre"]'),
+        ).toHaveAttribute("aria-pressed", "true");
+
+        // Expand opsTools under QuotaExceededError -> works via in-memory fallback
         const opsToggle = document.querySelector<HTMLButtonElement>(
           '[data-nav-group-toggle="opsTools"]',
         )!;
         expect(opsToggle).toHaveAttribute("aria-expanded", "false");
-        expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
-
         await user.click(opsToggle);
         expect(opsToggle).toHaveAttribute("aria-expanded", "true");
         expect(screen.getByRole("link", { name: "Schedules" })).toBeVisible();
 
-        // Cross-tab storage event supersedes the in-memory fallback cleanly
+        // Cross-tab storage events supersede both in-memory fallbacks cleanly
         setItemSpy.mockRestore();
         window.localStorage.setItem(
           SIDEBAR_GROUPS_STORAGE_KEY,
@@ -498,54 +708,95 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         await waitFor(() =>
           expect(opsToggle).toHaveAttribute("aria-expanded", "false"),
         );
-        expect(screen.queryByRole("link", { name: "Schedules" })).toBeNull();
+
+        window.localStorage.setItem(SIDEBAR_WORKSPACE_STORAGE_KEY, "database");
+        act(() => {
+          window.dispatchEvent(
+            new StorageEvent("storage", { key: SIDEBAR_WORKSPACE_STORAGE_KEY }),
+          );
+        });
+        await waitFor(() =>
+          expect(
+            document.querySelector('button[data-workspace-tab="database"]'),
+          ).toHaveAttribute("aria-pressed", "true"),
+        );
       } finally {
         setItemSpy.mockRestore();
       }
     });
 
-    it("assigns unique per-sidebar aria-controls panel IDs when desktop and mobile sidebars mount simultaneously", () => {
-      renderWithProviders(
+    it("synchronizes desktop and mobile sidebars via shared store and assigns unique aria-controls panel IDs", async () => {
+      const user = userEvent.setup();
+      const { rerender } = renderWithProviders(
         <div>
           <div data-testid="desktop-slot">
-            <Sidebar pathname="/overview" />
+            <Sidebar pathname="/resources" />
           </div>
           <div data-testid="mobile-slot">
-            <Sidebar pathname="/overview" onNavigate={vi.fn()} />
+            <Sidebar pathname="/resources" onNavigate={vi.fn()} />
           </div>
         </div>,
       );
 
       const desktopSlot = screen.getByTestId("desktop-slot");
       const mobileSlot = screen.getByTestId("mobile-slot");
-      const desktopToggles = desktopSlot.querySelectorAll<HTMLButtonElement>(
-        "[data-nav-group-toggle]",
+
+      // Both sidebars start on SRE and have unique aria-controls IDs for opsTools
+      const desktopToggle = desktopSlot.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      const mobileToggle = mobileSlot.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(desktopToggle.getAttribute("aria-controls")).toBeTruthy();
+      expect(mobileToggle.getAttribute("aria-controls")).toBeTruthy();
+      expect(desktopToggle.getAttribute("aria-controls")).not.toBe(
+        mobileToggle.getAttribute("aria-controls"),
       );
-      const mobileToggles = mobileSlot.querySelectorAll<HTMLButtonElement>(
-        "[data-nav-group-toggle]",
+      expect(
+        desktopSlot.contains(
+          document.getElementById(desktopToggle.getAttribute("aria-controls")!),
+        ),
+      ).toBe(true);
+      expect(
+        mobileSlot.contains(
+          document.getElementById(mobileToggle.getAttribute("aria-controls")!),
+        ),
+      ).toBe(true);
+
+      // Clicking Database on desktop immediately syncs mobile sidebar too
+      await user.click(
+        desktopSlot.querySelector<HTMLButtonElement>(
+          'button[data-workspace-tab="database"]',
+        )!,
       );
+      expect(
+        desktopSlot.querySelector('button[data-workspace-tab="database"]'),
+      ).toHaveAttribute("aria-pressed", "true");
+      expect(
+        mobileSlot.querySelector('button[data-workspace-tab="database"]'),
+      ).toHaveAttribute("aria-pressed", "true");
 
-      expect(desktopToggles.length).toBeGreaterThan(0);
-      expect(mobileToggles.length).toBe(desktopToggles.length);
-
-      const seenPanelIds = new Set<string>();
-      for (const [slot, toggles] of [
-        [desktopSlot, desktopToggles],
-        [mobileSlot, mobileToggles],
-      ] as const) {
-        const aside = slot.querySelector("aside");
-        expect(aside).not.toBeNull();
-        for (const toggle of toggles) {
-          const panelId = toggle.getAttribute("aria-controls");
-          expect(panelId).toBeTruthy();
-          expect(seenPanelIds.has(panelId!)).toBe(false);
-          seenPanelIds.add(panelId!);
-
-          const resolvedPanel = document.getElementById(panelId!);
-          expect(resolvedPanel).not.toBeNull();
-          expect(aside!.contains(resolvedPanel)).toBe(true);
-        }
-      }
+      // Mounting a fresh mobile Sheet sidebar while still on /resources preserves the desktop's explicit switch to Database
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <div>
+              <div data-testid="desktop-slot">
+                <Sidebar pathname="/resources" />
+              </div>
+              <div data-testid="fresh-mobile-slot">
+                <Sidebar key="fresh-sheet" pathname="/resources" onNavigate={vi.fn()} />
+              </div>
+            </div>
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      expect(
+        screen
+          .getByTestId("fresh-mobile-slot")
+          .querySelector('button[data-workspace-tab="database"]'),
+      ).toHaveAttribute("aria-pressed", "true");
     });
   });
 
@@ -1509,8 +1760,8 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         token: "chmp_tok\"en\nline2",
       });
 
-      // Invalid image tag falls back safely to v1.20.0
-      expect(yaml).toContain('"ghcr.io/fanduzi/controlhub:v1.20.0"');
+      // Invalid image tag falls back safely to FALLBACK_RELEASE_TAG (v1.20.1)
+      expect(yaml).toContain('"ghcr.io/fanduzi/controlhub:v1.20.1"');
       // Adversarial inputs stay safely quoted on single lines and escape $ as $$ in Container.args
       expect(yaml).toContain('namespace: "ops\\"  injected: yes"');
       expect(yaml).toContain('schedule: "*/5 * * * *malicious: true"');

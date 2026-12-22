@@ -72,6 +72,7 @@ test.describe("Operator console smoke", () => {
   test("resources page shows table", async ({ page }) => {
     await loginViaUI(page);
 
+    await page.locator('aside button[data-workspace-tab="sre"]').click();
     await page.locator('a[href="/resources"]').first().click();
 
     await expect(
@@ -83,6 +84,7 @@ test.describe("Operator console smoke", () => {
   test("resource detail page loads via link click", async ({ page }) => {
     await loginViaUI(page);
 
+    await page.locator('aside button[data-workspace-tab="sre"]').click();
     await page.locator('a[href="/resources"]').first().click();
     await expect(page.locator("table")).toBeVisible();
 

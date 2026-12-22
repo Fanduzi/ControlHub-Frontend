@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Sidebar } from "@/components/app-shell/sidebar";
 import { resetSidebarGroupsStateCacheForTests } from "@/components/app-shell/use-sidebar-groups-state";
+import { resetWorkspaceStateCacheForTests } from "@/components/app-shell/use-workspace-state";
 import messages from "@/messages/en.json";
 
 let isAdmin = true;
@@ -47,6 +48,7 @@ describe("Sidebar", () => {
   beforeEach(() => {
     window.localStorage.clear();
     resetSidebarGroupsStateCacheForTests();
+    resetWorkspaceStateCacheForTests();
     isAdmin = true;
     currentEnvironmentId = "";
     environments = [
@@ -80,7 +82,9 @@ describe("Sidebar", () => {
 
     expect(screen.queryByRole("link", { name: "Audits" })).toBeNull();
     expect(screen.getByRole("link", { name: "Resources" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Investigations" })).toHaveAttribute("href", "/investigations");
+    expect(
+      screen.getByRole("link", { name: "Investigations" }),
+    ).toHaveAttribute("href", "/investigations");
   });
 
   it("shows the audits and onboarding navigation for administrators and omits secondary settings shortcuts", () => {
@@ -103,28 +107,39 @@ describe("Sidebar", () => {
     expect(screen.queryByRole("link", { name: "SQL Audit Rules" })).toBeNull();
   });
 
-  it("renders the console navigation groups in the agreed order", () => {
+  it("renders workspace-scoped navigation groups in order and allows in-place workspace switching", async () => {
+    const user = userEvent.setup();
+
     render(
       <IntlProvider locale="en" messages={messages}>
-        <Sidebar pathname="/resources" />
+        <Sidebar pathname="/overview" />
       </IntlProvider>,
     );
+
+    // Defaults to Database workspace on shared /overview
+    const dbTab = document.querySelector<HTMLButtonElement>(
+      'button[data-workspace-tab="database"]',
+    )!;
+    const sreTab = document.querySelector<HTMLButtonElement>(
+      'button[data-workspace-tab="sre"]',
+    )!;
+    expect(dbTab).toHaveAttribute("aria-pressed", "true");
+    expect(sreTab).toHaveAttribute("aria-pressed", "false");
 
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
       "href",
       "/overview",
     );
-    expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
-      "href",
-      "/resources",
-    );
+    expect(
+      screen.getByRole("link", { name: "Query Workbench" }),
+    ).toHaveAttribute("href", "/query");
     expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
       "href",
       "/databases",
     );
-    expect(screen.getByRole("link", { name: "Investigations" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Data Exports" })).toHaveAttribute(
       "href",
-      "/investigations",
+      "/query/exports",
     );
     expect(screen.getByRole("link", { name: "Audits" })).toHaveAttribute(
       "href",
@@ -134,9 +149,36 @@ describe("Sidebar", () => {
       "href",
       "/settings",
     );
+    expect(screen.queryByRole("link", { name: "Resources" })).toBeNull();
+
+    // Switch to SRE & Ops workspace in place
+    await user.click(sreTab);
+    expect(sreTab).toHaveAttribute("aria-pressed", "true");
+    expect(dbTab).toHaveAttribute("aria-pressed", "false");
+
+    expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "href",
+      "/overview",
+    );
+    expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
+      "href",
+      "/resources",
+    );
+    expect(
+      screen.getByRole("link", { name: "Investigations" }),
+    ).toHaveAttribute("href", "/investigations");
+    expect(screen.getByRole("link", { name: "Audits" })).toHaveAttribute(
+      "href",
+      "/audits",
+    );
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+    expect(screen.queryByRole("link", { name: "Databases" })).toBeNull();
   });
 
-  it("marks the active route for the current console section", () => {
+  it("marks the active route for the current console section and syncs workspace on SRE routes", () => {
     render(
       <IntlProvider locale="en" messages={messages}>
         <Sidebar pathname="/resources" />
@@ -153,7 +195,8 @@ describe("Sidebar", () => {
     );
   });
 
-  it("preserves environment scope only on pages that support environment-scoped URLs", () => {
+  it("preserves environment scope only on pages that support environment-scoped URLs across both workspaces", async () => {
+    const user = userEvent.setup();
     searchParams.set("environment", "prod");
 
     render(
@@ -162,29 +205,49 @@ describe("Sidebar", () => {
       </IntlProvider>,
     );
 
+    // SRE workspace active on /resources
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute(
       "href",
       "/overview?environment=prod",
     );
-    expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
       "href",
-      "/databases?environment=prod",
-    );
-    expect(screen.getByRole("link", { name: "Query Workbench" })).toHaveAttribute(
-      "href",
-      "/query?environment=prod",
-    );
-    expect(screen.getByRole("link", { name: "Audits" })).toHaveAttribute(
-      "href",
-      "/audits?environment=prod",
+      "/resources?environment=prod",
     );
     expect(screen.getByRole("link", { name: "Topology" })).toHaveAttribute(
       "href",
       "/topology?environment=prod",
     );
+    expect(screen.getByRole("link", { name: "Audits" })).toHaveAttribute(
+      "href",
+      "/audits?environment=prod",
+    );
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+
+    // Switch in-place to Database workspace
+    await user.click(
+      document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="database"]',
+      )!,
+    );
+    expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
+      "href",
+      "/databases?environment=prod",
+    );
+    expect(
+      screen.getByRole("link", { name: "Query Workbench" }),
+    ).toHaveAttribute("href", "/query?environment=prod");
+    expect(screen.getByRole("link", { name: "Data Exports" })).toHaveAttribute(
+      "href",
+      "/query/exports",
+    );
   });
 
-  it("falls back to provider environment context when the URL is not environment-scoped", () => {
+  it("falls back to provider environment context when the URL is not environment-scoped", async () => {
+    const user = userEvent.setup();
     currentEnvironmentId = "env-prod";
 
     render(
@@ -197,17 +260,28 @@ describe("Sidebar", () => {
       "href",
       "/overview?environment=prod",
     );
-    expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
       "href",
-      "/resources?environment=prod",
+      "/databases?environment=prod",
     );
     expect(screen.getByRole("link", { name: "Audits" })).toHaveAttribute(
       "href",
       "/audits?environment=prod",
     );
+
+    await user.click(
+      document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="sre"]',
+      )!,
+    );
+    expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
+      "href",
+      "/resources?environment=prod",
+    );
   });
 
-  it("prefers readable environment slug links over raw ids for environment-scoped navigation", () => {
+  it("prefers readable environment slug links over raw ids for environment-scoped navigation", async () => {
+    const user = userEvent.setup();
     searchParams.set("environment", "staging");
     searchParams.set("environmentId", "env-stage");
 
@@ -221,13 +295,23 @@ describe("Sidebar", () => {
       "href",
       "/overview?environment=staging",
     );
-    expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Resources" })).toHaveAttribute(
       "href",
-      "/databases?environment=staging",
+      "/resources?environment=staging",
     );
     expect(screen.getByRole("link", { name: "Audits" })).toHaveAttribute(
       "href",
       "/audits?environment=staging",
+    );
+
+    await user.click(
+      document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="database"]',
+      )!,
+    );
+    expect(screen.getByRole("link", { name: "Databases" })).toHaveAttribute(
+      "href",
+      "/databases?environment=staging",
     );
   });
 
@@ -280,7 +364,7 @@ describe("Sidebar", () => {
     expect(onToggleCollapse).toHaveBeenCalledTimes(1);
   });
 
-  it("renders the collapsed expand control without nesting button elements", () => {
+  it("renders the collapsed expand control and workspace switcher without nesting button elements", () => {
     const { container } = render(
       <IntlProvider locale="en" messages={messages}>
         <Sidebar
@@ -292,6 +376,12 @@ describe("Sidebar", () => {
     );
 
     expect(container.querySelector("button button")).toBeNull();
+    expect(
+      container.querySelector('button[data-workspace-tab="database"]'),
+    ).not.toBeNull();
+    expect(
+      container.querySelector('button[data-workspace-tab="sre"]'),
+    ).not.toBeNull();
   });
 
   it("keeps the collapsed control icon-only with an accessible tooltip label", async () => {
@@ -347,29 +437,42 @@ describe("Sidebar", () => {
     expect(resourcesLink).toHaveAttribute("href", "/resources");
   });
 
-  it("renders localized domain group headings when expanded and hides them when collapsed", () => {
+  it("renders localized domain group headings per workspace when expanded and hides them when collapsed", async () => {
+    const user = userEvent.setup();
     const { rerender } = render(
       <IntlProvider locale="en" messages={messages}>
-        <Sidebar pathname="/resources" collapsed={false} />
+        <Sidebar pathname="/overview" collapsed={false} />
       </IntlProvider>,
     );
 
-    expect(screen.getByText("Data Platform")).toBeInTheDocument();
-    expect(screen.getByText("Changes & Incidents")).toBeInTheDocument();
+    // Database workspace headings
+    expect(screen.getByText("Query & Schema")).toBeInTheDocument();
+    expect(screen.getByText("Data Requests")).toBeInTheDocument();
+    expect(screen.getByText("Governance & Setup")).toBeInTheDocument();
+    expect(screen.queryByText("Home")).toBeNull();
+    expect(screen.queryByText("Assets & Topology")).toBeNull();
+
+    // Switch to SRE & Ops workspace
+    await user.click(
+      document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="sre"]',
+      )!,
+    );
     expect(screen.getByText("Assets & Topology")).toBeInTheDocument();
+    expect(screen.getByText("Changes & Response")).toBeInTheDocument();
     expect(screen.getByText("Automation & Dashboards")).toBeInTheDocument();
     expect(screen.getByText("Governance & Setup")).toBeInTheDocument();
-    // Pinned core group renders no heading label in the sidebar.
-    expect(screen.queryByText("Core")).toBeNull();
+    expect(screen.queryByText("Query & Schema")).toBeNull();
 
+    // Collapse sidebar: group headings hide
     rerender(
       <IntlProvider locale="en" messages={messages}>
-        <Sidebar pathname="/resources" collapsed />
+        <Sidebar pathname="/overview" collapsed />
       </IntlProvider>,
     );
 
-    expect(screen.queryByText("Data Platform")).toBeNull();
     expect(screen.queryByText("Assets & Topology")).toBeNull();
+    expect(screen.queryByText("Governance & Setup")).toBeNull();
   });
 
   it("highlights Onboarding & Setup on /settings/onboarding and Settings on secondary /settings/* routes", () => {

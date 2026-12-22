@@ -4,6 +4,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CommandPalette } from "@/components/app-shell/command-palette";
+import {
+  resetWorkspaceStateCacheForTests,
+  SIDEBAR_WORKSPACE_STORAGE_KEY,
+} from "@/components/app-shell/use-workspace-state";
 import messages from "@/messages/en.json";
 
 let isAdmin = true;
@@ -113,18 +117,42 @@ describe("CommandPalette", () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it("shows the create-resource command and domain navigation groups for administrators", () => {
+  it("shows the create-resource command and all dual-workspace domain navigation groups for administrators", () => {
     renderPalette();
 
     expect(screen.getByText("New resource")).toBeInTheDocument();
-    expect(screen.getByText("Core")).toBeInTheDocument();
-    expect(screen.getByText("Data Platform")).toBeInTheDocument();
-    expect(screen.getByText("Changes & Incidents")).toBeInTheDocument();
+    expect(screen.getByText("Home")).toBeInTheDocument();
+    expect(screen.getByText("Query & Schema")).toBeInTheDocument();
+    expect(screen.getByText("Data Requests")).toBeInTheDocument();
     expect(screen.getByText("Assets & Topology")).toBeInTheDocument();
+    expect(screen.getByText("Changes & Response")).toBeInTheDocument();
     expect(screen.getByText("Automation & Dashboards")).toBeInTheDocument();
     expect(screen.getByText("Governance & Setup")).toBeInTheDocument();
     expect(screen.getByText("Settings Shortcuts")).toBeInTheDocument();
     expect(screen.getByText("Overview")).toBeInTheDocument();
+  });
+
+  it("searches across both Database and SRE workspaces regardless of current page", async () => {
+    pathname = "/query";
+    listResourcesMock.mockResolvedValue({
+      items: [],
+      pageInfo: { page: 1, pageSize: 10, totalItems: 0, totalPages: 0 },
+    });
+    const user = userEvent.setup();
+
+    renderPalette();
+    const input = screen.getByPlaceholderText(
+      "Search resources, owners, hostname, IP, IDs",
+    );
+
+    await user.type(input, "incidents");
+    const incidentsOption = await screen.findByRole("option", {
+      name: /Incidents/i,
+    });
+    await user.click(incidentsOption);
+    await waitFor(() =>
+      expect(routerPushMock).toHaveBeenCalledWith("/incidents"),
+    );
   });
 
   it("opens saved investigations for non-admin operators", async () => {
@@ -372,6 +400,36 @@ describe("CommandPalette", () => {
     await waitFor(() => {
       expect(screen.queryByText("shop_demo.stale_orders")).not.toBeInTheDocument();
       expect(screen.getByText("shop_demo.payments")).toBeVisible();
+    });
+  });
+
+  it("resynchronizes workspace storage when Cmd+K reselects the already-open route from the opposite workspace", async () => {
+    pathname = "/query";
+    window.localStorage.setItem(SIDEBAR_WORKSPACE_STORAGE_KEY, "sre");
+    resetWorkspaceStateCacheForTests();
+    const user = userEvent.setup();
+
+    renderPalette();
+    await user.click(screen.getByText("Query Workbench"));
+
+    await waitFor(() => {
+      expect(routerPushMock).toHaveBeenCalledWith("/query");
+      expect(window.localStorage.getItem(SIDEBAR_WORKSPACE_STORAGE_KEY)).toBe(
+        "database",
+      );
+    });
+
+    pathname = "/resources";
+    window.localStorage.setItem(SIDEBAR_WORKSPACE_STORAGE_KEY, "database");
+    resetWorkspaceStateCacheForTests();
+    renderPalette();
+    await user.click(screen.getAllByText("Resources")[0]!);
+
+    await waitFor(() => {
+      expect(routerPushMock).toHaveBeenCalledWith("/resources");
+      expect(window.localStorage.getItem(SIDEBAR_WORKSPACE_STORAGE_KEY)).toBe(
+        "sre",
+      );
     });
   });
 });

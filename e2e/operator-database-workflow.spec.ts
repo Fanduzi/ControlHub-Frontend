@@ -51,7 +51,8 @@ test.describe("Database operator drilldown workflow", () => {
   }) => {
     await loginViaUI(page);
 
-    // Navigate to resources list
+    // Switch to SRE & Ops workspace and navigate to resources list
+    await page.locator('aside button[data-workspace-tab="sre"]').click();
     await page.locator('a[href="/resources"]').first().click();
     await expect(
       page.locator("h1", { hasText: /Unified resource inventory/i })
@@ -196,7 +197,8 @@ test.describe("Database operator drilldown workflow", () => {
   }) => {
     await loginViaUI(page);
 
-    // Navigate to the resources list to find the healthy ClickHouse instance
+    // Switch to SRE & Ops workspace and navigate to the resources list to find the healthy ClickHouse instance
+    await page.locator('aside button[data-workspace-tab="sre"]').click();
     await page.locator('a[href="/resources"]').first().click();
     await expect(page.locator("table")).toBeVisible();
 

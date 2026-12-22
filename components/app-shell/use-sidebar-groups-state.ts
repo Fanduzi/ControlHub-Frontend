@@ -20,8 +20,9 @@ export type SidebarGroupOverrides = Partial<
 const VALID_GROUP_IDS = new Set<ConsoleNavigationGroupId>([
   "pinned",
   "workbench",
-  "operations",
+  "dataGovernance",
   "inventory",
+  "operations",
   "opsTools",
   "governance",
 ]);
@@ -125,18 +126,17 @@ function writeOverrides(next: SidebarGroupOverrides) {
 }
 
 export function getDefaultCollapsedGroups(
-  isAdmin: boolean | null,
+  _isAdmin: boolean | null,
 ): ReadonlySet<ConsoleNavigationGroupId> {
-  // Treat role-loading (`isAdmin === null`) like admin so admin sessions and
-  // Playwright E2E never flash-collapse `inventory` on initial mount.
-  if (isAdmin === false) {
-    return new Set<ConsoleNavigationGroupId>(["opsTools", "inventory"]);
-  }
+  void _isAdmin;
   return new Set<ConsoleNavigationGroupId>(["opsTools"]);
 }
 
 export function isSidebarGroupExpanded(params: {
-  group: Pick<ConsoleNavigationGroup, "id" | "collapsible">;
+  group: Pick<
+    ConsoleNavigationGroup,
+    "id" | "collapsible" | "defaultCollapsed"
+  >;
   overrides: SidebarGroupOverrides;
   isAdmin: boolean | null;
   activeGroupId?: ConsoleNavigationGroupId;
@@ -147,6 +147,9 @@ export function isSidebarGroupExpanded(params: {
   const override = overrides[group.id];
   if (typeof override === "boolean") {
     return !override;
+  }
+  if (typeof group.defaultCollapsed === "boolean") {
+    return !group.defaultCollapsed;
   }
   return !getDefaultCollapsedGroups(isAdmin).has(group.id);
 }
@@ -175,7 +178,12 @@ export function useSidebarGroupsState(
   const effectiveOverrides = hydrated ? overrides : EMPTY_OVERRIDES;
 
   const isGroupExpanded = useCallback(
-    (group: Pick<ConsoleNavigationGroup, "id" | "collapsible">) =>
+    (
+      group: Pick<
+        ConsoleNavigationGroup,
+        "id" | "collapsible" | "defaultCollapsed"
+      >,
+    ) =>
       isSidebarGroupExpanded({
         group,
         overrides: effectiveOverrides,
@@ -197,8 +205,13 @@ export function useSidebarGroupsState(
   );
 
   const toggleGroup = useCallback(
-    (group: Pick<ConsoleNavigationGroup, "id" | "collapsible">) => {
-      if (!group.collapsible) return;
+    (
+      group: Pick<
+        ConsoleNavigationGroup,
+        "id" | "collapsible" | "defaultCollapsed"
+      >,
+    ) => {
+      if (!group.collapsible || activeGroupId === group.id) return;
       const currentlyExpanded = isSidebarGroupExpanded({
         group,
         overrides: getSnapshot(),
