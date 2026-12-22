@@ -143,6 +143,7 @@ export function Sidebar({
     group: ConsoleNavigationGroup,
     options?: { showCollapsedDivider?: boolean; showTopDivider?: boolean },
   ) {
+    const isForcedExpanded = group.collapsible && activeGroupId === group.id;
     const isExpanded = collapsed || isGroupExpanded(group);
     const panelId = `${sidebarId}-sidebar-nav-group-${group.id}`;
     const groupBadgeCount = group.items.reduce(
@@ -167,11 +168,17 @@ export function Sidebar({
             group.collapsible ? (
               <button
                 type="button"
+                disabled={isForcedExpanded}
                 aria-expanded={isExpanded}
                 aria-controls={panelId}
                 data-nav-group-toggle={group.id}
                 onClick={() => toggleGroup(group)}
-                className="mb-1 flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/85 transition-colors hover:bg-sidebar-accent/70 hover:text-sidebar-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring"
+                className={cn(
+                  "mb-1 flex w-full items-center gap-1.5 rounded-md px-2.5 py-1 text-left font-mono text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                  isForcedExpanded
+                    ? "cursor-default"
+                    : "hover:bg-sidebar-accent/70 hover:text-sidebar-foreground",
+                )}
               >
                 <span className="min-w-0 flex-1 truncate">
                   {t(group.labelKey)}
@@ -189,6 +196,7 @@ export function Sidebar({
                   className={cn(
                     "size-3 shrink-0 text-muted-foreground/75 transition-transform duration-[var(--motion-micro)] motion-reduce:transition-none",
                     !isExpanded && "-rotate-90",
+                    isForcedExpanded && "opacity-40",
                   )}
                 />
               </button>
@@ -401,7 +409,7 @@ export function Sidebar({
               role="group"
               aria-label={t("shell.workspaceSwitcher")}
               data-testid="sidebar-workspace-switcher"
-              className="grid grid-cols-2 gap-1 rounded-lg border border-sidebar-border/80 bg-sidebar-accent/55 p-1"
+              className="flex items-stretch gap-0.5 rounded-lg border border-sidebar-border/80 bg-sidebar-accent/55 p-0.5"
             >
               {WORKSPACE_TABS.map((tab) => {
                 const isActive = activeWorkspace === tab.id;
@@ -416,26 +424,29 @@ export function Sidebar({
                     type="button"
                     data-workspace-tab={tab.id}
                     aria-pressed={isActive}
+                    title={label}
                     onClick={() => setWorkspace(tab.id)}
                     className={cn(
-                      "ch-interactive flex min-w-0 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
+                      "ch-interactive flex min-w-0 flex-auto items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring",
                       isActive
                         ? "bg-sidebar text-sidebar-foreground shadow-xs ring-1 ring-sidebar-border/80"
                         : "text-muted-foreground hover:bg-sidebar/60 hover:text-sidebar-foreground",
                     )}
                   >
-                    <TabIcon
-                      aria-hidden="true"
-                      className={cn(
-                        "size-3.5 shrink-0",
-                        isActive ? "text-primary" : "text-muted-foreground",
-                      )}
-                    />
+                    {!showBadge ? (
+                      <TabIcon
+                        aria-hidden="true"
+                        className={cn(
+                          "size-3.5 shrink-0",
+                          isActive ? "text-primary" : "text-muted-foreground",
+                        )}
+                      />
+                    ) : null}
                     <span className="truncate">{label}</span>
                     {showBadge ? (
                       <span
                         data-testid={`workspace-badge-${tab.id}`}
-                        className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums leading-none text-amber-700 dark:text-amber-300"
+                        className="inline-flex min-w-4 shrink-0 items-center justify-center rounded-full bg-amber-500/15 px-1 py-0.5 font-mono text-[10px] font-semibold tabular-nums leading-none text-amber-700 dark:text-amber-300"
                       >
                         {badgeCount > 99 ? "99+" : badgeCount}
                       </span>

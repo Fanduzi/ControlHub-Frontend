@@ -144,6 +144,18 @@ function syncWorkspaceForPathname(pathname: string) {
   emitChange();
 }
 
+/**
+ * Synchronize workspace state for an explicit navigation action (such as Cmd+K)
+ * even when the destination resolves to the current pathname.
+ */
+export function syncWorkspaceForNavigation(href: string) {
+  const pathname = href.split(/[?#]/, 1)[0] || href;
+  const routeWorkspace = getWorkspaceForPathname(pathname);
+  if (routeWorkspace !== null) {
+    writeWorkspace(routeWorkspace, pathname);
+  }
+}
+
 const emptySubscribe = () => () => {};
 
 /**

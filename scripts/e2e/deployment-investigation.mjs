@@ -34,6 +34,7 @@ try {
   const targetName = await dependency.innerText();
   await dependency.click();
   await expect(page).toHaveURL(`${origin}/resources/${targetId}`);
+  await page.locator('aside button[data-workspace-tab="database"]').click();
   await page.getByRole("link", { name: "Query Workbench", exact: true }).click();
   await page.getByRole("button", { name: "Open connections", exact: true }).click();
   const navigator = page.getByRole("dialog", { name: "Connections", exact: true });

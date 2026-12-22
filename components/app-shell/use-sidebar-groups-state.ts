@@ -211,7 +211,7 @@ export function useSidebarGroupsState(
         "id" | "collapsible" | "defaultCollapsed"
       >,
     ) => {
-      if (!group.collapsible) return;
+      if (!group.collapsible || activeGroupId === group.id) return;
       const currentlyExpanded = isSidebarGroupExpanded({
         group,
         overrides: getSnapshot(),

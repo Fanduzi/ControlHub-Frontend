@@ -579,9 +579,11 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
       expect(
         document.querySelector('button[data-workspace-tab="sre"]'),
       ).toHaveAttribute("aria-pressed", "true");
-      expect(
-        document.querySelector('[data-nav-group-toggle="opsTools"]'),
-      ).toHaveAttribute("aria-expanded", "true");
+      const forcedOpsToggle = document.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(forcedOpsToggle).toHaveAttribute("aria-expanded", "true");
+      expect(forcedOpsToggle).toBeDisabled();
       expect(screen.getByRole("link", { name: "Schedules" })).toHaveAttribute(
         "aria-current",
         "page",
@@ -591,6 +593,75 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
           window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) ?? "{}",
         ),
       ).toEqual({ opsTools: true });
+    });
+
+    it("keeps active Ops Tools disclosure disabled without mutating saved expanded preference when leaving back to /resources", async () => {
+      const user = userEvent.setup();
+      window.localStorage.setItem(
+        SIDEBAR_GROUPS_STORAGE_KEY,
+        JSON.stringify({ opsTools: false }),
+      );
+      resetSidebarGroupsStateCacheForTests();
+      resetWorkspaceStateCacheForTests();
+
+      const { rerender } = renderWithProviders(
+        <Sidebar pathname="/schedules" />,
+      );
+
+      const opsToggle = document.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(opsToggle).toBeDisabled();
+      expect(opsToggle).toHaveAttribute("aria-expanded", "true");
+
+      // Repeated clicks on the forced-open active disclosure must not clobber storage
+      await user.click(opsToggle);
+      await user.click(opsToggle);
+      expect(
+        JSON.parse(
+          window.localStorage.getItem(SIDEBAR_GROUPS_STORAGE_KEY) ?? "{}",
+        ),
+      ).toEqual({ opsTools: false });
+
+      // Leaving /schedules back to /resources keeps opsTools expanded as saved
+      rerender(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <Sidebar pathname="/resources" />
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+      const resourcesOpsToggle = document.querySelector<HTMLButtonElement>(
+        '[data-nav-group-toggle="opsTools"]',
+      )!;
+      expect(resourcesOpsToggle).not.toBeDisabled();
+      expect(resourcesOpsToggle).toHaveAttribute("aria-expanded", "true");
+      expect(screen.getByRole("link", { name: "Schedules" })).toBeVisible();
+    });
+
+    it("omits decorative tab icon on badged inactive workspace pill to preserve label space on narrow sidebars", () => {
+      pendingApprovalsState.value = {
+        ...pendingApprovalsState.value,
+        pendingChanges: 120,
+        pendingDataExports: 0,
+        readyDataExports: 0,
+        pendingQueryAccess: 0,
+        isAdmin: true,
+      };
+
+      renderWithProviders(<Sidebar pathname="/overview" />);
+      const dbTab = document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="database"]',
+      )!;
+      const sreTab = document.querySelector<HTMLButtonElement>(
+        'button[data-workspace-tab="sre"]',
+      )!;
+
+      expect(dbTab.querySelector("svg")).not.toBeNull();
+      expect(sreTab.querySelector("svg")).toBeNull();
+      expect(screen.getByTestId("workspace-badge-sre")).toHaveTextContent(
+        "99+",
+      );
     });
 
     it("falls back to in-memory overrides on QuotaExceededError and recovers on cross-tab storage events for both workspace and opsTools", async () => {

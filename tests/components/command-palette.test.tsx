@@ -4,6 +4,10 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CommandPalette } from "@/components/app-shell/command-palette";
+import {
+  resetWorkspaceStateCacheForTests,
+  SIDEBAR_WORKSPACE_STORAGE_KEY,
+} from "@/components/app-shell/use-workspace-state";
 import messages from "@/messages/en.json";
 
 let isAdmin = true;
@@ -396,6 +400,36 @@ describe("CommandPalette", () => {
     await waitFor(() => {
       expect(screen.queryByText("shop_demo.stale_orders")).not.toBeInTheDocument();
       expect(screen.getByText("shop_demo.payments")).toBeVisible();
+    });
+  });
+
+  it("resynchronizes workspace storage when Cmd+K reselects the already-open route from the opposite workspace", async () => {
+    pathname = "/query";
+    window.localStorage.setItem(SIDEBAR_WORKSPACE_STORAGE_KEY, "sre");
+    resetWorkspaceStateCacheForTests();
+    const user = userEvent.setup();
+
+    renderPalette();
+    await user.click(screen.getByText("Query Workbench"));
+
+    await waitFor(() => {
+      expect(routerPushMock).toHaveBeenCalledWith("/query");
+      expect(window.localStorage.getItem(SIDEBAR_WORKSPACE_STORAGE_KEY)).toBe(
+        "database",
+      );
+    });
+
+    pathname = "/resources";
+    window.localStorage.setItem(SIDEBAR_WORKSPACE_STORAGE_KEY, "database");
+    resetWorkspaceStateCacheForTests();
+    renderPalette();
+    await user.click(screen.getAllByText("Resources")[0]!);
+
+    await waitFor(() => {
+      expect(routerPushMock).toHaveBeenCalledWith("/resources");
+      expect(window.localStorage.getItem(SIDEBAR_WORKSPACE_STORAGE_KEY)).toBe(
+        "sre",
+      );
     });
   });
 });
