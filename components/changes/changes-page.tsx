@@ -114,9 +114,22 @@ export function ChangesPage() {
       ? initialTab
       : "requests",
   );
+  const initialStatusParam = searchParams.get("status");
+  const resolvedUrlStatus: "" | ChangeRequestStatus =
+    initialStatusParam &&
+    (STATUS_OPTIONS as readonly string[]).includes(initialStatusParam)
+      ? (initialStatusParam as ChangeRequestStatus)
+      : "";
   const [statusFilter, setStatusFilter] = useState<"" | ChangeRequestStatus>(
-    "",
+    resolvedUrlStatus,
   );
+  const prevUrlStatusRef = useRef(resolvedUrlStatus);
+  useEffect(() => {
+    if (prevUrlStatusRef.current !== resolvedUrlStatus) {
+      prevUrlStatusRef.current = resolvedUrlStatus;
+      setStatusFilter(resolvedUrlStatus);
+    }
+  }, [resolvedUrlStatus]);
   const [riskFilter, setRiskFilter] = useState<"" | ChangeRiskLevel>("");
   const [teamFilter, setTeamFilter] = useState("");
   const [envFilter, setEnvFilter] = useState("");
@@ -175,36 +188,45 @@ export function ChangesPage() {
           pending.changeMeta?.executionMode === "pg_repack";
         const resolvedExecutionKind =
           pending.changeMeta?.executionKind ?? "managed_sql";
-        let rawDraftText = pending.sql;
-        if (
-          resolvedExecutionKind === "manual" &&
-          (pending.changeMeta?.database || pending.changeMeta?.inventoryLabel)
-        ) {
-          const headerLines: string[] = [];
-          if (pending.changeMeta.database) {
-            headerLines.push(
-              `-- Target database: ${pending.changeMeta.database}`,
-            );
-          } else {
-            headerLines.push(
-              "-- Target database: (unknown - select target PostgreSQL database explicitly)",
-            );
-          }
-          if (
-            pending.changeMeta.inventoryLabel &&
-            pending.changeMeta.inventoryLabel !== pending.changeMeta.database
-          ) {
-            headerLines.push(
-              `-- Inventory resource: ${pending.changeMeta.inventoryLabel}`,
-            );
-          }
-          rawDraftText = `${headerLines.join("\n")}\n${pending.sql}`;
+        const resolvedSource =
+          pending.changeMeta?.source ??
+          (isPgRepackDraft ? "pg_advisor" : "ai");
+        const resolvedTitle =
+          pending.changeMeta?.title?.trim() ||
+          (resolvedSource === "pg_advisor"
+            ? t("form.pgAdvisorDraftDefaultTitle")
+            : resolvedSource === "query_workbench"
+              ? t("form.workbenchSqlDraftDefaultTitle")
+              : t("form.aiSqlDraftDefaultTitle"));
+        const proseLines: string[] = [];
+        if (resolvedSource === "pg_advisor") {
+          proseLines.push(t("form.defaultDescriptionPgAdvisor"));
+        } else if (resolvedSource === "query_workbench") {
+          proseLines.push(t("form.defaultDescriptionWorkbench"));
+        } else {
+          proseLines.push(t("form.defaultDescriptionAi"));
         }
-        const bounded = boundChangeDescriptionDraft(rawDraftText);
+        if (pending.changeMeta?.database) {
+          proseLines.push(
+            `${t("form.fields.sqlDatabase")}: ${pending.changeMeta.database}${pending.changeMeta.schema ? `.${pending.changeMeta.schema}` : ""}`,
+          );
+        } else if (
+          resolvedExecutionKind === "manual" &&
+          pending.changeMeta?.inventoryLabel
+        ) {
+          proseLines.push(
+            `${t("form.fields.resource")}: ${pending.changeMeta.inventoryLabel}`,
+          );
+        }
+        const bounded = boundChangeDescriptionDraft(proseLines.join("\n"));
         setPrefillDraft({
           sql: pending.sql,
           description: bounded.text,
           descriptionTruncated: Boolean(pending.truncated || bounded.truncated),
+          source: resolvedSource,
+          ...(pending.changeMeta?.engine
+            ? { engine: pending.changeMeta.engine }
+            : {}),
           changeType: isPgRepackDraft
             ? "database_ddl"
             : inferSqlChangeType(pending.sql),
@@ -215,18 +237,18 @@ export function ChangesPage() {
           ...(pending.changeMeta?.inventoryLabel
             ? { inventoryLabel: pending.changeMeta.inventoryLabel }
             : {}),
+          ...(pending.changeMeta?.schema
+            ? { schema: pending.changeMeta.schema }
+            : {}),
           ...(isPgRepackDraft
             ? {
                 executionMode: "pg_repack",
                 ...(pending.changeMeta?.repackTarget
                   ? { repackTarget: pending.changeMeta.repackTarget }
                   : {}),
-                ...(pending.changeMeta?.schema
-                  ? { schema: pending.changeMeta.schema }
-                  : {}),
               }
             : {}),
-          title: pending.changeMeta?.title?.trim() || t("form.aiSqlDraftDefaultTitle"),
+          title: resolvedTitle,
           ...(pending.changeMeta?.targetId ? { resourceId: pending.changeMeta.targetId } : {}),
         });
       } else {
@@ -564,8 +586,23 @@ export function ChangesPage() {
               data-testid="changes-status-filter"
               value={statusFilter}
               onChange={(e) => {
-                setStatusFilter(e.target.value as "" | ChangeRequestStatus);
-                resetPage();
+                const nextStatus = e.target.value as "" | ChangeRequestStatus;
+                setStatusFilter(nextStatus);
+                if (searchParams.has("status") || page !== 1) {
+                  const next = new URLSearchParams(searchParams.toString());
+                  if (searchParams.has("status")) {
+                    if (nextStatus) {
+                      next.set("status", nextStatus);
+                    } else {
+                      next.delete("status");
+                    }
+                  }
+                  if (page !== 1) {
+                    next.set("page", "1");
+                  }
+                  const qs = next.toString();
+                  router.replace(qs ? `/changes?${qs}` : "/changes");
+                }
               }}
               className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
             >

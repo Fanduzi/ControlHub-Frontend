@@ -13,6 +13,7 @@ import { ROLE_BORDER, ROLE_BG, getNodeStatusStyle, getZoneColor } from "./styles
 export function TopologyNodeComponent({ data }: { data: TopologyNodeData }) {
   const t = useTranslations();
   const getRoleLabel = (role: string): string | null => {
+    if (!role || role === "generic") return null;
     const key = `topology.roles.${role}`;
     return t.has(key) ? t(key) : null;
   };

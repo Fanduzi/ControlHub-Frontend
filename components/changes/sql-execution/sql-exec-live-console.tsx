@@ -373,7 +373,9 @@ export function SqlExecLiveConsole({
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">
-            {t("waitingApprovalNotice")}
+            {change.status === "pending_approval"
+              ? t("pendingApprovalWaitingNotice")
+              : t("waitingApprovalNotice")}
           </p>
         )
       ) : executionQuery.isPending ? (

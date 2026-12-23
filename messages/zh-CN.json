@@ -388,7 +388,10 @@
       "status_component_updated": "更新状态页组件",
       "status_component_deleted": "删除状态页组件",
       "sql_audit_rules_updated": "更新 SQL 审核规则",
-      "sql_audit_rules_reset": "重置或套用 SQL 审核规则预设"
+      "sql_audit_rules_reset": "重置或套用 SQL 审核规则预设",
+      "query_schema_schemas_listed": "列举数据库 Schema",
+      "query_schema_catalog_searched": "检索数据字典目录",
+      "change_withdrawn": "撤回变更单至草稿"
     },
     "results": {
       "success": "成功",
@@ -456,7 +459,8 @@
     },
     "queryApprovals": {
       "title": "查询访问审批",
-      "description": "审核与管理临时数据库查询与导出授权申请"
+      "description": "审核与管理临时数据库查询与导出授权申请",
+      "nonAdminTitle": "我的查询申请"
     },
     "investigations": {
       "title": "服务排查",
@@ -564,7 +568,13 @@
     "profileAndAvatar": "头像与资料",
     "commandPaletteDataDictionaryGroup": "数据字典（表 / 字段 / 业务备注）",
     "commandPalettePagesGroup": "页面与设置",
-    "commandPaletteSettingsGroup": "设置快捷入口"
+    "commandPaletteSettingsGroup": "设置快捷入口",
+    "roles": {
+      "admin": "管理员",
+      "editor": "编辑者",
+      "viewer": "只读成员",
+      "operator": "运维成员"
+    }
   },
   "environments": {
     "all": "全部",
@@ -887,7 +897,8 @@
       "webhook_delivery_not_found": "未找到对应的 Webhook 投递记录。",
       "webhook_format_changed": "该 Webhook 的报文格式已在投递后发生变更，无法重放旧格式的历史投递记录。",
       "webhook_not_found": "未找到对应的治理 Webhook。",
-      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。"
+      "webhook_url_forbidden": "Webhook 地址被 SSRF 策略拦截，请使用公网 HTTPS 地址。",
+      "change_sql_precheck_required": "数据库 DDL/DML 变更提交审批前必须至少附加一次 SQL 预检记录。"
     }
   },
   "notFound": {
@@ -950,7 +961,13 @@
         "showingTop": "展示前 {shown} / {total} 项",
         "noResources": "暂无资源"
       },
-      "healthObservationHint": "健康状态来自采集观测，不是控制台点选。未知表示还没有新的观测，不代表资源健康。"
+      "healthObservationHint": "健康状态来自采集观测，不是控制台点选。未知表示还没有新的观测，不代表资源健康。",
+      "emptyWorkspace": {
+        "title": "欢迎使用 ControlHub 工作台",
+        "description": "接入您的首个数据库或服务资源，即可启用实时拓扑、性能诊断、受控 SQL 查询与变更审批全流程。",
+        "onboardingCta": "开始接入引导",
+        "resourcesCta": "添加资源"
+      }
     },
     "resources": {
       "eyebrow": "资源",
@@ -1168,7 +1185,12 @@
         "personal": "个人",
         "shared": "共享"
       },
-      "author": "作者 {author}"
+      "author": "作者 {author}",
+      "featureDisabledTitle": "服务排查模式未启用",
+      "featureDisabledDescription": "如需关联发布变更与数据库故障排查，请在服务端配置 CONTROLHUB_DEPLOYMENT_INVESTIGATION=on 以启用服务排查模式。",
+      "goToOnboarding": "前往接入引导",
+      "browseResources": "浏览资源目录",
+      "emptyTitle": "暂无排查记录"
     },
     "investigationDetail": {
       "eyebrow": "调查 #{id}",
@@ -2877,7 +2899,7 @@
     },
     "error": {
       "title": "查询未能执行",
-      "validation_failed": "语句被 SQL guard 拦截",
+      "validation_failed": "语句被 SQL 安全守卫拦截",
       "query_not_allowed": "该目标不允许执行查询",
       "query_target_not_found": "未找到查询目标",
       "query_timeout": "查询超时",
@@ -2924,7 +2946,9 @@
       "schema_backend_error": "读取目标库 Schema 元数据时数据库返回错误。",
       "schema_timeout": "读取目标库 Schema 元数据超时。",
       "page_out_of_range": "请求的页码超出结果范围。",
-      "unsupported_limit_offset_form": "当前 LIMIT/OFFSET 写法无法自动分页，请简化或移除手工分页后重试。"
+      "unsupported_limit_offset_form": "当前 LIMIT/OFFSET 写法无法自动分页，请简化或移除手工分页后重试。",
+      "createManagedSqlChange": "发起受控 SQL 变更",
+      "requestTemporaryReveal": "申请临时明文揭示"
     },
     "paging": {
       "previousPage": "上一页",
@@ -3107,7 +3131,8 @@
       "exportByDisclosurePolicy": "受披露策略约束",
       "notAvailable": "不可用",
       "notInScope": "不在范围内",
-      "future": "未来"
+      "future": "未来",
+      "enforced": "已启用"
     },
     "actionState": {
       "run": "执行",
@@ -3643,7 +3668,8 @@
       "unsupportedOrIncomplete": "不支持/不完整",
       "fetchPending": "加载中…",
       "fetchError": "获取失败",
-      "invalidRef": "无效引用"
+      "invalidRef": "无效引用",
+      "workbookManaged": "多引擎工作簿托管"
     },
     "operations": {
       "title": "凭据操作",
@@ -3682,7 +3708,9 @@
         "scope": "状态汇总仅反映当前页和当前筛选条件。",
         "pageSize": "每页行数",
         "pageSizeValue": "每页 {pageSize} 行"
-      }
+      },
+      "workbookManagedBadge": "由多引擎工作簿托管",
+      "goToWorkbookEngines": "前往工作簿配置 →"
     },
     "filters": {
       "title": "筛选",
@@ -4121,7 +4149,9 @@
     "filters": {
       "pending": "待审批",
       "active": "生效授权",
-      "all": "全部记录"
+      "all": "全部记录",
+      "kindLabel": "申请类型",
+      "allKinds": "全部类型"
     },
     "panel": {
       "queueTitle": "审批队列",
@@ -4236,7 +4266,9 @@
       "confirmApprove": "确认批准",
       "confirmReject": "确认驳回",
       "confirmRevoke": "确认吊销",
-      "submitting": "正在提交…"
+      "submitting": "正在提交…",
+      "approvePiiRevealTitle": "批准临时 PII 明文揭示申请",
+      "piiRevealWarning": "高敏感数据披露提醒：批准后将在授权范围与有效期内临时解除受保护 PII 列的脱敏保护，允许查看明文数据。"
     },
     "scopeSegments": {
       "database": "库",
@@ -4244,7 +4276,9 @@
       "object": "表",
       "column": "列"
     },
-    "agentOriginBadge": "AI 代理发起"
+    "agentOriginBadge": "AI 代理发起",
+    "prodBadge": "生产",
+    "sodSelfReviewNotice": "受职责分离（SoD）策略约束，您不能审批或驳回自己提交的申请，请由其他管理员处理。"
   },
   "userManagement": {
     "eyebrow": "设置 · 团队成员",
@@ -5310,7 +5344,9 @@
         "description": "确定删除「{name}」？已被历史升级记录引用的策略无法删除。",
         "confirm": "删除",
         "deleting": "删除中..."
-      }
+      },
+      "fallbackNamedMeta": "兜底 Webhook：{name}",
+      "scheduleTarget": "排班表 #{id}"
     },
     "policyDialog": {
       "createTitle": "创建升级策略",
@@ -5759,7 +5795,11 @@
         "plannedEndUtc": "计划结束时间 (UTC)",
         "plannedStartLocal": "计划开始时间（{tz}）",
         "plannedEndLocal": "计划结束时间（{tz}）",
-        "rollbackPlan": "回滚方案"
+        "rollbackPlan": "回滚方案",
+        "sqlEngine": "SQL 引擎",
+        "sqlDatabase": "目标数据库",
+        "sqlSchema": "目标 Schema",
+        "sqlScript": "变更 SQL 脚本"
       },
       "placeholders": {
         "title": "例如：调整 checkout-api 数据库连接池上限",
@@ -5767,7 +5807,10 @@
         "linkedIncidentId": "例如：42",
         "rollbackPlan": "健康检查异常时的安全回滚步骤...",
         "searchResource": "按名称搜索资源...",
-        "searchDatabaseResource": "搜索目标数据库实例..."
+        "searchDatabaseResource": "搜索目标数据库实例...",
+        "sqlDatabase": "例如 shop_demo",
+        "sqlSchema": "例如 public",
+        "sqlScript": "ALTER TABLE orders ADD INDEX idx_orders_user_status (user_id, status);"
       },
       "localTimeHint": "时间按浏览器本地时区（{tz}）填写，提交后将自动转换为 UTC 存储。",
       "options": {
@@ -5787,8 +5830,9 @@
         "titleRequired": "请填写变更标题。",
         "descriptionRequired": "请填写变更描述。",
         "descriptionTooLong": "变更描述不能超过 {max} 个字符。",
-        "invalidSchedule": "请提供有效的 UTC 计划时间。",
-        "endAfterStart": "计划结束时间必须晚于开始时间。"
+        "invalidSchedule": "请提供有效的计划时间。",
+        "endAfterStart": "计划结束时间必须晚于开始时间。",
+        "sqlTooLarge": "SQL 脚本不能超过 256 KiB。"
       },
       "cancel": "取消",
       "createDraft": "创建草稿",
@@ -5798,7 +5842,19 @@
       "pgRepackDraftClearedNotice": "由于目标资源、变更类型或 SQL 内容已修改，预填的 pg_repack 目标绑定已清除，请在执行计划卡片中重新确认目标参数。",
       "manualCatalogDbWithResourceNotice": "目标 PostgreSQL 数据库：{database}（资产实例：{resource}）",
       "manualCatalogDbNotice": "目标 PostgreSQL 数据库：{database}",
-      "manualCatalogDbUnknownNotice": "资产实例 {resource} 的目标 PostgreSQL 数据库未知，请在手动执行前明确核实目标数据库。"
+      "manualCatalogDbUnknownNotice": "资产实例 {resource} 的目标 PostgreSQL 数据库未知，请在手动执行前明确核实目标数据库。",
+      "sqlSectionTitle": "变更 SQL 脚本与预检",
+      "sqlSectionHint": "将可执行 SQL 与业务背景分离填写。填写后，创建草稿时系统将自动附加不可变 SQL 预检记录。",
+      "compiledPlanLockHint": "该草稿已编译受控执行计划，执行方式、变更类型与目标资源已锁定。",
+      "changeTypeLockedByPlanHint": "该受控 SQL 草稿已编译执行计划，变更类型已锁定为数据库 DDL / DML。",
+      "pgStaticPrecheckHint": "未填写 PostgreSQL 数据库名称 — 创建草稿时将仅附加静态 SQL 语法与风险预检（填写数据库名后可执行在线表影响检查）。",
+      "pgAdvisorDraftNotice": "已从 PostgreSQL 维护顾问预填。创建草稿前请核对 SQL 脚本、目标数据库与回滚方案。",
+      "workbenchSqlDraftNotice": "已从查询工作台预填。创建草稿前请核对 SQL 脚本、目标数据库与回滚方案。",
+      "pgAdvisorDraftDefaultTitle": "PostgreSQL 维护建议 SQL 变更",
+      "workbenchSqlDraftDefaultTitle": "来自查询工作台的受控 SQL 变更",
+      "defaultDescriptionPgAdvisor": "由 PostgreSQL 维护顾问建议生成，请核对目标作用域与回滚方案。",
+      "defaultDescriptionWorkbench": "由只读查询工作台拦截的写语句转入，请核对变更作用域与回滚方案。",
+      "defaultDescriptionAi": "由 AI 助手 SQL 建议转入，提交审批前请务必核对 SQL 脚本、影响范围与回滚方案。"
     },
     "detail": {
       "loadingTitle": "变更单详情",
@@ -5847,7 +5903,9 @@
         "complete": "记录完成结果",
         "completing": "提交中...",
         "cancel": "取消变更",
-        "cancelling": "取消中..."
+        "cancelling": "取消中...",
+        "withdraw": "撤回至草稿",
+        "withdrawing": "正在撤回..."
       },
       "feedback": {
         "submitted": "已提交 {key} 等待审批。",
@@ -5855,7 +5913,8 @@
         "rejected": "已驳回变更 {key}。",
         "started": "已开始执行变更 {key}。",
         "completed": "已记录变更 {key} 的完成结果。",
-        "cancelled": "已取消变更 {key}。"
+        "cancelled": "已取消变更 {key}。",
+        "withdrawn": "已将变更单 {key} 撤回至草稿状态。"
       },
       "openFullWorkspace": "打开完整详情页",
       "backToChanges": "返回变更列表",
@@ -5990,7 +6049,26 @@
         "historyError": "加载预检历史失败。",
         "historyPageStatus": "第 {page} / {totalPages} 页（共 {total} 条）",
         "prevPage": "上一页",
-        "nextPage": "下一页"
+        "nextPage": "下一页",
+        "engineTidb": "TiDB",
+        "rerunLivePrecheckToggle": "重跑实时影响预检",
+        "resourceFallback": "资源 #{id}"
+      },
+      "submitGuardNoPrecheck": "提交审批前请先运行并附加至少一次 SQL 预检记录。",
+      "submitGuardNoPlan": "受控 SQL 变更提交审批前，请先基于最新预检编译不可变执行计划。",
+      "submitGuardPlanSuperseded": "最新的 SQL 预检或变更摘要已取代原有执行计划，请重新编译执行计划后再提交审批。",
+      "withdrawHint": "如需修改变更 SQL 或回滚方案，可将当前待审批工单撤回至草稿。",
+      "sqlReview": {
+        "title": "SQL 变更内容与执行计划",
+        "copySql": "复制 SQL",
+        "copiedSql": "已复制",
+        "findingsSummary": "{statements} 条语句 · {count} 项检查发现",
+        "planRef": "计划 #{id} · SHA {sha}",
+        "specStaleWarning": "当前已编译执行计划与最新 SQL 预检摘要不一致，请在批准前重新编译。",
+        "planSupersededWarning": "原有执行计划 #{planId} 已与最新 SQL 预检或变更摘要不一致。下方展示最新预检 SQL — 请重新编译执行计划后再提交审批。",
+        "compiledSqlSource": "最终已编译执行 SQL（计划 #{id}）",
+        "precheckSqlSource": "已附加预检 SQL（预检 #{id}）",
+        "missingSqlBanner": "未附加变更 SQL — 请退回草稿或补充 SQL 预检后再审批。"
       }
     },
     "windows": {
@@ -6063,8 +6141,14 @@
         "reasonPlaceholder": "说明设立该治理窗口的原因...",
         "cancel": "取消",
         "submit": "创建窗口",
-        "submitting": "创建中..."
-      }
+        "submitting": "创建中...",
+        "windowLocal": "计划时间窗口（{tz}）",
+        "startsAtLocal": "开始时间（本地时间）",
+        "endsAtLocal": "结束时间（本地时间）"
+      },
+      "cancelConfirmTitle": "确认取消生效中的变更冻结窗口？",
+      "cancelConfirmDescription": "取消「{name}」后将立即解除当前变更冻结限制，允许待执行变更放行。",
+      "cancelConfirmSubmit": "确认取消冻结"
     },
     "rolloutsButton": "多环境渐进式发布",
     "agentOriginBadge": "AI 代理发起"
@@ -6299,7 +6383,13 @@
         "freezeBlockedGuidance": "当前存在生效中的变更封网窗口。非申请人的授权管理员可填写理由执行单次紧急豁免。",
         "freezeOverridePlaceholder": "请填写紧急豁免理由（不少于 10 个字符）...",
         "outputTitle": "脱敏输出日志",
-        "noOutput": "暂无输出日志。"
+        "noOutput": "暂无输出日志。",
+        "resource": "关联资源",
+        "environment": "环境",
+        "owningTeam": "负责团队",
+        "approvedBy": "审批人",
+        "executedBy": "执行人",
+        "sodSelfApproveNotice": "职责分离（SoD）：您是本运维手册执行的发起人，不能自行审批。"
       }
     },
     "targets": {
@@ -7524,14 +7614,16 @@
       "maintenance": "计划内维护进行中",
       "degraded": "部分服务性能降级",
       "partial_outage": "部分服务中断",
-      "major_outage": "核心服务严重中断"
+      "major_outage": "核心服务严重中断",
+      "unconfigured": "状态页尚未配置发布组件"
     },
     "statuses": {
       "operational": "运行正常",
       "maintenance": "维护中",
       "degraded": "性能降级",
       "partial_outage": "部分中断",
-      "major_outage": "严重中断"
+      "major_outage": "严重中断",
+      "unconfigured": "尚未配置"
     },
     "phases": {
       "investigating": "排查中",
@@ -8047,6 +8139,7 @@
           "createVacuumChange": "生成 VACUUM ANALYZE 变更单",
           "createDropIndexChange": "生成 DROP INDEX CONCURRENTLY 变更单",
           "analyzeInWorkbench": "前往工作台分析",
+          "analyzeMissingDatabaseHint": "请先为此 PostgreSQL 实例配置已授权的查询连接及数据库名称，再前往工作台分析。",
           "createFreezeVacuumChange": "生成 VACUUM FREEZE 变更单",
           "createRepackChange": "生成 pg_repack 在线收缩变更单"
         },
@@ -8091,7 +8184,8 @@
             "state": "状态 / 清理阻塞",
             "duration": "空闲 / 事务时长",
             "actions": "受控处置"
-          }
+          },
+          "missingHandleHint": "缺少实时观测句柄，请先刷新诊断数据后再执行终止操作。"
         }
       },
       "deadlocks": {
@@ -8227,7 +8321,8 @@
           "tmpFullScan": "磁盘临时表 / 全表扫描",
           "engineExtra": "引擎指标",
           "actions": "操作"
-        }
+        },
+        "textUnavailableActionHint": "该慢查询条目的归一化 SQL 摘要文本不可用。"
       },
       "history": {
         "trendTitle": "历史快照趋势（当前代际 #{generation}）",
@@ -8610,7 +8705,8 @@
       "tidbGcLifetimeLabel": "GC 保留窗口",
       "pgWalLsnLabel": "PostgreSQL WAL LSN",
       "pgRollbackTableLabel": "本地回滚表",
-      "runnerIdBadge": "Runner #{id}"
+      "runnerIdBadge": "Runner #{id}",
+      "pendingApprovalWaitingNotice": "当前变更单正在等待审批，审批完成后即可发起受控 SQL 执行。"
     },
     "admit": {
       "title": "准入并启动受控 SQL 执行",
@@ -8937,7 +9033,8 @@
       "removed": "删除",
       "modified": "修改",
       "missing_in_target": "目标缺失",
-      "extra_in_target": "目标多余"
+      "extra_in_target": "目标多余",
+      "dropped": "已删除"
     },
     "badgeCompileEligible": "可转受管变更",
     "badgePreviewOnly": "仅预览",
@@ -9001,7 +9098,14 @@
     "tableNavTitle": "差异表导航 ({count})",
     "tableNavSearchPlaceholder": "搜索差异表…",
     "prevTable": "上一张",
-    "nextTable": "下一张"
+    "nextTable": "下一张",
+    "loadingTargets": "正在加载数据库目标...",
+    "destructiveHiddenHint": "当前仅检测到破坏性漂移（DROP 语句），如需查看或生成修复草稿，请先开启上方的包含破坏性语句开关。",
+    "draftTargetSummaryLabel": "目标作用域",
+    "draftRollbackPlaceholder": "填写回滚 DDL 或恢复方案...",
+    "previewOnlyReasons": {
+      "create_table_not_managed_ddl": "CREATE TABLE 语句当前仅支持预览，暂不支持通过受控在线 DDL 直接执行。"
+    }
   },
   "disclosureDiscovery": {
     "title": "敏感字段自动发现与一键脱敏",
@@ -9252,7 +9356,46 @@
     "stageSubmitted": "已提交阶段 {ordinal} 等待审批。",
     "stageApproved": "已绑定计划摘要并批准阶段 {ordinal}。",
     "stageExecuted": "已准入执行阶段 {ordinal} 第 {targetOrdinal} 个目标。",
-    "viewerReadOnly": "只读观察者仅可查看 SQL 发布状态。"
+    "viewerReadOnly": "只读观察者仅可查看 SQL 发布状态。",
+    "status": {
+      "draft": "草稿",
+      "in_progress": "进行中",
+      "paused": "已暂停",
+      "completed": "已完成",
+      "failed": "已失败",
+      "cancelled": "已取消"
+    },
+    "pollingActive": "执行进行中，每 3 秒自动刷新状态",
+    "requesterLabel": "发起人",
+    "pipelineLabel": "发布流水线",
+    "owningTeamLabel": "负责团队",
+    "newPipelineButton": "新建流水线",
+    "cancelConfirmTitle": "确认取消当前发布单？",
+    "cancelConfirmDescription": "取消发布单 {key} 将终止尚未执行的后续阶段，并取消待审批子变更单。正在执行中的任务需单独处理。",
+    "mixedChildStatesNotice": "当前阶段内各目标状态不一致，请逐项核对下方每个目标的子变更单与执行状态。",
+    "stagePrecheckSummary": "预检覆盖：{checked}/{total} 个目标 · 共 {findings} 项发现",
+    "sodSelfApproveNotice": "职责分离（SoD）：您是本发布单的发起人，不能审批自己的发布阶段，请将链接发给其他管理员审批。",
+    "sodAuthorshipUnverifiedNotice": "无法校验发布单发起人身份，为保障职责分离（SoD）已禁用审批操作。",
+    "adminOnlyApproveNotice": "仅管理员可以审批发布阶段。",
+    "copyRolloutLink": "复制链接",
+    "copiedRolloutLink": "已复制链接",
+    "executeDisabledPriorStages": "请先完成前置阶段后再执行当前阶段。",
+    "executeDisabledActiveExecution": "当前阶段已有目标正在执行中，请等待其完成后再继续。",
+    "executeDisabledCanary": "请先勾选金丝雀验证确认后再继续执行后续目标。",
+    "executeDisabledTotp": "执行生产环境目标前请输入 6 位 TOTP 验证码。",
+    "columns": {
+      "target": "目标实例",
+      "mode": "执行模式",
+      "change": "子变更单",
+      "execution": "执行状态"
+    },
+    "validation": {
+      "pipelineNameRequired": "请填写流水线名称。",
+      "pipelineTeamRequired": "请选择负责团队。",
+      "stageNameRequired": "请填写第 {index} 阶段的名称。",
+      "stageTargetsRequired": "第 {index} 阶段至少需要配置一个目标。",
+      "targetFieldsRequired": "请完整填写第 {index} 阶段中每个目标的资源、数据库、执行凭据与执行模式。"
+    }
   },
   "dataExports": {
     "eyebrow": "数据工作台 · 受控导出",
@@ -9353,7 +9496,10 @@
       "validationMissingSchema": "PostgreSQL 目标必须填写 Schema 名称。",
       "validationMissingStatement": "请输入单条只读 SELECT 语句。",
       "validationShortReason": "导出说明至少需要 5 个字符。",
-      "submittedSuccess": "导出工单 #{id} 已提交，等待管理员审批。"
+      "submittedSuccess": "导出工单 #{id} 已提交，等待管理员审批。",
+      "cancel": "取消",
+      "validationMaxDownloadsRange": "最大下载次数必须为 1 至 10 之间的整数。",
+      "validationTtlHoursRange": "保留时长（TTL）必须为 1 至 168 小时之间的整数。"
     },
     "detail": {
       "title": "导出工单 #{id}",
@@ -9393,7 +9539,19 @@
       "rejectedSuccess": "已驳回工单 #{id}。",
       "cancelledSuccess": "已取消工单 #{id}。",
       "revokedSuccess": "已吊销工单 #{id} 并永久清除加密归档。",
-      "downloadedSuccess": "已下载归档 {filename}。"
+      "downloadedSuccess": "已下载归档 {filename}。",
+      "requestedRowCap": "申请最大导出行数",
+      "createdAt": "提交时间",
+      "approvedAt": "批准时间",
+      "rejectedAt": "驳回时间",
+      "completedAt": "完成时间",
+      "lastDownloadedAt": "最近下载时间",
+      "sodSelfApproveHint": "职责分离（SoD）：您是本导出工单的申请人，不能自行审批或驳回。",
+      "revokeConfirmPrompt": "吊销将立即永久销毁加密导出压缩包并作废剩余下载次数，确认吊销？",
+      "confirmRevokeButton": "确认吊销",
+      "cancelConfirmPrompt": "确认取消此待审批导出工单？取消后如需导出需重新提交。",
+      "cancelNotePlaceholder": "可选：填写取消原因",
+      "confirmCancelButton": "确认取消"
     }
   },
   "profile": {

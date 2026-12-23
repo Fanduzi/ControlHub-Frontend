@@ -318,10 +318,10 @@ function LiveActivityStrip({
 }
 
 function TranscriptMessageCard({
-  message, turnStatus, canHintEffort, canInsertSql, isOnQueryWorkbench, hasQueryWorkbenchHandler, operatorScope, onInsertSql, onInsertQuerySql, onDismissMobileDrawer,
+  message, turnStatus, canHintEffort, canInsertSql, canDraftChange, isOnQueryWorkbench, hasQueryWorkbenchHandler, operatorScope, onInsertSql, onInsertQuerySql, onDismissMobileDrawer,
 }: {
   message: ByoaTranscriptMessage; turnStatus: ByoaTurnStatus; canHintEffort: boolean;
-  canInsertSql: boolean; isOnQueryWorkbench: boolean;
+  canInsertSql: boolean; canDraftChange: boolean; isOnQueryWorkbench: boolean;
   hasQueryWorkbenchHandler: boolean; operatorScope: string | null; onInsertSql: QueryInsertHandler;
   onInsertQuerySql: (sql: string, queryBinding?: QueryLocalBinding | null) => QueryInsertResult; onDismissMobileDrawer: () => void;
 }) {
@@ -414,7 +414,14 @@ function TranscriptMessageCard({
   }
 
   function handleDraftChange(sql: string) {
-    if (!savePendingChangeSql(sql, operatorScope)) {
+    const saved = savePendingChangeSql(sql, operatorScope, {
+      source: "ai",
+      ...(queryBinding?.targetId ? { targetId: queryBinding.targetId } : {}),
+      ...(queryBinding?.database ? { database: queryBinding.database } : {}),
+      ...(queryBinding?.schema ? { schema: queryBinding.schema } : {}),
+      ...(queryBinding?.engine ? { engine: queryBinding.engine } : {}),
+    });
+    if (!saved) {
       setWorkbenchError("handoff_failed");
       return;
     }
@@ -588,7 +595,7 @@ function TranscriptMessageCard({
                   : tAi("sqlHandoff.insertWorkbench")}
               </Button>
             ) : null}
-            {firstChangeSql ? (
+            {firstChangeSql && canDraftChange ? (
               <Button
                 type="button"
                 size="xs"
@@ -618,8 +625,11 @@ function TranscriptMessageCard({
 export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean }) {
   const t = useTranslations("byoa");
   const tAi = useTranslations("aiAssistant");
-  const { identity } = useOperatorSession();
+  const { identity, loading: sessionLoading } = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(identity);
+  const canDraftChange =
+    !sessionLoading &&
+    (identity?.role === "admin" || identity?.role === "editor");
   const {
     open, setOpen, engineMode, capabilities, selectedAdapter, selectedEffort,
     action, contextEnvelope, messages, pendingApprovals, turnStatus,
@@ -706,6 +716,7 @@ export function ByoaTranscript({ onQueryWorkbench }: { onQueryWorkbench: boolean
             turnStatus={turnStatus}
             canHintEffort={canHintEffort}
             canInsertSql={canInsertSql}
+            canDraftChange={canDraftChange}
             isOnQueryWorkbench={onQueryWorkbench}
             hasQueryWorkbenchHandler={hasQueryWorkbenchHandler}
             operatorScope={operatorScope}

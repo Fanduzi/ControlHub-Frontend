@@ -1,10 +1,14 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Compass, Settings2 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import ConsoleLoading from "@/app/(console)/loading";
+import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
 import { SlidingSegmentedControl } from "@/components/motion/sliding-segmented-control";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
+import { buttonVariants } from "@/components/ui/button";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
 import { Link } from "@/lib/link";
@@ -28,12 +32,60 @@ export default function InvestigationsPage() {
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const searchParams = useSearchParams();
   const scope = parseScope(searchParams.get("scope"));
+  const session = useOperatorSession();
+
+  const featureEnabled =
+    !session.provided ||
+    session.features.deploymentInvestigation === true;
+  const isAdmin = !session.loading && session.identity?.role === "admin";
 
   const query = useQuery({
     queryKey: ["investigations", scope],
+    enabled: !session.loading && featureEnabled,
     placeholderData: keepPreviousData,
     queryFn: () => listInvestigations(scope),
   });
+
+  if (session.loading) {
+    return <ConsoleLoading />;
+  }
+
+  if (!featureEnabled) {
+    return (
+      <div className="space-y-6" data-testid="investigations-feature-disabled">
+        <PageHeader
+          eyebrow={t("eyebrow")}
+          title={t("title")}
+          description={t("description")}
+        />
+        <EmptyState
+          icon={<Compass className="size-5" aria-hidden />}
+          title={t("featureDisabledTitle")}
+          description={t("featureDisabledDescription")}
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {isAdmin ? (
+                <Link
+                  href="/settings/onboarding"
+                  data-testid="investigations-onboarding-link"
+                  className={buttonVariants({ size: "sm" })}
+                >
+                  <Settings2 className="mr-1.5 size-3.5" aria-hidden />
+                  {t("goToOnboarding")}
+                </Link>
+              ) : null}
+              <Link
+                href="/resources"
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                {t("browseResources")}
+              </Link>
+            </div>
+          }
+        />
+      </div>
+    );
+  }
 
   if (query.isError) {
     throw query.error;
@@ -79,7 +131,19 @@ export default function InvestigationsPage() {
         </SlidingSegmentedControl>
       </nav>
       {runs.length === 0 ? (
-        <p className="ch-arrival text-sm text-muted-foreground">{t("empty")}</p>
+        <EmptyState
+          icon={<Compass className="size-5" aria-hidden />}
+          title={t("emptyTitle")}
+          description={t("empty")}
+          action={
+            <Link
+              href="/resources"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+            >
+              {t("browseResources")}
+            </Link>
+          }
+        />
       ) : (
         <ul className="divide-y divide-border rounded-md border border-border">
           {runs.map((run) => {

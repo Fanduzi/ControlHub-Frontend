@@ -168,6 +168,31 @@ export function createChange(
   if (input.plannedEndAt) body.plannedEndAt = input.plannedEndAt;
   if (input.rollbackPlan?.trim()) body.rollbackPlan = input.rollbackPlan.trim();
   if (input.linkedIncidentId) body.linkedIncidentId = input.linkedIncidentId;
+  if (
+    input.sqlPrecheck &&
+    (input.changeType === "database_dml" ||
+      input.changeType === "database_ddl") &&
+    input.sqlPrecheck.sql.trim()
+  ) {
+    const precheckBody: Record<string, unknown> = {
+      engine: input.sqlPrecheck.engine,
+      sql: input.sqlPrecheck.sql,
+    };
+    if (
+      typeof input.sqlPrecheck.targetResourceId === "number" &&
+      Number.isInteger(input.sqlPrecheck.targetResourceId) &&
+      input.sqlPrecheck.targetResourceId > 0
+    ) {
+      precheckBody.targetResourceId = input.sqlPrecheck.targetResourceId;
+    }
+    if (input.sqlPrecheck.database?.trim()) {
+      precheckBody.database = input.sqlPrecheck.database.trim();
+    }
+    if (input.sqlPrecheck.schema?.trim()) {
+      precheckBody.schema = input.sqlPrecheck.schema.trim();
+    }
+    body.sqlPrecheck = precheckBody;
+  }
 
   return apiClient<ChangeRequest>("/changes", {
     method: "POST",
@@ -186,6 +211,16 @@ export function patchChange(
   }
   if (input.changeType !== undefined) body.changeType = input.changeType;
   if (input.riskLevel !== undefined) body.riskLevel = input.riskLevel;
+  if (input.executionKind !== undefined) body.executionKind = input.executionKind;
+  if (input.clearResourceId === true) {
+    body.clearResourceId = true;
+  } else if (
+    typeof input.resourceId === "number" &&
+    Number.isInteger(input.resourceId) &&
+    input.resourceId > 0
+  ) {
+    body.resourceId = input.resourceId;
+  }
   if (input.plannedStartAt) body.plannedStartAt = input.plannedStartAt;
   if (input.plannedEndAt) body.plannedEndAt = input.plannedEndAt;
   if (input.rollbackPlan !== undefined) {
@@ -199,6 +234,13 @@ export function patchChange(
 
 export function submitChange(id: number): Promise<ChangeRequest> {
   return apiClient<ChangeRequest>(`/changes/${id}/submit`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export function withdrawChange(id: number): Promise<ChangeRequest> {
+  return apiClient<ChangeRequest>(`/changes/${id}/withdraw`, {
     method: "POST",
     body: JSON.stringify({}),
   });

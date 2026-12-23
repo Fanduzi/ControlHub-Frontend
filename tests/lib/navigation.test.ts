@@ -209,6 +209,7 @@ describe("console navigation", () => {
       "dataDictionary",
       "schemaDiff",
       "dataExports",
+      "queryApprovals",
       "settings",
     ]);
 
@@ -296,7 +297,7 @@ describe("console navigation", () => {
     expect(nonAdminSearchableIds).not.toContain("onboarding");
     expect(nonAdminSearchableIds).not.toContain("alertIntegrations");
     expect(nonAdminSearchableIds).not.toContain("audits");
-    expect(nonAdminSearchableIds).not.toContain("queryApprovals");
+    expect(nonAdminSearchableIds).toContain("queryApprovals");
     expect(nonAdminSearchableIds).toContain("query");
     expect(nonAdminSearchableIds).toContain("resources");
     expect(nonAdminSearchableIds).toContain("sqlAuditRules");
@@ -313,6 +314,7 @@ describe("console navigation", () => {
     );
     expect(dataGovernance?.items.map((item) => item.id)).toEqual([
       "dataExports",
+      "queryApprovals",
     ]);
 
     const adminOnlyGroup: ConsoleNavigationGroup = {

@@ -388,7 +388,10 @@
       "status_component_updated": "Status component updated",
       "status_component_deleted": "Status component deleted",
       "sql_audit_rules_updated": "SQL audit rules updated",
-      "sql_audit_rules_reset": "SQL audit rules reset or preset applied"
+      "sql_audit_rules_reset": "SQL audit rules reset or preset applied",
+      "query_schema_schemas_listed": "Listed database schemas",
+      "query_schema_catalog_searched": "Searched data dictionary catalog",
+      "change_withdrawn": "Withdrew change request to draft"
     },
     "results": {
       "success": "success",
@@ -456,7 +459,8 @@
     },
     "queryApprovals": {
       "title": "Query Access Approvals",
-      "description": "Review and approve temporary database query & export grants"
+      "description": "Review and approve temporary database query & export grants",
+      "nonAdminTitle": "My Query Requests"
     },
     "investigations": {
       "title": "Investigations",
@@ -564,7 +568,13 @@
     "profileAndAvatar": "Avatar & Profile",
     "commandPaletteDataDictionaryGroup": "Data Dictionary (Tables / Columns / Notes)",
     "commandPalettePagesGroup": "Pages & Settings",
-    "commandPaletteSettingsGroup": "Settings Shortcuts"
+    "commandPaletteSettingsGroup": "Settings Shortcuts",
+    "roles": {
+      "admin": "Admin",
+      "editor": "Editor",
+      "viewer": "Viewer",
+      "operator": "Operator"
+    }
   },
   "environments": {
     "all": "All",
@@ -887,7 +897,8 @@
       "webhook_delivery_not_found": "Webhook delivery record not found.",
       "webhook_format_changed": "This delivery cannot be replayed because the webhook payload format has changed since it was originally sent.",
       "webhook_not_found": "Governance webhook not found.",
-      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination."
+      "webhook_url_forbidden": "Webhook URL is blocked by SSRF policy. Use a public HTTPS destination.",
+      "change_sql_precheck_required": "Database DDL/DML changes require at least one attached SQL precheck before submission."
     }
   },
   "notFound": {
@@ -950,7 +961,13 @@
         "showingTop": "Showing top {shown} of {total}",
         "noResources": "No resources"
       },
-      "healthObservationHint": "Health status comes from collector observations, not from this console. Unknown means no fresh observation is available."
+      "healthObservationHint": "Health status comes from collector observations, not from this console. Unknown means no fresh observation is available.",
+      "emptyWorkspace": {
+        "title": "Your ControlHub workspace is ready",
+        "description": "Connect your first database or service resource to unlock live topology, diagnostics, governed SQL queries, and change workflows.",
+        "onboardingCta": "Start Onboarding",
+        "resourcesCta": "Add Resource"
+      }
     },
     "resources": {
       "eyebrow": "Resources",
@@ -1168,7 +1185,12 @@
         "personal": "Personal",
         "shared": "Shared"
       },
-      "author": "By {author}"
+      "author": "By {author}",
+      "featureDisabledTitle": "Deployment Investigation Mode Is Disabled",
+      "featureDisabledDescription": "Enable deployment investigation on the server by setting CONTROLHUB_DEPLOYMENT_INVESTIGATION=on to correlate deployment changes with database symptoms.",
+      "goToOnboarding": "Open Setup Guide",
+      "browseResources": "Browse Resources",
+      "emptyTitle": "No investigation runs yet"
     },
     "investigationDetail": {
       "eyebrow": "Investigation #{id}",
@@ -2924,7 +2946,9 @@
       "schema_backend_error": "Target database returned an error while inspecting schema.",
       "schema_timeout": "Schema inspection timed out.",
       "page_out_of_range": "Requested page is outside the available result range.",
-      "unsupported_limit_offset_form": "This LIMIT/OFFSET syntax cannot be paginated automatically. Simplify or remove manual pagination."
+      "unsupported_limit_offset_form": "This LIMIT/OFFSET syntax cannot be paginated automatically. Simplify or remove manual pagination.",
+      "createManagedSqlChange": "Create Governed SQL Change",
+      "requestTemporaryReveal": "Request Temporary Plaintext Reveal"
     },
     "paging": {
       "previousPage": "Previous page",
@@ -3107,7 +3131,8 @@
       "exportByDisclosurePolicy": "governed by disclosure policy",
       "notAvailable": "not available",
       "notInScope": "not in scope",
-      "future": "future"
+      "future": "future",
+      "enforced": "enforced"
     },
     "actionState": {
       "run": "Run",
@@ -3643,7 +3668,8 @@
       "unsupportedOrIncomplete": "Unsupported / incomplete",
       "fetchPending": "Loading…",
       "fetchError": "Fetch error",
-      "invalidRef": "Invalid reference"
+      "invalidRef": "Invalid reference",
+      "workbookManaged": "Workbook-managed"
     },
     "operations": {
       "title": "Credential operations",
@@ -3682,7 +3708,9 @@
         "scope": "Status totals reflect this page and current filters only.",
         "pageSize": "Rows per page",
         "pageSizeValue": "{pageSize} / page"
-      }
+      },
+      "workbookManagedBadge": "Managed by Multi-Engine Workbook",
+      "goToWorkbookEngines": "Configure Workbook →"
     },
     "filters": {
       "title": "Filters",
@@ -4121,7 +4149,9 @@
     "filters": {
       "pending": "Pending",
       "active": "Active grants",
-      "all": "All history"
+      "all": "All history",
+      "kindLabel": "Request type",
+      "allKinds": "All types"
     },
     "panel": {
       "queueTitle": "Approval queue",
@@ -4236,7 +4266,9 @@
       "confirmApprove": "Confirm approval",
       "confirmReject": "Confirm rejection",
       "confirmRevoke": "Confirm revocation",
-      "submitting": "Submitting…"
+      "submitting": "Submitting…",
+      "approvePiiRevealTitle": "Approve temporary PII plaintext reveal",
+      "piiRevealWarning": "High-sensitivity disclosure: approving grants temporary plaintext visibility of masked PII columns within the approved scope and duration."
     },
     "scopeSegments": {
       "database": "DB",
@@ -4244,7 +4276,9 @@
       "object": "Table",
       "column": "Column"
     },
-    "agentOriginBadge": "Agent-origin"
+    "agentOriginBadge": "Agent-origin",
+    "prodBadge": "Production",
+    "sodSelfReviewNotice": "Self-approval is blocked by separation of duties (SoD). Another administrator must review your request."
   },
   "userManagement": {
     "eyebrow": "Settings · Team Members",
@@ -5310,7 +5344,9 @@
         "description": "Delete \"{name}\"? Policies referenced by incident escalation history cannot be deleted.",
         "confirm": "Delete",
         "deleting": "Deleting..."
-      }
+      },
+      "fallbackNamedMeta": "Fallback webhook: {name}",
+      "scheduleTarget": "Schedule #{id}"
     },
     "policyDialog": {
       "createTitle": "Create escalation policy",
@@ -5759,7 +5795,11 @@
         "plannedEndUtc": "Planned end (UTC)",
         "plannedStartLocal": "Planned start ({tz})",
         "plannedEndLocal": "Planned end ({tz})",
-        "rollbackPlan": "Rollback plan"
+        "rollbackPlan": "Rollback plan",
+        "sqlEngine": "SQL engine",
+        "sqlDatabase": "Target database",
+        "sqlSchema": "Target schema",
+        "sqlScript": "Change SQL script"
       },
       "placeholders": {
         "title": "e.g. Upgrade checkout-api connection pool limits",
@@ -5767,7 +5807,10 @@
         "linkedIncidentId": "e.g. 42",
         "rollbackPlan": "Steps to safely revert if health checks degrade...",
         "searchResource": "Search resource by name...",
-        "searchDatabaseResource": "Search database instance..."
+        "searchDatabaseResource": "Search database instance...",
+        "sqlDatabase": "e.g. shop_demo",
+        "sqlSchema": "e.g. public",
+        "sqlScript": "ALTER TABLE orders ADD INDEX idx_orders_user_status (user_id, status);"
       },
       "localTimeHint": "Times use your browser's local timezone ({tz}) and are stored as UTC on the server.",
       "options": {
@@ -5787,8 +5830,9 @@
         "titleRequired": "Change title is required.",
         "descriptionRequired": "Change description is required.",
         "descriptionTooLong": "Change description cannot exceed {max} characters.",
-        "invalidSchedule": "Provide valid UTC timestamps for the planned window.",
-        "endAfterStart": "Planned end time must be after the planned start time."
+        "invalidSchedule": "Provide valid timestamps for the planned window.",
+        "endAfterStart": "Planned end time must be after the planned start time.",
+        "sqlTooLarge": "SQL script exceeds the 256 KiB limit."
       },
       "cancel": "Cancel",
       "createDraft": "Create draft",
@@ -5798,7 +5842,19 @@
       "pgRepackDraftClearedNotice": "Prefilled pg_repack target binding was cleared because the target resource, change type, or SQL directive changed. Reconfirm target parameters in the execution plan card.",
       "manualCatalogDbWithResourceNotice": "Target PostgreSQL database: {database} (inventory resource: {resource})",
       "manualCatalogDbNotice": "Target PostgreSQL database: {database}",
-      "manualCatalogDbUnknownNotice": "Target PostgreSQL database is unknown for inventory resource {resource} — verify the exact database before running manually."
+      "manualCatalogDbUnknownNotice": "Target PostgreSQL database is unknown for inventory resource {resource} — verify the exact database before running manually.",
+      "sqlSectionTitle": "Change SQL Script & Precheck",
+      "sqlSectionHint": "Separates executable SQL from business context. When provided, ControlHub automatically attaches an immutable SQL precheck upon creating this draft.",
+      "compiledPlanLockHint": "Execution mode, change type, and target resource are locked because an execution plan has already been compiled for this draft.",
+      "changeTypeLockedByPlanHint": "Change type is locked to Database DDL / DML while a compiled execution plan exists for this Managed SQL draft.",
+      "pgStaticPrecheckHint": "No PostgreSQL database specified — creating this draft attaches static SQL lint only (specify a database name for live table impact inspection).",
+      "pgAdvisorDraftNotice": "Pre-filled from PostgreSQL Maintenance Advisor. Review the SQL script, target database, and rollback plan before creating the draft.",
+      "workbenchSqlDraftNotice": "Pre-filled from Query Workbench. Review the SQL script, target database, and rollback plan before creating the draft.",
+      "pgAdvisorDraftDefaultTitle": "PostgreSQL maintenance SQL change",
+      "workbenchSqlDraftDefaultTitle": "Governed SQL change from Query Workbench",
+      "defaultDescriptionPgAdvisor": "Generated from PostgreSQL Maintenance Advisor recommendation. Review target scope and rollback plan.",
+      "defaultDescriptionWorkbench": "Drafted from a write statement blocked in the read-only Query Workbench. Review scope and rollback plan.",
+      "defaultDescriptionAi": "Drafted from an AI Copilot SQL proposal. Verify the SQL script, impact, and rollback plan before submitting for approval."
     },
     "detail": {
       "loadingTitle": "Change request",
@@ -5847,7 +5903,9 @@
         "complete": "Record completion",
         "completing": "Recording...",
         "cancel": "Cancel change",
-        "cancelling": "Cancelling..."
+        "cancelling": "Cancelling...",
+        "withdraw": "Withdraw to Draft",
+        "withdrawing": "Withdrawing..."
       },
       "feedback": {
         "submitted": "Submitted {key} for approval.",
@@ -5855,7 +5913,8 @@
         "rejected": "Rejected {key}.",
         "started": "Started execution of {key}.",
         "completed": "Recorded completion outcome for {key}.",
-        "cancelled": "Cancelled {key}."
+        "cancelled": "Cancelled {key}.",
+        "withdrawn": "Withdrew {key} back to draft."
       },
       "openFullWorkspace": "Open full page",
       "backToChanges": "Back to changes",
@@ -5990,7 +6049,26 @@
         "historyError": "Failed to load precheck history.",
         "historyPageStatus": "Page {page} / {totalPages} ({total} total)",
         "prevPage": "Previous",
-        "nextPage": "Next"
+        "nextPage": "Next",
+        "engineTidb": "TiDB",
+        "rerunLivePrecheckToggle": "Re-run live impact precheck",
+        "resourceFallback": "Resource #{id}"
+      },
+      "submitGuardNoPrecheck": "Attach at least one SQL precheck before submitting this database change for approval.",
+      "submitGuardNoPlan": "Managed SQL changes require a compiled execution plan matching the latest precheck before submission.",
+      "submitGuardPlanSuperseded": "The latest SQL precheck or change spec superseded the existing compiled execution plan. Re-compile the execution plan before submitting.",
+      "withdrawHint": "Need to modify the SQL script or rollback plan? Withdraw this request back to draft.",
+      "sqlReview": {
+        "title": "SQL Change Content & Execution Plan",
+        "copySql": "Copy SQL",
+        "copiedSql": "Copied",
+        "findingsSummary": "{statements} statement(s) · {count} finding(s)",
+        "planRef": "Plan #{id} · SHA {sha}",
+        "specStaleWarning": "The compiled execution plan does not match the latest SQL precheck spec. Re-compile before approving.",
+        "planSupersededWarning": "Plan #{planId} is out of date for the latest precheck or change spec. Showing the latest precheck SQL below — re-compile the execution plan before submitting.",
+        "compiledSqlSource": "Final compiled execution SQL (Plan #{id})",
+        "precheckSqlSource": "Attached precheck SQL (Precheck #{id})",
+        "missingSqlBanner": "No change SQL attached yet — withdraw to draft or attach a SQL precheck before approving."
       }
     },
     "windows": {
@@ -6063,8 +6141,14 @@
         "reasonPlaceholder": "Explain why this window is scheduled...",
         "cancel": "Cancel",
         "submit": "Create window",
-        "submitting": "Creating..."
-      }
+        "submitting": "Creating...",
+        "windowLocal": "Schedule window ({tz})",
+        "startsAtLocal": "Starts at (local time)",
+        "endsAtLocal": "Ends at (local time)"
+      },
+      "cancelConfirmTitle": "Cancel active change freeze?",
+      "cancelConfirmDescription": "Cancelling \"{name}\" will immediately lift the change freeze and allow pending changes to execute.",
+      "cancelConfirmSubmit": "Confirm cancellation"
     },
     "rolloutsButton": "Progressive Rollouts",
     "agentOriginBadge": "Agent-origin"
@@ -6299,7 +6383,13 @@
         "freezeBlockedGuidance": "An active change freeze blocks dispatch. Authorized non-requester admins may apply a single-execution emergency override.",
         "freezeOverridePlaceholder": "Mandatory emergency justification (at least 10 characters)...",
         "outputTitle": "Bounded redacted output log",
-        "noOutput": "No output recorded yet."
+        "noOutput": "No output recorded yet.",
+        "resource": "Resource",
+        "environment": "Environment",
+        "owningTeam": "Owning Team",
+        "approvedBy": "Approved by",
+        "executedBy": "Executed by",
+        "sodSelfApproveNotice": "Separation of duties: you requested this execution and cannot approve it yourself."
       }
     },
     "targets": {
@@ -7524,14 +7614,16 @@
       "maintenance": "Scheduled maintenance in progress",
       "degraded": "Degraded service performance",
       "partial_outage": "Partial service outage",
-      "major_outage": "Major service outage"
+      "major_outage": "Major service outage",
+      "unconfigured": "No status page components published yet"
     },
     "statuses": {
       "operational": "Operational",
       "maintenance": "Maintenance",
       "degraded": "Degraded",
       "partial_outage": "Partial Outage",
-      "major_outage": "Major Outage"
+      "major_outage": "Major Outage",
+      "unconfigured": "Not configured"
     },
     "phases": {
       "investigating": "Investigating",
@@ -8047,6 +8139,7 @@
           "createVacuumChange": "Create VACUUM ANALYZE Change",
           "createDropIndexChange": "Create DROP INDEX CONCURRENTLY Change",
           "analyzeInWorkbench": "Analyze in Workbench",
+          "analyzeMissingDatabaseHint": "Configure an authorized PostgreSQL query connection with a database name to analyze this table in Query Workbench.",
           "createFreezeVacuumChange": "Create VACUUM FREEZE Change",
           "createRepackChange": "Create pg_repack Online Compaction Change"
         },
@@ -8091,7 +8184,8 @@
             "state": "State / Vacuum Blocker",
             "duration": "Idle / Tx Duration",
             "actions": "Controlled Remediation"
-          }
+          },
+          "missingHandleHint": "Live observation handle is missing; refresh diagnostics before terminating."
         }
       },
       "deadlocks": {
@@ -8227,7 +8321,8 @@
           "tmpFullScan": "Tmp Disk / Full Scans",
           "engineExtra": "Engine Metrics",
           "actions": "Actions"
-        }
+        },
+        "textUnavailableActionHint": "Normalized SQL digest text is unavailable for this entry."
       },
       "history": {
         "trendTitle": "Snapshot Trend (Current Generation #{generation})",
@@ -8610,7 +8705,8 @@
       "tidbGcLifetimeLabel": "GC lifetime",
       "pgWalLsnLabel": "PostgreSQL WAL LSN",
       "pgRollbackTableLabel": "Local rollback table",
-      "runnerIdBadge": "Runner #{id}"
+      "runnerIdBadge": "Runner #{id}",
+      "pendingApprovalWaitingNotice": "This change is awaiting dual-control approval. Managed SQL execution will unlock once approved."
     },
     "admit": {
       "title": "Admit Managed SQL Execution",
@@ -8937,7 +9033,8 @@
       "removed": "Removed",
       "modified": "Modified",
       "missing_in_target": "Missing in target",
-      "extra_in_target": "Extra in target"
+      "extra_in_target": "Extra in target",
+      "dropped": "Dropped"
     },
     "badgeCompileEligible": "Compile-eligible",
     "badgePreviewOnly": "Preview only",
@@ -9001,7 +9098,14 @@
     "tableNavTitle": "Changed tables ({count})",
     "tableNavSearchPlaceholder": "Filter tables…",
     "prevTable": "Prev",
-    "nextTable": "Next"
+    "nextTable": "Next",
+    "loadingTargets": "Loading database targets...",
+    "destructiveHiddenHint": "Only destructive drift (DROP statements) was detected. Enable destructive statements above to inspect or draft repair DDL.",
+    "draftTargetSummaryLabel": "Target context",
+    "draftRollbackPlaceholder": "Describe the rollback DDL or recovery plan...",
+    "previewOnlyReasons": {
+      "create_table_not_managed_ddl": "CREATE TABLE statements are preview-only and cannot be submitted as managed online DDL yet."
+    }
   },
   "disclosureDiscovery": {
     "title": "Sensitive Column (PII) Discovery & Masking",
@@ -9252,7 +9356,46 @@
     "stageSubmitted": "Submitted stage {ordinal} for approval.",
     "stageApproved": "Approved stage {ordinal} against pinned plan digest.",
     "stageExecuted": "Admitted execution for target #{targetOrdinal} in stage {ordinal}.",
-    "viewerReadOnly": "Viewer accounts have read-only visibility into SQL rollouts."
+    "viewerReadOnly": "Viewer accounts have read-only visibility into SQL rollouts.",
+    "status": {
+      "draft": "Draft",
+      "in_progress": "In Progress",
+      "paused": "Paused",
+      "completed": "Completed",
+      "failed": "Failed",
+      "cancelled": "Cancelled"
+    },
+    "pollingActive": "Live polling every 3s while execution is active",
+    "requesterLabel": "Requester",
+    "pipelineLabel": "Pipeline",
+    "owningTeamLabel": "Owning Team",
+    "newPipelineButton": "New Pipeline",
+    "cancelConfirmTitle": "Cancel rollout run?",
+    "cancelConfirmDescription": "Cancelling {key} stops remaining unexecuted stages and cancels pending child changes. Active executions must finish or be cancelled separately.",
+    "mixedChildStatesNotice": "Some targets in this stage are in different states. Review each target's change and execution status below.",
+    "stagePrecheckSummary": "Prechecks attached: {checked}/{total} targets · {findings} finding(s)",
+    "sodSelfApproveNotice": "Separation of duties: you created this rollout run and cannot approve its stages. Share the link with another administrator.",
+    "sodAuthorshipUnverifiedNotice": "Approval disabled because rollout authorship could not be verified for SoD enforcement.",
+    "adminOnlyApproveNotice": "Administrator permission is required to approve rollout stages.",
+    "copyRolloutLink": "Copy link",
+    "copiedRolloutLink": "Link copied",
+    "executeDisabledPriorStages": "Complete all preceding stages before executing this stage.",
+    "executeDisabledActiveExecution": "Wait for the currently running target execution in this stage to finish.",
+    "executeDisabledCanary": "Confirm the canary target verification checkbox before continuing.",
+    "executeDisabledTotp": "Enter a 6-digit TOTP code to execute production targets.",
+    "columns": {
+      "target": "Target",
+      "mode": "Mode",
+      "change": "Child Change",
+      "execution": "Execution"
+    },
+    "validation": {
+      "pipelineNameRequired": "Pipeline name is required.",
+      "pipelineTeamRequired": "Select an owning team for this pipeline.",
+      "stageNameRequired": "Stage #{index} requires a name.",
+      "stageTargetsRequired": "Stage #{index} must include at least one target.",
+      "targetFieldsRequired": "Complete target resource, database, credential, and execution mode for every target in stage #{index}."
+    }
   },
   "dataExports": {
     "eyebrow": "Data Workbench · Governed Exports",
@@ -9353,7 +9496,10 @@
       "validationMissingSchema": "Enter a PostgreSQL schema name.",
       "validationMissingStatement": "Enter a single read-only SELECT statement.",
       "validationShortReason": "Reason must be at least 5 characters.",
-      "submittedSuccess": "Export ticket #{id} submitted for administrator approval."
+      "submittedSuccess": "Export ticket #{id} submitted for administrator approval.",
+      "cancel": "Cancel",
+      "validationMaxDownloadsRange": "Max downloads must be an integer between 1 and 10.",
+      "validationTtlHoursRange": "Retention TTL must be an integer between 1 and 168 hours."
     },
     "detail": {
       "title": "Export Ticket #{id}",
@@ -9393,7 +9539,19 @@
       "rejectedSuccess": "Ticket #{id} rejected.",
       "cancelledSuccess": "Ticket #{id} cancelled.",
       "revokedSuccess": "Ticket #{id} revoked and encrypted archive purged.",
-      "downloadedSuccess": "Downloaded {filename}."
+      "downloadedSuccess": "Downloaded {filename}.",
+      "requestedRowCap": "Requested row cap",
+      "createdAt": "Submitted at",
+      "approvedAt": "Approved at",
+      "rejectedAt": "Rejected at",
+      "completedAt": "Completed at",
+      "lastDownloadedAt": "Last downloaded",
+      "sodSelfApproveHint": "Separation of duties: you submitted this export ticket and cannot approve or reject it yourself.",
+      "revokeConfirmPrompt": "Revoking immediately purges the encrypted export archive and invalidates all remaining downloads. Confirm revocation?",
+      "confirmRevokeButton": "Confirm Revoke",
+      "cancelConfirmPrompt": "Cancel this pending export ticket? You will need to submit a new ticket to export again.",
+      "cancelNotePlaceholder": "Optional cancellation reason",
+      "confirmCancelButton": "Confirm Cancel"
     }
   },
   "profile": {

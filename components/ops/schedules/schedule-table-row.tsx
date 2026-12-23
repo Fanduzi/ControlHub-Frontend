@@ -43,6 +43,7 @@ export function jobKindBadgeClass(kind: ScheduledJobKind): string {
 export type ScheduleTableRowProps = {
   job: ScheduledJob;
   locale: AppLocale;
+  ownerName?: string;
   isBusy: boolean;
   canEditJob: boolean;
   onViewRuns: (job: ScheduledJob) => void;
@@ -55,6 +56,7 @@ export type ScheduleTableRowProps = {
 export function ScheduleTableRow({
   job,
   locale,
+  ownerName,
   isBusy,
   canEditJob,
   onViewRuns,
@@ -119,7 +121,7 @@ export function ScheduleTableRow({
             ) : null}
             {job.scopeOwnerId ? (
               <Badge variant="outline">
-                {t("scope.ownerId", { id: job.scopeOwnerId })}
+                {ownerName ?? t("scope.ownerId", { id: job.scopeOwnerId })}
               </Badge>
             ) : null}
           </div>

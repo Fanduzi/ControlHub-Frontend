@@ -219,7 +219,10 @@ export function Sidebar({
               {group.items.map((item) => {
                 const active = activeSectionId === item.id;
                 const Icon = item.icon;
-                const title = t(`navigation.${item.id}.title`);
+                const title =
+                  item.id === "queryApprovals" && isAdmin !== true
+                    ? t("navigation.queryApprovals.nonAdminTitle")
+                    : t(`navigation.${item.id}.title`);
                 const description = t(`navigation.${item.id}.description`);
                 const badgeCount = getItemBadgeCount(item.id);
 

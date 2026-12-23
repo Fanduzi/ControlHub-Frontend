@@ -392,115 +392,116 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
           operator={operator}
           autoHeartbeat={operatorSession.liveSession}
         />
-
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                variant="outline"
-                size="icon-sm"
-                className="relative"
-                aria-label={t("shell.notifications")}
-                data-testid="topbar-notifications-trigger"
-              />
-            }
-          >
-            <Bell className="size-4" />
-            {totalNotifications > 0 ? (
-              <span
-                data-testid="topbar-notifications-badge"
-                className="absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[10px] font-semibold leading-4 text-white"
-              >
-                {totalNotifications > 99 ? "99+" : totalNotifications}
-              </span>
-            ) : null}
-          </PopoverTrigger>
-          <PopoverContent
-            align="end"
-            side="bottom"
-            sideOffset={8}
-            className="w-80"
-          >
-            <PopoverHeader>
-              <PopoverTitle>
-                {pendingApprovals?.isAdmin
-                  ? t("shell.notificationsAdminTitle")
-                  : t("shell.notifications")}
-              </PopoverTitle>
-            </PopoverHeader>
-            {totalNotifications > 0 && pendingApprovals ? (
-              <div
-                className="mt-2 divide-y divide-border"
-                data-testid="topbar-notifications-list"
-              >
-                {pendingApprovals.pendingChanges > 0 ? (
-                  <Link
-                    href="/changes"
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
-                  >
-                    <span className="text-foreground">
-                      {pendingApprovals.isAdmin
-                        ? t("shell.notificationPendingChanges")
-                        : t("shell.notificationMyPendingChanges")}
-                    </span>
-                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
-                      {pendingApprovals.pendingChanges}
-                    </span>
-                  </Link>
-                ) : null}
-                {pendingApprovals.pendingDataExports > 0 ? (
-                  <Link
-                    href="/query/exports"
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
-                  >
-                    <span className="text-foreground">
-                      {pendingApprovals.isAdmin
-                        ? t("shell.notificationPendingExports")
-                        : t("shell.notificationMyPendingExports")}
-                    </span>
-                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
-                      {pendingApprovals.pendingDataExports}
-                    </span>
-                  </Link>
-                ) : null}
-                {!pendingApprovals.isAdmin &&
-                pendingApprovals.readyDataExports > 0 ? (
-                  <Link
-                    href="/query/exports"
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
-                  >
-                    <span className="text-foreground">
-                      {t("shell.notificationMyReadyExports")}
-                    </span>
-                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                      {pendingApprovals.readyDataExports}
-                    </span>
-                  </Link>
-                ) : null}
-                {pendingApprovals.pendingQueryAccess > 0 ? (
-                  <Link
-                    href="/settings/query-approvals"
-                    className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
-                  >
-                    <span className="text-foreground">
-                      {pendingApprovals.isAdmin
-                        ? t("shell.notificationPendingQueryAccess")
-                        : t("shell.notificationMyPendingQueryAccess")}
-                    </span>
-                    <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
-                      {pendingApprovals.pendingQueryAccess}
-                    </span>
-                  </Link>
-                ) : null}
-              </div>
-            ) : (
-              <p className="py-4 text-center text-sm text-muted-foreground">
-                {t("shell.noNotifications")}
-              </p>
-            )}
-          </PopoverContent>
-        </Popover>
       </div>
+
+      {/* Notifications bell — accessible on all viewports including < lg */}
+      <Popover>
+        <PopoverTrigger
+          render={
+            <Button
+              variant="outline"
+              size="icon-sm"
+              className="relative shrink-0"
+              aria-label={t("shell.notifications")}
+              data-testid="topbar-notifications-trigger"
+            />
+          }
+        >
+          <Bell className="size-4" />
+          {totalNotifications > 0 ? (
+            <span
+              data-testid="topbar-notifications-badge"
+              className="absolute -top-1 -right-1 inline-flex min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 font-mono text-[10px] font-semibold leading-4 text-white"
+            >
+              {totalNotifications > 99 ? "99+" : totalNotifications}
+            </span>
+          ) : null}
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          side="bottom"
+          sideOffset={8}
+          className="w-80"
+        >
+          <PopoverHeader>
+            <PopoverTitle>
+              {pendingApprovals?.isAdmin
+                ? t("shell.notificationsAdminTitle")
+                : t("shell.notifications")}
+            </PopoverTitle>
+          </PopoverHeader>
+          {totalNotifications > 0 && pendingApprovals ? (
+            <div
+              className="mt-2 divide-y divide-border"
+              data-testid="topbar-notifications-list"
+            >
+              {pendingApprovals.pendingChanges > 0 ? (
+                <Link
+                  href="/changes?status=pending_approval"
+                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                >
+                  <span className="text-foreground">
+                    {pendingApprovals.isAdmin
+                      ? t("shell.notificationPendingChanges")
+                      : t("shell.notificationMyPendingChanges")}
+                  </span>
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                    {pendingApprovals.pendingChanges}
+                  </span>
+                </Link>
+              ) : null}
+              {pendingApprovals.pendingDataExports > 0 ? (
+                <Link
+                  href="/query/exports?status=pending_approval"
+                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                >
+                  <span className="text-foreground">
+                    {pendingApprovals.isAdmin
+                      ? t("shell.notificationPendingExports")
+                      : t("shell.notificationMyPendingExports")}
+                  </span>
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                    {pendingApprovals.pendingDataExports}
+                  </span>
+                </Link>
+              ) : null}
+              {!pendingApprovals.isAdmin &&
+              pendingApprovals.readyDataExports > 0 ? (
+                <Link
+                  href="/query/exports?status=ready"
+                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                >
+                  <span className="text-foreground">
+                    {t("shell.notificationMyReadyExports")}
+                  </span>
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
+                    {pendingApprovals.readyDataExports}
+                  </span>
+                </Link>
+              ) : null}
+              {pendingApprovals.pendingQueryAccess > 0 ? (
+                <Link
+                  href="/settings/query-approvals?status=pending"
+                  className="flex items-center justify-between gap-2 rounded-md px-2 py-2 text-sm transition-colors hover:bg-muted/60"
+                >
+                  <span className="text-foreground">
+                    {pendingApprovals.isAdmin
+                      ? t("shell.notificationPendingQueryAccess")
+                      : t("shell.notificationMyPendingQueryAccess")}
+                  </span>
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-700 dark:text-amber-300">
+                    {pendingApprovals.pendingQueryAccess}
+                  </span>
+                </Link>
+              ) : null}
+            </div>
+          ) : (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              {t("shell.noNotifications")}
+            </p>
+          )}
+        </PopoverContent>
+      </Popover>
 
       {/* BYOA Copilot toggle */}
       <Button
@@ -549,7 +550,11 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               {operatorName}
             </p>
             <p className="text-[11px] leading-tight text-muted-foreground">
-              {operatorRole}
+              {operatorRole &&
+              typeof t.has === "function" &&
+              t.has(`shell.roles.${operatorRole}`)
+                ? t(`shell.roles.${operatorRole}`)
+                : operatorRole}
             </p>
           </div>
         </Button>
@@ -595,6 +600,40 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
               <p className="mb-2 text-xs font-medium text-muted-foreground">
                 {t("shell.mobileSettings")}
               </p>
+              <div className="flex items-center justify-between gap-2 py-1">
+                <span className="text-sm">{t("shell.environmentPrefix")}</span>
+                <Select
+                  value={
+                    selectedEnvironmentId === null
+                      ? "all"
+                      : String(selectedEnvironmentId)
+                  }
+                  onValueChange={handleEnvironmentChange}
+                >
+                  <SelectTrigger
+                    aria-label={t("shell.environmentPlaceholder")}
+                    className="h-7 w-32 border-border text-xs"
+                  >
+                    <span>
+                      {hasUnknownEnvironmentSlug
+                        ? t("common.unknown")
+                        : selectedEnvironmentId !== null
+                          ? (environments.find(
+                              (e) => e.id === selectedEnvironmentId,
+                            )?.name ?? String(selectedEnvironmentId))
+                          : t("environments.all")}
+                    </span>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{t("environments.all")}</SelectItem>
+                    {environments.map((env) => (
+                      <SelectItem key={env.id} value={String(env.id)}>
+                        {env.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="flex items-center justify-between py-1">
                 <span className="text-sm">{t("controls.theme.label")}</span>
                 <ThemeToggle />
@@ -611,7 +650,7 @@ export function Topbar({ pathname, onMobileMenuOpen }: TopbarProps) {
             <DropdownMenuSeparator className="lg:hidden" />
             <DropdownMenuItem onClick={() => router.push("/settings")}>
               <Settings className="size-4" />
-              {t("shell.profile")}
+              {t("navigation.settings.title")}
             </DropdownMenuItem>
             <DropdownMenuItem
               closeOnClick={false}

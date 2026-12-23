@@ -75,8 +75,10 @@ export function IncidentsPage() {
   const queryClient = useQueryClient();
   const session = useOperatorSession();
 
-  const isViewer = session.identity?.role === "viewer";
-  const canMutate = !isViewer;
+  const role = session.loading ? null : (session.identity?.role ?? null);
+  const canMutate = !session.provided
+    ? true
+    : role === "admin" || role === "editor";
 
   const [activeTab, setActiveTab] = useState<"incidents" | "silences">(
     searchParams.get("tab") === "silences" ? "silences" : "incidents",
@@ -500,7 +502,10 @@ export function IncidentsPage() {
                     {items.map((incident) => {
                       const actions = getAvailableTransitions(incident.status);
                       const resolvedResourceName = incident.resourceId
-                        ? resourceNameMap.get(incident.resourceId)
+                        ? (incident.resourceDisplayName ||
+                            incident.resourceName ||
+                            resourceNameMap.get(incident.resourceId) ||
+                            null)
                         : null;
                       return (
                         <TableRow

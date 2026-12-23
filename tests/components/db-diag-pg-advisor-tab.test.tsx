@@ -327,7 +327,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(formatAdvisorBytes(15_728_640)).toBe("15.0 MB");
     expect(formatAdvisorBytes(2_147_483_648)).toBe("2.0 GB");
     expect(buildSeqScanExplainSql("public", 'odd"table')).toBe(
-      'SELECT * FROM "public"."odd""table" LIMIT 50;',
+      'EXPLAIN (BUFFERS) SELECT * FROM "public"."odd""table" LIMIT 50;',
     );
     expect(inferSqlChangeType('VACUUM (ANALYZE) "public"."orders";')).toBe(
       "database_ddl",
@@ -408,7 +408,10 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     const vacuumPending = consumePendingChangeSql(EDITOR_SCOPE);
     expect(vacuumPending?.sql).toBe('VACUUM (ANALYZE) "public"."orders";');
     expect(vacuumPending?.changeMeta).toEqual({
+      source: "pg_advisor",
       targetId: 42,
+      engine: "postgresql",
+      schema: "public",
       inventoryLabel: "v1160-orders-pg-staging",
       title: "PostgreSQL 表维护：VACUUM ANALYZE public.orders",
       executionKind: "manual",
@@ -426,33 +429,63 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       'DROP INDEX CONCURRENTLY IF EXISTS "public"."idx_orders_legacy_ref";',
     );
     expect(dropPending?.changeMeta).toEqual({
+      source: "pg_advisor",
       targetId: 42,
+      engine: "postgresql",
+      schema: "public",
       inventoryLabel: "v1160-orders-pg-staging",
       title: "PostgreSQL 清理冗余索引：idx_orders_legacy_ref（public.orders）",
       executionKind: "managed_sql",
     });
 
-    // 3. Seq-scan hotspot handoff -> /query with bare GuardPG-compatible SELECT and schema only (no CMDB label as DB)
-    await user.click(
-      screen.getByTestId("pg-advisor-analyze-btn-public.order_line_items"),
+    // 3. Without catalogDatabase, Analyze in Workbench is disabled with helpful tooltip
+    const disabledAnalyzeBtn = screen.getByTestId(
+      "pg-advisor-analyze-btn-public.order_line_items",
     );
+    expect(disabledAnalyzeBtn).toBeDisabled();
+    expect(disabledAnalyzeBtn).toHaveAttribute(
+      "title",
+      zhMessages.dbDiagnostics.insights.pgMaintenance.actions
+        .analyzeMissingDatabaseHint,
+    );
+  });
+
+  it("enables Analyze in Workbench when catalogDatabase is present and passes real database (not CMDB inventory label)", async () => {
+    const user = userEvent.setup();
+    mockGetAdvisor.mockResolvedValue(
+      buildAdvisorResponse({
+        databaseId: 42,
+        databaseName: "v1160-orders-pg-staging",
+        catalogDatabase: "advisorpg",
+      }),
+    );
+
+    renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />);
+
+    const analyzeBtn = await screen.findByTestId(
+      "pg-advisor-analyze-btn-public.order_line_items",
+    );
+    expect(analyzeBtn).toBeEnabled();
+    await user.click(analyzeBtn);
     expect(screen.getByTestId("current-location")).toHaveTextContent(
-      "/query?targetId=42&schema=public",
+      "/query?targetId=42&database=advisorpg&schema=public",
     );
     const queryPending = consumePendingQuerySql(EDITOR_SCOPE);
     expect(queryPending?.sql).toBe(
-      'SELECT * FROM "public"."order_line_items" LIMIT 50;',
+      'EXPLAIN (BUFFERS) SELECT * FROM "public"."order_line_items" LIMIT 50;',
     );
-    expect(queryPending?.sql.startsWith("EXPLAIN")).toBe(false);
     expect(queryPending?.queryBinding).toEqual({
       targetId: 42,
       engine: "postgresql",
+      database: "advisorpg",
       schema: "public",
     });
   });
 
   it("disables change-draft handoff buttons for viewer role while preserving Copy SQL and Workbench analysis", async () => {
-    mockGetAdvisor.mockResolvedValue(buildAdvisorResponse());
+    mockGetAdvisor.mockResolvedValue(
+      buildAdvisorResponse({ catalogDatabase: "advisorpg" }),
+    );
 
     renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />, {
       identity: VIEWER_OPERATOR,
@@ -752,6 +785,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       buildAdvisorResponse({
         databaseId: 42,
         databaseName: "v1160-orders-pg-staging",
+        catalogDatabase: "advisorpg",
       }),
     );
 
@@ -830,7 +864,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(restoreDraft).toHaveBeenCalledWith(
       {
         targetId: 42,
-        statement: 'SELECT * FROM "public"."order_line_items" LIMIT 50;',
+        statement: 'EXPLAIN (BUFFERS) SELECT * FROM "public"."order_line_items" LIMIT 50;',
         activeDatabase: "advisorpg",
         activeSchema: "public",
       },

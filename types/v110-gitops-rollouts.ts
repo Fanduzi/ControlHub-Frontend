@@ -69,6 +69,14 @@ export type GitOpsSQLRevisionStatus =
   | "superseded"
   | "rejected";
 
+export type GitOpsSQLLintFinding = {
+  ruleCode: string;
+  severity: string;
+  statementIndex: number;
+  message: string;
+  suggestion?: string;
+};
+
 export type GitOpsSQLLintSummary = {
   dialect: string;
   statementCount: number;
@@ -76,6 +84,7 @@ export type GitOpsSQLLintSummary = {
   warningCount: number;
   infoCount: number;
   hasErrors: boolean;
+  findings?: GitOpsSQLLintFinding[];
 };
 
 export type GitOpsSQLRevision = {
@@ -124,6 +133,7 @@ export type SQLRolloutPipelineStageTarget = {
   id?: number;
   targetOrdinal?: number;
   targetResourceId: number;
+  targetDisplayName?: string;
   databaseName: string;
   schemaName?: string;
   canonicalDbKey?: string;
@@ -225,9 +235,12 @@ export type SQLRolloutRun = {
   id: number;
   runKey: string;
   pipelineId: number;
+  pipelineName?: string;
   owningTeamId: number;
+  owningTeamName?: string;
   title: string;
   description: string;
+  rollbackPlan?: string | null;
   changeType: "database_ddl" | "database_dml";
   riskLevel: string;
   sqlText?: string;
@@ -245,6 +258,7 @@ export type SQLRolloutRun = {
   stageCount: number;
   pausedReason?: string | null;
   createdByUserId: number;
+  createdByDisplayName?: string;
   version: number;
   createdAt: string;
   updatedAt: string;

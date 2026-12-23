@@ -71,6 +71,16 @@ export function listQueryAccessRequests(
   );
 }
 
+export function getQueryAccessRequest(
+  id: number,
+  options?: RequestOptions,
+): Promise<QueryAccessRequest> {
+  return apiClient<QueryAccessRequest>(
+    `/query-access-requests/${encodeURIComponent(String(id))}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
 export function createQueryAccessRequest(
   input: CreateQueryAccessRequestInput,
   options?: RequestOptions,

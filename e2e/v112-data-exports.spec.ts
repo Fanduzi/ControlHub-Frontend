@@ -178,11 +178,15 @@ async function installV112MockRoutes(page: Page) {
     }
 
     if (path === "/data-exports/91/revoke" && method === "POST") {
+      const body = (req.postDataJSON() ?? {}) as Record<string, unknown>;
       ticketState = {
         ...ticketState,
         status: "revoked",
         canRevoke: false,
         canDownload: false,
+        ...(typeof body.note === "string" && body.note.trim()
+          ? { decisionNote: body.note.trim() }
+          : {}),
         version: 3,
       };
       return json(200, ticketState);
@@ -230,7 +234,33 @@ for (const locale of ["en", "zh-CN"] as const) {
       await expect(page.getByTestId("download-data-export")).toHaveCount(0);
       await expect(page.getByTestId("revoke-data-export")).toBeVisible();
       await page.getByTestId("revoke-data-export").click();
-      await expect(page.getByTestId("detail-export-feedback")).toBeVisible();
+      await expect(
+        page.getByTestId("revoke-data-export-confirm"),
+      ).toBeVisible();
+      await page
+        .getByTestId("revoke-data-export-note")
+        .fill("Superseded reconciliation export");
+      const revokeRespPromise = page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          res.url().endsWith("/api/proxy/data-exports/91/revoke"),
+      );
+      await page.getByTestId("revoke-data-export-submit").click();
+      const revokeResp = await revokeRespPromise;
+      expect(revokeResp.status()).toBe(200);
+      expect(revokeResp.request().postDataJSON()).toEqual({
+        note: "Superseded reconciliation export",
+      });
+      await expect(
+        page.getByTestId("revoke-data-export-confirm"),
+      ).toHaveCount(0);
+      await expect(page.getByTestId("revoke-data-export")).toHaveCount(0);
+      await expect(page.getByTestId("detail-export-feedback")).toContainText(
+        "#91",
+      );
+      await expect(page.getByTestId("export-row-91")).toContainText(
+        locale === "zh-CN" ? "已吊销清除" : "Revoked",
+      );
 
       assertClean(consoleMessages, networkErrors);
     });

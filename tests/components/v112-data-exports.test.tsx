@@ -644,40 +644,60 @@ describe("DataExportsConsole (v1.12.0)", () => {
 
   it("P2 #7 & #10: clamps out-of-range page back to last page and renders zh-CN closed select labels", async () => {
     const t1 = makeTicket({ id: 91 });
-    listDataExportsMock
-      .mockResolvedValueOnce({
+    let listCallCount = 0;
+    listDataExportsMock.mockImplementation(async (params?: { page?: number; pageSize?: number }) => {
+      if (params?.pageSize === 1) {
+        return {
+          items: [],
+          pagination: {
+            page: 1,
+            pageSize: 1,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        };
+      }
+      listCallCount += 1;
+      if (listCallCount === 1) {
+        return {
+          items: [t1],
+          pagination: {
+            page: 1,
+            pageSize: 20,
+            totalItems: 21,
+            totalPages: 2,
+            hasNextPage: true,
+            hasPreviousPage: false,
+          },
+        };
+      }
+      if (listCallCount === 2) {
+        return {
+          items: [],
+          pagination: {
+            page: 2,
+            pageSize: 20,
+            totalItems: 20,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: true,
+          },
+        };
+      }
+      return {
         items: [t1],
         pagination: {
           page: 1,
           pageSize: 20,
-          totalItems: 21,
-          totalPages: 2,
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [],
-        pagination: {
-          page: 2,
-          pageSize: 20,
-          totalItems: 20,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: true,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [t1],
-        pagination: {
-          page: 1,
-          pageSize: 20,
           totalItems: 20,
           totalPages: 1,
           hasNextPage: false,
           hasPreviousPage: false,
         },
-      });
+      };
+    });
 
     renderConsole("admin", 1, "zh-CN");
 
@@ -695,7 +715,11 @@ describe("DataExportsConsole (v1.12.0)", () => {
       screen.getByRole("button", { name: zhMessages.pagination.next }),
     );
     await waitFor(() => {
-      expect(listDataExportsMock).toHaveBeenLastCalledWith(
+      const tableCalls = listDataExportsMock.mock.calls.filter(
+        (call) => (call[0] as { pageSize?: number } | undefined)?.pageSize !== 1,
+      );
+      expect(tableCalls.length).toBeGreaterThanOrEqual(3);
+      expect(tableCalls[tableCalls.length - 1]?.[0]).toEqual(
         expect.objectContaining({ page: 1 }),
       );
     });
@@ -745,5 +769,63 @@ describe("DataExportsConsole (v1.12.0)", () => {
         enMessages.errors.codes.data_export_conflict,
       );
     });
+  });
+
+  it("collects optional cancel note inside confirmation dialog and passes it to cancelDataExport", async () => {
+    const ticket = makeTicket({
+      id: 83,
+      status: "pending_approval",
+      canApprove: false,
+      canCancel: true,
+    });
+    const cancelledTicket = makeTicket({
+      id: 83,
+      status: "cancelled",
+      canApprove: false,
+      canCancel: false,
+      version: 2,
+    });
+
+    listDataExportsMock.mockResolvedValue({
+      items: [makeListTicket(ticket)],
+      pagination: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    getDataExportMock.mockResolvedValue(ticket);
+    cancelDataExportMock.mockResolvedValue(cancelledTicket);
+
+    renderConsole("operator", 7);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("open-export-detail-83")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("open-export-detail-83"));
+    await waitFor(() => {
+      expect(screen.getByTestId("cancel-data-export")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("cancel-data-export"));
+    expect(screen.getByTestId("cancel-data-export-confirm")).toBeVisible();
+    expect(cancelDataExportMock).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("cancel-data-export-note"), {
+      target: { value: "Replaced by consolidated query" },
+    });
+    fireEvent.click(screen.getByTestId("cancel-data-export-submit"));
+
+    await waitFor(() => {
+      expect(cancelDataExportMock).toHaveBeenCalledWith(83, {
+        note: "Replaced by consolidated query",
+      });
+    });
+    expect(screen.getByTestId("detail-export-feedback")).toHaveTextContent(
+      "#83",
+    );
   });
 });

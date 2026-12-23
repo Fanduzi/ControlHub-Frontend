@@ -14,6 +14,7 @@ import type {
 type TableRepairDdlPanelProps = {
   tableDiff: SchemaDiffTableDiff;
   statements: SchemaDiffSynthesizedStatement[];
+  includeDestructive?: boolean;
   canCreateDraft: boolean;
   truncated: boolean;
   onCreateAtomicDraft: (stmt: SchemaDiffSynthesizedStatement) => void;
@@ -23,12 +24,17 @@ type TableRepairDdlPanelProps = {
 export function TableRepairDdlPanel({
   tableDiff,
   statements,
+  includeDestructive = false,
   canCreateDraft,
   truncated,
   onCreateAtomicDraft,
   onCreateCombinedDraft,
 }: TableRepairDdlPanelProps) {
   const t = useTranslations("schemaDiff");
+  const localizePreviewReason = (reason: string) => {
+    const key = `previewOnlyReasons.${reason}`;
+    return t.has(key) ? t(key) : reason;
+  };
   const hasCombined = Boolean(tableDiff.combinedAlter?.sql);
   const [ddlView, setDdlView] = useState<"combined" | "atomic">(
     hasCombined ? "combined" : "atomic",
@@ -99,6 +105,23 @@ export function TableRepairDdlPanel({
   }
 
   if (!combined && statements.length === 0) {
+    const hasDestructiveOnlyDrift =
+      !includeDestructive &&
+      (tableDiff.status === "extra_in_target" ||
+        Boolean(tableDiff.columnDiffs?.some((c) => c.status === "dropped")) ||
+        Boolean(tableDiff.indexDiffs?.some((i) => i.status === "dropped")));
+    if (hasDestructiveOnlyDrift) {
+      return (
+        <div
+          role="status"
+          data-testid="schema-diff-destructive-hidden-hint"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{t("destructiveHiddenHint")}</span>
+        </div>
+      );
+    }
     return null;
   }
 
@@ -218,7 +241,7 @@ export function TableRepairDdlPanel({
           {!combined.compileEligible && combined.previewOnlyReason ? (
             <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
               <ShieldAlert className="size-3.5 shrink-0" aria-hidden />
-              {combined.previewOnlyReason}
+              {localizePreviewReason(combined.previewOnlyReason)}
             </p>
           ) : null}
         </div>
@@ -330,7 +353,7 @@ export function TableRepairDdlPanel({
               {!stmt.compileEligible && stmt.previewOnlyReason ? (
                 <p className="flex items-center gap-1.5 text-xs text-amber-700 dark:text-amber-300">
                   <ShieldAlert className="size-3.5 shrink-0" aria-hidden />
-                  {stmt.previewOnlyReason}
+                  {localizePreviewReason(stmt.previewOnlyReason)}
                 </p>
               ) : null}
             </div>

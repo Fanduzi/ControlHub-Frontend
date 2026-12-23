@@ -1,7 +1,8 @@
 import type { ExplainNode, ExplainRisk } from "@/types/query-execution";
 import type { PageInfo } from "@/types/resource";
+import type { SQLExecMode } from "@/types/sql-execution";
 
-export type SQLPrecheckEngine = "mysql" | "postgresql";
+export type SQLPrecheckEngine = "mysql" | "tidb" | "postgresql";
 
 export type SQLPrecheckRiskLevel = "low" | "medium" | "high" | "critical";
 
@@ -153,6 +154,7 @@ export type ChangeSQLPrecheck = {
   liveCheckStatus: SQLPrecheckLiveCheckStatus;
   impact: SQLPrecheckImpact | null;
   createdByUserId: number;
+  createdByDisplayName?: string;
   createdAt: string;
 };
 
@@ -166,7 +168,25 @@ export type ChangeSQLPrecheckSummary = {
   findingCount: number;
   liveCheckStatus: SQLPrecheckLiveCheckStatus;
   targetResourceId: number | null;
+  databaseName?: string;
+  schemaName?: string;
+  sqlPreview?: string;
+  sqlText?: string;
+  changeSpecSha256?: string;
   createdByUserId: number;
+  createdByDisplayName?: string;
+  createdAt: string;
+};
+
+export type ChangeSQLExecutionPlanSummary = {
+  id: number;
+  precheckId?: number;
+  planSha256: string;
+  executionMode: SQLExecMode;
+  databaseName: string;
+  schemaName?: string;
+  renderedSteps?: string[];
+  externalAuditVerdict?: string;
   createdAt: string;
 };
 

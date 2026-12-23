@@ -762,7 +762,7 @@ describe("v1.6.0 Wave 3 review regression tests (P1-1..P1-7 & P2-8..P2-12)", () 
 
     expect(await screen.findByTestId("status-overall-banner")).toHaveAttribute(
       "data-status",
-      "operational",
+      "unconfigured",
     );
     expect(screen.queryByText("Retracted Sensitive Notice")).toBeNull();
   });
@@ -1400,7 +1400,7 @@ describe("v1.6.0 Wave 3 review regression tests (P1-1..P1-7 & P2-8..P2-12)", () 
 
     expect(await screen.findByTestId("status-overall-banner")).toHaveAttribute(
       "data-status",
-      "operational",
+      "unconfigured",
     );
     expect(screen.queryByText("Retracted Race Notice")).toBeNull();
   });

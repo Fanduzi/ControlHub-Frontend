@@ -516,7 +516,10 @@ export function mapTopologyToFlow(response: TopologyResponse): {
     ? computeLayerBands(sortedNodes, positions)
     : [];
 
-  // Build node array — skip cluster nodes (replaced by group boxes)
+  // Build node array — skip cluster nodes (replaced by group boxes).
+  // Trust the backend's explicit topologyRole classification (primary for
+  // standalone/primary instances, replica/replica_intermediate for real replicas
+  // even when no replicates_to edge is in view).
   const nodes: Node<TopologyNodeData | GroupBoxData>[] = [];
 
   for (const node of sortedNodes) {

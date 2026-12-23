@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  Info,
   RefreshCw,
   Settings2,
   ShieldAlert,
@@ -221,17 +222,36 @@ export function StatusOverviewPage() {
           </p>
         </div>
       ) : data ? (
+        (() => {
+          const isUnconfigured =
+            data.groups.length === 0 &&
+            data.activeIncidents.length === 0 &&
+            data.maintenanceWindows.length === 0;
+          return (
         <>
           <section
             data-testid="status-overall-banner"
-            data-status={data.overallStatus}
-            className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5 ${operationalStatusBannerClass(data.overallStatus)}`}
+            data-status={isUnconfigured ? "unconfigured" : data.overallStatus}
+            className={`flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5 ${
+              isUnconfigured
+                ? "border-border bg-muted/50 text-foreground"
+                : operationalStatusBannerClass(data.overallStatus)
+            }`}
           >
             <div className="flex items-center gap-3.5">
-              <OverallStatusIcon status={data.overallStatus} />
+              {isUnconfigured ? (
+                <Info
+                  className="size-6 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+              ) : (
+                <OverallStatusIcon status={data.overallStatus} />
+              )}
               <div className="space-y-0.5">
                 <h2 className="text-lg font-semibold tracking-tight">
-                  {t(`overall.${data.overallStatus}`)}
+                  {isUnconfigured
+                    ? t("overall.unconfigured")
+                    : t(`overall.${data.overallStatus}`)}
                 </h2>
                 <p className="text-xs opacity-85">
                   {t("generatedAt", {
@@ -242,9 +262,15 @@ export function StatusOverviewPage() {
             </div>
             <Badge
               variant="outline"
-              className={operationalStatusBadgeClass(data.overallStatus)}
+              className={
+                isUnconfigured
+                  ? "border-border bg-background text-muted-foreground"
+                  : operationalStatusBadgeClass(data.overallStatus)
+              }
             >
-              {t(`statuses.${data.overallStatus}`)}
+              {isUnconfigured
+                ? t("statuses.unconfigured")
+                : t(`statuses.${data.overallStatus}`)}
             </Badge>
           </section>
 
@@ -489,6 +515,8 @@ export function StatusOverviewPage() {
             </DetailPanel>
           </div>
         </>
+          );
+        })()
       ) : null}
 
       {isAdmin === true ? (

@@ -107,6 +107,7 @@ export type EscalationStep = {
   delayMinutes: number;
   targetType: EscalationTargetType;
   targetId: number | null;
+  targetDisplayName?: string | null;
 };
 
 export type EscalationStepInput = {
@@ -126,6 +127,7 @@ export type EscalationPolicy = {
   isDefault: boolean;
   active: boolean;
   fallbackWebhookId: number | null;
+  fallbackWebhookName?: string | null;
   steps: EscalationStep[];
   createdBy: number;
   createdAt: string;

@@ -44,6 +44,7 @@ export type QueryTargetConnectionContext = {
   engine: string;
   host: string;
   port: number;
+  database?: string;
   clusterId?: number;
   clusterName?: string;
 };
@@ -98,6 +99,7 @@ export type QueryTargetConnection = {
   database: string;
   defaultSchema: string;
   enabled: boolean;
+  isDefault?: boolean;
   environmentPolicy: QueryCredentialEnvironmentPolicy;
   runtime?: QueryCredentialRuntimeStatus;
 };

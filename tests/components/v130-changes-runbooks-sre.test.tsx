@@ -516,9 +516,10 @@ describe("v1.3.0 Change Center, Governed Runbooks, Incident Suggested SOPs & SRE
     expect(await screen.findByTestId("change-calendar-grid")).toBeInTheDocument();
     expect(screen.getByText("Holiday Release Freeze")).toBeInTheDocument();
 
-    // Switch to Freeze & Maintenance Windows tab and cancel window
+    // Switch to Freeze & Maintenance Windows tab and cancel active freeze window (with confirmation)
     await user.click(screen.getByTestId("changes-tab-windows"));
     await user.click(await screen.findByTestId("governance-window-cancel-21"));
+    await user.click(await screen.findByTestId("gw-cancel-confirm-submit"));
     await waitFor(() => {
       expect(mockCancelWindow).toHaveBeenCalledWith(21);
     });

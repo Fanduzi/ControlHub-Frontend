@@ -267,6 +267,7 @@ export function PGIdleInTxSection({
   canHardTerminate,
   remediationAvailable,
   refreshing = false,
+  hasObservationHandle,
   onTerminateSession,
 }: {
   summary: PGIdleInTxSummary;
@@ -274,6 +275,7 @@ export function PGIdleInTxSection({
   canHardTerminate: boolean;
   remediationAvailable: boolean;
   refreshing?: boolean;
+  hasObservationHandle?: (session: PGIdleInTxSessionItem) => boolean;
   onTerminateSession: (session: PGIdleInTxSessionItem) => void;
 }) {
   const t = useTranslations("dbDiagnostics.insights.pgMaintenance");
@@ -379,16 +381,22 @@ export function PGIdleInTxSection({
                   sess.pid,
                   sess.backendStart,
                 );
-                const rowCanTerminate = canTerminate && hasValidIdentity;
+                const handleReady = hasObservationHandle
+                  ? hasObservationHandle(sess)
+                  : Boolean(sess.observationHandle?.trim());
+                const rowCanTerminate =
+                  canTerminate && hasValidIdentity && handleReady;
                 const disabledHint = !canHardTerminate
                   ? t("idleInTx.adminOnlyTerminateHint")
                   : !remediationAvailable
                     ? t("idleInTx.remediationUnavailableHint")
                     : !hasValidIdentity
                       ? t("idleInTx.missingIdentityHint")
-                      : refreshing
-                        ? t("refreshing")
-                        : undefined;
+                      : !handleReady
+                        ? t("idleInTx.missingHandleHint")
+                        : refreshing
+                          ? t("refreshing")
+                          : undefined;
                 return (
                   <TableRow
                     key={rowKey}
@@ -444,19 +452,28 @@ export function PGIdleInTxSection({
                       </div>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        data-testid={`pg-advisor-idle-terminate-btn-${sess.pid}`}
-                        disabled={!rowCanTerminate}
-                        title={disabledHint}
-                        onClick={() => onTerminateSession(sess)}
-                        className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      >
-                        <Ban className="mr-1 size-3.5" aria-hidden />
-                        {t("idleInTx.terminateButton")}
-                      </Button>
+                      {canHardTerminate ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid={`pg-advisor-idle-terminate-btn-${sess.pid}`}
+                          disabled={!rowCanTerminate}
+                          title={disabledHint}
+                          onClick={() => onTerminateSession(sess)}
+                          className="h-7 border-destructive/40 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        >
+                          <Ban className="mr-1 size-3.5" aria-hidden />
+                          {t("idleInTx.terminateButton")}
+                        </Button>
+                      ) : (
+                        <span
+                          className="text-xs text-muted-foreground"
+                          title={t("idleInTx.adminOnlyTerminateHint")}
+                        >
+                          —
+                        </span>
+                      )}
                     </TableCell>
                   </TableRow>
                 );

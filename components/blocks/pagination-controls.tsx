@@ -17,6 +17,8 @@ import type { PageInfo } from "@/types/resource";
 
 type PaginationControlsProps = {
   pageInfo: PageInfo;
+  onPageChange?: (nextPage: number) => void;
+  onPageSizeChange?: (nextPageSize: number) => void;
 };
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
@@ -32,7 +34,11 @@ function buildPageWindow(page: number, totalPages: number) {
   );
 }
 
-export function PaginationControls({ pageInfo }: PaginationControlsProps) {
+export function PaginationControls({
+  pageInfo,
+  onPageChange,
+  onPageSizeChange,
+}: PaginationControlsProps) {
   const t = useTranslations();
   const router = useRouter();
   const pathname = usePathname();
@@ -52,8 +58,13 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
   );
   const hasPreviousPage = pageInfo.hasPreviousPage;
   const hasNextPage = pageInfo.hasNextPage;
+  const showPageSizeSelect = !onPageChange || Boolean(onPageSizeChange);
 
   function navigate(nextPage: number) {
+    if (onPageChange) {
+      onPageChange(nextPage);
+      return;
+    }
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(nextPage));
     startTransition(() => {
@@ -63,6 +74,17 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
 
   function updatePageSize(nextPageSize: string | null) {
     if (!nextPageSize) {
+      return;
+    }
+
+    if (onPageSizeChange) {
+      const parsed = Number.parseInt(nextPageSize, 10);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        onPageSizeChange(parsed);
+      }
+      return;
+    }
+    if (onPageChange) {
       return;
     }
 
@@ -119,25 +141,27 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
       >
         {t("pagination.nextShort")}
       </Button>
-      <Select
-        value={String(pageInfo.pageSize)}
-        onValueChange={updatePageSize}
-      >
-        <SelectTrigger
-          aria-label={t("pagination.pageSize")}
-          className="h-7 w-[120px] border-border bg-background"
-          size="sm"
+      {showPageSizeSelect ? (
+        <Select
+          value={String(pageInfo.pageSize)}
+          onValueChange={updatePageSize}
         >
-          <SelectValue placeholder={t("pagination.pageSize")} />
-        </SelectTrigger>
-        <SelectContent>
-          {pageSizeOptions.map((pageSize) => (
-            <SelectItem key={pageSize} value={String(pageSize)}>
-              {t("pagination.pageSizeOption", { pageSize })}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            aria-label={t("pagination.pageSize")}
+            className="h-7 w-[120px] border-border bg-background"
+            size="sm"
+          >
+            <SelectValue placeholder={t("pagination.pageSize")} />
+          </SelectTrigger>
+          <SelectContent>
+            {pageSizeOptions.map((pageSize) => (
+              <SelectItem key={pageSize} value={String(pageSize)}>
+                {t("pagination.pageSizeOption", { pageSize })}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
     </div>
   );
 }

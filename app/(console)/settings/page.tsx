@@ -165,6 +165,8 @@ export default function SettingsPage() {
             <div className="grid gap-3 lg:grid-cols-2">
               <MachinePrincipalEntry />
               <QueryApprovalEntry />
+              <SqlAuditRulesEntry />
+              <GitOpsSqlEntry />
             </div>
           </DetailPanel>
 
@@ -196,8 +198,6 @@ export default function SettingsPage() {
                   <DBDiagnosticsEntry />
                   <DBExecutionEntry />
                   <WorkbookEnginesEntry />
-                  <GitOpsSqlEntry />
-                  <SqlAuditRulesEntry />
                 </div>
               </DetailPanel>
 

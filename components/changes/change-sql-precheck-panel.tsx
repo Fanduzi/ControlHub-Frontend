@@ -2,7 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileCode2, ShieldAlert, Sparkles } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  FileCode2,
+  ShieldAlert,
+  Sparkles,
+} from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -61,6 +67,24 @@ function isPrecheckSupportedEngine(engine: string): boolean {
  * cleanly; in-flight lint/attach calls also carry an AbortController and
  * monotonic request generation token so stale responses never commit.
  */
+function mapTargetEngineToPrecheckEngine(
+  raw: string | null | undefined,
+): SQLPrecheckEngine | null {
+  const normalized = (raw ?? "").trim().toLowerCase();
+  if (normalized === "tidb") return "tidb";
+  if (normalized === "postgresql" || normalized === "postgres") {
+    return "postgresql";
+  }
+  if (
+    normalized === "mysql" ||
+    normalized === "mariadb" ||
+    normalized === "percona"
+  ) {
+    return "mysql";
+  }
+  return null;
+}
+
 export function ChangeSqlPrecheckPanel({
   change,
   canMutate,
@@ -72,13 +96,22 @@ export function ChangeSqlPrecheckPanel({
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const queryClient = useQueryClient();
 
-  const [engine, setEngine] = useState<SQLPrecheckEngine>("mysql");
-  const [sqlText, setSqlText] = useState("");
+  const [engine, setEngine] = useState<SQLPrecheckEngine>(
+    change.latestSqlPrecheck?.engine ?? "mysql",
+  );
+  const [sqlText, setSqlText] = useState(
+    change.latestSqlPrecheck?.sqlText ?? "",
+  );
   const [targetResourceId, setTargetResourceId] = useState<string>(
     change.resourceId ? String(change.resourceId) : "",
   );
-  const [database, setDatabase] = useState("");
-  const [schema, setSchema] = useState("");
+  const [database, setDatabase] = useState(
+    change.latestSqlPrecheck?.databaseName ?? "",
+  );
+  const [schema, setSchema] = useState(
+    change.latestSqlPrecheck?.schemaName ?? "",
+  );
+  const [pendingEditorOpen, setPendingEditorOpen] = useState(false);
 
   const [previewResult, setPreviewResult] = useState<SQLLintResponse | null>(
     null,
@@ -98,6 +131,14 @@ export function ChangeSqlPrecheckPanel({
   const attachGenRef = useRef(0);
   const attachAbortRef = useRef<AbortController | null>(null);
   const hydratedPendingRef = useRef<number | null>(null);
+  const hydratedDraftRef = useRef<number | null>(null);
+  const userTouchedEditorRef = useRef(false);
+  const userTouchedEngineRef = useRef(false);
+  const userTouchedTargetRef = useRef(false);
+  const userTouchedDatabaseRef = useRef(false);
+  const userTouchedSchemaRef = useRef(false);
+  const engineRef = useRef<SQLPrecheckEngine>(engine);
+  engineRef.current = engine;
 
   useEffect(() => {
     return () => {
@@ -215,9 +256,17 @@ export function ChangeSqlPrecheckPanel({
       hydratedPendingRef.current = latestAttached.id;
       setEngine(latestAttached.engine);
       setSqlText(latestAttached.sqlText);
-      if (latestAttached.databaseName) setDatabase(latestAttached.databaseName);
-      if (latestAttached.schemaName) setSchema(latestAttached.schemaName);
-      if (!change.resourceId && latestAttached.targetResourceId) {
+      if (!userTouchedDatabaseRef.current && latestAttached.databaseName) {
+        setDatabase(latestAttached.databaseName);
+      }
+      if (!userTouchedSchemaRef.current && latestAttached.schemaName) {
+        setSchema(latestAttached.schemaName);
+      }
+      if (
+        !userTouchedTargetRef.current &&
+        !change.resourceId &&
+        latestAttached.targetResourceId
+      ) {
         setTargetResourceId(String(latestAttached.targetResourceId));
       }
     }
@@ -227,6 +276,45 @@ export function ChangeSqlPrecheckPanel({
     pendingMatchesLatestSummary,
     change.resourceId,
   ]);
+
+  // On draft changes, pre-populate each untouched editor field independently
+  // from latestAttached so late history responses never overwrite user edits.
+  useEffect(() => {
+    if (
+      !isDraft ||
+      !latestAttached ||
+      hydratedDraftRef.current === latestAttached.id
+    ) {
+      return;
+    }
+    hydratedDraftRef.current = latestAttached.id;
+    const effectiveEngine = userTouchedEngineRef.current
+      ? engineRef.current
+      : latestAttached.engine;
+    if (!userTouchedEngineRef.current) {
+      setEngine(latestAttached.engine);
+    }
+    if (!userTouchedEditorRef.current) {
+      setSqlText(latestAttached.sqlText);
+    }
+    if (!userTouchedDatabaseRef.current && latestAttached.databaseName) {
+      setDatabase(latestAttached.databaseName);
+    }
+    if (
+      !userTouchedSchemaRef.current &&
+      effectiveEngine === "postgresql" &&
+      latestAttached.schemaName
+    ) {
+      setSchema(latestAttached.schemaName);
+    }
+    if (
+      !userTouchedTargetRef.current &&
+      !change.resourceId &&
+      latestAttached.targetResourceId
+    ) {
+      setTargetResourceId(String(latestAttached.targetResourceId));
+    }
+  }, [isDraft, latestAttached, change.resourceId]);
 
   const compatibleTargets = useMemo(() => {
     const raw = targetsQuery.data ?? [];
@@ -246,6 +334,40 @@ export function ChangeSqlPrecheckPanel({
       ? ""
       : String(change.resourceId)
     : targetResourceId;
+
+  // Auto-select engine (including "tidb") from the bound target resource when
+  // drafting without an attached precheck and the user hasn't picked an engine.
+  useEffect(() => {
+    if (
+      !isDraft ||
+      userTouchedEngineRef.current ||
+      latestAttached ||
+      change.latestSqlPrecheck?.engine
+    ) {
+      return;
+    }
+    const targetIdNum = effectiveTargetId
+      ? Number.parseInt(effectiveTargetId, 10)
+      : change.resourceId;
+    if (!targetIdNum) return;
+    const matchedTarget = compatibleTargets.find(
+      (item) => item.resourceId === targetIdNum,
+    );
+    const derived = mapTargetEngineToPrecheckEngine(
+      matchedTarget?.connectionContext.engine,
+    );
+    if (derived && derived !== engine) {
+      setEngine(derived);
+    }
+  }, [
+    isDraft,
+    latestAttached,
+    change.latestSqlPrecheck?.engine,
+    effectiveTargetId,
+    change.resourceId,
+    compatibleTargets,
+    engine,
+  ]);
 
   const byteCount = useMemo(() => utf8ByteLength(sqlText), [sqlText]);
   const sqlEmpty = sqlText.trim().length === 0;
@@ -401,13 +523,14 @@ export function ChangeSqlPrecheckPanel({
       change.resourceName ||
       compatibleTargets.find((item) => item.resourceId === change.resourceId)
         ?.displayName ||
-      `Resource #${change.resourceId}`
+      t("resourceFallback", { id: change.resourceId })
     );
   }, [
     change.resourceId,
     change.resourceDisplayName,
     change.resourceName,
     compatibleTargets,
+    t,
   ]);
 
   const resolvePrecheckTargetName = (targetResId: number | null) => {
@@ -417,11 +540,11 @@ export function ChangeSqlPrecheckPanel({
     }
     return (
       targetsQuery.data?.find((item) => item.resourceId === targetResId)
-        ?.displayName ?? `Resource #${targetResId}`
+        ?.displayName ?? t("resourceFallback", { id: targetResId })
     );
   };
 
-  const showEditorForm = isDraft || isPendingApproval;
+  const showEditorForm = isDraft || (isPendingApproval && pendingEditorOpen);
 
   return (
     <section
@@ -429,9 +552,28 @@ export function ChangeSqlPrecheckPanel({
       className="space-y-4 rounded-lg border border-border bg-card p-3.5"
     >
       <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <FileCode2 className="size-4 text-primary" aria-hidden />
-          <h4 className="text-sm font-semibold text-foreground">{t("title")}</h4>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <FileCode2 className="size-4 text-primary" aria-hidden />
+            <h4 className="text-sm font-semibold text-foreground">{t("title")}</h4>
+          </div>
+          {canMutate && isPendingApproval ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="sql-precheck-rerun-toggle"
+              aria-expanded={pendingEditorOpen}
+              onClick={() => setPendingEditorOpen((prev) => !prev)}
+            >
+              {pendingEditorOpen ? (
+                <ChevronDown className="mr-1 size-3" aria-hidden />
+              ) : (
+                <ChevronRight className="mr-1 size-3" aria-hidden />
+              )}
+              {t("rerunLivePrecheckToggle")}
+            </Button>
+          ) : null}
         </div>
         <p className="text-xs text-muted-foreground">{t("description")}</p>
       </div>
@@ -481,16 +623,19 @@ export function ChangeSqlPrecheckPanel({
                     disabled={busyMode !== null || isSqlLockedToLatest}
                     onChange={(e) => {
                       const nextEngine = e.target.value as SQLPrecheckEngine;
+                      userTouchedEngineRef.current = true;
                       invalidatePendingLint();
                       setEngine(nextEngine);
                       setPanelError(null);
                       if (nextEngine !== "postgresql") {
+                        userTouchedSchemaRef.current = true;
                         setSchema("");
                       }
                     }}
                     className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
                   >
                     <option value="mysql">{t("engineMysql")}</option>
+                    <option value="tidb">{t("engineTidb")}</option>
                     <option value="postgresql">{t("enginePostgresql")}</option>
                   </select>
                 </label>
@@ -505,6 +650,9 @@ export function ChangeSqlPrecheckPanel({
                     value={effectiveTargetId}
                     disabled={busyMode !== null || !canAttach}
                     onChange={(e) => {
+                      userTouchedTargetRef.current = true;
+                      userTouchedDatabaseRef.current = true;
+                      userTouchedSchemaRef.current = true;
                       setTargetResourceId(e.target.value);
                       setDatabase("");
                       setSchema("");
@@ -548,7 +696,10 @@ export function ChangeSqlPrecheckPanel({
                       data-testid="sql-precheck-database-input"
                       value={database}
                       disabled={busyMode !== null || !canAttach}
-                      onChange={(e) => setDatabase(e.target.value)}
+                      onChange={(e) => {
+                        userTouchedDatabaseRef.current = true;
+                        setDatabase(e.target.value);
+                      }}
                       placeholder={t("databasePlaceholder")}
                       className="h-8 text-xs"
                     />
@@ -562,7 +713,10 @@ export function ChangeSqlPrecheckPanel({
                         data-testid="sql-precheck-schema-input"
                         value={schema}
                         disabled={busyMode !== null || !canAttach}
-                        onChange={(e) => setSchema(e.target.value)}
+                        onChange={(e) => {
+                          userTouchedSchemaRef.current = true;
+                          setSchema(e.target.value);
+                        }}
                         placeholder={t("schemaPlaceholder")}
                         className="h-8 text-xs"
                       />
@@ -600,6 +754,7 @@ export function ChangeSqlPrecheckPanel({
                   readOnly={isSqlLockedToLatest}
                   disabled={busyMode !== null}
                   onChange={(e) => {
+                    userTouchedEditorRef.current = true;
                     invalidatePendingLint();
                     setSqlText(e.target.value);
                     setPanelError(null);

@@ -14,6 +14,7 @@ import {
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import {
   QueryAccessRequestDialog,
@@ -31,6 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { useAdminRole } from "@/lib/auth-role";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { useSearchParams } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import {
@@ -38,7 +40,10 @@ import {
   listQueryAccessRequests,
 } from "@/services/query-access-requests";
 import { getQueryTargets } from "@/services/query-targets";
-import type { QueryAccessRequest } from "@/types/query-access-request";
+import type {
+  QueryAccessRequest,
+  QueryAccessRequestKind,
+} from "@/types/query-access-request";
 import { ApprovalRequestRow } from "./query-approvals/approval-request-row";
 import { DecisionDialogForm } from "./query-approvals/decision-dialog-form";
 import type { ActiveDecision, ApprovalTab, QueueFilter } from "./query-approvals/types";
@@ -54,11 +59,30 @@ export function QueryApprovalsPage({
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const searchParams = useSearchParams();
   const isAdmin = useAdminRole();
+  const session = useOperatorSession();
+  const currentUserId = session.identity?.userId;
+  const currentUserEmail = session.identity?.email;
   const invalidatePendingApprovals = useInvalidatePendingApprovals();
 
+  const urlStatusParam = searchParams.get("status");
+  const initialQueueFilter: QueueFilter =
+    urlStatusParam === "pending" ||
+    urlStatusParam === "active" ||
+    urlStatusParam === "all"
+      ? urlStatusParam
+      : "pending";
+
   const [selectedTab, setSelectedTab] = useState<ApprovalTab | null>(null);
-  const [queueFilter, setQueueFilter] = useState<QueueFilter>("pending");
+  const [queueFilter, setQueueFilter] =
+    useState<QueueFilter>(initialQueueFilter);
+  const [mineStatusFilter, setMineStatusFilter] = useState<
+    "all" | "pending" | "active" | "expired" | "rejected"
+  >("all");
+  const [kindFilter, setKindFilter] = useState<
+    "all" | QueryAccessRequestKind
+  >("all");
   const [items, setItems] = useState<QueryAccessRequest[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -93,7 +117,12 @@ export function QueryApprovalsPage({
   const activeTab: ApprovalTab = isAdmin ? (selectedTab ?? "queue") : "mine";
 
   const fetchRequests = useCallback(
-    (tab: ApprovalTab, filter: QueueFilter) => {
+    (
+      tab: ApprovalTab,
+      filter: QueueFilter,
+      kind: "all" | QueryAccessRequestKind,
+      mineStatus: "all" | "pending" | "active" | "expired" | "rejected",
+    ) => {
       listControllerRef.current?.abort();
       const controller = new AbortController();
       listControllerRef.current = controller;
@@ -103,8 +132,13 @@ export function QueryApprovalsPage({
           ? {
               scope: "all" as const,
               ...(filter !== "all" ? { status: filter } : {}),
+              ...(kind !== "all" ? { kind } : {}),
             }
-          : { scope: "mine" as const };
+          : {
+              scope: "mine" as const,
+              ...(mineStatus !== "all" ? { status: mineStatus } : {}),
+              ...(kind !== "all" ? { kind } : {}),
+            };
 
       void listQueryAccessRequests(params, { signal: controller.signal }).then(
         (response) => {
@@ -158,11 +192,11 @@ export function QueryApprovalsPage({
 
   useEffect(() => {
     if (isAdmin === null) return;
-    fetchRequests(activeTab, queueFilter);
+    fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
     return () => {
       listControllerRef.current?.abort();
     };
-  }, [isAdmin, activeTab, queueFilter, fetchRequests]);
+  }, [isAdmin, activeTab, queueFilter, kindFilter, mineStatusFilter, fetchRequests]);
 
   const handleOpenNewRequest = () => {
     setActionError(null);
@@ -181,7 +215,7 @@ export function QueryApprovalsPage({
       setCancelingId(null);
       setNotice(t("notices.canceled"));
       invalidatePendingApprovals();
-      fetchRequests(activeTab, queueFilter);
+      fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
     } catch (error) {
       if (!mountedRef.current) return;
       setCancelingId(null);
@@ -225,7 +259,9 @@ export function QueryApprovalsPage({
 
   const decisionDialogTitle =
     activeDecision?.mode === "approve"
-      ? t("decisionDialog.approveTitle")
+      ? activeDecision.request.kind === "disclosure_reveal"
+        ? t("decisionDialog.approvePiiRevealTitle")
+        : t("decisionDialog.approveTitle")
       : activeDecision?.mode === "reject"
         ? t("decisionDialog.rejectTitle")
         : t("decisionDialog.revokeTitle");
@@ -275,7 +311,7 @@ export function QueryApprovalsPage({
                 setLoadError(null);
                 setRefreshing(true);
                 invalidatePendingApprovals();
-                fetchRequests(activeTab, queueFilter);
+                fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
               }}
             >
               <RefreshCw
@@ -312,8 +348,8 @@ export function QueryApprovalsPage({
         </div>
       ) : (
         <div className="space-y-4">
-          {isAdmin ? (
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {isAdmin ? (
               <div
                 role="tablist"
                 aria-label={t("title")}
@@ -364,6 +400,28 @@ export function QueryApprovalsPage({
                   {t("tabs.mine")}
                 </button>
               </div>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label={t("filters.kindLabel")}
+                data-testid="query-approval-filter-kind"
+                value={kindFilter}
+                onChange={(e) => {
+                  setKindFilter(e.target.value as "all" | QueryAccessRequestKind);
+                  setRefreshing(true);
+                  setActionError(null);
+                  setLoadError(null);
+                }}
+                className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+              >
+                <option value="all">{t("filters.allKinds")}</option>
+                <option value="target_access">{t("kind.target_access")}</option>
+                <option value="export_exception">{t("kind.export_exception")}</option>
+                <option value="disclosure_reveal">{t("kind.disclosure_reveal")}</option>
+              </select>
 
               {activeTab === "queue" ? (
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -407,9 +465,42 @@ export function QueryApprovalsPage({
                     </Button>
                   ))}
                 </div>
-              ) : null}
+              ) : (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      { value: "all", label: t("filters.all") },
+                      { value: "pending", label: t("filters.pending") },
+                      { value: "active", label: t("filters.active") },
+                      { value: "rejected", label: t("status.rejected") },
+                    ] as const
+                  ).map((filterOption) => (
+                    <Button
+                      key={filterOption.value}
+                      type="button"
+                      size="sm"
+                      variant={
+                        mineStatusFilter === filterOption.value
+                          ? "default"
+                          : "outline"
+                      }
+                      aria-pressed={mineStatusFilter === filterOption.value}
+                      data-testid={`query-approval-mine-filter-${filterOption.value}`}
+                      onClick={() => {
+                        if (mineStatusFilter === filterOption.value) return;
+                        setMineStatusFilter(filterOption.value);
+                        setRefreshing(true);
+                        setActionError(null);
+                        setLoadError(null);
+                      }}
+                    >
+                      {filterOption.label}
+                    </Button>
+                  ))}
+                </div>
+              )}
             </div>
-          ) : null}
+          </div>
 
           {notice ? (
             <div
@@ -460,7 +551,7 @@ export function QueryApprovalsPage({
                     setLoadError(null);
                     setRefreshing(true);
                     invalidatePendingApprovals();
-                fetchRequests(activeTab, queueFilter);
+                    fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
                   }}
                 >
                   {t("retry")}
@@ -483,6 +574,8 @@ export function QueryApprovalsPage({
                     key={req.id}
                     request={req}
                     isAdmin={isAdmin}
+                    currentUserId={currentUserId}
+                    currentUserEmail={currentUserEmail}
                     activeTab={activeTab}
                     locale={locale}
                     cancelingId={cancelingId}
@@ -508,7 +601,7 @@ export function QueryApprovalsPage({
           setNotice(t("notices.submitted"));
           setActionError(null);
           invalidatePendingApprovals();
-          fetchRequests(activeTab, queueFilter);
+          fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
         }}
       />
 
@@ -538,7 +631,7 @@ export function QueryApprovalsPage({
                       : t("notices.revoked"),
                 );
                 invalidatePendingApprovals();
-                fetchRequests(activeTab, queueFilter);
+                fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
               }}
             />
           ) : null}

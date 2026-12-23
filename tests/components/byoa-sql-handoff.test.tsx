@@ -276,7 +276,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
     expect(screen.getByTestId("change-type-select")).toHaveValue("database_ddl");
     expect(screen.getByTestId("change-execution-kind-select")).toHaveValue("managed_sql");
-    expect(screen.getByTestId("change-description-input")).toHaveValue(
+    expect(screen.getByTestId("change-sql-input")).toHaveValue(
       "ALTER TABLE orders ADD INDEX idx_created_at (created_at);",
     );
     expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
@@ -313,7 +313,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
     expect(screen.getByTestId("change-type-select")).toHaveValue("database_ddl");
     expect(screen.getByTestId("change-execution-kind-select")).toHaveValue("managed_sql");
-    expect(screen.getByTestId("change-description-input")).toHaveValue(
+    expect(screen.getByTestId("change-sql-input")).toHaveValue(
       "ALTER TABLE orders ADD INDEX idx_strict_mode (created_at);",
     );
     expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
@@ -668,22 +668,23 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
       expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
       expect(screen.queryByTestId("change-ai-sql-truncated-notice")).toBeNull();
 
+      const sqlInput = screen.getByTestId("change-sql-input") as HTMLTextAreaElement;
       const descInput = screen.getByTestId("change-description-input") as HTMLTextAreaElement;
       expect(descInput).not.toHaveAttribute("maxLength");
-      expect(descInput.value).toBe(testCase.expected);
+      expect(sqlInput.value).toBe(testCase.expected);
 
       await act(async () => {
         screen.getByTestId("change-form-submit").click();
       });
       await waitFor(() => expect(createChange).toHaveBeenCalledTimes(idx + 1));
-      expect(vi.mocked(createChange).mock.calls[idx]?.[0]?.description).toBe(
+      expect(vi.mocked(createChange).mock.calls[idx]?.[0]?.sqlPrecheck?.sql).toBe(
         testCase.expected,
       );
       view.unmount();
     }
 
-    // 3. Full handoff & submission for 8,001-rune draft: exact 8,000-rune bounded result + warning,
-    //    and submit-time code-point guard still blocks manual > 8,000-rune edits.
+    // 3. Full handoff & submission for 8,001-rune SQL draft: SQL stays verbatim in change-sql-input
+    //    (up to 256 KiB), while submit-time code-point guard still blocks > 8,000-rune manual descriptions.
     vi.mocked(createChange).mockResolvedValueOnce(
       mockCreatedChange(777, bounded8001.text) as never,
     );
@@ -692,13 +693,11 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
 
     expect(await screen.findByTestId("change-form-dialog")).toBeVisible();
     expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
-    expect(screen.getByTestId("change-ai-sql-truncated-notice")).toBeVisible();
+    expect((screen.getByTestId("change-sql-input") as HTMLTextAreaElement).value).toBe(sql8001);
 
     const descInput = screen.getByTestId("change-description-input") as HTMLTextAreaElement;
-    expect(descInput.value).toBe(bounded8001.text);
-    expect(Array.from(descInput.value).length).toBe(CHANGE_DESCRIPTION_MAX_CHARS);
 
-    // Manually entering 8,001 runes into the textarea is caught by the submit-time rune guard.
+    // Manually entering 8,001 runes into the description textarea is caught by the submit-time rune guard.
     fireEvent.change(descInput, { target: { value: sql8001 } });
     await act(async () => {
       screen.getByTestId("change-form-submit").click();
@@ -706,7 +705,7 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(screen.getByTestId("change-form-error")).toBeVisible();
     expect(createChange).toHaveBeenCalledTimes(validHandoffCases.length);
 
-    // Restoring the bounded 8,000-rune draft (8,001 UTF-16 code units) submits cleanly!
+    // Restoring the bounded 8,000-rune description (8,001 UTF-16 code units) submits cleanly!
     fireEvent.change(descInput, { target: { value: bounded8001.text } });
     await act(async () => {
       screen.getByTestId("change-form-submit").click();
@@ -716,13 +715,14 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     );
     const submittedBounded = vi.mocked(createChange).mock.calls[validHandoffCases.length]?.[0];
     expect(submittedBounded?.description).toBe(bounded8001.text);
+    expect(submittedBounded?.sqlPrecheck?.sql).toBe(sql8001);
     expect(Array.from(submittedBounded?.description ?? "").length).toBe(
       CHANGE_DESCRIPTION_MAX_CHARS,
     );
     oversizedView.unmount();
   });
 
-  it("classifies DDL from full SQL before truncating an oversized leading comment into the description", async () => {
+  it("classifies DDL from full SQL and preserves full commented SQL verbatim in sqlPrecheck without truncating", async () => {
     const commentedDdl = `/*${"x".repeat(8010)}*/ ALTER TABLE orders ADD col INT;`;
     expect(new TextEncoder().encode(commentedDdl).byteLength).toBeLessThanOrEqual(16 * 1024);
 
@@ -731,15 +731,11 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     const storedRaw = window.sessionStorage.getItem(scopedPendingChangeSqlKey(SCOPE_A));
     expect(storedRaw).toContain("ALTER TABLE orders ADD col INT;");
 
-    const expectedDesc = boundChangeDescriptionDraft(commentedDdl);
-    expect(expectedDesc.truncated).toBe(true);
-    expect(Array.from(expectedDesc.text).length).toBe(CHANGE_DESCRIPTION_MAX_CHARS);
-
     vi.mocked(createChange).mockResolvedValueOnce({
       id: 778,
       changeKey: "CHG-778",
       title: "AI SQL 变更草稿",
-      description: expectedDesc.text,
+      description: zhCN.changes.form.defaultDescriptionAi,
       changeType: "database_ddl",
       executionKind: "managed_sql",
       riskLevel: "medium",
@@ -772,10 +768,9 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(screen.getByTestId("change-type-select")).toHaveValue("database_ddl");
     expect(screen.getByTestId("change-execution-kind-select")).toHaveValue("managed_sql");
     expect(screen.getByTestId("change-ai-sql-draft-notice")).toBeVisible();
-    expect(screen.getByTestId("change-ai-sql-truncated-notice")).toBeVisible();
 
-    const descInput = screen.getByTestId("change-description-input") as HTMLTextAreaElement;
-    expect(descInput.value).toBe(expectedDesc.text);
+    const sqlInput = screen.getByTestId("change-sql-input") as HTMLTextAreaElement;
+    expect(sqlInput.value).toBe(commentedDdl);
 
     await act(async () => {
       screen.getByTestId("change-form-submit").click();
@@ -784,7 +779,10 @@ describe("AI SQL Draft Handoff Loop (v1.13.1)", () => {
     expect(vi.mocked(createChange).mock.calls[0]?.[0]).toMatchObject({
       changeType: "database_ddl",
       executionKind: "managed_sql",
-      description: expectedDesc.text,
+      sqlPrecheck: {
+        engine: "mysql",
+        sql: commentedDdl,
+      },
     });
   });
 });

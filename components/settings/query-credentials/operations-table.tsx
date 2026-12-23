@@ -1,17 +1,22 @@
 "use client";
 
 import { useTranslations } from "use-intl";
+import { ArrowRight } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/blocks/empty-state";
+import Link from "@/lib/link";
 import {
   credentialRuntimeStatusLabel,
   credentialRuntimeStatusTone,
   formatHostPortLabel,
 } from "@/lib/query-target-display";
 import { cn } from "@/lib/utils";
-import type { CredentialOperationRow } from "@/lib/query-credential-operations";
+import {
+  isWorkbookManagedEngine,
+  type CredentialOperationRow,
+} from "@/lib/query-credential-operations";
 import { useIsMobile } from "./helpers";
 import { SecretSourceBadge } from "./secret-source-badge";
 
@@ -167,21 +172,25 @@ function MobileOperationCard({
   onRetryFetch: (id: number) => void;
 }) {
   const t = useTranslations("queryCredentialSettings");
+  const isWorkbookManaged = isWorkbookManagedEngine(row.engine);
 
-  const statusLabel =
-    row.runtimeStatus === "fetch_pending"
+  const statusLabel = isWorkbookManaged
+    ? t("operations.workbookManagedBadge")
+    : row.runtimeStatus === "fetch_pending"
       ? t("coverage.fetchPending")
       : row.runtimeStatus === "fetch_error"
         ? t("coverage.fetchError")
         : credentialRuntimeStatusLabel(t, row.runtimeStatus);
 
-  const tone =
-    row.runtimeStatus === "fetch_pending"
+  const tone = isWorkbookManaged
+    ? "green"
+    : row.runtimeStatus === "fetch_pending"
       ? "amber"
       : credentialRuntimeStatusTone(row.runtimeStatus);
 
-  const toneClass =
-    tone === "green"
+  const toneClass = isWorkbookManaged
+    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+    : tone === "green"
       ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
       : tone === "red"
         ? "border-rose-500/30 text-rose-600 dark:text-rose-400"
@@ -242,17 +251,31 @@ function MobileOperationCard({
             {formatHostPortLabel(row.host, row.port, "—")}
           </p>
         </div>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-6 px-2 text-xs shrink-0"
-          onClick={() => onOpenDialog(row)}
-        >
-          {row.credential?.configured
-            ? t("detail.editButton")
-            : t("detail.configureButton")}
-        </Button>
+        {isWorkbookManaged ? (
+          <Link
+            href="/settings/workbook-engines"
+            data-testid={`query-cred-workbook-link-${row.resourceId}`}
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "h-6 gap-1 px-2 text-xs shrink-0",
+            )}
+          >
+            {t("operations.goToWorkbookEngines")}
+            <ArrowRight className="size-3" aria-hidden />
+          </Link>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs shrink-0"
+            onClick={() => onOpenDialog(row)}
+          >
+            {row.credential?.configured
+              ? t("detail.editButton")
+              : t("detail.configureButton")}
+          </Button>
+        )}
       </div>
 
       {/* Context: engine, environment, cluster */}
@@ -342,21 +365,25 @@ function OperationRow({
   onRetryFetch: (id: number) => void;
 }) {
   const t = useTranslations("queryCredentialSettings");
+  const isWorkbookManaged = isWorkbookManagedEngine(row.engine);
 
-  const statusLabel =
-    row.runtimeStatus === "fetch_pending"
+  const statusLabel = isWorkbookManaged
+    ? t("operations.workbookManagedBadge")
+    : row.runtimeStatus === "fetch_pending"
       ? t("coverage.fetchPending")
       : row.runtimeStatus === "fetch_error"
         ? t("coverage.fetchError")
         : credentialRuntimeStatusLabel(t, row.runtimeStatus);
 
-  const tone =
-    row.runtimeStatus === "fetch_pending"
+  const tone = isWorkbookManaged
+    ? "green"
+    : row.runtimeStatus === "fetch_pending"
       ? "amber"
       : credentialRuntimeStatusTone(row.runtimeStatus);
 
-  const toneClass =
-    tone === "green"
+  const toneClass = isWorkbookManaged
+    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+    : tone === "green"
       ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
       : tone === "red"
         ? "border-rose-500/30 text-rose-600 dark:text-rose-400"
@@ -481,19 +508,33 @@ function OperationRow({
         {environmentPolicyLabel}
       </td>
 
-      {/* Action: edit button */}
+      {/* Action: edit button or workbook-engines link */}
       <td className="px-3 py-2">
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-6 px-2 text-xs"
-          onClick={() => onOpenDialog(row)}
-        >
-          {row.credential?.configured
-            ? t("detail.editButton")
-            : t("detail.configureButton")}
-        </Button>
+        {isWorkbookManaged ? (
+          <Link
+            href="/settings/workbook-engines"
+            data-testid={`query-cred-workbook-link-${row.resourceId}`}
+            className={cn(
+              buttonVariants({ variant: "outline", size: "sm" }),
+              "h-6 gap-1 px-2 text-xs",
+            )}
+          >
+            {t("operations.goToWorkbookEngines")}
+            <ArrowRight className="size-3" aria-hidden />
+          </Link>
+        ) : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            onClick={() => onOpenDialog(row)}
+          >
+            {row.credential?.configured
+              ? t("detail.editButton")
+              : t("detail.configureButton")}
+          </Button>
+        )}
       </td>
     </tr>
   );

@@ -389,14 +389,14 @@ export function QueryGovernancePanel({
 function PolicyBadges() {
   const t = useTranslations("queryWorkbench");
 
-  const policies: { labelKey: string; valueKey: string; tone: "red" | "amber" | "secondary" }[] = [
+  const policies: { labelKey: string; valueKey: string; tone: "red" | "emerald" | "secondary" }[] = [
     { labelKey: "policy.multiStatement", valueKey: "policy.blocked", tone: "red" },
     { labelKey: "policy.ddlDml", valueKey: "policy.blocked", tone: "red" },
-    { labelKey: "policy.maxRows", valueKey: "policy.future", tone: "amber" },
-    { labelKey: "policy.timeout", valueKey: "policy.future", tone: "amber" },
+    { labelKey: "policy.maxRows", valueKey: "policy.enforced", tone: "emerald" },
+    { labelKey: "policy.timeout", valueKey: "policy.enforced", tone: "emerald" },
     { labelKey: "policy.exportPolicy", valueKey: "policy.exportByDisclosurePolicy", tone: "secondary" },
     { labelKey: "policy.adminMode", valueKey: "policy.notInScope", tone: "secondary" },
-    { labelKey: "policy.batchQuery", valueKey: "policy.future", tone: "amber" },
+    { labelKey: "policy.batchQuery", valueKey: "policy.enforced", tone: "emerald" },
   ];
 
   return (
@@ -410,7 +410,7 @@ function PolicyBadges() {
                 className={cn(
                   "text-xs",
                   policy.tone === "red" && "border-rose-600/35 text-rose-800 dark:text-rose-300",
-                  policy.tone === "amber" && "border-amber-600/35 text-amber-800 dark:text-amber-300",
+                  policy.tone === "emerald" && "border-emerald-600/35 text-emerald-800 dark:text-emerald-300",
                 )}
               />
             }
@@ -444,14 +444,14 @@ function CredentialStatusSection({ compact = false }: { compact?: boolean }) {
 
   if (isAdmin) {
     return (
-      <a
+      <Link
         href="/settings/query-credentials"
         className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
       >
         <Settings className="size-3" aria-hidden />
         {tCred("workbench.adminLink")}
         <ExternalLink className="size-3" aria-hidden />
-      </a>
+      </Link>
     );
   }
 

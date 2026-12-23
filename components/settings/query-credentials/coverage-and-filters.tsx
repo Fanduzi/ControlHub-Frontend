@@ -60,7 +60,16 @@ export function CoverageSummaryCards({
     { key: "total", label: t("coverage.total"), tone: "text-foreground", count: coverage.total, filterValue: "" },
     { key: "ready", label: t("coverage.ready"), tone: "text-emerald-600 dark:text-emerald-400", count: coverage.ready, filterValue: "secret_resolved" },
     { key: "needsAttention", label: t("coverage.needsAttention"), tone: "text-amber-600 dark:text-amber-400", count: needsAttentionCount, filterValue: "needs_attention" },
-    { key: "unsupported", label: t("coverage.unsupported"), tone: "text-rose-600 dark:text-rose-400", count: coverage.unsupportedOrIncomplete, filterValue: "unsupported_target" },
+    ...(coverage.workbookManaged > 0
+      ? [{
+          key: "workbookManaged",
+          label: t("coverage.workbookManaged"),
+          tone: "text-sky-600 dark:text-sky-400",
+          count: coverage.workbookManaged,
+          filterValue: "workbook_managed",
+        }]
+      : []),
+    { key: "unsupported", label: t("coverage.unsupported"), tone: coverage.unsupportedOrIncomplete > 0 ? "text-rose-600 dark:text-rose-400" : "text-muted-foreground", count: coverage.unsupportedOrIncomplete, filterValue: "unsupported_target" },
   ];
 
   return (
@@ -73,7 +82,12 @@ export function CoverageSummaryCards({
           {t("coverage.scope")}
         </span>
       </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div
+        className={cn(
+          "grid grid-cols-2 gap-3",
+          cards.length === 5 ? "sm:grid-cols-5" : "sm:grid-cols-4",
+        )}
+      >
         {cards.map((card) => (
           <button
             key={card.key}
@@ -143,6 +157,9 @@ export function FilterControls({
   function getRuntimeStatusLabel(status: string): string {
     if (status === "needs_attention") {
       return t("coverage.needsAttention");
+    }
+    if (status === "workbook_managed") {
+      return t("coverage.workbookManaged");
     }
     return credentialRuntimeStatusLabel(t, status);
   }

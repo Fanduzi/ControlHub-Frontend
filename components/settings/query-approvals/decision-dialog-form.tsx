@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, Loader2, ShieldAlert } from "lucide-react";
 
 import { AccessRequestScopeChips } from "@/components/query/access-request-scope-chips";
 import { Badge } from "@/components/ui/badge";
@@ -132,14 +132,48 @@ export function DecisionDialogForm({
         ? t("decisionDialog.notePlaceholderReject")
         : t("decisionDialog.notePlaceholderRevoke");
 
+  const isPiiReveal = decision.request.kind === "disclosure_reveal";
+  const isProduction =
+    (decision.request.targetTier ?? "").trim().toLowerCase() === "production";
+
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {isPiiReveal && decision.mode === "approve" ? (
+        <div
+          role="alert"
+          data-testid="query-approval-pii-warning"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/45 bg-amber-500/12 px-3 py-2.5 text-xs text-amber-950 dark:text-amber-200"
+        >
+          <ShieldAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{t("decisionDialog.piiRevealWarning")}</span>
+        </div>
+      ) : null}
+
       <div className="space-y-1 rounded-lg border border-border bg-muted/30 px-3 py-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-2 font-medium text-foreground">
           <span>{decision.request.targetDisplayName}</span>
+          {isProduction ? (
+            <Badge variant="destructive" className="text-[11px]">
+              {t("prodBadge")}
+            </Badge>
+          ) : null}
+          {decision.request.targetEnvironment ? (
+            <Badge variant="outline" className="text-[11px]">
+              {decision.request.targetEnvironment}
+            </Badge>
+          ) : null}
           <Badge variant="outline" className="text-[11px]">
             {t(`kind.${decision.request.kind}`)}
           </Badge>
+          {decision.request.actorMachinePrincipalId ? (
+            <Badge
+              variant="outline"
+              data-testid="query-approval-decision-agent-origin"
+              className="border-amber-500/50 bg-amber-500/10 text-[11px] text-amber-800 dark:text-amber-200"
+            >
+              {t("agentOriginBadge")}
+            </Badge>
+          ) : null}
           <AccessRequestScopeChips
             databaseName={decision.request.databaseName}
             schemaName={decision.request.schemaName}
@@ -149,7 +183,10 @@ export function DecisionDialogForm({
           />
         </div>
         <p className="text-muted-foreground">
-          {t("fields.requester")}: {decision.request.requesterEmail}
+          {t("fields.requester")}:{" "}
+          {decision.request.requesterDisplayName
+            ? `${decision.request.requesterDisplayName} (${decision.request.requesterEmail})`
+            : decision.request.requesterEmail}
         </p>
         <p className="break-words text-foreground/90">
           {t("fields.reason")}: {decision.request.reason}

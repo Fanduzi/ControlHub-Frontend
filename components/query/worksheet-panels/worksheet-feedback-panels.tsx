@@ -1,17 +1,54 @@
 "use client";
 
 import { useTranslations } from "use-intl";
-import { Lock, Shield, TriangleAlert } from "lucide-react";
+import {
+  Eye,
+  GitPullRequestArrow,
+  Lock,
+  Shield,
+  TriangleAlert,
+} from "lucide-react";
 
 import { ByoaTriggerButton } from "@/components/byoa/byoa-trigger-button";
 import { CopyAgentContextButton } from "@/components/motion/copy-agent-context-button";
-import { executeErrorCopyCode } from "@/components/query/query-result-table";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import {
+  executeErrorCopyCode,
+  type DisclosureRevealTarget,
+} from "@/components/query/query-result-table";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { buildQueryErrorContext } from "@/lib/agent-context";
+import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import { useAdminRole } from "@/lib/auth-role";
+import { isChangeSqlProposal, isReadOnlySqlProposal } from "@/lib/byoa-sql-extract";
+import { savePendingChangeSql } from "@/lib/byoa-sql-handoff";
 import Link from "@/lib/link";
 import { QueryExecuteError, isRetryableControlledErrorCode } from "@/services/query-executions";
+
+function parseBlockedColumnRevealTarget(
+  rawColumnKey: string,
+  targetId: number,
+  database: string | null,
+  schema: string | null,
+): DisclosureRevealTarget | null {
+  const parts = rawColumnKey
+    .split(".")
+    .map((p) => p.replace(/^["`]|["`]$/g, "").trim())
+    .filter(Boolean);
+  if (parts.length < 2) return null;
+  const columnName = parts[parts.length - 1]!;
+  const objectName = parts[parts.length - 2]!;
+  const inferredSchema = parts.length >= 3 ? parts[parts.length - 3] : (schema ?? undefined);
+  const inferredDb = parts.length >= 4 ? parts[0] : (database ?? undefined);
+  return {
+    targetResourceId: targetId,
+    ...(inferredDb ? { databaseName: inferredDb } : {}),
+    ...(inferredSchema ? { schemaName: inferredSchema } : {}),
+    objectName,
+    columnName,
+  };
+}
 
 export function ExecuteErrorPanel({
   error,
@@ -23,6 +60,8 @@ export function ExecuteErrorPanel({
   database,
   schema,
   templateMode,
+  statement,
+  onRequestDisclosureReveal,
 }: {
   error: QueryExecuteError;
   onRetry: () => void;
@@ -33,12 +72,28 @@ export function ExecuteErrorPanel({
   database: string | null;
   schema: string | null;
   templateMode?: boolean;
+  statement?: string;
+  onRequestDisclosureReveal?: (target: DisclosureRevealTarget) => void;
 }) {
   const t = useTranslations("queryWorkbench");
   const isAdmin = useAdminRole();
+  const session = useOperatorSession();
+  const operatorScope = deriveOperatorStorageScope(session.identity);
+  const role = session.loading ? null : (session.identity?.role ?? null);
+  const canDraftChange = role === "admin" || role === "editor";
   const copyCode = executeErrorCopyCode(error.code);
   const showRetry = isRetryableControlledErrorCode(error.code);
   const isDisclosureBlocked = error.code === "query_result_disclosure_blocked";
+  const normalizedSql = (statement ?? "").trim();
+  const isWriteRefusalError =
+    error.code === "validation_failed" || error.code === "query_not_allowed";
+  const showCreateChangeCta =
+    canDraftChange &&
+    isSqlInsertTarget &&
+    isWriteRefusalError &&
+    normalizedSql.length > 0 &&
+    !isReadOnlySqlProposal(normalizedSql) &&
+    isChangeSqlProposal(normalizedSql);
   const disclosureHref = (() => {
     const params = new URLSearchParams({
       targetId: String(targetId),
@@ -92,12 +147,43 @@ export function ExecuteErrorPanel({
     if (/^SQL syntax error$/i.test(rawDetailMessage)) {
       return t("error.sqlSyntaxError");
     }
+    const isGenericValidationMsg =
+      /^(?:query )?validation failed$/i.test(rawDetailMessage) ||
+      /^invalid request$/i.test(rawDetailMessage);
+    if (
+      (targetEngine ?? "").trim().toLowerCase() === "clickhouse" &&
+      !isGenericValidationMsg
+    ) {
+      return rawDetailMessage;
+    }
     return null;
   })();
 
   const blockedColumnEntries = isDisclosureBlocked && error.details
     ? Object.entries(error.details).filter(([key]) => key.trim().length > 0)
     : [];
+
+  const firstBlockedRevealTarget =
+    blockedColumnEntries.length > 0
+      ? parseBlockedColumnRevealTarget(
+          blockedColumnEntries[0]![0],
+          targetId,
+          database,
+          schema,
+        )
+      : null;
+
+  function handleCreateSqlChangeDraft() {
+    if (!normalizedSql) return;
+    savePendingChangeSql(normalizedSql, operatorScope, {
+      source: "query_workbench",
+      targetId,
+      ...(database ? { database } : {}),
+      ...(schema ? { schema } : {}),
+      ...(targetEngine ? { engine: targetEngine } : {}),
+      executionKind: "managed_sql",
+    });
+  }
 
   function disclosureReasonLabel(reason: string): string {
     switch (reason) {
@@ -172,6 +258,17 @@ export function ExecuteErrorPanel({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
+        {showCreateChangeCta ? (
+          <Link
+            href="/changes?newChange=1"
+            data-testid="query-error-create-change-sql"
+            onClick={handleCreateSqlChangeDraft}
+            className={buttonVariants({ size: "sm" })}
+          >
+            <GitPullRequestArrow className="mr-1.5 size-3.5" aria-hidden />
+            {t("error.createManagedSqlChange")}
+          </Link>
+        ) : null}
         {isDisclosureBlocked && isAdmin === true ? (
           <Link
             href={disclosureHref}
@@ -181,6 +278,28 @@ export function ExecuteErrorPanel({
             <Shield className="size-3.5 shrink-0 text-primary" aria-hidden />
             {t("error.configureDisclosurePolicies")}
           </Link>
+        ) : isDisclosureBlocked && isAdmin === false ? (
+          firstBlockedRevealTarget && onRequestDisclosureReveal ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="query-error-request-reveal"
+              onClick={() => onRequestDisclosureReveal(firstBlockedRevealTarget)}
+            >
+              <Eye className="mr-1.5 size-3.5" aria-hidden />
+              {t("error.requestTemporaryReveal")}
+            </Button>
+          ) : (
+            <Link
+              href="/settings/query-approvals"
+              data-testid="query-error-request-reveal"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <Eye className="size-3.5 shrink-0 text-primary" aria-hidden />
+              {t("error.requestTemporaryReveal")}
+            </Link>
+          )
         ) : null}
         {showRetry ? (
           <Button type="button" size="sm" variant="outline" onClick={onRetry}>

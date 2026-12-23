@@ -39,6 +39,7 @@ import { Textarea } from "@/components/ui/textarea";
 import {
   CHANGE_DESCRIPTION_MAX_CHARS,
   boundChangeDescriptionDraft,
+  type ChangeDraftSource,
 } from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { localizeResourceType } from "@/lib/resource-summary";
@@ -52,6 +53,10 @@ import type {
   ChangeRiskLevel,
   ChangeType,
 } from "@/types/change";
+import {
+  MAX_SQL_PRECHECK_BYTES,
+  type SQLPrecheckEngine,
+} from "@/types/change-sql-precheck";
 import type { Resource } from "@/types/resource";
 import type { Environment } from "@/types/settings";
 import type { SQLExecMode } from "@/types/sql-execution";
@@ -79,10 +84,41 @@ const RISK_LEVELS: readonly ChangeRiskLevel[] = [
   "critical",
 ];
 
+function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).length;
+}
+
+function derivePrecheckEngine(
+  resource: Resource | null | undefined,
+  hint?: string | null,
+): SQLPrecheckEngine {
+  const candidates = [resource?.resourceSubtype, hint];
+  for (const raw of candidates) {
+    const normalized = (raw ?? "").trim().toLowerCase();
+    if (!normalized) continue;
+    if (normalized.includes("postgres") || normalized === "pg") {
+      return "postgresql";
+    }
+    if (normalized.includes("tidb")) {
+      return "tidb";
+    }
+    if (
+      normalized.includes("mysql") ||
+      normalized.includes("mariadb") ||
+      normalized.includes("percona")
+    ) {
+      return "mysql";
+    }
+  }
+  return "mysql";
+}
+
 export type ChangeFormInitialDraft = {
   title?: string;
   description?: string;
   descriptionTruncated?: boolean;
+  source?: ChangeDraftSource;
+  engine?: string;
   changeType?: ChangeType;
   executionKind?: ChangeExecutionKind;
   executionMode?: SQLExecMode;
@@ -158,12 +194,18 @@ export function ChangeFormDialog({
   const [plannedStartLocal, setPlannedStartLocal] = useState("");
   const [plannedEndLocal, setPlannedEndLocal] = useState("");
   const [rollbackPlan, setRollbackPlan] = useState("");
+  const [sqlEngine, setSqlEngine] = useState<SQLPrecheckEngine>("mysql");
+  const [sqlScript, setSqlScript] = useState("");
+  const [sqlDatabase, setSqlDatabase] = useState("");
+  const [sqlSchema, setSqlSchema] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [repackDraftInvalidated, setRepackDraftInvalidated] = useState(false);
   const openTokenRef = useRef(0);
-  const initialRepackDescriptionRef = useRef("");
+  const initialRepackSqlRef = useRef("");
   const userTouchedExecKindRef = useRef(false);
+  const userTouchedSqlEngineRef = useRef(false);
+  const userTouchedEnvRef = useRef(false);
   const userTouchedStartRef = useRef(false);
   const userTouchedEndRef = useRef(false);
   const resourceSearchAbortRef = useRef<AbortController | null>(null);
@@ -172,11 +214,24 @@ export function ChangeFormDialog({
   const localTzLabel = useMemo(() => getBrowserTimeZoneLabel(), []);
   const isSqlChangeType =
     changeType === "database_ddl" || changeType === "database_dml";
+  const hasCompiledPlans = Boolean(
+    editing &&
+      (editing.latestSqlExecutionPlan || editing.approvedSqlExecutionPlanId),
+  );
+  const isChangeTypeLockedToSql = Boolean(
+    editing &&
+      hasCompiledPlans &&
+      (editing.executionKind ?? "manual") === "managed_sql",
+  );
+  const sqlByteCount = useMemo(() => utf8ByteLength(sqlScript), [sqlScript]);
+  const sqlBytesExceeded = sqlByteCount > MAX_SQL_PRECHECK_BYTES;
 
   useEffect(() => {
     openTokenRef.current += 1;
     setSubmitting(false);
     userTouchedExecKindRef.current = false;
+    userTouchedSqlEngineRef.current = false;
+    userTouchedEnvRef.current = false;
     userTouchedStartRef.current = false;
     userTouchedEndRef.current = false;
     setResourcePickerOpen(false);
@@ -186,7 +241,7 @@ export function ChangeFormDialog({
     setUnresolvedResourceId(null);
     setDraftDescriptionTruncated(false);
     setRepackDraftInvalidated(false);
-    initialRepackDescriptionRef.current = "";
+    initialRepackSqlRef.current = "";
     if (!open) return;
     setFormError(null);
     if (editing) {
@@ -211,35 +266,73 @@ export function ChangeFormDialog({
       setPlannedStartLocal(isoToLocalDateTimeInput(editing.plannedStartAt));
       setPlannedEndLocal(isoToLocalDateTimeInput(editing.plannedEndAt));
       setRollbackPlan(editing.rollbackPlan ?? "");
+      setSqlEngine("mysql");
+      setSqlScript("");
+      setSqlDatabase("");
+      setSqlSchema("");
     } else {
       const now = new Date();
       const start = new Date(now.getTime() + 60 * 60 * 1000);
       const end = new Date(now.getTime() + 3 * 60 * 60 * 1000);
-      const rawDraftDesc = initialDraft?.description ?? initialDraft?.sql ?? "";
+      const initialSql = (
+        initialDraft?.sql ??
+        (initialDraft?.executionMode === "pg_repack"
+          ? initialDraft?.description
+          : "") ??
+        ""
+      )
+        .replace(/\r\n?/g, "\n")
+        .trim();
+      const initialResource = initialDraft?.resourceId
+        ? (resources.find((r) => r.id === initialDraft.resourceId) ?? null)
+        : null;
+      const rawDraftDesc =
+        initialDraft?.description ??
+        (initialSql
+          ? initialDraft?.title?.trim() ||
+            (initialDraft?.source === "pg_advisor"
+              ? t("defaultDescriptionPgAdvisor")
+              : initialDraft?.source === "query_workbench"
+                ? t("defaultDescriptionWorkbench")
+                : t("defaultDescriptionAi"))
+          : "");
       const boundedDesc = rawDraftDesc
         ? boundChangeDescriptionDraft(rawDraftDesc)
         : { text: "", truncated: false, originalLength: 0 };
       setTitle(initialDraft?.title ?? "");
       setDescription(boundedDesc.text);
-      initialRepackDescriptionRef.current = boundedDesc.text.trim();
+      initialRepackSqlRef.current = initialSql;
       setDraftDescriptionTruncated(
         Boolean(initialDraft?.descriptionTruncated || boundedDesc.truncated),
       );
       setChangeType(initialDraft?.changeType ?? "deployment");
       setExecutionKind(initialDraft?.executionKind ?? "manual");
       setRiskLevel("medium");
-      setScopeEnvironmentId("");
+      setScopeEnvironmentId(
+        initialResource?.environmentId
+          ? String(initialResource.environmentId)
+          : "",
+      );
       setOwningTeamId("");
       setResourceId(initialDraft?.resourceId ? String(initialDraft.resourceId) : "");
-      setSelectedResourceRecord(
-        initialDraft?.resourceId
-          ? (resources.find((r) => r.id === initialDraft.resourceId) ?? null)
-          : null,
-      );
+      setSelectedResourceRecord(initialResource);
       setLinkedIncidentId("");
       setPlannedStartLocal(isoToLocalDateTimeInput(start.toISOString()));
       setPlannedEndLocal(isoToLocalDateTimeInput(end.toISOString()));
       setRollbackPlan("");
+      setSqlScript(initialSql);
+      setSqlEngine(
+        derivePrecheckEngine(
+          initialResource,
+          initialDraft?.engine ??
+            (initialDraft?.source === "pg_advisor" ||
+            initialDraft?.executionMode === "pg_repack"
+              ? "postgresql"
+              : null),
+        ),
+      );
+      setSqlDatabase(initialDraft?.database ?? "");
+      setSqlSchema(initialDraft?.schema ?? "");
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing, initialDraft, open]);
@@ -390,6 +483,21 @@ export function ChangeFormDialog({
     };
   }, [open, resourceId, selectedResource]);
 
+  // Auto-sync scopeEnvironmentId & sqlEngine from resolved selectedResource when unset/untouched.
+  useEffect(() => {
+    if (!open || editing || !selectedResource) return;
+    if (
+      !scopeEnvironmentId &&
+      !userTouchedEnvRef.current &&
+      selectedResource.environmentId
+    ) {
+      setScopeEnvironmentId(String(selectedResource.environmentId));
+    }
+    if (!userTouchedSqlEngineRef.current && selectedResource.resourceSubtype) {
+      setSqlEngine(derivePrecheckEngine(selectedResource, initialDraft?.engine));
+    }
+  }, [open, editing, selectedResource, scopeEnvironmentId, initialDraft?.engine]);
+
   const isResolvingSelectedResource =
     Boolean(resourceId) &&
     !selectedResource &&
@@ -416,7 +524,8 @@ export function ChangeFormDialog({
     initialRepackResourceId !== null &&
     resourceId === String(initialRepackResourceId) &&
     Boolean(initialDraft?.repackTarget?.trim()) &&
-    description.trim() === initialRepackDescriptionRef.current;
+    (initialRepackSqlRef.current === "" ||
+      sqlScript.trim() === initialRepackSqlRef.current);
 
   function handleDialogOpenChange(
     nextOpen: boolean,
@@ -447,6 +556,11 @@ export function ChangeFormDialog({
       setFormError(
         t("validation.descriptionTooLong", { max: CHANGE_DESCRIPTION_MAX_CHARS }),
       );
+      return;
+    }
+    const normalizedSql = sqlScript.replace(/\r\n?/g, "\n").trim();
+    if (!editing && isSqlChangeType && normalizedSql && sqlBytesExceeded) {
+      setFormError(t("validation.sqlTooLarge"));
       return;
     }
 
@@ -488,11 +602,27 @@ export function ChangeFormDialog({
     setSubmitting(true);
     try {
       if (editing) {
+        const parsedResId = resourceId ? Number(resourceId) : null;
+        const prevResId = editing.resourceId ?? null;
+        const resourceChanged = parsedResId !== prevResId;
+        const prevExecKind = editing.executionKind ?? "manual";
+        const effectiveExecutionKind: ChangeExecutionKind = isSqlChangeType
+          ? submitExecutionKind
+          : "manual";
+        const execKindChanged = effectiveExecutionKind !== prevExecKind;
         const updated = await patchChange(editing.id, {
           title: title.trim(),
           description: normalizedDescription,
           changeType,
           riskLevel,
+          ...(!hasCompiledPlans && execKindChanged
+            ? { executionKind: effectiveExecutionKind }
+            : {}),
+          ...(!hasCompiledPlans && resourceChanged
+            ? parsedResId
+              ? { resourceId: parsedResId }
+              : { clearResourceId: true }
+            : {}),
           ...(startIso ? { plannedStartAt: startIso } : {}),
           ...(endIso ? { plannedEndAt: endIso } : {}),
           rollbackPlan: rollbackPlan.trim(),
@@ -504,19 +634,22 @@ export function ChangeFormDialog({
         const parsedIncident = linkedIncidentId.trim()
           ? Number(linkedIncidentId.trim())
           : undefined;
+        const parsedResourceId = resourceId ? Number(resourceId) : null;
+        const trimmedSqlDatabase = sqlDatabase.trim();
+        const shouldAttachExplicitPrecheckTarget =
+          Boolean(parsedResourceId) &&
+          !(sqlEngine === "postgresql" && !trimmedSqlDatabase);
         const created = await createChange({
           title: title.trim(),
           description: normalizedDescription,
           changeType,
-          ...(changeType === "database_dml" || changeType === "database_ddl"
-            ? { executionKind: submitExecutionKind }
-            : {}),
+          ...(isSqlChangeType ? { executionKind: submitExecutionKind } : {}),
           riskLevel,
           scopeEnvironmentId: scopeEnvironmentId
             ? Number(scopeEnvironmentId)
             : null,
           owningTeamId: owningTeamId ? Number(owningTeamId) : null,
-          resourceId: resourceId ? Number(resourceId) : null,
+          resourceId: parsedResourceId,
           linkedIncidentId:
             parsedIncident &&
             Number.isSafeInteger(parsedIncident) &&
@@ -526,6 +659,23 @@ export function ChangeFormDialog({
           plannedStartAt: startIso,
           plannedEndAt: endIso,
           rollbackPlan: rollbackPlan.trim() || null,
+          ...(isSqlChangeType && normalizedSql
+            ? {
+                sqlPrecheck: {
+                  engine: sqlEngine,
+                  sql: normalizedSql,
+                  ...(shouldAttachExplicitPrecheckTarget && parsedResourceId
+                    ? { targetResourceId: parsedResourceId }
+                    : {}),
+                  ...(trimmedSqlDatabase
+                    ? { database: trimmedSqlDatabase }
+                    : {}),
+                  ...(sqlEngine === "postgresql" && sqlSchema.trim()
+                    ? { schema: sqlSchema.trim() }
+                    : {}),
+                },
+              }
+            : {}),
         });
         if (openTokenRef.current !== attemptToken) return;
         const preserveRepackDraft =
@@ -539,10 +689,12 @@ export function ChangeFormDialog({
                 ...(initialDraft?.repackTarget
                   ? { repackTarget: initialDraft.repackTarget }
                   : {}),
-                ...(initialDraft?.database
-                  ? { database: initialDraft.database }
+                ...(sqlDatabase.trim() || initialDraft?.database
+                  ? { database: sqlDatabase.trim() || initialDraft?.database }
                   : {}),
-                ...(initialDraft?.schema ? { schema: initialDraft.schema } : {}),
+                ...(sqlSchema.trim() || initialDraft?.schema
+                  ? { schema: sqlSchema.trim() || initialDraft?.schema }
+                  : {}),
               }
             : {}),
         });
@@ -610,27 +762,41 @@ export function ChangeFormDialog({
                 value={changeType}
                 onChange={(e) => {
                   const nextType = e.target.value as ChangeType;
+                  const nextIsSql =
+                    nextType === "database_dml" || nextType === "database_ddl";
+                  if (isChangeTypeLockedToSql && !nextIsSql) {
+                    return;
+                  }
                   setChangeType(nextType);
-                  if (!editing && !userTouchedExecKindRef.current) {
-                    if (
-                      nextType === "database_dml" ||
-                      nextType === "database_ddl"
-                    ) {
-                      setExecutionKind("managed_sql");
-                    } else {
-                      setExecutionKind("manual");
-                    }
+                  if (!nextIsSql) {
+                    setExecutionKind("manual");
+                  } else if (!editing && !userTouchedExecKindRef.current) {
+                    setExecutionKind("managed_sql");
                   }
                 }}
                 disabled={submitting}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
               >
-                {CHANGE_TYPES.map((item) => (
-                  <option key={item} value={item}>
-                    {tTypes(item)}
-                  </option>
-                ))}
+                {CHANGE_TYPES.map((item) => {
+                  const lockedOut =
+                    isChangeTypeLockedToSql &&
+                    item !== "database_ddl" &&
+                    item !== "database_dml";
+                  return (
+                    <option key={item} value={item} disabled={lockedOut}>
+                      {tTypes(item)}
+                    </option>
+                  );
+                })}
               </select>
+              {isChangeTypeLockedToSql ? (
+                <p
+                  data-testid="change-type-compiled-plan-lock-hint"
+                  className="text-[11px] text-muted-foreground"
+                >
+                  {t("changeTypeLockedByPlanHint")}
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-1.5">
@@ -659,7 +825,7 @@ export function ChangeFormDialog({
             </div>
           </div>
 
-          {!editing ? (
+          {!editing || isSqlChangeType ? (
             <div className="space-y-1.5">
               <label
                 htmlFor="change-execution-kind"
@@ -675,72 +841,221 @@ export function ChangeFormDialog({
                   userTouchedExecKindRef.current = true;
                   setExecutionKind(e.target.value as ChangeExecutionKind);
                 }}
-                disabled={submitting}
-                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
+                disabled={submitting || hasCompiledPlans}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground disabled:opacity-60"
               >
                 <option value="manual">{t("options.executionManual")}</option>
                 <option value="managed_sql">
                   {t("options.executionManagedSql")}
                 </option>
               </select>
-              {executionKind === "managed_sql" ? (
-                <p
-                  data-testid="change-managed-sql-draft-hint"
-                  className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
-                >
-                  {t("managedSqlDraftHint")}
+              {editing && hasCompiledPlans ? (
+                <p className="text-[11px] text-muted-foreground">
+                  {t("compiledPlanLockHint")}
                 </p>
               ) : null}
-              {isPgRepackDraftActive && initialDraft?.repackTarget ? (
-                <p
-                  data-testid="change-pg-repack-draft-notice"
-                  className="rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[11px] text-cyan-900 dark:text-cyan-200"
-                >
-                  {t("pgRepackDraftNotice", {
-                    target: initialDraft.repackTarget,
-                  })}
-                </p>
-              ) : hasInitialRepackDraft && executionKind === "managed_sql" ? (
-                <p
-                  data-testid="change-pg-repack-draft-cleared-notice"
-                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
-                >
-                  {t("pgRepackDraftClearedNotice")}
-                </p>
-              ) : null}
-              {executionKind === "manual" &&
-              (initialDraft?.database || initialDraft?.inventoryLabel) ? (
-                <p
-                  data-testid="change-manual-db-context-notice"
-                  className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
-                >
-                  {initialDraft.database
-                    ? initialDraft.inventoryLabel &&
-                      initialDraft.inventoryLabel !== initialDraft.database
-                      ? t("manualCatalogDbWithResourceNotice", {
-                          database: initialDraft.database,
-                          resource: initialDraft.inventoryLabel,
-                        })
-                      : t("manualCatalogDbNotice", {
-                          database: initialDraft.database,
-                        })
-                    : t("manualCatalogDbUnknownNotice", {
-                        resource: initialDraft.inventoryLabel ?? "",
-                      })}
-                </p>
+              {!editing ? (
+                isPgRepackDraftActive && initialDraft?.repackTarget ? (
+                  <p
+                    data-testid="change-pg-repack-draft-notice"
+                    className="rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[11px] text-cyan-900 dark:text-cyan-200"
+                  >
+                    {t("pgRepackDraftNotice", {
+                      target: initialDraft.repackTarget,
+                    })}
+                  </p>
+                ) : hasInitialRepackDraft && executionKind === "managed_sql" ? (
+                  <p
+                    data-testid="change-pg-repack-draft-cleared-notice"
+                    className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+                  >
+                    {t("pgRepackDraftClearedNotice")}
+                  </p>
+                ) : executionKind === "manual" &&
+                  (initialDraft?.database || initialDraft?.inventoryLabel) ? (
+                  <p
+                    data-testid="change-manual-db-context-notice"
+                    className="rounded-md border border-border bg-muted/30 px-2.5 py-1.5 font-mono text-[11px] text-foreground"
+                  >
+                    {initialDraft.database
+                      ? initialDraft.inventoryLabel &&
+                        initialDraft.inventoryLabel !== initialDraft.database
+                        ? t("manualCatalogDbWithResourceNotice", {
+                            database: initialDraft.database,
+                            resource: initialDraft.inventoryLabel,
+                          })
+                        : t("manualCatalogDbNotice", {
+                            database: initialDraft.database,
+                          })
+                      : t("manualCatalogDbUnknownNotice", {
+                          resource: initialDraft.inventoryLabel ?? "",
+                        })}
+                  </p>
+                ) : initialDraft?.sql ? (
+                  initialDraft.source === "pg_advisor" ? (
+                    <p
+                      data-testid="change-pg-advisor-draft-notice"
+                      className="rounded-md border border-cyan-500/40 bg-cyan-500/10 px-2.5 py-1.5 text-[11px] text-cyan-900 dark:text-cyan-200"
+                    >
+                      {t("pgAdvisorDraftNotice")}
+                    </p>
+                  ) : initialDraft.source === "query_workbench" ? (
+                    <p
+                      data-testid="change-workbench-sql-draft-notice"
+                      className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+                    >
+                      {t("workbenchSqlDraftNotice")}
+                    </p>
+                  ) : (
+                    <p
+                      data-testid="change-ai-sql-draft-notice"
+                      className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+                    >
+                      {t("aiSqlDraftNotice")}
+                    </p>
+                  )
+                ) : executionKind === "managed_sql" ? (
+                  <p
+                    data-testid="change-managed-sql-draft-hint"
+                    className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+                  >
+                    {t("managedSqlDraftHint")}
+                  </p>
+                ) : null
               ) : null}
             </div>
           ) : null}
 
+          {!editing && isSqlChangeType ? (
+            <div
+              data-testid="change-sql-authoring-section"
+              className="space-y-3 rounded-lg border border-border bg-muted/20 p-3"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-semibold text-foreground">
+                  {t("sqlSectionTitle")}
+                </p>
+                <span className="text-[11px] text-muted-foreground">
+                  {t("sqlSectionHint")}
+                </span>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="change-sql-engine"
+                    className="text-[11px] font-medium text-foreground"
+                  >
+                    {t("fields.sqlEngine")}
+                  </label>
+                  <select
+                    id="change-sql-engine"
+                    data-testid="change-sql-engine-select"
+                    value={sqlEngine}
+                    onChange={(e) => {
+                      userTouchedSqlEngineRef.current = true;
+                      const next = e.target.value as SQLPrecheckEngine;
+                      setSqlEngine(next);
+                      if (next !== "postgresql") setSqlSchema("");
+                    }}
+                    disabled={submitting}
+                    className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                  >
+                    <option value="mysql">MySQL</option>
+                    <option value="tidb">TiDB</option>
+                    <option value="postgresql">PostgreSQL</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label
+                    htmlFor="change-sql-database"
+                    className="text-[11px] font-medium text-foreground"
+                  >
+                    {t("fields.sqlDatabase")}
+                  </label>
+                  <Input
+                    id="change-sql-database"
+                    data-testid="change-sql-database-input"
+                    value={sqlDatabase}
+                    onChange={(e) => setSqlDatabase(e.target.value)}
+                    placeholder={t("placeholders.sqlDatabase")}
+                    className="h-8 text-xs"
+                    disabled={submitting}
+                  />
+                </div>
+                {sqlEngine === "postgresql" ? (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="change-sql-schema"
+                      className="text-[11px] font-medium text-foreground"
+                    >
+                      {t("fields.sqlSchema")}
+                    </label>
+                    <Input
+                      id="change-sql-schema"
+                      data-testid="change-sql-schema-input"
+                      value={sqlSchema}
+                      onChange={(e) => setSqlSchema(e.target.value)}
+                      placeholder={t("placeholders.sqlSchema")}
+                      className="h-8 text-xs"
+                      disabled={submitting}
+                    />
+                  </div>
+                ) : null}
+              </div>
+              {sqlEngine === "postgresql" &&
+              Boolean(resourceId) &&
+              !sqlDatabase.trim() ? (
+                <p
+                  data-testid="change-sql-pg-static-only-hint"
+                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+                >
+                  {t("pgStaticPrecheckHint")}
+                </p>
+              ) : null}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <label
+                    htmlFor="change-sql-script"
+                    className="font-medium text-foreground"
+                  >
+                    {t("fields.sqlScript")}
+                  </label>
+                  <span
+                    className={
+                      sqlBytesExceeded
+                        ? "font-medium tabular-nums text-destructive"
+                        : "tabular-nums text-muted-foreground"
+                    }
+                  >
+                    {sqlByteCount.toLocaleString()} /{" "}
+                    {MAX_SQL_PRECHECK_BYTES.toLocaleString()} B
+                  </span>
+                </div>
+                <Textarea
+                  id="change-sql-script"
+                  data-testid="change-sql-input"
+                  value={sqlScript}
+                  onChange={(e) => {
+                    const nextSql = e.target.value;
+                    setSqlScript(nextSql);
+                    if (
+                      hasInitialRepackDraft &&
+                      initialRepackSqlRef.current &&
+                      nextSql.trim() !== initialRepackSqlRef.current
+                    ) {
+                      setRepackDraftInvalidated(true);
+                    }
+                  }}
+                  placeholder={t("placeholders.sqlScript")}
+                  rows={4}
+                  className="font-mono text-xs"
+                  disabled={submitting}
+                />
+              </div>
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
-            {!editing && initialDraft?.sql ? (
-              <p
-                data-testid="change-ai-sql-draft-notice"
-                className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
-              >
-                {t("aiSqlDraftNotice")}
-              </p>
-            ) : null}
             {!editing && draftDescriptionTruncated ? (
               <p
                 role="status"
@@ -762,115 +1077,106 @@ export function ChangeFormDialog({
               id="change-description"
               data-testid="change-description-input"
               value={description}
-              onChange={(e) => {
-                const nextDescription = e.target.value;
-                setDescription(nextDescription);
-                if (
-                  hasInitialRepackDraft &&
-                  nextDescription.trim() !== initialRepackDescriptionRef.current
-                ) {
-                  setRepackDraftInvalidated(true);
-                }
-              }}
+              onChange={(e) => setDescription(e.target.value)}
               placeholder={t("placeholders.description")}
               rows={3}
               disabled={submitting}
             />
           </div>
 
-          {!editing ? (
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="change-env"
-                  className="text-xs font-medium text-foreground"
-                >
-                  {t("fields.environment")}
-                </label>
-                <select
-                  id="change-env"
-                  data-testid="change-environment-select"
-                  value={scopeEnvironmentId}
-                  onChange={(e) => {
-                    const nextEnv = e.target.value;
-                    setScopeEnvironmentId(nextEnv);
-                    setRemoteResources([]);
-                    if (nextEnv && selectedResource) {
-                      const nextEnvNum = Number(nextEnv);
-                      if (
-                        selectedResource.environmentId !== undefined &&
-                        selectedResource.environmentId !== nextEnvNum
-                      ) {
-                        setResourceId("");
-                        setSelectedResourceRecord(null);
-                        if (hasInitialRepackDraft) {
-                          setRepackDraftInvalidated(true);
-                        }
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="min-w-0 space-y-1.5">
+              <label
+                htmlFor="change-env"
+                className="text-xs font-medium text-foreground"
+              >
+                {t("fields.environment")}
+              </label>
+              <select
+                id="change-env"
+                data-testid="change-environment-select"
+                value={scopeEnvironmentId}
+                onChange={(e) => {
+                  userTouchedEnvRef.current = true;
+                  const nextEnv = e.target.value;
+                  setScopeEnvironmentId(nextEnv);
+                  setRemoteResources([]);
+                  if (nextEnv && selectedResource) {
+                    const nextEnvNum = Number(nextEnv);
+                    if (
+                      selectedResource.environmentId !== undefined &&
+                      selectedResource.environmentId !== nextEnvNum
+                    ) {
+                      setResourceId("");
+                      setSelectedResourceRecord(null);
+                      if (hasInitialRepackDraft) {
+                        setRepackDraftInvalidated(true);
                       }
                     }
-                  }}
-                  disabled={submitting}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="">{t("options.unscoped")}</option>
-                  {environments.map((env) => (
-                    <option key={env.id} value={String(env.id)}>
-                      {env.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+                  }
+                }}
+                disabled={submitting || Boolean(editing)}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground disabled:opacity-60"
+              >
+                <option value="">{t("options.unscoped")}</option>
+                {environments.map((env) => (
+                  <option key={env.id} value={String(env.id)}>
+                    {env.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="change-team"
-                  className="text-xs font-medium text-foreground"
-                >
-                  {t("fields.team")}
-                </label>
-                <select
-                  id="change-team"
-                  data-testid="change-team-select"
-                  value={owningTeamId}
-                  onChange={(e) => setOwningTeamId(e.target.value)}
-                  disabled={submitting}
-                  className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
-                >
-                  <option value="">{t("options.noTeam")}</option>
-                  {teams.map((team) => (
-                    <option key={team.id} value={String(team.id)}>
-                      {team.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="min-w-0 space-y-1.5">
+              <label
+                htmlFor="change-team"
+                className="text-xs font-medium text-foreground"
+              >
+                {t("fields.team")}
+              </label>
+              <select
+                id="change-team"
+                data-testid="change-team-select"
+                value={owningTeamId}
+                onChange={(e) => setOwningTeamId(e.target.value)}
+                disabled={submitting || Boolean(editing)}
+                className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground disabled:opacity-60"
+              >
+                <option value="">{t("options.noTeam")}</option>
+                {teams.map((team) => (
+                  <option key={team.id} value={String(team.id)}>
+                    {team.name}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="change-resource"
-                  className="text-xs font-medium text-foreground"
+            <div className="min-w-0 space-y-1.5">
+              <label
+                htmlFor="change-resource"
+                className="text-xs font-medium text-foreground"
+              >
+                {t("fields.resource")}
+              </label>
+              <div className="flex w-full min-w-0 items-center gap-1">
+                <Popover
+                  open={resourcePickerOpen}
+                  onOpenChange={setResourcePickerOpen}
                 >
-                  {t("fields.resource")}
-                </label>
-                <div className="flex items-center gap-1">
-                  <Popover
-                    open={resourcePickerOpen}
-                    onOpenChange={setResourcePickerOpen}
+                  <PopoverTrigger
+                    render={
+                      <Button
+                        id="change-resource"
+                        type="button"
+                        variant="outline"
+                        role="combobox"
+                        aria-expanded={resourcePickerOpen}
+                        data-testid="change-resource-select"
+                        disabled={submitting || hasCompiledPlans}
+                        className="h-9 min-w-0 flex-1 justify-between px-2.5 text-sm font-normal"
+                      />
+                    }
                   >
-                    <PopoverTrigger
-                      render={
-                        <Button
-                          id="change-resource"
-                          type="button"
-                          variant="outline"
-                          role="combobox"
-                          aria-expanded={resourcePickerOpen}
-                          data-testid="change-resource-select"
-                          disabled={submitting}
-                          className="h-9 w-full justify-between px-2.5 text-sm font-normal"
-                        />
-                      }
-                    >
                       <span className="flex min-w-0 items-center gap-1.5 truncate">
                         {selectedResource ? (
                           <>
@@ -1031,8 +1337,10 @@ export function ChangeFormDialog({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
+                      data-testid="change-resource-clear"
+                      className="shrink-0"
                       aria-label={t("options.noResource")}
-                      disabled={submitting}
+                      disabled={submitting || hasCompiledPlans}
                       onClick={() => {
                         setResourceId("");
                         setSelectedResourceRecord(null);
@@ -1064,7 +1372,7 @@ export function ChangeFormDialog({
                 ) : null}
               </div>
 
-              <div className="space-y-1.5">
+              <div className="min-w-0 space-y-1.5">
                 <label
                   htmlFor="change-incident"
                   className="text-xs font-medium text-foreground"
@@ -1079,11 +1387,10 @@ export function ChangeFormDialog({
                   value={linkedIncidentId}
                   onChange={(e) => setLinkedIncidentId(e.target.value)}
                   placeholder={t("placeholders.linkedIncidentId")}
-                  disabled={submitting}
+                  disabled={submitting || Boolean(editing)}
                 />
               </div>
             </div>
-          ) : null}
 
           <div className="space-y-1.5">
             <div className="grid gap-3 sm:grid-cols-2">

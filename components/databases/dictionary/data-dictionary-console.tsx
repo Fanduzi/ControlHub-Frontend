@@ -233,6 +233,28 @@ function buildQueryWorkbenchHref(
   return `/query?${params.toString()}`;
 }
 
+function buildTablePreviewSql(
+  engine: string | null | undefined,
+  database: string | null | undefined,
+  schema: string | null | undefined,
+  table: string,
+): string {
+  const cleanTable = table.trim();
+  if (!cleanTable) return "";
+  if (isPostgresEngine(engine)) {
+    const q = (id: string) => `"${id.replaceAll('"', '""')}"`;
+    const qualified = schema?.trim()
+      ? `${q(schema.trim())}.${q(cleanTable)}`
+      : q(cleanTable);
+    return `SELECT * FROM ${qualified} LIMIT 50;`;
+  }
+  const q = (id: string) => `\`${id.replaceAll("`", "``")}\``;
+  const qualified = database?.trim()
+    ? `${q(database.trim())}.${q(cleanTable)}`
+    : q(cleanTable);
+  return `SELECT * FROM ${qualified} LIMIT 50;`;
+}
+
 function matchToSelectedItem(match: SchemaCatalogMatch): SelectedDictionaryItem {
   return {
     targetId: match.targetId,
@@ -447,6 +469,7 @@ export function DataDictionaryConsole() {
 
   const erGraphAbortRef = useRef<AbortController | null>(null);
   const erGraphGenRef = useRef(0);
+  const erManualInputDirtyRef = useRef(false);
   const showInferredRef = useRef(showInferred);
   showInferredRef.current = showInferred;
   const highlightedTableRef = useRef(highlightedTable);
@@ -2027,58 +2050,73 @@ export function DataDictionaryConsole() {
     erGraphAbortRef.current = controller;
     const gen = ++erGraphGenRef.current;
 
-    setErLoading(true);
-    setErError(null);
-    setErGraph(null);
-    setSelectedEdgeId(null);
-    setErHandoffError(false);
+    const shouldDebounce = erManualInputDirtyRef.current;
+    erManualInputDirtyRef.current = false;
 
-    void getDatabaseERGraph(
-      erTargetId,
-      {
-        ...(trimmedDb ? { database: trimmedDb } : {}),
-        ...(activeErIsPostgres ? { schema: trimmedSchema } : {}),
-      },
-      { signal: controller.signal },
-    )
-      .then((response) => {
-        if (controller.signal.aborted || gen !== erGraphGenRef.current) return;
-        setErGraph(response);
-        const pinnedTable = highlightedTableRef.current;
-        if (
-          pinnedTable &&
-          response.nodes.some((n) => n.table === pinnedTable)
-        ) {
-          setFocusedTables([pinnedTable]);
+    const runFetch = () => {
+      if (controller.signal.aborted || gen !== erGraphGenRef.current) return;
+      setErLoading(true);
+      setErError(null);
+      setErGraph(null);
+      setSelectedEdgeId(null);
+      setErHandoffError(false);
+
+      void getDatabaseERGraph(
+        erTargetId,
+        {
+          ...(trimmedDb ? { database: trimmedDb } : {}),
+          ...(activeErIsPostgres ? { schema: trimmedSchema } : {}),
+        },
+        { signal: controller.signal },
+      )
+        .then((response) => {
+          if (controller.signal.aborted || gen !== erGraphGenRef.current) return;
+          setErGraph(response);
+          const pinnedTable = highlightedTableRef.current;
+          if (
+            pinnedTable &&
+            response.nodes.some((n) => n.table === pinnedTable)
+          ) {
+            setFocusedTables([pinnedTable]);
+            setSelectedEdgeId(null);
+          } else {
+            setFocusedTables([]);
+            const initialVisible = response.edges.filter(
+              (e) =>
+                showInferredRef.current || e.relationType === "foreign_key",
+            );
+            setSelectedEdgeId(initialVisible[0]?.id ?? null);
+          }
+          if (
+            pinnedErSelectionRef.current &&
+            pinnedErSelectionRef.current.targetId === erTargetId
+          ) {
+            pinnedErSelectionRef.current = null;
+          }
+        })
+        .catch((err) => {
+          if (controller.signal.aborted || isAbortError(err)) return;
+          if (gen !== erGraphGenRef.current) return;
+          setErGraph(null);
           setSelectedEdgeId(null);
-        } else {
-          setFocusedTables([]);
-          const initialVisible = response.edges.filter(
-            (e) =>
-              showInferredRef.current || e.relationType === "foreign_key",
-          );
-          setSelectedEdgeId(initialVisible[0]?.id ?? null);
-        }
-        if (
-          pinnedErSelectionRef.current &&
-          pinnedErSelectionRef.current.targetId === erTargetId
-        ) {
-          pinnedErSelectionRef.current = null;
-        }
-      })
-      .catch((err) => {
-        if (controller.signal.aborted || isAbortError(err)) return;
-        if (gen !== erGraphGenRef.current) return;
-        setErGraph(null);
-        setSelectedEdgeId(null);
-        setErError(toErrorDescriptor(err));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted && gen === erGraphGenRef.current) {
-          setErLoading(false);
-        }
-      });
+          setErError(toErrorDescriptor(err));
+        })
+        .finally(() => {
+          if (!controller.signal.aborted && gen === erGraphGenRef.current) {
+            setErLoading(false);
+          }
+        });
+    };
 
+    if (shouldDebounce) {
+      const timer = setTimeout(runFetch, 300);
+      return () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
+    }
+
+    runFetch();
     return () => controller.abort();
   }, [
     activeTab,
@@ -2462,6 +2500,22 @@ export function DataDictionaryConsole() {
                         fav.schema,
                       )}
                       data-testid={`favorite-open-query-${fav.table}`}
+                      onClick={() => {
+                        const previewSql = buildTablePreviewSql(
+                          fav.engine,
+                          fav.database,
+                          fav.schema,
+                          fav.table,
+                        );
+                        if (previewSql) {
+                          savePendingQuerySql(previewSql, operatorScope, {
+                            targetId: fav.resourceId,
+                            engine: fav.engine || null,
+                            database: fav.database || null,
+                            schema: fav.schema || null,
+                          });
+                        }
+                      }}
                       className="inline-flex h-6 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary transition-colors hover:bg-primary/10"
                     >
                       <ExternalLink className="size-3" aria-hidden />
@@ -2884,7 +2938,27 @@ export function DataDictionaryConsole() {
                                   match.database,
                                   match.schema,
                                 )}
-                                onClick={(event) => event.stopPropagation()}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  const previewSql = buildTablePreviewSql(
+                                    match.engine,
+                                    match.database,
+                                    match.schema,
+                                    match.object,
+                                  );
+                                  if (previewSql) {
+                                    savePendingQuerySql(
+                                      previewSql,
+                                      operatorScope,
+                                      {
+                                        targetId: match.targetId,
+                                        engine: match.engine || null,
+                                        database: match.database || null,
+                                        schema: match.schema || null,
+                                      },
+                                    );
+                                  }
+                                }}
                                 title={t("search.openInWorkbench")}
                                 aria-label={t("search.openInWorkbench")}
                                 className="inline-flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-primary"
@@ -3163,6 +3237,22 @@ export function DataDictionaryConsole() {
                         selectedItem.schema,
                       )}
                       data-testid="inspector-open-query"
+                      onClick={() => {
+                        const previewSql = buildTablePreviewSql(
+                          selectedItem.engine,
+                          selectedItem.database,
+                          selectedItem.schema,
+                          selectedItem.table,
+                        );
+                        if (previewSql) {
+                          savePendingQuerySql(previewSql, operatorScope, {
+                            targetId: selectedItem.targetId,
+                            engine: selectedItem.engine || null,
+                            database: selectedItem.database || null,
+                            schema: selectedItem.schema || null,
+                          });
+                        }
+                      }}
                       className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
                     >
                       <ExternalLink className="size-3.5" aria-hidden />
@@ -3568,6 +3658,7 @@ export function DataDictionaryConsole() {
                   disabled={activeErHasDisabledPgConnectionsOnly}
                   onChange={(event) => {
                     pinnedErSelectionRef.current = null;
+                    erManualInputDirtyRef.current = true;
                     setErDatabase(event.target.value);
                   }}
                   placeholder={t("er.databasePlaceholder")}
@@ -3614,6 +3705,7 @@ export function DataDictionaryConsole() {
                     disabled={activeErHasDisabledPgConnectionsOnly}
                     onChange={(event) => {
                       pinnedErSelectionRef.current = null;
+                      erManualInputDirtyRef.current = true;
                       setErSchema(event.target.value);
                     }}
                     placeholder={t("er.schemaPlaceholder")}
@@ -4142,10 +4234,14 @@ export function DataDictionaryConsole() {
               setTargetResolutionError(null);
             }}
             initialDatabase={
-              urlTab === "pii" ? urlDatabase || undefined : undefined
+              urlTab === "pii"
+                ? urlDatabase || erDatabase.trim() || undefined
+                : erDatabase.trim() || undefined
             }
             initialSchema={
-              urlTab === "pii" ? urlSchema || undefined : undefined
+              urlTab === "pii"
+                ? urlSchema || erSchema.trim() || undefined
+                : erSchema.trim() || undefined
             }
           />
         </Suspense>

@@ -1,11 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertOctagon,
   AlertTriangle,
   ArrowLeft,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
+  GitBranch,
   Loader2,
   PauseCircle,
   Play,
@@ -18,13 +22,30 @@ import { useTranslations } from "use-intl";
 
 import NotFound from "@/app/not-found";
 import { PageHeader } from "@/components/blocks/page-header";
+import {
+  ChangeRiskBadge,
+  ChangeStatusBadge,
+  ChangeTypeBadge,
+} from "@/components/changes/change-badges";
+import { SqlPrecheckRiskBadge } from "@/components/changes/change-sql-precheck-views";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
+import { getChange } from "@/services/changes";
 import {
   approveSQLRolloutStage,
   cancelSQLRollout,
@@ -35,6 +56,7 @@ import {
   resumeSQLRollout,
   submitSQLRolloutStage,
 } from "@/services/v110-gitops-rollouts";
+import type { ChangeRequest, ChangeRequestStatus, ChangeRiskLevel } from "@/types/change";
 import type {
   SQLRolloutRun,
   SQLRolloutStageView,
@@ -53,9 +75,13 @@ function stageStateKey(runId: number, stage: SQLRolloutStageView): string {
 
 export function SqlRolloutDetailView() {
   const t = useTranslations("sqlRollouts");
+  const tChanges = useTranslations("changes");
+  const tSqlModes = useTranslations("sqlExecution.modes");
+  const tSqlStatuses = useTranslations("sqlExecution.statuses");
   const tErrors = useTranslations("errors");
   const { id = "" } = useParams<{ id: string }>();
   const session = useOperatorSession();
+  const invalidatePendingApprovals = useInvalidatePendingApprovals();
 
   const isPositiveInt = /^[1-9]\d*$/.test(id);
   const rolloutId = isPositiveInt ? Number(id) : NaN;
@@ -64,6 +90,7 @@ export function SqlRolloutDetailView() {
   const role = session.loading ? null : (session.identity?.role ?? null);
   const canMutate = role === "admin" || role === "editor";
   const isAdmin = role === "admin";
+  const currentUserId = session.identity?.userId;
 
   const [run, setRun] = useState<SQLRolloutRun | null>(null);
   const [loading, setLoading] = useState(true);
@@ -71,6 +98,11 @@ export function SqlRolloutDetailView() {
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [childChangesById, setChildChangesById] = useState<
+    Record<number, ChangeRequest>
+  >({});
 
   const [pauseReason, setPauseReason] = useState("");
   const [ackCriticalByKey, setAckCriticalByKey] = useState<
@@ -93,11 +125,13 @@ export function SqlRolloutDetailView() {
   const mountedRef = useRef(true);
   const loadAttemptRef = useRef(0);
   const actionCycleRef = useRef(0);
+  const mutationInFlightRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      mutationInFlightRef.current = false;
       loadAttemptRef.current += 1;
       actionCycleRef.current += 1;
     };
@@ -107,6 +141,7 @@ export function SqlRolloutDetailView() {
   useEffect(() => {
     loadAttemptRef.current += 1;
     actionCycleRef.current += 1;
+    mutationInFlightRef.current = false;
     setRun(null);
     setNotFound(false);
     setError(null);
@@ -156,6 +191,107 @@ export function SqlRolloutDetailView() {
     void fetchRun();
   }, [fetchRun]);
 
+  // Poll every 3 seconds while any target execution is actively progressing.
+  const hasAnyActiveTarget = useMemo(
+    () =>
+      Boolean(
+        run?.stages?.some((stage) =>
+          stage.targets.some(
+            (tg) =>
+              tg.executionStatus !== undefined &&
+              ACTIVE_EXEC_STATUSES.has(tg.executionStatus),
+          ),
+        ),
+      ),
+    [run],
+  );
+
+  useEffect(() => {
+    if (!validId || !hasAnyActiveTarget) return;
+    let cancelled = false;
+    let timerId: number | null = null;
+    const schedule = () => {
+      timerId = window.setTimeout(async () => {
+        if (cancelled) return;
+        const hidden =
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden";
+        if (hidden || mutationInFlightRef.current) {
+          if (!cancelled) schedule();
+          return;
+        }
+        const pollGen = ++loadAttemptRef.current;
+        try {
+          const fresh = await getSQLRollout(rolloutId);
+          if (
+            !cancelled &&
+            mountedRef.current &&
+            !mutationInFlightRef.current &&
+            pollGen === loadAttemptRef.current
+          ) {
+            setRun((prev) =>
+              prev &&
+              prev.id === fresh.id &&
+              typeof prev.version === "number" &&
+              typeof fresh.version === "number" &&
+              fresh.version < prev.version
+                ? prev
+                : fresh,
+            );
+          }
+        } catch {
+          // Keep polling quietly on transient errors.
+        }
+        if (!cancelled) schedule();
+      }, 3000);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timerId !== null) window.clearTimeout(timerId);
+    };
+  }, [validId, hasAnyActiveTarget, rolloutId]);
+
+  // Fetch child change precheck context for pending-approval stage targets so
+  // reviewers see risk levels & critical findings before approving a stage.
+  const pendingApprovalChildIdsKey = useMemo(() => {
+    if (!run?.stages) return "";
+    const ids: number[] = [];
+    for (const stage of run.stages) {
+      if (
+        stage.allCompiled &&
+        !stage.allApproved &&
+        stage.targets.some((tg) => tg.changeStatus === "pending_approval")
+      ) {
+        for (const tg of stage.targets) {
+          if (tg.changeRequestId > 0) ids.push(tg.changeRequestId);
+        }
+      }
+    }
+    return [...new Set(ids)].sort((a, b) => a - b).join(",");
+  }, [run]);
+
+  useEffect(() => {
+    if (!pendingApprovalChildIdsKey) return;
+    const ids = pendingApprovalChildIdsKey
+      .split(",")
+      .map((s) => Number(s))
+      .filter((n) => Number.isSafeInteger(n) && n > 0);
+    if (ids.length === 0) return;
+    const controller = new AbortController();
+    void Promise.all(
+      ids.map((cid) => getChange(cid, { signal: controller.signal }).catch(() => null)),
+    ).then((results) => {
+      if (controller.signal.aborted || !mountedRef.current) return;
+      const next: Record<number, ChangeRequest> = {};
+      for (const item of results) {
+        if (item) next[item.id] = item;
+      }
+      setChildChangesById((prev) => ({ ...prev, ...next }));
+    });
+    return () => controller.abort();
+  }, [pendingApprovalChildIdsKey]);
+
   if (!validId || notFound) {
     return <NotFound />;
   }
@@ -167,7 +303,8 @@ export function SqlRolloutDetailView() {
   ) {
     if (busyAction !== null) return;
     const cycle = ++actionCycleRef.current;
-    // Supersede any in-flight GET so it cannot overwrite the mutation outcome.
+    // Suspend polling and supersede any in-flight GET so it cannot overwrite the mutation outcome.
+    mutationInFlightRef.current = true;
     const mutationToken = ++loadAttemptRef.current;
     setBusyAction(actionKey);
     setError(null);
@@ -182,6 +319,7 @@ export function SqlRolloutDetailView() {
         return;
       }
       setRun(updated);
+      invalidatePendingApprovals();
       if (successMsg) setFeedback(successMsg);
     } catch (err: unknown) {
       if (!mountedRef.current || cycle !== actionCycleRef.current) return;
@@ -191,8 +329,11 @@ export function SqlRolloutDetailView() {
           : tErrors("unavailable"),
       );
     } finally {
-      if (mountedRef.current && cycle === actionCycleRef.current) {
-        setBusyAction(null);
+      if (cycle === actionCycleRef.current) {
+        mutationInFlightRef.current = false;
+        if (mountedRef.current) {
+          setBusyAction(null);
+        }
       }
     }
   }
@@ -201,6 +342,7 @@ export function SqlRolloutDetailView() {
     if (!run || !stage.stagePlansDigestSha256 || busyAction !== null) return;
     const key = stageStateKey(run.id, stage);
     const cycle = ++actionCycleRef.current;
+    mutationInFlightRef.current = true;
     const mutationToken = ++loadAttemptRef.current;
     setBusyAction(`execute-${stage.stageOrdinal}`);
     setError(null);
@@ -229,6 +371,7 @@ export function SqlRolloutDetailView() {
         return;
       }
       setRun(response.rolloutRun);
+      invalidatePendingApprovals();
       setTotpByKey((prev) => ({ ...prev, [key]: "" }));
       setConfirmCanaryByKey((prev) => ({ ...prev, [key]: false }));
       setFreezeOverrideByKey((prev) => ({ ...prev, [key]: false }));
@@ -247,8 +390,11 @@ export function SqlRolloutDetailView() {
           : tErrors("unavailable"),
       );
     } finally {
-      if (mountedRef.current && cycle === actionCycleRef.current) {
-        setBusyAction(null);
+      if (cycle === actionCycleRef.current) {
+        mutationInFlightRef.current = false;
+        if (mountedRef.current) {
+          setBusyAction(null);
+        }
       }
     }
   }
@@ -259,6 +405,45 @@ export function SqlRolloutDetailView() {
     run?.status === "cancelled";
 
   const stages = run?.stages ?? [];
+  const isCreatorSelf = Boolean(
+    run && currentUserId !== undefined && run.createdByUserId === currentUserId,
+  );
+  const authorshipUnverified = Boolean(
+    run && isAdmin && currentUserId === undefined,
+  );
+  const canAdminApproveStage =
+    isAdmin && !isCreatorSelf && !authorshipUnverified;
+
+  const localizeMode = (mode: string) =>
+    tSqlModes.has(mode) ? tSqlModes(mode) : mode;
+  const localizeExecStatus = (status: string) =>
+    tSqlStatuses.has(status) ? tSqlStatuses(status) : status;
+  const localizeRunStatus = (status: string) => {
+    const key = `status.${status}`;
+    return t.has(key) ? t(key) : status;
+  };
+  const validChangeStatuses = new Set<string>([
+    "draft",
+    "pending_approval",
+    "approved",
+    "executing",
+    "completed",
+    "failed",
+    "rolled_back",
+    "rejected",
+    "cancelled",
+  ]);
+  const validRiskLevels = new Set<string>(["low", "medium", "high", "critical"]);
+
+  async function handleCopyRolloutLink() {
+    if (typeof window === "undefined" || !run) return;
+    const ok = await copyToClipboard(
+      `${window.location.origin}/changes/rollouts/${run.id}`,
+    );
+    if (!ok) return;
+    setCopiedLink(true);
+    window.setTimeout(() => setCopiedLink(false), 2500);
+  }
 
   return (
     <div className="space-y-6" data-testid="sql-rollout-detail">
@@ -315,7 +500,7 @@ export function SqlRolloutDetailView() {
       {run ? (
         <>
           <PageHeader
-            eyebrow={`${run.runKey} · ${run.changeType}`}
+            eyebrow={`${run.runKey} · ${tChanges(`types.${run.changeType}`)}`}
             title={run.title}
             description={run.description || undefined}
           />
@@ -351,13 +536,22 @@ export function SqlRolloutDetailView() {
                   variant={run.status === "failed" ? "destructive" : "secondary"}
                   data-testid="rollout-detail-status"
                 >
-                  {run.status}
+                  {localizeRunStatus(run.status)}
                 </Badge>
+                {validRiskLevels.has(run.riskLevel) ? (
+                  <ChangeRiskBadge riskLevel={run.riskLevel as ChangeRiskLevel} />
+                ) : null}
+                <ChangeTypeBadge changeType={run.changeType} />
                 <Badge variant="outline">
                   {run.sourceKind === "gitops_pr"
                     ? t("sourceGitops")
                     : t("sourceManual")}
                 </Badge>
+                {hasAnyActiveTarget ? (
+                  <Badge variant="secondary" className="text-[10px]">
+                    {t("pollingActive")}
+                  </Badge>
+                ) : null}
                 <span className="font-mono text-xs text-muted-foreground">
                   SHA: {run.sqlSha256.slice(0, 16)}…
                 </span>
@@ -412,9 +606,7 @@ export function SqlRolloutDetailView() {
                     variant="destructive"
                     data-testid="rollout-cancel-button"
                     disabled={busyAction !== null}
-                    onClick={() =>
-                      void runAction("cancel", () => cancelSQLRollout(run.id))
-                    }
+                    onClick={() => setCancelConfirmOpen(true)}
                   >
                     <XCircle className="mr-1 size-3.5" aria-hidden />
                     {t("cancelButton")}
@@ -422,6 +614,65 @@ export function SqlRolloutDetailView() {
                 </div>
               ) : null}
             </div>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+              <span>
+                <span className="font-medium text-foreground">
+                  {t("requesterLabel")}:{" "}
+                </span>
+                {run.createdByDisplayName || `#${run.createdByUserId}`}
+              </span>
+              {run.pipelineName ? (
+                <span>
+                  <span className="font-medium text-foreground">
+                    {t("pipelineLabel")}:{" "}
+                  </span>
+                  {run.pipelineName}
+                </span>
+              ) : null}
+              {run.owningTeamName ? (
+                <span>
+                  <span className="font-medium text-foreground">
+                    {t("owningTeamLabel")}:{" "}
+                  </span>
+                  {run.owningTeamName}
+                </span>
+              ) : null}
+              {run.gitRepo ? (
+                <span className="inline-flex items-center gap-1 font-mono">
+                  <GitBranch className="size-3" aria-hidden />
+                  {run.gitRepo}
+                  {run.gitBranch ? ` (${run.gitBranch})` : ""}
+                  {run.gitCommitSha ? `@${run.gitCommitSha.slice(0, 10)}` : ""}
+                  {run.gitFilePath ? ` · ${run.gitFilePath}` : ""}
+                  {run.gitPrUrl ? (
+                    <a
+                      href={run.gitPrUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="ml-1 inline-flex items-center gap-0.5 font-sans text-primary hover:underline"
+                    >
+                      PR #{run.gitPrNumber ?? ""}
+                      <ExternalLink className="size-3" aria-hidden />
+                    </a>
+                  ) : null}
+                </span>
+              ) : null}
+            </div>
+
+            {run.rollbackPlan ? (
+              <div
+                data-testid="rollout-rollback-plan"
+                className="space-y-1 rounded-md border border-border bg-muted/20 p-3 text-xs"
+              >
+                <p className="font-semibold text-foreground">
+                  {t("rollbackPlanLabel")}
+                </p>
+                <p className="whitespace-pre-wrap font-mono text-muted-foreground">
+                  {run.rollbackPlan}
+                </p>
+              </div>
+            ) : null}
 
             {run.sqlText ? (
               <pre className="max-h-44 overflow-auto rounded-md border border-border bg-muted/40 p-3 font-mono text-xs text-foreground">
@@ -467,13 +718,39 @@ export function SqlRolloutDetailView() {
                 stage.allCompiled &&
                 !stage.allApproved &&
                 hasDraftTargets;
+              const stagePrechecks = stage.targets
+                .map((tg) => childChangesById[tg.changeRequestId]?.latestSqlPrecheck ?? null)
+                .filter((p): p is NonNullable<typeof p> => p !== null);
+              const stageHasCriticalFindings =
+                stagePrechecks.some((p) => p.hasCriticalFindings) ||
+                (stagePrechecks.length === 0 && run.riskLevel === "critical");
+              const totalStageFindings = stagePrechecks.reduce(
+                (acc, p) => acc + p.findingCount,
+                0,
+              );
+              const stageHasMixedChildStates =
+                !stage.allSucceeded &&
+                !hasDraftTargets &&
+                !allTargetsPendingApproval &&
+                !stage.allApproved;
               const canApprove =
                 canOperateStage &&
+                canAdminApproveStage &&
                 busyAction === null &&
                 stage.allCompiled &&
                 !stage.allApproved &&
                 Boolean(stage.stagePlansDigestSha256) &&
-                allTargetsPendingApproval;
+                allTargetsPendingApproval &&
+                (!stageHasCriticalFindings || Boolean(ackCriticalByKey[key]));
+              const executeBlockedReason = !priorStagesSucceeded
+                ? t("executeDisabledPriorStages")
+                : hasActiveExecution
+                  ? t("executeDisabledActiveExecution")
+                  : stage.awaitingCanaryConfirm && !canaryChecked
+                    ? t("executeDisabledCanary")
+                    : stage.touchesProduction && totpValue.trim().length < 6
+                      ? t("executeDisabledTotp")
+                      : null;
               const executeDisabled =
                 !canOperateStage ||
                 busyAction !== null ||
@@ -530,66 +807,98 @@ export function SqlRolloutDetailView() {
                       <thead className="border-b border-border bg-muted/40 text-muted-foreground">
                         <tr>
                           <th className="px-3 py-2 font-medium">#</th>
-                          <th className="px-3 py-2 font-medium">Target</th>
-                          <th className="px-3 py-2 font-medium">Mode</th>
-                          <th className="px-3 py-2 font-medium">Change</th>
-                          <th className="px-3 py-2 font-medium">Execution</th>
+                          <th className="px-3 py-2 font-medium">
+                            {t("columns.target")}
+                          </th>
+                          <th className="px-3 py-2 font-medium">
+                            {t("columns.mode")}
+                          </th>
+                          <th className="px-3 py-2 font-medium">
+                            {t("columns.change")}
+                          </th>
+                          <th className="px-3 py-2 font-medium">
+                            {t("columns.execution")}
+                          </th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border">
-                        {stage.targets.map((target) => (
-                          <tr
-                            key={target.id}
-                            data-testid={`rollout-target-${stage.stageOrdinal}-${target.targetOrdinal}`}
-                          >
-                            <td className="px-3 py-2 font-mono">
-                              {target.targetOrdinal}
-                            </td>
-                            <td className="px-3 py-2 font-mono">
-                              <span className="font-semibold text-foreground">
-                                {target.targetDisplayName ||
-                                  `#${target.targetResourceId}`}
-                              </span>{" "}
-                              · {target.databaseName}
-                              {target.schemaName ? `.${target.schemaName}` : ""}
-                            </td>
-                            <td className="px-3 py-2 font-mono text-muted-foreground">
-                              {target.executionMode}
-                            </td>
-                            <td className="px-3 py-2">
-                              <Link
-                                href={`/changes/${target.changeRequestId}`}
-                                className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
-                              >
-                                {t("openChildChange", {
-                                  key: target.changeKey,
-                                })}
-                                <ExternalLink className="size-3" aria-hidden />
-                              </Link>{" "}
-                              <Badge variant="outline" className="ml-1">
-                                {target.changeStatus}
-                              </Badge>
-                            </td>
-                            <td className="px-3 py-2 font-mono">
-                              {target.executionStatus ? (
-                                <Badge
-                                  variant={
-                                    target.executionStatus === "failed" ||
-                                    target.executionStatus === "unknown"
-                                      ? "destructive"
-                                      : target.executionStatus === "succeeded"
-                                        ? "secondary"
-                                        : "outline"
-                                  }
+                        {stage.targets.map((target) => {
+                          const childPrecheck =
+                            childChangesById[target.changeRequestId]
+                              ?.latestSqlPrecheck ?? null;
+                          return (
+                            <tr
+                              key={target.id}
+                              data-testid={`rollout-target-${stage.stageOrdinal}-${target.targetOrdinal}`}
+                            >
+                              <td className="px-3 py-2 font-mono">
+                                {target.targetOrdinal}
+                              </td>
+                              <td className="px-3 py-2 font-mono">
+                                <span className="font-semibold text-foreground">
+                                  {target.targetDisplayName ||
+                                    `#${target.targetResourceId}`}
+                                </span>{" "}
+                                · {target.databaseName}
+                                {target.schemaName ? `.${target.schemaName}` : ""}
+                                {childPrecheck ? (
+                                  <span className="ml-2 inline-flex items-center gap-1 font-sans">
+                                    <SqlPrecheckRiskBadge
+                                      riskLevel={childPrecheck.riskLevel}
+                                    />
+                                    <span className="text-[11px] text-muted-foreground">
+                                      ({childPrecheck.findingCount})
+                                    </span>
+                                  </span>
+                                ) : null}
+                              </td>
+                              <td className="px-3 py-2 text-muted-foreground">
+                                {localizeMode(target.executionMode)}
+                              </td>
+                              <td className="px-3 py-2">
+                                <Link
+                                  href={`/changes/${target.changeRequestId}`}
+                                  className="inline-flex items-center gap-1 font-mono text-primary hover:underline"
                                 >
-                                  {target.executionStatus}
-                                </Badge>
-                              ) : (
-                                "—"
-                              )}
-                            </td>
-                          </tr>
-                        ))}
+                                  {t("openChildChange", {
+                                    key: target.changeKey,
+                                  })}
+                                  <ExternalLink className="size-3" aria-hidden />
+                                </Link>{" "}
+                                {validChangeStatuses.has(target.changeStatus) ? (
+                                  <ChangeStatusBadge
+                                    status={
+                                      target.changeStatus as ChangeRequestStatus
+                                    }
+                                    className="ml-1"
+                                  />
+                                ) : (
+                                  <Badge variant="outline" className="ml-1">
+                                    {target.changeStatus}
+                                  </Badge>
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                {target.executionStatus ? (
+                                  <Badge
+                                    variant={
+                                      target.executionStatus === "failed" ||
+                                      target.executionStatus === "unknown"
+                                        ? "destructive"
+                                        : target.executionStatus === "succeeded"
+                                          ? "secondary"
+                                          : "outline"
+                                    }
+                                  >
+                                    {localizeExecStatus(target.executionStatus)}
+                                  </Badge>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -648,74 +957,161 @@ export function SqlRolloutDetailView() {
                         </Button>
                       </div>
 
+                      {stageHasMixedChildStates ? (
+                        <div
+                          role="status"
+                          data-testid={`rollout-stage-mixed-state-${stage.stageOrdinal}`}
+                          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                        >
+                          <AlertTriangle
+                            className="mt-0.5 size-3.5 shrink-0"
+                            aria-hidden
+                          />
+                          <span>{t("mixedChildStatesNotice")}</span>
+                        </div>
+                      ) : null}
+
                       {stage.allCompiled &&
                       !stage.allApproved &&
                       stage.stagePlansDigestSha256 &&
                       allTargetsPendingApproval ? (
-                        <div className="space-y-2 border-t border-border pt-3">
-                          <label className="flex items-center gap-2 text-xs text-foreground">
-                            <input
-                              type="checkbox"
-                              checked={Boolean(ackCriticalByKey[key])}
-                              onChange={(e) =>
-                                setAckCriticalByKey((prev) => ({
-                                  ...prev,
-                                  [key]: e.target.checked,
-                                }))
-                              }
-                              className="accent-primary"
-                            />
-                            <span>{t("ackCriticalLabel")}</span>
-                          </label>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Input
-                              value={approveCommentByKey[key] ?? ""}
-                              onChange={(e) =>
-                                setApproveCommentByKey((prev) => ({
-                                  ...prev,
-                                  [key]: e.target.value,
-                                }))
-                              }
-                              placeholder={t("approvalCommentPlaceholder")}
-                              className="h-8 max-w-xs text-xs"
-                            />
-                            <Button
-                              type="button"
-                              size="sm"
-                              data-testid={`rollout-stage-approve-${stage.stageOrdinal}`}
-                              disabled={!canApprove}
-                              onClick={() =>
-                                void runAction(
-                                  `approve-${stage.stageOrdinal}`,
-                                  () =>
-                                    approveSQLRolloutStage(
-                                      run.id,
-                                      stage.stageOrdinal,
-                                      {
-                                        expectedStagePlansDigestSha256:
-                                          stage.stagePlansDigestSha256!,
-                                        acknowledgeCriticalRisk: Boolean(
-                                          ackCriticalByKey[key],
-                                        ),
-                                        ...(approveCommentByKey[key]?.trim()
-                                          ? {
-                                              comment:
-                                                approveCommentByKey[key].trim(),
-                                            }
-                                          : {}),
-                                      },
-                                    ),
-                                  t("stageApproved", {
-                                    ordinal: stage.stageOrdinal,
-                                  }),
-                                )
-                              }
+                        <div className="space-y-2.5 border-t border-border pt-3">
+                          {stagePrechecks.length > 0 ? (
+                            <div
+                              data-testid={`rollout-stage-precheck-summary-${stage.stageOrdinal}`}
+                              className="flex flex-wrap items-center gap-2 rounded-md border border-border bg-muted/20 px-2.5 py-2 text-xs"
                             >
-                              {busyAction === `approve-${stage.stageOrdinal}`
-                                ? t("approving")
-                                : t("approveStage")}
-                            </Button>
-                          </div>
+                              <span className="font-medium text-foreground">
+                                {t("stagePrecheckSummary", {
+                                  checked: stagePrechecks.length,
+                                  total: stage.targets.length,
+                                  findings: totalStageFindings,
+                                })}
+                              </span>
+                            </div>
+                          ) : null}
+
+                          {canAdminApproveStage ? (
+                            <>
+                              {stageHasCriticalFindings ? (
+                                <label
+                                  data-testid={`rollout-stage-ack-critical-${stage.stageOrdinal}`}
+                                  className="flex items-start gap-2 rounded-md border border-rose-500/45 bg-rose-500/10 px-2.5 py-2 text-xs font-medium text-rose-900 dark:text-rose-200"
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(ackCriticalByKey[key])}
+                                    onChange={(e) =>
+                                      setAckCriticalByKey((prev) => ({
+                                        ...prev,
+                                        [key]: e.target.checked,
+                                      }))
+                                    }
+                                    className="mt-0.5 accent-primary"
+                                  />
+                                  <AlertOctagon
+                                    className="mt-0.5 size-3.5 shrink-0"
+                                    aria-hidden
+                                  />
+                                  <span>{t("ackCriticalLabel")}</span>
+                                </label>
+                              ) : null}
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Input
+                                  value={approveCommentByKey[key] ?? ""}
+                                  onChange={(e) =>
+                                    setApproveCommentByKey((prev) => ({
+                                      ...prev,
+                                      [key]: e.target.value,
+                                    }))
+                                  }
+                                  placeholder={t("approvalCommentPlaceholder")}
+                                  className="h-8 max-w-xs text-xs"
+                                />
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  data-testid={`rollout-stage-approve-${stage.stageOrdinal}`}
+                                  disabled={!canApprove}
+                                  onClick={() =>
+                                    void runAction(
+                                      `approve-${stage.stageOrdinal}`,
+                                      () =>
+                                        approveSQLRolloutStage(
+                                          run.id,
+                                          stage.stageOrdinal,
+                                          {
+                                            expectedStagePlansDigestSha256:
+                                              stage.stagePlansDigestSha256!,
+                                            ...(stageHasCriticalFindings
+                                              ? {
+                                                  acknowledgeCriticalRisk:
+                                                    Boolean(
+                                                      ackCriticalByKey[key],
+                                                    ),
+                                                }
+                                              : {}),
+                                            ...(approveCommentByKey[key]?.trim()
+                                              ? {
+                                                  comment:
+                                                    approveCommentByKey[
+                                                      key
+                                                    ].trim(),
+                                                }
+                                              : {}),
+                                          },
+                                        ),
+                                      t("stageApproved", {
+                                        ordinal: stage.stageOrdinal,
+                                      }),
+                                    )
+                                  }
+                                >
+                                  {busyAction ===
+                                  `approve-${stage.stageOrdinal}`
+                                    ? t("approving")
+                                    : t("approveStage")}
+                                </Button>
+                              </div>
+                            </>
+                          ) : (
+                            <div
+                              role="status"
+                              data-testid={`rollout-stage-sod-notice-${stage.stageOrdinal}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                            >
+                              <span className="flex items-center gap-1.5">
+                                <ShieldAlert
+                                  className="size-3.5 shrink-0"
+                                  aria-hidden
+                                />
+                                {isCreatorSelf
+                                  ? t("sodSelfApproveNotice")
+                                  : authorshipUnverified
+                                    ? t("sodAuthorshipUnverifiedNotice")
+                                    : t("adminOnlyApproveNotice")}
+                              </span>
+                              <Button
+                                type="button"
+                                size="xs"
+                                variant="outline"
+                                data-testid={`rollout-stage-copy-link-${stage.stageOrdinal}`}
+                                onClick={() => void handleCopyRolloutLink()}
+                              >
+                                {copiedLink ? (
+                                  <Check
+                                    className="mr-1 size-3 text-emerald-600"
+                                    aria-hidden
+                                  />
+                                ) : (
+                                  <Copy className="mr-1 size-3" aria-hidden />
+                                )}
+                                {copiedLink
+                                  ? t("copiedRolloutLink")
+                                  : t("copyRolloutLink")}
+                              </Button>
+                            </div>
+                          )}
                         </div>
                       ) : null}
 
@@ -793,17 +1189,25 @@ export function SqlRolloutDetailView() {
                             </div>
                           ) : null}
 
-                          <Button
-                            type="button"
-                            size="sm"
-                            data-testid={`rollout-stage-execute-${stage.stageOrdinal}`}
-                            disabled={executeDisabled}
-                            onClick={() => void handleExecuteNext(stage)}
-                          >
-                            {busyAction === `execute-${stage.stageOrdinal}`
-                              ? t("executing")
-                              : t("executeNext")}
-                          </Button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <Button
+                              type="button"
+                              size="sm"
+                              data-testid={`rollout-stage-execute-${stage.stageOrdinal}`}
+                              disabled={executeDisabled}
+                              title={executeBlockedReason ?? undefined}
+                              onClick={() => void handleExecuteNext(stage)}
+                            >
+                              {busyAction === `execute-${stage.stageOrdinal}`
+                                ? t("executing")
+                                : t("executeNext")}
+                            </Button>
+                            {executeDisabled && executeBlockedReason ? (
+                              <span className="text-xs text-muted-foreground">
+                                {executeBlockedReason}
+                              </span>
+                            ) : null}
+                          </div>
                         </div>
                       ) : null}
                     </div>
@@ -812,6 +1216,44 @@ export function SqlRolloutDetailView() {
               );
             })}
           </div>
+
+          <Dialog
+            open={cancelConfirmOpen}
+            onOpenChange={(open) => {
+              if (!open && busyAction !== "cancel") setCancelConfirmOpen(false);
+            }}
+          >
+            <DialogContent data-testid="rollout-cancel-confirm-dialog">
+              <DialogHeader>
+                <DialogTitle>{t("cancelConfirmTitle")}</DialogTitle>
+                <DialogDescription>
+                  {t("cancelConfirmDescription", { key: run.runKey })}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busyAction === "cancel"}
+                  onClick={() => setCancelConfirmOpen(false)}
+                >
+                  {t("cancel")}
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  data-testid="rollout-cancel-confirm-submit"
+                  disabled={busyAction !== null}
+                  onClick={() => {
+                    setCancelConfirmOpen(false);
+                    void runAction("cancel", () => cancelSQLRollout(run.id));
+                  }}
+                >
+                  {t("cancelButton")}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </>
       ) : null}
     </div>

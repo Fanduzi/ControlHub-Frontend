@@ -534,7 +534,9 @@ describe("v1.11.0 Wave 3 Query Workbench Upgrades", () => {
         />
       </IntlProvider>,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("query_timeout");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      enMessages.queryWorkbench.error.query_timeout,
+    );
     expect(screen.getByRole("alert")).not.toHaveTextContent("Raw backend detail");
 
     // Unknown backend error codes are mapped via executeErrorCopyCode -> "unavailable".
@@ -559,7 +561,9 @@ describe("v1.11.0 Wave 3 Query Workbench Upgrades", () => {
         />
       </IntlProvider>,
     );
-    expect(screen.getByRole("alert")).toHaveTextContent("unavailable");
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      enMessages.queryWorkbench.error.unavailable,
+    );
     expect(screen.getByRole("alert")).not.toHaveTextContent("brand_new_backend_code");
   });
 

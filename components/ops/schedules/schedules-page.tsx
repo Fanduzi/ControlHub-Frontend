@@ -115,6 +115,10 @@ export function SchedulesPage() {
     () => refsQuery.data?.owners ?? [],
     [refsQuery.data?.owners],
   );
+  const ownerNameMap = useMemo(
+    () => new Map(owners.map((owner) => [owner.id, owner.name])),
+    [owners],
+  );
   const envTierById = useMemo(() => {
     const map = new Map<number, string>();
     for (const env of environments) {
@@ -480,6 +484,11 @@ export function SchedulesPage() {
                     key={job.id}
                     job={job}
                     locale={locale}
+                    ownerName={
+                      job.scopeOwnerId
+                        ? ownerNameMap.get(job.scopeOwnerId)
+                        : undefined
+                    }
                     isBusy={busyJobId === job.id}
                     canEditJob={
                       canMutate &&
