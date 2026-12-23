@@ -21,6 +21,7 @@ import {
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { consumeDataExportDraft } from "@/lib/data-export-draft";
 import Link from "@/lib/link";
+import { useSearchParams } from "@/lib/router";
 import { ApiError } from "@/services/api-client";
 import { getDataExport, listDataExports } from "@/services/data-exports";
 import { getQueryTargets } from "@/services/query-targets";
@@ -66,15 +67,27 @@ export function DataExportsConsole() {
   const t = useTranslations("dataExports");
   const tErrors = useTranslations("errors");
   const tPagination = useTranslations("pagination");
+  const searchParams = useSearchParams();
   const { identity, loading: sessionLoading } = useOperatorSession();
 
   const isAdmin = !sessionLoading && identity?.role === "admin";
   const isViewer = !sessionLoading && identity?.role === "viewer";
   const canSubmit = !sessionLoading && isWriterRole(identity?.role);
 
+  const initialUrlStatus = searchParams.get("status");
+  const resolvedUrlStatus =
+    initialUrlStatus &&
+    (STATUS_FILTER_OPTIONS as readonly string[]).includes(initialUrlStatus)
+      ? initialUrlStatus
+      : "all";
+
   const [targets, setTargets] = useState<QueryTarget[]>([]);
   const [targetsLoaded, setTargetsLoaded] = useState(false);
   const [items, setItems] = useState<DataExportTicket[]>([]);
+  const [serverPendingCount, setServerPendingCount] = useState<number | null>(
+    null,
+  );
+  const [serverReadyCount, setServerReadyCount] = useState<number | null>(null);
   const [pagination, setPagination] = useState<PageInfo>({
     page: 1,
     pageSize: PAGE_SIZE,
@@ -83,7 +96,16 @@ export function DataExportsConsole() {
     hasNextPage: false,
     hasPreviousPage: false,
   });
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string>(resolvedUrlStatus);
+  useEffect(() => {
+    if (
+      initialUrlStatus &&
+      (STATUS_FILTER_OPTIONS as readonly string[]).includes(initialUrlStatus)
+    ) {
+      setStatusFilter(initialUrlStatus);
+      setPage(1);
+    }
+  }, [initialUrlStatus]);
   const [targetFilter, setTargetFilter] = useState<string>("all");
   const [mineOnly, setMineOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -308,13 +330,64 @@ export function DataExportsConsole() {
     };
   }, [selectedId, selectedStatus, fetchDetailForActive, triggerListRefresh]);
 
+  // Server-backed KPI counts so pending/ready cards never undercount when
+  // matching tickets sit on page 2+.
+  useEffect(() => {
+    const controller = new AbortController();
+    const targetResId =
+      targetFilter !== "all" ? Number(targetFilter) : undefined;
+    const mine = mineOnly ? true : undefined;
+    void Promise.all([
+      listDataExports({
+        status: "pending_approval",
+        targetResourceId: targetResId,
+        mine,
+        page: 1,
+        pageSize: 1,
+        signal: controller.signal,
+      }).catch(() => null),
+      listDataExports({
+        status: "ready",
+        targetResourceId: targetResId,
+        mine,
+        page: 1,
+        pageSize: 1,
+        signal: controller.signal,
+      }).catch(() => null),
+    ]).then(([pendingRes, readyRes]) => {
+      if (controller.signal.aborted) return;
+      if (pendingRes?.pagination) {
+        setServerPendingCount(pendingRes.pagination.totalItems);
+      }
+      if (readyRes?.pagination) {
+        setServerReadyCount(readyRes.pagination.totalItems);
+      }
+    });
+    return () => controller.abort();
+  }, [targetFilter, mineOnly, listRefreshTick]);
+
+  const sortedItems = useMemo(() => {
+    if (statusFilter !== "all") return items;
+    const priority = (status: DataExportStatus): number => {
+      if (status === "pending_approval") return 0;
+      if (status === "ready") return 1;
+      if (status === "approved" || status === "running") return 2;
+      return 3;
+    };
+    return [...items].sort((a, b) => priority(a.status) - priority(b.status));
+  }, [items, statusFilter]);
+
   const pendingCount = useMemo(
-    () => items.filter((item) => item.status === "pending_approval").length,
-    [items],
+    () =>
+      serverPendingCount ??
+      items.filter((item) => item.status === "pending_approval").length,
+    [serverPendingCount, items],
   );
   const readyCount = useMemo(
-    () => items.filter((item) => item.status === "ready").length,
-    [items],
+    () =>
+      serverReadyCount ??
+      items.filter((item) => item.status === "ready").length,
+    [serverReadyCount, items],
   );
 
   function handleCloseDrawer(nextOpen: boolean) {
@@ -607,7 +680,7 @@ export function DataExportsConsole() {
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
-              {items.map((ticket) => {
+              {sortedItems.map((ticket) => {
                 const isProd = ticket.targetTier === "production";
                 return (
                   <tr

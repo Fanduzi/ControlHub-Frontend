@@ -94,11 +94,62 @@ function isSQLSchemaDiffTarget(target: QueryTarget): boolean {
   );
 }
 
+function pgConnectionDatabasesForTarget(target?: QueryTarget): string[] {
+  if (!target) return [];
+  const list: string[] = [];
+  const seen = new Set<string>();
+  for (const conn of target.connections ?? []) {
+    const db = conn.database.trim();
+    if (db && !seen.has(db)) {
+      seen.add(db);
+      list.push(db);
+    }
+  }
+  const ctxDb = target.connectionContext.database?.trim();
+  if (ctxDb && !seen.has(ctxDb)) {
+    seen.add(ctxDb);
+    list.push(ctxDb);
+  }
+  return list;
+}
+
 function defaultDatabaseForTarget(target?: QueryTarget): string {
   if (!target) return "";
+  const defaultConn = target.connections?.find(
+    (c) => c.isDefault && c.database.trim() !== "",
+  );
+  if (defaultConn) return defaultConn.database.trim();
   const firstNamed = target.connections?.find((c) => c.database.trim() !== "");
-  if (firstNamed) return firstNamed.database;
+  if (firstNamed) return firstNamed.database.trim();
+  const ctxDb = target.connectionContext.database?.trim();
+  if (ctxDb) return ctxDb;
   return "";
+}
+
+function formatSchemaDiffApiError(
+  tErrors: ReturnType<typeof useTranslations>,
+  err: unknown,
+): string {
+  if (!(err instanceof ApiError)) {
+    return tErrors("unavailable");
+  }
+  const base = controlledErrorCopy(tErrors, err);
+  const rawDetail = (err.message ?? "").trim();
+  const isGenericDetail =
+    !rawDetail ||
+    rawDetail.toLowerCase() === "validation failed" ||
+    rawDetail.toLowerCase() === "schema validation failed" ||
+    rawDetail.toLowerCase() === "bad request" ||
+    rawDetail === base;
+  if (
+    (err.code === "validation_failed" ||
+      err.code === "schema_validation_failed" ||
+      err.code === "schema_diff_engine_mismatch") &&
+    !isGenericDetail
+  ) {
+    return `${base} (${rawDetail})`;
+  }
+  return base;
 }
 
 function defaultSchemaForTarget(target?: QueryTarget, dbName?: string): string {
@@ -217,6 +268,16 @@ export function SchemaDiffWorkbench() {
 
   const diffAttemptRef = useRef(0);
   const mountedRef = useRef(true);
+  const createdDraftRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (createdDraft) {
+      createdDraftRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "nearest",
+      });
+    }
+  }, [createdDraft]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -245,17 +306,28 @@ export function SchemaDiffWorkbench() {
         setTargets(sortedTargets);
         setTeams(teamsRes.items);
         if (sortedTargets.length > 0) {
-          const src = sortedTargets[0];
-          const sameEngineReady = sortedTargets.find(
-            (candidate) =>
-              candidate.resourceId !== src.resourceId &&
-              candidate.readiness === "ready" &&
-              candidate.connectionContext.engine.toLowerCase() ===
-                src.connectionContext.engine.toLowerCase(),
-          );
-          const dst =
-            sameEngineReady ??
-            (sortedTargets.length > 1 ? sortedTargets[1] : sortedTargets[0]);
+          // Prefer a ready same-engine pair (avoid cross-engine defaults like PG vs TiDB).
+          let src = sortedTargets[0];
+          let dst = sortedTargets[0];
+          let foundPeer = false;
+          for (const candidateSrc of sortedTargets) {
+            const peer = sortedTargets.find(
+              (candidateDst) =>
+                candidateDst.resourceId !== candidateSrc.resourceId &&
+                candidateDst.connectionContext.engine.toLowerCase() ===
+                  candidateSrc.connectionContext.engine.toLowerCase(),
+            );
+            if (peer) {
+              src = candidateSrc;
+              dst = peer;
+              foundPeer = true;
+              break;
+            }
+          }
+          if (!foundPeer) {
+            src = sortedTargets[0];
+            dst = sortedTargets[0];
+          }
           const srcDb = defaultDatabaseForTarget(src);
           const dstDb = defaultDatabaseForTarget(dst);
           setSourceTargetId(src.resourceId);
@@ -321,24 +393,38 @@ export function SchemaDiffWorkbench() {
     [targetSchemaState, targetSchemaKey],
   );
 
-  // Live database dropdown suggestions for Source target (keyed by targetId)
+  // Live database dropdown suggestions for Source target (keyed by targetId).
+  // PostgreSQL targets enumerate databases via target.connections / connectionContext
+  // rather than calling /schema/databases without a database selector.
   useEffect(() => {
     if (!canRunDiff || !sourceTargetId) {
       setSourceDbState({ targetId: 0, items: [] });
+      return;
+    }
+    if (sourceIsPG) {
+      const pgDbs = pgConnectionDatabasesForTarget(sourceTarget);
+      setSourceDbState({ targetId: sourceTargetId, items: pgDbs });
+      const preferredPgDb = defaultDatabaseForTarget(sourceTarget) || pgDbs[0] || "";
+      if (preferredPgDb) {
+        setSourceDatabase((cur) => (cur.trim() ? cur : preferredPgDb));
+      }
       return;
     }
     setSourceDbState({ targetId: sourceTargetId, items: [] });
     const controller = new AbortController();
     void getSchemaDatabases(sourceTargetId, {
       page: 1,
-      pageSize: 100,
+      pageSize: 50,
       signal: controller.signal,
     })
       .then((res) => {
         if (controller.signal.aborted) return;
-        const names = (res.items ?? []).map((item) => item.name);
+        const rawItems = res.items ?? [];
+        const names = rawItems.map((item) => item.name);
+        const preferred =
+          rawItems.find((item) => item.isDefault)?.name ?? names[0] ?? "";
         setSourceDbState({ targetId: sourceTargetId, items: names });
-        setSourceDatabase((cur) => (cur.trim() ? cur : (names[0] ?? "")));
+        setSourceDatabase((cur) => (cur.trim() ? cur : preferred));
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -346,26 +432,38 @@ export function SchemaDiffWorkbench() {
         }
       });
     return () => controller.abort();
-  }, [canRunDiff, sourceTargetId]);
+  }, [canRunDiff, sourceTargetId, sourceIsPG, sourceTarget]);
 
-  // Live database dropdown suggestions for Target target (keyed by targetId)
+  // Live database dropdown suggestions for Target target (keyed by targetId).
   useEffect(() => {
     if (!canRunDiff || !targetTargetId) {
       setTargetDbState({ targetId: 0, items: [] });
+      return;
+    }
+    if (targetIsPG) {
+      const pgDbs = pgConnectionDatabasesForTarget(targetTarget);
+      setTargetDbState({ targetId: targetTargetId, items: pgDbs });
+      const preferredPgDb = defaultDatabaseForTarget(targetTarget) || pgDbs[0] || "";
+      if (preferredPgDb) {
+        setTargetDatabase((cur) => (cur.trim() ? cur : preferredPgDb));
+      }
       return;
     }
     setTargetDbState({ targetId: targetTargetId, items: [] });
     const controller = new AbortController();
     void getSchemaDatabases(targetTargetId, {
       page: 1,
-      pageSize: 100,
+      pageSize: 50,
       signal: controller.signal,
     })
       .then((res) => {
         if (controller.signal.aborted) return;
-        const names = (res.items ?? []).map((item) => item.name);
+        const rawItems = res.items ?? [];
+        const names = rawItems.map((item) => item.name);
+        const preferred =
+          rawItems.find((item) => item.isDefault)?.name ?? names[0] ?? "";
         setTargetDbState({ targetId: targetTargetId, items: names });
-        setTargetDatabase((cur) => (cur.trim() ? cur : (names[0] ?? "")));
+        setTargetDatabase((cur) => (cur.trim() ? cur : preferred));
       })
       .catch(() => {
         if (!controller.signal.aborted) {
@@ -373,7 +471,7 @@ export function SchemaDiffWorkbench() {
         }
       });
     return () => controller.abort();
-  }, [canRunDiff, targetTargetId]);
+  }, [canRunDiff, targetTargetId, targetIsPG, targetTarget]);
 
   // Live PG schema suggestions for Source (keyed by targetId:database)
   useEffect(() => {
@@ -613,11 +711,7 @@ export function SchemaDiffWorkbench() {
       setDiffResult(null);
       setDiffScopePrefix("");
       setDiffScopeTables([]);
-      setDiffError(
-        err instanceof ApiError
-          ? controlledErrorCopy(tErrors, err)
-          : tErrors("unavailable"),
-      );
+      setDiffError(formatSchemaDiffApiError(tErrors, err));
     } finally {
       if (mountedRef.current && attempt === diffAttemptRef.current) {
         setDiffLoading(false);
@@ -757,11 +851,7 @@ export function SchemaDiffWorkbench() {
         setDraftSnapshot(null);
         setStaleHint(true);
       }
-      setDraftError(
-        err instanceof ApiError
-          ? controlledErrorCopy(tErrors, err)
-          : tErrors("unavailable"),
-      );
+      setDraftError(formatSchemaDiffApiError(tErrors, err));
     } finally {
       if (mountedRef.current) {
         setDraftSubmitting(false);
@@ -837,7 +927,7 @@ export function SchemaDiffWorkbench() {
         {bootLoading ? (
           <div className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
             <Loader2 className="size-4 animate-spin" aria-hidden />
-            {t("runningDiff")}
+            {t("loadingTargets")}
           </div>
         ) : targets.length === 0 ? (
           <EmptyState
@@ -1224,14 +1314,27 @@ export function SchemaDiffWorkbench() {
 
       {createdDraft ? (
         <div
+          ref={createdDraftRef}
           role="status"
           data-testid="schema-diff-draft-created"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 dark:text-emerald-200"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border-2 border-emerald-500/50 bg-emerald-500/10 px-4 py-3 text-sm text-emerald-900 shadow-xs dark:text-emerald-200"
         >
-          <span className="inline-flex items-center gap-2 font-medium">
+          <div className="flex flex-wrap items-center gap-2">
             <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-            {t("draftCreated", { key: createdDraft.change.changeKey })}
-          </span>
+            <span className="font-medium">
+              {t("draftCreated", { key: createdDraft.change.changeKey })}
+            </span>
+            {createdDraft.precheck?.riskLevel ? (
+              <span className="rounded border border-emerald-600/35 bg-background/80 px-1.5 py-0.5 text-xs font-medium text-foreground">
+                {t("draftRiskLabel")}: {tRisks(createdDraft.precheck.riskLevel)}
+              </span>
+            ) : null}
+            {createdDraft.suggestedExecutionMode ? (
+              <span className="rounded border border-emerald-600/35 bg-background/80 px-1.5 py-0.5 font-mono text-xs text-foreground">
+                {createdDraft.suggestedExecutionMode}
+              </span>
+            ) : null}
+          </div>
           <Link
             href={`/changes/${createdDraft.change.id}`}
             className="inline-flex items-center gap-1 rounded-md border border-emerald-600/40 bg-background px-3 py-1 text-xs font-medium text-foreground hover:bg-accent"
@@ -1490,6 +1593,7 @@ export function SchemaDiffWorkbench() {
                         statements={
                           statementsByTable.get(activeTableDiff.tableName) ?? []
                         }
+                        includeDestructive={diffResult.includeDestructive}
                         canCreateDraft={canRunDiff && !diffLoading}
                         truncated={diffResult.truncated}
                         onCreateAtomicDraft={openAtomicDraftModal}
@@ -1513,6 +1617,7 @@ export function SchemaDiffWorkbench() {
                         key={`repair-all-${td.tableName}-${diffResult.diffSha256}`}
                         tableDiff={td}
                         statements={statementsByTable.get(td.tableName) ?? []}
+                        includeDestructive={diffResult.includeDestructive}
                         canCreateDraft={canRunDiff && !diffLoading}
                         truncated={diffResult.truncated}
                         onCreateAtomicDraft={openAtomicDraftModal}
@@ -1552,6 +1657,29 @@ export function SchemaDiffWorkbench() {
                   {draftError}
                 </div>
               ) : null}
+              <div
+                data-testid="schema-diff-draft-target-summary"
+                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs"
+              >
+                <span className="font-semibold text-foreground">
+                  {t("draftTargetSummaryLabel")}:
+                </span>
+                <span className="font-medium text-foreground">
+                  {draftSnapshot.diff.target.displayName ||
+                    `#${draftSnapshot.diff.target.targetResourceId}`}
+                </span>
+                {targetTarget?.connectionContext.environment ? (
+                  <span className="rounded border border-border bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground">
+                    {targetTarget.connectionContext.environment}
+                  </span>
+                ) : null}
+                <span className="font-mono text-muted-foreground">
+                  {draftSnapshot.diff.target.database}
+                  {draftSnapshot.diff.target.schema
+                    ? `.${draftSnapshot.diff.target.schema}`
+                    : ""}
+                </span>
+              </div>
               <pre className="max-h-40 overflow-auto rounded-md border border-border bg-muted/40 p-2.5 font-mono text-xs">
                 <code>
                   {draftSnapshot.kind === "combined"
@@ -1577,8 +1705,11 @@ export function SchemaDiffWorkbench() {
               </label>
               <label className="block space-y-1 text-xs font-medium">
                 <span>{t("draftRollbackLabel")}</span>
-                <Input
+                <Textarea
+                  rows={2}
+                  data-testid="schema-diff-draft-rollback"
                   value={draftRollbackPlan}
+                  placeholder={t("draftRollbackPlaceholder")}
                   onChange={(e) => setDraftRollbackPlan(e.target.value)}
                 />
               </label>

@@ -151,9 +151,7 @@ export function SplitWorksheetPane({
             role="alert"
             className="rounded-md border border-destructive/30 bg-destructive/5 px-2.5 py-1.5 text-xs text-destructive"
           >
-            {t("split.errorStatus", {
-              code: executeErrorCopyCode(secondaryWorksheet.error.code),
-            })}
+            {t(`error.${executeErrorCopyCode(secondaryWorksheet.error.code)}`)}
           </p>
         ) : normalizedResult && !normalizedResult.ok ? (
           <div

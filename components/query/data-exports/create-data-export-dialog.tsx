@@ -32,11 +32,25 @@ import type {
 } from "@/types/data-export";
 import type { QueryTarget } from "@/types/query-target";
 
-const SUPPORTED_EXPORT_ENGINES = new Set(["mysql", "tidb", "postgresql"]);
+const SUPPORTED_EXPORT_ENGINES = new Set([
+  "mysql",
+  "mariadb",
+  "percona",
+  "tidb",
+  "postgresql",
+]);
+
+export function isSqlExportSupportedEngine(
+  engine: string | null | undefined,
+): boolean {
+  return SUPPORTED_EXPORT_ENGINES.has((engine ?? "").trim().toLowerCase());
+}
 
 export function isDataExportTargetEligible(target: QueryTarget): boolean {
-  const engine = target.connectionContext.engine.toLowerCase();
-  return SUPPORTED_EXPORT_ENGINES.has(engine) && target.readiness === "ready";
+  return (
+    isSqlExportSupportedEngine(target.connectionContext.engine) &&
+    target.readiness === "ready"
+  );
 }
 
 export function formatTargetOptionLabel(target: QueryTarget): string {
@@ -340,7 +354,7 @@ export function CreateDataExportDialog({
       parsedMaxDownloads < 1 ||
       parsedMaxDownloads > 5
     ) {
-      setErrorMessage(t("create.maxDownloadsLabel"));
+      setErrorMessage(t("create.validationMaxDownloadsRange"));
       return;
     }
     if (
@@ -348,7 +362,7 @@ export function CreateDataExportDialog({
       parsedTtlHours < 1 ||
       parsedTtlHours > 72
     ) {
-      setErrorMessage(t("create.ttlLabel"));
+      setErrorMessage(t("create.validationTtlHoursRange"));
       return;
     }
 

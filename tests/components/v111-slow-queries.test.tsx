@@ -441,7 +441,26 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
             fullScanCount: 0,
             sharedBlksRead: 1200,
             sharedBlksHit: 400,
-            latencySharePct: 100,
+            latencySharePct: 40,
+            riskTags: ["low_cache_hit_ratio"],
+            counterResetDetected: false,
+          },
+          {
+            schemaName: "public",
+            digest: "9876543210",
+            digestText: "SELECT * FROM orders WHERE customer_id = $1",
+            textUnavailable: false,
+            countStar: 80,
+            totalLatencyMs: 1350,
+            avgLatencyMs: 16.9,
+            maxLatencyMs: 90,
+            rowsExamined: 0,
+            rowsSent: 80,
+            createdTmpDiskTables: 0,
+            fullScanCount: 0,
+            sharedBlksRead: 1600,
+            sharedBlksHit: 400,
+            latencySharePct: 60,
             riskTags: ["low_cache_hit_ratio"],
             counterResetDetected: false,
           },
@@ -453,8 +472,18 @@ describe("v1.11.0 Wave 2 — DBDiagSlowQueriesTab", () => {
       overview: pgOverview,
       canDraftIndex: true,
     });
+    // Row with unavailable digest text disables both Analyze and Draft Index actions with tooltip
+    const unavailableDraftBtn = await screen.findByTestId(
+      "slow-query-draft-index-btn-1234567890",
+    );
+    expect(unavailableDraftBtn).toBeDisabled();
+    expect(
+      screen.getByTestId("slow-query-workbench-btn-1234567890"),
+    ).toBeDisabled();
+
+    // Row with real digest text opens PG index draft dialog with schema prefilled
     await user.click(
-      await screen.findByTestId("slow-query-draft-index-btn-1234567890"),
+      await screen.findByTestId("slow-query-draft-index-btn-9876543210"),
     );
     expect(screen.getByTestId("slow-idx-schema-input")).toHaveValue("public");
     expect(screen.getByTestId("slow-idx-sql-input")).toHaveValue("");

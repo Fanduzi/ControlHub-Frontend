@@ -46,10 +46,11 @@ import type { Resource } from "@/types/resource";
 import type { Environment } from "@/types/settings";
 import type { TeamSummary } from "@/types/team";
 import {
+  getBrowserTimeZoneLabel,
   getGovernanceWindowState,
   GovernanceWindowKindBadge,
-  isoToUtcDateTimeInput,
-  utcDateTimeInputToIso,
+  isoToLocalDateTimeInput,
+  localDateTimeInputToIso,
 } from "./change-badges";
 
 const DURATION_PRESETS_HOURS = [2, 8, 24, 72] as const;
@@ -91,11 +92,13 @@ export function GovernanceWindowsPanel({
   const [scopeEnvironmentId, setScopeEnvironmentId] = useState("");
   const [teamId, setTeamId] = useState("");
   const [resourceId, setResourceId] = useState("");
-  const [startsAtUtc, setStartsAtUtc] = useState("");
-  const [endsAtUtc, setEndsAtUtc] = useState("");
+  const [startsAtLocal, setStartsAtLocal] = useState("");
+  const [endsAtLocal, setEndsAtLocal] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cancellingId, setCancellingId] = useState<number | null>(null);
+  const [cancelConfirmTarget, setCancelConfirmTarget] =
+    useState<GovernanceWindow | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
 
@@ -136,8 +139,8 @@ export function GovernanceWindowsPanel({
     const now = new Date();
     const start = new Date(now.getTime() - 60 * 1000);
     const end = new Date(now.getTime() + hours * 60 * 60 * 1000);
-    setStartsAtUtc(isoToUtcDateTimeInput(start.toISOString()));
-    setEndsAtUtc(isoToUtcDateTimeInput(end.toISOString()));
+    setStartsAtLocal(isoToLocalDateTimeInput(start.toISOString()));
+    setEndsAtLocal(isoToLocalDateTimeInput(end.toISOString()));
   }
 
   function openCreateDialog() {
@@ -173,8 +176,8 @@ export function GovernanceWindowsPanel({
       setFormError(t("validation.nameRequired"));
       return;
     }
-    const startIso = utcDateTimeInputToIso(startsAtUtc);
-    const endIso = utcDateTimeInputToIso(endsAtUtc);
+    const startIso = localDateTimeInputToIso(startsAtLocal);
+    const endIso = localDateTimeInputToIso(endsAtLocal);
     if (!startIso || !endIso || Date.parse(endIso) <= Date.parse(startIso)) {
       setFormError(t("validation.invalidRange"));
       return;
@@ -220,10 +223,12 @@ export function GovernanceWindowsPanel({
     setBannerError(null);
     try {
       await cancelGovernanceWindow(win.id);
+      setCancelConfirmTarget(null);
       setFeedback(t("feedback.cancelled", { name: win.name }));
       await queryClient.invalidateQueries({ queryKey: ["governance-windows"] });
       onMutated?.();
     } catch (err) {
+      setCancelConfirmTarget(null);
       setBannerError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
@@ -440,14 +445,23 @@ export function GovernanceWindowsPanel({
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
-                          {canMutate && !win.cancelledAt ? (
+                          {canMutate && !win.cancelledAt && state !== "ended" ? (
                             <Button
                               type="button"
                               variant="outline"
                               size="xs"
                               data-testid={`governance-window-cancel-${win.id}`}
                               disabled={cancellingId === win.id}
-                              onClick={() => void handleCancel(win)}
+                              onClick={() => {
+                                if (
+                                  state === "active" &&
+                                  win.windowKind === "change_freeze"
+                                ) {
+                                  setCancelConfirmTarget(win);
+                                } else {
+                                  void handleCancel(win);
+                                }
+                              }}
                             >
                               <StopCircle
                                 className="mr-1 size-3"
@@ -647,7 +661,7 @@ export function GovernanceWindowsPanel({
             <div className="space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-medium text-foreground">
-                  {t("dialog.windowUtc")}
+                  {t("dialog.windowLocal", { tz: getBrowserTimeZoneLabel() })}
                 </span>
                 <div className="flex items-center gap-1">
                   {DURATION_PRESETS_HOURS.map((hours) => (
@@ -665,19 +679,19 @@ export function GovernanceWindowsPanel({
               </div>
               <div className="grid gap-3 sm:grid-cols-2">
                 <Input
-                  aria-label={t("dialog.startsAtUtc")}
+                  aria-label={t("dialog.startsAtLocal")}
                   data-testid="gw-starts-at-input"
                   type="datetime-local"
-                  value={startsAtUtc}
-                  onChange={(e) => setStartsAtUtc(e.target.value)}
+                  value={startsAtLocal}
+                  onChange={(e) => setStartsAtLocal(e.target.value)}
                   disabled={submitting}
                 />
                 <Input
-                  aria-label={t("dialog.endsAtUtc")}
+                  aria-label={t("dialog.endsAtLocal")}
                   data-testid="gw-ends-at-input"
                   type="datetime-local"
-                  value={endsAtUtc}
-                  onChange={(e) => setEndsAtUtc(e.target.value)}
+                  value={endsAtLocal}
+                  onChange={(e) => setEndsAtLocal(e.target.value)}
                   disabled={submitting}
                 />
               </div>
@@ -729,6 +743,54 @@ export function GovernanceWindowsPanel({
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={cancelConfirmTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && cancellingId === null) setCancelConfirmTarget(null);
+        }}
+      >
+        <DialogContent
+          data-testid="gw-cancel-confirm-dialog"
+          className="sm:max-w-md"
+        >
+          <DialogHeader>
+            <DialogTitle>{t("cancelConfirmTitle")}</DialogTitle>
+            <DialogDescription>
+              {t("cancelConfirmDescription", {
+                name: cancelConfirmTarget?.name ?? "",
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={cancellingId !== null}
+              onClick={() => setCancelConfirmTarget(null)}
+            >
+              {t("dialog.cancel")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              data-testid="gw-cancel-confirm-submit"
+              disabled={cancellingId !== null || !cancelConfirmTarget}
+              onClick={() => {
+                if (cancelConfirmTarget) {
+                  void handleCancel(cancelConfirmTarget);
+                }
+              }}
+            >
+              <StablePendingLabel
+                pending={cancellingId !== null}
+                idle={t("cancelConfirmSubmit")}
+                pendingLabel={t("cancelling")}
+              />
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

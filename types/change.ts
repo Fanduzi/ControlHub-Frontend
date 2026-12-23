@@ -1,4 +1,8 @@
-import type { ChangeSQLPrecheckSummary } from "@/types/change-sql-precheck";
+import type {
+  ChangeSQLExecutionPlanSummary,
+  ChangeSQLPrecheckCreateRequest,
+  ChangeSQLPrecheckSummary,
+} from "@/types/change-sql-precheck";
 import type { PageInfo } from "@/types/resource";
 
 export type GovernanceWindowKind = "maintenance_window" | "change_freeze";
@@ -114,6 +118,7 @@ export type ChangeRequest = {
   approvedSqlPrecheckId?: number | null;
   approvedSqlExecutionPlanId?: number | null;
   latestSqlPrecheck?: ChangeSQLPrecheckSummary | null;
+  latestSqlExecutionPlan?: ChangeSQLExecutionPlanSummary | null;
   requesterUserId: number;
   actorMachinePrincipalId?: number | null;
   approvedByUserId: number | null;
@@ -141,6 +146,8 @@ export type ChangeRequest = {
   requesterDisplayName?: string | null;
   approverEmail?: string | null;
   approverDisplayName?: string | null;
+  rejectedByDisplayName?: string | null;
+  rejectedByEmail?: string | null;
   resourceName?: string | null;
   resourceDisplayName?: string | null;
 };
@@ -177,6 +184,7 @@ export type ChangeRequestCreateRequest = {
   plannedEndAt?: string | null;
   rollbackPlan?: string | null;
   linkedIncidentId?: number | null;
+  sqlPrecheck?: ChangeSQLPrecheckCreateRequest | null;
 };
 
 export type ChangeRequestPatchRequest = {
@@ -184,6 +192,9 @@ export type ChangeRequestPatchRequest = {
   description?: string;
   changeType?: ChangeType;
   riskLevel?: ChangeRiskLevel;
+  executionKind?: ChangeExecutionKind;
+  resourceId?: number | null;
+  clearResourceId?: boolean;
   plannedStartAt?: string | null;
   plannedEndAt?: string | null;
   rollbackPlan?: string | null;

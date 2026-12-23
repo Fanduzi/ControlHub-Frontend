@@ -123,7 +123,7 @@ export function buildSeqScanExplainSql(
 ): string {
   const safeSchema = schemaName.trim() || "public";
   const safeTable = tableName.trim();
-  return `SELECT * FROM ${quotePgIdentifier(safeSchema)}.${quotePgIdentifier(safeTable)} LIMIT 50;`;
+  return `EXPLAIN (BUFFERS) SELECT * FROM ${quotePgIdentifier(safeSchema)}.${quotePgIdentifier(safeTable)} LIMIT 50;`;
 }
 
 function buildWorkbenchHref(
@@ -298,8 +298,11 @@ export function DBDiagPGAdvisorTab({
     if (!effectiveCanCreateChange || !item.suggestedSql.trim()) return;
     const fqTable = `${item.schemaName}.${item.tableName}`;
     const saved = savePendingChangeSql(item.suggestedSql, operatorScope, {
+      source: "pg_advisor",
+      engine: "postgresql",
       targetId: resourceId,
       database: catalogDatabase,
+      schema: item.schemaName || null,
       ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("vacuumChangeTitle", { table: fqTable }),
       executionKind: "manual",
@@ -319,8 +322,11 @@ export function DBDiagPGAdvisorTab({
       item.suggestedSql.trim() ||
       `VACUUM (FREEZE, ANALYZE) ${quotePgIdentifier(item.schemaName)}.${quotePgIdentifier(item.tableName)};`;
     const saved = savePendingChangeSql(sql, operatorScope, {
+      source: "pg_advisor",
+      engine: "postgresql",
       targetId: resourceId,
       database: catalogDatabase,
+      schema: item.schemaName || null,
       ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("freezeVacuumChangeTitle", { table: fqTable }),
       executionKind: "manual",
@@ -341,6 +347,8 @@ export function DBDiagPGAdvisorTab({
       `${quotePgIdentifier(item.schemaName)}.${quotePgIdentifier(item.tableName)}`;
     const sql = `REPACK TABLE ${target};`;
     const saved = savePendingChangeSql(sql, operatorScope, {
+      source: "pg_advisor",
+      engine: "postgresql",
       targetId: resourceId,
       database: catalogDatabase,
       ...(inventoryLabel ? { inventoryLabel } : {}),
@@ -356,6 +364,22 @@ export function DBDiagPGAdvisorTab({
     }
     setHandoffError(null);
     router.push("/changes?newChange=1");
+  }
+
+  function resolveIdleSessionHandle(item: PGIdleInTxSessionItem): string | null {
+    if (!hasValidPgSessionIdentity(item.pid, item.backendStart)) return null;
+    if (item.observationHandle?.trim()) {
+      return item.observationHandle.trim();
+    }
+    const pidStr = String(item.pid);
+    const exactMatches = overviewSessions.filter(
+      (s) =>
+        s.sessionId === pidStr &&
+        areRfc3339NanoInstantsEqual(item.backendStart, s.backendStart),
+    );
+    const matchedOverviewSession =
+      exactMatches.length === 1 ? exactMatches[0]! : null;
+    return matchedOverviewSession?.observationHandle?.trim() || null;
   }
 
   function handleTerminateIdleInTxSession(item: PGIdleInTxSessionItem) {
@@ -433,8 +457,11 @@ export function DBDiagPGAdvisorTab({
     if (!effectiveCanCreateChange || !item.suggestedSql.trim()) return;
     const fqTable = `${item.schemaName}.${item.tableName}`;
     const saved = savePendingChangeSql(item.suggestedSql, operatorScope, {
+      source: "pg_advisor",
+      engine: "postgresql",
       targetId: resourceId,
       database: catalogDatabase,
+      schema: item.schemaName || null,
       ...(inventoryLabel ? { inventoryLabel } : {}),
       title: t("dropIndexChangeTitle", {
         index: item.indexName,
@@ -456,6 +483,7 @@ export function DBDiagPGAdvisorTab({
     const saved = savePendingQuerySql(sql, operatorScope, {
       targetId: resourceId,
       engine: "postgresql",
+      ...(catalogDatabase ? { database: catalogDatabase } : {}),
       schema: schemaName,
     });
     if (!saved) {
@@ -463,7 +491,7 @@ export function DBDiagPGAdvisorTab({
       return;
     }
     setHandoffError(null);
-    router.push(buildWorkbenchHref(resourceId, null, schemaName));
+    router.push(buildWorkbenchHref(resourceId, catalogDatabase, schemaName));
   }
 
   function resolveErrorMessage(err: unknown): string {
@@ -730,6 +758,7 @@ export function DBDiagPGAdvisorTab({
           canHardTerminate={effectiveCanHardTerminate}
           remediationAvailable={remediationAvailable}
           refreshing={refreshing}
+          hasObservationHandle={(sess) => Boolean(resolveIdleSessionHandle(sess))}
           onTerminateSession={handleTerminateIdleInTxSession}
         />
       ) : null}

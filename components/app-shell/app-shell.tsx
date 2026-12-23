@@ -109,7 +109,7 @@ function AppShellFrame({ children }: AppShellProps) {
               ) : null}
             </div>
           ) : null}
-          <main className="min-w-0 flex-1 px-3 py-3 sm:px-5 sm:py-5">{children}</main>
+          <main className="min-w-0 flex-1 px-3 pt-3 pb-20 sm:px-5 sm:pt-5 sm:pb-24">{children}</main>
         </div>
       </div>
 

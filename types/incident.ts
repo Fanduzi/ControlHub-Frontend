@@ -149,6 +149,10 @@ export type Incident = {
   environmentTier?: string | null;
   owningTeamSlug?: string | null;
   owningTeamName?: string | null;
+  resourceName?: string | null;
+  resourceDisplayName?: string | null;
+  assigneeDisplayName?: string | null;
+  assigneeEmail?: string | null;
   alertCount: number;
 };
 

@@ -73,7 +73,7 @@ describe("OperatorSessionProvider", () => {
     );
 
     expect(screen.getByText("Ops Lead")).toBeInTheDocument();
-    expect(screen.getByText("admin")).toBeInTheDocument();
+    expect(screen.getByText("Admin")).toBeInTheDocument();
 
     rerender(
       <IntlProvider locale="en" messages={messages}>

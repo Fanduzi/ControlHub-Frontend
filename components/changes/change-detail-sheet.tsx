@@ -8,6 +8,7 @@ import {
   ExternalLink,
   Pencil,
   Play,
+  RotateCcw,
   Send,
   ShieldAlert,
 } from "lucide-react";
@@ -41,6 +42,7 @@ import {
   rejectChange,
   startChange,
   submitChange,
+  withdrawChange,
 } from "@/services/changes";
 import {
   listChangeSQLExecutionPlans,
@@ -56,6 +58,7 @@ import {
 } from "./change-badges";
 import { ChangeApproveControls } from "./change-approve-controls";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
+import { ChangeSqlReviewCard } from "./change-sql-review-card";
 
 export type ChangeDetailSheetProps = {
   changeId: number | null;
@@ -124,6 +127,9 @@ export function ChangeDetailSheet({
 
   const change = query.data ?? null;
   const isManagedSql = change?.executionKind === "managed_sql";
+  const isSqlChangeType =
+    change?.changeType === "database_ddl" ||
+    change?.changeType === "database_dml";
 
   const approvalPlanQuery = useQuery({
     queryKey: sqlExecutionQueryKeys.plans(changeId ?? 0, 1, 20),
@@ -131,7 +137,9 @@ export function ChangeDetailSheet({
       open &&
       changeId !== null &&
       isManagedSql &&
-      change?.status === "pending_approval",
+      (change?.status === "draft" ||
+        change?.status === "pending_approval" ||
+        change?.status === "approved"),
     queryFn: ({ signal }) =>
       listChangeSQLExecutionPlans(
         changeId!,
@@ -141,6 +149,33 @@ export function ChangeDetailSheet({
     retry: false,
   });
   const latestApprovalPlan = approvalPlanQuery.data?.items[0] ?? null;
+  const hasAttachedPrecheck = Boolean(
+    change?.latestSqlPrecheck && change.latestSqlPrecheck.id > 0,
+  );
+  const hasCompiledPlan = Boolean(
+    latestApprovalPlan || change?.latestSqlExecutionPlan,
+  );
+  const submitBlockedReason =
+    change?.status === "draft" && isSqlChangeType
+      ? !hasAttachedPrecheck
+        ? t("submitGuardNoPrecheck")
+        : isManagedSql && !hasCompiledPlan
+          ? t("submitGuardNoPlan")
+          : null
+      : null;
+  const normalizedUserEmail = currentUserEmail?.trim().toLowerCase() || "";
+  const normalizedRequesterEmail =
+    change?.requesterEmail?.trim().toLowerCase() || "";
+  const isRequesterSelf =
+    change !== null &&
+    ((currentUserId !== undefined && change.requesterUserId === currentUserId) ||
+      (normalizedUserEmail.length > 0 &&
+        normalizedRequesterEmail.length > 0 &&
+        normalizedUserEmail === normalizedRequesterEmail));
+  const canWithdraw =
+    change?.status === "pending_approval" &&
+    effectiveCanMutate &&
+    (effectiveIsAdmin || isRequesterSelf);
 
   async function runAction(
     targetChangeId: number,
@@ -332,12 +367,17 @@ export function ChangeDetailSheet({
                 </div>
               </div>
 
+              <ChangeSqlReviewCard
+                change={change}
+                latestExecutionPlan={latestApprovalPlan}
+              />
+
               {change.rollbackPlan ? (
                 <div className="space-y-1 rounded-lg border border-border p-3 text-xs">
                   <p className="font-semibold text-foreground">
                     {t("fields.rollbackPlan")}
                   </p>
-                  <p className="whitespace-pre-wrap text-muted-foreground">
+                  <p className="whitespace-pre-wrap font-mono text-muted-foreground">
                     {change.rollbackPlan}
                   </p>
                 </div>
@@ -394,75 +434,123 @@ export function ChangeDetailSheet({
                   </h4>
 
                   {change.status === "draft" ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        data-testid="change-action-edit"
-                        disabled={busyAction !== null}
-                        onClick={() => onEditDraft(change)}
-                      >
-                        <Pencil className="mr-1.5 size-3.5" aria-hidden />
-                        {t("actions.editDraft")}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        data-testid="change-action-submit"
-                        disabled={busyAction !== null}
-                        onClick={() =>
-                          void runAction(
-                            change.id,
-                            "submit",
-                            () => submitChange(change.id),
-                            "submitted",
-                          )
-                        }
-                      >
-                        <Send className="mr-1.5 size-3.5" aria-hidden />
-                        <StablePendingLabel
-                          pending={busyAction === "submit"}
-                          idle={t("actions.submit")}
-                          pendingLabel={t("actions.submitting")}
-                        />
-                      </Button>
+                    <div className="space-y-2.5">
+                      {submitBlockedReason ? (
+                        <div
+                          role="status"
+                          data-testid="change-submit-readiness-guard"
+                          className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                        >
+                          <AlertTriangle
+                            className="mt-0.5 size-3.5 shrink-0"
+                            aria-hidden
+                          />
+                          <span>{submitBlockedReason}</span>
+                        </div>
+                      ) : null}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          data-testid="change-action-edit"
+                          disabled={busyAction !== null}
+                          onClick={() => onEditDraft(change)}
+                        >
+                          <Pencil className="mr-1.5 size-3.5" aria-hidden />
+                          {t("actions.editDraft")}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          data-testid="change-action-submit"
+                          disabled={
+                            busyAction !== null || Boolean(submitBlockedReason)
+                          }
+                          onClick={() =>
+                            void runAction(
+                              change.id,
+                              "submit",
+                              () => submitChange(change.id),
+                              "submitted",
+                            )
+                          }
+                        >
+                          <Send className="mr-1.5 size-3.5" aria-hidden />
+                          <StablePendingLabel
+                            pending={busyAction === "submit"}
+                            idle={t("actions.submit")}
+                            pendingLabel={t("actions.submitting")}
+                          />
+                        </Button>
+                      </div>
                     </div>
                   ) : null}
 
                   {change.status === "pending_approval" ? (
-                    <ChangeApproveControls
-                      key={`${change.id}-${change.latestSqlPrecheck?.id ?? "none"}`}
-                      change={change}
-                      isAdmin={effectiveIsAdmin}
-                      currentUserId={currentUserId}
-                      currentUserEmail={currentUserEmail}
-                      busyAction={busyAction}
-                      latestExecutionPlan={latestApprovalPlan}
-                      planLoading={
-                        isManagedSql &&
-                        (approvalPlanQuery.isPending ||
-                          approvalPlanQuery.isFetching)
-                      }
-                      planError={isManagedSql && approvalPlanQuery.isError}
-                      onRetryPlan={() => void approvalPlanQuery.refetch()}
-                      onApprove={(input) =>
-                        void runAction(
-                          change.id,
-                          "approve",
-                          () => approveChange(change.id, input),
-                          "approved",
-                        )
-                      }
-                      onReject={(reason) =>
-                        void runAction(
-                          change.id,
-                          "reject",
-                          () => rejectChange(change.id, { reason }),
-                          "rejected",
-                        )
-                      }
-                    />
+                    <div className="space-y-3">
+                      <ChangeApproveControls
+                        key={`${change.id}-${change.latestSqlPrecheck?.id ?? "none"}`}
+                        change={change}
+                        isAdmin={effectiveIsAdmin}
+                        currentUserId={currentUserId}
+                        currentUserEmail={currentUserEmail}
+                        busyAction={busyAction}
+                        latestExecutionPlan={latestApprovalPlan}
+                        planLoading={
+                          isManagedSql &&
+                          (approvalPlanQuery.isPending ||
+                            approvalPlanQuery.isFetching)
+                        }
+                        planError={isManagedSql && approvalPlanQuery.isError}
+                        onRetryPlan={() => void approvalPlanQuery.refetch()}
+                        onApprove={(input) =>
+                          void runAction(
+                            change.id,
+                            "approve",
+                            () => approveChange(change.id, input),
+                            "approved",
+                          )
+                        }
+                        onReject={(reason) =>
+                          void runAction(
+                            change.id,
+                            "reject",
+                            () => rejectChange(change.id, { reason }),
+                            "rejected",
+                          )
+                        }
+                      />
+                      {canWithdraw ? (
+                        <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
+                          <span className="text-muted-foreground">
+                            {t("withdrawHint")}
+                          </span>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            data-testid="change-action-withdraw"
+                            disabled={busyAction !== null}
+                            onClick={() =>
+                              void runAction(
+                                change.id,
+                                "withdraw",
+                                () => withdrawChange(change.id),
+                                "withdrawn",
+                              )
+                            }
+                          >
+                            <RotateCcw className="mr-1.5 size-3.5" aria-hidden />
+                            <StablePendingLabel
+                              pending={busyAction === "withdraw"}
+                              idle={t("actions.withdraw")}
+                              pendingLabel={t("actions.withdrawing")}
+                            />
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
                   ) : null}
 
                   {isManagedSql &&

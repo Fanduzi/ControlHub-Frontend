@@ -188,7 +188,7 @@ export function SreTrendChart({
   const plotWidth = VIEWBOX_WIDTH - PAD_LEFT - PAD_RIGHT;
   const plotHeight = viewBoxHeight - PAD_TOP - PAD_BOTTOM;
 
-  const { maxY } = useMemo(() => {
+  const { maxY, yTicks } = useMemo(() => {
     let peak = 0;
     if (variant === "stacked-bar") {
       for (let i = 0; i < buckets.length; i += 1) {
@@ -207,9 +207,19 @@ export function SreTrendChart({
       }
     }
     if (valueFormat === "percent" && peak > 0 && peak <= 100) {
-      return { maxY: Math.min(100, Math.max(peak, 10)) };
+      const top = Math.min(100, Math.max(peak, 10));
+      return { maxY: top, yTicks: [0, top / 2, top] };
     }
-    return { maxY: peak > 0 ? peak : 1 };
+    if (valueFormat === "count") {
+      const rawTop = Math.max(1, Math.ceil(peak));
+      if (rawTop === 1) {
+        return { maxY: 1, yTicks: [0, 1] };
+      }
+      const evenTop = rawTop % 2 === 0 ? rawTop : rawTop + 1;
+      return { maxY: evenTop, yTicks: [0, evenTop / 2, evenTop] };
+    }
+    const top = peak > 0 ? peak : 1;
+    return { maxY: top, yTicks: [0, top / 2, top] };
   }, [buckets.length, valueFormat, variant, visibleSeries]);
 
   const bucketCount = buckets.length;
@@ -229,7 +239,6 @@ export function SreTrendChart({
     return PAD_TOP + plotHeight - (clamped / maxY) * plotHeight;
   };
 
-  const yTicks = [0, maxY / 2, maxY];
   const xTickIndices = useMemo(
     () => selectXAxisTickIndices(bucketCount, 6),
     [bucketCount],

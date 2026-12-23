@@ -17,6 +17,8 @@ import type { PageInfo } from "@/types/resource";
 
 type PaginationControlsProps = {
   pageInfo: PageInfo;
+  onPageChange?: (nextPage: number) => void;
+  onPageSizeChange?: (nextPageSize: number) => void;
 };
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50] as const;
@@ -32,7 +34,11 @@ function buildPageWindow(page: number, totalPages: number) {
   );
 }
 
-export function PaginationControls({ pageInfo }: PaginationControlsProps) {
+export function PaginationControls({
+  pageInfo,
+  onPageChange,
+  onPageSizeChange,
+}: PaginationControlsProps) {
   const t = useTranslations();
   const router = useRouter();
   const pathname = usePathname();
@@ -54,6 +60,10 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
   const hasNextPage = pageInfo.hasNextPage;
 
   function navigate(nextPage: number) {
+    if (onPageChange) {
+      onPageChange(nextPage);
+      return;
+    }
     const params = new URLSearchParams(searchParams.toString());
     params.set("page", String(nextPage));
     startTransition(() => {
@@ -63,6 +73,18 @@ export function PaginationControls({ pageInfo }: PaginationControlsProps) {
 
   function updatePageSize(nextPageSize: string | null) {
     if (!nextPageSize) {
+      return;
+    }
+
+    if (onPageSizeChange) {
+      const parsed = Number.parseInt(nextPageSize, 10);
+      if (Number.isInteger(parsed) && parsed > 0) {
+        onPageSizeChange(parsed);
+      }
+      return;
+    }
+    if (onPageChange) {
+      onPageChange(1);
       return;
     }
 

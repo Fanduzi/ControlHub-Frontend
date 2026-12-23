@@ -331,6 +331,11 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
       </QueryClientProvider>,
     );
 
+    // On pending_approval, the live re-run editor starts collapsed behind a toggle.
+    expect(screen.queryByTestId("sql-precheck-sql-input")).toBeNull();
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("sql-precheck-rerun-toggle"));
+
     await waitFor(() => {
       expect(screen.getByTestId("sql-precheck-sql-input")).toHaveValue(
         "UPDATE orders SET s=1 WHERE id=1;",
@@ -670,6 +675,7 @@ describe("ChangeSqlPrecheckPanel, ChangeApproveControls & /changes/:id", () => {
       </QueryClientProvider>,
     );
 
+    await user.click(await screen.findByTestId("sql-precheck-rerun-toggle"));
     await waitFor(() => {
       expect(screen.getByTestId("sql-precheck-attach-button")).toBeDisabled();
     });

@@ -276,7 +276,10 @@ export function DiscoveryRunsPanel({ environmentId }: DiscoveryRunsPanelProps) {
         )}
 
         {pageInfo && pageInfo.totalItems > 0 ? (
-          <PaginationControls pageInfo={pageInfo} />
+          <PaginationControls
+            pageInfo={pageInfo}
+            onPageChange={(nextPage) => setPage(nextPage)}
+          />
         ) : null}
       </div>
     </DetailPanel>

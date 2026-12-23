@@ -327,7 +327,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(formatAdvisorBytes(15_728_640)).toBe("15.0 MB");
     expect(formatAdvisorBytes(2_147_483_648)).toBe("2.0 GB");
     expect(buildSeqScanExplainSql("public", 'odd"table')).toBe(
-      'SELECT * FROM "public"."odd""table" LIMIT 50;',
+      'EXPLAIN (BUFFERS) SELECT * FROM "public"."odd""table" LIMIT 50;',
     );
     expect(inferSqlChangeType('VACUUM (ANALYZE) "public"."orders";')).toBe(
       "database_ddl",
@@ -408,7 +408,10 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     const vacuumPending = consumePendingChangeSql(EDITOR_SCOPE);
     expect(vacuumPending?.sql).toBe('VACUUM (ANALYZE) "public"."orders";');
     expect(vacuumPending?.changeMeta).toEqual({
+      source: "pg_advisor",
       targetId: 42,
+      engine: "postgresql",
+      schema: "public",
       inventoryLabel: "v1160-orders-pg-staging",
       title: "PostgreSQL 表维护：VACUUM ANALYZE public.orders",
       executionKind: "manual",
@@ -426,13 +429,16 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       'DROP INDEX CONCURRENTLY IF EXISTS "public"."idx_orders_legacy_ref";',
     );
     expect(dropPending?.changeMeta).toEqual({
+      source: "pg_advisor",
       targetId: 42,
+      engine: "postgresql",
+      schema: "public",
       inventoryLabel: "v1160-orders-pg-staging",
       title: "PostgreSQL 清理冗余索引：idx_orders_legacy_ref（public.orders）",
       executionKind: "managed_sql",
     });
 
-    // 3. Seq-scan hotspot handoff -> /query with bare GuardPG-compatible SELECT and schema only (no CMDB label as DB)
+    // 3. Seq-scan hotspot handoff -> /query with EXPLAIN (BUFFERS) and schema (no CMDB label as DB)
     await user.click(
       screen.getByTestId("pg-advisor-analyze-btn-public.order_line_items"),
     );
@@ -441,9 +447,8 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     );
     const queryPending = consumePendingQuerySql(EDITOR_SCOPE);
     expect(queryPending?.sql).toBe(
-      'SELECT * FROM "public"."order_line_items" LIMIT 50;',
+      'EXPLAIN (BUFFERS) SELECT * FROM "public"."order_line_items" LIMIT 50;',
     );
-    expect(queryPending?.sql.startsWith("EXPLAIN")).toBe(false);
     expect(queryPending?.queryBinding).toEqual({
       targetId: 42,
       engine: "postgresql",
@@ -830,7 +835,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(restoreDraft).toHaveBeenCalledWith(
       {
         targetId: 42,
-        statement: 'SELECT * FROM "public"."order_line_items" LIMIT 50;',
+        statement: 'EXPLAIN (BUFFERS) SELECT * FROM "public"."order_line_items" LIMIT 50;',
         activeDatabase: "advisorpg",
         activeSchema: "public",
       },

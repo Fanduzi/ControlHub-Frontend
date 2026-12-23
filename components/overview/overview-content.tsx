@@ -169,15 +169,29 @@ export function OverviewContent({
     : actionableAttention.slice(0, ATTENTION_PAGE_SIZE);
   const hasMoreAttention = actionableAttention.length > ATTENTION_PAGE_SIZE;
 
-  const barTotal = metrics.critical + metrics.warning + metrics.pending;
+  const otherPending = Math.max(
+    0,
+    metrics.pending - metrics.critical - metrics.warning,
+  );
+  const barTotal = metrics.critical + metrics.warning + otherPending;
   const barRemainder = Math.max(0, metrics.total - barTotal);
 
   const adminPendingTotal = pendingApprovals?.totalActionable ?? 0;
-  const devActiveTotal =
-    (pendingApprovals?.pendingChanges ?? 0) +
+  const devPendingChanges = pendingApprovals?.pendingChanges ?? 0;
+  const devExportsCount =
     (pendingApprovals?.pendingDataExports ?? 0) +
-    (pendingApprovals?.readyDataExports ?? 0) +
-    (pendingApprovals?.pendingQueryAccess ?? 0);
+    (pendingApprovals?.readyDataExports ?? 0);
+  const devQueryAccessCount = pendingApprovals?.pendingQueryAccess ?? 0;
+  const devActiveTotal =
+    devPendingChanges + devExportsCount + devQueryAccessCount;
+  const devPrimaryRequestsHref =
+    devPendingChanges > 0
+      ? "/changes?status=pending_approval"
+      : devExportsCount > 0
+        ? "/query/exports"
+        : devQueryAccessCount > 0
+          ? "/settings/query-approvals"
+          : "/changes";
 
   return (
     <div className="space-y-6">
@@ -203,7 +217,7 @@ export function OverviewContent({
             className="grid gap-3 sm:grid-cols-3"
           >
             <Link
-              href="/changes"
+              href="/changes?status=pending_approval"
               className="group flex items-center justify-between rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
             >
               <div className="min-w-0">
@@ -219,7 +233,7 @@ export function OverviewContent({
             </Link>
 
             <Link
-              href="/query/exports"
+              href="/query/exports?status=pending_approval"
               className="group flex items-center justify-between rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
             >
               <div className="min-w-0">
@@ -235,7 +249,7 @@ export function OverviewContent({
             </Link>
 
             <Link
-              href="/settings/query-approvals"
+              href="/settings/query-approvals?status=pending"
               className="group flex items-center justify-between rounded-lg border border-border bg-background px-4 py-3 transition-colors hover:border-primary/40 hover:bg-muted/40"
             >
               <div className="min-w-0">
@@ -256,16 +270,56 @@ export function OverviewContent({
           title={t("pages.overview.roleInbox.developerTitle")}
           description={t("pages.overview.roleInbox.developerDescription")}
           actions={
-            <Link
-              href="/changes"
-              data-testid="overview-developer-active-requests"
-              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
-            >
-              <span>{t("pages.overview.roleInbox.myActiveRequests")}</span>
-              <span className="font-mono font-semibold tabular-nums text-primary">
-                {devActiveTotal}
-              </span>
-            </Link>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {devPendingChanges > 0 ? (
+                <Link
+                  href="/changes?status=pending_approval"
+                  data-testid="overview-developer-active-changes"
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <span>{t("pages.overview.roleInbox.sqlChanges")}</span>
+                  <span className="font-mono font-semibold tabular-nums text-primary">
+                    {devPendingChanges}
+                  </span>
+                </Link>
+              ) : null}
+              {devExportsCount > 0 ? (
+                <Link
+                  href="/query/exports"
+                  data-testid="overview-developer-active-exports"
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <span>{t("pages.overview.roleInbox.dataExports")}</span>
+                  <span className="font-mono font-semibold tabular-nums text-primary">
+                    {devExportsCount}
+                  </span>
+                </Link>
+              ) : null}
+              {devQueryAccessCount > 0 ? (
+                <Link
+                  href="/settings/query-approvals"
+                  data-testid="overview-developer-active-query-access"
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <span>{t("pages.overview.roleInbox.queryAccess")}</span>
+                  <span className="font-mono font-semibold tabular-nums text-primary">
+                    {devQueryAccessCount}
+                  </span>
+                </Link>
+              ) : null}
+              {devActiveTotal === 0 ? (
+                <Link
+                  href={devPrimaryRequestsHref}
+                  data-testid="overview-developer-active-requests"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-0.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                >
+                  <span>{t("pages.overview.roleInbox.myActiveRequests")}</span>
+                  <span className="font-mono font-semibold tabular-nums text-primary">
+                    0
+                  </span>
+                </Link>
+              ) : null}
+            </div>
           }
         >
           <div
@@ -400,7 +454,7 @@ export function OverviewContent({
                 POSTURE_BAR_COLORS.pending,
                 "min-w-0 basis-0 transition-[flex-grow] duration-[var(--motion-enter-standard)] ease-[var(--ease-out-fluid)]",
               )}
-              style={{ flexGrow: metrics.pending }}
+              style={{ flexGrow: otherPending }}
             />
             <div
               aria-hidden="true"
@@ -421,7 +475,36 @@ export function OverviewContent({
       )}
 
       {/* Attention queue */}
-      {visibleAttention.length === 0 ? (
+      {metrics.total === 0 ? (
+        <div
+          data-testid="overview-empty-workspace-cta"
+          className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border bg-card px-4 py-6 text-center text-sm text-muted-foreground"
+        >
+          <p className="font-medium text-foreground">
+            {t("pages.overview.emptyWorkspace.title")}
+          </p>
+          <p className="max-w-md text-xs text-muted-foreground">
+            {t("pages.overview.emptyWorkspace.description")}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {isAdmin === true ? (
+              <Link
+                href="/settings/onboarding"
+                className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                {t("pages.overview.emptyWorkspace.onboardingCta")}
+                <ArrowRight className="size-3.5" aria-hidden />
+              </Link>
+            ) : null}
+            <Link
+              href="/resources"
+              className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              {t("pages.overview.emptyWorkspace.resourcesCta")}
+            </Link>
+          </div>
+        </div>
+      ) : visibleAttention.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border px-4 py-3 text-center text-sm text-muted-foreground">
           {missingHealthObservation
             ? t("pages.overview.attention.unknownHealthEmpty")

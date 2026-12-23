@@ -22,6 +22,8 @@ import { STATUS_BADGE_CLASSES, type ActiveDecision, type ApprovalTab } from "./t
 export function ApprovalRequestRow({
   request: req,
   isAdmin,
+  currentUserId,
+  currentUserEmail,
   activeTab,
   locale,
   cancelingId,
@@ -30,6 +32,8 @@ export function ApprovalRequestRow({
 }: {
   request: QueryAccessRequest;
   isAdmin: boolean;
+  currentUserId?: number;
+  currentUserEmail?: string;
   activeTab: ApprovalTab;
   locale: AppLocale;
   cancelingId: number | null;
@@ -38,9 +42,24 @@ export function ApprovalRequestRow({
 }) {
   const t = useTranslations("queryApprovals");
   const isQueueView = isAdmin && activeTab === "queue";
+  const normalizedCurrentEmail = currentUserEmail?.trim().toLowerCase() || "";
+  const normalizedRequesterEmail = req.requesterEmail?.trim().toLowerCase() || "";
+  const isSelfRequest =
+    (currentUserId !== undefined && req.requesterUserId === currentUserId) ||
+    (normalizedCurrentEmail.length > 0 &&
+      normalizedRequesterEmail.length > 0 &&
+      normalizedCurrentEmail === normalizedRequesterEmail);
   const canReview = isQueueView && req.effectiveStatus === "pending";
   const canRevoke = isQueueView && req.effectiveStatus === "active";
   const canCancel = activeTab === "mine" && req.effectiveStatus === "pending";
+  const isProduction =
+    (req.targetTier ?? "").trim().toLowerCase() === "production";
+  const requesterLabel = req.requesterDisplayName
+    ? `${req.requesterDisplayName} (${req.requesterEmail})`
+    : req.requesterEmail;
+  const reviewerLabel = req.reviewerDisplayName && req.reviewerEmail
+    ? `${req.reviewerDisplayName} (${req.reviewerEmail})`
+    : (req.reviewerDisplayName || req.reviewerEmail);
 
   return (
     <li
@@ -59,6 +78,28 @@ export function ApprovalRequestRow({
           <Badge variant="outline" className="font-mono text-xs">
             {req.targetEngine}
           </Badge>
+          {isProduction ? (
+            <Badge
+              variant="destructive"
+              data-testid={`query-approval-prod-${req.id}`}
+              className="text-xs"
+            >
+              {t("prodBadge")}
+            </Badge>
+          ) : req.targetEnvironment ? (
+            <Badge
+              variant="outline"
+              data-testid={`query-approval-env-${req.id}`}
+              className="text-xs"
+            >
+              {req.targetEnvironment}
+            </Badge>
+          ) : null}
+          {isProduction && req.targetEnvironment ? (
+            <Badge variant="outline" className="text-xs">
+              {req.targetEnvironment}
+            </Badge>
+          ) : null}
           <Badge
             variant={req.kind === "disclosure_reveal" ? "outline" : "secondary"}
             className={cn(
@@ -102,7 +143,7 @@ export function ApprovalRequestRow({
           <span>
             {t("fields.requester")}:{" "}
             <span className="font-medium text-foreground">
-              {req.requesterEmail}
+              {requesterLabel}
             </span>
           </span>
           <span className="inline-flex items-center gap-1">
@@ -131,13 +172,13 @@ export function ApprovalRequestRow({
           ) : null}
         </div>
 
-        {req.reviewerEmail || req.decisionNote ? (
+        {reviewerLabel || req.decisionNote ? (
           <div className="rounded-md border border-border/70 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
-            {req.reviewerEmail ? (
+            {reviewerLabel ? (
               <span className="mr-3">
                 {t("fields.reviewer")}:{" "}
                 <span className="font-medium text-foreground">
-                  {req.reviewerEmail}
+                  {reviewerLabel}
                 </span>
               </span>
             ) : null}
@@ -153,27 +194,58 @@ export function ApprovalRequestRow({
 
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {canReview ? (
-          <>
-            <Button
-              type="button"
-              size="sm"
-              data-testid={`query-approval-approve-${req.id}`}
-              onClick={() => onStartDecision({ mode: "approve", request: req })}
+          isSelfRequest ? (
+            <div
+              role="status"
+              data-testid={`query-approval-sod-notice-${req.id}`}
+              className="flex flex-wrap items-center gap-2"
             >
-              <ShieldCheck className="mr-1.5 size-3.5" aria-hidden />
-              {t("actions.approve")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              data-testid={`query-approval-reject-${req.id}`}
-              onClick={() => onStartDecision({ mode: "reject", request: req })}
-            >
-              <XCircle className="mr-1.5 size-3.5" aria-hidden />
-              {t("actions.reject")}
-            </Button>
-          </>
+              <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">
+                {t("sodSelfReviewNotice")}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                disabled
+                data-testid={`query-approval-approve-${req.id}`}
+              >
+                <ShieldCheck className="mr-1.5 size-3.5" aria-hidden />
+                {t("actions.approve")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled
+                data-testid={`query-approval-reject-${req.id}`}
+              >
+                <XCircle className="mr-1.5 size-3.5" aria-hidden />
+                {t("actions.reject")}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Button
+                type="button"
+                size="sm"
+                data-testid={`query-approval-approve-${req.id}`}
+                onClick={() => onStartDecision({ mode: "approve", request: req })}
+              >
+                <ShieldCheck className="mr-1.5 size-3.5" aria-hidden />
+                {t("actions.approve")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid={`query-approval-reject-${req.id}`}
+                onClick={() => onStartDecision({ mode: "reject", request: req })}
+              >
+                <XCircle className="mr-1.5 size-3.5" aria-hidden />
+                {t("actions.reject")}
+              </Button>
+            </>
+          )
         ) : null}
 
         {canRevoke ? (

@@ -111,12 +111,15 @@ export type QueryAccessRequest = {
   targetResourceId: number;
   targetDisplayName: string;
   targetEngine: string;
+  targetEnvironment?: string;
+  targetTier?: string;
   databaseName: string;
   schemaName: string;
   objectName: string;
   columnName: string;
   requesterUserId: number;
   requesterEmail: string;
+  requesterDisplayName?: string;
   actorMachinePrincipalId?: number | null;
   reason: string;
   requestedDurationMinutes: QueryAccessDurationMinutes;
@@ -124,6 +127,7 @@ export type QueryAccessRequest = {
   effectiveStatus: QueryAccessRequestEffectiveStatus;
   reviewerUserId: number | null;
   reviewerEmail: string | null;
+  reviewerDisplayName?: string | null;
   decisionNote: string;
   approvedDurationMinutes: QueryAccessDurationMinutes | null;
   approvedAt: string | null;

@@ -72,7 +72,11 @@ export function EscalationPoliciesPanel({
                 <span>
                   {t("repeatMeta", { count: policy.repeatCount })}
                 </span>
-                {policy.fallbackWebhookId ? (
+                {policy.fallbackWebhookName ? (
+                  <span>
+                    {t("fallbackNamedMeta", { name: policy.fallbackWebhookName })}
+                  </span>
+                ) : policy.fallbackWebhookId ? (
                   <span>
                     {t("fallbackMeta", { id: policy.fallbackWebhookId })}
                   </span>
@@ -108,10 +112,11 @@ export function EscalationPoliciesPanel({
 
           <ol className="space-y-2">
             {policy.steps.map((step) => {
-              const targetSummary =
-                step.targetType === "oncall_schedule" && step.targetId
+              const targetSummary = step.targetDisplayName
+                ? step.targetDisplayName
+                : step.targetType === "oncall_schedule" && step.targetId
                   ? (scheduleNameMap.get(step.targetId) ??
-                    `Schedule #${step.targetId}`)
+                    t("scheduleTarget", { id: step.targetId }))
                   : step.targetType === "user" && step.targetId
                     ? t("userTarget", { id: step.targetId })
                     : step.targetId

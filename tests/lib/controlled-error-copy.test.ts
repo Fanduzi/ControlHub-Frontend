@@ -103,7 +103,21 @@ describe("controlledErrorCopy", () => {
   it("maps v0.9.0 TOTP MFA controlled codes in en and zh-CN", () => {
     expect(CONTROLLED_ERROR_CODES).toContain("mfa_required");
     expect(CONTROLLED_ERROR_CODES).toContain("invalid_mfa_code");
-    expect(CONTROLLED_ERROR_CODES).toHaveLength(214);
+    expect(CONTROLLED_ERROR_CODES).toContain("change_sql_precheck_required");
+    expect(CONTROLLED_ERROR_CODES).toHaveLength(215);
+
+    expect(
+      controlledErrorCopy(translator(en), {
+        status: 400,
+        code: "change_sql_precheck_required",
+      }),
+    ).toContain("SQL precheck");
+    expect(
+      controlledErrorCopy(translator(zhCN), {
+        status: 400,
+        code: "change_sql_precheck_required",
+      }),
+    ).toContain("SQL 预检");
 
     expect(
       controlledErrorCopy(translator(en), {

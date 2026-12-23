@@ -31,6 +31,16 @@ export function credentialRowKey(
   return database ? `${resourceId}@${database}` : `${resourceId}`;
 }
 
+const WORKBOOK_MANAGED_ENGINES = new Set(["redis", "mongodb", "clickhouse"]);
+
+/**
+ * Reports whether an engine is managed through `/settings/workbook-engines`
+ * rather than the SQL query-credentials workflow.
+ */
+export function isWorkbookManagedEngine(engine: string | null | undefined): boolean {
+  return WORKBOOK_MANAGED_ENGINES.has((engine ?? "").trim().toLowerCase());
+}
+
 /**
  * Reports whether a target uses composite per-connection credential
  * addressing (the ?database= selector). Only PostgreSQL does; every other
@@ -90,6 +100,7 @@ export type CoverageCounts = {
   policyBlocked: number;
   disabled: number;
   unsupportedOrIncomplete: number;
+  workbookManaged: number;
   fetchPending: number;
   fetchError: number;
 };
@@ -178,11 +189,16 @@ export function deriveCoverageCounts(
     policyBlocked: 0,
     disabled: 0,
     unsupportedOrIncomplete: 0,
+    workbookManaged: 0,
     fetchPending: 0,
     fetchError: 0,
   };
 
   for (const row of rows) {
+    if (isWorkbookManagedEngine(row.engine)) {
+      counts.workbookManaged += 1;
+      continue;
+    }
     switch (row.runtimeStatus) {
       case "secret_resolved":
         counts.ready += 1;
@@ -391,9 +407,13 @@ export function filterCredentialRows(
 
     // Runtime status
     if (filters.runtimeStatus && filters.runtimeStatus !== ALL_FILTER_VALUE) {
-      if (filters.runtimeStatus === "needs_attention") {
+      if (filters.runtimeStatus === "workbook_managed") {
+        if (!isWorkbookManagedEngine(row.engine)) return false;
+      } else if (filters.runtimeStatus === "needs_attention") {
         const attentionStatuses = ["missing_metadata", "secret_missing", "binding_mismatch", "invalid_ref", "policy_blocked", "disabled"];
-        if (!attentionStatuses.includes(row.runtimeStatus)) return false;
+        if (isWorkbookManagedEngine(row.engine) || !attentionStatuses.includes(row.runtimeStatus)) return false;
+      } else if (filters.runtimeStatus === "unsupported_target") {
+        if (isWorkbookManagedEngine(row.engine) || row.runtimeStatus !== "unsupported_target") return false;
       } else {
         if (row.runtimeStatus !== filters.runtimeStatus) return false;
       }

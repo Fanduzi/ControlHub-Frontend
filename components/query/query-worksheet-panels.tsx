@@ -621,6 +621,8 @@ export function ReadyWorksheet({
               database={errorScope ? errorScope.database : activeDatabase}
               schema={errorScope ? errorScope.schema : activeSchema}
               templateMode={templateMode}
+              statement={executedStatement ?? statement}
+              onRequestDisclosureReveal={onRequestDisclosureReveal}
             />
           ) : result && normalizedResultEnvelope && !normalizedResultEnvelope.ok ? (
             <div

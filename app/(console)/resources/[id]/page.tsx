@@ -367,7 +367,9 @@ export default function ResourceDetailPage() {
                 {t("common.fields.source")}
               </p>
               <p className="mt-1 text-sm font-medium text-foreground">
-                {resource.source}
+                {t.has(`common.origins.${resource.source}`)
+                  ? t(`common.origins.${resource.source}`)
+                  : resource.source}
               </p>
             </div>
           </div>
@@ -630,7 +632,9 @@ export default function ResourceDetailPage() {
                         className="rounded-lg border border-border bg-background px-3 py-3"
                       >
                         <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                          {formatLabel(key)}
+                          {t.has(`profileFields.${key}`)
+                            ? t(`profileFields.${key}`)
+                            : formatLabel(key)}
                         </dt>
                         <dd className="mt-1 text-sm font-medium text-foreground">
                           {key === "role" && typeof value === "string"
@@ -686,7 +690,9 @@ export default function ResourceDetailPage() {
                         className="rounded-lg border border-border bg-background px-3 py-3"
                       >
                         <dt className="text-xs uppercase tracking-[0.14em] text-muted-foreground">
-                          {formatLabel(key)}
+                          {t.has(`profileFields.${key}`)
+                            ? t(`profileFields.${key}`)
+                            : formatLabel(key)}
                         </dt>
                         <dd className="mt-1 text-sm font-medium text-foreground">
                           {key === "role" && typeof value === "string"

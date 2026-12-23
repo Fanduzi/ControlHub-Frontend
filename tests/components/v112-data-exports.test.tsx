@@ -644,40 +644,60 @@ describe("DataExportsConsole (v1.12.0)", () => {
 
   it("P2 #7 & #10: clamps out-of-range page back to last page and renders zh-CN closed select labels", async () => {
     const t1 = makeTicket({ id: 91 });
-    listDataExportsMock
-      .mockResolvedValueOnce({
+    let listCallCount = 0;
+    listDataExportsMock.mockImplementation(async (params?: { page?: number; pageSize?: number }) => {
+      if (params?.pageSize === 1) {
+        return {
+          items: [],
+          pagination: {
+            page: 1,
+            pageSize: 1,
+            totalItems: 1,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: false,
+          },
+        };
+      }
+      listCallCount += 1;
+      if (listCallCount === 1) {
+        return {
+          items: [t1],
+          pagination: {
+            page: 1,
+            pageSize: 20,
+            totalItems: 21,
+            totalPages: 2,
+            hasNextPage: true,
+            hasPreviousPage: false,
+          },
+        };
+      }
+      if (listCallCount === 2) {
+        return {
+          items: [],
+          pagination: {
+            page: 2,
+            pageSize: 20,
+            totalItems: 20,
+            totalPages: 1,
+            hasNextPage: false,
+            hasPreviousPage: true,
+          },
+        };
+      }
+      return {
         items: [t1],
         pagination: {
           page: 1,
           pageSize: 20,
-          totalItems: 21,
-          totalPages: 2,
-          hasNextPage: true,
-          hasPreviousPage: false,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [],
-        pagination: {
-          page: 2,
-          pageSize: 20,
-          totalItems: 20,
-          totalPages: 1,
-          hasNextPage: false,
-          hasPreviousPage: true,
-        },
-      })
-      .mockResolvedValueOnce({
-        items: [t1],
-        pagination: {
-          page: 1,
-          pageSize: 20,
           totalItems: 20,
           totalPages: 1,
           hasNextPage: false,
           hasPreviousPage: false,
         },
-      });
+      };
+    });
 
     renderConsole("admin", 1, "zh-CN");
 
@@ -695,7 +715,11 @@ describe("DataExportsConsole (v1.12.0)", () => {
       screen.getByRole("button", { name: zhMessages.pagination.next }),
     );
     await waitFor(() => {
-      expect(listDataExportsMock).toHaveBeenLastCalledWith(
+      const tableCalls = listDataExportsMock.mock.calls.filter(
+        (call) => (call[0] as { pageSize?: number } | undefined)?.pageSize !== 1,
+      );
+      expect(tableCalls.length).toBeGreaterThanOrEqual(3);
+      expect(tableCalls[tableCalls.length - 1]?.[0]).toEqual(
         expect.objectContaining({ page: 1 }),
       );
     });

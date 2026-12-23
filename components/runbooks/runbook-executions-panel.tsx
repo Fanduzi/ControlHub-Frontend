@@ -17,6 +17,8 @@ import { DetailPanel } from "@/components/blocks/detail-panel";
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PaginationControls } from "@/components/blocks/pagination-controls";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -85,6 +87,9 @@ export function RunbookExecutionsPanel({
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const queryClient = useQueryClient();
+  const session = useOperatorSession();
+  const currentUserId = session.identity?.userId;
+  const invalidatePendingApprovals = useInvalidatePendingApprovals();
 
   const [statusFilter, setStatusFilter] = useState<"" | RunbookExecutionStatus>(
     "",
@@ -158,6 +163,7 @@ export function RunbookExecutionsPanel({
         detailQuery.refetch(),
         queryClient.invalidateQueries({ queryKey: ["runbook-executions"] }),
       ]);
+      invalidatePendingApprovals();
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === "change_freeze_active") {
@@ -302,7 +308,10 @@ export function RunbookExecutionsPanel({
           )}
 
           {pageInfo && pageInfo.totalItems > 0 ? (
-            <PaginationControls pageInfo={pageInfo} />
+            <PaginationControls
+              pageInfo={pageInfo}
+              onPageChange={(nextPage) => setPage(nextPage)}
+            />
           ) : null}
         </div>
       </DetailPanel>
@@ -355,18 +364,47 @@ export function RunbookExecutionsPanel({
                     <div>
                       {t("detail.targetVersion")}:{" "}
                       {execution.targetVersion !== null
-                        ? `#${execution.targetId} @ v${execution.targetVersion}`
+                        ? `${execution.targetName || `#${execution.targetId}`} @ v${execution.targetVersion}`
                         : "—"}
                     </div>
                     <div className="sm:col-span-2">
                       {t("detail.paramsSha")}: {execution.paramsSha256}
                     </div>
                     <div>
-                      {t("detail.requester")}: #{execution.requestedByUserId}
+                      {t("detail.requester")}:{" "}
+                      {execution.requestedByDisplayName ||
+                        execution.requestedByEmail ||
+                        `#${execution.requestedByUserId}`}
                     </div>
                     <div>
                       {t("detail.httpStatus")}: {execution.httpStatus ?? "—"}
                     </div>
+                    {execution.resourceDisplayName || execution.resourceName ? (
+                      <div>
+                        {t("detail.resource")}:{" "}
+                        {execution.resourceDisplayName || execution.resourceName}
+                      </div>
+                    ) : null}
+                    {execution.environmentName ? (
+                      <div>
+                        {t("detail.environment")}: {execution.environmentName}
+                      </div>
+                    ) : null}
+                    {execution.owningTeamName ? (
+                      <div>
+                        {t("detail.owningTeam")}: {execution.owningTeamName}
+                      </div>
+                    ) : null}
+                    {execution.approvedByDisplayName ? (
+                      <div>
+                        {t("detail.approvedBy")}: {execution.approvedByDisplayName}
+                      </div>
+                    ) : null}
+                    {execution.executedByDisplayName ? (
+                      <div>
+                        {t("detail.executedBy")}: {execution.executedByDisplayName}
+                      </div>
+                    ) : null}
                   </div>
                   {(execution.linkedIncidentId || execution.linkedChangeId) && (
                     <div className="flex flex-wrap gap-3 border-t border-border/70 pt-2">
@@ -422,6 +460,16 @@ export function RunbookExecutionsPanel({
                         <p className="text-xs text-muted-foreground">
                           {t("detail.twoPersonNotice")}
                         </p>
+                        {currentUserId !== undefined &&
+                        execution.requestedByUserId === currentUserId ? (
+                          <p
+                            role="status"
+                            data-testid="execution-sod-notice"
+                            className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-2 text-xs text-amber-900 dark:text-amber-200"
+                          >
+                            {t("detail.sodSelfApproveNotice")}
+                          </p>
+                        ) : null}
                         <div className="flex flex-wrap items-end gap-2">
                           <Input
                             aria-label={t("detail.approvalTtlHours")}
@@ -433,13 +481,21 @@ export function RunbookExecutionsPanel({
                               setApprovalTtlHours(e.target.value)
                             }
                             className="h-8 w-24 text-xs"
-                            disabled={busyAction !== null}
+                            disabled={
+                              busyAction !== null ||
+                              (currentUserId !== undefined &&
+                                execution.requestedByUserId === currentUserId)
+                            }
                           />
                           <Button
                             type="button"
                             size="sm"
                             data-testid="execution-action-approve"
-                            disabled={busyAction !== null}
+                            disabled={
+                              busyAction !== null ||
+                              (currentUserId !== undefined &&
+                                execution.requestedByUserId === currentUserId)
+                            }
                             onClick={() => {
                               const ttl = Number.parseInt(approvalTtlHours, 10);
                               void runAction(

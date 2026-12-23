@@ -542,8 +542,11 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
         'VACUUM (FREEZE, ANALYZE) "public"."ledger_entries";',
       );
       expect(handoff?.changeMeta).toEqual({
+        source: "pg_advisor",
         targetId: 42,
+        engine: "postgresql",
         database: "orders_prod_pg",
+        schema: "public",
         inventoryLabel: "instance42",
         title:
           "PostgreSQL 回卷维护：VACUUM (FREEZE, ANALYZE) public.ledger_entries",
@@ -595,10 +598,11 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
         initialEntry: "/changes?newChange=1",
       });
 
-      const descInput = await screen.findByTestId("change-description-input");
-      expect(descInput).toHaveValue(
-        '-- Target database: ledger\n-- Inventory resource: instance42\nVACUUM (FREEZE, ANALYZE) "public"."ledger_entries";',
+      const sqlInput = await screen.findByTestId("change-sql-input");
+      expect(sqlInput).toHaveValue(
+        'VACUUM (FREEZE, ANALYZE) "public"."ledger_entries";',
       );
+      expect(screen.getByTestId("change-sql-database-input")).toHaveValue("ledger");
       expect(
         screen.getByTestId("change-manual-db-context-notice"),
       ).toHaveTextContent("ledger");
@@ -753,7 +757,6 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
     });
 
     it("fails closed when backendStart mismatches (PID reuse) so stale observationHandle is never reused", async () => {
-      const user = userEvent.setup();
       mockGetAdvisor.mockResolvedValueOnce(buildDepthAdvisorResponse());
 
       const mismatchedOverviewSessions: DBDiagSessionItem[] = [
@@ -796,20 +799,16 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
         { identity: ADMIN_OPERATOR, locale: "en" },
       );
 
-      await user.click(
-        await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
+      // Fail closed directly in the row when PID reuse causes observationHandle mismatch
+      const mismatchedTerminateBtn = await screen.findByTestId(
+        "pg-advisor-idle-terminate-btn-48210",
       );
-
-      expect(
-        await screen.findByTestId("db-diag-remediation-modal"),
-      ).toBeVisible();
-      expect(
-        screen.getByTestId("remediation-target-backend-start"),
-      ).toHaveTextContent("2026-12-17T10:15:30Z");
-      expect(
-        screen.getByTestId("remediation-handle-missing-alert"),
-      ).toBeVisible();
-      expect(screen.getByTestId("remediation-submit-button")).toBeDisabled();
+      expect(mismatchedTerminateBtn).toBeDisabled();
+      expect(mismatchedTerminateBtn).toHaveAttribute(
+        "title",
+        expect.stringContaining("observation handle"),
+      );
+      expect(screen.queryByTestId("db-diag-remediation-modal")).toBeNull();
     });
 
     it("enforces full-precision RFC3339Nano backendStart matching, positive PID, and preserves real session dbName without inventory override", async () => {
@@ -882,16 +881,11 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
         { identity: ADMIN_OPERATOR, locale: "en" },
       );
 
-      await user.click(
-        await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
+      const subMsBtn = await screen.findByTestId(
+        "pg-advisor-idle-terminate-btn-48210",
       );
-      expect(onRemediateSubMs).toHaveBeenCalledTimes(1);
-      expect(onRemediateSubMs.mock.calls[0]![0]).toMatchObject({
-        sessionId: "48210",
-        backendStart: "2026-12-17T10:15:30.123456Z",
-        observationHandle: null,
-        dbName: "",
-      });
+      expect(subMsBtn).toBeDisabled();
+      expect(onRemediateSubMs).not.toHaveBeenCalled();
       subMsUi.unmount();
 
       // Case 2: Missing overview backendStart MUST NOT match; exact match preserves overview dbName="ledger" (NOT "PG instance 42")
@@ -1040,16 +1034,17 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       modalUi.unmount();
     });
 
-    it("disables pg_terminate_backend button for non-admin editors", async () => {
+    it("hides pg_terminate_backend button for non-admin editors", async () => {
       mockGetAdvisor.mockResolvedValueOnce(buildDepthAdvisorResponse());
 
       renderApp(<DBDiagPGAdvisorTab resourceId={42} />, {
         identity: EDITOR_OPERATOR,
       });
 
+      await screen.findByTestId("pg-advisor-idle-row-48210");
       expect(
-        await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
-      ).toBeDisabled();
+        screen.queryByTestId("pg-advisor-idle-terminate-btn-48210"),
+      ).toBeNull();
     });
   });
 
@@ -1080,7 +1075,9 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
       const pending = consumePendingChangeSql(EDITOR_SCOPE);
       expect(pending?.sql).toBe('REPACK TABLE "public"."orders";');
       expect(pending?.changeMeta).toEqual({
+        source: "pg_advisor",
         targetId: 42,
+        engine: "postgresql",
         database: "orders_prod_pg",
         inventoryLabel: "instance42",
         schema: "public",
@@ -1258,9 +1255,15 @@ describe("ControlHub v1.19.0 — PG Deep Diagnostics, pg_repack Drafting & #147 
         { identity: EDITOR_OPERATOR, locale: "en" },
       );
 
+      // Editing prose description preserves pg_repack; editing the SQL directive clears it
       const desc = screen.getByTestId("change-description-input");
       await user.clear(desc);
-      await user.type(desc, 'ALTER TABLE "public"."other" ADD COLUMN note text;');
+      await user.type(desc, "Compacting orders table during off-peak window");
+      expect(screen.getByTestId("change-pg-repack-draft-notice")).toBeVisible();
+
+      const sqlInput = screen.getByTestId("change-sql-input");
+      await user.clear(sqlInput);
+      await user.type(sqlInput, 'ALTER TABLE "public"."other" ADD COLUMN note text;');
 
       expect(screen.queryByTestId("change-pg-repack-draft-notice")).toBeNull();
       await user.click(screen.getByTestId("change-form-submit"));

@@ -110,6 +110,13 @@ const SAMPLE_SQLS: Record<SQLPrecheckEngine, Record<SampleSqlKey, string>> = {
     fkManyIndexes:
       "CREATE TABLE line_items (\n  id BIGINT PRIMARY KEY,\n  order_id BIGINT NOT NULL,\n  sku VARCHAR(64),\n  status VARCHAR(32),\n  region VARCHAR(32),\n  created_at DATETIME,\n  updated_at DATETIME,\n  tenant_id BIGINT,\n  KEY idx_order (order_id),\n  KEY idx_sku (sku),\n  KEY idx_status (status),\n  KEY idx_region (region),\n  KEY idx_created (created_at),\n  KEY idx_tenant (tenant_id),\n  CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders(id)\n);",
   },
+  tidb: {
+    missingPk:
+      "CREATE TABLE orders_audit (\n  order_id BIGINT NOT NULL,\n  payload VARCHAR(255)\n) DEFAULT CHARSET=latin1;",
+    updateNoWhere: "UPDATE orders SET status = 'archived';",
+    fkManyIndexes:
+      "CREATE TABLE line_items (\n  id BIGINT PRIMARY KEY,\n  order_id BIGINT NOT NULL,\n  sku VARCHAR(64),\n  status VARCHAR(32),\n  region VARCHAR(32),\n  created_at DATETIME,\n  updated_at DATETIME,\n  tenant_id BIGINT,\n  KEY idx_order (order_id),\n  KEY idx_sku (sku),\n  KEY idx_status (status),\n  KEY idx_region (region),\n  KEY idx_created (created_at),\n  KEY idx_tenant (tenant_id),\n  CONSTRAINT fk_order FOREIGN KEY (order_id) REFERENCES orders(id)\n);",
+  },
   postgresql: {
     missingPk:
       "CREATE TABLE orders_audit (\n  order_id BIGINT NOT NULL,\n  payload VARCHAR(255)\n);",

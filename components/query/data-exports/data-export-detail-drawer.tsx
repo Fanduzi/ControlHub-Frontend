@@ -101,6 +101,9 @@ export function DataExportDetailDrawer({
   const tErrors = useTranslations("errors");
 
   const [decisionNote, setDecisionNote] = useState("");
+  const [revokeNote, setRevokeNote] = useState("");
+  const [confirmingRevoke, setConfirmingRevoke] = useState(false);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [totpCode, setTotpCode] = useState("");
   const [stepUpPrompted, setStepUpPrompted] = useState(false);
   const [actionPending, setActionPending] = useState<string | null>(null);
@@ -118,6 +121,9 @@ export function DataExportDetailDrawer({
     activeTicketIdRef.current = open ? ticketId : null;
     prevStatusRef.current = ticketStatus;
     setDecisionNote("");
+    setRevokeNote("");
+    setConfirmingRevoke(false);
+    setConfirmingCancel(false);
     setTotpCode("");
     setStepUpPrompted(false);
     setActionPending(null);
@@ -349,6 +355,14 @@ export function DataExportDetailDrawer({
             <>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {ticket.targetTier === "production" ? (
+                    <Badge
+                      variant="destructive"
+                      data-testid="detail-export-prod-badge"
+                    >
+                      {t("table.prodBadge")}
+                    </Badge>
+                  ) : null}
                   <Badge variant="outline">{ticket.targetEnvironment}</Badge>
                   <Badge variant="outline">{ticket.format.toUpperCase()}</Badge>
                   {ticket.truncated ? (
@@ -419,13 +433,19 @@ export function DataExportDetailDrawer({
                 </div>
                 <div>
                   <dt className="text-muted-foreground">
-                    {t("detail.exportedRows")}
+                    {ticket.status === "pending_approval"
+                      ? t("detail.requestedRowCap")
+                      : t("detail.exportedRows")}
                   </dt>
                   <dd className="mt-0.5 font-mono tabular-nums text-foreground">
-                    {t("table.rowsExported", {
-                      rows: ticket.rowCount.toLocaleString(),
-                      cap: ticket.maxRows.toLocaleString(),
-                    })}
+                    {ticket.status === "pending_approval"
+                      ? t("table.maxRowsCap", {
+                          cap: ticket.maxRows.toLocaleString(),
+                        })
+                      : t("table.rowsExported", {
+                          rows: ticket.rowCount.toLocaleString(),
+                          cap: ticket.maxRows.toLocaleString(),
+                        })}
                   </dd>
                 </div>
                 <div>
@@ -446,6 +466,56 @@ export function DataExportDetailDrawer({
                       : "—"}
                   </dd>
                 </div>
+                {ticket.createdAt ? (
+                  <div>
+                    <dt className="text-muted-foreground">
+                      {t("detail.createdAt")}
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums text-foreground">
+                      {formatTimestamp(ticket.createdAt)}
+                    </dd>
+                  </div>
+                ) : null}
+                {ticket.approvedAt ? (
+                  <div>
+                    <dt className="text-muted-foreground">
+                      {t("detail.approvedAt")}
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums text-foreground">
+                      {formatTimestamp(ticket.approvedAt)}
+                    </dd>
+                  </div>
+                ) : null}
+                {ticket.rejectedAt ? (
+                  <div>
+                    <dt className="text-muted-foreground">
+                      {t("detail.rejectedAt")}
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums text-foreground">
+                      {formatTimestamp(ticket.rejectedAt)}
+                    </dd>
+                  </div>
+                ) : null}
+                {ticket.completedAt ? (
+                  <div>
+                    <dt className="text-muted-foreground">
+                      {t("detail.completedAt")}
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums text-foreground">
+                      {formatTimestamp(ticket.completedAt)}
+                    </dd>
+                  </div>
+                ) : null}
+                {ticket.lastDownloadedAt ? (
+                  <div>
+                    <dt className="text-muted-foreground">
+                      {t("detail.lastDownloadedAt")}
+                    </dt>
+                    <dd className="mt-0.5 tabular-nums text-foreground">
+                      {formatTimestamp(ticket.lastDownloadedAt)}
+                    </dd>
+                  </div>
+                ) : null}
                 {ticket.expiresAt ? (
                   <div>
                     <dt className="text-muted-foreground">
@@ -595,18 +665,23 @@ export function DataExportDetailDrawer({
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
                       {t("detail.reviewSectionTitle")}
                     </h3>
-                    <p className="text-xs text-muted-foreground">
-                      {t("detail.reviewSectionHint")}
-                    </p>
+                    {ticket.canApprove ? (
+                      <p className="text-xs text-muted-foreground">
+                        {t("detail.reviewSectionHint")}
+                      </p>
+                    ) : null}
                   </div>
 
                   {!ticket.canApprove ? (
-                    <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
+                    <div
+                      data-testid="detail-export-sod-notice"
+                      className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200"
+                    >
                       <ShieldAlert
                         className="mt-0.5 size-4 shrink-0"
                         aria-hidden
                       />
-                      <span>{t("detail.reviewSectionHint")}</span>
+                      <span>{t("detail.sodSelfApproveHint")}</span>
                     </div>
                   ) : null}
 
@@ -714,7 +789,7 @@ export function DataExportDetailDrawer({
               ) : null}
 
               {ticket.status === "ready" ? (
-                <div className="space-y-2 rounded-lg border border-border bg-muted/15 p-4">
+                <div className="space-y-3 rounded-lg border border-border bg-muted/15 p-4">
                   {canDownload ? (
                     <div className="flex flex-wrap items-center gap-2">
                       <Button
@@ -730,27 +805,17 @@ export function DataExportDetailDrawer({
                           ? t("actions.downloading")
                           : t("actions.downloadZip")}
                       </Button>
-                      {canRevoke ? (
+                      {canRevoke && !confirmingRevoke ? (
                         <Button
                           type="button"
                           size="sm"
                           variant="outline"
                           disabled={actionPending !== null}
-                          aria-busy={actionPending === "revoke"}
                           data-testid="revoke-data-export"
-                          onClick={() =>
-                            void runAction(
-                              "revoke",
-                              () => revokeDataExport(ticket.id),
-                              (updated) =>
-                                t("detail.revokedSuccess", { id: updated.id }),
-                            )
-                          }
+                          onClick={() => setConfirmingRevoke(true)}
                         >
                           <Trash2 className="mr-1.5 size-3.5" aria-hidden />
-                          {actionPending === "revoke"
-                            ? t("actions.revoking")
-                            : t("actions.revoke")}
+                          {t("actions.revoke")}
                         </Button>
                       ) : null}
                     </div>
@@ -759,56 +824,146 @@ export function DataExportDetailDrawer({
                       <p className="text-xs text-muted-foreground">
                         {t("detail.requesterOnlyDownloadHint")}
                       </p>
-                      {canRevoke ? (
+                      {canRevoke && !confirmingRevoke ? (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={actionPending !== null}
+                          data-testid="revoke-data-export"
+                          onClick={() => setConfirmingRevoke(true)}
+                        >
+                          <Trash2 className="mr-1.5 size-3.5" aria-hidden />
+                          {t("actions.revoke")}
+                        </Button>
+                      ) : null}
+                    </div>
+                  )}
+
+                  {canRevoke && confirmingRevoke ? (
+                    <div
+                      data-testid="revoke-data-export-confirm"
+                      className="space-y-2.5 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-xs"
+                    >
+                      <p className="font-medium text-destructive">
+                        {t("detail.revokeConfirmPrompt")}
+                      </p>
+                      <Textarea
+                        rows={2}
+                        data-testid="revoke-data-export-note"
+                        value={revokeNote}
+                        onChange={(e) => setRevokeNote(e.target.value)}
+                        placeholder={t("detail.notePlaceholder")}
+                        disabled={actionPending !== null}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           size="sm"
                           variant="destructive"
                           disabled={actionPending !== null}
                           aria-busy={actionPending === "revoke"}
-                          data-testid="revoke-data-export"
+                          data-testid="revoke-data-export-submit"
                           onClick={() =>
                             void runAction(
                               "revoke",
-                              () => revokeDataExport(ticket.id),
-                              (updated) =>
-                                t("detail.revokedSuccess", { id: updated.id }),
+                              () =>
+                                revokeDataExport(
+                                  ticket.id,
+                                  revokeNote.trim()
+                                    ? { note: revokeNote.trim() }
+                                    : {},
+                                ),
+                              (updated) => {
+                                setConfirmingRevoke(false);
+                                setRevokeNote("");
+                                return t("detail.revokedSuccess", {
+                                  id: updated.id,
+                                });
+                              },
                             )
                           }
                         >
                           <Trash2 className="mr-1.5 size-3.5" aria-hidden />
                           {actionPending === "revoke"
                             ? t("actions.revoking")
-                            : t("actions.revoke")}
+                            : t("detail.confirmRevokeButton")}
                         </Button>
-                      ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={actionPending !== null}
+                          onClick={() => setConfirmingRevoke(false)}
+                        >
+                          {t("create.cancel")}
+                        </Button>
+                      </div>
                     </div>
-                  )}
+                  ) : null}
                 </div>
               ) : null}
 
               {canCancel ? (
-                <div className="flex items-center justify-end border-t border-border pt-4">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={actionPending !== null}
-                    aria-busy={actionPending === "cancel"}
-                    data-testid="cancel-data-export"
-                    onClick={() =>
-                      void runAction(
-                        "cancel",
-                        () => cancelDataExport(ticket.id),
-                        (updated) =>
-                          t("detail.cancelledSuccess", { id: updated.id }),
-                      )
-                    }
-                  >
-                    {actionPending === "cancel"
-                      ? t("actions.cancelling")
-                      : t("actions.cancel")}
-                  </Button>
+                <div className="border-t border-border pt-4">
+                  {confirmingCancel ? (
+                    <div
+                      data-testid="cancel-data-export-confirm"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs"
+                    >
+                      <span className="font-medium text-amber-900 dark:text-amber-200">
+                        {t("detail.cancelConfirmPrompt")}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          disabled={actionPending !== null}
+                          aria-busy={actionPending === "cancel"}
+                          data-testid="cancel-data-export-submit"
+                          onClick={() =>
+                            void runAction(
+                              "cancel",
+                              () => cancelDataExport(ticket.id),
+                              (updated) => {
+                                setConfirmingCancel(false);
+                                return t("detail.cancelledSuccess", {
+                                  id: updated.id,
+                                });
+                              },
+                            )
+                          }
+                        >
+                          {actionPending === "cancel"
+                            ? t("actions.cancelling")
+                            : t("detail.confirmCancelButton")}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={actionPending !== null}
+                          onClick={() => setConfirmingCancel(false)}
+                        >
+                          {t("create.cancel")}
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-end">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={actionPending !== null}
+                        data-testid="cancel-data-export"
+                        onClick={() => setConfirmingCancel(true)}
+                      >
+                        {t("actions.cancel")}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ) : null}
             </>

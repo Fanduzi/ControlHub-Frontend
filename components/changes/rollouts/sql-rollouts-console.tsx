@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ExternalLink,
@@ -10,12 +10,18 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  X,
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { EmptyState } from "@/components/blocks/empty-state";
 import { PageHeader } from "@/components/blocks/page-header";
+import {
+  ChangeRiskBadge,
+  ChangeTypeBadge,
+} from "@/components/changes/change-badges";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -32,7 +38,10 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
 import { listAllResources } from "@/services/resources";
-import { listDBExecutionCredentials } from "@/services/sql-execution";
+import {
+  listDBExecutionCredentials,
+  listScopedDBExecutionCredentials,
+} from "@/services/sql-execution";
 import { listPublicTeams } from "@/services/teams";
 import {
   createSQLRollout,
@@ -43,7 +52,13 @@ import {
 } from "@/services/v110-gitops-rollouts";
 import type { ChangeRiskLevel } from "@/types/change";
 import type { Resource } from "@/types/resource";
-import type { DBExecCredential, SQLExecMode } from "@/types/sql-execution";
+import {
+  getCompatibleModesForEngine,
+  isSupportedDBExecEngine,
+  type DBExecCredential,
+  type ScopedDBExecCredential,
+  type SQLExecMode,
+} from "@/types/sql-execution";
 import type { TeamSummary } from "@/types/team";
 import type {
   SQLRolloutPipeline,
@@ -113,8 +128,11 @@ function runStatusVariant(
 
 export function SqlRolloutsConsole() {
   const t = useTranslations("sqlRollouts");
+  const tChanges = useTranslations("changes");
+  const tSqlModes = useTranslations("sqlExecution.modes");
   const tErrors = useTranslations("errors");
   const session = useOperatorSession();
+  const invalidatePendingApprovals = useInvalidatePendingApprovals();
   const role = session.loading ? null : (session.identity?.role ?? null);
   const canMutate = role === "admin" || role === "editor";
   const isAdmin = role === "admin";
@@ -125,9 +143,9 @@ export function SqlRolloutsConsole() {
   const [pipelines, setPipelines] = useState<SQLRolloutPipeline[]>([]);
   const [teams, setTeams] = useState<TeamSummary[]>([]);
   const [dbResources, setDbResources] = useState<Resource[]>([]);
-  const [execCredentials, setExecCredentials] = useState<DBExecCredential[]>(
-    [],
-  );
+  const [execCredentials, setExecCredentials] = useState<
+    Array<DBExecCredential | ScopedDBExecCredential>
+  >([]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -190,9 +208,15 @@ export function SqlRolloutsConsole() {
             }).catch(() => [] as Resource[]),
             isAdmin
               ? listDBExecutionCredentials().catch(() => ({
-                  items: [] as DBExecCredential[],
+                  items: [] as Array<DBExecCredential | ScopedDBExecCredential>,
                 }))
-              : Promise.resolve({ items: [] as DBExecCredential[] }),
+              : canMutate
+                ? listScopedDBExecutionCredentials().catch(() => ({
+                    items: [] as Array<DBExecCredential | ScopedDBExecCredential>,
+                  }))
+                : Promise.resolve({
+                    items: [] as Array<DBExecCredential | ScopedDBExecCredential>,
+                  }),
           ]);
         if (attempt !== loadAttemptRef.current) return;
         setRuns(runsRes.items);
@@ -213,8 +237,17 @@ export function SqlRolloutsConsole() {
         }
       }
     },
-    [isAdmin, statusFilter, tErrors],
+    [canMutate, isAdmin, statusFilter, tErrors],
   );
+
+  const resourceNameMap = useMemo(() => {
+    const map = new Map<number, Resource>();
+    for (const r of dbResources) map.set(r.id, r);
+    return map;
+  }, [dbResources]);
+
+  const localizeMode = (mode: string) =>
+    tSqlModes.has(mode) ? tSqlModes(mode) : mode;
 
   useEffect(() => {
     void fetchAll();
@@ -259,6 +292,7 @@ export function SqlRolloutsConsole() {
       });
       setCreateRunOpen(false);
       setFeedback(created.runKey);
+      invalidatePendingApprovals();
       void fetchAll();
     } catch (err: unknown) {
       setRunFormError(
@@ -281,11 +315,26 @@ export function SqlRolloutsConsole() {
   }
 
   async function handleCreatePipeline() {
-    if (!pipelineName.trim() || !pipelineTeamId || creatingPipeline) return;
+    if (creatingPipeline) return;
+    if (!pipelineName.trim()) {
+      setPipelineFormError(t("validation.pipelineNameRequired"));
+      return;
+    }
+    if (!pipelineTeamId) {
+      setPipelineFormError(t("validation.pipelineTeamRequired"));
+      return;
+    }
     const stagesPayload: SQLRolloutPipelineStage[] = [];
     for (let i = 0; i < draftStages.length; i += 1) {
       const st = draftStages[i];
-      if (!st.name.trim() || st.targets.length === 0) return;
+      if (!st.name.trim()) {
+        setPipelineFormError(t("validation.stageNameRequired", { index: i + 1 }));
+        return;
+      }
+      if (st.targets.length === 0) {
+        setPipelineFormError(t("validation.stageTargetsRequired", { index: i + 1 }));
+        return;
+      }
       const targets = st.targets.map((tg, idx) => ({
         targetOrdinal: idx + 1,
         targetResourceId: Number(tg.targetResourceId),
@@ -304,7 +353,7 @@ export function SqlRolloutsConsole() {
             tg.execCredentialId < 1,
         )
       ) {
-        setPipelineFormError(tErrors("codes.validation_failed"));
+        setPipelineFormError(t("validation.targetFieldsRequired", { index: i + 1 }));
         return;
       }
       stagesPayload.push({
@@ -549,7 +598,13 @@ export function SqlRolloutsConsole() {
                         ? t("sourceGitops")
                         : t("sourceManual")}
                     </Badge>
-                    <Badge variant="outline">{run.changeType}</Badge>
+                    <ChangeTypeBadge changeType={run.changeType} />
+                    {run.riskLevel === "low" ||
+                    run.riskLevel === "medium" ||
+                    run.riskLevel === "high" ||
+                    run.riskLevel === "critical" ? (
+                      <ChangeRiskBadge riskLevel={run.riskLevel} />
+                    ) : null}
                     <span className="text-xs text-muted-foreground">
                       {t("currentStageLabel", {
                         current: run.currentStageOrdinal,
@@ -560,6 +615,14 @@ export function SqlRolloutsConsole() {
                   <p className="text-sm font-semibold text-foreground truncate">
                     {run.title}
                   </p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                    {run.pipelineName ? <span>{run.pipelineName}</span> : null}
+                    {run.createdByDisplayName ? (
+                      <span>
+                        {t("requesterLabel")}: {run.createdByDisplayName}
+                      </span>
+                    ) : null}
+                  </div>
                   {run.gitRepo ? (
                     <p className="font-mono text-xs text-muted-foreground">
                       {run.gitRepo}@{run.gitCommitSha?.slice(0, 10)} ·{" "}
@@ -580,7 +643,22 @@ export function SqlRolloutsConsole() {
           </div>
         )
       ) : pipelines.length === 0 ? (
-        <EmptyState title={t("noPipelines")} description={t("description")} />
+        <EmptyState
+          title={t("noPipelines")}
+          description={t("description")}
+          action={
+            canMutate ? (
+              <Button
+                type="button"
+                size="sm"
+                onClick={openCreatePipelineDialog}
+              >
+                <Plus className="mr-1.5 size-3.5" aria-hidden />
+                {t("newPipelineButton")}
+              </Button>
+            ) : undefined
+          }
+        />
       ) : (
         <div className="space-y-3" data-testid="rollouts-pipelines-list">
           {pipelines.map((pipeline) => (
@@ -629,15 +707,30 @@ export function SqlRolloutsConsole() {
                       <span className="font-semibold text-foreground">
                         #{stage.stageOrdinal ?? idx + 1} {stage.name}
                       </span>
-                      <Badge variant="outline">{stage.stageMode}</Badge>
+                      <Badge variant="outline">
+                        {stage.stageMode === "canary_then_rest"
+                          ? t("modeCanary")
+                          : t("modeSequential")}
+                      </Badge>
                     </div>
-                    <ul className="space-y-1 font-mono text-[11px] text-muted-foreground">
-                      {stage.targets.map((tg, tIdx) => (
-                        <li key={tg.id ?? tIdx}>
-                          res#{tg.targetResourceId} · {tg.databaseName} (
-                          {tg.executionMode})
-                        </li>
-                      ))}
+                    <ul className="space-y-1 text-[11px] text-muted-foreground">
+                      {stage.targets.map((tg, tIdx) => {
+                        const res = resourceNameMap.get(tg.targetResourceId);
+                        const displayName =
+                          tg.targetDisplayName ||
+                          res?.displayName ||
+                          res?.name ||
+                          `#${tg.targetResourceId}`;
+                        return (
+                          <li key={tg.id ?? tIdx}>
+                            <span className="font-medium text-foreground">
+                              {displayName}
+                            </span>{" "}
+                            · <span className="font-mono">{tg.databaseName}</span>{" "}
+                            ({localizeMode(tg.executionMode)})
+                          </li>
+                        );
+                      })}
                     </ul>
                   </div>
                 ))}
@@ -703,8 +796,12 @@ export function SqlRolloutsConsole() {
                   }
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
-                  <option value="database_ddl">database_ddl</option>
-                  <option value="database_dml">database_dml</option>
+                  <option value="database_ddl">
+                    {tChanges("types.database_ddl")}
+                  </option>
+                  <option value="database_dml">
+                    {tChanges("types.database_dml")}
+                  </option>
                 </select>
               </label>
               <label className="block space-y-1 text-xs font-medium">
@@ -716,10 +813,12 @@ export function SqlRolloutsConsole() {
                   }
                   className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 >
-                  <option value="low">low</option>
-                  <option value="medium">medium</option>
-                  <option value="high">high</option>
-                  <option value="critical">critical</option>
+                  <option value="low">{tChanges("riskLevels.low")}</option>
+                  <option value="medium">{tChanges("riskLevels.medium")}</option>
+                  <option value="high">{tChanges("riskLevels.high")}</option>
+                  <option value="critical">
+                    {tChanges("riskLevels.critical")}
+                  </option>
                 </select>
               </label>
             </div>
@@ -906,48 +1005,112 @@ export function SqlRolloutsConsole() {
                     ) : null}
                   </div>
 
-                  {stage.targets.map((tg, tIdx) => (
-                    <div
-                      key={tIdx}
-                      className="grid gap-2 rounded-md border border-border bg-background p-2.5 sm:grid-cols-5"
-                    >
-                      <label className="block space-y-1 text-[11px] font-medium">
-                        <span>{t("targetResourceLabel")}</span>
-                        {dbResources.length > 0 ? (
-                          <select
-                            value={tg.targetResourceId}
-                            onChange={(e) =>
-                              setDraftStages((prev) =>
-                                prev.map((s, i) =>
-                                  i === sIdx
-                                    ? {
-                                        ...s,
-                                        targets: s.targets.map((tItem, ti) =>
-                                          ti === tIdx
-                                            ? {
-                                                ...tItem,
-                                                targetResourceId:
-                                                  e.target.value,
-                                              }
-                                            : tItem,
-                                        ),
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                            className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs"
-                          >
-                            <option value="">—</option>
-                            {dbResources.map((r) => (
-                              <option key={r.id} value={r.id}>
-                                #{r.id} {r.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
+                  {stage.targets.map((tg, tIdx) => {
+                    const selectedResNum = Number(tg.targetResourceId);
+                    const filteredCreds =
+                      Number.isInteger(selectedResNum) && selectedResNum > 0
+                        ? execCredentials.filter(
+                            (c) => c.enabled && c.resourceId === selectedResNum,
+                          )
+                        : execCredentials.filter((c) => c.enabled);
+                    const selectedCred = filteredCreds.find(
+                      (c) => String(c.id) === tg.execCredentialId,
+                    );
+                    const selectedRes = Number.isInteger(selectedResNum)
+                      ? resourceNameMap.get(selectedResNum)
+                      : undefined;
+                    const resEngine = (selectedRes?.resourceSubtype ?? "")
+                      .trim()
+                      .toLowerCase();
+                    const allowedModes: readonly SQLExecMode[] =
+                      selectedCred?.allowedModes?.length
+                        ? selectedCred.allowedModes
+                        : isSupportedDBExecEngine(resEngine)
+                          ? getCompatibleModesForEngine(resEngine)
+                          : EXECUTION_MODES;
+
+                    return (
+                      <div
+                        key={tIdx}
+                        className="relative grid gap-2 rounded-md border border-border bg-background p-2.5 sm:grid-cols-5"
+                      >
+                        <label className="block space-y-1 text-[11px] font-medium">
+                          <span>{t("targetResourceLabel")}</span>
+                          {dbResources.length > 0 ? (
+                            <select
+                              value={tg.targetResourceId}
+                              onChange={(e) => {
+                                const nextResId = e.target.value;
+                                const nextResNum = Number(nextResId);
+                                const matchingCreds = execCredentials.filter(
+                                  (c) => c.enabled && c.resourceId === nextResNum,
+                                );
+                                const nextCred = matchingCreds[0];
+                                const nextMode =
+                                  nextCred?.allowedModes?.[0] ??
+                                  tg.executionMode;
+                                setDraftStages((prev) =>
+                                  prev.map((s, i) =>
+                                    i === sIdx
+                                      ? {
+                                          ...s,
+                                          targets: s.targets.map((tItem, ti) =>
+                                            ti === tIdx
+                                              ? {
+                                                  ...tItem,
+                                                  targetResourceId: nextResId,
+                                                  execCredentialId: nextCred
+                                                    ? String(nextCred.id)
+                                                    : "",
+                                                  executionMode: nextMode,
+                                                }
+                                              : tItem,
+                                          ),
+                                        }
+                                      : s,
+                                  ),
+                                );
+                              }}
+                              className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs"
+                            >
+                              <option value="">—</option>
+                              {dbResources.map((r) => (
+                                <option key={r.id} value={r.id}>
+                                  {r.displayName || r.name} (#{r.id})
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <Input
+                              value={tg.targetResourceId}
+                              onChange={(e) =>
+                                setDraftStages((prev) =>
+                                  prev.map((s, i) =>
+                                    i === sIdx
+                                      ? {
+                                          ...s,
+                                          targets: s.targets.map((tItem, ti) =>
+                                            ti === tIdx
+                                              ? {
+                                                  ...tItem,
+                                                  targetResourceId:
+                                                    e.target.value,
+                                                }
+                                              : tItem,
+                                          ),
+                                        }
+                                      : s,
+                                  ),
+                                )
+                              }
+                              placeholder="ID"
+                            />
+                          )}
+                        </label>
+                        <label className="block space-y-1 text-[11px] font-medium">
+                          <span>{t("targetDbLabel")}</span>
                           <Input
-                            value={tg.targetResourceId}
+                            value={tg.databaseName}
                             onChange={(e) =>
                               setDraftStages((prev) =>
                                 prev.map((s, i) =>
@@ -958,8 +1121,7 @@ export function SqlRolloutsConsole() {
                                           ti === tIdx
                                             ? {
                                                 ...tItem,
-                                                targetResourceId:
-                                                  e.target.value,
+                                                databaseName: e.target.value,
                                               }
                                             : tItem,
                                         ),
@@ -968,99 +1130,13 @@ export function SqlRolloutsConsole() {
                                 ),
                               )
                             }
-                            placeholder="ID"
+                            placeholder="app_db"
                           />
-                        )}
-                      </label>
-                      <label className="block space-y-1 text-[11px] font-medium">
-                        <span>{t("targetDbLabel")}</span>
-                        <Input
-                          value={tg.databaseName}
-                          onChange={(e) =>
-                            setDraftStages((prev) =>
-                              prev.map((s, i) =>
-                                i === sIdx
-                                  ? {
-                                      ...s,
-                                      targets: s.targets.map((tItem, ti) =>
-                                        ti === tIdx
-                                          ? {
-                                              ...tItem,
-                                              databaseName: e.target.value,
-                                            }
-                                          : tItem,
-                                      ),
-                                    }
-                                  : s,
-                              ),
-                            )
-                          }
-                          placeholder="app_db"
-                        />
-                      </label>
-                      <label className="block space-y-1 text-[11px] font-medium">
-                        <span>{t("targetSchemaLabel")}</span>
-                        <Input
-                          value={tg.schemaName}
-                          onChange={(e) =>
-                            setDraftStages((prev) =>
-                              prev.map((s, i) =>
-                                i === sIdx
-                                  ? {
-                                      ...s,
-                                      targets: s.targets.map((tItem, ti) =>
-                                        ti === tIdx
-                                          ? {
-                                              ...tItem,
-                                              schemaName: e.target.value,
-                                            }
-                                          : tItem,
-                                      ),
-                                    }
-                                  : s,
-                              ),
-                            )
-                          }
-                          placeholder="public"
-                        />
-                      </label>
-                      <label className="block space-y-1 text-[11px] font-medium">
-                        <span>{t("targetCredLabel")}</span>
-                        {execCredentials.length > 0 ? (
-                          <select
-                            value={tg.execCredentialId}
-                            onChange={(e) =>
-                              setDraftStages((prev) =>
-                                prev.map((s, i) =>
-                                  i === sIdx
-                                    ? {
-                                        ...s,
-                                        targets: s.targets.map((tItem, ti) =>
-                                          ti === tIdx
-                                            ? {
-                                                ...tItem,
-                                                execCredentialId:
-                                                  e.target.value,
-                                              }
-                                            : tItem,
-                                        ),
-                                      }
-                                    : s,
-                                ),
-                              )
-                            }
-                            className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs"
-                          >
-                            <option value="">—</option>
-                            {execCredentials.map((c) => (
-                              <option key={c.id} value={c.id}>
-                                #{c.id} {c.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : (
+                        </label>
+                        <label className="block space-y-1 text-[11px] font-medium">
+                          <span>{t("targetSchemaLabel")}</span>
                           <Input
-                            value={tg.execCredentialId}
+                            value={tg.schemaName}
                             onChange={(e) =>
                               setDraftStages((prev) =>
                                 prev.map((s, i) =>
@@ -1071,8 +1147,7 @@ export function SqlRolloutsConsole() {
                                           ti === tIdx
                                             ? {
                                                 ...tItem,
-                                                execCredentialId:
-                                                  e.target.value,
+                                                schemaName: e.target.value,
                                               }
                                             : tItem,
                                         ),
@@ -1081,45 +1156,145 @@ export function SqlRolloutsConsole() {
                                 ),
                               )
                             }
-                            placeholder="Cred ID"
+                            placeholder="public"
                           />
-                        )}
-                      </label>
-                      <label className="block space-y-1 text-[11px] font-medium">
-                        <span>{t("targetModeLabel")}</span>
-                        <select
-                          value={tg.executionMode}
-                          onChange={(e) =>
-                            setDraftStages((prev) =>
-                              prev.map((s, i) =>
-                                i === sIdx
-                                  ? {
-                                      ...s,
-                                      targets: s.targets.map((tItem, ti) =>
-                                        ti === tIdx
-                                          ? {
-                                              ...tItem,
-                                              executionMode: e.target
-                                                .value as SQLExecMode,
-                                            }
-                                          : tItem,
-                                      ),
-                                    }
-                                  : s,
-                              ),
-                            )
-                          }
-                          className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs"
-                        >
-                          {EXECUTION_MODES.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  ))}
+                        </label>
+                        <label className="block space-y-1 text-[11px] font-medium">
+                          <span>{t("targetCredLabel")}</span>
+                          {filteredCreds.length > 0 ? (
+                            <select
+                              value={tg.execCredentialId}
+                              onChange={(e) => {
+                                const nextCredId = e.target.value;
+                                const picked = filteredCreds.find(
+                                  (c) => String(c.id) === nextCredId,
+                                );
+                                setDraftStages((prev) =>
+                                  prev.map((s, i) =>
+                                    i === sIdx
+                                      ? {
+                                          ...s,
+                                          targets: s.targets.map((tItem, ti) =>
+                                            ti === tIdx
+                                              ? {
+                                                  ...tItem,
+                                                  execCredentialId: nextCredId,
+                                                  executionMode:
+                                                    picked?.allowedModes?.length &&
+                                                    !picked.allowedModes.includes(
+                                                      tItem.executionMode,
+                                                    )
+                                                      ? picked.allowedModes[0]!
+                                                      : tItem.executionMode,
+                                                }
+                                              : tItem,
+                                          ),
+                                        }
+                                      : s,
+                                  ),
+                                );
+                              }}
+                              className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs"
+                            >
+                              <option value="">—</option>
+                              {filteredCreds.map((c) => (
+                                <option key={c.id} value={c.id}>
+                                  {c.name} (#{c.id})
+                                </option>
+                              ))}
+                            </select>
+                          ) : (
+                            <Input
+                              value={tg.execCredentialId}
+                              onChange={(e) =>
+                                setDraftStages((prev) =>
+                                  prev.map((s, i) =>
+                                    i === sIdx
+                                      ? {
+                                          ...s,
+                                          targets: s.targets.map((tItem, ti) =>
+                                            ti === tIdx
+                                              ? {
+                                                  ...tItem,
+                                                  execCredentialId:
+                                                    e.target.value,
+                                                }
+                                              : tItem,
+                                          ),
+                                        }
+                                      : s,
+                                  ),
+                                )
+                              }
+                              placeholder="Cred ID"
+                            />
+                          )}
+                        </label>
+                        <div className="flex items-end gap-1">
+                          <label className="block min-w-0 flex-1 space-y-1 text-[11px] font-medium">
+                            <span>{t("targetModeLabel")}</span>
+                            <select
+                              value={tg.executionMode}
+                              onChange={(e) =>
+                                setDraftStages((prev) =>
+                                  prev.map((s, i) =>
+                                    i === sIdx
+                                      ? {
+                                          ...s,
+                                          targets: s.targets.map((tItem, ti) =>
+                                            ti === tIdx
+                                              ? {
+                                                  ...tItem,
+                                                  executionMode: e.target
+                                                    .value as SQLExecMode,
+                                                }
+                                              : tItem,
+                                          ),
+                                        }
+                                      : s,
+                                  ),
+                                )
+                              }
+                              className="w-full rounded border border-input bg-background px-2 py-1.5 text-xs"
+                            >
+                              {allowedModes.map((m) => (
+                                <option key={m} value={m}>
+                                  {localizeMode(m)}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          {stage.targets.length > 1 ? (
+                            <Button
+                              type="button"
+                              size="icon-sm"
+                              variant="ghost"
+                              data-testid={`pipeline-remove-target-${sIdx}-${tIdx}`}
+                              aria-label={t("removeTarget")}
+                              title={t("removeTarget")}
+                              className="shrink-0 text-muted-foreground hover:text-destructive"
+                              onClick={() =>
+                                setDraftStages((prev) =>
+                                  prev.map((s, i) =>
+                                    i === sIdx
+                                      ? {
+                                          ...s,
+                                          targets: s.targets.filter(
+                                            (_, ti) => ti !== tIdx,
+                                          ),
+                                        }
+                                      : s,
+                                  ),
+                                )
+                              }
+                            >
+                              <X className="size-3.5" aria-hidden />
+                            </Button>
+                          ) : null}
+                        </div>
+                      </div>
+                    );
+                  })}
                   <Button
                     type="button"
                     size="sm"

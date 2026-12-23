@@ -516,12 +516,59 @@ export function mapTopologyToFlow(response: TopologyResponse): {
     ? computeLayerBands(sortedNodes, positions)
     : [];
 
+  // Identify nodes that actually participate in replication edges so standalone
+  // or primary database instances without incoming replication edges are never
+  // mislabeled as "replica".
+  const incomingReplicationIds = new Set<number>();
+  const outgoingReplicationIds = new Set<number>();
+  for (const edge of sortedEdges) {
+    if (
+      edge.semanticType === "replication" ||
+      edge.relationType === "replicates_to"
+    ) {
+      outgoingReplicationIds.add(edge.fromResourceId);
+      incomingReplicationIds.add(edge.toResourceId);
+    }
+  }
+
+  function resolveEffectiveTopologyRole(node: TopologyNode): TopologyRole {
+    const rawRole = node.topologyRole ?? "generic";
+    if (
+      node.resourceType === "database_instance" &&
+      rawRole === "replica"
+    ) {
+      const hasReplicationParent =
+        node.replicationParentId !== null &&
+        node.replicationParentId !== undefined &&
+        String(node.replicationParentId).trim() !== "";
+      const hasReplicationDepth =
+        typeof node.replicationDepth === "number" && node.replicationDepth > 0;
+      const isActualReplica =
+        hasReplicationParent ||
+        hasReplicationDepth ||
+        incomingReplicationIds.has(node.id);
+      if (!isActualReplica) {
+        if (
+          outgoingReplicationIds.has(node.id) ||
+          /\b(primary|master)\b/i.test(
+            `${node.displayName ?? ""} ${node.name ?? ""}`,
+          )
+        ) {
+          return "primary";
+        }
+        return "generic";
+      }
+    }
+    return rawRole;
+  }
+
   // Build node array — skip cluster nodes (replaced by group boxes)
   const nodes: Node<TopologyNodeData | GroupBoxData>[] = [];
 
   for (const node of sortedNodes) {
     if (clusterNodeIds.has(node.id)) continue;
 
+    const effectiveRole = resolveEffectiveTopologyRole(node);
     nodes.push({
       id: String(node.id),
       type: "topologyNode",
@@ -531,7 +578,7 @@ export function mapTopologyToFlow(response: TopologyResponse): {
         name: node.name ?? "",
         displayName: node.displayName ?? "",
         resourceSubtype: node.resourceSubtype ?? "",
-        topologyRole: node.topologyRole ?? "generic",
+        topologyRole: effectiveRole,
         topologyLayer: node.topologyLayer ?? "generic",
         label: node.restricted
           ? ""

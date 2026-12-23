@@ -1,11 +1,13 @@
 "use client";
 
+import { useEffect } from "react";
 import { useTranslations } from "use-intl";
 import { Loader2 } from "lucide-react";
 import {
   Background,
   Controls,
   ReactFlow,
+  useReactFlow,
   type Edge,
   type Node,
   type NodeMouseHandler,
@@ -23,6 +25,18 @@ import { TopologyProblemsPanel } from "../topology/topology-problems-panel";
 import { TopologyCandidateWorkspace } from "./topology-candidate-workspace";
 
 type TopologyFlowNode = Node<TopologyNodeData | GroupBoxData>;
+
+function TopologyAutoFit({ nodeSignature }: { nodeSignature: string }) {
+  const { fitView } = useReactFlow();
+  useEffect(() => {
+    if (!nodeSignature) return;
+    const frame = window.requestAnimationFrame(() => {
+      void fitView({ padding: 0.25, duration: 150 });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [fitView, nodeSignature]);
+  return null;
+}
 
 export function TopologyGraphCanvas({
   nodes,
@@ -48,6 +62,7 @@ export function TopologyGraphCanvas({
   onNodeClick: NodeMouseHandler;
 }) {
   const t = useTranslations();
+  const nodeSignature = nodes.map((n) => n.id).join(",");
 
   return (
     <div
@@ -78,6 +93,7 @@ export function TopologyGraphCanvas({
           maxZoom={2}
         >
           <Background gap={16} size={1} className="!bg-background" />
+          <TopologyAutoFit nodeSignature={nodeSignature} />
           <Controls
             showInteractive={false}
             className="!border-border !bg-card !shadow-sm [&>button]:!border-border [&>button]:!bg-card [&>button]:!fill-foreground [&>button]:!transition-colors [&>button:hover]:!bg-accent"

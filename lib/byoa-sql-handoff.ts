@@ -67,8 +67,12 @@ export interface PendingSqlQueryBinding {
   schema?: string | null;
 }
 
+export type ChangeDraftSource = "ai" | "pg_advisor" | "query_workbench";
+
 export interface PendingChangeDraftMeta {
   title?: string | null;
+  source?: ChangeDraftSource | null;
+  engine?: string | null;
   targetId?: number | null;
   database?: string | null;
   inventoryLabel?: string | null;
@@ -149,6 +153,21 @@ function sanitizePendingChangeMeta(
     if (typeof candidate.title !== "string") return null;
     const trimmedTitle = candidate.title.trim().slice(0, 200);
     if (trimmedTitle) out.title = trimmedTitle;
+  }
+  if (candidate.source !== undefined && candidate.source !== null) {
+    if (
+      candidate.source !== "ai" &&
+      candidate.source !== "pg_advisor" &&
+      candidate.source !== "query_workbench"
+    ) {
+      return null;
+    }
+    out.source = candidate.source;
+  }
+  if (candidate.engine !== undefined && candidate.engine !== null) {
+    if (typeof candidate.engine !== "string") return null;
+    const trimmedEngine = candidate.engine.trim().toLowerCase().slice(0, 32);
+    if (trimmedEngine) out.engine = trimmedEngine;
   }
   if (candidate.database !== undefined && candidate.database !== null) {
     if (typeof candidate.database !== "string") return null;

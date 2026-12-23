@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Pencil,
   Play,
+  RotateCcw,
   Send,
   ShieldAlert,
 } from "lucide-react";
@@ -47,6 +48,7 @@ import {
   rejectChange,
   startChange,
   submitChange,
+  withdrawChange,
 } from "@/services/changes";
 import { listResources } from "@/services/resources";
 import { listEnvironments } from "@/services/settings";
@@ -66,6 +68,7 @@ import {
 } from "./change-badges";
 import { ChangeFormDialog } from "./change-form-dialog";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
+import { ChangeSqlReviewCard } from "./change-sql-review-card";
 
 const ChangeSqlExecutionPanel = lazy(
   () => import("./sql-execution/change-sql-execution-panel"),
@@ -135,13 +138,15 @@ export function ChangeDetailView() {
     queryFn: ({ signal }) => getChange(changeId, { signal }),
   });
 
-  const isManagedSqlPending =
+  const shouldLoadPlans =
     query.data?.executionKind === "managed_sql" &&
-    query.data.status === "pending_approval";
+    (query.data.status === "draft" ||
+      query.data.status === "pending_approval" ||
+      query.data.status === "approved");
 
   const approvalPlanQuery = useQuery({
     queryKey: sqlExecutionQueryKeys.plans(changeId, 1, 20),
-    enabled: validId && isManagedSqlPending,
+    enabled: validId && shouldLoadPlans,
     queryFn: ({ signal }) =>
       listChangeSQLExecutionPlans(
         changeId,
@@ -188,10 +193,34 @@ export function ChangeDetailView() {
   const isSqlChangeType =
     change.changeType === "database_ddl" ||
     change.changeType === "database_dml";
-  const canOptInManagedSql =
-    !isManagedSql && canMutate && change.status === "draft" && isSqlChangeType;
   const showManagedSqlPanel = isManagedSql || managedSqlOptIn || isSqlChangeType;
   const latestApprovalPlan = approvalPlanQuery.data?.items[0] ?? null;
+  const hasAttachedPrecheck = Boolean(
+    change.latestSqlPrecheck && change.latestSqlPrecheck.id > 0,
+  );
+  const hasCompiledPlan = Boolean(
+    latestApprovalPlan || change.latestSqlExecutionPlan,
+  );
+  const submitBlockedReason =
+    change.status === "draft" && isSqlChangeType
+      ? !hasAttachedPrecheck
+        ? t("submitGuardNoPrecheck")
+        : isManagedSql && !hasCompiledPlan
+          ? t("submitGuardNoPlan")
+          : null
+      : null;
+  const normalizedUserEmail = currentUserEmail?.trim().toLowerCase() || "";
+  const normalizedRequesterEmail =
+    change.requesterEmail?.trim().toLowerCase() || "";
+  const isRequesterSelf =
+    (currentUserId !== undefined && change.requesterUserId === currentUserId) ||
+    (normalizedUserEmail.length > 0 &&
+      normalizedRequesterEmail.length > 0 &&
+      normalizedUserEmail === normalizedRequesterEmail);
+  const canWithdraw =
+    change.status === "pending_approval" &&
+    canMutate &&
+    (isAdmin || isRequesterSelf);
 
   async function runAction(
     targetChangeId: number,
@@ -269,7 +298,9 @@ export function ChangeDetailView() {
       <PageHeader
         eyebrow={tChanges("eyebrow")}
         title={`${change.changeKey} · ${change.title}`}
-        description={change.description}
+        description={
+          <span className="whitespace-pre-wrap">{change.description}</span>
+        }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <ChangeStatusBadge status={change.status} />
@@ -311,6 +342,22 @@ export function ChangeDetailView() {
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
         <div className="space-y-4">
+          <ChangeSqlReviewCard
+            change={change}
+            latestExecutionPlan={latestApprovalPlan}
+          />
+
+          {change.rollbackPlan ? (
+            <div className="space-y-1 rounded-lg border border-border bg-card p-3.5 text-xs">
+              <p className="font-semibold text-foreground">
+                {t("fields.rollbackPlan")}
+              </p>
+              <p className="whitespace-pre-wrap font-mono text-muted-foreground">
+                {change.rollbackPlan}
+              </p>
+            </div>
+          ) : null}
+
           <div className="space-y-2 rounded-lg border border-border bg-card p-4 text-xs">
             <div className="flex flex-wrap items-center gap-2">
               {change.environmentName ? (
@@ -353,6 +400,14 @@ export function ChangeDetailView() {
                     change.approverEmail,
                   )}{" "}
                   · {formatDateTime(change.approvedAt, locale)}
+                </div>
+              ) : null}
+              {change.approvalExpiresAt ? (
+                <div data-testid="change-approval-expires-at">
+                  <span className="font-medium text-foreground">
+                    {t("fields.approvalExpires")}:{" "}
+                  </span>
+                  {formatDateTime(change.approvalExpiresAt, locale)}
                 </div>
               ) : null}
               {change.approvedSqlPrecheckId ? (
@@ -404,13 +459,33 @@ export function ChangeDetailView() {
             </div>
           </div>
 
-          {change.rollbackPlan ? (
-            <div className="space-y-1 rounded-lg border border-border bg-card p-3.5 text-xs">
-              <p className="font-semibold text-foreground">
-                {t("fields.rollbackPlan")}
+          {change.rejectionReason ? (
+            <div
+              data-testid="change-rejection-reason"
+              className="rounded-lg border border-rose-500/35 bg-rose-500/5 p-3 text-xs"
+            >
+              <p className="font-semibold text-destructive">
+                {t("fields.rejectionReason")}
+                {change.rejectedByDisplayName || change.rejectedByEmail
+                  ? ` · ${change.rejectedByDisplayName || change.rejectedByEmail}`
+                  : ""}
               </p>
-              <p className="whitespace-pre-wrap text-muted-foreground">
-                {change.rollbackPlan}
+              <p className="mt-0.5 whitespace-pre-wrap text-foreground">
+                {change.rejectionReason}
+              </p>
+            </div>
+          ) : null}
+
+          {change.outcomeSummary ? (
+            <div
+              data-testid="change-outcome-summary"
+              className="rounded-lg border border-border bg-muted/30 p-3 text-xs"
+            >
+              <p className="font-semibold text-foreground">
+                {t("fields.outcomeSummary")}
+              </p>
+              <p className="mt-0.5 whitespace-pre-wrap text-muted-foreground">
+                {change.outcomeSummary}
               </p>
             </div>
           ) : null}
@@ -430,74 +505,120 @@ export function ChangeDetailView() {
           {canMutate ? (
             <div className="space-y-4">
               {change.status === "draft" ? (
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="change-action-edit"
-                    disabled={busyAction !== null}
-                    onClick={() => setEditOpen(true)}
-                  >
-                    <Pencil className="mr-1.5 size-3.5" aria-hidden />
-                    {t("actions.editDraft")}
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    data-testid="change-action-submit"
-                    disabled={busyAction !== null}
-                    onClick={() =>
-                      void runAction(
-                        change.id,
-                        "submit",
-                        () => submitChange(change.id),
-                        "submitted",
-                      )
-                    }
-                  >
-                    <Send className="mr-1.5 size-3.5" aria-hidden />
-                    <StablePendingLabel
-                      pending={busyAction === "submit"}
-                      idle={t("actions.submit")}
-                      pendingLabel={t("actions.submitting")}
-                    />
-                  </Button>
+                <div className="space-y-2.5">
+                  {submitBlockedReason ? (
+                    <div
+                      role="status"
+                      data-testid="change-submit-readiness-guard"
+                      className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                    >
+                      <AlertTriangle
+                        className="mt-0.5 size-3.5 shrink-0"
+                        aria-hidden
+                      />
+                      <span>{submitBlockedReason}</span>
+                    </div>
+                  ) : null}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      data-testid="change-action-edit"
+                      disabled={busyAction !== null}
+                      onClick={() => setEditOpen(true)}
+                    >
+                      <Pencil className="mr-1.5 size-3.5" aria-hidden />
+                      {t("actions.editDraft")}
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      data-testid="change-action-submit"
+                      disabled={busyAction !== null || Boolean(submitBlockedReason)}
+                      onClick={() =>
+                        void runAction(
+                          change.id,
+                          "submit",
+                          () => submitChange(change.id),
+                          "submitted",
+                        )
+                      }
+                    >
+                      <Send className="mr-1.5 size-3.5" aria-hidden />
+                      <StablePendingLabel
+                        pending={busyAction === "submit"}
+                        idle={t("actions.submit")}
+                        pendingLabel={t("actions.submitting")}
+                      />
+                    </Button>
+                  </div>
                 </div>
               ) : null}
 
               {change.status === "pending_approval" ? (
-                <ChangeApproveControls
-                  key={`${change.id}-${change.latestSqlPrecheck?.id ?? "none"}`}
-                  change={change}
-                  isAdmin={isAdmin}
-                  currentUserId={currentUserId}
-                  currentUserEmail={currentUserEmail}
-                  busyAction={busyAction}
-                  latestExecutionPlan={latestApprovalPlan}
-                  planLoading={
-                    isManagedSql &&
-                    (approvalPlanQuery.isPending || approvalPlanQuery.isFetching)
-                  }
-                  planError={isManagedSql && approvalPlanQuery.isError}
-                  onRetryPlan={() => void approvalPlanQuery.refetch()}
-                  onApprove={(input) =>
-                    void runAction(
-                      change.id,
-                      "approve",
-                      () => approveChange(change.id, input),
-                      "approved",
-                    )
-                  }
-                  onReject={(reason) =>
-                    void runAction(
-                      change.id,
-                      "reject",
-                      () => rejectChange(change.id, { reason }),
-                      "rejected",
-                    )
-                  }
-                />
+                <div className="space-y-3">
+                  <ChangeApproveControls
+                    key={`${change.id}-${change.latestSqlPrecheck?.id ?? "none"}`}
+                    change={change}
+                    isAdmin={isAdmin}
+                    currentUserId={currentUserId}
+                    currentUserEmail={currentUserEmail}
+                    busyAction={busyAction}
+                    latestExecutionPlan={latestApprovalPlan}
+                    planLoading={
+                      isManagedSql &&
+                      (approvalPlanQuery.isPending || approvalPlanQuery.isFetching)
+                    }
+                    planError={isManagedSql && approvalPlanQuery.isError}
+                    onRetryPlan={() => void approvalPlanQuery.refetch()}
+                    onApprove={(input) =>
+                      void runAction(
+                        change.id,
+                        "approve",
+                        () => approveChange(change.id, input),
+                        "approved",
+                      )
+                    }
+                    onReject={(reason) =>
+                      void runAction(
+                        change.id,
+                        "reject",
+                        () => rejectChange(change.id, { reason }),
+                        "rejected",
+                      )
+                    }
+                  />
+                  {canWithdraw ? (
+                    <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2 text-xs">
+                      <span className="text-muted-foreground">
+                        {t("withdrawHint")}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid="change-action-withdraw"
+                        disabled={busyAction !== null}
+                        onClick={() =>
+                          void runAction(
+                            change.id,
+                            "withdraw",
+                            () => withdrawChange(change.id),
+                            "withdrawn",
+                          )
+                        }
+                      >
+                        <RotateCcw className="mr-1.5 size-3.5" aria-hidden />
+                        <StablePendingLabel
+                          pending={busyAction === "withdraw"}
+                          idle={t("actions.withdraw")}
+                          pendingLabel={t("actions.withdrawing")}
+                        />
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
               ) : null}
 
               {isManagedSql &&
@@ -712,22 +833,6 @@ export function ChangeDetailView() {
                 }}
               />
             </Suspense>
-          ) : canOptInManagedSql ? (
-            <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-primary/40 bg-primary/5 px-3.5 py-2.5 text-xs">
-              <span className="text-foreground">
-                {t("managedSqlConsoleHint")}
-              </span>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-testid="change-enable-managed-sql-button"
-                onClick={() => setManagedSqlOptIn(true)}
-              >
-                <DatabaseZap className="mr-1.5 size-3.5" aria-hidden />
-                {t("managedSqlEnablePlanButton")}
-              </Button>
-            </div>
           ) : null}
         </div>
       </div>

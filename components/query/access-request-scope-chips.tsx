@@ -38,7 +38,22 @@ export function AccessRequestScopeChips({
     columnName,
   });
 
-  if (segments.length === 0) return null;
+  if (segments.length === 0) {
+    return (
+      <span
+        data-testid={testId}
+        className={cn(
+          "inline-flex items-center rounded border px-1.5 py-0.5 text-[11px]",
+          tone === "amber"
+            ? "border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200"
+            : "border-border bg-muted/40 text-muted-foreground",
+          className,
+        )}
+      >
+        {t("fields.allDatabases")}
+      </span>
+    );
+  }
 
   return (
     <span

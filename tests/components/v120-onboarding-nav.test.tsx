@@ -285,9 +285,9 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
     resetWorkspaceStateCacheForTests();
   });
 
-  it("pins package.json and agent-bridge FALLBACK_RELEASE_TAG to 1.20.1 / v1.20.1", () => {
-    expect(packageJson.version).toBe("1.20.1");
-    expect(FALLBACK_RELEASE_TAG).toBe("v1.20.1");
+  it("pins package.json and agent-bridge FALLBACK_RELEASE_TAG to 1.20.2 / v1.20.2", () => {
+    expect(packageJson.version).toBe("1.20.2");
+    expect(FALLBACK_RELEASE_TAG).toBe("v1.20.2");
   });
 
   describe("1. Dual Workspace Switcher, Route Sync, Persistence, Badges & Collapsible opsTools", () => {
@@ -514,8 +514,8 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         "4",
       );
 
-      // Non-admin in SRE workspace: admin-only queryApprovals count must NOT leak into database badge;
-      // non-admin sees pendingDataExports (2) + readyDataExports (1) = 3
+      // Non-admin in SRE workspace: sees own pendingDataExports (2) + readyDataExports (1) +
+      // own pendingQueryAccess (3) = 6 (matching Topbar notification bell!)
       roleState.isAdmin = false;
       pendingApprovalsState.value = {
         ...pendingApprovalsState.value,
@@ -529,7 +529,7 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         </QueryClientProvider>,
       );
       expect(screen.getByTestId("workspace-badge-database")).toHaveTextContent(
-        "3",
+        "6",
       );
 
       // Collapsed icon-rail mode still renders the inactive amber dot badge & tooltips
@@ -1760,8 +1760,8 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         token: "chmp_tok\"en\nline2",
       });
 
-      // Invalid image tag falls back safely to FALLBACK_RELEASE_TAG (v1.20.1)
-      expect(yaml).toContain('"ghcr.io/fanduzi/controlhub:v1.20.1"');
+      // Invalid image tag falls back safely to FALLBACK_RELEASE_TAG (v1.20.2)
+      expect(yaml).toContain('"ghcr.io/fanduzi/controlhub:v1.20.2"');
       // Adversarial inputs stay safely quoted on single lines and escape $ as $$ in Container.args
       expect(yaml).toContain('namespace: "ops\\"  injected: yes"');
       expect(yaml).toContain('schedule: "*/5 * * * *malicious: true"');

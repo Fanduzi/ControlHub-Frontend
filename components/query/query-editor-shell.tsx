@@ -1243,6 +1243,8 @@ export function QueryEditorShell({
                       operatorIdentity?.role === "operator") &&
                     activeWorksheet.statement.trim() !== "" &&
                     (worksheetTarget?.connectionContext.engine === "mysql" ||
+                      worksheetTarget?.connectionContext.engine === "mariadb" ||
+                      worksheetTarget?.connectionContext.engine === "percona" ||
                       worksheetTarget?.connectionContext.engine === "tidb" ||
                       worksheetTarget?.connectionContext.engine === "postgresql")
                       ? () => {

@@ -1133,45 +1133,66 @@ export function DBDiagSlowQueriesTab({
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex flex-wrap justify-end gap-1.5">
-                        <Link
-                          href={queryHref}
-                          onClick={(e) => {
-                            if (
-                              !item.digestText ||
-                              e.metaKey ||
-                              e.ctrlKey ||
-                              e.shiftKey ||
-                              e.altKey ||
-                              e.button !== 0
-                            ) {
-                              return;
-                            }
-                            e.preventDefault();
-                            const token = saveQueryWorkbenchHandoff({
-                              targetId: resourceId,
-                              ...(item.schemaName
-                                ? { database: item.schemaName }
-                                : {}),
-                              sql: item.digestText,
-                            });
-                            const handoffParams = new URLSearchParams(
-                              queryParams.toString(),
-                            );
-                            handoffParams.set("handoff", token);
-                            router.push(`/query?${handoffParams.toString()}`);
-                          }}
-                          className={`${buttonVariants({ variant: "outline", size: "sm" })} h-7 px-2 text-xs`}
-                          data-testid={`slow-query-workbench-btn-${item.digest}`}
-                        >
-                          {t("actions.analyzeInWorkbench")}
-                          <ExternalLink className="ml-1 size-3" aria-hidden />
-                        </Link>
+                        {!item.digestText || item.textUnavailable ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled
+                            title={t("textUnavailableActionHint")}
+                            className="h-7 px-2 text-xs"
+                            data-testid={`slow-query-workbench-btn-${item.digest}`}
+                          >
+                            {t("actions.analyzeInWorkbench")}
+                            <ExternalLink className="ml-1 size-3" aria-hidden />
+                          </Button>
+                        ) : (
+                          <Link
+                            href={queryHref}
+                            onClick={(e) => {
+                              if (
+                                !item.digestText ||
+                                e.metaKey ||
+                                e.ctrlKey ||
+                                e.shiftKey ||
+                                e.altKey ||
+                                e.button !== 0
+                              ) {
+                                return;
+                              }
+                              e.preventDefault();
+                              const token = saveQueryWorkbenchHandoff({
+                                targetId: resourceId,
+                                ...(item.schemaName
+                                  ? { database: item.schemaName }
+                                  : {}),
+                                sql: item.digestText,
+                              });
+                              const handoffParams = new URLSearchParams(
+                                queryParams.toString(),
+                              );
+                              handoffParams.set("handoff", token);
+                              router.push(`/query?${handoffParams.toString()}`);
+                            }}
+                            className={`${buttonVariants({ variant: "outline", size: "sm" })} h-7 px-2 text-xs`}
+                            data-testid={`slow-query-workbench-btn-${item.digest}`}
+                          >
+                            {t("actions.analyzeInWorkbench")}
+                            <ExternalLink className="ml-1 size-3" aria-hidden />
+                          </Link>
+                        )}
                         {canDraftThisRow ? (
                           <Button
                             type="button"
                             size="sm"
                             variant="secondary"
                             className="h-7 px-2 text-xs"
+                            disabled={!item.digestText || item.textUnavailable}
+                            title={
+                              !item.digestText || item.textUnavailable
+                                ? t("textUnavailableActionHint")
+                                : undefined
+                            }
                             onClick={() => setDraftItem(item)}
                             data-testid={`slow-query-draft-index-btn-${item.digest}`}
                           >
