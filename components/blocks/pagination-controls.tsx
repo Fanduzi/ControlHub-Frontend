@@ -58,6 +58,7 @@ export function PaginationControls({
   );
   const hasPreviousPage = pageInfo.hasPreviousPage;
   const hasNextPage = pageInfo.hasNextPage;
+  const showPageSizeSelect = !onPageChange || Boolean(onPageSizeChange);
 
   function navigate(nextPage: number) {
     if (onPageChange) {
@@ -84,7 +85,6 @@ export function PaginationControls({
       return;
     }
     if (onPageChange) {
-      onPageChange(1);
       return;
     }
 
@@ -141,25 +141,27 @@ export function PaginationControls({
       >
         {t("pagination.nextShort")}
       </Button>
-      <Select
-        value={String(pageInfo.pageSize)}
-        onValueChange={updatePageSize}
-      >
-        <SelectTrigger
-          aria-label={t("pagination.pageSize")}
-          className="h-7 w-[120px] border-border bg-background"
-          size="sm"
+      {showPageSizeSelect ? (
+        <Select
+          value={String(pageInfo.pageSize)}
+          onValueChange={updatePageSize}
         >
-          <SelectValue placeholder={t("pagination.pageSize")} />
-        </SelectTrigger>
-        <SelectContent>
-          {pageSizeOptions.map((pageSize) => (
-            <SelectItem key={pageSize} value={String(pageSize)}>
-              {t("pagination.pageSizeOption", { pageSize })}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+          <SelectTrigger
+            aria-label={t("pagination.pageSize")}
+            className="h-7 w-[120px] border-border bg-background"
+            size="sm"
+          >
+            <SelectValue placeholder={t("pagination.pageSize")} />
+          </SelectTrigger>
+          <SelectContent>
+            {pageSizeOptions.map((pageSize) => (
+              <SelectItem key={pageSize} value={String(pageSize)}>
+                {t("pagination.pageSizeOption", { pageSize })}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      ) : null}
     </div>
   );
 }

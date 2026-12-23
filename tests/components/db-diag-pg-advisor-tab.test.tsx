@@ -438,12 +438,37 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       executionKind: "managed_sql",
     });
 
-    // 3. Seq-scan hotspot handoff -> /query with EXPLAIN (BUFFERS) and schema (no CMDB label as DB)
-    await user.click(
-      screen.getByTestId("pg-advisor-analyze-btn-public.order_line_items"),
+    // 3. Without catalogDatabase, Analyze in Workbench is disabled with helpful tooltip
+    const disabledAnalyzeBtn = screen.getByTestId(
+      "pg-advisor-analyze-btn-public.order_line_items",
     );
+    expect(disabledAnalyzeBtn).toBeDisabled();
+    expect(disabledAnalyzeBtn).toHaveAttribute(
+      "title",
+      zhMessages.dbDiagnostics.insights.pgMaintenance.actions
+        .analyzeMissingDatabaseHint,
+    );
+  });
+
+  it("enables Analyze in Workbench when catalogDatabase is present and passes real database (not CMDB inventory label)", async () => {
+    const user = userEvent.setup();
+    mockGetAdvisor.mockResolvedValue(
+      buildAdvisorResponse({
+        databaseId: 42,
+        databaseName: "v1160-orders-pg-staging",
+        catalogDatabase: "advisorpg",
+      }),
+    );
+
+    renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />);
+
+    const analyzeBtn = await screen.findByTestId(
+      "pg-advisor-analyze-btn-public.order_line_items",
+    );
+    expect(analyzeBtn).toBeEnabled();
+    await user.click(analyzeBtn);
     expect(screen.getByTestId("current-location")).toHaveTextContent(
-      "/query?targetId=42&schema=public",
+      "/query?targetId=42&database=advisorpg&schema=public",
     );
     const queryPending = consumePendingQuerySql(EDITOR_SCOPE);
     expect(queryPending?.sql).toBe(
@@ -452,12 +477,15 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     expect(queryPending?.queryBinding).toEqual({
       targetId: 42,
       engine: "postgresql",
+      database: "advisorpg",
       schema: "public",
     });
   });
 
   it("disables change-draft handoff buttons for viewer role while preserving Copy SQL and Workbench analysis", async () => {
-    mockGetAdvisor.mockResolvedValue(buildAdvisorResponse());
+    mockGetAdvisor.mockResolvedValue(
+      buildAdvisorResponse({ catalogDatabase: "advisorpg" }),
+    );
 
     renderWithProviders(<DBDiagPGAdvisorTab resourceId={42} />, {
       identity: VIEWER_OPERATOR,
@@ -757,6 +785,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       buildAdvisorResponse({
         databaseId: 42,
         databaseName: "v1160-orders-pg-staging",
+        catalogDatabase: "advisorpg",
       }),
     );
 

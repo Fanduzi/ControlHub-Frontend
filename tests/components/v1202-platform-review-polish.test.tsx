@@ -152,7 +152,9 @@ import {
   isWorkbookManagedEngine,
   type CredentialOperationRow,
 } from "@/lib/query-credential-operations";
-import { mapTopologyToFlow } from "@/lib/topology-mapper";
+import { ReactFlowProvider } from "@xyflow/react";
+import { TopologyNodeComponent } from "@/components/blocks/topology/topology-nodes";
+import { mapTopologyToFlow, type TopologyNodeData } from "@/lib/topology-mapper";
 import { Dialog, DialogContent } from "@/components/ui/dialog";
 
 function renderApp(
@@ -569,7 +571,7 @@ describe("v1.20.2 Full-Platform Quality & UX Polish", () => {
   });
 
   describe("4. Topology primary/standalone vs true replica classification", () => {
-    it("does NOT label standalone databases as replica while preserving true replicas", () => {
+    it("trusts paired backend explicit primary/replica roles even without visible replicates_to edges and renders 主库 / 从库 badges", () => {
       const topology: TopologyResponse = {
         rootResourceId: 1,
         depth: 2,
@@ -579,6 +581,26 @@ describe("v1.20.2 Full-Platform Quality & UX Polish", () => {
         nodes: [
           {
             id: 1,
+            name: "checkout-api",
+            displayName: "Checkout API",
+            resourceType: "service",
+            resourceSubtype: "go",
+            environmentId: 1,
+            ownerId: 1,
+            healthStatus: "healthy",
+            lifecycleStatus: "active",
+            isRoot: true,
+            distance: 0,
+            topologyLayer: "application",
+            topologyRole: "service",
+            groupKey: "application",
+            visualImportance: 1,
+            isDatabaseTopology: true,
+            replicationDepth: 0,
+            restricted: false,
+          },
+          {
+            id: 2,
             name: "shop-mysql",
             displayName: "Shop Demo MySQL",
             resourceType: "database_instance",
@@ -587,10 +609,10 @@ describe("v1.20.2 Full-Platform Quality & UX Polish", () => {
             ownerId: 1,
             healthStatus: "healthy",
             lifecycleStatus: "active",
-            isRoot: true,
-            distance: 0,
+            isRoot: false,
+            distance: 1,
             topologyLayer: "replication",
-            topologyRole: "replica",
+            topologyRole: "primary",
             groupKey: "standalone",
             visualImportance: 1,
             isDatabaseTopology: true,
@@ -598,11 +620,11 @@ describe("v1.20.2 Full-Platform Quality & UX Polish", () => {
             restricted: false,
           },
           {
-            id: 2,
-            name: "redis-cache",
-            displayName: "Redis 8",
+            id: 3,
+            name: "orders-ro",
+            displayName: "Orders Read Replica",
             resourceType: "database_instance",
-            resourceSubtype: "redis",
+            resourceSubtype: "postgresql",
             environmentId: 1,
             ownerId: 1,
             healthStatus: "healthy",
@@ -618,9 +640,9 @@ describe("v1.20.2 Full-Platform Quality & UX Polish", () => {
             restricted: false,
           },
           {
-            id: 3,
-            name: "shop-mysql-ro",
-            displayName: "Shop MySQL Replica",
+            id: 4,
+            name: "orders-relay",
+            displayName: "Orders Relay Replica",
             resourceType: "database_instance",
             resourceSubtype: "mysql",
             environmentId: 1,
@@ -630,12 +652,11 @@ describe("v1.20.2 Full-Platform Quality & UX Polish", () => {
             isRoot: false,
             distance: 1,
             topologyLayer: "replication",
-            topologyRole: "replica",
+            topologyRole: "replica_intermediate",
             groupKey: "standalone",
             visualImportance: 1,
             isDatabaseTopology: true,
-            replicationDepth: 1,
-            replicationParentId: 1,
+            replicationDepth: 0,
             restricted: false,
           },
         ],
@@ -643,22 +664,59 @@ describe("v1.20.2 Full-Platform Quality & UX Polish", () => {
           {
             id: 10,
             fromResourceId: 1,
+            toResourceId: 2,
+            relationType: "depends_on",
+            semanticType: "dependency",
+          },
+          {
+            id: 11,
+            fromResourceId: 1,
             toResourceId: 3,
-            relationType: "replicates_to",
-            semanticType: "replication",
+            relationType: "depends_on",
+            semanticType: "dependency",
+          },
+          {
+            id: 12,
+            fromResourceId: 1,
+            toResourceId: 4,
+            relationType: "depends_on",
+            semanticType: "dependency",
           },
         ],
         truncated: false,
       };
 
       const flow = mapTopologyToFlow(topology);
-      const mysqlPrimary = flow.nodes.find((n) => n.id === "1");
-      const redisStandalone = flow.nodes.find((n) => n.id === "2");
-      const mysqlReplica = flow.nodes.find((n) => n.id === "3");
+      const mysqlPrimary = flow.nodes.find((n) => n.id === "2");
+      const pgReplicaWithoutEdge = flow.nodes.find((n) => n.id === "3");
+      const intermediateReplica = flow.nodes.find((n) => n.id === "4");
 
       expect(mysqlPrimary?.data).toMatchObject({ topologyRole: "primary" });
-      expect(redisStandalone?.data).toMatchObject({ topologyRole: "generic" });
-      expect(mysqlReplica?.data).toMatchObject({ topologyRole: "replica" });
+      expect(pgReplicaWithoutEdge?.data).toMatchObject({
+        topologyRole: "replica",
+      });
+      expect(intermediateReplica?.data).toMatchObject({
+        topologyRole: "replica_intermediate",
+      });
+
+      const primaryView = renderApp(
+        <ReactFlowProvider>
+          <TopologyNodeComponent data={mysqlPrimary!.data as TopologyNodeData} />
+        </ReactFlowProvider>,
+        { locale: "zh-CN" },
+      );
+      expect(screen.getByTestId("topology-node-2")).toHaveTextContent("主库");
+      primaryView.unmount();
+
+      renderApp(
+        <ReactFlowProvider>
+          <TopologyNodeComponent
+            data={pgReplicaWithoutEdge!.data as TopologyNodeData}
+          />
+        </ReactFlowProvider>,
+        { locale: "zh-CN" },
+      );
+      expect(screen.getByTestId("topology-node-3")).toHaveTextContent("从库");
     });
   });
 

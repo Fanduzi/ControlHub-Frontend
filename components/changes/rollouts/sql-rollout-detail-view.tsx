@@ -125,11 +125,13 @@ export function SqlRolloutDetailView() {
   const mountedRef = useRef(true);
   const loadAttemptRef = useRef(0);
   const actionCycleRef = useRef(0);
+  const mutationInFlightRef = useRef(false);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      mutationInFlightRef.current = false;
       loadAttemptRef.current += 1;
       actionCycleRef.current += 1;
     };
@@ -139,6 +141,7 @@ export function SqlRolloutDetailView() {
   useEffect(() => {
     loadAttemptRef.current += 1;
     actionCycleRef.current += 1;
+    mutationInFlightRef.current = false;
     setRun(null);
     setNotFound(false);
     setError(null);
@@ -210,10 +213,31 @@ export function SqlRolloutDetailView() {
     const schedule = () => {
       timerId = window.setTimeout(async () => {
         if (cancelled) return;
+        const hidden =
+          typeof document !== "undefined" &&
+          document.visibilityState === "hidden";
+        if (hidden || mutationInFlightRef.current) {
+          if (!cancelled) schedule();
+          return;
+        }
+        const pollGen = ++loadAttemptRef.current;
         try {
           const fresh = await getSQLRollout(rolloutId);
-          if (!cancelled && mountedRef.current) {
-            setRun(fresh);
+          if (
+            !cancelled &&
+            mountedRef.current &&
+            !mutationInFlightRef.current &&
+            pollGen === loadAttemptRef.current
+          ) {
+            setRun((prev) =>
+              prev &&
+              prev.id === fresh.id &&
+              typeof prev.version === "number" &&
+              typeof fresh.version === "number" &&
+              fresh.version < prev.version
+                ? prev
+                : fresh,
+            );
           }
         } catch {
           // Keep polling quietly on transient errors.
@@ -279,7 +303,8 @@ export function SqlRolloutDetailView() {
   ) {
     if (busyAction !== null) return;
     const cycle = ++actionCycleRef.current;
-    // Supersede any in-flight GET so it cannot overwrite the mutation outcome.
+    // Suspend polling and supersede any in-flight GET so it cannot overwrite the mutation outcome.
+    mutationInFlightRef.current = true;
     const mutationToken = ++loadAttemptRef.current;
     setBusyAction(actionKey);
     setError(null);
@@ -304,8 +329,11 @@ export function SqlRolloutDetailView() {
           : tErrors("unavailable"),
       );
     } finally {
-      if (mountedRef.current && cycle === actionCycleRef.current) {
-        setBusyAction(null);
+      if (cycle === actionCycleRef.current) {
+        mutationInFlightRef.current = false;
+        if (mountedRef.current) {
+          setBusyAction(null);
+        }
       }
     }
   }
@@ -314,6 +342,7 @@ export function SqlRolloutDetailView() {
     if (!run || !stage.stagePlansDigestSha256 || busyAction !== null) return;
     const key = stageStateKey(run.id, stage);
     const cycle = ++actionCycleRef.current;
+    mutationInFlightRef.current = true;
     const mutationToken = ++loadAttemptRef.current;
     setBusyAction(`execute-${stage.stageOrdinal}`);
     setError(null);
@@ -361,8 +390,11 @@ export function SqlRolloutDetailView() {
           : tErrors("unavailable"),
       );
     } finally {
-      if (mountedRef.current && cycle === actionCycleRef.current) {
-        setBusyAction(null);
+      if (cycle === actionCycleRef.current) {
+        mutationInFlightRef.current = false;
+        if (mountedRef.current) {
+          setBusyAction(null);
+        }
       }
     }
   }

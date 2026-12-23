@@ -567,7 +567,8 @@ async function installV110MockRoutes(page: Page) {
       status: stageExecuted ? "failed" : "in_progress",
       currentStageOrdinal: 2,
       stageCount: 2,
-      createdByUserId: 1,
+      createdByUserId: 2,
+      createdByDisplayName: "Alice Editor",
       version: 2,
       createdAt: "2026-12-14T08:01:00Z",
       updatedAt: "2026-12-14T08:05:00Z",
@@ -649,8 +650,35 @@ async function installV110MockRoutes(page: Page) {
       ],
     });
 
+    const buildSelfCreatedRun98 = () => ({
+      ...buildRun99(),
+      id: 98,
+      runKey: "RLT-2026-0098",
+      title: "Self-created rollout blocked by SoD",
+      status: "in_progress",
+      createdByUserId: 1,
+      createdByDisplayName: "Mock Global Admin",
+      stages: buildRun99().stages.map((st) =>
+        st.stageOrdinal === 2
+          ? {
+              ...st,
+              allApproved: false,
+              awaitingCanaryConfirm: false,
+              targets: st.targets.map((tg) => ({
+                ...tg,
+                changeStatus: "pending_approval",
+                executionStatus: undefined,
+              })),
+            }
+          : st,
+      ),
+    });
+
     if (path === "/sql-rollouts" && method === "GET") {
-      return json(200, { items: [buildRun99()] });
+      return json(200, { items: [buildRun99(), buildSelfCreatedRun98()] });
+    }
+    if (path === "/sql-rollouts/98" && method === "GET") {
+      return json(200, buildSelfCreatedRun98());
     }
     if (path === "/sql-rollouts/99" && method === "GET") {
       return json(200, buildRun99());
@@ -812,7 +840,7 @@ for (const locale of ["en", "zh-CN"] as const) {
       await page.getByTestId("gitops-adopt-submit").click();
       await expect(page.getByTestId("gitops-sql-feedback")).toBeVisible();
 
-      // 4. /changes/rollouts & /changes/rollouts/99
+      // 4. /changes/rollouts & /changes/rollouts/99 (distinct reviewer approves) + /98 (creator SoD blocks self-approval)
       await page.goto("/changes/rollouts");
       await expect(page.getByTestId("sql-rollouts-console")).toBeVisible();
       await page.getByTestId("rollout-run-open-99").click();
@@ -823,6 +851,16 @@ for (const locale of ["en", "zh-CN"] as const) {
       await page.getByTestId("rollout-stage-totp-2").fill("654321");
       await page.getByTestId("rollout-stage-execute-2").click();
       await expect(page.getByTestId("rollout-failstop-banner")).toBeVisible();
+
+      // Negative SoD check: self-created rollout hides stage Approve and surfaces SoD notice
+      await page.goto("/changes/rollouts/98");
+      await expect(page.getByTestId("sql-rollout-detail")).toBeVisible();
+      await expect(
+        page.getByTestId("rollout-stage-sod-notice-2"),
+      ).toBeVisible();
+      await expect(
+        page.getByTestId("rollout-stage-approve-2"),
+      ).toHaveCount(0);
 
       // 5. /settings/machine-principals (MCP capabilities + SQL Change Copilot preset)
       await page.goto("/settings/machine-principals");

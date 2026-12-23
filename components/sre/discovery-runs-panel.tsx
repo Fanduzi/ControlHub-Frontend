@@ -93,6 +93,7 @@ export function DiscoveryRunsPanel({ environmentId }: DiscoveryRunsPanelProps) {
   const [sourceFilter, setSourceFilter] = useState<"" | DiscoveryRunSource>("");
   const [statusFilter, setStatusFilter] = useState<"" | DiscoveryRunStatus>("");
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   const query = useQuery({
     queryKey: [
@@ -101,6 +102,7 @@ export function DiscoveryRunsPanel({ environmentId }: DiscoveryRunsPanelProps) {
       statusFilter,
       environmentId ?? null,
       page,
+      pageSize,
     ],
     queryFn: ({ signal }) =>
       listDiscoveryRuns(
@@ -109,7 +111,7 @@ export function DiscoveryRunsPanel({ environmentId }: DiscoveryRunsPanelProps) {
           ...(statusFilter ? { status: statusFilter } : {}),
           ...(environmentId ? { environmentId } : {}),
           page,
-          pageSize: 10,
+          pageSize,
         },
         { signal },
       ),
@@ -279,6 +281,10 @@ export function DiscoveryRunsPanel({ environmentId }: DiscoveryRunsPanelProps) {
           <PaginationControls
             pageInfo={pageInfo}
             onPageChange={(nextPage) => setPage(nextPage)}
+            onPageSizeChange={(nextPageSize) => {
+              setPageSize(nextPageSize);
+              setPage(1);
+            }}
           />
         ) : null}
       </div>

@@ -5845,7 +5845,9 @@
       "manualCatalogDbUnknownNotice": "资产实例 {resource} 的目标 PostgreSQL 数据库未知，请在手动执行前明确核实目标数据库。",
       "sqlSectionTitle": "变更 SQL 脚本与预检",
       "sqlSectionHint": "将可执行 SQL 与业务背景分离填写。填写后，创建草稿时系统将自动附加不可变 SQL 预检记录。",
-      "compiledPlanLockHint": "该草稿已编译受控执行计划，执行方式与目标资源已锁定。",
+      "compiledPlanLockHint": "该草稿已编译受控执行计划，执行方式、变更类型与目标资源已锁定。",
+      "changeTypeLockedByPlanHint": "该受控 SQL 草稿已编译执行计划，变更类型已锁定为数据库 DDL / DML。",
+      "pgStaticPrecheckHint": "未填写 PostgreSQL 数据库名称 — 创建草稿时将仅附加静态 SQL 语法与风险预检（填写数据库名后可执行在线表影响检查）。",
       "pgAdvisorDraftNotice": "已从 PostgreSQL 维护顾问预填。创建草稿前请核对 SQL 脚本、目标数据库与回滚方案。",
       "workbenchSqlDraftNotice": "已从查询工作台预填。创建草稿前请核对 SQL 脚本、目标数据库与回滚方案。",
       "pgAdvisorDraftDefaultTitle": "PostgreSQL 维护建议 SQL 变更",
@@ -6054,6 +6056,7 @@
       },
       "submitGuardNoPrecheck": "提交审批前请先运行并附加至少一次 SQL 预检记录。",
       "submitGuardNoPlan": "受控 SQL 变更提交审批前，请先基于最新预检编译不可变执行计划。",
+      "submitGuardPlanSuperseded": "最新的 SQL 预检或变更摘要已取代原有执行计划，请重新编译执行计划后再提交审批。",
       "withdrawHint": "如需修改变更 SQL 或回滚方案，可将当前待审批工单撤回至草稿。",
       "sqlReview": {
         "title": "SQL 变更内容与执行计划",
@@ -6062,6 +6065,7 @@
         "findingsSummary": "{statements} 条语句 · {count} 项检查发现",
         "planRef": "计划 #{id} · SHA {sha}",
         "specStaleWarning": "当前已编译执行计划与最新 SQL 预检摘要不一致，请在批准前重新编译。",
+        "planSupersededWarning": "原有执行计划 #{planId} 已与最新 SQL 预检或变更摘要不一致。下方展示最新预检 SQL — 请重新编译执行计划后再提交审批。",
         "compiledSqlSource": "最终已编译执行 SQL（计划 #{id}）",
         "precheckSqlSource": "已附加预检 SQL（预检 #{id}）",
         "missingSqlBanner": "未附加变更 SQL — 请退回草稿或补充 SQL 预检后再审批。"
@@ -8135,6 +8139,7 @@
           "createVacuumChange": "生成 VACUUM ANALYZE 变更单",
           "createDropIndexChange": "生成 DROP INDEX CONCURRENTLY 变更单",
           "analyzeInWorkbench": "前往工作台分析",
+          "analyzeMissingDatabaseHint": "请先为此 PostgreSQL 实例配置已授权的查询连接及数据库名称，再前往工作台分析。",
           "createFreezeVacuumChange": "生成 VACUUM FREEZE 变更单",
           "createRepackChange": "生成 pg_repack 在线收缩变更单"
         },
@@ -9545,6 +9550,7 @@
       "revokeConfirmPrompt": "吊销将立即永久销毁加密导出压缩包并作废剩余下载次数，确认吊销？",
       "confirmRevokeButton": "确认吊销",
       "cancelConfirmPrompt": "确认取消此待审批导出工单？取消后如需导出需重新提交。",
+      "cancelNotePlaceholder": "可选：填写取消原因",
       "confirmCancelButton": "确认取消"
     }
   },

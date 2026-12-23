@@ -218,6 +218,11 @@ export function ChangeFormDialog({
     editing &&
       (editing.latestSqlExecutionPlan || editing.approvedSqlExecutionPlanId),
   );
+  const isChangeTypeLockedToSql = Boolean(
+    editing &&
+      hasCompiledPlans &&
+      (editing.executionKind ?? "manual") === "managed_sql",
+  );
   const sqlByteCount = useMemo(() => utf8ByteLength(sqlScript), [sqlScript]);
   const sqlBytesExceeded = sqlByteCount > MAX_SQL_PRECHECK_BYTES;
 
@@ -601,15 +606,17 @@ export function ChangeFormDialog({
         const prevResId = editing.resourceId ?? null;
         const resourceChanged = parsedResId !== prevResId;
         const prevExecKind = editing.executionKind ?? "manual";
-        const execKindChanged =
-          isSqlChangeType && submitExecutionKind !== prevExecKind;
+        const effectiveExecutionKind: ChangeExecutionKind = isSqlChangeType
+          ? submitExecutionKind
+          : "manual";
+        const execKindChanged = effectiveExecutionKind !== prevExecKind;
         const updated = await patchChange(editing.id, {
           title: title.trim(),
           description: normalizedDescription,
           changeType,
           riskLevel,
           ...(!hasCompiledPlans && execKindChanged
-            ? { executionKind: submitExecutionKind }
+            ? { executionKind: effectiveExecutionKind }
             : {}),
           ...(!hasCompiledPlans && resourceChanged
             ? parsedResId
@@ -628,6 +635,10 @@ export function ChangeFormDialog({
           ? Number(linkedIncidentId.trim())
           : undefined;
         const parsedResourceId = resourceId ? Number(resourceId) : null;
+        const trimmedSqlDatabase = sqlDatabase.trim();
+        const shouldAttachExplicitPrecheckTarget =
+          Boolean(parsedResourceId) &&
+          !(sqlEngine === "postgresql" && !trimmedSqlDatabase);
         const created = await createChange({
           title: title.trim(),
           description: normalizedDescription,
@@ -653,8 +664,12 @@ export function ChangeFormDialog({
                 sqlPrecheck: {
                   engine: sqlEngine,
                   sql: normalizedSql,
-                  ...(parsedResourceId ? { targetResourceId: parsedResourceId } : {}),
-                  ...(sqlDatabase.trim() ? { database: sqlDatabase.trim() } : {}),
+                  ...(shouldAttachExplicitPrecheckTarget && parsedResourceId
+                    ? { targetResourceId: parsedResourceId }
+                    : {}),
+                  ...(trimmedSqlDatabase
+                    ? { database: trimmedSqlDatabase }
+                    : {}),
                   ...(sqlEngine === "postgresql" && sqlSchema.trim()
                     ? { schema: sqlSchema.trim() }
                     : {}),
@@ -747,27 +762,41 @@ export function ChangeFormDialog({
                 value={changeType}
                 onChange={(e) => {
                   const nextType = e.target.value as ChangeType;
+                  const nextIsSql =
+                    nextType === "database_dml" || nextType === "database_ddl";
+                  if (isChangeTypeLockedToSql && !nextIsSql) {
+                    return;
+                  }
                   setChangeType(nextType);
-                  if (!editing && !userTouchedExecKindRef.current) {
-                    if (
-                      nextType === "database_dml" ||
-                      nextType === "database_ddl"
-                    ) {
-                      setExecutionKind("managed_sql");
-                    } else {
-                      setExecutionKind("manual");
-                    }
+                  if (!nextIsSql) {
+                    setExecutionKind("manual");
+                  } else if (!editing && !userTouchedExecKindRef.current) {
+                    setExecutionKind("managed_sql");
                   }
                 }}
                 disabled={submitting}
                 className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-sm text-foreground"
               >
-                {CHANGE_TYPES.map((item) => (
-                  <option key={item} value={item}>
-                    {tTypes(item)}
-                  </option>
-                ))}
+                {CHANGE_TYPES.map((item) => {
+                  const lockedOut =
+                    isChangeTypeLockedToSql &&
+                    item !== "database_ddl" &&
+                    item !== "database_dml";
+                  return (
+                    <option key={item} value={item} disabled={lockedOut}>
+                      {tTypes(item)}
+                    </option>
+                  );
+                })}
               </select>
+              {isChangeTypeLockedToSql ? (
+                <p
+                  data-testid="change-type-compiled-plan-lock-hint"
+                  className="text-[11px] text-muted-foreground"
+                >
+                  {t("changeTypeLockedByPlanHint")}
+                </p>
+              ) : null}
             </div>
 
             <div className="space-y-1.5">
@@ -973,6 +1002,16 @@ export function ChangeFormDialog({
                   </div>
                 ) : null}
               </div>
+              {sqlEngine === "postgresql" &&
+              Boolean(resourceId) &&
+              !sqlDatabase.trim() ? (
+                <p
+                  data-testid="change-sql-pg-static-only-hint"
+                  className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+                >
+                  {t("pgStaticPrecheckHint")}
+                </p>
+              ) : null}
               <div className="space-y-1">
                 <div className="flex items-center justify-between text-[11px]">
                   <label

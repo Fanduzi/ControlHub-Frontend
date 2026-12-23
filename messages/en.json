@@ -5845,7 +5845,9 @@
       "manualCatalogDbUnknownNotice": "Target PostgreSQL database is unknown for inventory resource {resource} — verify the exact database before running manually.",
       "sqlSectionTitle": "Change SQL Script & Precheck",
       "sqlSectionHint": "Separates executable SQL from business context. When provided, ControlHub automatically attaches an immutable SQL precheck upon creating this draft.",
-      "compiledPlanLockHint": "Execution mode and target resource are locked because an execution plan has already been compiled for this draft.",
+      "compiledPlanLockHint": "Execution mode, change type, and target resource are locked because an execution plan has already been compiled for this draft.",
+      "changeTypeLockedByPlanHint": "Change type is locked to Database DDL / DML while a compiled execution plan exists for this Managed SQL draft.",
+      "pgStaticPrecheckHint": "No PostgreSQL database specified — creating this draft attaches static SQL lint only (specify a database name for live table impact inspection).",
       "pgAdvisorDraftNotice": "Pre-filled from PostgreSQL Maintenance Advisor. Review the SQL script, target database, and rollback plan before creating the draft.",
       "workbenchSqlDraftNotice": "Pre-filled from Query Workbench. Review the SQL script, target database, and rollback plan before creating the draft.",
       "pgAdvisorDraftDefaultTitle": "PostgreSQL maintenance SQL change",
@@ -6054,6 +6056,7 @@
       },
       "submitGuardNoPrecheck": "Attach at least one SQL precheck before submitting this database change for approval.",
       "submitGuardNoPlan": "Managed SQL changes require a compiled execution plan matching the latest precheck before submission.",
+      "submitGuardPlanSuperseded": "The latest SQL precheck or change spec superseded the existing compiled execution plan. Re-compile the execution plan before submitting.",
       "withdrawHint": "Need to modify the SQL script or rollback plan? Withdraw this request back to draft.",
       "sqlReview": {
         "title": "SQL Change Content & Execution Plan",
@@ -6062,6 +6065,7 @@
         "findingsSummary": "{statements} statement(s) · {count} finding(s)",
         "planRef": "Plan #{id} · SHA {sha}",
         "specStaleWarning": "The compiled execution plan does not match the latest SQL precheck spec. Re-compile before approving.",
+        "planSupersededWarning": "Plan #{planId} is out of date for the latest precheck or change spec. Showing the latest precheck SQL below — re-compile the execution plan before submitting.",
         "compiledSqlSource": "Final compiled execution SQL (Plan #{id})",
         "precheckSqlSource": "Attached precheck SQL (Precheck #{id})",
         "missingSqlBanner": "No change SQL attached yet — withdraw to draft or attach a SQL precheck before approving."
@@ -8135,6 +8139,7 @@
           "createVacuumChange": "Create VACUUM ANALYZE Change",
           "createDropIndexChange": "Create DROP INDEX CONCURRENTLY Change",
           "analyzeInWorkbench": "Analyze in Workbench",
+          "analyzeMissingDatabaseHint": "Configure an authorized PostgreSQL query connection with a database name to analyze this table in Query Workbench.",
           "createFreezeVacuumChange": "Create VACUUM FREEZE Change",
           "createRepackChange": "Create pg_repack Online Compaction Change"
         },
@@ -9545,6 +9550,7 @@
       "revokeConfirmPrompt": "Revoking immediately purges the encrypted export archive and invalidates all remaining downloads. Confirm revocation?",
       "confirmRevokeButton": "Confirm Revoke",
       "cancelConfirmPrompt": "Cancel this pending export ticket? You will need to submit a new ticket to export again.",
+      "cancelNotePlaceholder": "Optional cancellation reason",
       "confirmCancelButton": "Confirm Cancel"
     }
   },

@@ -21,7 +21,7 @@ import {
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { consumeDataExportDraft } from "@/lib/data-export-draft";
 import Link from "@/lib/link";
-import { useSearchParams } from "@/lib/router";
+import { usePathname, useRouter, useSearchParams } from "@/lib/router";
 import { ApiError } from "@/services/api-client";
 import { getDataExport, listDataExports } from "@/services/data-exports";
 import { getQueryTargets } from "@/services/query-targets";
@@ -67,6 +67,8 @@ export function DataExportsConsole() {
   const t = useTranslations("dataExports");
   const tErrors = useTranslations("errors");
   const tPagination = useTranslations("pagination");
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const { identity, loading: sessionLoading } = useOperatorSession();
 
@@ -97,15 +99,14 @@ export function DataExportsConsole() {
     hasPreviousPage: false,
   });
   const [statusFilter, setStatusFilter] = useState<string>(resolvedUrlStatus);
+  const prevUrlStatusRef = useRef(resolvedUrlStatus);
   useEffect(() => {
-    if (
-      initialUrlStatus &&
-      (STATUS_FILTER_OPTIONS as readonly string[]).includes(initialUrlStatus)
-    ) {
-      setStatusFilter(initialUrlStatus);
+    if (prevUrlStatusRef.current !== resolvedUrlStatus) {
+      prevUrlStatusRef.current = resolvedUrlStatus;
+      setStatusFilter(resolvedUrlStatus);
       setPage(1);
     }
-  }, [initialUrlStatus]);
+  }, [resolvedUrlStatus]);
   const [targetFilter, setTargetFilter] = useState<string>("all");
   const [mineOnly, setMineOnly] = useState(false);
   const [page, setPage] = useState(1);
@@ -555,6 +556,16 @@ export function DataExportsConsole() {
               if (value) {
                 setStatusFilter(value);
                 setPage(1);
+                if (searchParams.has("status")) {
+                  const next = new URLSearchParams(searchParams.toString());
+                  if (value === "all") {
+                    next.delete("status");
+                  } else {
+                    next.set("status", value);
+                  }
+                  const qs = next.toString();
+                  router.replace(qs ? `${pathname}?${qs}` : pathname);
+                }
               }
             }}
           >

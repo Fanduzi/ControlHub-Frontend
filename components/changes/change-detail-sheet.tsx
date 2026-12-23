@@ -58,7 +58,10 @@ import {
 } from "./change-badges";
 import { ChangeApproveControls } from "./change-approve-controls";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
-import { ChangeSqlReviewCard } from "./change-sql-review-card";
+import {
+  ChangeSqlReviewCard,
+  resolveCurrentExecutionPlan,
+} from "./change-sql-review-card";
 
 export type ChangeDetailSheetProps = {
   changeId: number | null;
@@ -152,15 +155,17 @@ export function ChangeDetailSheet({
   const hasAttachedPrecheck = Boolean(
     change?.latestSqlPrecheck && change.latestSqlPrecheck.id > 0,
   );
-  const hasCompiledPlan = Boolean(
-    latestApprovalPlan || change?.latestSqlExecutionPlan,
-  );
+  const sqlPlanState = change
+    ? resolveCurrentExecutionPlan(change, latestApprovalPlan)
+    : null;
   const submitBlockedReason =
     change?.status === "draft" && isSqlChangeType
       ? !hasAttachedPrecheck
         ? t("submitGuardNoPrecheck")
-        : isManagedSql && !hasCompiledPlan
-          ? t("submitGuardNoPlan")
+        : isManagedSql && !sqlPlanState?.hasCurrentPlan
+          ? sqlPlanState?.isPlanSuperseded
+            ? t("submitGuardPlanSuperseded")
+            : t("submitGuardNoPlan")
           : null
       : null;
   const normalizedUserEmail = currentUserEmail?.trim().toLowerCase() || "";

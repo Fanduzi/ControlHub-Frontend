@@ -770,4 +770,62 @@ describe("DataExportsConsole (v1.12.0)", () => {
       );
     });
   });
+
+  it("collects optional cancel note inside confirmation dialog and passes it to cancelDataExport", async () => {
+    const ticket = makeTicket({
+      id: 83,
+      status: "pending_approval",
+      canApprove: false,
+      canCancel: true,
+    });
+    const cancelledTicket = makeTicket({
+      id: 83,
+      status: "cancelled",
+      canApprove: false,
+      canCancel: false,
+      version: 2,
+    });
+
+    listDataExportsMock.mockResolvedValue({
+      items: [makeListTicket(ticket)],
+      pagination: {
+        page: 1,
+        pageSize: 20,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    getDataExportMock.mockResolvedValue(ticket);
+    cancelDataExportMock.mockResolvedValue(cancelledTicket);
+
+    renderConsole("operator", 7);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("open-export-detail-83")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("open-export-detail-83"));
+    await waitFor(() => {
+      expect(screen.getByTestId("cancel-data-export")).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByTestId("cancel-data-export"));
+    expect(screen.getByTestId("cancel-data-export-confirm")).toBeVisible();
+    expect(cancelDataExportMock).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByTestId("cancel-data-export-note"), {
+      target: { value: "Replaced by consolidated query" },
+    });
+    fireEvent.click(screen.getByTestId("cancel-data-export-submit"));
+
+    await waitFor(() => {
+      expect(cancelDataExportMock).toHaveBeenCalledWith(83, {
+        note: "Replaced by consolidated query",
+      });
+    });
+    expect(screen.getByTestId("detail-export-feedback")).toHaveTextContent(
+      "#83",
+    );
+  });
 });

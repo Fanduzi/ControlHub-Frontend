@@ -21,7 +21,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { buildQueryErrorContext } from "@/lib/agent-context";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import { useAdminRole } from "@/lib/auth-role";
-import { isChangeSqlProposal } from "@/lib/byoa-sql-extract";
+import { isChangeSqlProposal, isReadOnlySqlProposal } from "@/lib/byoa-sql-extract";
 import { savePendingChangeSql } from "@/lib/byoa-sql-handoff";
 import Link from "@/lib/link";
 import { QueryExecuteError, isRetryableControlledErrorCode } from "@/services/query-executions";
@@ -85,11 +85,14 @@ export function ExecuteErrorPanel({
   const showRetry = isRetryableControlledErrorCode(error.code);
   const isDisclosureBlocked = error.code === "query_result_disclosure_blocked";
   const normalizedSql = (statement ?? "").trim();
+  const isWriteRefusalError =
+    error.code === "validation_failed" || error.code === "query_not_allowed";
   const showCreateChangeCta =
     canDraftChange &&
     isSqlInsertTarget &&
-    error.code === "validation_failed" &&
+    isWriteRefusalError &&
     normalizedSql.length > 0 &&
+    !isReadOnlySqlProposal(normalizedSql) &&
     isChangeSqlProposal(normalizedSql);
   const disclosureHref = (() => {
     const params = new URLSearchParams({

@@ -123,8 +123,10 @@ export function ChangesPage() {
   const [statusFilter, setStatusFilter] = useState<"" | ChangeRequestStatus>(
     resolvedUrlStatus,
   );
+  const prevUrlStatusRef = useRef(resolvedUrlStatus);
   useEffect(() => {
-    if (resolvedUrlStatus) {
+    if (prevUrlStatusRef.current !== resolvedUrlStatus) {
+      prevUrlStatusRef.current = resolvedUrlStatus;
       setStatusFilter(resolvedUrlStatus);
     }
   }, [resolvedUrlStatus]);
@@ -584,8 +586,23 @@ export function ChangesPage() {
               data-testid="changes-status-filter"
               value={statusFilter}
               onChange={(e) => {
-                setStatusFilter(e.target.value as "" | ChangeRequestStatus);
-                resetPage();
+                const nextStatus = e.target.value as "" | ChangeRequestStatus;
+                setStatusFilter(nextStatus);
+                if (searchParams.has("status") || page !== 1) {
+                  const next = new URLSearchParams(searchParams.toString());
+                  if (searchParams.has("status")) {
+                    if (nextStatus) {
+                      next.set("status", nextStatus);
+                    } else {
+                      next.delete("status");
+                    }
+                  }
+                  if (page !== 1) {
+                    next.set("page", "1");
+                  }
+                  const qs = next.toString();
+                  router.replace(qs ? `/changes?${qs}` : "/changes");
+                }
               }}
               className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
             >

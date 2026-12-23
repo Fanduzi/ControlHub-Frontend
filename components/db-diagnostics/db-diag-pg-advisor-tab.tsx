@@ -478,12 +478,13 @@ export function DBDiagPGAdvisorTab({
   }
 
   function handleAnalyzeInWorkbench(item: PGSeqScanHotspotItem) {
+    if (!catalogDatabase) return;
     const sql = buildSeqScanExplainSql(item.schemaName, item.tableName);
     const schemaName = item.schemaName?.trim() || "public";
     const saved = savePendingQuerySql(sql, operatorScope, {
       targetId: resourceId,
       engine: "postgresql",
-      ...(catalogDatabase ? { database: catalogDatabase } : {}),
+      database: catalogDatabase,
       schema: schemaName,
     });
     if (!saved) {
@@ -1183,6 +1184,12 @@ export function DBDiagPGAdvisorTab({
                           type="button"
                           size="sm"
                           variant="outline"
+                          disabled={!catalogDatabase}
+                          title={
+                            !catalogDatabase
+                              ? t("actions.analyzeMissingDatabaseHint")
+                              : undefined
+                          }
                           data-testid={`pg-advisor-analyze-btn-${rowKey}`}
                           onClick={() => handleAnalyzeInWorkbench(item)}
                           className="h-7 px-2 text-xs"

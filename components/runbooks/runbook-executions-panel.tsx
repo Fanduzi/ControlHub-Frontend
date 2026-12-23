@@ -95,6 +95,7 @@ export function RunbookExecutionsPanel({
     "",
   );
   const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
   const [selectedExecId, setSelectedExecId] = useState<number | null>(
     initialExecutionId ?? null,
   );
@@ -124,13 +125,13 @@ export function RunbookExecutionsPanel({
   }, [selectedExecId, sheetOpen]);
 
   const listQuery = useQuery({
-    queryKey: ["runbook-executions", statusFilter, page],
+    queryKey: ["runbook-executions", statusFilter, page, pageSize],
     queryFn: ({ signal }) =>
       listRunbookExecutions(
         {
           ...(statusFilter ? { status: statusFilter } : {}),
           page,
-          pageSize: 20,
+          pageSize,
         },
         { signal },
       ),
@@ -311,6 +312,10 @@ export function RunbookExecutionsPanel({
             <PaginationControls
               pageInfo={pageInfo}
               onPageChange={(nextPage) => setPage(nextPage)}
+              onPageSizeChange={(nextPageSize) => {
+                setPageSize(nextPageSize);
+                setPage(1);
+              }}
             />
           ) : null}
         </div>

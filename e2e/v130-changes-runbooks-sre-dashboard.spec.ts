@@ -223,11 +223,24 @@ test.describe("v1.3.0 Change Center, Governed Runbooks, Incident Suggested SOPs 
       ).toBeVisible({ timeout: 15_000 });
       await page.keyboard.press("Escape");
 
-      // Cancel the freeze window via UI
+      // Cancel the freeze window via UI (confirming the safety dialog)
       await page.getByTestId("changes-tab-windows").click();
       await page
         .getByTestId(`governance-window-cancel-${createdWin.id}`)
         .click();
+      const cancelWinDialog = page.getByTestId("gw-cancel-confirm-dialog");
+      await expect(cancelWinDialog).toBeVisible();
+      const cancelWinRespPromise = page.waitForResponse(
+        (res) =>
+          res.request().method() === "POST" &&
+          res
+            .url()
+            .endsWith(`/api/proxy/governance-windows/${createdWin.id}/cancel`),
+      );
+      await cancelWinDialog.getByTestId("gw-cancel-confirm-submit").click();
+      const cancelWinResp = await cancelWinRespPromise;
+      expect(cancelWinResp.status()).toBe(200);
+      await expect(cancelWinDialog).toBeHidden({ timeout: 15_000 });
       await expect(
         page.getByTestId("governance-windows-feedback"),
       ).toContainText(freezeName, { timeout: 15_000 });

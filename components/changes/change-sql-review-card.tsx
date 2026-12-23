@@ -15,9 +15,168 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { copyToClipboard } from "@/lib/clipboard";
 import type { ChangeRequest } from "@/types/change";
+import type { ChangeSQLExecutionPlanSummary } from "@/types/change-sql-precheck";
 import type { ChangeSQLExecutionPlan } from "@/types/sql-execution";
 import { SqlPrecheckRiskBadge } from "./change-sql-precheck-views";
 import { SqlExecModeBadge } from "./sql-execution/sql-exec-badges";
+
+export type ResolvedChangeSqlPlanState = {
+  currentFullPlan: ChangeSQLExecutionPlan | null;
+  currentPlanSummary: ChangeSQLExecutionPlanSummary | null;
+  hasCurrentPlan: boolean;
+  isPlanSuperseded: boolean;
+  supersededPlanId: number | null;
+};
+
+export function isExecutionPlanCurrentForChange(
+  change: Pick<ChangeRequest, "specSha256" | "latestSqlPrecheck">,
+  plan:
+    | {
+        id: number;
+        precheckId?: number | null;
+        changeSpecSha256?: string | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  if (!plan) return false;
+  const precheck = change.latestSqlPrecheck ?? null;
+  if (!precheck || precheck.id <= 0) return false;
+  if (
+    typeof plan.precheckId === "number" &&
+    plan.precheckId > 0 &&
+    plan.precheckId !== precheck.id
+  ) {
+    return false;
+  }
+  if (
+    plan.changeSpecSha256 &&
+    change.specSha256 &&
+    plan.changeSpecSha256 !== change.specSha256
+  ) {
+    return false;
+  }
+  if (
+    precheck.changeSpecSha256 &&
+    change.specSha256 &&
+    precheck.changeSpecSha256 !== change.specSha256
+  ) {
+    return false;
+  }
+  return true;
+}
+
+export function resolveCurrentExecutionPlan(
+  change: Pick<
+    ChangeRequest,
+    "specSha256" | "latestSqlPrecheck" | "latestSqlExecutionPlan"
+  >,
+  latestExecutionPlan: ChangeSQLExecutionPlan | null = null,
+): ResolvedChangeSqlPlanState {
+  const fullPlan = latestExecutionPlan ?? null;
+  const planSummary = change.latestSqlExecutionPlan ?? null;
+
+  if (!fullPlan && !planSummary) {
+    return {
+      currentFullPlan: null,
+      currentPlanSummary: null,
+      hasCurrentPlan: false,
+      isPlanSuperseded: false,
+      supersededPlanId: null,
+    };
+  }
+
+  if (fullPlan && planSummary) {
+    if (fullPlan.id === planSummary.id) {
+      const current = isExecutionPlanCurrentForChange(change, fullPlan);
+      return current
+        ? {
+            currentFullPlan: fullPlan,
+            currentPlanSummary: planSummary,
+            hasCurrentPlan: true,
+            isPlanSuperseded: false,
+            supersededPlanId: null,
+          }
+        : {
+            currentFullPlan: null,
+            currentPlanSummary: null,
+            hasCurrentPlan: false,
+            isPlanSuperseded: true,
+            supersededPlanId: fullPlan.id,
+          };
+    }
+    if (fullPlan.id > planSummary.id) {
+      const current = isExecutionPlanCurrentForChange(change, fullPlan);
+      return current
+        ? {
+            currentFullPlan: fullPlan,
+            currentPlanSummary: null,
+            hasCurrentPlan: true,
+            isPlanSuperseded: false,
+            supersededPlanId: null,
+          }
+        : {
+            currentFullPlan: null,
+            currentPlanSummary: null,
+            hasCurrentPlan: false,
+            isPlanSuperseded: true,
+            supersededPlanId: fullPlan.id,
+          };
+    }
+    const current = isExecutionPlanCurrentForChange(change, planSummary);
+    return current
+      ? {
+          currentFullPlan: null,
+          currentPlanSummary: planSummary,
+          hasCurrentPlan: true,
+          isPlanSuperseded: false,
+          supersededPlanId: null,
+        }
+      : {
+          currentFullPlan: null,
+          currentPlanSummary: null,
+          hasCurrentPlan: false,
+          isPlanSuperseded: true,
+          supersededPlanId: planSummary.id,
+        };
+  }
+
+  if (fullPlan) {
+    const current = isExecutionPlanCurrentForChange(change, fullPlan);
+    return current
+      ? {
+          currentFullPlan: fullPlan,
+          currentPlanSummary: null,
+          hasCurrentPlan: true,
+          isPlanSuperseded: false,
+          supersededPlanId: null,
+        }
+      : {
+          currentFullPlan: null,
+          currentPlanSummary: null,
+          hasCurrentPlan: false,
+          isPlanSuperseded: true,
+          supersededPlanId: fullPlan.id,
+        };
+  }
+
+  const current = isExecutionPlanCurrentForChange(change, planSummary);
+  return current
+    ? {
+        currentFullPlan: null,
+        currentPlanSummary: planSummary,
+        hasCurrentPlan: true,
+        isPlanSuperseded: false,
+        supersededPlanId: null,
+      }
+    : {
+        currentFullPlan: null,
+        currentPlanSummary: null,
+        hasCurrentPlan: false,
+        isPlanSuperseded: true,
+        supersededPlanId: planSummary!.id,
+      };
+}
 
 export type ChangeSqlReviewCardProps = {
   change: ChangeRequest;
@@ -43,14 +202,17 @@ export function ChangeSqlReviewCard({
   if (!isSqlChange) return null;
 
   const precheck = change.latestSqlPrecheck ?? null;
-  const planSummary = change.latestSqlExecutionPlan ?? null;
+  const planState = resolveCurrentExecutionPlan(change, latestExecutionPlan);
+  const activeFullPlan = planState.currentFullPlan;
+  const activePlanSummary = planState.currentPlanSummary;
 
   const fullPlanSteps =
-    latestExecutionPlan?.renderedSteps
+    activeFullPlan?.renderedSteps
       ?.map((step) => step.renderedSql.trim())
       .filter(Boolean) ?? [];
   const summaryPlanSteps =
-    planSummary?.renderedSteps?.map((step) => step.trim()).filter(Boolean) ?? [];
+    activePlanSummary?.renderedSteps?.map((step) => step.trim()).filter(Boolean) ??
+    [];
 
   const compiledSteps =
     fullPlanSteps.length > 0 ? fullPlanSteps : summaryPlanSteps;
@@ -59,18 +221,18 @@ export function ChangeSqlReviewCard({
 
   const primarySql = compiledSql || precheckSql;
   const isCompiledSource = Boolean(compiledSql);
-  const planId = latestExecutionPlan?.id ?? planSummary?.id ?? null;
-  const planSha = latestExecutionPlan?.planSha256 ?? planSummary?.planSha256 ?? null;
+  const planId = activeFullPlan?.id ?? activePlanSummary?.id ?? null;
+  const planSha = activeFullPlan?.planSha256 ?? activePlanSummary?.planSha256 ?? null;
   const executionMode =
-    latestExecutionPlan?.executionMode ?? planSummary?.executionMode ?? null;
+    activeFullPlan?.executionMode ?? activePlanSummary?.executionMode ?? null;
   const databaseName =
-    latestExecutionPlan?.databaseName ||
-    planSummary?.databaseName ||
+    activeFullPlan?.databaseName ||
+    activePlanSummary?.databaseName ||
     precheck?.databaseName ||
     "";
   const schemaName =
-    latestExecutionPlan?.schemaName ||
-    planSummary?.schemaName ||
+    activeFullPlan?.schemaName ||
+    activePlanSummary?.schemaName ||
     precheck?.schemaName ||
     "";
   const targetLabel =
@@ -84,6 +246,7 @@ export function ChangeSqlReviewCard({
       change.specSha256 &&
       precheck.changeSpecSha256 !== change.specSha256,
   );
+  const showStaleBanner = planState.isPlanSuperseded || isSpecStale;
 
   async function handleCopy() {
     if (!primarySql) return;
@@ -172,14 +335,20 @@ export function ChangeSqlReviewCard({
         ) : null}
       </div>
 
-      {isSpecStale ? (
+      {showStaleBanner ? (
         <div
           role="status"
           data-testid="change-sql-review-stale"
           className="flex items-start gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
         >
           <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-          <span>{t("specStaleWarning")}</span>
+          <span>
+            {planState.isPlanSuperseded && planState.supersededPlanId
+              ? t("planSupersededWarning", {
+                  planId: planState.supersededPlanId,
+                })
+              : t("specStaleWarning")}
+          </span>
         </div>
       ) : null}
 

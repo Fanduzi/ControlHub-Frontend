@@ -102,6 +102,7 @@ export function DataExportDetailDrawer({
 
   const [decisionNote, setDecisionNote] = useState("");
   const [revokeNote, setRevokeNote] = useState("");
+  const [cancelNote, setCancelNote] = useState("");
   const [confirmingRevoke, setConfirmingRevoke] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [totpCode, setTotpCode] = useState("");
@@ -122,6 +123,7 @@ export function DataExportDetailDrawer({
     prevStatusRef.current = ticketStatus;
     setDecisionNote("");
     setRevokeNote("");
+    setCancelNote("");
     setConfirmingRevoke(false);
     setConfirmingCancel(false);
     setTotpCode("");
@@ -909,12 +911,20 @@ export function DataExportDetailDrawer({
                   {confirmingCancel ? (
                     <div
                       data-testid="cancel-data-export-confirm"
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs"
+                      className="space-y-2.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-xs"
                     >
-                      <span className="font-medium text-amber-900 dark:text-amber-200">
+                      <p className="font-medium text-amber-900 dark:text-amber-200">
                         {t("detail.cancelConfirmPrompt")}
-                      </span>
-                      <div className="flex items-center gap-2">
+                      </p>
+                      <Textarea
+                        rows={2}
+                        data-testid="cancel-data-export-note"
+                        value={cancelNote}
+                        onChange={(e) => setCancelNote(e.target.value)}
+                        placeholder={t("detail.cancelNotePlaceholder")}
+                        disabled={actionPending !== null}
+                      />
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           size="sm"
@@ -925,9 +935,16 @@ export function DataExportDetailDrawer({
                           onClick={() =>
                             void runAction(
                               "cancel",
-                              () => cancelDataExport(ticket.id),
+                              () =>
+                                cancelDataExport(
+                                  ticket.id,
+                                  cancelNote.trim()
+                                    ? { note: cancelNote.trim() }
+                                    : {},
+                                ),
                               (updated) => {
                                 setConfirmingCancel(false);
+                                setCancelNote("");
                                 return t("detail.cancelledSuccess", {
                                   id: updated.id,
                                 });
@@ -944,7 +961,10 @@ export function DataExportDetailDrawer({
                           size="sm"
                           variant="outline"
                           disabled={actionPending !== null}
-                          onClick={() => setConfirmingCancel(false)}
+                          onClick={() => {
+                            setConfirmingCancel(false);
+                            setCancelNote("");
+                          }}
                         >
                           {t("create.cancel")}
                         </Button>

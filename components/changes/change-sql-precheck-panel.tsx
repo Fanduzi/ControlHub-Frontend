@@ -134,6 +134,11 @@ export function ChangeSqlPrecheckPanel({
   const hydratedDraftRef = useRef<number | null>(null);
   const userTouchedEditorRef = useRef(false);
   const userTouchedEngineRef = useRef(false);
+  const userTouchedTargetRef = useRef(false);
+  const userTouchedDatabaseRef = useRef(false);
+  const userTouchedSchemaRef = useRef(false);
+  const engineRef = useRef<SQLPrecheckEngine>(engine);
+  engineRef.current = engine;
 
   useEffect(() => {
     return () => {
@@ -251,9 +256,17 @@ export function ChangeSqlPrecheckPanel({
       hydratedPendingRef.current = latestAttached.id;
       setEngine(latestAttached.engine);
       setSqlText(latestAttached.sqlText);
-      if (latestAttached.databaseName) setDatabase(latestAttached.databaseName);
-      if (latestAttached.schemaName) setSchema(latestAttached.schemaName);
-      if (!change.resourceId && latestAttached.targetResourceId) {
+      if (!userTouchedDatabaseRef.current && latestAttached.databaseName) {
+        setDatabase(latestAttached.databaseName);
+      }
+      if (!userTouchedSchemaRef.current && latestAttached.schemaName) {
+        setSchema(latestAttached.schemaName);
+      }
+      if (
+        !userTouchedTargetRef.current &&
+        !change.resourceId &&
+        latestAttached.targetResourceId
+      ) {
         setTargetResourceId(String(latestAttached.targetResourceId));
       }
     }
@@ -264,23 +277,41 @@ export function ChangeSqlPrecheckPanel({
     change.resourceId,
   ]);
 
-  // On draft changes, pre-populate the editor from latestAttached when the user
-  // has not typed yet so existing drafts never open with a blank 0-byte box.
+  // On draft changes, pre-populate each untouched editor field independently
+  // from latestAttached so late history responses never overwrite user edits.
   useEffect(() => {
     if (
       !isDraft ||
-      userTouchedEditorRef.current ||
       !latestAttached ||
       hydratedDraftRef.current === latestAttached.id
     ) {
       return;
     }
     hydratedDraftRef.current = latestAttached.id;
-    setEngine(latestAttached.engine);
-    setSqlText(latestAttached.sqlText);
-    if (latestAttached.databaseName) setDatabase(latestAttached.databaseName);
-    if (latestAttached.schemaName) setSchema(latestAttached.schemaName);
-    if (!change.resourceId && latestAttached.targetResourceId) {
+    const effectiveEngine = userTouchedEngineRef.current
+      ? engineRef.current
+      : latestAttached.engine;
+    if (!userTouchedEngineRef.current) {
+      setEngine(latestAttached.engine);
+    }
+    if (!userTouchedEditorRef.current) {
+      setSqlText(latestAttached.sqlText);
+    }
+    if (!userTouchedDatabaseRef.current && latestAttached.databaseName) {
+      setDatabase(latestAttached.databaseName);
+    }
+    if (
+      !userTouchedSchemaRef.current &&
+      effectiveEngine === "postgresql" &&
+      latestAttached.schemaName
+    ) {
+      setSchema(latestAttached.schemaName);
+    }
+    if (
+      !userTouchedTargetRef.current &&
+      !change.resourceId &&
+      latestAttached.targetResourceId
+    ) {
       setTargetResourceId(String(latestAttached.targetResourceId));
     }
   }, [isDraft, latestAttached, change.resourceId]);
@@ -597,6 +628,7 @@ export function ChangeSqlPrecheckPanel({
                       setEngine(nextEngine);
                       setPanelError(null);
                       if (nextEngine !== "postgresql") {
+                        userTouchedSchemaRef.current = true;
                         setSchema("");
                       }
                     }}
@@ -618,6 +650,9 @@ export function ChangeSqlPrecheckPanel({
                     value={effectiveTargetId}
                     disabled={busyMode !== null || !canAttach}
                     onChange={(e) => {
+                      userTouchedTargetRef.current = true;
+                      userTouchedDatabaseRef.current = true;
+                      userTouchedSchemaRef.current = true;
                       setTargetResourceId(e.target.value);
                       setDatabase("");
                       setSchema("");
@@ -661,7 +696,10 @@ export function ChangeSqlPrecheckPanel({
                       data-testid="sql-precheck-database-input"
                       value={database}
                       disabled={busyMode !== null || !canAttach}
-                      onChange={(e) => setDatabase(e.target.value)}
+                      onChange={(e) => {
+                        userTouchedDatabaseRef.current = true;
+                        setDatabase(e.target.value);
+                      }}
                       placeholder={t("databasePlaceholder")}
                       className="h-8 text-xs"
                     />
@@ -675,7 +713,10 @@ export function ChangeSqlPrecheckPanel({
                         data-testid="sql-precheck-schema-input"
                         value={schema}
                         disabled={busyMode !== null || !canAttach}
-                        onChange={(e) => setSchema(e.target.value)}
+                        onChange={(e) => {
+                          userTouchedSchemaRef.current = true;
+                          setSchema(e.target.value);
+                        }}
                         placeholder={t("schemaPlaceholder")}
                         className="h-8 text-xs"
                       />
