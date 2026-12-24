@@ -488,14 +488,14 @@ export function IncidentDetailView() {
         onChanged={() => void refreshDetail()}
       />
 
-      <div className="grid gap-4 xl:grid-cols-2">
+      <div className="grid items-start gap-4 xl:grid-cols-2">
         <IncidentTimelinePanel
           incidentId={incident.id}
           timeline={timeline}
           canMutate={canMutate}
           onNoteAdded={() => void refreshDetail()}
         />
-        <div className="space-y-4" ref={draftSectionRef}>
+        <div className="scroll-mt-20 space-y-4" ref={draftSectionRef}>
           <IncidentPostmortemDraftSection
             key={incident.id}
             incident={incident}
