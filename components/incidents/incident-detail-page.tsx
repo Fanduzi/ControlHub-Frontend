@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
@@ -30,6 +30,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Table,
   TableBody,
@@ -43,7 +44,11 @@ import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
 import { localizeResourceType } from "@/lib/resource-summary";
 import { getIncident } from "@/services/incidents";
-import type { Incident, IncidentDetail } from "@/types/incident";
+import type {
+  Incident,
+  IncidentDetail,
+  PostmortemDraftPrefillPayload,
+} from "@/types/incident";
 import {
   AlertSeverityBadge,
   AlertStatusBadge,
@@ -60,6 +65,12 @@ import { IncidentRunbooksChangesCard } from "./incident-runbooks-changes-card";
 import { IncidentStatusUpdatesPanel } from "./incident-status-updates-panel";
 import { IncidentTimelinePanel } from "./incident-timeline-panel";
 import { IncidentTransitionDialog } from "./incident-transition-dialog";
+
+const IncidentForensicsCard = lazy(() =>
+  import("./incident-forensics-card").then((mod) => ({
+    default: mod.IncidentForensicsCard,
+  })),
+);
 
 export function IncidentDetailView() {
   const t = useTranslations();
@@ -83,6 +94,16 @@ export function IncidentDetailView() {
   } | null>(null);
   const [blastRadiusOpen, setBlastRadiusOpen] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [draftPrefill, setDraftPrefill] = useState<
+    (PostmortemDraftPrefillPayload & { incidentId: number; nonce: number }) | null
+  >(null);
+  const prefillNonceRef = useRef(0);
+  const draftSectionRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setDraftPrefill(null);
+    setFeedback(null);
+  }, [incidentId]);
 
   const query = useQuery({
     queryKey: ["incident-detail", incidentId],
@@ -104,6 +125,9 @@ export function IncidentDetailView() {
     await Promise.all([
       queryClient.invalidateQueries({
         queryKey: ["incident-detail", incidentId],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ["incident-forensics", incidentId],
       }),
       queryClient.invalidateQueries({ queryKey: ["incidents"] }),
     ]);
@@ -402,6 +426,40 @@ export function IncidentDetailView() {
         )}
       </DetailPanel>
 
+      <Suspense
+        fallback={
+          <Skeleton
+            className="h-44 w-full rounded-xl"
+            data-testid="incident-forensics-suspense"
+          />
+        }
+      >
+        <IncidentForensicsCard
+          key={incident.id}
+          incidentId={incident.id}
+          incidentKey={incident.incidentKey}
+          incidentResourceType={
+            resource && !resource.restricted
+              ? (resource.resourceType ?? null)
+              : null
+          }
+          canMutate={canMutate}
+          onCaptured={() => refreshDetail()}
+          onInjectIntoPostmortemDraft={(payload) => {
+            prefillNonceRef.current += 1;
+            setDraftPrefill({
+              ...payload,
+              incidentId: incident.id,
+              nonce: prefillNonceRef.current,
+            });
+            draftSectionRef.current?.scrollIntoView?.({
+              behavior: "smooth",
+              block: "start",
+            });
+          }}
+        />
+      </Suspense>
+
       <div className="grid gap-4 xl:grid-cols-2">
         <IncidentRunbooksChangesCard
           incidentId={incident.id}
@@ -433,10 +491,16 @@ export function IncidentDetailView() {
           canMutate={canMutate}
           onNoteAdded={() => void refreshDetail()}
         />
-        <div className="space-y-4">
+        <div className="space-y-4" ref={draftSectionRef}>
           <IncidentPostmortemDraftSection
+            key={incident.id}
             incident={incident}
             canMutate={canMutate}
+            externalPrefill={
+              draftPrefill && draftPrefill.incidentId === incident.id
+                ? draftPrefill
+                : null
+            }
             onPromoted={async (updatedIncident) => {
               queryClient.setQueryData<IncidentDetail | null>(
                 ["incident-detail", incidentId],

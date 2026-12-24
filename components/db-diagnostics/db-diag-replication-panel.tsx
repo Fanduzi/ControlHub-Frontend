@@ -1,10 +1,11 @@
 "use client";
 
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Flame } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import {
   Table,
   TableBody,
@@ -15,7 +16,11 @@ import {
 } from "@/components/ui/table";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { formatDateTime } from "@/lib/format";
-import type { DBDiagOverviewResponse } from "@/types/db-diagnostics";
+import { cn } from "@/lib/utils";
+import type {
+  DBDiagOverviewResponse,
+  DBWorkloadLagCulprit,
+} from "@/types/db-diagnostics";
 import {
   DBDiagCapabilityBadge,
   formatBytes,
@@ -26,10 +31,14 @@ import { DBDiagEngineExtras } from "./db-diag-engine-extras";
 
 export type DBDiagReplicationPanelProps = {
   overview: DBDiagOverviewResponse;
+  writeCulprits?: readonly DBWorkloadLagCulprit[];
+  onInspectTable?: (tableKey: string) => void;
 };
 
 export function DBDiagReplicationPanel({
   overview,
+  writeCulprits = [],
+  onInspectTable,
 }: DBDiagReplicationPanelProps) {
   const t = useTranslations("dbDiagnostics.replication");
   const localeValue = useLocale();
@@ -485,6 +494,99 @@ export function DBDiagReplicationPanel({
                   </Table>
                 </div>
               )}
+            </div>
+          ) : null}
+
+          {writeCulprits.length > 0 ? (
+            <div
+              data-testid="db-diag-replication-write-culprits"
+              className="space-y-2.5 rounded-lg border border-amber-500/35 bg-amber-500/[0.06] p-3.5"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="space-y-0.5">
+                  <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
+                    <Flame
+                      className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+                      aria-hidden
+                    />
+                    {t("writeCulprits.title")}
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    {t("writeCulprits.description")}
+                  </p>
+                </div>
+              </div>
+
+              <ul className="space-y-2">
+                {writeCulprits.slice(0, 5).map((culprit) => {
+                  const highSurge =
+                    culprit.surgeRatio !== null && culprit.surgeRatio >= 2;
+                  return (
+                    <li
+                      key={culprit.tableKey}
+                      data-testid={`replication-culprit-${culprit.tableKey}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border bg-background px-3 py-2 text-xs"
+                    >
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-semibold text-foreground">
+                            {culprit.tableKey}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-[10px] uppercase"
+                          >
+                            {culprit.dominantOp}
+                          </Badge>
+                          {culprit.surgeRatio !== null ? (
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                "font-mono text-[10px] tabular-nums",
+                                highSurge
+                                  ? "border-destructive/50 bg-destructive/15 font-semibold text-destructive"
+                                  : "border-border bg-muted text-muted-foreground",
+                              )}
+                            >
+                              {t("writeCulprits.surgeBadge", {
+                                ratio: culprit.surgeRatio.toFixed(1),
+                              })}
+                            </Badge>
+                          ) : null}
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {t("writeCulprits.writeShare", {
+                              pct: culprit.writeSharePct.toFixed(1),
+                            })}
+                          </span>
+                          <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+                            {t("writeCulprits.rowsAffected", {
+                              rows: culprit.rowsAffected.toLocaleString(),
+                            })}
+                          </span>
+                        </div>
+                        {culprit.reason ? (
+                          <p className="text-muted-foreground">
+                            {culprit.reason}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {onInspectTable ? (
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          data-testid={`replication-inspect-culprit-${culprit.tableKey}`}
+                          onClick={() => onInspectTable(culprit.tableKey)}
+                        >
+                          {t("writeCulprits.inspectButton")}
+                          <ArrowUpRight className="ml-1 size-3" aria-hidden />
+                        </Button>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
             </div>
           ) : null}
         </div>

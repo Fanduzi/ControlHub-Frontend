@@ -36,6 +36,7 @@ import {
 } from "./db-diag-badges";
 import { DBDiagHistoryTab } from "./db-diag-history-tab";
 import { DBDiagSlowQueriesTab } from "./db-diag-slow-queries-tab";
+import type { DBWorkloadFilterState } from "./db-diag-workload-tab";
 
 const DBDiagPGAdvisorTab = lazy(() =>
   import("./db-diag-pg-advisor-tab").then((mod) => ({
@@ -43,7 +44,14 @@ const DBDiagPGAdvisorTab = lazy(() =>
   })),
 );
 
+const DBDiagWorkloadTab = lazy(() =>
+  import("./db-diag-workload-tab").then((mod) => ({
+    default: mod.DBDiagWorkloadTab,
+  })),
+);
+
 export type DBDiagInsightsTabId =
+  | "workload"
   | "deadlocks"
   | "slowDigests"
   | "pgMaintenance"
@@ -53,6 +61,10 @@ export type DBDiagInsightsTabId =
 export type DBDiagInsightsTabsProps = {
   resourceId: number;
   overview: DBDiagOverviewResponse;
+  activeTab?: DBDiagInsightsTabId;
+  onTabChange?: (tab: DBDiagInsightsTabId) => void;
+  workloadFilters?: Partial<DBWorkloadFilterState>;
+  onWorkloadFiltersChange?: (filters: DBWorkloadFilterState) => void;
   canDraftIndex?: boolean;
   canHardTerminate?: boolean;
   environmentTier?: string | null;
@@ -62,6 +74,10 @@ export type DBDiagInsightsTabsProps = {
 export function DBDiagInsightsTabs({
   resourceId,
   overview,
+  activeTab: controlledTab,
+  onTabChange,
+  workloadFilters,
+  onWorkloadFiltersChange,
   canDraftIndex = false,
   canHardTerminate = false,
   environmentTier = null,
@@ -73,19 +89,36 @@ export function DBDiagInsightsTabs({
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
 
-  const [activeTab, setActiveTab] = useState<DBDiagInsightsTabId>("deadlocks");
+  const [uncontrolledTab, setUncontrolledTab] =
+    useState<DBDiagInsightsTabId>("deadlocks");
   const [remediationsPage, setRemediationsPage] = useState(1);
   const pageSize = 20;
 
+  const rawActiveTab = controlledTab ?? uncontrolledTab;
   const isPostgres = isPostgresDiagEngine(overview.engine);
   const effectiveActiveTab: DBDiagInsightsTabId =
-    !isPostgres && activeTab === "pgMaintenance" ? "deadlocks" : activeTab;
+    !isPostgres && rawActiveTab === "pgMaintenance" ? "deadlocks" : rawActiveTab;
+
+  function selectTab(nextTab: DBDiagInsightsTabId) {
+    if (controlledTab === undefined) {
+      setUncontrolledTab(nextTab);
+    }
+    onTabChange?.(nextTab);
+  }
 
   useEffect(() => {
-    if (!isPostgres && activeTab === "pgMaintenance") {
-      setActiveTab("deadlocks");
+    setRemediationsPage(1);
+  }, [resourceId]);
+
+  useEffect(() => {
+    if (!isPostgres && rawActiveTab === "pgMaintenance") {
+      if (controlledTab === undefined) {
+        setUncontrolledTab("deadlocks");
+      } else {
+        onTabChange?.("deadlocks");
+      }
     }
-  }, [isPostgres, activeTab]);
+  }, [isPostgres, rawActiveTab, controlledTab, onTabChange]);
 
   const remediationsQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.remediations(
@@ -104,8 +137,15 @@ export function DBDiagInsightsTabs({
   });
 
   const tabs: readonly DBDiagInsightsTabId[] = isPostgres
-    ? ["deadlocks", "slowDigests", "pgMaintenance", "history", "remediations"]
-    : ["deadlocks", "slowDigests", "history", "remediations"];
+    ? [
+        "workload",
+        "deadlocks",
+        "slowDigests",
+        "pgMaintenance",
+        "history",
+        "remediations",
+      ]
+    : ["workload", "deadlocks", "slowDigests", "history", "remediations"];
   const { deadlocks } = overview;
 
   return (
@@ -125,7 +165,7 @@ export function DBDiagInsightsTabs({
                 role="tab"
                 aria-selected={selected}
                 data-testid={`db-diag-tab-${tabId}`}
-                onClick={() => setActiveTab(tabId)}
+                onClick={() => selectTab(tabId)}
                 className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                   selected
                     ? "bg-primary text-primary-foreground"
@@ -137,6 +177,31 @@ export function DBDiagInsightsTabs({
             );
           })}
         </div>
+
+        {effectiveActiveTab === "workload" ? (
+          <Suspense
+            fallback={
+              <div className="space-y-3" data-testid="workload-tab-suspense">
+                <Skeleton className="h-12 w-full" />
+                <Skeleton className="h-64 w-full" />
+              </div>
+            }
+          >
+            <DBDiagWorkloadTab
+              key={`${resourceId}:${overview.targetGeneration}`}
+              resourceId={resourceId}
+              engine={overview.engine}
+              targetGeneration={overview.targetGeneration}
+              initialWindow={workloadFilters?.window}
+              initialFrom={workloadFilters?.from}
+              initialTo={workloadFilters?.to}
+              initialOp={workloadFilters?.op}
+              initialMetric={workloadFilters?.metric}
+              initialTable={workloadFilters?.table}
+              onFiltersChange={onWorkloadFiltersChange}
+            />
+          </Suspense>
+        ) : null}
 
         {effectiveActiveTab === "deadlocks" ? (
           <div

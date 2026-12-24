@@ -5136,7 +5136,8 @@
         "investigation_linked": "关联排查",
         "escalated": "触发升级",
         "status_update_posted": "发布对外通报",
-        "status_update_updated": "更新对外通报"
+        "status_update_updated": "更新对外通报",
+        "forensics_captured": "已采集现场取证"
       }
     },
     "postmortem": {
@@ -5200,7 +5201,134 @@
       "feedback": {
         "saved": "已私密保存个人复盘草稿。",
         "promoted": "已将个人草稿采纳并发布至事故共享复盘。",
-        "discarded": "已丢弃个人复盘草稿。"
+        "discarded": "已丢弃个人复盘草稿。",
+        "prefilledFromForensics": "已将自动取证快照预填至复盘草稿编辑器，请由人类审阅修改后私密保存。"
+      }
+    },
+    "forensics": {
+      "title": "告警自动取证黑匣子与确定性根因分析",
+      "description": "告警触发瞬间自动冻结的只读数据库现场快照，结合确定性规则引擎生成可审计根因结论。",
+      "restrictedTitle": "关联数据库现场取证受权限范围保护",
+      "restrictedDescription": "该故障关联的数据库实例超出你当前的 AccessScope 权限边界，现场取证遥测与快照历史已隐藏。",
+      "emptyTitle": "暂未采集现场取证快照",
+      "emptyDatabaseDescription": "可手动触发一次有界只读采样，冻结当前锁阻塞链、写入风暴、复制延迟及近 24 小时关联变更。",
+      "emptyNonDatabaseDescription": "自动取证黑匣子仅适用于已关联受管数据库实例的故障。",
+      "captureNow": "立即采集现场取证",
+      "recapture": "重新采样取证",
+      "capturing": "采集中…",
+      "injectDraft": "注入复盘草稿",
+      "injectedFeedback": "已将取证根因与结构化证据预填至下方个人复盘草稿编辑器。",
+      "captureSucceeded": "已完成最新现场取证快照 #{id} 采集。",
+      "cooldownReusedFeedback": "命中 90 秒冷却保护，已复用最近一次取证快照（剩余 {seconds} 秒）。",
+      "cooldownReusedBadge": "冷却复用",
+      "cooldownActiveHint": "冷却中（{seconds}s）",
+      "historyLabel": "快照历史",
+      "historyOption": "#{id} · {time} · {source}（{status}）",
+      "capturedAt": "采集于 {time}",
+      "duration": "{ms} ms",
+      "openDiagnostics": "前往负载诊断",
+      "errorCodeLabel": "错误码：{code}",
+      "retry": "重试",
+      "triggerSources": {
+        "alert_created": "告警触发",
+        "alert_escalated": "告警升级",
+        "db_diag_auto_incident": "诊断自动建单",
+        "manual": "手动触发"
+      },
+      "captureStatuses": {
+        "succeeded": "采集成功",
+        "partial": "部分成功",
+        "timeout": "采集超时",
+        "unconfigured": "未配置目标",
+        "permission_denied": "权限不足",
+        "unreachable": "实例不可达",
+        "unsupported": "引擎不支持",
+        "drift": "端点已漂移"
+      },
+      "statusHints": {
+        "partial": "部分采集项超时或权限不足，已保留其余可用现场证据。",
+        "timeout": "实时采集触及 5 秒只读安全上限而中断。",
+        "unconfigured": "该数据库尚未在设置中绑定诊断目标。",
+        "permission_denied": "只读诊断凭据缺少部分系统视图权限。",
+        "unreachable": "采集期间无法连通目标数据库实例。",
+        "unsupported": "当前数据库引擎或版本不支持现场取证采集。",
+        "drift": "诊断目标端点与 CMDB 绑定发生漂移，请重新绑定。"
+      },
+      "rca": {
+        "title": "确定性根因分析结论",
+        "empty": "本次快照未触发确定性根因异常规则。",
+        "confidence": "置信度 {pct}%",
+        "recommendedAction": "建议处置",
+        "inspectDiagnostics": "前往诊断核查",
+        "severities": {
+          "critical": "严重",
+          "warning": "告警",
+          "info": "提示"
+        }
+      },
+      "tabs": {
+        "locks": "锁阻塞与长事务",
+        "writeStorm": "写入风暴表",
+        "replication": "复制与会话分布",
+        "changes": "近 24h 关联变更"
+      },
+      "locks": {
+        "overviewStatus": "实例健康度",
+        "activeSessions": "活跃会话",
+        "blockedSessions": "阻塞会话",
+        "maxLockWait": "最大锁等待",
+        "maxTrxAge": "最长事务",
+        "deadlockDelta": "死锁增量",
+        "redactedNotice": "受限非管理员视角下，整实例根阻塞者、长事务及会话 SQL 摘要已脱敏隐藏，上方聚合统计仍可查看。",
+        "rootBlockersTitle": "根阻塞会话",
+        "noRootBlockers": "本次快照未捕获到根阻塞会话。",
+        "longTxTitle": "长事务明细",
+        "noLongTx": "本次快照未捕获到长事务。",
+        "columns": {
+          "sessionId": "会话 ID",
+          "trxId": "事务 ID",
+          "command": "命令",
+          "state": "状态",
+          "duration": "持续时长",
+          "blockedCount": "阻塞数",
+          "sqlDigest": "脱敏 SQL 摘要"
+        }
+      },
+      "writeStorm": {
+        "empty": "本次快照未检测到写入风暴热点表。",
+        "inspectTable": "查看表负载",
+        "columns": {
+          "table": "库表",
+          "dominantOp": "主导操作",
+          "rowsAffected": "影响行数",
+          "writeShare": "写入占比",
+          "surgeRatio": "突增倍数",
+          "action": "操作"
+        }
+      },
+      "replication": {
+        "title": "复制现场状态",
+        "noReplication": "本次快照无复制状态数据。",
+        "role": "角色",
+        "status": "状态",
+        "maxLag": "最大延迟",
+        "pgInactiveSlots": "PG 非活跃槽",
+        "pgXidFreeze": "PG 最大 XID 冻结占比",
+        "sessionStatesTitle": "会话状态分布",
+        "sessionStatesRedacted": "受限非管理员视角下已隐藏会话状态分布明细。",
+        "noSessionStates": "暂无会话状态分布数据。"
+      },
+      "changes": {
+        "empty": "过去 24 小时内未检测到关联变更单、SQL 发布、部署或维护窗口。",
+        "openLink": "查看"
+      },
+      "draftTemplate": {
+        "summaryHeader": "自动取证快照 #{id}（{time}，状态：{status}）：{headline}",
+        "metricsLine": "现场指标：活跃会话={active}，阻塞会话={blocked}，最大锁等待={lockWait}，最长事务={trxAge}，复制延迟={lag}。",
+        "writeStormLine": "写入风暴热点表：{tables}。",
+        "changesLine": "近 24 小时关联变更：{changes}。",
+        "rootCauseItem": "[{severity} · {confidence}%] {title}：{summary}",
+        "noRootCause": "待人工复核确认——未命中高置信度确定性根因规则。"
       }
     }
   },
@@ -8052,10 +8180,143 @@
       "activeYes": "活跃",
       "activeNo": "非活跃",
       "pgSlotsUnavailable": "本次采集无法获取复制槽明细。",
-      "pgSlotsRedacted": "受范围脱敏保护，已隐藏复制槽明细，上方聚合计数仍可查看。"
+      "pgSlotsRedacted": "受范围脱敏保护，已隐藏复制槽明细，上方聚合计数仍可查看。",
+      "writeCulprits": {
+        "title": "疑似写入风暴来源表",
+        "description": "当前窗口内出现写入激增且与复制延迟高度相关的候选热点表。",
+        "inspectButton": "定位至负载曲线",
+        "surgeBadge": "{ratio}× 突增",
+        "writeShare": "占总写入 {pct}%",
+        "rowsAffected": "{rows} 行"
+      }
+    },
+    "workload": {
+      "safeNote": "严格只读采集自持久化统计计数增量与归一化 SQL 摘要，绝不采集业务行数据或明文字面量。",
+      "filters": {
+        "windowLabel": "时间窗",
+        "windows": {
+          "15m": "15分钟",
+          "1h": "1小时",
+          "6h": "6小时",
+          "24h": "24小时",
+          "custom": "自定义区间"
+        },
+        "customZoomBadge": "已缩放：{from} – {to}",
+        "resetZoom": "重置缩放",
+        "opLabel": "操作类型",
+        "ops": {
+          "all": "全部操作",
+          "write": "全部写入",
+          "insert": "INSERT",
+          "update": "UPDATE",
+          "delete": "DELETE",
+          "select": "SELECT"
+        },
+        "metricLabel": "度量指标",
+        "metrics": {
+          "rows_affected": "影响行数",
+          "qps": "QPS",
+          "latency_ms": "累计耗时 (ms)",
+          "rows_examined": "扫描行数"
+        },
+        "tablePlaceholder": "筛选 schema.table…",
+        "applyTable": "应用",
+        "clearTable": "清除表筛选",
+        "refresh": "立即采样刷新",
+        "refreshing": "采样中…"
+      },
+      "meta": {
+        "sampleCount": "{count} 个采样点",
+        "latestCaptured": "最新采集：{time}"
+      },
+      "banners": {
+        "capabilityTitle": "负载采集状态：{status}",
+        "capabilityStatuses": {
+          "available": "可用",
+          "partial": "部分可用",
+          "unavailable": "暂不可用",
+          "permission_denied": "权限不足",
+          "unconfigured": "未配置",
+          "drift": "目标端点漂移",
+          "unsupported": "不支持"
+        },
+        "capabilityDescriptions": {
+          "partial": "部分表级 I/O 或摘要采集源不可用，当前基于其余健康数据源归因。",
+          "unavailable": "当前时间窗内尚无可用的持久化负载样本。",
+          "permission_denied": "只读诊断凭据缺少 performance_schema 或 pg_stat_user_tables 查询权限。",
+          "unconfigured": "该数据库尚未绑定诊断目标，无法采集表级负载。",
+          "drift": "诊断目标端点发生漂移，请在设置中重新绑定后恢复采集。",
+          "unsupported": "当前数据库引擎或版本不支持表级负载归因。"
+        },
+        "counterResetTitle": "检测到数据库统计计数器重置",
+        "counterResetDescription": "本窗口内检测到累计计数器重置（如实例重启或 pg_stat_reset），系统已对受影响区间的增量进行防尖刺保护。",
+        "redactedTitle": "整实例 SQL 摘要已按权限脱敏",
+        "redactedDescription": "受限非管理员视角下可查看各表聚合指标与写入突增，但跨库 SQL 摘要模板已按最小权限原则隐藏。",
+        "binlogTitle": "已就绪 Binlog 分析上下文",
+        "binlogProvider": "集成引擎：{provider}",
+        "binlogWindow": "建议回溯窗口：{from} – {to}",
+        "binlogFocusTable": "聚焦表：{table}"
+      },
+      "chart": {
+        "title": "表级负载时序曲线",
+        "ariaLabel": "多表负载时序图",
+        "dragHint": "在绘图区横向拖拽可框选缩放任意时间窗；点击图例表名可单独聚焦该表曲线。",
+        "toggleLag": "叠加复制延迟曲线",
+        "lagSeriesLabel": "复制延迟",
+        "soloReset": "显示全部（{count}）",
+        "emptyTitle": "当前时间窗暂无负载曲线数据",
+        "emptyDescription": "可尝试扩大时间窗、清除表筛选或点击「立即采样刷新」。",
+        "markerKinds": {
+          "alert": "告警",
+          "incident": "故障",
+          "change": "变更单",
+          "rollout": "SQL 发布",
+          "maintenance": "维护窗口"
+        },
+        "openEvent": "查看详情",
+        "closeMarker": "关闭事件详情",
+        "counterResetDot": "计数重置",
+        "timelineMarkersLabel": "关联时间线事件（{count}）"
+      },
+      "table": {
+        "title": "表级负载排行与 SQL 归因",
+        "empty": "当前筛选条件下暂无表级负载记录。",
+        "columns": {
+          "table": "库表",
+          "dominantOp": "主导操作",
+          "surgeRatio": "突增倍数",
+          "rowsAffected": "影响行数",
+          "qps": "QPS",
+          "latency": "累计耗时",
+          "rowsExamined": "扫描行数",
+          "writeShare": "写入占比",
+          "source": "归因来源"
+        },
+        "surgeBadge": "{ratio}×",
+        "focusTable": "聚焦此表",
+        "expandDigests": "展开或收起 {table} 的归一化 SQL 摘要",
+        "sources": {
+          "table_io": "表级 I/O",
+          "digest_ast": "摘要 AST",
+          "hybrid": "混合归因"
+        },
+        "digests": {
+          "title": "Top 归一化 SQL 摘要（零 PII 脱敏）",
+          "redacted": "受限权限视角下已隐藏 SQL 摘要模板。",
+          "empty": "当前窗口内暂无归因至该表的归一化 SQL 摘要。",
+          "writeTargetConfirmed": "已确认写入目标",
+          "writeTargetInferred": "关联摘要",
+          "readOnlyJoinedLabel": "仅关联读取表（已从写入归因排除）：",
+          "stmtCount": "{count} 次执行",
+          "rowsAffected": "{rows} 影响行",
+          "rowsExamined": "{rows} 扫描行",
+          "latency": "耗时 {ms}"
+        }
+      }
     },
     "insights": {
       "tabs": {
+        "workload": "表级负载与写入风暴",
         "deadlocks": "死锁统计",
         "slowDigests": "慢查询摘要",
         "pgMaintenance": "维护与索引建议",

@@ -1,6 +1,6 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { FilePenLine, RefreshCw, Save, X } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -18,17 +18,28 @@ import {
   promotePostmortemDraft,
   upsertPostmortemDraft,
 } from "@/services/incidents";
-import type { Incident, PostmortemDraft } from "@/types/incident";
+import type {
+  Incident,
+  PostmortemDraft,
+  PostmortemDraftPrefillPayload,
+} from "@/types/incident";
+
+export type IncidentPostmortemDraftExternalPrefill =
+  PostmortemDraftPrefillPayload & {
+    nonce: number;
+  };
 
 export type IncidentPostmortemDraftSectionProps = {
   incident: Incident;
   canMutate: boolean;
+  externalPrefill?: IncidentPostmortemDraftExternalPrefill | null;
   onPromoted: (updatedIncident: Incident) => void | Promise<void>;
 };
 
 export function IncidentPostmortemDraftSection({
   incident,
   canMutate,
+  externalPrefill = null,
   onPromoted,
 }: IncidentPostmortemDraftSectionProps) {
   const t = useTranslations("incidents.postmortemDraft");
@@ -43,11 +54,50 @@ export function IncidentPostmortemDraftSection({
   const [summary, setSummary] = useState("");
   const [rootCause, setRootCause] = useState("");
   const [actionItems, setActionItems] = useState("");
+  const [pendingEvidence, setPendingEvidence] = useState<
+    Record<string, unknown> | undefined
+  >(undefined);
   const [saving, setSaving] = useState(false);
   const [promoting, setPromoting] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const prevIncidentIdRef = useRef(incident.id);
+  const lastPrefillNonceRef = useRef<number | null>(null);
+
+  // Reset all private draft editor state when switching incidents to prevent cross-incident bleed.
+  useEffect(() => {
+    if (prevIncidentIdRef.current !== incident.id) {
+      prevIncidentIdRef.current = incident.id;
+      lastPrefillNonceRef.current = null;
+      setDraft(null);
+      setCheckedEmpty(false);
+      setChecking(false);
+      setEditorOpen(false);
+      setSummary("");
+      setRootCause("");
+      setActionItems("");
+      setPendingEvidence(undefined);
+      setFeedback(null);
+      setError(null);
+    }
+  }, [incident.id]);
+
+  // Apply explicit operator-triggered forensics prefill (strictly human-reviewed private draft).
+  useEffect(() => {
+    if (!canMutate || !externalPrefill) return;
+    if (externalPrefill.nonce === lastPrefillNonceRef.current) return;
+    lastPrefillNonceRef.current = externalPrefill.nonce;
+    setError(null);
+    setCheckedEmpty(false);
+    setSummary(externalPrefill.summary);
+    setRootCause(externalPrefill.rootCause);
+    setActionItems(externalPrefill.actionItems);
+    setPendingEvidence(externalPrefill.evidence);
+    setEditorOpen(true);
+    setFeedback(t("feedback.prefilledFromForensics"));
+  }, [canMutate, externalPrefill, t]);
 
   async function handleCheckDraft() {
     setChecking(true);
@@ -78,6 +128,7 @@ export function IncidentPostmortemDraftSection({
     setSummary(draft?.summary ?? incident.postmortemSummary ?? "");
     setRootCause(draft?.rootCause ?? incident.postmortemRootCause ?? "");
     setActionItems(draft?.actionItems ?? incident.postmortemActionItems ?? "");
+    setPendingEvidence(undefined);
     setEditorOpen(true);
   }
 
@@ -102,8 +153,10 @@ export function IncidentPostmortemDraftSection({
         summary,
         rootCause,
         actionItems,
+        ...(pendingEvidence !== undefined ? { evidence: pendingEvidence } : {}),
       });
       setDraft(saved);
+      setPendingEvidence(undefined);
       setEditorOpen(false);
       setFeedback(t("feedback.saved"));
     } catch (err) {

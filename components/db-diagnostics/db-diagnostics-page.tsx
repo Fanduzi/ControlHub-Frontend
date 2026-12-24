@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -10,7 +10,7 @@ import {
   Settings,
   Shield,
 } from "lucide-react";
-import { useParams } from "react-router";
+import { useParams, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
@@ -34,26 +34,103 @@ import { ApiError } from "@/services/api-client";
 import {
   dbDiagnosticsQueryKeys,
   getDatabaseDiagnosticsOverview,
+  getDatabaseWorkload,
 } from "@/services/db-diagnostics";
 import { getResourceById } from "@/services/resources";
 import { listEnvironments } from "@/services/settings";
-import type {
-  DBDiagCapabilities,
-  DBDiagCapabilityStatus,
-  DBDiagEngine,
-  DBDiagExternalStatus,
-  DBDiagSessionItem,
-  DBRemediationAction,
+import {
+  DB_WORKLOAD_METRICS,
+  DB_WORKLOAD_OPS,
+  DB_WORKLOAD_PRESET_WINDOWS,
+  type DBDiagCapabilities,
+  type DBDiagCapabilityStatus,
+  type DBDiagEngine,
+  type DBDiagExternalStatus,
+  type DBDiagSessionItem,
+  type DBRemediationAction,
+  type DBWorkloadMetric,
+  type DBWorkloadOp,
+  type DBWorkloadWindow,
 } from "@/types/db-diagnostics";
 import {
   DBDiagCapabilityBadge,
   DBDiagFlavorBadge,
   DBDiagStatusBadge,
 } from "./db-diag-badges";
-import { DBDiagInsightsTabs } from "./db-diag-insights-tabs";
+import {
+  DBDiagInsightsTabs,
+  type DBDiagInsightsTabId,
+} from "./db-diag-insights-tabs";
 import { DBDiagLocksPanel } from "./db-diag-locks-panel";
 import { DBDiagRemediationModal } from "./db-diag-remediation-modal";
 import { DBDiagReplicationPanel } from "./db-diag-replication-panel";
+import type { DBWorkloadFilterState } from "./db-diag-workload-tab";
+
+const VALID_DIAG_TABS: readonly DBDiagInsightsTabId[] = [
+  "workload",
+  "deadlocks",
+  "slowDigests",
+  "pgMaintenance",
+  "history",
+  "remediations",
+];
+
+function parseDiagnosticsSearchParams(params: URLSearchParams): {
+  tab: DBDiagInsightsTabId;
+  workload: DBWorkloadFilterState;
+} {
+  const rawTab = params.get("tab") ?? "";
+  const tab: DBDiagInsightsTabId = VALID_DIAG_TABS.includes(
+    rawTab as DBDiagInsightsTabId,
+  )
+    ? (rawTab as DBDiagInsightsTabId)
+    : "deadlocks";
+
+  const rawFrom = (params.get("from") ?? "").trim();
+  const rawTo = (params.get("to") ?? "").trim();
+  const rawWindow = (params.get("window") ?? "").trim();
+
+  let windowVal: DBWorkloadWindow = "1h";
+  let from = "";
+  let to = "";
+  if (rawFrom && rawTo) {
+    windowVal = "custom";
+    from = rawFrom;
+    to = rawTo;
+  } else if (
+    DB_WORKLOAD_PRESET_WINDOWS.includes(
+      rawWindow as (typeof DB_WORKLOAD_PRESET_WINDOWS)[number],
+    )
+  ) {
+    windowVal = rawWindow as DBWorkloadWindow;
+  }
+
+  const rawOp = (params.get("op") ?? "").trim();
+  const op: DBWorkloadOp = DB_WORKLOAD_OPS.includes(rawOp as DBWorkloadOp)
+    ? (rawOp as DBWorkloadOp)
+    : "all";
+
+  const rawMetric = (params.get("metric") ?? "").trim();
+  const metric: DBWorkloadMetric = DB_WORKLOAD_METRICS.includes(
+    rawMetric as DBWorkloadMetric,
+  )
+    ? (rawMetric as DBWorkloadMetric)
+    : "rows_affected";
+
+  const table = (params.get("table") ?? "").trim().slice(0, 256);
+
+  return {
+    tab,
+    workload: {
+      window: windowVal,
+      from,
+      to,
+      op,
+      metric,
+      table,
+    },
+  };
+}
 
 type CapabilityEntry = {
   key: keyof Omit<DBDiagCapabilities, "globalKill">;
@@ -99,12 +176,87 @@ export function DatabaseDiagnosticsPage() {
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const { id = "" } = useParams<{ id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const session = useOperatorSession();
+  const insightsRef = useRef<HTMLDivElement | null>(null);
 
   const isPositiveInt = /^[1-9]\d*$/.test(id);
   const resourceId = isPositiveInt ? Number(id) : NaN;
   const validId = isPositiveInt && Number.isSafeInteger(resourceId);
+
+  const searchKey = searchParams.toString();
+  const parsedUrlState = useMemo(
+    () => parseDiagnosticsSearchParams(new URLSearchParams(searchKey)),
+    [searchKey],
+  );
+
+  const handleTabChange = useCallback(
+    (nextTab: DBDiagInsightsTabId) => {
+      const next = new URLSearchParams(searchKey);
+      if (nextTab === "deadlocks") {
+        next.delete("tab");
+      } else {
+        next.set("tab", nextTab);
+      }
+      if (next.toString() !== searchKey) {
+        setSearchParams(next, { replace: true });
+      }
+    },
+    [searchKey, setSearchParams],
+  );
+
+  const handleWorkloadFiltersChange = useCallback(
+    (nextFilters: DBWorkloadFilterState) => {
+      const next = new URLSearchParams(searchKey);
+      next.set("tab", "workload");
+      if (nextFilters.window === "custom" && nextFilters.from && nextFilters.to) {
+        next.set("window", "custom");
+        next.set("from", nextFilters.from);
+        next.set("to", nextFilters.to);
+      } else {
+        next.delete("from");
+        next.delete("to");
+        if (nextFilters.window === "1h") {
+          next.delete("window");
+        } else {
+          next.set("window", nextFilters.window);
+        }
+      }
+      if (nextFilters.op === "all") {
+        next.delete("op");
+      } else {
+        next.set("op", nextFilters.op);
+      }
+      if (nextFilters.metric === "rows_affected") {
+        next.delete("metric");
+      } else {
+        next.set("metric", nextFilters.metric);
+      }
+      if (nextFilters.table.trim()) {
+        next.set("table", nextFilters.table.trim());
+      } else {
+        next.delete("table");
+      }
+      if (next.toString() !== searchKey) {
+        setSearchParams(next, { replace: true });
+      }
+    },
+    [searchKey, setSearchParams],
+  );
+
+  const handleInspectCulpritTable = useCallback(
+    (tableKey: string) => {
+      const next = new URLSearchParams(searchKey);
+      next.set("tab", "workload");
+      next.set("table", tableKey);
+      if (next.toString() !== searchKey) {
+        setSearchParams(next, { replace: true });
+      }
+      insightsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    },
+    [searchKey, setSearchParams],
+  );
 
   const actorUserId = session.identity?.userId ?? null;
   const role = session.loading ? null : (session.identity?.role ?? null);
@@ -154,6 +306,31 @@ export function DatabaseDiagnosticsPage() {
   });
 
   const overview = overviewQuery.data;
+
+  // Best-effort persisted workload snapshot for Replication Lag Write-Storm Culprits;
+  // shares the exact default query key with DBDiagWorkloadTab so React Query deduplicates it.
+  const workloadCulpritsQuery = useQuery({
+    queryKey: dbDiagnosticsQueryKeys.workload(validId ? resourceId : 0, {
+      window: "1h",
+      op: "all",
+      metric: "rows_affected",
+      limit: 10,
+    }),
+    enabled: validId && Boolean(overview),
+    queryFn: ({ signal }) =>
+      getDatabaseWorkload(
+        resourceId,
+        { window: "1h", op: "all", metric: "rows_affected", limit: 10 },
+        { signal },
+      ),
+    retry: false,
+  });
+
+  const replicationWriteCulprits =
+    workloadCulpritsQuery.data &&
+    workloadCulpritsQuery.data.resourceId === resourceId
+      ? workloadCulpritsQuery.data.replicationLagCulprits
+      : [];
   const overviewError =
     overviewQuery.isError && overviewQuery.error instanceof ApiError
       ? overviewQuery.error
@@ -459,27 +636,38 @@ export function DatabaseDiagnosticsPage() {
             }
           />
 
-          <DBDiagReplicationPanel overview={overview} />
-
-          <DBDiagInsightsTabs
-            resourceId={resourceId}
+          <DBDiagReplicationPanel
             overview={overview}
-            canDraftIndex={canSoftCancel}
-            canHardTerminate={canHardTerminate}
-            environmentTier={tierQuery.data ?? null}
-            onRemediate={(targetSession, mode) =>
-              setRemediationState({
-                actorUserId,
-                resourceId,
-                targetGeneration: overview.targetGeneration,
-                session: targetSession,
-                mode,
-                engine: overview.engine,
-                resourceName: overview.resourceName,
-                completedAction: null,
-              })
-            }
+            writeCulprits={replicationWriteCulprits}
+            onInspectTable={handleInspectCulpritTable}
           />
+
+          <div ref={insightsRef}>
+            <DBDiagInsightsTabs
+              key={resourceId}
+              resourceId={resourceId}
+              overview={overview}
+              activeTab={parsedUrlState.tab}
+              onTabChange={handleTabChange}
+              workloadFilters={parsedUrlState.workload}
+              onWorkloadFiltersChange={handleWorkloadFiltersChange}
+              canDraftIndex={canSoftCancel}
+              canHardTerminate={canHardTerminate}
+              environmentTier={tierQuery.data ?? null}
+              onRemediate={(targetSession, mode) =>
+                setRemediationState({
+                  actorUserId,
+                  resourceId,
+                  targetGeneration: overview.targetGeneration,
+                  session: targetSession,
+                  mode,
+                  engine: overview.engine,
+                  resourceName: overview.resourceName,
+                  completedAction: null,
+                })
+              }
+            />
+          </div>
         </>
       )}
 

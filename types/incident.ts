@@ -336,3 +336,177 @@ export type PostmortemDraftPromoteResponse = {
   incident: Incident;
   draft: PostmortemDraft;
 };
+
+export type PostmortemDraftPrefillPayload = {
+  summary: string;
+  rootCause: string;
+  actionItems: string;
+  evidence?: Record<string, unknown>;
+};
+
+// ============================================================================
+// v1.21.0 — Alert Auto-Forensics Black Box & Deterministic RCA
+// ============================================================================
+
+export type IncidentForensicsTriggerSource =
+  | "alert_created"
+  | "alert_escalated"
+  | "db_diag_auto_incident"
+  | "manual";
+
+export type IncidentForensicsCaptureStatus =
+  | "succeeded"
+  | "partial"
+  | "timeout"
+  | "unconfigured"
+  | "permission_denied"
+  | "unreachable"
+  | "unsupported"
+  | "drift";
+
+export type IncidentForensicsRCASeverity = "critical" | "warning" | "info";
+
+export type IncidentForensicsRCACode =
+  | "lock_blocking_chain"
+  | "write_storm_replication_lag"
+  | "table_write_storm"
+  | "long_running_transaction"
+  | "deadlock_burst"
+  | "pg_xid_or_slot_pressure"
+  | "correlated_recent_change"
+  | "connection_saturation"
+  | "telemetry_incomplete";
+
+export type IncidentForensicsEvidenceItem = {
+  label: string;
+  value: string;
+};
+
+export type IncidentForensicsRCAConclusion = {
+  code: IncidentForensicsRCACode | string;
+  severity: IncidentForensicsRCASeverity;
+  confidence: number;
+  title: string;
+  summary: string;
+  evidence: IncidentForensicsEvidenceItem[];
+  recommendedAction: string;
+  diagnosticsPath: string | null;
+};
+
+export type IncidentForensicsSessionState = {
+  state: string;
+  count: number;
+};
+
+export type IncidentForensicsRootBlocker = {
+  sessionId: string;
+  command: string;
+  state: string;
+  durationSec: number;
+  blockedCount: number;
+  sqlDigestText: string | null;
+};
+
+export type IncidentForensicsLongTransaction = {
+  trxId: string;
+  sessionId: string;
+  ageSec: number;
+  state: string;
+  sqlDigestText: string | null;
+};
+
+export type IncidentForensicsReplication = {
+  role: string;
+  status: string;
+  maxLagMs: number | null;
+  pgInactiveSlotCount: number | null;
+  pgMaxXidFreezeRatioPct: number | null;
+};
+
+export type IncidentForensicsWriteStormTable = {
+  tableKey: string;
+  databaseName: string;
+  tableName: string;
+  dominantOp: string;
+  rowsAffected: number;
+  writeSharePct: number;
+  surgeRatio: number | null;
+};
+
+export type IncidentForensicsCorrelatedChange = {
+  kind: string;
+  id: number;
+  key: string;
+  title: string;
+  status: string;
+  occurredAt: string;
+  href: string | null;
+};
+
+export type IncidentForensicsSnapshotPayload = {
+  overviewStatus: string | null;
+  activeSessions: number | null;
+  blockedSessions: number | null;
+  maxLockWaitMs: number | null;
+  maxTrxAgeSec: number | null;
+  replicationLagMs: number | null;
+  deadlockDelta: number | null;
+  sessionStates: IncidentForensicsSessionState[];
+  rootBlockers: IncidentForensicsRootBlocker[];
+  longTransactions: IncidentForensicsLongTransaction[];
+  replication: IncidentForensicsReplication | null;
+  writeStormTables: IncidentForensicsWriteStormTable[];
+  correlatedChanges: IncidentForensicsCorrelatedChange[];
+  cooldownReused: boolean;
+};
+
+export type IncidentForensicsSnapshot = {
+  id: number;
+  incidentId: number;
+  alertId: number | null;
+  resourceId: number | null;
+  targetGeneration: number | null;
+  engine: string | null;
+  triggerSource: IncidentForensicsTriggerSource;
+  captureStatus: IncidentForensicsCaptureStatus;
+  capturedAt: string;
+  captureDurationMs: number;
+  summaryHeadline: string;
+  primaryRootCauseCode: string | null;
+  primaryConfidence: number;
+  errorCode: string | null;
+  errorSummary: string | null;
+  createdByUserId: number | null;
+  rcaConclusions: IncidentForensicsRCAConclusion[];
+  snapshot: IncidentForensicsSnapshotPayload;
+};
+
+export type IncidentForensicsSummary = {
+  id: number;
+  triggerSource: IncidentForensicsTriggerSource;
+  captureStatus: IncidentForensicsCaptureStatus;
+  capturedAt: string;
+  captureDurationMs: number;
+  summaryHeadline: string;
+  primaryRootCauseCode: string | null;
+  primaryConfidence: number;
+};
+
+export type IncidentForensicsResponse = {
+  incidentId: number;
+  resourceId: number | null;
+  resourceName: string | null;
+  resourceType: string | null;
+  resourceRestricted: boolean;
+  wholeInstanceRedacted: boolean;
+  canManualCapture: boolean;
+  cooldownRemainingSec: number;
+  latest: IncidentForensicsSnapshot | null;
+  history: IncidentForensicsSummary[];
+};
+
+export type IncidentForensicsCaptureResponse = {
+  snapshot: IncidentForensicsSnapshot;
+  reusedExisting: boolean;
+  cooldownRemainingSec: number;
+};
