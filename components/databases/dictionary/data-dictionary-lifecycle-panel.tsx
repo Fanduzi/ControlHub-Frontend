@@ -1,0 +1,1046 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  ExternalLink,
+  FileCode2,
+  GitCommitHorizontal,
+  HardDrive,
+  Lock,
+  Network,
+  RefreshCw,
+  Shield,
+  Wrench,
+} from "lucide-react";
+import { useLocale, useTranslations } from "use-intl";
+
+import { formatBytes, formatPct } from "@/components/db-diagnostics/db-diag-badges";
+import {
+  formatDateTimeSafe,
+  normalizeSafeInternalHref,
+} from "@/components/db-diagnostics/db-workload-utils";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import Link from "@/lib/link";
+import { cn } from "@/lib/utils";
+import { ApiError } from "@/services/api-client";
+import {
+  dbDiagnosticsQueryKeys,
+  getDatabaseTableLifecycle,
+} from "@/services/db-diagnostics";
+import {
+  DB_TABLE_LIFECYCLE_EVENT_TYPES,
+  isPostgresDiagEngine,
+  type DBHealthCapabilityStatus,
+  type DBTableLifecycleEventType,
+  type DBTableLifecycleResponse,
+  type DBTableLifecycleSchemaVersion,
+  type DBTableLifecycleStoragePoint,
+} from "@/types/db-diagnostics";
+
+export type DataDictionaryLifecyclePanelProps = {
+  resourceId: number;
+  database: string;
+  schema?: string;
+  table: string;
+  engine?: string;
+};
+
+type LifecycleDays = 7 | 30 | 90;
+type LifecycleEventFilter = "all" | DBTableLifecycleEventType;
+
+const DAY_OPTIONS: readonly LifecycleDays[] = [7, 30, 90];
+
+function capabilityTone(status: DBHealthCapabilityStatus): string {
+  switch (status) {
+    case "permission_denied":
+    case "drift":
+      return "border-destructive/40 bg-destructive/10 text-destructive";
+    case "partial":
+    case "unavailable":
+      return "border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200";
+    default:
+      return "border-border bg-muted/40 text-muted-foreground";
+  }
+}
+
+function eventTypeBadgeTone(type: DBTableLifecycleEventType): string {
+  switch (type) {
+    case "schema_change":
+      return "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300";
+    case "sql_change":
+      return "border-blue-500/40 bg-blue-500/10 text-blue-700 dark:text-blue-300";
+    case "sql_rollout":
+      return "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+    case "maintenance_execution":
+      return "border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300";
+    case "disclosure_policy":
+      return "border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300";
+  }
+}
+
+function EventIcon({ type }: { type: DBTableLifecycleEventType }) {
+  switch (type) {
+    case "schema_change":
+      return <FileCode2 className="size-3.5 shrink-0" aria-hidden />;
+    case "sql_change":
+    case "sql_rollout":
+      return <GitCommitHorizontal className="size-3.5 shrink-0" aria-hidden />;
+    case "maintenance_execution":
+      return <Wrench className="size-3.5 shrink-0" aria-hidden />;
+    case "disclosure_policy":
+      return <Shield className="size-3.5 shrink-0" aria-hidden />;
+  }
+}
+
+function formatShortDate(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso.slice(0, 10);
+  const d = new Date(ms);
+  return `${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+}
+
+function formatSignedBytes(bytes: number | null | undefined): string {
+  if (typeof bytes !== "number" || !Number.isFinite(bytes)) return "—";
+  if (bytes === 0) return "0 B";
+  return `${bytes > 0 ? "+" : "-"}${formatBytes(Math.abs(bytes))}`;
+}
+
+function LifecycleStorageChart({
+  series,
+  ariaLabel,
+  emptyMessage,
+  locale,
+  totalLabel,
+  dataLabel,
+  indexLabel,
+  rowsFormatter,
+}: {
+  series: readonly DBTableLifecycleStoragePoint[];
+  ariaLabel: string;
+  emptyMessage: string;
+  locale: "en" | "zh-CN";
+  totalLabel: string;
+  dataLabel: string;
+  indexLabel: string;
+  rowsFormatter: (rows: string) => string;
+}) {
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+
+  if (series.length === 0) {
+    return (
+      <div
+        data-testid="lifecycle-storage-empty"
+        className="rounded-lg border border-dashed border-border bg-muted/20 px-3 py-5 text-center text-xs text-muted-foreground"
+      >
+        {emptyMessage}
+      </div>
+    );
+  }
+
+  const W = 420;
+  const H = 152;
+  const padL = 54;
+  const padR = 12;
+  const padT = 12;
+  const padB = 22;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const totals = series.map((pt) => pt.dataBytes + pt.indexBytes);
+  const maxY = Math.max(1, ...totals);
+
+  const getX = (idx: number) =>
+    series.length === 1
+      ? padL + plotW / 2
+      : padL + (idx / (series.length - 1)) * plotW;
+  const getY = (val: number) =>
+    padT + plotH - (Math.max(0, val) / maxY) * plotH;
+
+  const totalCoords = totals.map((val, idx) => ({ x: getX(idx), y: getY(val) }));
+  const dataCoords = series.map((pt, idx) => ({
+    x: getX(idx),
+    y: getY(pt.dataBytes),
+  }));
+
+  const baselineY = padT + plotH;
+  const areaPath =
+    totalCoords.length >= 2
+      ? [
+          `M ${totalCoords[0].x.toFixed(1)} ${baselineY.toFixed(1)}`,
+          ...totalCoords.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
+          `L ${totalCoords[totalCoords.length - 1].x.toFixed(1)} ${baselineY.toFixed(1)}`,
+          "Z",
+        ].join(" ")
+      : null;
+
+  const yTicks = [0, maxY / 2, maxY];
+  const activePoint = activeIdx !== null ? series[activeIdx] : null;
+
+  return (
+    <div className="space-y-1.5" onMouseLeave={() => setActiveIdx(null)}>
+      <div className="min-h-5 text-[11px]">
+        {activePoint ? (
+          <div
+            role="status"
+            data-testid="lifecycle-storage-tooltip"
+            className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded border border-border bg-popover px-2 py-0.5 font-mono text-popover-foreground"
+          >
+            <span>{formatDateTimeSafe(activePoint.capturedAt, locale)}</span>
+            <span>
+              {totalLabel}:{" "}
+              {formatBytes(activePoint.dataBytes + activePoint.indexBytes)}
+            </span>
+            <span>
+              {dataLabel}: {formatBytes(activePoint.dataBytes)}
+            </span>
+            <span>
+              {indexLabel}: {formatBytes(activePoint.indexBytes)}
+            </span>
+            <span>
+              {rowsFormatter(activePoint.estimatedRows.toLocaleString())}
+            </span>
+          </div>
+        ) : null}
+      </div>
+
+      <svg
+        role="img"
+        aria-label={ariaLabel}
+        data-testid="lifecycle-storage-svg"
+        viewBox={`0 0 ${W} ${H}`}
+        className="h-36 w-full overflow-visible"
+      >
+        {yTicks.map((tick, idx) => {
+          const y = getY(tick);
+          return (
+            <g key={idx}>
+              <line
+                x1={padL}
+                y1={y}
+                x2={W - padR}
+                y2={y}
+                className={idx === 0 ? "stroke-border" : "stroke-border/60"}
+                strokeWidth={1}
+                strokeDasharray={idx === 0 ? undefined : "3 3"}
+              />
+              <text
+                x={padL - 6}
+                y={y + 3}
+                textAnchor="end"
+                className="fill-muted-foreground font-mono text-[9px]"
+              >
+                {formatBytes(tick)}
+              </text>
+            </g>
+          );
+        })}
+
+        {areaPath ? (
+          <path d={areaPath} fill="var(--chart-1)" fillOpacity={0.14} />
+        ) : null}
+
+        {totalCoords.length >= 2 ? (
+          <polyline
+            points={totalCoords
+              .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+              .join(" ")}
+            fill="none"
+            stroke="var(--chart-1)"
+            strokeWidth={2}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        ) : null}
+
+        {dataCoords.length >= 2 ? (
+          <polyline
+            points={dataCoords
+              .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+              .join(" ")}
+            fill="none"
+            stroke="var(--chart-2)"
+            strokeWidth={1.5}
+            strokeDasharray="3 3"
+          />
+        ) : null}
+
+        {totalCoords.map((pt, idx) => (
+          <circle
+            key={idx}
+            cx={pt.x}
+            cy={pt.y}
+            r={activeIdx === idx ? 4 : 2.8}
+            fill="var(--chart-1)"
+            className="cursor-pointer stroke-card"
+            strokeWidth={1.5}
+            tabIndex={0}
+            aria-label={`${formatShortDate(series[idx].capturedAt)} ${formatBytes(totals[idx])}`}
+            onMouseEnter={() => setActiveIdx(idx)}
+            onFocus={() => setActiveIdx(idx)}
+            onBlur={() => setActiveIdx(null)}
+          />
+        ))}
+
+        <text
+          x={getX(0)}
+          y={H - 5}
+          textAnchor={series.length === 1 ? "middle" : "start"}
+          className="fill-muted-foreground font-mono text-[9px]"
+        >
+          {formatShortDate(series[0].capturedAt)}
+        </text>
+        {series.length > 1 ? (
+          <text
+            x={getX(series.length - 1)}
+            y={H - 5}
+            textAnchor="end"
+            className="fill-muted-foreground font-mono text-[9px]"
+          >
+            {formatShortDate(series[series.length - 1].capturedAt)}
+          </text>
+        ) : null}
+      </svg>
+    </div>
+  );
+}
+
+export function DataDictionaryLifecyclePanel({
+  resourceId,
+  database,
+  schema = "",
+  table,
+  engine = "",
+}: DataDictionaryLifecyclePanelProps) {
+  const t = useTranslations("dataDictionary.lifecycle");
+  const tErrors = useTranslations("errors");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const queryClient = useQueryClient();
+
+  const queryDatabase = useMemo(() => {
+    if (isPostgresDiagEngine(engine)) {
+      return schema.trim() || database.trim();
+    }
+    return database.trim() || schema.trim();
+  }, [engine, database, schema]);
+
+  const identityKey = `${resourceId}:${queryDatabase}:${table}`;
+
+  const [daysState, setDaysState] = useState<{
+    identity: string;
+    value: LifecycleDays;
+  }>({ identity: identityKey, value: 30 });
+  const days: LifecycleDays =
+    daysState.identity === identityKey ? daysState.value : 30;
+  function setDays(next: LifecycleDays) {
+    setDaysState({ identity: identityKey, value: next });
+  }
+
+  const [eventFilterState, setEventFilterState] = useState<{
+    identity: string;
+    value: LifecycleEventFilter;
+  }>({ identity: identityKey, value: "all" });
+  const eventFilter: LifecycleEventFilter =
+    eventFilterState.identity === identityKey ? eventFilterState.value : "all";
+  function setEventFilter(next: LifecycleEventFilter) {
+    setEventFilterState({ identity: identityKey, value: next });
+  }
+
+  const [expandedState, setExpandedState] = useState<{
+    identity: string;
+    value: Record<number, boolean>;
+  }>({ identity: identityKey, value: {} });
+  const expandedVersions =
+    expandedState.identity === identityKey ? expandedState.value : {};
+
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+
+  const activeIdentityRef = useRef(identityKey);
+  const activeDaysRef = useRef<LifecycleDays>(days);
+  const mountedRef = useRef(true);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+  const refreshSeqRef = useRef(0);
+  const publishSeqRef = useRef(0);
+  const manualPublishEpochByKeyRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      refreshAbortRef.current?.abort();
+      refreshSeqRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    activeIdentityRef.current = identityKey;
+    activeDaysRef.current = days;
+  }, [identityKey, days]);
+
+  // Cancel any in-flight refresh and clear refresh error when switching table or target.
+  useEffect(() => {
+    refreshAbortRef.current?.abort();
+    refreshAbortRef.current = null;
+    refreshSeqRef.current += 1;
+    setRefreshing(false);
+    setRefreshError(null);
+  }, [identityKey]);
+
+  const queryKey = useMemo(
+    () =>
+      dbDiagnosticsQueryKeys.tableLifecycle(resourceId, {
+        database: queryDatabase || undefined,
+        table,
+        days,
+      }),
+    [resourceId, queryDatabase, table, days],
+  );
+
+  useEffect(() => {
+    if (refreshAbortRef.current) {
+      refreshAbortRef.current.abort();
+      refreshAbortRef.current = null;
+      refreshSeqRef.current += 1;
+      setRefreshing(false);
+    }
+  }, [queryKey]);
+
+  const lifecycleQuery = useQuery({
+    queryKey,
+    enabled: resourceId > 0 && table.trim().length > 0,
+    queryFn: async ({ signal }) => {
+      const keyHash = JSON.stringify(queryKey);
+      const startEpoch = manualPublishEpochByKeyRef.current.get(keyHash) ?? 0;
+      const res = await getDatabaseTableLifecycle(
+        resourceId,
+        {
+          database: queryDatabase || undefined,
+          table,
+          days,
+        },
+        { signal },
+      );
+      const latestEpoch = manualPublishEpochByKeyRef.current.get(keyHash) ?? 0;
+      if (latestEpoch > startEpoch) {
+        const cached =
+          queryClient.getQueryData<DBTableLifecycleResponse>(queryKey);
+        if (cached) return cached;
+      }
+      return res;
+    },
+    retry: false,
+  });
+
+  const data =
+    lifecycleQuery.data &&
+    lifecycleQuery.data.resourceId === resourceId &&
+    lifecycleQuery.data.tableName === table
+      ? lifecycleQuery.data
+      : null;
+
+  async function handleRefresh() {
+    if (resourceId <= 0 || !table.trim()) return;
+    refreshAbortRef.current?.abort();
+    const controller = new AbortController();
+    refreshAbortRef.current = controller;
+    refreshSeqRef.current += 1;
+    const seq = refreshSeqRef.current;
+    const reqIdentity = identityKey;
+    const reqDays = days;
+    const reqQueryKey = queryKey;
+    const reqKeyHash = JSON.stringify(reqQueryKey);
+
+    setRefreshing(true);
+    setRefreshError(null);
+    try {
+      const fresh = await getDatabaseTableLifecycle(
+        resourceId,
+        {
+          database: queryDatabase || undefined,
+          table,
+          days: reqDays,
+          refresh: true,
+        },
+        { signal: controller.signal },
+      );
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        refreshSeqRef.current !== seq ||
+        activeIdentityRef.current !== reqIdentity ||
+        activeDaysRef.current !== reqDays
+      ) {
+        return;
+      }
+      await queryClient.cancelQueries({ queryKey: reqQueryKey, exact: true });
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        refreshSeqRef.current !== seq ||
+        activeIdentityRef.current !== reqIdentity ||
+        activeDaysRef.current !== reqDays
+      ) {
+        return;
+      }
+      publishSeqRef.current += 1;
+      manualPublishEpochByKeyRef.current.set(reqKeyHash, publishSeqRef.current);
+      queryClient.setQueryData(reqQueryKey, fresh);
+    } catch (err) {
+      if (
+        !mountedRef.current ||
+        controller.signal.aborted ||
+        refreshSeqRef.current !== seq ||
+        activeIdentityRef.current !== reqIdentity
+      ) {
+        return;
+      }
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setRefreshError(
+        err instanceof ApiError
+          ? controlledErrorCopy(tErrors, err)
+          : tErrors("unexpected"),
+      );
+    } finally {
+      if (mountedRef.current && refreshSeqRef.current === seq) {
+        refreshAbortRef.current = null;
+        setRefreshing(false);
+      }
+    }
+  }
+
+  const versionsByNumber = useMemo(() => {
+    const map = new Map<number, DBTableLifecycleSchemaVersion>();
+    for (const v of data?.schemaVersions ?? []) {
+      map.set(v.versionNumber, v);
+    }
+    return map;
+  }, [data?.schemaVersions]);
+
+  const events = useMemo(() => data?.events ?? [], [data?.events]);
+  const eventCounts = useMemo(() => {
+    const counts: Record<LifecycleEventFilter, number> = {
+      all: events.length,
+      schema_change: 0,
+      sql_change: 0,
+      sql_rollout: 0,
+      maintenance_execution: 0,
+      disclosure_policy: 0,
+    };
+    for (const ev of events) {
+      counts[ev.eventType] += 1;
+    }
+    return counts;
+  }, [events]);
+
+  const filteredEvents = useMemo(() => {
+    if (eventFilter === "all") return events;
+    return events.filter((ev) => ev.eventType === eventFilter);
+  }, [events, eventFilter]);
+
+  function toggleVersionDiff(versionNumber: number) {
+    setExpandedState((prev) => {
+      const current = prev.identity === identityKey ? prev.value : {};
+      return {
+        identity: identityKey,
+        value: {
+          ...current,
+          [versionNumber]: !current[versionNumber],
+        },
+      };
+    });
+  }
+
+  const isBusy = refreshing || lifecycleQuery.isFetching;
+
+  return (
+    <div
+      data-testid="dictionary-lifecycle-panel"
+      data-resource-id={resourceId}
+      data-table={table}
+      className="space-y-4"
+    >
+      {/* Controls Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="group"
+          aria-label={t("title")}
+          className="inline-flex items-center gap-1"
+        >
+          {DAY_OPTIONS.map((d) => {
+            const active = days === d;
+            return (
+              <button
+                key={d}
+                type="button"
+                data-testid={`lifecycle-days-${d}`}
+                aria-pressed={active}
+                onClick={() => setDays(d)}
+                className={cn(
+                  "h-7 cursor-pointer rounded-md px-2 text-xs font-medium transition-colors",
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                )}
+              >
+                {t(`days${d}`)}
+              </button>
+            );
+          })}
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-7 px-2.5 text-xs"
+          data-testid="lifecycle-refresh-btn"
+          disabled={refreshing}
+          onClick={() => void handleRefresh()}
+        >
+          <RefreshCw
+            className={cn("mr-1 size-3", isBusy && "animate-spin")}
+            aria-hidden
+          />
+          {refreshing ? t("refreshing") : t("refresh")}
+        </Button>
+      </div>
+
+      {lifecycleQuery.isError || refreshError ? (
+        <div
+          role="alert"
+          data-testid="lifecycle-error-alert"
+          className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+          <span>
+            {refreshError ??
+              (lifecycleQuery.error instanceof ApiError
+                ? controlledErrorCopy(tErrors, lifecycleQuery.error)
+                : tErrors("unexpected"))}
+          </span>
+        </div>
+      ) : null}
+
+      {lifecycleQuery.isPending && !data ? (
+        <div className="space-y-3" data-testid="lifecycle-loading">
+          <Skeleton className="h-36 w-full rounded-lg" />
+          <Skeleton className="h-16 w-full rounded-lg" />
+          <Skeleton className="h-32 w-full rounded-lg" />
+        </div>
+      ) : data ? (
+        <>
+          {data.capabilityStatus !== "available" ? (
+            <div
+              role="status"
+              data-testid="lifecycle-capability-banner"
+              data-capability-status={data.capabilityStatus}
+              className={cn(
+                "flex items-start gap-2 rounded-lg border px-3 py-2 text-xs",
+                capabilityTone(data.capabilityStatus),
+              )}
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <div>
+                <p className="font-semibold">
+                  {t("capabilityTitle", {
+                    status: t(`capabilityStatuses.${data.capabilityStatus}`),
+                  })}
+                </p>
+                {data.capabilityReason ? (
+                  <p className="mt-0.5">{data.capabilityReason}</p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {/* 1. Storage & Row Curve */}
+          <section
+            data-testid="lifecycle-storage-section"
+            className="space-y-2.5 rounded-lg border border-border bg-background/60 p-3"
+          >
+            <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <HardDrive className="size-3.5 text-primary" aria-hidden />
+              {t("storage.title")}
+            </h4>
+
+            <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
+              <div className="rounded border border-border/80 bg-card px-2 py-1.5">
+                <p className="text-[10px] text-muted-foreground">
+                  {t("storage.dataBytes")}
+                </p>
+                <p className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                  {formatBytes(data.storageSummary.currentDataBytes)}
+                </p>
+              </div>
+              <div className="rounded border border-border/80 bg-card px-2 py-1.5">
+                <p className="text-[10px] text-muted-foreground">
+                  {t("storage.indexBytes")}
+                </p>
+                <p className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                  {formatBytes(data.storageSummary.currentIndexBytes)}
+                </p>
+              </div>
+              <div className="rounded border border-border/80 bg-card px-2 py-1.5">
+                <p className="text-[10px] text-muted-foreground">
+                  {t("storage.freeOrDeadBytes")}
+                </p>
+                <p className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                  {formatBytes(data.storageSummary.currentFreeOrDeadBytes)}
+                </p>
+              </div>
+              <div className="rounded border border-border/80 bg-card px-2 py-1.5">
+                <p className="text-[10px] text-muted-foreground">
+                  {t("storage.estimatedRows")}
+                </p>
+                <p className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                  {data.storageSummary.currentEstimatedRows !== null
+                    ? data.storageSummary.currentEstimatedRows.toLocaleString()
+                    : "—"}
+                </p>
+              </div>
+              <div className="rounded border border-border/80 bg-card px-2 py-1.5">
+                <p className="text-[10px] text-muted-foreground">
+                  {t("storage.bloatRatio")}
+                </p>
+                <p className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                  {formatPct(data.storageSummary.currentBloatRatioPct)}
+                </p>
+              </div>
+              <div className="rounded border border-border/80 bg-card px-2 py-1.5">
+                <p className="text-[10px] text-muted-foreground">
+                  {t("storage.dailyGrowth")}
+                </p>
+                <p className="font-mono text-xs font-semibold tabular-nums text-foreground">
+                  {formatSignedBytes(
+                    data.storageSummary.estimatedDailyGrowthBytes,
+                  )}
+                </p>
+              </div>
+            </div>
+
+            <LifecycleStorageChart
+              series={data.storageSummary.series}
+              ariaLabel={t("storage.chartAriaLabel")}
+              emptyMessage={t("storage.emptySeries")}
+              locale={locale}
+              totalLabel={t("storage.totalSeries")}
+              dataLabel={t("storage.dataSeries")}
+              indexLabel={t("storage.indexSeries")}
+              rowsFormatter={(rows) => t("storage.rowsTooltip", { rows })}
+            />
+          </section>
+
+          {/* 2. Upstream Impacted Services Strip */}
+          <section
+            data-testid="lifecycle-upstream-services"
+            className="space-y-2 rounded-lg border border-border bg-background/60 p-3"
+          >
+            <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+              <Network className="size-3.5 text-primary" aria-hidden />
+              {t("upstream.title")}
+            </h4>
+
+            {data.upstreamServices.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                {t("upstream.empty")}
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-1.5">
+                {data.upstreamServices.map((svc) =>
+                  svc.restricted ? (
+                    <span
+                      key={`restricted-${svc.resourceId}`}
+                      data-testid={`lifecycle-upstream-restricted-${svc.resourceId}`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-dashed border-border bg-muted/50 px-2 py-1 text-[11px] text-muted-foreground"
+                    >
+                      <Lock className="size-3 shrink-0" aria-hidden />
+                      <span>{t("upstream.restrictedLabel")}</span>
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[10px]"
+                      >
+                        {t("upstream.hopBadge", { hops: svc.hopDistance })}
+                      </Badge>
+                    </span>
+                  ) : (
+                    <Link
+                      key={svc.resourceId}
+                      href={`/resources/${svc.resourceId}`}
+                      data-testid={`lifecycle-upstream-service-${svc.resourceId}`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+                    >
+                      <span>{svc.displayName ?? `#${svc.resourceId}`}</span>
+                      {svc.environmentSlug ? (
+                        <Badge variant="secondary" className="text-[10px]">
+                          {svc.environmentSlug}
+                        </Badge>
+                      ) : null}
+                      {svc.owningTeamName ? (
+                        <span className="text-[10px] text-muted-foreground">
+                          {svc.owningTeamName}
+                        </span>
+                      ) : null}
+                      <Badge
+                        variant="outline"
+                        className="font-mono text-[10px]"
+                      >
+                        {t("upstream.hopBadge", { hops: svc.hopDistance })}
+                      </Badge>
+                    </Link>
+                  ),
+                )}
+              </div>
+            )}
+
+            {data.upstreamServicesTruncated ? (
+              <p className="text-[11px] text-muted-foreground">
+                {t("upstream.truncatedNotice")}
+              </p>
+            ) : null}
+          </section>
+
+          {/* 3. Unified Chronological Lifecycle Feed */}
+          <section
+            data-testid="lifecycle-events-section"
+            className="space-y-2.5"
+          >
+            <div className="space-y-2">
+              <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <Clock className="size-3.5 text-primary" aria-hidden />
+                {t("events.title")}
+              </h4>
+              <div
+                role="group"
+                aria-label={t("events.title")}
+                className="flex flex-wrap gap-1"
+              >
+                {(
+                  ["all", ...DB_TABLE_LIFECYCLE_EVENT_TYPES] as const
+                ).map((filterKey) => {
+                  const active = eventFilter === filterKey;
+                  return (
+                    <button
+                      key={filterKey}
+                      type="button"
+                      data-testid={`lifecycle-event-filter-${filterKey}`}
+                      aria-pressed={active}
+                      onClick={() => setEventFilter(filterKey)}
+                      className={cn(
+                        "h-6 cursor-pointer rounded px-2 text-[11px] font-medium transition-colors",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                      )}
+                    >
+                      {t(`events.filters.${filterKey}`, {
+                        count: eventCounts[filterKey],
+                      })}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {events.length === 0 ? (
+              <p
+                data-testid="lifecycle-events-empty"
+                className="rounded-lg border border-dashed border-border bg-muted/20 px-3 py-5 text-center text-xs text-muted-foreground"
+              >
+                {t("events.empty")}
+              </p>
+            ) : filteredEvents.length === 0 ? (
+              <p
+                data-testid="lifecycle-events-filtered-empty"
+                className="rounded-lg border border-dashed border-border bg-muted/20 px-3 py-5 text-center text-xs text-muted-foreground"
+              >
+                {t("events.emptyFiltered")}
+              </p>
+            ) : (
+              <ol className="space-y-2">
+                {filteredEvents.map((ev) => {
+                  const safeHref = normalizeSafeInternalHref(ev.href);
+                  const schemaVersion =
+                    ev.eventType === "schema_change" &&
+                    typeof ev.schemaVersionNumber === "number"
+                      ? versionsByNumber.get(ev.schemaVersionNumber)
+                      : undefined;
+                  const isDiffExpanded = schemaVersion
+                    ? Boolean(expandedVersions[schemaVersion.versionNumber])
+                    : false;
+
+                  return (
+                    <li
+                      key={ev.id}
+                      data-testid={`lifecycle-event-${ev.id}`}
+                      data-event-type={ev.eventType}
+                      className="space-y-2 rounded-lg border border-border bg-card p-2.5 text-xs"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "gap-1 text-[10px]",
+                              eventTypeBadgeTone(ev.eventType),
+                            )}
+                          >
+                            <EventIcon type={ev.eventType} />
+                            {t(`events.types.${ev.eventType}`)}
+                          </Badge>
+                          <Badge variant="outline" className="text-[10px]">
+                            {ev.status}
+                          </Badge>
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            {formatDateTimeSafe(ev.occurredAt, locale)}
+                          </span>
+                        </div>
+
+                        {safeHref ? (
+                          <Link
+                            href={safeHref}
+                            data-testid={`lifecycle-event-link-${ev.id}`}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                          >
+                            {t("events.openLink")}
+                            <ExternalLink className="size-3" aria-hidden />
+                          </Link>
+                        ) : null}
+                      </div>
+
+                      <div className="space-y-0.5">
+                        <p className="font-medium text-foreground">{ev.title}</p>
+                        {ev.summary ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {ev.summary}
+                          </p>
+                        ) : null}
+                        {ev.actorLabel ? (
+                          <p className="text-[10px] text-muted-foreground">
+                            {t("events.actor", { actor: ev.actorLabel })}
+                          </p>
+                        ) : null}
+                      </div>
+
+                      {schemaVersion ? (
+                        <div className="space-y-2 pt-1">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-1.5 font-mono text-[11px]">
+                              <Badge variant="secondary" className="text-[10px]">
+                                {schemaVersion.previousVersionNumber !== null
+                                  ? t("events.comparedToVersion", {
+                                      prev: schemaVersion.previousVersionNumber,
+                                      curr: schemaVersion.versionNumber,
+                                    })
+                                  : t("events.versionLabel", {
+                                      version: schemaVersion.versionNumber,
+                                    })}
+                              </Badge>
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                +{schemaVersion.addedLines}
+                              </span>
+                              <span className="text-rose-600 dark:text-rose-400">
+                                -{schemaVersion.removedLines}
+                              </span>
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              className="h-6 px-2 text-[11px]"
+                              data-testid={`lifecycle-toggle-diff-${schemaVersion.versionNumber}`}
+                              aria-expanded={isDiffExpanded}
+                              onClick={() =>
+                                toggleVersionDiff(schemaVersion.versionNumber)
+                              }
+                            >
+                              {isDiffExpanded ? (
+                                <ChevronDown className="mr-1 size-3" aria-hidden />
+                              ) : (
+                                <ChevronRight className="mr-1 size-3" aria-hidden />
+                              )}
+                              {isDiffExpanded
+                                ? t("events.hideDiff")
+                                : t("events.showDiff")}
+                            </Button>
+                          </div>
+
+                          {isDiffExpanded ? (
+                            <div
+                              data-testid={`lifecycle-ddl-diff-${schemaVersion.versionNumber}`}
+                              className="overflow-x-auto rounded-md border border-border bg-background font-mono text-[11px] leading-5"
+                            >
+                              {schemaVersion.diffLines.length > 0 ? (
+                                <table className="w-full border-collapse">
+                                  <tbody>
+                                    {schemaVersion.diffLines.map((dl, idx) => (
+                                      <tr
+                                        key={idx}
+                                        data-diff-kind={dl.kind}
+                                        className={
+                                          dl.kind === "added"
+                                            ? "bg-emerald-500/12 text-foreground"
+                                            : dl.kind === "removed"
+                                              ? "bg-rose-500/12 text-foreground"
+                                              : "text-foreground/85"
+                                        }
+                                      >
+                                        <td
+                                          className={cn(
+                                            "w-5 select-none px-1.5 py-0.5 text-center font-semibold",
+                                            dl.kind === "added"
+                                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                              : dl.kind === "removed"
+                                                ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                                                : "text-muted-foreground",
+                                          )}
+                                        >
+                                          {dl.kind === "added"
+                                            ? "+"
+                                            : dl.kind === "removed"
+                                              ? "-"
+                                              : " "}
+                                        </td>
+                                        <td className="whitespace-pre-wrap break-all px-2 py-0.5">
+                                          {dl.line}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              ) : (
+                                <div className="space-y-1 p-2">
+                                  <p className="font-sans text-[10px] font-medium text-muted-foreground">
+                                    {t("events.initialSnapshotLabel")}
+                                  </p>
+                                  <pre className="whitespace-pre-wrap break-all text-[11px] text-foreground">
+                                    <code>{schemaVersion.canonicalDdl}</code>
+                                  </pre>
+                                </div>
+                              )}
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ol>
+            )}
+          </section>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+export default DataDictionaryLifecyclePanel;

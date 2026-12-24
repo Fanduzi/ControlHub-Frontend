@@ -1,0 +1,590 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { IntlProvider } from "use-intl";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const {
+  mockOperatorSession,
+  listFavoriteTablesMock,
+  listCatalogNotesMock,
+  searchDataDictionaryMock,
+  getQueryTargetsMock,
+  getSchemaDatabasesMock,
+  getSchemaSchemasMock,
+  computeSchemaDiffMock,
+  listPublicTeamsMock,
+} = vi.hoisted(() => ({
+  mockOperatorSession: vi.fn(),
+  listFavoriteTablesMock: vi.fn(),
+  listCatalogNotesMock: vi.fn(),
+  searchDataDictionaryMock: vi.fn(),
+  getQueryTargetsMock: vi.fn(),
+  getSchemaDatabasesMock: vi.fn(),
+  getSchemaSchemasMock: vi.fn(),
+  computeSchemaDiffMock: vi.fn(),
+  listPublicTeamsMock: vi.fn(),
+}));
+
+let currentSearchParams = new URLSearchParams();
+
+vi.mock("@/lib/router", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  usePathname: () => "/databases/dictionary",
+  useSearchParams: () => currentSearchParams,
+}));
+
+vi.mock("@/lib/link", () => ({
+  default: ({
+    href,
+    children,
+    ...rest
+  }: {
+    href: string;
+    children: React.ReactNode;
+    [key: string]: unknown;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("@/components/providers/operator-session-provider", () => ({
+  useOperatorSession: () => mockOperatorSession(),
+}));
+
+vi.mock("@/services/data-dictionary", () => ({
+  listFavoriteTables: (...args: unknown[]) => listFavoriteTablesMock(...args),
+  listCatalogNotes: (...args: unknown[]) => listCatalogNotesMock(...args),
+  searchDataDictionary: (...args: unknown[]) =>
+    searchDataDictionaryMock(...args),
+  addFavoriteTable: vi.fn(),
+  removeFavoriteTable: vi.fn(),
+  upsertCatalogNote: vi.fn(),
+  deleteCatalogNote: vi.fn(),
+  getDatabaseERGraph: vi.fn(),
+}));
+
+vi.mock("@/services/query-targets", () => ({
+  getQueryTargets: (...args: unknown[]) => getQueryTargetsMock(...args),
+}));
+
+vi.mock("@/services/query-schema", () => ({
+  getSchemaDatabases: (...args: unknown[]) => getSchemaDatabasesMock(...args),
+  getSchemaSchemas: (...args: unknown[]) => getSchemaSchemasMock(...args),
+  getSchemaObjects: vi.fn().mockResolvedValue({ items: [] }),
+}));
+
+vi.mock("@/services/teams", () => ({
+  listPublicTeams: (...args: unknown[]) => listPublicTeamsMock(...args),
+}));
+
+vi.mock("@/services/v110-schema-diff", () => ({
+  computeSchemaDiff: (...args: unknown[]) => computeSchemaDiffMock(...args),
+  createChangeFromSchemaDiff: vi.fn(),
+}));
+
+vi.mock("@/services/db-diagnostics", async () => {
+  const actual = await vi.importActual<
+    typeof import("@/services/db-diagnostics")
+  >("@/services/db-diagnostics");
+  return {
+    ...actual,
+    getDatabaseTableLifecycle: vi.fn(),
+    getDatabaseWorkload: vi.fn(),
+  };
+});
+
+import { DataDictionaryConsole } from "@/components/databases/dictionary/data-dictionary-console";
+import { DataDictionaryLifecyclePanel } from "@/components/databases/dictionary/data-dictionary-lifecycle-panel";
+import { SchemaDiffWorkbench } from "@/components/databases/schema-diff/schema-diff-workbench";
+import { DBDiagWorkloadTab } from "@/components/db-diagnostics/db-diag-workload-tab";
+import enMessages from "@/messages/en.json";
+import {
+  getDatabaseTableLifecycle,
+  getDatabaseWorkload,
+} from "@/services/db-diagnostics";
+import type {
+  DBTableLifecycleResponse,
+  DBWorkloadAttributionResponse,
+} from "@/types/db-diagnostics";
+import type { QueryTarget } from "@/types/query-target";
+import type { SchemaDiffResponse } from "@/types/v110-schema-diff";
+
+const mockLifecycle = vi.mocked(getDatabaseTableLifecycle);
+const mockWorkload = vi.mocked(getDatabaseWorkload);
+
+function makeQueryClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+}
+
+function makeTarget(id: number, name: string, db = "shop_demo"): QueryTarget {
+  return {
+    resourceId: id,
+    resourceName: name,
+    displayName: name,
+    resourceType: "database_instance",
+    connectionContext: {
+      environment: "production",
+      owner: "core",
+      engine: "mysql",
+      host: "10.0.0.10",
+      port: 3306,
+    },
+    connections: [
+      {
+        database: db,
+        defaultSchema: "",
+        enabled: true,
+        environmentPolicy: "all_environments",
+      },
+    ],
+    capability: {
+      queryKind: "sql",
+      editorMode: "sql",
+      languageLabel: "MySQL",
+    },
+    readiness: "ready",
+    missingFields: [],
+    governance: {
+      executionEnabled: true,
+      credentialState: "configured",
+      auditRequired: true,
+      safetyState: "readonly_sandbox_enabled",
+      safetyNote: "",
+      policyNotes: [],
+    },
+    availableActions: {
+      run: true,
+      explain: true,
+      export: false,
+      saveSheet: true,
+      requestAccess: false,
+    },
+    schemaPreview: [],
+  };
+}
+
+function buildLifecycleResponse(
+  overrides: Partial<DBTableLifecycleResponse> = {},
+): DBTableLifecycleResponse {
+  return {
+    resourceId: 102,
+    resourceName: "Shop Demo MySQL",
+    engine: "mysql",
+    targetGeneration: 1,
+    databaseName: "shop_demo",
+    tableName: "orders",
+    days: 30,
+    capabilityStatus: "available",
+    capabilityReason: null,
+    storageSummary: {
+      currentDataBytes: 419430400,
+      currentIndexBytes: 167772160,
+      currentFreeOrDeadBytes: 52428800,
+      currentEstimatedRows: 1240000,
+      currentBloatRatioPct: 11.1,
+      estimatedDailyGrowthBytes: 16777216,
+      series: [
+        {
+          capturedAt: "2026-12-20T00:00:00Z",
+          dataBytes: 360000000,
+          indexBytes: 140000000,
+          freeOrDeadBytes: 40000000,
+          estimatedRows: 1100000,
+          bloatRatioPct: 10.0,
+        },
+        {
+          capturedAt: "2026-12-24T00:00:00Z",
+          dataBytes: 419430400,
+          indexBytes: 167772160,
+          freeOrDeadBytes: 52428800,
+          estimatedRows: 1240000,
+          bloatRatioPct: 11.1,
+        },
+      ],
+    },
+    schemaVersions: [
+      {
+        id: 12,
+        versionNumber: 2,
+        capturedAt: "2026-12-23T08:00:00Z",
+        canonicalDdlSha256: "abc123",
+        canonicalDdl:
+          "CREATE TABLE `orders` (`id` bigint, `discount_cents` bigint NOT NULL DEFAULT '0')",
+        previousVersionNumber: 1,
+        diffLines: [
+          { kind: "context", line: "  `status` varchar(32) NOT NULL," },
+          {
+            kind: "removed",
+            line: "  `legacy_code` varchar(16) NULL,",
+          },
+          {
+            kind: "added",
+            line: "  `discount_cents` bigint NOT NULL DEFAULT '0',",
+          },
+        ],
+        addedLines: 1,
+        removedLines: 1,
+      },
+    ],
+    events: [
+      {
+        id: "schema_change:12",
+        eventType: "schema_change",
+        occurredAt: "2026-12-23T08:00:00Z",
+        title: "Schema v2 (+1 / -1 lines)",
+        status: "captured",
+        actorLabel: null,
+        summary: "Normalized DDL changed (volatile AUTO_INCREMENT excluded).",
+        href: "/databases/schema-diff",
+        schemaVersionNumber: 2,
+      },
+      {
+        id: "sql_rollout:55",
+        eventType: "sql_rollout",
+        occurredAt: "2026-12-23T07:55:00Z",
+        title: "Add discount_cents column rollout",
+        status: "succeeded",
+        actorLabel: "alice@example.com",
+        summary: "Executed gh-ost online DDL rollout.",
+        href: "/changes/55",
+        schemaVersionNumber: null,
+      },
+    ],
+    upstreamServices: [
+      {
+        resourceId: 205,
+        displayName: "Checkout API",
+        resourceType: "service",
+        environmentSlug: "staging",
+        owningTeamName: "Core Commerce",
+        hopDistance: 1,
+        restricted: false,
+      },
+      {
+        resourceId: 999,
+        displayName: null,
+        resourceType: null,
+        environmentSlug: null,
+        owningTeamName: null,
+        hopDistance: 2,
+        restricted: true,
+      },
+    ],
+    upstreamServicesTruncated: false,
+    ...overrides,
+  };
+}
+
+describe("v1.22.0 Single-Table Full Lifecycle Timeline & Deep-Link Handoffs", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    currentSearchParams = new URLSearchParams();
+    mockOperatorSession.mockReturnValue({
+      loading: false,
+      authenticated: true,
+      identity: {
+        userId: 1,
+        email: "admin@example.com",
+        displayName: "Admin",
+        role: "admin",
+      },
+    });
+    listFavoriteTablesMock.mockResolvedValue({ items: [] });
+    listCatalogNotesMock.mockResolvedValue({ items: [] });
+    searchDataDictionaryMock.mockResolvedValue({
+      items: [],
+      skipped: [],
+      targetsChecked: 0,
+      targetLimit: 20,
+      truncated: false,
+    });
+    getQueryTargetsMock.mockResolvedValue({
+      items: [makeTarget(102, "Shop Demo MySQL", "shop_demo")],
+      pageInfo: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
+    });
+    getSchemaDatabasesMock.mockResolvedValue({
+      items: [{ name: "shop_demo", isDefault: true }],
+    });
+    getSchemaSchemasMock.mockResolvedValue({ items: [] });
+    listPublicTeamsMock.mockResolvedValue({ items: [] });
+  });
+
+  it("honors ?panel=lifecycle deep link in DataDictionaryConsole and renders SVG curve, restricted upstream stubs, event filters, and expandable DDL diff", async () => {
+    const user = userEvent.setup();
+    currentSearchParams = new URLSearchParams(
+      "targetId=102&database=shop_demo&table=orders&panel=lifecycle",
+    );
+    mockLifecycle.mockResolvedValue(buildLifecycleResponse());
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DataDictionaryConsole />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const lifecycleTab = await screen.findByTestId(
+      "dictionary-inspector-tab-lifecycle",
+    );
+    expect(lifecycleTab).toHaveAttribute("aria-selected", "true");
+
+    const panel = await screen.findByTestId("dictionary-lifecycle-panel");
+    expect(panel).toHaveAttribute("data-table", "orders");
+
+    // Storage KPIs & SVG curve
+    expect(
+      await screen.findByTestId("lifecycle-storage-svg"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("lifecycle-storage-section")).toHaveTextContent(
+      "1,240,000",
+    );
+
+    // Upstream services: visible link for in-scope service, lock stub (no link) for restricted:true
+    const inScopeLink = screen.getByTestId("lifecycle-upstream-service-205");
+    expect(inScopeLink).toHaveAttribute("href", "/resources/205");
+    expect(inScopeLink).toHaveTextContent("Checkout API");
+
+    const restrictedStub = screen.getByTestId(
+      "lifecycle-upstream-restricted-999",
+    );
+    expect(restrictedStub.tagName).toBe("SPAN");
+    expect(restrictedStub).toHaveTextContent("Restricted service");
+    expect(restrictedStub.querySelector("a")).toBeNull();
+
+    // Expand GitHub-style DDL line diff on schema_change event
+    const toggleBtn = screen.getByTestId("lifecycle-toggle-diff-2");
+    await user.click(toggleBtn);
+    const diffBox = screen.getByTestId("lifecycle-ddl-diff-2");
+    expect(diffBox).toHaveTextContent("discount_cents");
+    expect(diffBox.querySelector('[data-diff-kind="added"]')).not.toBeNull();
+    expect(diffBox.querySelector('[data-diff-kind="removed"]')).not.toBeNull();
+    expect(diffBox.querySelector('[data-diff-kind="context"]')).not.toBeNull();
+
+    // Filter events by sql_rollout
+    await user.click(screen.getByTestId("lifecycle-event-filter-sql_rollout"));
+    expect(
+      screen.getByTestId("lifecycle-event-sql_rollout:55"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("lifecycle-event-link-sql_rollout:55"),
+    ).toHaveAttribute("href", "/changes/55");
+    expect(
+      screen.queryByTestId("lifecycle-event-schema_change:12"),
+    ).toBeNull();
+  });
+
+  it("resets timeframe, event filter, and expanded diffs cleanly when switching selected table", async () => {
+    const user = userEvent.setup();
+    mockLifecycle
+      .mockResolvedValueOnce(buildLifecycleResponse({ tableName: "orders" }))
+      .mockResolvedValueOnce(
+        buildLifecycleResponse({ tableName: "orders", days: 90 }),
+      )
+      .mockResolvedValueOnce(
+        buildLifecycleResponse({ tableName: "payments", days: 30 }),
+      );
+
+    const qc = makeQueryClient();
+    const { rerender } = render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DataDictionaryLifecyclePanel
+            resourceId={102}
+            database="shop_demo"
+            table="orders"
+            engine="mysql"
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await screen.findByTestId("lifecycle-storage-svg");
+    await user.click(screen.getByTestId("lifecycle-days-90"));
+    await waitFor(() =>
+      expect(mockLifecycle).toHaveBeenCalledWith(
+        102,
+        expect.objectContaining({ table: "orders", days: 90 }),
+        expect.anything(),
+      ),
+    );
+    await user.click(screen.getByTestId("lifecycle-toggle-diff-2"));
+    expect(screen.getByTestId("lifecycle-ddl-diff-2")).toBeInTheDocument();
+    await user.click(screen.getByTestId("lifecycle-event-filter-sql_rollout"));
+
+    // Switch table -> days resets to 30, filter resets to all, expanded diffs reset
+    rerender(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DataDictionaryLifecyclePanel
+            resourceId={102}
+            database="shop_demo"
+            table="payments"
+            engine="mysql"
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(mockLifecycle).toHaveBeenLastCalledWith(
+        102,
+        expect.objectContaining({ table: "payments", days: 30 }),
+        expect.anything(),
+      ),
+    );
+    expect(
+      await screen.findByTestId("lifecycle-event-filter-all"),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("lifecycle-days-30")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.queryByTestId("lifecycle-ddl-diff-2")).toBeNull();
+  });
+
+  it("renders Lifecycle deep-link buttons on DBDiagWorkloadTab ranked table rows", async () => {
+    const workloadRes: DBWorkloadAttributionResponse = {
+      resourceId: 102,
+      resourceName: "Shop Demo MySQL",
+      engine: "mysql",
+      targetGeneration: 1,
+      window: "1h",
+      from: "2026-12-24T11:00:00Z",
+      to: "2026-12-24T12:00:00Z",
+      op: "all",
+      metric: "rows_affected",
+      capabilityStatus: "available",
+      capabilityReason: null,
+      wholeInstanceRedacted: false,
+      counterResetDetected: false,
+      sampleCount: 5,
+      latestCapturedAt: "2026-12-24T11:55:00Z",
+      binlogIntegration: {
+        configured: false,
+        provider: null,
+        recommendedFrom: "",
+        recommendedTo: "",
+        focusTable: null,
+      },
+      series: [],
+      replicationLagSeries: [],
+      timelineMarkers: [],
+      tables: [
+        {
+          tableKey: "shop_demo.orders",
+          databaseName: "shop_demo",
+          tableName: "orders",
+          dominantOp: "update",
+          rowsAffected: 12000,
+          qps: 45.2,
+          totalLatencyMs: 850,
+          rowsExamined: 30000,
+          writeSharePct: 68.4,
+          surgeRatio: 3.2,
+          attributionSource: "hybrid",
+          topDigests: [],
+        },
+      ],
+      replicationLagCulprits: [],
+    };
+    mockWorkload.mockResolvedValueOnce(workloadRes);
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DBDiagWorkloadTab
+            resourceId={102}
+            engine="mysql"
+            targetGeneration={1}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const lifecycleLink = await screen.findByTestId(
+      "workload-lifecycle-shop_demo.orders",
+    );
+    expect(lifecycleLink).toHaveAttribute(
+      "href",
+      "/databases/dictionary?targetId=102&database=shop_demo&table=orders&panel=lifecycle",
+    );
+  });
+
+  it("renders Lifecycle deep-link buttons on SchemaDiffWorkbench diffed table headers", async () => {
+    const user = userEvent.setup();
+    getQueryTargetsMock.mockResolvedValue({
+      items: [
+        makeTarget(1, "staging-mysql", "app_db"),
+        makeTarget(2, "prod-mysql", "app_db"),
+      ],
+      pageInfo: { page: 1, pageSize: 100, totalItems: 2, totalPages: 1 },
+    });
+    getSchemaDatabasesMock.mockResolvedValue({
+      items: [{ name: "app_db", isDefault: true }],
+    });
+
+    const diffRes: SchemaDiffResponse = {
+      contractVersion: "v1.10.0-schema-diff-1",
+      engineFamily: "mysql",
+      includeDestructive: false,
+      source: {
+        targetResourceId: 1,
+        displayName: "staging-mysql",
+        engine: "mysql",
+        database: "app_db",
+        tableCount: 1,
+      },
+      target: {
+        targetResourceId: 2,
+        displayName: "prod-mysql",
+        engine: "mysql",
+        database: "app_db",
+        tableCount: 1,
+      },
+      sourceTruncated: false,
+      targetTruncated: false,
+      truncated: false,
+      tablesMissingInTarget: 0,
+      tablesModified: 1,
+      tablesExtraInTarget: 0,
+      diffSha256: "sha-123",
+      tableDiffs: [
+        {
+          tableName: "orders",
+          status: "modified",
+          destructive: false,
+          summaryMessages: ["1 column added"],
+          sourceCreateSql: "CREATE TABLE `orders` (`id` bigint, `note` text);",
+          targetCreateSql: "CREATE TABLE `orders` (`id` bigint);",
+        },
+      ],
+      statements: [],
+    };
+    computeSchemaDiffMock.mockResolvedValueOnce(diffRes);
+
+    render(
+      <IntlProvider locale="en" messages={enMessages}>
+        <SchemaDiffWorkbench />
+      </IntlProvider>,
+    );
+
+    const runBtn = await screen.findByTestId("schema-diff-run-button");
+    await waitFor(() => expect(runBtn).toBeEnabled());
+    await user.click(runBtn);
+
+    const tableHeader = await screen.findByTestId("schema-diff-table-orders");
+    const lifecycleLink = within(tableHeader).getByTestId(
+      "schema-diff-lifecycle-orders",
+    );
+    expect(lifecycleLink).toHaveAttribute(
+      "href",
+      "/databases/dictionary?targetId=2&database=app_db&table=orders&panel=lifecycle",
+    );
+  });
+});

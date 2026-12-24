@@ -1159,7 +1159,13 @@
         "title": "数据库态势",
         "description": "集群和实例计数一览。",
         "clusters": "集群记录",
-        "instances": "实例记录"
+        "instances": "实例记录",
+        "healthLabel": "健康评级",
+        "healthAll": "全部 ({count})",
+        "healthAB": "A–B ({count})",
+        "healthC": "C ({count})",
+        "healthDF": "D–F ({count})",
+        "healthUnscored": "未评分 ({count})"
       },
       "schemaDiffButton": "表结构对比"
     },
@@ -1704,7 +1710,12 @@
       "signalCountNeedsAttention": "需关注 {count}",
       "signalCountHealthy": "正常 {count}",
       "signalCountUnknown": "信息不足 {count}",
-      "diagnostics": "性能诊断"
+      "diagnostics": "性能诊断",
+      "healthScore": "健康评分",
+      "healthUnscored": "未评分",
+      "healthScoreTooltip": "评分 {score}（{grade} 级）· {critical} 个严重、{warning} 个告警",
+      "healthDeltaTooltip": "24h 变化：{delta}",
+      "healthRunwayTooltip": "预计容量剩余：{days} 天"
     },
     "audits": {
       "title": "审计流",
@@ -7564,7 +7575,29 @@
         "avgDuration": "均值 {duration}",
         "executions": "{count} 次执行"
       },
-      "markdownTitle": "Markdown 日报预览"
+      "markdownTitle": "Markdown 日报预览",
+      "healthProfile": {
+        "title": "实例健康画像评分概览",
+        "scoredTargets": "已评分目标",
+        "averageScore": "平均分",
+        "degradedCount": "D–F 级目标",
+        "gradeChip": "{grade}: {count}"
+      },
+      "scoreDrops": {
+        "title": "24h 评分下滑 Top",
+        "empty": "过去 24 小时未检测到明显评分下滑。",
+        "delta24h": "{delta} 分 (24h)",
+        "criticalFindings": "{count} 个严重项",
+        "inspectHealth": "健康画像"
+      },
+      "capacityRisks": {
+        "title": "容量剩余预警 Top",
+        "empty": "暂无接近容量警戒阈值的目标。",
+        "currentStorage": "当前存储：{size}",
+        "dailyGrowth": "+{growth}/天",
+        "runwayDays": "剩余 {days} 天",
+        "inspectHealth": "健康画像"
+      }
     }
   },
   "expiryRadar": {
@@ -8333,7 +8366,9 @@
           "rowsAffected": "{rows} 影响行",
           "rowsExamined": "{rows} 扫描行",
           "latency": "耗时 {ms}"
-        }
+        },
+        "lifecycleLink": "生命周期",
+        "lifecycleTitle": "打开 {table} 的全生命周期时间轴"
       }
     },
     "insights": {
@@ -8343,7 +8378,8 @@
         "slowDigests": "慢查询摘要",
         "pgMaintenance": "维护与索引建议",
         "history": "趋势历史",
-        "remediations": "处置台账"
+        "remediations": "处置台账",
+        "health": "健康画像与容量"
       },
       "pgMaintenance": {
         "safeNote": "严格只读采集 pg_stat_user_tables / pg_stat_user_indexes / pg_class 系统目录元数据，绝不读取业务行数据或明文 SQL。",
@@ -8657,7 +8693,8 @@
       "vaultNoteDescription": "诊断与处置 DSN 为只写输入，提交后立即经 Credential Vault 加密密封，绝不回显给浏览器或写入本地存储。",
       "tabs": {
         "credentials": "诊断凭据",
-        "targets": "诊断目标"
+        "targets": "诊断目标",
+        "scoring": "评分策略"
       },
       "credentials": {
         "title": "Vault 密封凭据列表",
@@ -8800,6 +8837,191 @@
           "updated": "已更新诊断目标“{name}”。",
           "rebound": "已重新绑定“{name}”的端点（代际 #{generation}）。",
           "deleted": "已解绑诊断目标“{name}”。"
+        }
+      },
+      "scoring": {
+        "title": "健康评分策略",
+        "description": "按全局默认、环境分级或引擎维度配置五维权重（总和必须为 100）及扣分阈值。",
+        "scopeLabel": "策略作用域",
+        "scopes": {
+          "default": "全局默认 (Default)",
+          "tier:production": "环境级别：生产 (Production)",
+          "tier:staging": "环境级别：预发 (Staging)",
+          "tier:development": "环境级别：开发 (Development)",
+          "tier:test": "环境级别：测试 (Test)",
+          "engine:mysql": "引擎：MySQL",
+          "engine:tidb": "引擎：TiDB",
+          "engine:postgresql": "引擎：PostgreSQL"
+        },
+        "customizedBadge": "已自定义",
+        "inheritedBadge": "默认模板",
+        "versionBadge": "v{version}",
+        "weightsTitle": "五维权重配置（总和须等于 100）",
+        "weightsTotal": "当前总和：{sum} / 100",
+        "weightsValid": "权重总和校验通过（100）。",
+        "weightsInvalidSum": "五个维度权重之和必须严格等于 100（当前为 {sum}）。",
+        "weightsInvalidValue": "每项权重必须为 0 至 100 之间的整数。",
+        "weights": {
+          "schemaDesign": "表结构规范",
+          "indexHygiene": "索引健康度",
+          "storageBloat": "存储与膨胀",
+          "capacityRunway": "容量剩余",
+          "runtimeStability": "运行时稳定性"
+        },
+        "thresholdsTitle": "扣分阈值配置",
+        "thresholds": {
+          "largeTableGib": "大表阈值 (GiB)",
+          "bloatPctWarn": "表膨胀告警阈值 (%)",
+          "bloatPctCrit": "表膨胀严重阈值 (%)",
+          "autoIncPctWarn": "自增主键告警阈值 (%)",
+          "autoIncPctCrit": "自增主键严重阈值 (%)",
+          "unusedIndexMinMib": "无用索引最小体积 (MiB)",
+          "capacityTargetGib": "容量警戒上限 (GiB)",
+          "runwayDaysWarn": "容量剩余告警天数",
+          "runwayDaysCrit": "容量剩余严重天数"
+        },
+        "thresholdInvalid": "所有阈值必须为有效的正数且在合理范围内。",
+        "thresholdOrderInvalid": "告警与严重阈值顺序不合法（膨胀/自增须满足告警 < 严重；剩余天数须满足告警 > 严重）。",
+        "save": "保存策略",
+        "saving": "保存中...",
+        "reset": "恢复默认",
+        "resetting": "重置中...",
+        "savedFeedback": "已保存 {scope} 的评分策略。",
+        "resetFeedback": "已将 {scope} 的评分策略恢复为默认。"
+      }
+    },
+    "headerHealthBadge": "健康 {score} · {grade}",
+    "headerHealthUnscored": "健康：未评分",
+    "persistedHealthTitle": "已持久化的健康画像快照",
+    "persistedHealthDescription": "实时诊断概览暂时不可达，当前展示最近一次持久化的健康画像快照。",
+    "viewPersistedHealth": "查看持久化健康画像",
+    "healthProfile": {
+      "title": "数据库健康画像",
+      "description": "跨引擎综合健康评分、检查项覆盖度、容量剩余预测与可执行治理发现项。",
+      "scoreLabel": "综合健康评分",
+      "gradeLabel": "{grade} 级",
+      "unscored": "未评分",
+      "unscoredHint": "当前目标尚无成功的评分检查项。",
+      "scoreOutOf": "{score} / 100",
+      "delta24h": "24h {delta}",
+      "policyScope": "策略：{scope} (v{version})",
+      "capturedAt": "采集于 {time}",
+      "refresh": "刷新快照",
+      "refreshing": "刷新中...",
+      "persistedOnlyTitle": "持久化快照降级模式",
+      "persistedOnlyDescription": "实时诊断概览暂不可用，当前展示持久化健康画像快照；连接恢复前已禁用手动实时刷新。",
+      "redactedTitle": "已启用范围脱敏",
+      "redactedDescription": "部分整库运行时明细已按访问范围脱敏，元数据治理发现项仍可查看。",
+      "capabilityTitle": "健康画像状态：{status}",
+      "capabilityStatuses": {
+        "available": "可用",
+        "partial": "部分可用",
+        "unavailable": "不可用",
+        "permission_denied": "权限不足",
+        "unconfigured": "未配置",
+        "drift": "端点漂移",
+        "unsupported": "不支持"
+      },
+      "capabilityDescriptions": {
+        "available": "全部已配置的健康检查项均正常完成。",
+        "partial": "部分健康检查项不可用或无权限，缺失检查项不会被假定为健康。",
+        "unavailable": "当前目标的健康画像遥测暂时不可用。",
+        "permission_denied": "诊断凭据缺少一项或多项检查所需的元数据权限。",
+        "unconfigured": "尚未为该数据库目标配置健康画像采集。",
+        "drift": "目标端点自绑定后发生漂移，请在设置中重新绑定。",
+        "unsupported": "当前数据库引擎暂不支持健康画像评估。"
+      },
+      "scoreHistoryTitle": "近期评分趋势",
+      "dimensions": {
+        "title": "五维健康评分拆解",
+        "weight": "权重 {weight}%",
+        "deduction": "-{deduction} 分",
+        "score": "{score}",
+        "keys": {
+          "schema_design": "表结构规范",
+          "index_hygiene": "索引健康度",
+          "storage_bloat": "存储与膨胀",
+          "capacity_runway": "容量剩余",
+          "runtime_stability": "运行时稳定性"
+        }
+      },
+      "checks": {
+        "title": "检查项可用性矩阵",
+        "toggle": "检查覆盖率 ({available}/{total})",
+        "empty": "暂无检查项可用性记录。",
+        "statuses": {
+          "available": "可用",
+          "partial": "部分可用",
+          "unavailable": "不可用",
+          "permission_denied": "权限不足",
+          "unsupported": "不支持"
+        }
+      },
+      "capacity": {
+        "title": "容量增长预测",
+        "currentStorage": "当前存储总量",
+        "threshold": "目标警戒阈值",
+        "dailyGrowth": "预计日均增长",
+        "runway": "容量剩余天数",
+        "runwayDays": "{days} 天",
+        "runwayUnavailable": "数据不足 / 未见增长",
+        "seriesLabel": "数据库存储增长趋势图",
+        "totalSeries": "总存储",
+        "dataSeries": "数据",
+        "indexSeries": "索引",
+        "emptySeries": "至少需要一条存储快照后才能绘制容量历史曲线。",
+        "samples": "{count} 个快照"
+      },
+      "workload": {
+        "title": "24h 昼夜负载分布与冷热表",
+        "diurnalTitle": "24h UTC 读写时段分布",
+        "diurnalAriaLabel": "24 小时 UTC 读写负载分布柱状图",
+        "writes": "写入",
+        "reads": "读取",
+        "peakHour": "高峰时段：{hour}:00 UTC",
+        "quietHour": "低峰维护窗口：{hour}:00 UTC",
+        "noDiurnalData": "暂无 24 小时昼夜负载分桶数据。",
+        "hotTablesTitle": "热点表",
+        "coldTablesTitle": "冷表 / 归档候选",
+        "emptyHotTables": "最近 24 小时未检测到热点表。",
+        "emptyColdTables": "暂未检测到冷表归档候选。",
+        "writeRatio": "写入占比 {pct}",
+        "writes24h": "写入 {count}",
+        "reads24h": "读取 {count}",
+        "tiers": {
+          "hot": "热点",
+          "warm": "温表",
+          "cold": "冷表"
+        },
+        "openLifecycle": "生命周期"
+      },
+      "findings": {
+        "title": "可执行治理发现项",
+        "empty": "最新快照中未发现扣分项。",
+        "emptyFiltered": "当前严重级别筛选条件下无匹配发现项。",
+        "filters": {
+          "all": "全部 ({count})",
+          "critical": "严重 ({count})",
+          "warning": "告警 ({count})",
+          "info": "提示 ({count})"
+        },
+        "severities": {
+          "critical": "严重",
+          "warning": "告警",
+          "info": "提示"
+        },
+        "deduction": "-{deduction} 分",
+        "suggestedSql": "建议 SQL",
+        "copySql": "复制 SQL",
+        "copiedSql": "已复制",
+        "openLifecycle": "生命周期",
+        "actionKinds": {
+          "draft_index_change": "起草索引变更",
+          "draft_ddl_change": "起草 DDL 变更",
+          "open_pg_advisor": "打开 PG 维护建议",
+          "inspect_workload": "排查表负载",
+          "inspect_lifecycle": "查看生命周期",
+          "plan_archive_or_cleanup": "规划归档 / 清理"
         }
       }
     }
@@ -9388,7 +9610,9 @@
     "draftRollbackPlaceholder": "填写回滚 DDL 或恢复方案...",
     "previewOnlyReasons": {
       "create_table_not_managed_ddl": "CREATE TABLE 语句当前仅支持预览，暂不支持通过受控在线 DDL 直接执行。"
-    }
+    },
+    "lifecycleLink": "生命周期",
+    "lifecycleTitle": "打开 {table} 的全生命周期时间轴"
   },
   "disclosureDiscovery": {
     "title": "敏感字段自动发现与一键脱敏",
@@ -10571,7 +10795,11 @@
       "validationEmptyNote": "保存前请填写业务备注内容。",
       "validationTooLong": "业务备注不能超过 {max} 个字符。",
       "viewerReadOnly": "只读权限：仅编辑者与管理员可编辑或删除团队业务备注。",
-      "updatedBy": "最近更新：{actor}"
+      "updatedBy": "最近更新：{actor}",
+      "tabs": {
+        "overview": "概览与备注",
+        "lifecycle": "生命周期时间轴"
+      }
     },
     "er": {
       "targetLabel": "目标数据库实例",
@@ -10641,6 +10869,74 @@
       "pinnedTargetLoadError": "加载目标 #{targetId} 失败。",
       "noTargetsTitle": "暂无支持敏感字段发现的 SQL 目标",
       "noTargetsDescription": "请先配置 MySQL、MariaDB、TiDB 或 PostgreSQL 查询目标，即可在线扫描并一键脱敏敏感字段。"
+    },
+    "lifecycle": {
+      "title": "单表全生命周期时间轴",
+      "days7": "7天",
+      "days30": "30天",
+      "days90": "90天",
+      "refresh": "刷新",
+      "refreshing": "刷新中...",
+      "capabilityTitle": "生命周期遥测：{status}",
+      "capabilityStatuses": {
+        "available": "可用",
+        "partial": "部分可用",
+        "unavailable": "不可用",
+        "permission_denied": "权限不足",
+        "unconfigured": "未配置",
+        "drift": "端点漂移",
+        "unsupported": "不支持"
+      },
+      "storage": {
+        "title": "存储体积与行数趋势",
+        "dataBytes": "数据大小",
+        "indexBytes": "索引大小",
+        "freeOrDeadBytes": "碎片 / 死元组",
+        "estimatedRows": "估算行数",
+        "bloatRatio": "膨胀率",
+        "dailyGrowth": "日均增长",
+        "chartAriaLabel": "单表存储体积与行数演变曲线图",
+        "emptySeries": "当前表暂未采集到存储体积快照。",
+        "totalSeries": "总大小",
+        "dataSeries": "数据",
+        "indexSeries": "索引",
+        "rowsTooltip": "估算 {rows} 行"
+      },
+      "upstream": {
+        "title": "上游影响服务",
+        "empty": "拓扑中暂未记录依赖该数据库的上游服务。",
+        "restrictedLabel": "受限服务（超出访问范围）",
+        "hopBadge": "{hops} 跳",
+        "truncatedNotice": "更多上游服务已截断。"
+      },
+      "events": {
+        "title": "统一生命周期事件流",
+        "empty": "所选时间窗口内暂无生命周期事件。",
+        "emptyFiltered": "当前事件类型筛选下无匹配记录。",
+        "filters": {
+          "all": "全部 ({count})",
+          "schema_change": "表结构 ({count})",
+          "sql_change": "SQL 变更 ({count})",
+          "sql_rollout": "发布单 ({count})",
+          "maintenance_execution": "维护执行 ({count})",
+          "disclosure_policy": "敏感/脱敏 ({count})"
+        },
+        "types": {
+          "schema_change": "表结构变更",
+          "sql_change": "SQL 变更",
+          "sql_rollout": "SQL 发布",
+          "maintenance_execution": "维护执行",
+          "disclosure_policy": "脱敏策略"
+        },
+        "actor": "操作人：{actor}",
+        "openLink": "查看详情",
+        "showDiff": "查看 DDL 变更",
+        "hideDiff": "收起 DDL 变更",
+        "diffSummary": "+{added} / -{removed} 行",
+        "initialSnapshotLabel": "初始 DDL 快照",
+        "versionLabel": "结构 v{version}",
+        "comparedToVersion": "v{prev} → v{curr}"
+      }
     }
   },
   "onboardingWizard": {

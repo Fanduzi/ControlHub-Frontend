@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo } from "react";
-import { Columns2, Rows3 } from "lucide-react";
+import { Columns2, History, Rows3 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
+import Link from "@/lib/link";
 import {
   computeSqlCodeDiff,
   type InlineDiffSegment,
@@ -24,6 +25,7 @@ type SqlCodeDiffViewProps = {
   targetLabel: string;
   displayMode: SqlDiffDisplayMode;
   onlyChanges: boolean;
+  lifecycleHref?: string;
   onDisplayModeChange: (mode: SqlDiffDisplayMode) => void;
   onOnlyChangesChange: (next: boolean) => void;
 };
@@ -89,6 +91,7 @@ export function SqlCodeDiffView({
   targetLabel,
   displayMode,
   onlyChanges,
+  lifecycleHref,
   onDisplayModeChange,
   onOnlyChangesChange,
 }: SqlCodeDiffViewProps) {
@@ -162,6 +165,17 @@ export function SqlCodeDiffView({
                 -{diffModel.deletions}
               </span>
             </span>
+          ) : null}
+          {lifecycleHref ? (
+            <Link
+              href={lifecycleHref}
+              data-testid={`schema-diff-lifecycle-${tableDiff.tableName}`}
+              title={t("lifecycleTitle", { table: tableDiff.tableName })}
+              className="inline-flex items-center gap-1 rounded border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-accent"
+            >
+              <History className="size-3" aria-hidden />
+              {t("lifecycleLink")}
+            </Link>
           ) : null}
         </div>
 

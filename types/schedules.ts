@@ -214,6 +214,38 @@ export interface DBHealthDigestPendingApprovals {
   totalPending: number;
 }
 
+export interface DBHealthDigestHealthProfileSummary {
+  scoredTargets: number;
+  averageScore: number | null;
+  gradeA: number;
+  gradeB: number;
+  gradeC: number;
+  gradeD: number;
+  gradeF: number;
+  degradedCount: number;
+}
+
+export interface DBHealthDigestScoreDropItem {
+  resourceId: number;
+  resourceName: string;
+  engine: string;
+  environmentSlug?: string | null;
+  overallScore: number | null;
+  grade: string;
+  scoreDelta24h: number;
+  criticalFindings: number;
+  topFindingSummary?: string | null;
+}
+
+export interface DBHealthDigestCapacityRiskItem {
+  resourceId: number;
+  resourceName: string;
+  engine: string;
+  totalStorageBytes: number | null;
+  estimatedDailyGrowthBytes: number | null;
+  daysUntilThreshold: number | null;
+}
+
 export interface DBHealthDigestSummary {
   generatedAt: string;
   lookbackHours: number;
@@ -223,4 +255,7 @@ export interface DBHealthDigestSummary {
   pendingApprovals: DBHealthDigestPendingApprovals;
   openIncidentsCount: number;
   markdownPreview: string;
+  healthProfileSummary?: DBHealthDigestHealthProfileSummary;
+  topScoreDrops?: DBHealthDigestScoreDropItem[];
+  topCapacityRisks?: DBHealthDigestCapacityRiskItem[];
 }

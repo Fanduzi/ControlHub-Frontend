@@ -16,6 +16,7 @@ import {
   ChevronRight,
   Database,
   Filter,
+  History,
   Info,
   RefreshCw,
   RotateCcw,
@@ -46,6 +47,7 @@ import {
 } from "@/components/ui/table";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import Link from "@/lib/link";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import {
@@ -68,6 +70,7 @@ import {
 } from "@/types/db-diagnostics";
 import { formatMs, formatPct } from "./db-diag-badges";
 import { DBDiagWorkloadChart } from "./db-diag-workload-chart";
+import { buildTableLifecycleHref } from "./db-health-utils";
 import {
   type CustomWorkloadRangeErrorReason,
   formatDateTimeSafe,
@@ -1217,6 +1220,21 @@ export function DBDiagWorkloadTab({
                                 >
                                   <Filter className="size-3" aria-hidden />
                                 </button>
+                                <Link
+                                  href={buildTableLifecycleHref({
+                                    targetId: resourceId,
+                                    database: row.databaseName,
+                                    table: row.tableName,
+                                  })}
+                                  data-testid={`workload-lifecycle-${row.tableKey}`}
+                                  title={t("table.lifecycleTitle", {
+                                    table: row.tableKey,
+                                  })}
+                                  className="inline-flex items-center gap-1 rounded border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                                >
+                                  <History className="size-2.5" aria-hidden />
+                                  {t("table.lifecycleLink")}
+                                </Link>
                               </div>
                             </TableCell>
                             <TableCell>

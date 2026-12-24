@@ -38,6 +38,12 @@ import { DBDiagHistoryTab } from "./db-diag-history-tab";
 import { DBDiagSlowQueriesTab } from "./db-diag-slow-queries-tab";
 import type { DBWorkloadFilterState } from "./db-diag-workload-tab";
 
+const DBDiagHealthTab = lazy(() =>
+  import("./db-diag-health-tab").then((mod) => ({
+    default: mod.DBDiagHealthTab,
+  })),
+);
+
 const DBDiagPGAdvisorTab = lazy(() =>
   import("./db-diag-pg-advisor-tab").then((mod) => ({
     default: mod.DBDiagPGAdvisorTab,
@@ -51,6 +57,7 @@ const DBDiagWorkloadTab = lazy(() =>
 );
 
 export type DBDiagInsightsTabId =
+  | "health"
   | "workload"
   | "deadlocks"
   | "slowDigests"
@@ -138,6 +145,7 @@ export function DBDiagInsightsTabs({
 
   const tabs: readonly DBDiagInsightsTabId[] = isPostgres
     ? [
+        "health",
         "workload",
         "deadlocks",
         "slowDigests",
@@ -145,7 +153,14 @@ export function DBDiagInsightsTabs({
         "history",
         "remediations",
       ]
-    : ["workload", "deadlocks", "slowDigests", "history", "remediations"];
+    : [
+        "health",
+        "workload",
+        "deadlocks",
+        "slowDigests",
+        "history",
+        "remediations",
+      ];
   const { deadlocks } = overview;
 
   return (
@@ -177,6 +192,24 @@ export function DBDiagInsightsTabs({
             );
           })}
         </div>
+
+        {effectiveActiveTab === "health" ? (
+          <Suspense
+            fallback={
+              <div className="space-y-3" data-testid="health-tab-suspense">
+                <Skeleton className="h-32 w-full" />
+                <Skeleton className="h-56 w-full" />
+              </div>
+            }
+          >
+            <DBDiagHealthTab
+              key={`${resourceId}:${overview.targetGeneration}`}
+              resourceId={resourceId}
+              engine={overview.engine}
+              targetGeneration={overview.targetGeneration}
+            />
+          </Suspense>
+        ) : null}
 
         {effectiveActiveTab === "workload" ? (
           <Suspense

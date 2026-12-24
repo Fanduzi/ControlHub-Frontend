@@ -1159,7 +1159,13 @@
         "title": "Database posture",
         "description": "Cluster and instance counts at a glance.",
         "clusters": "Cluster records",
-        "instances": "Instance records"
+        "instances": "Instance records",
+        "healthLabel": "Health grade",
+        "healthAll": "All ({count})",
+        "healthAB": "A–B ({count})",
+        "healthC": "C ({count})",
+        "healthDF": "D–F ({count})",
+        "healthUnscored": "Unscored ({count})"
       },
       "schemaDiffButton": "Schema Diff"
     },
@@ -1704,7 +1710,12 @@
       "signalCountNeedsAttention": "Needs attention {count}",
       "signalCountHealthy": "Healthy {count}",
       "signalCountUnknown": "Insufficient info {count}",
-      "diagnostics": "Diagnostics"
+      "diagnostics": "Diagnostics",
+      "healthScore": "Health score",
+      "healthUnscored": "Unscored",
+      "healthScoreTooltip": "Score {score} (Grade {grade}) · {critical} critical, {warning} warning",
+      "healthDeltaTooltip": "24h delta: {delta}",
+      "healthRunwayTooltip": "Est. capacity runway: {days}d"
     },
     "audits": {
       "title": "Audit feed",
@@ -7564,7 +7575,29 @@
         "avgDuration": "Avg {duration}",
         "executions": "{count} runs"
       },
-      "markdownTitle": "Markdown Digest Preview"
+      "markdownTitle": "Markdown Digest Preview",
+      "healthProfile": {
+        "title": "Fleet Health Profile Scores",
+        "scoredTargets": "Scored Targets",
+        "averageScore": "Avg Score",
+        "degradedCount": "Grade D–F",
+        "gradeChip": "{grade}: {count}"
+      },
+      "scoreDrops": {
+        "title": "Top 24h Score Drops",
+        "empty": "No significant 24h score drops detected.",
+        "delta24h": "{delta} pts (24h)",
+        "criticalFindings": "{count} critical",
+        "inspectHealth": "Health Profile"
+      },
+      "capacityRisks": {
+        "title": "Top Capacity Runway Risks",
+        "empty": "No targets approaching capacity thresholds.",
+        "currentStorage": "Storage: {size}",
+        "dailyGrowth": "+{growth}/day",
+        "runwayDays": "{days}d left",
+        "inspectHealth": "Health Profile"
+      }
     }
   },
   "expiryRadar": {
@@ -8333,7 +8366,9 @@
           "rowsAffected": "{rows} rows affected",
           "rowsExamined": "{rows} rows examined",
           "latency": "Latency {ms}"
-        }
+        },
+        "lifecycleLink": "Lifecycle",
+        "lifecycleTitle": "Open full lifecycle timeline for {table}"
       }
     },
     "insights": {
@@ -8343,7 +8378,8 @@
         "slowDigests": "Slow Digests",
         "pgMaintenance": "Maintenance & Indexes",
         "history": "Trend History",
-        "remediations": "Remediation Ledger"
+        "remediations": "Remediation Ledger",
+        "health": "Health Profile & Capacity"
       },
       "pgMaintenance": {
         "safeNote": "Strictly read-only catalog inspection against pg_stat_user_tables, pg_stat_user_indexes, and pg_class; zero user rows or raw query text are ever read.",
@@ -8657,7 +8693,8 @@
       "vaultNoteDescription": "Diagnostic and remediation DSNs are write-only, sealed immediately in the Credential Vault, and never returned to the browser or stored locally.",
       "tabs": {
         "credentials": "Diagnostic Credentials",
-        "targets": "Diagnostic Targets"
+        "targets": "Diagnostic Targets",
+        "scoring": "Scoring Policy"
       },
       "credentials": {
         "title": "Vault-Sealed Credentials",
@@ -8800,6 +8837,191 @@
           "updated": "Updated diagnostic target \"{name}\".",
           "rebound": "Rebound endpoint for \"{name}\" (Gen #{generation}).",
           "deleted": "Unbound diagnostic target \"{name}\"."
+        }
+      },
+      "scoring": {
+        "title": "Health Scoring Policies",
+        "description": "Configure dimension weights (must sum to 100) and deduction thresholds by default, environment tier, or engine.",
+        "scopeLabel": "Policy Scope",
+        "scopes": {
+          "default": "Default (Global Fallback)",
+          "tier:production": "Tier: Production",
+          "tier:staging": "Tier: Staging",
+          "tier:development": "Tier: Development",
+          "tier:test": "Tier: Test",
+          "engine:mysql": "Engine: MySQL",
+          "engine:tidb": "Engine: TiDB",
+          "engine:postgresql": "Engine: PostgreSQL"
+        },
+        "customizedBadge": "Customized",
+        "inheritedBadge": "Default Template",
+        "versionBadge": "v{version}",
+        "weightsTitle": "Dimension Weights (Sum must equal 100)",
+        "weightsTotal": "Total: {sum} / 100",
+        "weightsValid": "Weights sum to 100.",
+        "weightsInvalidSum": "The 5 dimension weights must sum to exactly 100 (currently {sum}).",
+        "weightsInvalidValue": "Each weight must be an integer between 0 and 100.",
+        "weights": {
+          "schemaDesign": "Schema Design",
+          "indexHygiene": "Index Hygiene",
+          "storageBloat": "Storage & Bloat",
+          "capacityRunway": "Capacity Runway",
+          "runtimeStability": "Runtime Stability"
+        },
+        "thresholdsTitle": "Deduction Thresholds",
+        "thresholds": {
+          "largeTableGib": "Large Table Threshold (GiB)",
+          "bloatPctWarn": "Table Bloat Warning (%)",
+          "bloatPctCrit": "Table Bloat Critical (%)",
+          "autoIncPctWarn": "Auto-Increment Warning (%)",
+          "autoIncPctCrit": "Auto-Increment Critical (%)",
+          "unusedIndexMinMib": "Unused Index Min Size (MiB)",
+          "capacityTargetGib": "Capacity Target Ceiling (GiB)",
+          "runwayDaysWarn": "Capacity Runway Warning (Days)",
+          "runwayDaysCrit": "Capacity Runway Critical (Days)"
+        },
+        "thresholdInvalid": "All threshold values must be valid positive numbers within bounds.",
+        "thresholdOrderInvalid": "Warning and critical threshold ordering is invalid (bloat/auto-inc warn < crit; runway warn > crit).",
+        "save": "Save Policy",
+        "saving": "Saving...",
+        "reset": "Reset to Default",
+        "resetting": "Resetting...",
+        "savedFeedback": "Scoring policy for {scope} saved.",
+        "resetFeedback": "Scoring policy for {scope} reset to default."
+      }
+    },
+    "headerHealthBadge": "Health {score} · {grade}",
+    "headerHealthUnscored": "Health: Unscored",
+    "persistedHealthTitle": "Persisted Health Profile Snapshot",
+    "persistedHealthDescription": "Live diagnostics overview is temporarily unreachable. Showing the most recent persisted health profile snapshot.",
+    "viewPersistedHealth": "View persisted health profile",
+    "healthProfile": {
+      "title": "Database Health Profile",
+      "description": "Cross-engine composite health score, check coverage, capacity runway forecast, and actionable governance findings.",
+      "scoreLabel": "Overall Health Score",
+      "gradeLabel": "Grade {grade}",
+      "unscored": "Unscored",
+      "unscoredHint": "No scored checks succeeded for this target yet.",
+      "scoreOutOf": "{score} / 100",
+      "delta24h": "24h {delta}",
+      "policyScope": "Policy: {scope} (v{version})",
+      "capturedAt": "Captured {time}",
+      "refresh": "Refresh Snapshot",
+      "refreshing": "Refreshing...",
+      "persistedOnlyTitle": "Persisted Snapshot Fallback",
+      "persistedOnlyDescription": "Live overview is unavailable. Showing persisted health profile data; manual live refresh is disabled until connectivity recovers.",
+      "redactedTitle": "Scoped Redaction Active",
+      "redactedDescription": "Some whole-instance runtime details were redacted according to your access scope. Metadata findings remain available.",
+      "capabilityTitle": "Health profile status: {status}",
+      "capabilityStatuses": {
+        "available": "Available",
+        "partial": "Partial",
+        "unavailable": "Unavailable",
+        "permission_denied": "Permission Denied",
+        "unconfigured": "Unconfigured",
+        "drift": "Endpoint Drift",
+        "unsupported": "Unsupported"
+      },
+      "capabilityDescriptions": {
+        "available": "All configured health checks completed normally.",
+        "partial": "Some health checks were unavailable or denied. Missing checks are not treated as healthy.",
+        "unavailable": "Health telemetry is currently unavailable for this target.",
+        "permission_denied": "Diagnostic credentials lack required metadata privileges for one or more checks.",
+        "unconfigured": "Database diagnostics target is not configured for health profiling.",
+        "drift": "Target endpoint has drifted since binding. Rebind the target in settings.",
+        "unsupported": "Health profiling is not supported for this database engine."
+      },
+      "scoreHistoryTitle": "Recent Score Trend",
+      "dimensions": {
+        "title": "5-Dimension Health Breakdown",
+        "weight": "Weight {weight}%",
+        "deduction": "-{deduction} pts",
+        "score": "{score}",
+        "keys": {
+          "schema_design": "Schema Design",
+          "index_hygiene": "Index Hygiene",
+          "storage_bloat": "Storage & Bloat",
+          "capacity_runway": "Capacity Runway",
+          "runtime_stability": "Runtime Stability"
+        }
+      },
+      "checks": {
+        "title": "Check Availability Matrix",
+        "toggle": "Check coverage ({available}/{total})",
+        "empty": "No check availability records reported.",
+        "statuses": {
+          "available": "Available",
+          "partial": "Partial",
+          "unavailable": "Unavailable",
+          "permission_denied": "Permission Denied",
+          "unsupported": "Unsupported"
+        }
+      },
+      "capacity": {
+        "title": "Capacity Forecast",
+        "currentStorage": "Current Storage",
+        "threshold": "Target Threshold",
+        "dailyGrowth": "Est. Daily Growth",
+        "runway": "Capacity Runway",
+        "runwayDays": "{days} days",
+        "runwayUnavailable": "Insufficient data / non-growing",
+        "seriesLabel": "Database storage growth trend",
+        "totalSeries": "Total Storage",
+        "dataSeries": "Data",
+        "indexSeries": "Index",
+        "emptySeries": "At least one storage snapshot is required to plot capacity history.",
+        "samples": "{count} snapshots"
+      },
+      "workload": {
+        "title": "24h Diurnal Workload & Hot/Cold Tables",
+        "diurnalTitle": "24h UTC Activity Distribution",
+        "diurnalAriaLabel": "24-hour UTC read and write workload profile",
+        "writes": "Writes",
+        "reads": "Reads",
+        "peakHour": "Peak: {hour}:00 UTC",
+        "quietHour": "Quiet Window: {hour}:00 UTC",
+        "noDiurnalData": "No 24h diurnal workload buckets available yet.",
+        "hotTablesTitle": "Hot Tables",
+        "coldTablesTitle": "Cold / Archive Candidates",
+        "emptyHotTables": "No hot tables detected in the last 24h.",
+        "emptyColdTables": "No cold table candidates detected.",
+        "writeRatio": "{pct} writes",
+        "writes24h": "{count} writes",
+        "reads24h": "{count} reads",
+        "tiers": {
+          "hot": "Hot",
+          "warm": "Warm",
+          "cold": "Cold"
+        },
+        "openLifecycle": "Lifecycle"
+      },
+      "findings": {
+        "title": "Actionable Governance Findings",
+        "empty": "No health deductions found in the latest snapshot.",
+        "emptyFiltered": "No findings match the selected severity filter.",
+        "filters": {
+          "all": "All ({count})",
+          "critical": "Critical ({count})",
+          "warning": "Warning ({count})",
+          "info": "Info ({count})"
+        },
+        "severities": {
+          "critical": "Critical",
+          "warning": "Warning",
+          "info": "Info"
+        },
+        "deduction": "-{deduction} pts",
+        "suggestedSql": "Suggested SQL",
+        "copySql": "Copy SQL",
+        "copiedSql": "Copied",
+        "openLifecycle": "Lifecycle",
+        "actionKinds": {
+          "draft_index_change": "Draft Index Change",
+          "draft_ddl_change": "Draft DDL Change",
+          "open_pg_advisor": "Open PG Advisor",
+          "inspect_workload": "Inspect Workload",
+          "inspect_lifecycle": "Inspect Lifecycle",
+          "plan_archive_or_cleanup": "Plan Archive / Cleanup"
         }
       }
     }
@@ -9388,7 +9610,9 @@
     "draftRollbackPlaceholder": "Describe the rollback DDL or recovery plan...",
     "previewOnlyReasons": {
       "create_table_not_managed_ddl": "CREATE TABLE statements are preview-only and cannot be submitted as managed online DDL yet."
-    }
+    },
+    "lifecycleLink": "Lifecycle",
+    "lifecycleTitle": "Open full lifecycle timeline for {table}"
   },
   "disclosureDiscovery": {
     "title": "Sensitive Column (PII) Discovery & Masking",
@@ -10571,7 +10795,11 @@
       "validationEmptyNote": "Please enter a business note before saving.",
       "validationTooLong": "Business note exceeds {max} characters.",
       "viewerReadOnly": "Read-only access: only editors and admins can edit or delete team business notes.",
-      "updatedBy": "Updated by {actor}"
+      "updatedBy": "Updated by {actor}",
+      "tabs": {
+        "overview": "Overview & Notes",
+        "lifecycle": "Lifecycle Timeline"
+      }
     },
     "er": {
       "targetLabel": "Query Target",
@@ -10641,6 +10869,74 @@
       "pinnedTargetLoadError": "Failed to resolve target #{targetId}.",
       "noTargetsTitle": "No eligible SQL targets available",
       "noTargetsDescription": "Configure a MySQL, MariaDB, TiDB, or PostgreSQL query target to scan for sensitive columns and apply one-click masking."
+    },
+    "lifecycle": {
+      "title": "Table Full Lifecycle Timeline",
+      "days7": "7d",
+      "days30": "30d",
+      "days90": "90d",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing...",
+      "capabilityTitle": "Lifecycle telemetry: {status}",
+      "capabilityStatuses": {
+        "available": "Available",
+        "partial": "Partial",
+        "unavailable": "Unavailable",
+        "permission_denied": "Permission Denied",
+        "unconfigured": "Unconfigured",
+        "drift": "Endpoint Drift",
+        "unsupported": "Unsupported"
+      },
+      "storage": {
+        "title": "Storage & Row Growth",
+        "dataBytes": "Data Size",
+        "indexBytes": "Index Size",
+        "freeOrDeadBytes": "Free / Dead",
+        "estimatedRows": "Est. Rows",
+        "bloatRatio": "Bloat Ratio",
+        "dailyGrowth": "Daily Growth",
+        "chartAriaLabel": "Table storage size and row evolution chart",
+        "emptySeries": "No storage size snapshots captured for this table yet.",
+        "totalSeries": "Total",
+        "dataSeries": "Data",
+        "indexSeries": "Index",
+        "rowsTooltip": "{rows} est. rows"
+      },
+      "upstream": {
+        "title": "Upstream Impacted Services",
+        "empty": "No upstream dependent services recorded in topology.",
+        "restrictedLabel": "Restricted service (out of scope)",
+        "hopBadge": "{hops} hop",
+        "truncatedNotice": "Additional upstream services were truncated."
+      },
+      "events": {
+        "title": "Unified Lifecycle Feed",
+        "empty": "No lifecycle events recorded in the selected window.",
+        "emptyFiltered": "No events match the selected event type.",
+        "filters": {
+          "all": "All ({count})",
+          "schema_change": "Schema ({count})",
+          "sql_change": "SQL Change ({count})",
+          "sql_rollout": "Rollout ({count})",
+          "maintenance_execution": "Maintenance ({count})",
+          "disclosure_policy": "PII / Disclosure ({count})"
+        },
+        "types": {
+          "schema_change": "Schema Change",
+          "sql_change": "SQL Change",
+          "sql_rollout": "SQL Rollout",
+          "maintenance_execution": "Maintenance",
+          "disclosure_policy": "Disclosure Policy"
+        },
+        "actor": "By {actor}",
+        "openLink": "Open details",
+        "showDiff": "View DDL Diff",
+        "hideDiff": "Hide DDL Diff",
+        "diffSummary": "+{added} / -{removed} lines",
+        "initialSnapshotLabel": "Initial DDL Snapshot",
+        "versionLabel": "Schema v{version}",
+        "comparedToVersion": "v{prev} → v{curr}"
+      }
     }
   },
   "onboardingWizard": {
