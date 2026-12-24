@@ -5136,7 +5136,8 @@
         "investigation_linked": "Investigation linked",
         "escalated": "Escalated",
         "status_update_posted": "Stakeholder update posted",
-        "status_update_updated": "Stakeholder update updated"
+        "status_update_updated": "Stakeholder update updated",
+        "forensics_captured": "Forensics captured"
       }
     },
     "postmortem": {
@@ -5200,7 +5201,142 @@
       "feedback": {
         "saved": "Personal postmortem draft saved privately.",
         "promoted": "Personal draft promoted to the shared incident postmortem.",
-        "discarded": "Personal postmortem draft discarded."
+        "discarded": "Personal postmortem draft discarded.",
+        "prefilledFromForensics": "Draft editor pre-filled from Auto-Forensics snapshot. Review and edit before saving privately.",
+        "prefillBlockedWhileSaving": "A draft write operation is currently in progress. Wait for it to finish before injecting a forensics snapshot."
+      },
+      "conflict": {
+        "title": "Unsaved draft edits detected",
+        "description": "Replacing the editor with this Auto-Forensics snapshot will overwrite your unsaved edits.",
+        "replaceButton": "Replace unsaved edits",
+        "keepButton": "Keep my edits"
+      }
+    },
+    "forensics": {
+      "title": "Alert Auto-Forensics Black Box & Deterministic RCA",
+      "description": "Point-in-time read-only database snapshot frozen when the alert fired, paired with deterministic rule-based root cause attribution.",
+      "restrictedTitle": "Database forensics restricted by access scope",
+      "restrictedDescription": "The database correlated with this incident is outside your current AccessScope, so forensics telemetry and snapshot history are withheld.",
+      "emptyTitle": "No forensics snapshot captured yet",
+      "emptyDatabaseDescription": "Trigger a bounded read-only capture to freeze active locks, write storms, replication lag, and correlated 24h changes.",
+      "emptyNonDatabaseDescription": "Auto-forensics black box applies to incidents correlated with a monitored database instance.",
+      "captureNow": "Capture Forensics Now",
+      "recapture": "Re-capture Forensics",
+      "capturing": "Capturing…",
+      "injectDraft": "Inject into Postmortem Draft",
+      "injectedFeedback": "Forensics RCA & evidence loaded into the private postmortem draft editor below.",
+      "captureSucceeded": "Captured fresh forensics snapshot #{id}.",
+      "cooldownReusedFeedback": "Reused recent snapshot #{id} within 90s cooldown ({seconds}s remaining).",
+      "cooldownReusedExpiredFeedback": "Reused recent snapshot #{id} from cooldown window (cooldown elapsed).",
+      "cooldownReusedBadge": "Cooldown reused",
+      "cooldownActiveHint": "Cooldown active ({seconds}s)",
+      "historyLabel": "Snapshot",
+      "historyOption": "#{id} · {time} · {source} ({status})",
+      "capturedAt": "Captured {time}",
+      "duration": "{ms} ms",
+      "openDiagnostics": "Open Workload Diagnostics",
+      "errorCodeLabel": "Error code: {code}",
+      "retry": "Retry",
+      "triggerSources": {
+        "alert_created": "Alert Created",
+        "alert_escalated": "Alert Escalated",
+        "db_diag_auto_incident": "DB Diag Auto",
+        "manual": "Manual Capture"
+      },
+      "captureStatuses": {
+        "succeeded": "Succeeded",
+        "partial": "Partial",
+        "timeout": "Timed Out",
+        "unconfigured": "Unconfigured",
+        "permission_denied": "Permission Denied",
+        "unreachable": "Unreachable",
+        "unsupported": "Unsupported",
+        "drift": "Endpoint Drift"
+      },
+      "statusHints": {
+        "partial": "Some collectors timed out or lacked privileges; partial evidence was still preserved.",
+        "timeout": "Live probe hit the 5s safety ceiling before completing.",
+        "unconfigured": "No database diagnostics target is bound to this resource yet.",
+        "permission_denied": "Read-only diagnostic credential lacked privileges for one or more system views.",
+        "unreachable": "Target database instance could not be reached during capture.",
+        "unsupported": "Database engine or version does not support forensics capture.",
+        "drift": "Diagnostic target endpoint drifted from CMDB binding; rebind in settings."
+      },
+      "rca": {
+        "title": "Deterministic RCA Conclusions",
+        "empty": "No deterministic anomaly rule fired for this snapshot.",
+        "confidence": "Confidence {pct}%",
+        "recommendedAction": "Recommended action",
+        "inspectDiagnostics": "Inspect in Diagnostics",
+        "severities": {
+          "critical": "Critical",
+          "warning": "Warning",
+          "info": "Info"
+        }
+      },
+      "tabs": {
+        "locks": "Locks & Long Tx",
+        "writeStorm": "Write Storm",
+        "replication": "Replication & Sessions",
+        "changes": "Correlated 24h Changes"
+      },
+      "locks": {
+        "overviewStatus": "Overview Status",
+        "activeSessions": "Active Sessions",
+        "blockedSessions": "Blocked Sessions",
+        "maxLockWait": "Max Lock Wait",
+        "maxTrxAge": "Max Trx Age",
+        "deadlockDelta": "Deadlock Delta",
+        "redactedNotice": "Whole-instance session SQL digests, root blockers, and long transactions are redacted for scoped non-admin operators. Aggregate counts above remain visible.",
+        "rootBlockersTitle": "Root Blockers",
+        "noRootBlockers": "No root blocking sessions captured.",
+        "longTxTitle": "Long-Running Transactions",
+        "noLongTx": "No long-running transactions captured.",
+        "columns": {
+          "sessionId": "Session ID",
+          "trxId": "Trx ID",
+          "command": "Command",
+          "state": "State",
+          "duration": "Duration",
+          "blockedCount": "Blocked",
+          "sqlDigest": "Masked SQL Digest"
+        }
+      },
+      "writeStorm": {
+        "empty": "No write-storm tables recorded in this snapshot.",
+        "inspectTable": "Inspect Table",
+        "columns": {
+          "table": "Table",
+          "dominantOp": "Dominant Op",
+          "rowsAffected": "Rows Affected",
+          "writeShare": "Write Share",
+          "surgeRatio": "Surge",
+          "action": "Action"
+        }
+      },
+      "replication": {
+        "title": "Replication Snapshot",
+        "noReplication": "No replication metadata recorded in this snapshot.",
+        "role": "Role",
+        "status": "Status",
+        "maxLag": "Max Lag",
+        "pgInactiveSlots": "PG Inactive Slots",
+        "pgXidFreeze": "PG Max XID Freeze",
+        "sessionStatesTitle": "Session State Distribution",
+        "sessionStatesRedacted": "Session state distribution is redacted under scoped non-admin access.",
+        "noSessionStates": "No session state breakdown recorded."
+      },
+      "changes": {
+        "empty": "No correlated changes, SQL rollouts, deployments, or maintenance windows found in the 24h lookback.",
+        "openLink": "Inspect"
+      },
+      "draftTemplate": {
+        "summaryHeader": "Auto-Forensics Snapshot #{id} ({time}, status: {status}): {headline}",
+        "metricsLine": "Observed telemetry: activeSessions={active}, blockedSessions={blocked}, maxLockWait={lockWait}, maxTrxAge={trxAge}, replicationLag={lag}.",
+        "writeStormLine": "Top write-storm tables: {tables}.",
+        "changesLine": "Correlated 24h changes: {changes}.",
+        "rootCauseItem": "[{severity} · {confidence}%] {title}: {summary}",
+        "noRootCause": "Pending human confirmation — no deterministic RCA rule exceeded threshold."
       }
     }
   },
@@ -7793,6 +7929,9 @@
     "openSettingsToRebind": "Open Diagnostics Settings",
     "unboundTitle": "Diagnostics not configured for this database",
     "unboundDescription": "Bind a least-privilege diagnostic credential to this database instance in Settings before inspecting live diagnostics.",
+    "persistedWorkloadTitle": "Persisted Workload History (Read-Only)",
+    "persistedWorkloadDescription": "Live diagnostic probing is currently unavailable. Showing previously captured workload history from storage while live actions remain disabled.",
+    "viewPersistedWorkload": "Inspect Persisted Workload History",
     "engines": {
       "mysql": "MySQL",
       "tidb": "TiDB",
@@ -8052,10 +8191,154 @@
       "activeYes": "Active",
       "activeNo": "Inactive",
       "pgSlotsUnavailable": "Replication slot details are unavailable in this capture.",
-      "pgSlotsRedacted": "Replication slot details are redacted for scoped non-admin operators. Aggregate slot counts remain visible above."
+      "pgSlotsRedacted": "Replication slot details are redacted for scoped non-admin operators. Aggregate slot counts remain visible above.",
+      "writeCulprits": {
+        "title": "Suspected Write-Storm Culprits",
+        "description": "Tables exhibiting write surges during the current window that correlate with replication lag.",
+        "inspectButton": "Inspect in Workload",
+        "surgeBadge": "{ratio}× surge",
+        "writeShare": "{pct}% of writes",
+        "rowsAffected": "{rows} rows"
+      }
+    },
+    "workload": {
+      "safeNote": "Strictly read-only table-level workload attribution from persisted counter deltas & normalized digests; zero business rows or raw literals are ever stored.",
+      "filters": {
+        "windowLabel": "Window",
+        "windows": {
+          "15m": "15m",
+          "1h": "1h",
+          "6h": "6h",
+          "24h": "24h",
+          "custom": "Custom"
+        },
+        "customZoomBadge": "Zoomed: {from} – {to}",
+        "resetZoom": "Reset Zoom",
+        "customFromLabel": "Start time (UTC)",
+        "customToLabel": "End time (UTC)",
+        "applyCustomRange": "Apply range",
+        "customRangeErrors": {
+          "missing": "Custom time range requires both a valid start and end timestamp.",
+          "invalid_timestamp": "Custom time range contains an invalid RFC3339 timestamp. Choose a preset window or enter valid start and end times.",
+          "invalid_order": "Custom start time must be strictly earlier than end time.",
+          "exceeds_max_span": "Custom time range cannot exceed 7 days."
+        },
+        "opLabel": "Operation",
+        "ops": {
+          "all": "All Ops",
+          "write": "All Writes",
+          "insert": "INSERT",
+          "update": "UPDATE",
+          "delete": "DELETE",
+          "select": "SELECT"
+        },
+        "metricLabel": "Metric",
+        "metrics": {
+          "rows_affected": "Rows Affected",
+          "qps": "QPS",
+          "latency_ms": "Total Latency (ms)",
+          "rows_examined": "Rows Examined"
+        },
+        "tablePlaceholder": "Filter schema.table…",
+        "applyTable": "Apply",
+        "clearTable": "Clear table filter",
+        "refresh": "Refresh Sample",
+        "refreshing": "Sampling…"
+      },
+      "meta": {
+        "sampleCount": "{count} samples",
+        "latestCaptured": "Latest: {time}"
+      },
+      "banners": {
+        "capabilityTitle": "Workload telemetry status: {status}",
+        "capabilityStatuses": {
+          "available": "Available",
+          "partial": "Partial Telemetry",
+          "unavailable": "Unavailable",
+          "permission_denied": "Permission Denied",
+          "unconfigured": "Not Configured",
+          "drift": "Target Endpoint Drift",
+          "unsupported": "Unsupported"
+        },
+        "capabilityDescriptions": {
+          "partial": "Some table I/O or digest collectors were unavailable; attribution uses the remaining healthy source.",
+          "unavailable": "No persisted workload samples are available for this window yet.",
+          "permission_denied": "The diagnostic credential lacks privileges on performance_schema / pg_stat_user_tables.",
+          "unconfigured": "Database diagnostics target is not bound for workload attribution.",
+          "drift": "Bound target endpoint drifted; rebind the diagnostic target in settings to resume attribution.",
+          "unsupported": "Workload attribution is not supported on this engine or server version."
+        },
+        "counterResetTitle": "Statistics counter reset detected",
+        "counterResetDescription": "Cumulative counters reset inside this window (e.g. server restart or pg_stat_reset). Affected interval deltas were guarded against negative spikes.",
+        "redactedTitle": "Whole-instance SQL digests redacted",
+        "redactedDescription": "Scoped non-admin operators can inspect aggregate per-table metrics and write surges, while cross-schema SQL digest templates remain hidden.",
+        "binlogTitle": "Binlog analysis context ready",
+        "binlogProvider": "Provider: {provider}",
+        "binlogWindow": "Recommended window: {from} – {to}",
+        "binlogFocusTable": "Focus table: {table}",
+        "persistedOnlyTitle": "Persisted history mode",
+        "persistedOnlyDescription": "Live database probing is currently unavailable; live sample refresh is disabled."
+      },
+      "chart": {
+        "title": "Table Workload Timeline",
+        "ariaLabel": "Multi-table workload time series chart",
+        "dragHint": "Drag horizontally across the plot to zoom a custom time range. Click a table in the legend to solo it.",
+        "toggleLag": "Replication Lag Overlay",
+        "lagSeriesLabel": "Replication Lag",
+        "soloReset": "Show All ({count})",
+        "emptyTitle": "No workload curve data in this window",
+        "emptyDescription": "Try widening the window, clearing the table filter, or clicking Refresh Sample.",
+        "markerKinds": {
+          "alert": "Alert",
+          "incident": "Incident",
+          "change": "Change",
+          "rollout": "Rollout",
+          "maintenance": "Maintenance"
+        },
+        "openEvent": "Open event",
+        "closeMarker": "Close event details",
+        "counterResetDot": "Counter reset",
+        "timelineMarkersLabel": "Correlated events ({count})"
+      },
+      "table": {
+        "title": "Ranked Table Attribution",
+        "empty": "No table workload records match the current filters.",
+        "columns": {
+          "table": "Table",
+          "dominantOp": "Dominant Op",
+          "surgeRatio": "Surge",
+          "rowsAffected": "Rows Affected",
+          "qps": "QPS",
+          "latency": "Total Latency",
+          "rowsExamined": "Rows Examined",
+          "writeShare": "Write Share",
+          "source": "Source"
+        },
+        "surgeBadge": "{ratio}×",
+        "focusTable": "Filter table",
+        "expandDigests": "Toggle top normalized digests for {table}",
+        "sources": {
+          "table_io": "Table I/O",
+          "digest_ast": "Digest AST",
+          "hybrid": "Hybrid"
+        },
+        "digests": {
+          "title": "Top Normalized SQL Digests (Zero-PII Masked)",
+          "redacted": "SQL digest templates are redacted under scoped access.",
+          "empty": "No normalized SQL digests attributed to this table in the selected window.",
+          "writeTargetConfirmed": "Write target confirmed",
+          "writeTargetInferred": "Attributed digest",
+          "readOnlyJoinedLabel": "Read-only joined (excluded from write attribution):",
+          "stmtCount": "{count} stmts",
+          "rowsAffected": "{rows} rows affected",
+          "rowsExamined": "{rows} rows examined",
+          "latency": "Latency {ms}"
+        }
+      }
     },
     "insights": {
       "tabs": {
+        "workload": "Table Workload & Write Storm",
         "deadlocks": "Deadlocks",
         "slowDigests": "Slow Digests",
         "pgMaintenance": "Maintenance & Indexes",

@@ -9,7 +9,7 @@ export interface AgentBridgeInstallInfo {
   installPs1Path: string;
 }
 
-export const FALLBACK_RELEASE_TAG = "v1.20.2" as const;
+export const FALLBACK_RELEASE_TAG = "v1.21.0" as const;
 
 export const DEFAULT_AGENT_BRIDGE_INSTALL_INFO: AgentBridgeInstallInfo = {
   version: FALLBACK_RELEASE_TAG,

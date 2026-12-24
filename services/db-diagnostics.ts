@@ -16,6 +16,11 @@ import type {
   DBRemediationCreateRequest,
   DBRemediationListQuery,
   DBRemediationListResponse,
+  DBWorkloadAttributionResponse,
+  DBWorkloadMetric,
+  DBWorkloadOp,
+  DBWorkloadQueryParams,
+  DBWorkloadWindow,
   PGMaintenanceAdvisorResponse,
 } from "@/types/db-diagnostics";
 
@@ -68,6 +73,46 @@ export const dbDiagnosticsQueryKeys = {
     ["db-diagnostics", "target", resourceId] as const,
   pgMaintenanceAdvisor: (resourceId: number) =>
     ["db-diagnostics", "target", resourceId, "pg-maintenance-advisor"] as const,
+  workloadPrefix: (
+    resourceId: number,
+    targetGeneration?: number | null,
+  ) =>
+    targetGeneration !== undefined
+      ? ([
+          "db-diagnostics",
+          "target",
+          resourceId,
+          "workload",
+          targetGeneration ?? "unknown",
+        ] as const)
+      : (["db-diagnostics", "target", resourceId, "workload"] as const),
+  workload: (
+    resourceId: number,
+    params: {
+      targetGeneration?: number | null;
+      window: DBWorkloadWindow;
+      from?: string;
+      to?: string;
+      op: DBWorkloadOp;
+      metric: DBWorkloadMetric;
+      table?: string;
+      limit?: number;
+    },
+  ) =>
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "workload",
+      params.targetGeneration ?? "unknown",
+      params.window,
+      params.from ?? "",
+      params.to ?? "",
+      params.op,
+      params.metric,
+      params.table ?? "",
+      params.limit ?? 10,
+    ] as const,
 };
 
 export function listDBDiagnosticCredentials(
@@ -215,6 +260,46 @@ export function getDatabasePGMaintenanceAdvisor(
   const validId = assertPositiveSafeId(databaseId, "databaseId");
   return apiClient<PGMaintenanceAdvisorResponse>(
     `/databases/${validId}/pg-maintenance-advisor`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function getDatabaseWorkload(
+  resourceId: number,
+  params?: DBWorkloadQueryParams,
+  options?: RequestOptions,
+): Promise<DBWorkloadAttributionResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  const search = new URLSearchParams();
+  if (params?.window) {
+    search.set("window", params.window);
+  }
+  if (params?.window === "custom") {
+    if (params.from?.trim()) {
+      search.set("from", params.from.trim());
+    }
+    if (params.to?.trim()) {
+      search.set("to", params.to.trim());
+    }
+  }
+  if (params?.op) {
+    search.set("op", params.op);
+  }
+  if (params?.metric) {
+    search.set("metric", params.metric);
+  }
+  if (params?.table?.trim()) {
+    search.set("table", params.table.trim());
+  }
+  if (params?.limit !== undefined && Number.isInteger(params.limit)) {
+    search.set("limit", String(params.limit));
+  }
+  if (params?.refresh === true) {
+    search.set("refresh", "true");
+  }
+  const qs = search.toString();
+  return apiClient<DBWorkloadAttributionResponse>(
+    `/databases/${validId}/workload${qs ? `?${qs}` : ""}`,
     options?.signal ? { signal: options.signal } : undefined,
   );
 }

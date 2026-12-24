@@ -6,6 +6,8 @@ import type {
   CreateIncidentRequest,
   Incident,
   IncidentDetail,
+  IncidentForensicsCaptureResponse,
+  IncidentForensicsResponse,
   IncidentListParams,
   IncidentListResponse,
   IncidentPostmortemRequest,
@@ -233,6 +235,40 @@ export function promotePostmortemDraft(
     {
       method: "POST",
       body: JSON.stringify({}),
+    },
+  );
+}
+
+export function getIncidentForensics(
+  incidentId: number,
+  snapshotId?: number | null,
+  options?: { signal?: AbortSignal },
+): Promise<IncidentForensicsResponse> {
+  const params = new URLSearchParams();
+  if (
+    typeof snapshotId === "number" &&
+    Number.isSafeInteger(snapshotId) &&
+    snapshotId > 0
+  ) {
+    params.set("snapshotId", String(snapshotId));
+  }
+  const qs = params.toString();
+  const path = `/incidents/${incidentId}/forensics${qs ? `?${qs}` : ""}`;
+  return options?.signal
+    ? apiClient<IncidentForensicsResponse>(path, { signal: options.signal })
+    : apiClient<IncidentForensicsResponse>(path);
+}
+
+export function captureIncidentForensics(
+  incidentId: number,
+  options?: { signal?: AbortSignal },
+): Promise<IncidentForensicsCaptureResponse> {
+  return apiClient<IncidentForensicsCaptureResponse>(
+    `/incidents/${incidentId}/forensics/capture`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+      ...(options?.signal ? { signal: options.signal } : {}),
     },
   );
 }

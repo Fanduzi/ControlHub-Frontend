@@ -778,3 +778,188 @@ export function isHardTerminationAction(
     kind === "pg_terminate_backend"
   );
 }
+
+// ============================================================================
+// v1.21.0 — Cross-Engine Table Workload & Write-Storm / Lag Attribution
+// ============================================================================
+
+export type DBWorkloadPresetWindow = "15m" | "1h" | "6h" | "24h";
+
+export type DBWorkloadWindow = DBWorkloadPresetWindow | "custom";
+
+export const DB_WORKLOAD_PRESET_WINDOWS: readonly DBWorkloadPresetWindow[] = [
+  "15m",
+  "1h",
+  "6h",
+  "24h",
+];
+
+export type DBWorkloadOpFilter =
+  | "all"
+  | "write"
+  | "delete"
+  | "update"
+  | "insert"
+  | "select";
+
+export type DBWorkloadOp = DBWorkloadOpFilter;
+
+export type DBWorkloadObservedOp = "insert" | "update" | "delete" | "select";
+
+export const DB_WORKLOAD_OPS: readonly DBWorkloadOpFilter[] = [
+  "all",
+  "write",
+  "delete",
+  "update",
+  "insert",
+  "select",
+];
+
+export type DBWorkloadMetric =
+  | "rows_affected"
+  | "qps"
+  | "latency_ms"
+  | "rows_examined";
+
+export const DB_WORKLOAD_METRICS: readonly DBWorkloadMetric[] = [
+  "rows_affected",
+  "qps",
+  "latency_ms",
+  "rows_examined",
+];
+
+export type DBWorkloadCapabilityStatus =
+  | "available"
+  | "partial"
+  | "unavailable"
+  | "permission_denied"
+  | "unconfigured"
+  | "drift"
+  | "unsupported";
+
+export type DBWorkloadAttributionSource = "table_io" | "digest_ast" | "hybrid";
+
+export type DBWorkloadTimelineMarkerKind =
+  | "alert"
+  | "incident"
+  | "change"
+  | "rollout"
+  | "maintenance";
+
+export type DBWorkloadBinlogIntegration = {
+  configured: boolean;
+  provider: string | null;
+  recommendedFrom: string;
+  recommendedTo: string;
+  focusTable: string | null;
+};
+
+export type DBWorkloadPoint = {
+  capturedAt: string;
+  value: number;
+  rowsAffected: number;
+  qps: number;
+  latencyMs: number;
+  rowsExamined: number;
+  counterReset: boolean;
+};
+
+export type DBWorkloadSeries = {
+  tableKey: string;
+  databaseName: string;
+  tableName: string;
+  dominantOp: DBWorkloadObservedOp;
+  totalValue: number;
+  surgeRatio: number | null;
+  points: DBWorkloadPoint[];
+};
+
+export type DBWorkloadLagPoint = {
+  capturedAt: string;
+  maxLagMs: number | null;
+  status: string;
+};
+
+export type DBWorkloadTimelineMarker = {
+  id: string;
+  kind: DBWorkloadTimelineMarkerKind;
+  occurredAt: string;
+  title: string;
+  severity: string;
+  status: string;
+  href: string;
+};
+
+export type DBWorkloadTopDigest = {
+  digest: string;
+  digestText: string;
+  opType: DBWorkloadObservedOp;
+  stmtCount: number;
+  rowsAffected: number;
+  totalLatencyMs: number;
+  rowsExamined: number;
+  writeTargetConfirmed: boolean;
+  readOnlyJoinedTables: string[];
+};
+
+export type DBWorkloadTableRank = {
+  tableKey: string;
+  databaseName: string;
+  tableName: string;
+  dominantOp: DBWorkloadObservedOp;
+  rowsAffected: number;
+  qps: number;
+  totalLatencyMs: number;
+  rowsExamined: number;
+  writeSharePct: number;
+  surgeRatio: number | null;
+  attributionSource: DBWorkloadAttributionSource;
+  topDigests: DBWorkloadTopDigest[];
+};
+
+export type DBWorkloadLagCulprit = {
+  tableKey: string;
+  databaseName: string;
+  tableName: string;
+  dominantOp: DBWorkloadObservedOp;
+  rowsAffected: number;
+  writeSharePct: number;
+  surgeRatio: number | null;
+  reason: string;
+};
+
+export type DBWorkloadAttributionResponse = {
+  resourceId: number;
+  resourceName: string;
+  engine: string;
+  targetGeneration: number;
+  window: DBWorkloadWindow;
+  from: string;
+  to: string;
+  op: DBWorkloadOpFilter;
+  metric: DBWorkloadMetric;
+  capabilityStatus: DBWorkloadCapabilityStatus;
+  capabilityReason: string | null;
+  wholeInstanceRedacted: boolean;
+  counterResetDetected: boolean;
+  truncated?: boolean;
+  sampleCount: number;
+  latestCapturedAt: string | null;
+  binlogIntegration: DBWorkloadBinlogIntegration;
+  series: DBWorkloadSeries[];
+  replicationLagSeries: DBWorkloadLagPoint[];
+  timelineMarkers: DBWorkloadTimelineMarker[];
+  tables: DBWorkloadTableRank[];
+  replicationLagCulprits: DBWorkloadLagCulprit[];
+};
+
+export type DBWorkloadQueryParams = {
+  window?: DBWorkloadWindow;
+  from?: string;
+  to?: string;
+  op?: DBWorkloadOpFilter;
+  metric?: DBWorkloadMetric;
+  table?: string;
+  limit?: number;
+  refresh?: boolean;
+};

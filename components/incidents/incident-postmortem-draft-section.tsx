@@ -1,7 +1,7 @@
 "use client";
 
-import { type FormEvent, useState } from "react";
-import { FilePenLine, RefreshCw, Save, X } from "lucide-react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
+import { AlertTriangle, FilePenLine, RefreshCw, Save, X } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
@@ -18,17 +18,43 @@ import {
   promotePostmortemDraft,
   upsertPostmortemDraft,
 } from "@/services/incidents";
-import type { Incident, PostmortemDraft } from "@/types/incident";
+import type {
+  Incident,
+  PostmortemDraft,
+  PostmortemDraftPrefillPayload,
+} from "@/types/incident";
+
+export type IncidentPostmortemDraftExternalPrefill =
+  PostmortemDraftPrefillPayload & {
+    nonce: number;
+  };
 
 export type IncidentPostmortemDraftSectionProps = {
   incident: Incident;
   canMutate: boolean;
+  externalPrefill?: IncidentPostmortemDraftExternalPrefill | null;
+  onWritePendingChange?: (pending: boolean) => void;
   onPromoted: (updatedIncident: Incident) => void | Promise<void>;
 };
+
+type DraftEditorFields = {
+  summary: string;
+  rootCause: string;
+  actionItems: string;
+};
+
+function extractPreservableEvidence(value: unknown): unknown {
+  if (value !== null && typeof value === "object") {
+    return value;
+  }
+  return undefined;
+}
 
 export function IncidentPostmortemDraftSection({
   incident,
   canMutate,
+  externalPrefill = null,
+  onWritePendingChange,
   onPromoted,
 }: IncidentPostmortemDraftSectionProps) {
   const t = useTranslations("incidents.postmortemDraft");
@@ -43,42 +69,241 @@ export function IncidentPostmortemDraftSection({
   const [summary, setSummary] = useState("");
   const [rootCause, setRootCause] = useState("");
   const [actionItems, setActionItems] = useState("");
+  const [editorBaseline, setEditorBaseline] = useState<DraftEditorFields>({
+    summary: "",
+    rootCause: "",
+    actionItems: "",
+  });
+  const [pendingEvidence, setPendingEvidence] = useState<unknown>(undefined);
+  const [pendingPrefillConflict, setPendingPrefillConflict] =
+    useState<IncidentPostmortemDraftExternalPrefill | null>(null);
   const [saving, setSaving] = useState(false);
   const [promoting, setPromoting] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const prevIncidentIdRef = useRef(incident.id);
+  const lastPrefillNonceRef = useRef<number | null>(null);
+  const editorSessionEpochRef = useRef(0);
+  const draftReadEpochRef = useRef(0);
+  const checkAbortRef = useRef<AbortController | null>(null);
+  const isWritePendingRef = useRef(false);
+  const editorStateRef = useRef({
+    editorOpen,
+    summary,
+    rootCause,
+    actionItems,
+    editorBaseline,
+  });
+  editorStateRef.current = {
+    editorOpen,
+    summary,
+    rootCause,
+    actionItems,
+    editorBaseline,
+  };
+
+  const isWritePending = saving || promoting || discarding;
+
+  useEffect(() => {
+    onWritePendingChange?.(isWritePending);
+  }, [isWritePending, onWritePendingChange]);
+
+  useEffect(() => {
+    return () => {
+      draftReadEpochRef.current += 1;
+      checkAbortRef.current?.abort();
+      checkAbortRef.current = null;
+    };
+  }, []);
+
+  function invalidatePendingDraftCheck() {
+    draftReadEpochRef.current += 1;
+    if (checkAbortRef.current) {
+      checkAbortRef.current.abort();
+      checkAbortRef.current = null;
+    }
+    setChecking(false);
+  }
+
+  // Reset all private draft editor state when switching incidents to prevent cross-incident bleed.
+  useEffect(() => {
+    if (prevIncidentIdRef.current !== incident.id) {
+      prevIncidentIdRef.current = incident.id;
+      lastPrefillNonceRef.current = null;
+      editorSessionEpochRef.current += 1;
+      draftReadEpochRef.current += 1;
+      checkAbortRef.current?.abort();
+      checkAbortRef.current = null;
+      isWritePendingRef.current = false;
+      setDraft(null);
+      setCheckedEmpty(false);
+      setChecking(false);
+      setEditorOpen(false);
+      setSummary("");
+      setRootCause("");
+      setActionItems("");
+      setEditorBaseline({ summary: "", rootCause: "", actionItems: "" });
+      setPendingEvidence(undefined);
+      setPendingPrefillConflict(null);
+      setSaving(false);
+      setPromoting(false);
+      setDiscarding(false);
+      setFeedback(null);
+      setError(null);
+    }
+  }, [incident.id]);
+
+  // Apply explicit operator-triggered forensics prefill (strictly human-reviewed private draft).
+  useEffect(() => {
+    if (!canMutate || !externalPrefill) return;
+    if (externalPrefill.nonce === lastPrefillNonceRef.current) return;
+    lastPrefillNonceRef.current = externalPrefill.nonce;
+
+    // Never replace or open editor mid-write.
+    if (isWritePendingRef.current) {
+      setFeedback(t("feedback.prefillBlockedWhileSaving"));
+      return;
+    }
+
+    const cur = editorStateRef.current;
+    const hasDirtyEdits =
+      cur.editorOpen &&
+      (cur.summary !== cur.editorBaseline.summary ||
+        cur.rootCause !== cur.editorBaseline.rootCause ||
+        cur.actionItems !== cur.editorBaseline.actionItems);
+
+    if (hasDirtyEdits) {
+      setError(null);
+      setPendingPrefillConflict(externalPrefill);
+      return;
+    }
+
+    editorSessionEpochRef.current += 1;
+    setError(null);
+    setCheckedEmpty(false);
+    setPendingPrefillConflict(null);
+    setSummary(externalPrefill.summary);
+    setRootCause(externalPrefill.rootCause);
+    setActionItems(externalPrefill.actionItems);
+    setEditorBaseline({
+      summary: externalPrefill.summary,
+      rootCause: externalPrefill.rootCause,
+      actionItems: externalPrefill.actionItems,
+    });
+    setPendingEvidence(extractPreservableEvidence(externalPrefill.evidence));
+    setEditorOpen(true);
+    setFeedback(t("feedback.prefilledFromForensics"));
+  }, [canMutate, externalPrefill, t]);
+
+  function handleConfirmReplacePrefill() {
+    if (!pendingPrefillConflict || isWritePendingRef.current || isWritePending) {
+      return;
+    }
+    const prefill = pendingPrefillConflict;
+    editorSessionEpochRef.current += 1;
+    setError(null);
+    setCheckedEmpty(false);
+    setPendingPrefillConflict(null);
+    setSummary(prefill.summary);
+    setRootCause(prefill.rootCause);
+    setActionItems(prefill.actionItems);
+    setEditorBaseline({
+      summary: prefill.summary,
+      rootCause: prefill.rootCause,
+      actionItems: prefill.actionItems,
+    });
+    setPendingEvidence(extractPreservableEvidence(prefill.evidence));
+    setEditorOpen(true);
+    setFeedback(t("feedback.prefilledFromForensics"));
+  }
+
+  function handleKeepEdits() {
+    setPendingPrefillConflict(null);
+  }
+
   async function handleCheckDraft() {
+    checkAbortRef.current?.abort();
+    const controller = new AbortController();
+    checkAbortRef.current = controller;
+    draftReadEpochRef.current += 1;
+    const reqEpoch = draftReadEpochRef.current;
+    const reqIncidentId = incident.id;
     setChecking(true);
     setError(null);
     setFeedback(null);
     setCheckedEmpty(false);
     try {
-      const loaded = await getPostmortemDraft(incident.id);
+      const loaded = await getPostmortemDraft(reqIncidentId, {
+        signal: controller.signal,
+      });
+      if (
+        prevIncidentIdRef.current !== reqIncidentId ||
+        draftReadEpochRef.current !== reqEpoch ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setDraft(loaded);
       if (!loaded) {
         setCheckedEmpty(true);
       }
     } catch (err) {
+      if (
+        prevIncidentIdRef.current !== reqIncidentId ||
+        draftReadEpochRef.current !== reqEpoch ||
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setChecking(false);
+      if (
+        prevIncidentIdRef.current === reqIncidentId &&
+        draftReadEpochRef.current === reqEpoch
+      ) {
+        if (checkAbortRef.current === controller) {
+          checkAbortRef.current = null;
+        }
+        setChecking(false);
+      }
     }
   }
 
   function handleOpenEditor() {
+    editorSessionEpochRef.current += 1;
+    const initialSummary = draft?.summary ?? incident.postmortemSummary ?? "";
+    const initialRootCause =
+      draft?.rootCause ?? incident.postmortemRootCause ?? "";
+    const initialActionItems =
+      draft?.actionItems ?? incident.postmortemActionItems ?? "";
     setError(null);
     setFeedback(null);
     setCheckedEmpty(false);
-    setSummary(draft?.summary ?? incident.postmortemSummary ?? "");
-    setRootCause(draft?.rootCause ?? incident.postmortemRootCause ?? "");
-    setActionItems(draft?.actionItems ?? incident.postmortemActionItems ?? "");
+    setPendingPrefillConflict(null);
+    setSummary(initialSummary);
+    setRootCause(initialRootCause);
+    setActionItems(initialActionItems);
+    setEditorBaseline({
+      summary: initialSummary,
+      rootCause: initialRootCause,
+      actionItems: initialActionItems,
+    });
+    // Preserve loaded draft structured evidence (object or array) across ordinary edits.
+    setPendingEvidence(extractPreservableEvidence(draft?.evidence));
     setEditorOpen(true);
+  }
+
+  function handleCloseEditor() {
+    editorSessionEpochRef.current += 1;
+    setPendingPrefillConflict(null);
+    setEditorOpen(false);
   }
 
   async function handleSaveDraft(event: FormEvent<HTMLFormElement>) {
@@ -96,68 +321,110 @@ export function IncidentPostmortemDraftSection({
       return;
     }
 
+    const reqIncidentId = incident.id;
+    const saveEpoch = editorSessionEpochRef.current;
+    const evidencePayload = extractPreservableEvidence(pendingEvidence);
+
+    invalidatePendingDraftCheck();
+    isWritePendingRef.current = true;
     setSaving(true);
     try {
-      const saved = await upsertPostmortemDraft(incident.id, {
+      const saved = await upsertPostmortemDraft(reqIncidentId, {
         summary,
         rootCause,
         actionItems,
+        ...(evidencePayload !== undefined ? { evidence: evidencePayload } : {}),
       });
+      if (prevIncidentIdRef.current !== reqIncidentId) return;
       setDraft(saved);
-      setEditorOpen(false);
-      setFeedback(t("feedback.saved"));
+      // Only close the editor if no newer open/prefill session superseded this save.
+      if (editorSessionEpochRef.current === saveEpoch) {
+        setPendingEvidence(extractPreservableEvidence(saved.evidence));
+        setPendingPrefillConflict(null);
+        setEditorOpen(false);
+        setFeedback(t("feedback.saved"));
+      }
     } catch (err) {
+      if (prevIncidentIdRef.current !== reqIncidentId) return;
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setSaving(false);
+      if (prevIncidentIdRef.current === reqIncidentId) {
+        isWritePendingRef.current = false;
+        setSaving(false);
+      }
     }
   }
 
   async function handlePromote() {
     if (!canMutate) return;
+    const reqIncidentId = incident.id;
+    const opEpoch = editorSessionEpochRef.current;
+    invalidatePendingDraftCheck();
+    isWritePendingRef.current = true;
     setPromoting(true);
     setError(null);
     setFeedback(null);
     try {
-      const res = await promotePostmortemDraft(incident.id);
+      const res = await promotePostmortemDraft(reqIncidentId);
+      if (prevIncidentIdRef.current !== reqIncidentId) return;
       setDraft(res.draft);
-      setEditorOpen(false);
+      if (editorSessionEpochRef.current === opEpoch) {
+        setPendingPrefillConflict(null);
+        setEditorOpen(false);
+      }
       setFeedback(t("feedback.promoted"));
       await onPromoted(res.incident);
     } catch (err) {
+      if (prevIncidentIdRef.current !== reqIncidentId) return;
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setPromoting(false);
+      if (prevIncidentIdRef.current === reqIncidentId) {
+        isWritePendingRef.current = false;
+        setPromoting(false);
+      }
     }
   }
 
   async function handleDiscard() {
     if (!canMutate) return;
+    const reqIncidentId = incident.id;
+    const opEpoch = editorSessionEpochRef.current;
+    invalidatePendingDraftCheck();
+    isWritePendingRef.current = true;
     setDiscarding(true);
     setError(null);
     setFeedback(null);
     try {
-      await deletePostmortemDraft(incident.id);
+      await deletePostmortemDraft(reqIncidentId);
+      if (prevIncidentIdRef.current !== reqIncidentId) return;
       setDraft(null);
       setCheckedEmpty(false);
-      setEditorOpen(false);
+      if (editorSessionEpochRef.current === opEpoch) {
+        setPendingEvidence(undefined);
+        setPendingPrefillConflict(null);
+        setEditorOpen(false);
+      }
       setFeedback(t("feedback.discarded"));
     } catch (err) {
+      if (prevIncidentIdRef.current !== reqIncidentId) return;
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setDiscarding(false);
+      if (prevIncidentIdRef.current === reqIncidentId) {
+        isWritePendingRef.current = false;
+        setDiscarding(false);
+      }
     }
   }
 
@@ -201,7 +468,7 @@ export function IncidentPostmortemDraftSection({
               disabled={saving || promoting || discarding}
               data-testid="postmortem-draft-open-editor"
               onClick={() =>
-                editorOpen ? setEditorOpen(false) : handleOpenEditor()
+                editorOpen ? handleCloseEditor() : handleOpenEditor()
               }
             >
               {editorOpen ? (
@@ -290,6 +557,44 @@ export function IncidentPostmortemDraftSection({
         />
       ) : null}
 
+      {pendingPrefillConflict && canMutate ? (
+        <div
+          role="alert"
+          data-testid="postmortem-draft-prefill-conflict"
+          className="space-y-2 rounded-lg border border-amber-500/45 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-950 dark:text-amber-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <div className="space-y-0.5">
+              <p className="font-semibold">{t("conflict.title")}</p>
+              <p>{t("conflict.description")}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              disabled={isWritePending}
+              data-testid="postmortem-draft-keep-edits"
+              onClick={handleKeepEdits}
+            >
+              {t("conflict.keepButton")}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="default"
+              disabled={isWritePending}
+              data-testid="postmortem-draft-replace-confirm"
+              onClick={handleConfirmReplacePrefill}
+            >
+              {t("conflict.replaceButton")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
       {editorOpen && canMutate ? (
         <form
           data-testid="postmortem-draft-editor-form"
@@ -356,7 +661,7 @@ export function IncidentPostmortemDraftSection({
               variant="outline"
               size="sm"
               disabled={saving}
-              onClick={() => setEditorOpen(false)}
+              onClick={handleCloseEditor}
             >
               {t("cancelButton")}
             </Button>

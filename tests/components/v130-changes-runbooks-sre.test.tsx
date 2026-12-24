@@ -88,6 +88,19 @@ vi.mock("@/services/incidents", () => ({
   upsertPostmortemDraft: vi.fn(),
   deletePostmortemDraft: vi.fn(),
   promotePostmortemDraft: vi.fn(),
+  getIncidentForensics: vi.fn().mockResolvedValue({
+    incidentId: 0,
+    resourceId: null,
+    resourceName: null,
+    resourceType: null,
+    resourceRestricted: false,
+    wholeInstanceRedacted: false,
+    canManualCapture: false,
+    cooldownRemainingSec: 0,
+    latest: null,
+    history: [],
+  }),
+  captureIncidentForensics: vi.fn(),
 }));
 
 vi.mock("@/services/investigations", () => ({

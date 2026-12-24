@@ -52,6 +52,19 @@ vi.mock("@/services/blast-radius", () => ({
 
 vi.mock("@/services/incidents", () => ({
   getIncident: vi.fn(),
+  getIncidentForensics: vi.fn().mockResolvedValue({
+    incidentId: 0,
+    resourceId: null,
+    resourceName: null,
+    resourceType: null,
+    resourceRestricted: false,
+    wholeInstanceRedacted: false,
+    canManualCapture: false,
+    cooldownRemainingSec: 0,
+    latest: null,
+    history: [],
+  }),
+  captureIncidentForensics: vi.fn(),
 }));
 
 vi.mock("@/services/investigations", () => ({

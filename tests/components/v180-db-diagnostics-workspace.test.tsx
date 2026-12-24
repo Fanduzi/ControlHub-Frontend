@@ -29,6 +29,7 @@ vi.mock("@/services/db-diagnostics", async () => {
     getDatabaseDiagnosticsOverview: vi.fn(),
     getDatabaseDiagnosticsHistory: vi.fn(),
     getDatabasePGMaintenanceAdvisor: vi.fn(),
+    getDatabaseWorkload: vi.fn(),
     listDatabaseRemediations: vi.fn(),
     executeDatabaseRemediation: vi.fn(),
   };
@@ -76,6 +77,7 @@ import {
   getDatabaseDiagnosticsHistory,
   getDatabaseDiagnosticsOverview,
   getDatabasePGMaintenanceAdvisor,
+  getDatabaseWorkload,
   listDatabaseRemediations,
 } from "@/services/db-diagnostics";
 import { getResourceById } from "@/services/resources";
@@ -88,6 +90,7 @@ import type {
 const mockOverview = vi.mocked(getDatabaseDiagnosticsOverview);
 const mockHistory = vi.mocked(getDatabaseDiagnosticsHistory);
 const mockPGAdvisor = vi.mocked(getDatabasePGMaintenanceAdvisor);
+const mockWorkload = vi.mocked(getDatabaseWorkload);
 const mockRemediations = vi.mocked(listDatabaseRemediations);
 const mockExecuteRemediation = vi.mocked(executeDatabaseRemediation);
 
@@ -310,6 +313,35 @@ describe("v1.8.0 /databases/:id/diagnostics workspace", () => {
       loading: false,
       identity: { userId: 1, role: "admin", email: "admin@example.com" },
       features: {},
+    });
+    mockWorkload.mockResolvedValue({
+      resourceId: 10,
+      resourceName: "prod-mysql-01",
+      engine: "mysql",
+      targetGeneration: 3,
+      window: "1h",
+      from: "2026-12-13T09:00:00Z",
+      to: "2026-12-13T10:00:00Z",
+      op: "all",
+      metric: "rows_affected",
+      capabilityStatus: "available",
+      capabilityReason: null,
+      wholeInstanceRedacted: false,
+      counterResetDetected: false,
+      sampleCount: 0,
+      latestCapturedAt: null,
+      binlogIntegration: {
+        configured: false,
+        provider: null,
+        recommendedFrom: "2026-12-13T09:00:00Z",
+        recommendedTo: "2026-12-13T10:00:00Z",
+        focusTable: null,
+      },
+      series: [],
+      replicationLagSeries: [],
+      timelineMarkers: [],
+      tables: [],
+      replicationLagCulprits: [],
     });
     mockHistory.mockResolvedValue({
       resourceId: 10,
