@@ -963,3 +963,416 @@ export type DBWorkloadQueryParams = {
   limit?: number;
   refresh?: boolean;
 };
+
+// ============================================================================
+// v1.22.0 — Cross-Engine Database Health Profile, Governance & Table Lifecycle
+// ============================================================================
+
+export type DBHealthGrade = "A" | "B" | "C" | "D" | "F" | "unknown";
+
+export const DB_HEALTH_GRADES: readonly DBHealthGrade[] = [
+  "A",
+  "B",
+  "C",
+  "D",
+  "F",
+  "unknown",
+];
+
+export type DBHealthCapabilityStatus =
+  | "available"
+  | "partial"
+  | "unavailable"
+  | "permission_denied"
+  | "unconfigured"
+  | "drift"
+  | "unsupported";
+
+export type DBHealthDimensionKey =
+  | "schema_design"
+  | "index_hygiene"
+  | "storage_bloat"
+  | "capacity_runway"
+  | "runtime_stability";
+
+export const DB_HEALTH_DIMENSION_KEYS: readonly DBHealthDimensionKey[] = [
+  "schema_design",
+  "index_hygiene",
+  "storage_bloat",
+  "capacity_runway",
+  "runtime_stability",
+];
+
+export type DBHealthCheckStatus =
+  | "available"
+  | "partial"
+  | "unavailable"
+  | "permission_denied"
+  | "unsupported";
+
+export type DBHealthFindingCode =
+  | "missing_primary_key"
+  | "large_table"
+  | "table_bloat_fragmentation"
+  | "unused_index"
+  | "redundant_index"
+  | "auto_increment_saturation"
+  | "pg_xid_wraparound"
+  | "tidb_stale_stats"
+  | "tidb_mvcc_or_region_skew"
+  | "capacity_runway_risk"
+  | "replication_or_lock_instability";
+
+export type DBHealthFindingSeverity = "critical" | "warning" | "info";
+
+export type DBHealthActionKind =
+  | "draft_index_change"
+  | "draft_ddl_change"
+  | "open_pg_advisor"
+  | "inspect_workload"
+  | "inspect_lifecycle"
+  | "plan_archive_or_cleanup";
+
+export type DBHealthWorkloadTier = "hot" | "warm" | "cold";
+
+export type DBHealthScoringScopeKey =
+  | "default"
+  | "tier:production"
+  | "tier:staging"
+  | "tier:development"
+  | "tier:test"
+  | "engine:mysql"
+  | "engine:tidb"
+  | "engine:postgresql";
+
+export const DB_HEALTH_SCORING_SCOPE_KEYS: readonly DBHealthScoringScopeKey[] = [
+  "default",
+  "tier:production",
+  "tier:staging",
+  "tier:development",
+  "tier:test",
+  "engine:mysql",
+  "engine:tidb",
+  "engine:postgresql",
+];
+
+export type DBFleetHealthCounts = {
+  total: number;
+  gradeA: number;
+  gradeB: number;
+  gradeC: number;
+  gradeD: number;
+  gradeF: number;
+  unscored: number;
+};
+
+export type DBFleetHealthSummaryItem = {
+  resourceId: number;
+  resourceName: string;
+  engine: DBDiagEngine | string;
+  targetGeneration: number;
+  overallScore: number | null;
+  grade: DBHealthGrade;
+  scoreDelta24h: number | null;
+  criticalFindings: number;
+  warningFindings: number;
+  totalStorageBytes: number | null;
+  daysUntilCapacityThreshold: number | null;
+  capabilityStatus: DBHealthCapabilityStatus;
+  capturedAt: string | null;
+};
+
+export type DBFleetHealthSummaryResponse = {
+  generatedAt: string;
+  counts: DBFleetHealthCounts;
+  items: DBFleetHealthSummaryItem[];
+};
+
+export type DBFleetHealthSummaryQuery = {
+  environmentId?: number;
+  grade?: DBHealthGrade;
+};
+
+export type DBHealthDimensionScore = {
+  key: DBHealthDimensionKey;
+  score: number | null;
+  weight: number;
+  deduction: number;
+  status: DBHealthCheckStatus;
+  summary: string;
+};
+
+export type DBHealthCheckAvailability = {
+  checkKey: string;
+  status: DBHealthCheckStatus;
+  reason: string | null;
+};
+
+export type DBHealthFindingActionHint = {
+  kind: DBHealthActionKind;
+  label: string;
+  href: string;
+  lifecycleHref: string | null;
+  suggestedSql: string | null;
+};
+
+export type DBHealthFinding = {
+  id: string;
+  code: DBHealthFindingCode;
+  dimension: DBHealthDimensionKey;
+  severity: DBHealthFindingSeverity;
+  deduction: number;
+  databaseName: string;
+  tableName: string;
+  objectName: string | null;
+  title: string;
+  summary: string;
+  metrics: Record<string, unknown>;
+  actionHint: DBHealthFindingActionHint;
+};
+
+export type DBHealthCapacitySeriesPoint = {
+  capturedAt: string;
+  totalBytes: number;
+  dataBytes: number;
+  indexBytes: number;
+};
+
+export type DBHealthCapacityForecast = {
+  totalStorageBytes: number | null;
+  thresholdBytes: number;
+  estimatedDailyGrowthBytes: number | null;
+  daysUntilThreshold: number | null;
+  sampleCount: number;
+  status: DBHealthCheckStatus;
+  reason: string | null;
+  series: DBHealthCapacitySeriesPoint[];
+};
+
+export type DBHealthWorkloadTableItem = {
+  tableKey: string;
+  databaseName: string;
+  tableName: string;
+  tier: DBHealthWorkloadTier;
+  totalWrites24h: number;
+  totalReads24h: number;
+  writeRatioPct: number;
+  lifecycleHref: string;
+};
+
+export type DBHealthDiurnalHourBucket = {
+  hourUtc: number;
+  writeRows: number;
+  readRows: number;
+  sampleCount: number;
+};
+
+export type DBHealthWorkloadProfile = {
+  status: DBHealthCheckStatus;
+  hotTables: DBHealthWorkloadTableItem[];
+  coldTables: DBHealthWorkloadTableItem[];
+  diurnalUtcHours: DBHealthDiurnalHourBucket[];
+  peakHourUtc: number | null;
+  quietHourUtc: number | null;
+};
+
+export type DBHealthScoreHistoryPoint = {
+  capturedAt: string;
+  overallScore: number | null;
+  grade: DBHealthGrade;
+};
+
+export type DBHealthProfileResponse = {
+  resourceId: number;
+  resourceName: string;
+  engine: DBDiagEngine | string;
+  targetGeneration: number;
+  capturedAt: string | null;
+  capabilityStatus: DBHealthCapabilityStatus;
+  capabilityReason: string | null;
+  wholeInstanceRedacted: boolean;
+  overallScore: number | null;
+  grade: DBHealthGrade;
+  scoreDelta24h: number | null;
+  policyScopeKey: DBHealthScoringScopeKey;
+  policyVersion: number;
+  dimensions: DBHealthDimensionScore[];
+  checks: DBHealthCheckAvailability[];
+  findings: DBHealthFinding[];
+  capacityForecast: DBHealthCapacityForecast;
+  workloadProfile: DBHealthWorkloadProfile;
+  scoreHistory: DBHealthScoreHistoryPoint[];
+};
+
+export type DBHealthProfileQueryParams = {
+  refresh?: boolean;
+};
+
+export type DBHealthScoringWeights = {
+  schemaDesign: number;
+  indexHygiene: number;
+  storageBloat: number;
+  capacityRunway: number;
+  runtimeStability: number;
+};
+
+export type DBHealthScoringThresholds = {
+  largeTableGib: number;
+  bloatPctWarn: number;
+  bloatPctCrit: number;
+  autoIncPctWarn: number;
+  autoIncPctCrit: number;
+  unusedIndexMinMib: number;
+  capacityTargetGib: number;
+  runwayDaysWarn: number;
+  runwayDaysCrit: number;
+};
+
+export const DEFAULT_DB_HEALTH_SCORING_WEIGHTS: DBHealthScoringWeights = {
+  schemaDesign: 20,
+  indexHygiene: 20,
+  storageBloat: 20,
+  capacityRunway: 20,
+  runtimeStability: 20,
+};
+
+export const DEFAULT_DB_HEALTH_SCORING_THRESHOLDS: DBHealthScoringThresholds = {
+  largeTableGib: 50,
+  bloatPctWarn: 20,
+  bloatPctCrit: 40,
+  autoIncPctWarn: 70,
+  autoIncPctCrit: 85,
+  unusedIndexMinMib: 10,
+  capacityTargetGib: 100,
+  runwayDaysWarn: 60,
+  runwayDaysCrit: 14,
+};
+
+export type DBHealthScoringPolicy = {
+  id: number;
+  scopeKey: DBHealthScoringScopeKey;
+  weights: DBHealthScoringWeights;
+  thresholds: DBHealthScoringThresholds;
+  updatedByUserId: number | null;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DBHealthScoringPolicyTemplate = {
+  scopeKey: DBHealthScoringScopeKey;
+  weights: DBHealthScoringWeights;
+  thresholds: DBHealthScoringThresholds;
+};
+
+export type DBHealthScoringPoliciesResponse = {
+  items: DBHealthScoringPolicy[];
+  builtInDefault: DBHealthScoringPolicyTemplate;
+};
+
+export type DBHealthScoringPolicyUpsertRequest = {
+  weights: DBHealthScoringWeights;
+  thresholds: DBHealthScoringThresholds;
+  expectedVersion?: number;
+};
+
+export type DBTableLifecycleEventType =
+  | "schema_change"
+  | "sql_change"
+  | "sql_rollout"
+  | "maintenance_execution"
+  | "disclosure_policy";
+
+export const DB_TABLE_LIFECYCLE_EVENT_TYPES: readonly DBTableLifecycleEventType[] =
+  [
+    "schema_change",
+    "sql_change",
+    "sql_rollout",
+    "maintenance_execution",
+    "disclosure_policy",
+  ];
+
+export type DBTableLifecycleDiffLineKind = "context" | "added" | "removed";
+
+export type DBTableLifecycleDiffLine = {
+  kind: DBTableLifecycleDiffLineKind;
+  line: string;
+};
+
+export type DBTableLifecycleStoragePoint = {
+  capturedAt: string;
+  dataBytes: number;
+  indexBytes: number;
+  freeOrDeadBytes: number | null;
+  estimatedRows: number;
+  bloatRatioPct: number | null;
+};
+
+export type DBTableLifecycleStorageSummary = {
+  currentDataBytes: number | null;
+  currentIndexBytes: number | null;
+  currentFreeOrDeadBytes: number | null;
+  currentEstimatedRows: number | null;
+  currentBloatRatioPct: number | null;
+  estimatedDailyGrowthBytes: number | null;
+  series: DBTableLifecycleStoragePoint[];
+};
+
+export type DBTableLifecycleSchemaVersion = {
+  id: number;
+  versionNumber: number;
+  capturedAt: string;
+  canonicalDdlSha256: string;
+  canonicalDdl: string;
+  previousVersionNumber: number | null;
+  diffLines: DBTableLifecycleDiffLine[];
+  addedLines: number;
+  removedLines: number;
+};
+
+export type DBTableLifecycleEvent = {
+  id: string;
+  eventType: DBTableLifecycleEventType;
+  occurredAt: string;
+  title: string;
+  status: string;
+  actorLabel: string | null;
+  summary: string;
+  href: string | null;
+  schemaVersionNumber: number | null;
+};
+
+export type DBTableLifecycleUpstreamService = {
+  resourceId: number;
+  displayName: string | null;
+  resourceType: string | null;
+  environmentSlug: string | null;
+  owningTeamName: string | null;
+  hopDistance: number;
+  restricted: boolean;
+};
+
+export type DBTableLifecycleResponse = {
+  resourceId: number;
+  resourceName: string;
+  engine: DBDiagEngine | string;
+  targetGeneration: number;
+  databaseName: string;
+  tableName: string;
+  days: number;
+  capabilityStatus: DBHealthCapabilityStatus;
+  capabilityReason: string | null;
+  storageSummary: DBTableLifecycleStorageSummary;
+  schemaVersions: DBTableLifecycleSchemaVersion[];
+  events: DBTableLifecycleEvent[];
+  upstreamServices: DBTableLifecycleUpstreamService[];
+  upstreamServicesTruncated: boolean;
+};
+
+export type DBTableLifecycleQueryParams = {
+  database?: string;
+  table: string;
+  days?: number;
+  eventType?: DBTableLifecycleEventType | readonly DBTableLifecycleEventType[];
+  refresh?: boolean;
+};

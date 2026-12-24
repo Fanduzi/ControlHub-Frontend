@@ -25,6 +25,7 @@ import {
 } from "@/components/databases/schema-diff/sql-code-diff-view";
 import { TableRepairDdlPanel } from "@/components/databases/schema-diff/table-repair-ddl-panel";
 import { TableScopePicker } from "@/components/databases/schema-diff/table-scope-picker";
+import { buildTableLifecycleHref } from "@/components/db-diagnostics/db-health-utils";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Button } from "@/components/ui/button";
 import {
@@ -1584,6 +1585,21 @@ export function SchemaDiffWorkbench() {
                         targetLabel={targetLabel}
                         displayMode={displayMode}
                         onlyChanges={onlyChanges}
+                        lifecycleHref={buildTableLifecycleHref({
+                          targetId:
+                            activeTableDiff.status === "missing_in_target"
+                              ? diffResult.source.targetResourceId
+                              : diffResult.target.targetResourceId,
+                          database:
+                            activeTableDiff.status === "missing_in_target"
+                              ? diffResult.source.database
+                              : diffResult.target.database,
+                          schema:
+                            activeTableDiff.status === "missing_in_target"
+                              ? diffResult.source.schema
+                              : diffResult.target.schema,
+                          table: activeTableDiff.tableName,
+                        })}
                         onDisplayModeChange={setDisplayMode}
                         onOnlyChangesChange={setOnlyChanges}
                       />
@@ -1610,6 +1626,21 @@ export function SchemaDiffWorkbench() {
                         targetLabel={targetLabel}
                         displayMode={displayMode}
                         onlyChanges={onlyChanges}
+                        lifecycleHref={buildTableLifecycleHref({
+                          targetId:
+                            td.status === "missing_in_target"
+                              ? diffResult.source.targetResourceId
+                              : diffResult.target.targetResourceId,
+                          database:
+                            td.status === "missing_in_target"
+                              ? diffResult.source.database
+                              : diffResult.target.database,
+                          schema:
+                            td.status === "missing_in_target"
+                              ? diffResult.source.schema
+                              : diffResult.target.schema,
+                          table: td.tableName,
+                        })}
                         onDisplayModeChange={setDisplayMode}
                         onOnlyChangesChange={setOnlyChanges}
                       />

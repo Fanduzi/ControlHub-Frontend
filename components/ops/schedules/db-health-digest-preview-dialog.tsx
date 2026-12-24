@@ -4,18 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  ArrowDownRight,
   Check,
   CheckCircle2,
   Copy,
   Database,
+  ExternalLink,
   FileText,
   Flame,
+  Gauge,
+  HardDrive,
   Inbox,
   RefreshCw,
   ShieldAlert,
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
+import { formatBytes } from "@/components/db-diagnostics/db-diag-badges";
+import { healthGradeToneClass } from "@/components/db-diagnostics/db-health-utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +37,7 @@ import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
+import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
 import { getDBHealthDigestPreview } from "@/services/schedules";
 import type {
@@ -389,6 +396,236 @@ export function DBHealthDigestPreviewDialog({
                 </p>
               </div>
             </div>
+
+            {/* Fleet Health Profile Scores (v1.22.0 additive) */}
+            {digest.healthProfileSummary ? (
+              <section
+                data-testid="db-health-digest-profile-summary"
+                className="space-y-2.5 rounded-lg border border-border bg-muted/20 p-3.5"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                    <Gauge className="size-3.5 text-primary" aria-hidden />
+                    {t("digestPreview.healthProfile.title")}
+                  </h4>
+                  <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+                    {(
+                      [
+                        ["A", digest.healthProfileSummary.gradeA],
+                        ["B", digest.healthProfileSummary.gradeB],
+                        ["C", digest.healthProfileSummary.gradeC],
+                        ["D", digest.healthProfileSummary.gradeD],
+                        ["F", digest.healthProfileSummary.gradeF],
+                      ] as const
+                    ).map(([grade, count]) => (
+                      <Badge
+                        key={grade}
+                        variant="outline"
+                        data-testid={`digest-grade-chip-${grade}`}
+                        className={`text-[10px] tabular-nums ${healthGradeToneClass(grade)}`}
+                      >
+                        {t("digestPreview.healthProfile.gradeChip", {
+                          grade,
+                          count,
+                        })}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3">
+                  <div className="rounded-md border border-border bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("digestPreview.healthProfile.scoredTargets")}
+                    </p>
+                    <p
+                      data-testid="digest-health-scored-targets"
+                      className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground"
+                    >
+                      {digest.healthProfileSummary.scoredTargets}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("digestPreview.healthProfile.averageScore")}
+                    </p>
+                    <p
+                      data-testid="digest-health-average-score"
+                      className="mt-0.5 font-mono text-base font-semibold tabular-nums text-foreground"
+                    >
+                      {digest.healthProfileSummary.averageScore !== null
+                        ? Math.round(digest.healthProfileSummary.averageScore)
+                        : "—"}
+                    </p>
+                  </div>
+                  <div className="rounded-md border border-border bg-background px-3 py-2">
+                    <p className="text-[11px] text-muted-foreground">
+                      {t("digestPreview.healthProfile.degradedCount")}
+                    </p>
+                    <p
+                      data-testid="digest-health-degraded-count"
+                      className="mt-0.5 font-mono text-base font-semibold tabular-nums text-destructive"
+                    >
+                      {digest.healthProfileSummary.degradedCount}
+                    </p>
+                  </div>
+                </div>
+              </section>
+            ) : null}
+
+            {/* Top 24h Score Drops (v1.22.0 additive) */}
+            {digest.topScoreDrops && digest.topScoreDrops.length > 0 ? (
+              <section
+                data-testid="db-health-digest-score-drops"
+                className="space-y-2.5"
+              >
+                <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <ArrowDownRight
+                    className="size-3.5 text-destructive"
+                    aria-hidden
+                  />
+                  {t("digestPreview.scoreDrops.title")}
+                </h4>
+                <div className="divide-y divide-border rounded-lg border border-border bg-card">
+                  {digest.topScoreDrops.map((item) => (
+                    <div
+                      key={item.resourceId}
+                      data-testid={`digest-score-drop-${item.resourceId}`}
+                      className="flex flex-wrap items-center justify-between gap-2 p-3 text-xs"
+                    >
+                      <div className="space-y-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-semibold text-foreground">
+                            {item.resourceName}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] uppercase"
+                          >
+                            {item.engine}
+                          </Badge>
+                          {item.environmentSlug ? (
+                            <Badge variant="secondary" className="text-[10px]">
+                              {item.environmentSlug}
+                            </Badge>
+                          ) : null}
+                          <Badge
+                            variant="outline"
+                            className={`font-mono text-[10px] ${healthGradeToneClass(item.grade)}`}
+                          >
+                            {item.overallScore !== null
+                              ? `${item.overallScore} · ${item.grade}`
+                              : item.grade}
+                          </Badge>
+                        </div>
+                        {item.topFindingSummary ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {item.topFindingSummary}
+                          </p>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge
+                          variant="outline"
+                          className="border-destructive/40 bg-destructive/10 font-mono text-[11px] text-destructive tabular-nums"
+                        >
+                          {t("digestPreview.scoreDrops.delta24h", {
+                            delta: item.scoreDelta24h,
+                          })}
+                        </Badge>
+                        {item.criticalFindings > 0 ? (
+                          <Badge
+                            variant="outline"
+                            className="font-mono text-[10px] text-destructive"
+                          >
+                            {t("digestPreview.scoreDrops.criticalFindings", {
+                              count: item.criticalFindings,
+                            })}
+                          </Badge>
+                        ) : null}
+                        <Link
+                          href={`/databases/${item.resourceId}/diagnostics?tab=health`}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                        >
+                          {t("digestPreview.scoreDrops.inspectHealth")}
+                          <ExternalLink className="size-3" aria-hidden />
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
+
+            {/* Top Capacity Risks (v1.22.0 additive) */}
+            {digest.topCapacityRisks && digest.topCapacityRisks.length > 0 ? (
+              <section
+                data-testid="db-health-digest-capacity-risks"
+                className="space-y-2.5"
+              >
+                <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                  <HardDrive
+                    className="size-3.5 text-amber-600 dark:text-amber-400"
+                    aria-hidden
+                  />
+                  {t("digestPreview.capacityRisks.title")}
+                </h4>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {digest.topCapacityRisks.map((risk) => (
+                    <div
+                      key={risk.resourceId}
+                      data-testid={`digest-capacity-risk-${risk.resourceId}`}
+                      className="space-y-1.5 rounded-lg border border-border bg-card p-3 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-semibold text-foreground">
+                            {risk.resourceName}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className="text-[10px] uppercase"
+                          >
+                            {risk.engine}
+                          </Badge>
+                        </div>
+                        {risk.daysUntilThreshold !== null ? (
+                          <Badge
+                            variant="outline"
+                            className="border-amber-500/45 bg-amber-500/12 font-mono text-[11px] text-amber-800 tabular-nums dark:text-amber-300"
+                          >
+                            {t("digestPreview.capacityRisks.runwayDays", {
+                              days: risk.daysUntilThreshold,
+                            })}
+                          </Badge>
+                        ) : null}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-[11px] text-muted-foreground">
+                        <span>
+                          {t("digestPreview.capacityRisks.currentStorage", {
+                            size: formatBytes(risk.totalStorageBytes),
+                          })}
+                          {risk.estimatedDailyGrowthBytes !== null &&
+                          risk.estimatedDailyGrowthBytes > 0
+                            ? ` · ${t("digestPreview.capacityRisks.dailyGrowth", {
+                                growth: formatBytes(
+                                  risk.estimatedDailyGrowthBytes,
+                                ),
+                              })}`
+                            : ""}
+                        </span>
+                        <Link
+                          href={`/databases/${risk.resourceId}/diagnostics?tab=health`}
+                          className="inline-flex items-center gap-1 font-sans text-[11px] font-medium text-primary hover:underline"
+                        >
+                          {t("digestPreview.capacityRisks.inspectHealth")}
+                          <ExternalLink className="size-3" aria-hidden />
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ) : null}
 
             {/* Pending Approvals Breakdown */}
             <section

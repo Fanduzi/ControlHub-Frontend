@@ -42,6 +42,7 @@ import { ApiError } from "@/services/api-client";
 import {
   dbDiagnosticsQueryKeys,
   getDatabaseDiagnosticsOverview,
+  getDatabaseHealthProfile,
   getDatabaseWorkload,
 } from "@/services/db-diagnostics";
 import { getResourceById } from "@/services/resources";
@@ -66,6 +67,10 @@ import {
   DBDiagStatusBadge,
 } from "./db-diag-badges";
 import {
+  formatScoreDelta,
+  healthGradeToneClass,
+} from "./db-health-utils";
+import {
   DBDiagInsightsTabs,
   type DBDiagInsightsTabId,
 } from "./db-diag-insights-tabs";
@@ -78,6 +83,12 @@ import { validateCustomWorkloadRange } from "./db-workload-utils";
 const DBDiagWorkloadTab = lazy(() =>
   import("./db-diag-workload-tab").then((mod) => ({
     default: mod.DBDiagWorkloadTab,
+  })),
+);
+
+const DBDiagHealthTab = lazy(() =>
+  import("./db-diag-health-tab").then((mod) => ({
+    default: mod.DBDiagHealthTab,
   })),
 );
 
@@ -115,6 +126,7 @@ function canShowPersistedWorkloadOnOverviewError(err: unknown): boolean {
 }
 
 const VALID_DIAG_TABS: readonly DBDiagInsightsTabId[] = [
+  "health",
   "workload",
   "deadlocks",
   "slowDigests",
@@ -366,6 +378,35 @@ export function DatabaseDiagnosticsPage() {
   const confirmedTargetGeneration =
     !overviewQuery.isError && overview ? overview.targetGeneration : null;
 
+  const reboundNotifiedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    reboundNotifiedKeyRef.current = null;
+  }, [resourceId, confirmedTargetGeneration]);
+
+  const handleTargetGenerationChanged = useCallback(
+    (nextGeneration: number) => {
+      if (!validId || nextGeneration <= 0) return;
+      if (
+        confirmedTargetGeneration !== null &&
+        nextGeneration === confirmedTargetGeneration
+      ) {
+        return;
+      }
+      const key = `${resourceId}:${confirmedTargetGeneration ?? "none"}:${nextGeneration}`;
+      if (reboundNotifiedKeyRef.current === key) return;
+      reboundNotifiedKeyRef.current = key;
+      void queryClient.invalidateQueries({
+        queryKey: dbDiagnosticsQueryKeys.overview(resourceId),
+        exact: true,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["db-diagnostics", "fleet-health-summary"],
+        refetchType: "none",
+      });
+    },
+    [validId, resourceId, confirmedTargetGeneration, queryClient],
+  );
+
   // Once a confirmed target generation loads (including after a target rebind),
   // purge any unverified outage fallback ("unknown") workload cache so a future
   // outage can never display rows from a previous target binding.
@@ -374,6 +415,9 @@ export function DatabaseDiagnosticsPage() {
       queryClient.removeQueries({
         queryKey: dbDiagnosticsQueryKeys.workloadPrefix(resourceId, null),
       });
+      queryClient.removeQueries({
+        queryKey: dbDiagnosticsQueryKeys.healthProfilePrefix(resourceId, null),
+      });
     }
   }, [
     validId,
@@ -381,6 +425,48 @@ export function DatabaseDiagnosticsPage() {
     confirmedTargetGeneration,
     overviewQuery.dataUpdatedAt,
     queryClient,
+  ]);
+
+  // Best-effort health profile badge lookup; shares exact generation-scoped query key
+  // with DBDiagHealthTab so React Query deduplicates it cleanly.
+  const headerHealthQuery = useQuery({
+    queryKey: dbDiagnosticsQueryKeys.healthProfile(
+      validId ? resourceId : 0,
+      confirmedTargetGeneration,
+    ),
+    enabled: validId && confirmedTargetGeneration !== null,
+    queryFn: ({ signal }) =>
+      getDatabaseHealthProfile(resourceId, undefined, { signal }),
+    retry: false,
+  });
+
+  const headerHealthProfile =
+    !overviewQuery.isError &&
+    overview &&
+    headerHealthQuery.data &&
+    headerHealthQuery.data.resourceId === resourceId &&
+    (headerHealthQuery.data.targetGeneration === overview.targetGeneration ||
+      headerHealthQuery.data.targetGeneration === 0)
+      ? headerHealthQuery.data
+      : null;
+
+  useEffect(() => {
+    if (
+      !overviewQuery.isError &&
+      overview &&
+      headerHealthQuery.data &&
+      headerHealthQuery.data.resourceId === resourceId &&
+      headerHealthQuery.data.targetGeneration > 0 &&
+      headerHealthQuery.data.targetGeneration !== overview.targetGeneration
+    ) {
+      handleTargetGenerationChanged(headerHealthQuery.data.targetGeneration);
+    }
+  }, [
+    overviewQuery.isError,
+    overview,
+    headerHealthQuery.data,
+    resourceId,
+    handleTargetGenerationChanged,
   ]);
 
   // Best-effort persisted workload snapshot for Replication Lag Write-Storm Culprits;
@@ -610,9 +696,51 @@ export function DatabaseDiagnosticsPage() {
                     {t("viewPersistedWorkload")}
                   </Button>
                 ) : null}
+                {allowPersistedWorkloadFallback &&
+                parsedUrlState.tab !== "health" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="db-diag-open-persisted-health"
+                    onClick={() => handleTabChange("health")}
+                  >
+                    {t("viewPersistedHealth")}
+                  </Button>
+                ) : null}
               </div>
             </div>
           </DetailPanel>
+
+          {allowPersistedWorkloadFallback &&
+          parsedUrlState.tab === "health" ? (
+            <div data-testid="db-diag-persisted-health-panel">
+              <DetailPanel
+                title={t("persistedHealthTitle")}
+                description={t("persistedHealthDescription")}
+              >
+                <Suspense
+                  fallback={
+                    <div
+                      className="space-y-3"
+                      data-testid="health-tab-suspense"
+                    >
+                      <Skeleton className="h-32 w-full" />
+                      <Skeleton className="h-56 w-full" />
+                    </div>
+                  }
+                >
+                  <DBDiagHealthTab
+                    key={`${resourceId}:persisted`}
+                    resourceId={resourceId}
+                    engine={null}
+                    targetGeneration={null}
+                    persistedOnly
+                  />
+                </Suspense>
+              </DetailPanel>
+            </div>
+          ) : null}
 
           {allowPersistedWorkloadFallback &&
           parsedUrlState.tab === "workload" ? (
@@ -668,6 +796,36 @@ export function DatabaseDiagnosticsPage() {
                   status={overview.status}
                   testId="db-diag-overall-status"
                 />
+                {headerHealthProfile ? (
+                  <button
+                    type="button"
+                    data-testid="db-diag-header-health-badge"
+                    data-grade={headerHealthProfile.grade}
+                    onClick={() => {
+                      handleTabChange("health");
+                      insightsRef.current?.scrollIntoView?.({
+                        behavior: "smooth",
+                        block: "start",
+                      });
+                    }}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-xs font-semibold tabular-nums transition-opacity hover:opacity-85 ${healthGradeToneClass(headerHealthProfile.grade)}`}
+                  >
+                    <span>
+                      {headerHealthProfile.overallScore !== null &&
+                      headerHealthProfile.grade !== "unknown"
+                        ? t("headerHealthBadge", {
+                            score: headerHealthProfile.overallScore,
+                            grade: headerHealthProfile.grade,
+                          })
+                        : t("headerHealthUnscored")}
+                    </span>
+                    {formatScoreDelta(headerHealthProfile.scoreDelta24h) ? (
+                      <span className="text-[11px] opacity-85">
+                        ({formatScoreDelta(headerHealthProfile.scoreDelta24h)})
+                      </span>
+                    ) : null}
+                  </button>
+                ) : null}
                 <DBDiagFlavorBadge
                   flavor={overview.serverFlavor}
                   version={overview.serverVersion}
@@ -792,6 +950,7 @@ export function DatabaseDiagnosticsPage() {
               canDraftIndex={canSoftCancel}
               canHardTerminate={canHardTerminate}
               environmentTier={tierQuery.data ?? null}
+              onTargetGenerationChanged={handleTargetGenerationChanged}
               onRemediate={(targetSession, mode) =>
                 setRemediationState({
                   actorUserId,

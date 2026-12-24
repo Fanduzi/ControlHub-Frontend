@@ -67,16 +67,22 @@ export interface PendingSqlQueryBinding {
   schema?: string | null;
 }
 
-export type ChangeDraftSource = "ai" | "pg_advisor" | "query_workbench";
+export type ChangeDraftSource =
+  | "ai"
+  | "pg_advisor"
+  | "query_workbench"
+  | "health_profile";
 
 export interface PendingChangeDraftMeta {
   title?: string | null;
+  description?: string | null;
   source?: ChangeDraftSource | null;
   engine?: string | null;
   targetId?: number | null;
   database?: string | null;
   inventoryLabel?: string | null;
   schema?: string | null;
+  changeType?: "database_ddl" | "database_dml" | null;
   executionKind?: "managed_sql" | "manual" | null;
   executionMode?: SQLExecMode | null;
   repackTarget?: string | null;
@@ -154,11 +160,17 @@ function sanitizePendingChangeMeta(
     const trimmedTitle = candidate.title.trim().slice(0, 200);
     if (trimmedTitle) out.title = trimmedTitle;
   }
+  if (candidate.description !== undefined && candidate.description !== null) {
+    if (typeof candidate.description !== "string") return null;
+    const trimmedDesc = candidate.description.trim().slice(0, 2000);
+    if (trimmedDesc) out.description = trimmedDesc;
+  }
   if (candidate.source !== undefined && candidate.source !== null) {
     if (
       candidate.source !== "ai" &&
       candidate.source !== "pg_advisor" &&
-      candidate.source !== "query_workbench"
+      candidate.source !== "query_workbench" &&
+      candidate.source !== "health_profile"
     ) {
       return null;
     }
@@ -186,6 +198,15 @@ function sanitizePendingChangeMeta(
     if (typeof candidate.schema !== "string") return null;
     const trimmedSchema = candidate.schema.trim().slice(0, 128);
     if (trimmedSchema) out.schema = trimmedSchema;
+  }
+  if (candidate.changeType !== undefined && candidate.changeType !== null) {
+    if (
+      candidate.changeType !== "database_ddl" &&
+      candidate.changeType !== "database_dml"
+    ) {
+      return null;
+    }
+    out.changeType = candidate.changeType;
   }
   if (candidate.executionKind !== undefined && candidate.executionKind !== null) {
     if (

@@ -1,3 +1,4 @@
+import type { DBHealthGrade } from "@/types/db-diagnostics";
 import type { PageInfo } from "@/types/resource";
 
 export type ScheduledJobKind =
@@ -214,6 +215,38 @@ export interface DBHealthDigestPendingApprovals {
   totalPending: number;
 }
 
+export interface DBHealthDigestHealthProfileSummary {
+  scoredTargets: number;
+  averageScore: number | null;
+  gradeA: number;
+  gradeB: number;
+  gradeC: number;
+  gradeD: number;
+  gradeF: number;
+  degradedCount: number;
+}
+
+export interface DBHealthDigestScoreDropItem {
+  resourceId: number;
+  resourceName: string;
+  engine: string;
+  environmentSlug: string;
+  overallScore: number;
+  grade: DBHealthGrade;
+  scoreDelta24h: number;
+  criticalFindings: number;
+  topFindingSummary: string;
+}
+
+export interface DBHealthDigestCapacityRiskItem {
+  resourceId: number;
+  resourceName: string;
+  engine: string;
+  totalStorageBytes: number;
+  estimatedDailyGrowthBytes: number;
+  daysUntilThreshold: number;
+}
+
 export interface DBHealthDigestSummary {
   generatedAt: string;
   lookbackHours: number;
@@ -223,4 +256,7 @@ export interface DBHealthDigestSummary {
   pendingApprovals: DBHealthDigestPendingApprovals;
   openIncidentsCount: number;
   markdownPreview: string;
+  healthProfileSummary?: DBHealthDigestHealthProfileSummary;
+  topScoreDrops?: DBHealthDigestScoreDropItem[];
+  topCapacityRisks?: DBHealthDigestCapacityRiskItem[];
 }

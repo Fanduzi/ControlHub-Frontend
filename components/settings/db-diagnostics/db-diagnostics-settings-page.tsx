@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Shield, ShieldCheck } from "lucide-react";
+import { useSearchParams } from "react-router";
 import { useTranslations } from "use-intl";
 
 import { DetailPanel } from "@/components/blocks/detail-panel";
@@ -20,16 +21,47 @@ import {
 import { DBDiagCredentialsTab } from "./db-diag-credentials-tab";
 import { DBDiagTargetsTab } from "./db-diag-targets-tab";
 
-type SettingsTabId = "credentials" | "targets";
+const DBDiagScoringTab = lazy(() =>
+  import("./db-diag-scoring-tab").then((mod) => ({
+    default: mod.DBDiagScoringTab,
+  })),
+);
+
+type SettingsTabId = "credentials" | "targets" | "scoring";
+
+function parseSettingsTab(value: string | null): SettingsTabId {
+  if (value === "targets") return "targets";
+  if (value === "scoring") return "scoring";
+  return "credentials";
+}
 
 export function DBDiagnosticsSettingsPage() {
   const t = useTranslations("dbDiagnostics.settings");
   const tErrors = useTranslations("errors");
   const isAdmin = useAdminRole();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const urlTab = parseSettingsTab(searchParams.get("tab"));
 
-  const [activeTab, setActiveTab] = useState<SettingsTabId>("credentials");
+  const [activeTab, setActiveTab] = useState<SettingsTabId>(urlTab);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab(urlTab);
+  }, [urlTab]);
+
+  function handleSelectTab(nextTab: SettingsTabId) {
+    setActiveTab(nextTab);
+    const next = new URLSearchParams(searchParams.toString());
+    if (nextTab === "credentials") {
+      next.delete("tab");
+    } else {
+      next.set("tab", nextTab);
+    }
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+  }
 
   const credentialsQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.adminCredentials(),
@@ -155,7 +187,7 @@ export function DBDiagnosticsSettingsPage() {
         aria-label={t("title")}
         className="flex flex-wrap gap-2 border-b border-border pb-3"
       >
-        {(["credentials", "targets"] as const).map((tabId) => {
+        {(["credentials", "targets", "scoring"] as const).map((tabId) => {
           const selected = activeTab === tabId;
           return (
             <button
@@ -164,7 +196,7 @@ export function DBDiagnosticsSettingsPage() {
               role="tab"
               aria-selected={selected}
               data-testid={`db-diag-settings-tab-${tabId}`}
-              onClick={() => setActiveTab(tabId)}
+              onClick={() => handleSelectTab(tabId)}
               className={`rounded-md px-3.5 py-1.5 text-sm font-medium transition-colors ${
                 selected
                   ? "bg-primary text-primary-foreground"
@@ -191,7 +223,7 @@ export function DBDiagnosticsSettingsPage() {
             setBannerError(msg);
           }}
         />
-      ) : (
+      ) : activeTab === "targets" ? (
         <DBDiagTargetsTab
           targets={targets}
           credentials={credentials}
@@ -206,6 +238,26 @@ export function DBDiagnosticsSettingsPage() {
             setBannerError(msg);
           }}
         />
+      ) : (
+        <Suspense
+          fallback={
+            <div className="space-y-4" data-testid="scoring-tab-suspense">
+              <Skeleton className="h-24 w-full rounded-xl" />
+              <Skeleton className="h-56 w-full rounded-xl" />
+            </div>
+          }
+        >
+          <DBDiagScoringTab
+            onFeedback={(msg) => {
+              setBannerError(null);
+              setFeedback(msg);
+            }}
+            onError={(msg) => {
+              setFeedback(null);
+              setBannerError(msg);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

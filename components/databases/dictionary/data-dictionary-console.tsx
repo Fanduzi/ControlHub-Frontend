@@ -19,6 +19,7 @@ import {
   Database,
   ExternalLink,
   GitFork,
+  History,
   Loader2,
   Lock,
   Plus,
@@ -89,8 +90,12 @@ const LazyDatabaseERCanvas = lazy(() => import("./database-er-canvas"));
 const LazyDataDictionaryPiiTab = lazy(
   () => import("./data-dictionary-pii-tab"),
 );
+const LazyDataDictionaryLifecyclePanel = lazy(
+  () => import("./data-dictionary-lifecycle-panel"),
+);
 
 type DictionaryTab = "search" | "er" | "pii";
+type InspectorPanelTab = "overview" | "lifecycle";
 
 type TargetResolutionStatus =
   | "idle"
@@ -339,8 +344,12 @@ export function DataDictionaryConsole() {
   const urlSchema = searchParams.get("schema")?.trim() ?? "";
   const urlTable = searchParams.get("table")?.trim() ?? "";
   const urlColumn = searchParams.get("column")?.trim() ?? "";
+  const urlPanel: InspectorPanelTab =
+    searchParams.get("panel") === "lifecycle" ? "lifecycle" : "overview";
 
   const [activeTab, setActiveTab] = useState<DictionaryTab>(urlTab);
+  const [inspectorPanel, setInspectorPanel] =
+    useState<InspectorPanelTab>(urlPanel);
 
   // Favorites state
   const [favorites, setFavorites] = useState<FavoriteTable[]>([]);
@@ -542,6 +551,36 @@ export function DataDictionaryConsole() {
   }, [targets]);
   const targetByIdRef = useRef(targetById);
   targetByIdRef.current = targetById;
+
+  // Enrich deep-linked selection once async target discovery completes so engine,
+  // environment, and display name stay accurate after cold mount.
+  useEffect(() => {
+    setSelectedItem((prev) => {
+      if (!prev) return prev;
+      const target = targetById.get(prev.targetId);
+      if (!target) return prev;
+      const nextEngine = prev.engine || target.connectionContext.engine || "";
+      const nextEnvironment =
+        prev.environment || target.connectionContext.environment || "";
+      const nextDisplayName =
+        prev.displayName === `#${prev.targetId}` && target.displayName
+          ? target.displayName
+          : prev.displayName;
+      if (
+        nextEngine === prev.engine &&
+        nextEnvironment === prev.environment &&
+        nextDisplayName === prev.displayName
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        engine: nextEngine,
+        environment: nextEnvironment,
+        displayName: nextDisplayName,
+      };
+    });
+  }, [targetById]);
 
   const activeErTarget = useMemo(
     () => (erTargetId > 0 ? targetById.get(erTargetId) : undefined),
@@ -1139,8 +1178,9 @@ export function DataDictionaryConsole() {
 
     // Tab === "search"
     setPiiPinnedTargetId(null);
+    setInspectorPanel(urlPanel);
     const desiredSelection =
-      urlTargetId && urlDatabase && urlTable
+      urlTargetId && (urlDatabase || urlSchema) && urlTable
         ? {
             targetId: urlTargetId,
             database: urlDatabase,
@@ -1229,6 +1269,7 @@ export function DataDictionaryConsole() {
     urlSchema,
     urlTable,
     urlColumn,
+    urlPanel,
     clearSelectedItem,
     executeSearch,
     selectDictionaryItem,
@@ -3277,8 +3318,72 @@ export function DataDictionaryConsole() {
                       {t("search.viewInEr")}
                     </Button>
                   </div>
+
+                  {/* Inspector Sub-Tab Toggle: Overview & Notes | Lifecycle Timeline */}
+                  <div
+                    role="tablist"
+                    aria-label={t("inspector.title")}
+                    data-testid="dictionary-inspector-tabs"
+                    className="grid grid-cols-2 gap-1 rounded-lg border border-border bg-muted/40 p-1 pt-1"
+                  >
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={inspectorPanel === "overview"}
+                      data-testid="dictionary-inspector-tab-overview"
+                      onClick={() => setInspectorPanel("overview")}
+                      className={cn(
+                        "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                        inspectorPanel === "overview"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <BookMarked className="size-3.5" aria-hidden />
+                      {t("inspector.tabs.overview")}
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={inspectorPanel === "lifecycle"}
+                      data-testid="dictionary-inspector-tab-lifecycle"
+                      onClick={() => setInspectorPanel("lifecycle")}
+                      className={cn(
+                        "inline-flex cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
+                        inspectorPanel === "lifecycle"
+                          ? "bg-background text-foreground shadow-xs"
+                          : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      <History className="size-3.5" aria-hidden />
+                      {t("inspector.tabs.lifecycle")}
+                    </button>
+                  </div>
                 </div>
 
+                {inspectorPanel === "lifecycle" ? (
+                  <Suspense
+                    fallback={
+                      <div
+                        data-testid="dictionary-lifecycle-suspense"
+                        className="flex items-center gap-2 py-6 text-xs text-muted-foreground"
+                      >
+                        <Loader2 className="size-3.5 animate-spin" aria-hidden />
+                        {t("inspector.loadingNote")}
+                      </div>
+                    }
+                  >
+                    <LazyDataDictionaryLifecyclePanel
+                      key={`${selectedItem.targetId}:${selectedItem.database}:${selectedItem.schema}:${selectedItem.table}`}
+                      resourceId={selectedItem.targetId}
+                      database={selectedItem.database}
+                      schema={selectedItem.schema}
+                      table={selectedItem.table}
+                      engine={selectedItem.engine}
+                    />
+                  </Suspense>
+                ) : (
+                  <>
                 {selectedItem.comment ? (
                   <div className="rounded-lg border border-border/70 bg-muted/30 p-2.5 text-xs">
                     <p className="font-medium text-muted-foreground">
@@ -3574,6 +3679,8 @@ export function DataDictionaryConsole() {
                       </p>
                     ) : null}
                   </div>
+                )}
+                  </>
                 )}
               </div>
             )}

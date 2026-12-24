@@ -12,10 +12,20 @@ import type {
   DBDiagTargetCreateRequest,
   DBDiagTargetListResponse,
   DBDiagTargetUpdateRequest,
+  DBFleetHealthSummaryQuery,
+  DBFleetHealthSummaryResponse,
+  DBHealthProfileQueryParams,
+  DBHealthProfileResponse,
+  DBHealthScoringPoliciesResponse,
+  DBHealthScoringPolicy,
+  DBHealthScoringPolicyUpsertRequest,
+  DBHealthScoringScopeKey,
   DBRemediationAction,
   DBRemediationCreateRequest,
   DBRemediationListQuery,
   DBRemediationListResponse,
+  DBTableLifecycleQueryParams,
+  DBTableLifecycleResponse,
   DBWorkloadAttributionResponse,
   DBWorkloadMetric,
   DBWorkloadOp,
@@ -56,8 +66,67 @@ function buildPaginationQuery(
 export const dbDiagnosticsQueryKeys = {
   adminCredentials: () => ["db-diagnostics", "admin", "credentials"] as const,
   adminTargets: () => ["db-diagnostics", "admin", "targets"] as const,
+  adminScoringPolicies: () =>
+    ["db-diagnostics", "admin", "scoring-policies"] as const,
+  fleetHealthSummary: (environmentId?: number | null) =>
+    ["db-diagnostics", "fleet-health-summary", environmentId ?? "all"] as const,
   overview: (resourceId: number) =>
     ["db-diagnostics", "target", resourceId, "overview"] as const,
+  healthProfilePrefix: (
+    resourceId: number,
+    targetGeneration?: number | null,
+  ) =>
+    targetGeneration !== undefined
+      ? ([
+          "db-diagnostics",
+          "target",
+          resourceId,
+          "health-profile",
+          targetGeneration ?? "unknown",
+        ] as const)
+      : (["db-diagnostics", "target", resourceId, "health-profile"] as const),
+  healthProfile: (resourceId: number, targetGeneration?: number | null) =>
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "health-profile",
+      targetGeneration ?? "unknown",
+    ] as const,
+  tableLifecycleResourcePrefix: (resourceId: number) =>
+    ["db-diagnostics", "target", resourceId, "table-lifecycle"] as const,
+  tableLifecyclePrefix: (
+    resourceId: number,
+    database?: string,
+    table?: string,
+  ) =>
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "table-lifecycle",
+      database ?? "",
+      table ?? "",
+    ] as const,
+  tableLifecycle: (
+    resourceId: number,
+    params: {
+      database?: string;
+      table: string;
+      days?: number;
+      eventType?: string;
+    },
+  ) =>
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "table-lifecycle",
+      params.database ?? "",
+      params.table,
+      params.days ?? 30,
+      params.eventType ?? "all",
+    ] as const,
   history: (resourceId: number, page: number, pageSize: number) =>
     ["db-diagnostics", "target", resourceId, "history", page, pageSize] as const,
   remediations: (resourceId: number, page: number, pageSize: number) =>
@@ -301,5 +370,124 @@ export function getDatabaseWorkload(
   return apiClient<DBWorkloadAttributionResponse>(
     `/databases/${validId}/workload${qs ? `?${qs}` : ""}`,
     options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function getDatabaseFleetHealthSummary(
+  params?: DBFleetHealthSummaryQuery,
+  options?: RequestOptions,
+): Promise<DBFleetHealthSummaryResponse> {
+  const search = new URLSearchParams();
+  if (params?.environmentId !== undefined) {
+    const validEnvId = assertPositiveSafeId(
+      params.environmentId,
+      "environmentId",
+    );
+    search.set("environmentId", String(validEnvId));
+  }
+  if (params?.grade) {
+    search.set("grade", params.grade);
+  }
+  const qs = search.toString();
+  return apiClient<DBFleetHealthSummaryResponse>(
+    `/databases/health-summary${qs ? `?${qs}` : ""}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function getDatabaseHealthProfile(
+  resourceId: number,
+  params?: DBHealthProfileQueryParams,
+  options?: RequestOptions,
+): Promise<DBHealthProfileResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  const qs = params?.refresh === true ? "?refresh=true" : "";
+  return apiClient<DBHealthProfileResponse>(
+    `/databases/${validId}/health-profile${qs}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function getDatabaseTableLifecycle(
+  resourceId: number,
+  params: DBTableLifecycleQueryParams,
+  options?: RequestOptions,
+): Promise<DBTableLifecycleResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  const trimmedTable = (params?.table ?? "").trim();
+  if (!trimmedTable) {
+    throw new Error("table must be a non-empty string");
+  }
+  const search = new URLSearchParams();
+  if (params.database?.trim()) {
+    search.set("database", params.database.trim());
+  }
+  search.set("table", trimmedTable);
+  if (params.days !== undefined) {
+    if (!Number.isInteger(params.days) || params.days < 1 || params.days > 90) {
+      throw new Error("days must be an integer between 1 and 90");
+    }
+    search.set("days", String(params.days));
+  }
+  if (params.eventType !== undefined) {
+    const list =
+      typeof params.eventType === "string"
+        ? [params.eventType.trim()].filter(Boolean)
+        : params.eventType.map((item) => item.trim()).filter(Boolean);
+    if (list.length > 0) {
+      search.set("eventType", list.join(","));
+    }
+  }
+  if (params.refresh === true) {
+    search.set("refresh", "true");
+  }
+  return apiClient<DBTableLifecycleResponse>(
+    `/databases/${validId}/tables/lifecycle?${search.toString()}`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function listDBHealthScoringPolicies(
+  options?: RequestOptions,
+): Promise<DBHealthScoringPoliciesResponse> {
+  return apiClient<DBHealthScoringPoliciesResponse>(
+    "/admin/db-health-scoring-policies",
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function upsertDBHealthScoringPolicy(
+  scopeKey: DBHealthScoringScopeKey,
+  payload: DBHealthScoringPolicyUpsertRequest,
+  options?: RequestOptions,
+): Promise<DBHealthScoringPolicy> {
+  const trimmedScope = scopeKey.trim();
+  if (!trimmedScope) {
+    throw new Error("scopeKey must be a non-empty string");
+  }
+  return apiClient<DBHealthScoringPolicy>(
+    `/admin/db-health-scoring-policies/${encodeURIComponent(trimmedScope)}`,
+    {
+      method: "PUT",
+      body: JSON.stringify(payload),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
+  );
+}
+
+export function deleteDBHealthScoringPolicy(
+  scopeKey: DBHealthScoringScopeKey,
+  options?: RequestOptions,
+): Promise<void> {
+  const trimmedScope = scopeKey.trim();
+  if (!trimmedScope) {
+    throw new Error("scopeKey must be a non-empty string");
+  }
+  return apiClient<void>(
+    `/admin/db-health-scoring-policies/${encodeURIComponent(trimmedScope)}`,
+    {
+      method: "DELETE",
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
   );
 }

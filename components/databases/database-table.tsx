@@ -44,13 +44,27 @@ import type { PageInfo } from "@/types/resource";
 import type { ResourceListViewModel } from "@/types/view-models";
 
 import { ResourceDetailSheetLoader } from "@/components/resources/resource-detail-sheet-loader";
+import {
+  formatScoreDelta,
+  healthGradeToneClass,
+  healthItemMatchesGradeBucket,
+  isDBHealthGradeBucket,
+  type DBHealthGradeBucket,
+} from "@/components/db-diagnostics/db-health-utils";
 import Link from "@/lib/link";
-import { isSupportedDBDiagEngine } from "@/types/db-diagnostics";
-import { Activity, ChevronRight } from "lucide-react";
+import {
+  isSupportedDBDiagEngine,
+  type DBFleetHealthSummaryItem,
+} from "@/types/db-diagnostics";
+import { Activity, ArrowDownRight, ArrowUpRight, ChevronRight } from "lucide-react";
 
 type DatabaseTableProps = {
   resources: ResourceListViewModel[];
   pageInfo?: PageInfo;
+  healthSummaryByResourceId?:
+    | ReadonlyMap<number, DBFleetHealthSummaryItem>
+    | Record<number, DBFleetHealthSummaryItem>;
+  healthGradeFilter?: DBHealthGradeBucket;
 };
 
 type TreeRow = ResourceListViewModel & {
@@ -153,6 +167,8 @@ function updateMultiSelectParams(
 export function DatabaseTable({
   resources,
   pageInfo,
+  healthSummaryByResourceId,
+  healthGradeFilter,
 }: DatabaseTableProps) {
   const t = useTranslations();
 
@@ -195,7 +211,31 @@ export function DatabaseTable({
   const sortParam = searchParams.get("databaseSort");
   const signalSort: DatabaseSignalSort =
     sortParam === "name" || sortParam === "updated" ? sortParam : "abnormal_first";
-  const hasActiveFilters = urlSearchQuery.length > 0 || selectedEngines.length > 0 || signalFilter !== "all";
+  const urlHealthGradeParam = searchParams.get("healthGrade");
+  const activeHealthGradeFilter: DBHealthGradeBucket =
+    healthGradeFilter ??
+    (isDBHealthGradeBucket(urlHealthGradeParam) ? urlHealthGradeParam : "all");
+  const isHealthGradeFilterApplied =
+    activeHealthGradeFilter !== "all" &&
+    healthSummaryByResourceId !== undefined;
+  const hasActiveFilters =
+    urlSearchQuery.length > 0 ||
+    selectedEngines.length > 0 ||
+    signalFilter !== "all" ||
+    isHealthGradeFilterApplied;
+
+  const lookupHealthItem = useCallback(
+    (resourceId: number): DBFleetHealthSummaryItem | undefined => {
+      if (!healthSummaryByResourceId) return undefined;
+      if (healthSummaryByResourceId instanceof Map) {
+        return healthSummaryByResourceId.get(resourceId);
+      }
+      return (healthSummaryByResourceId as Record<number, DBFleetHealthSummaryItem>)[
+        resourceId
+      ];
+    },
+    [healthSummaryByResourceId],
+  );
 
   const fullTree = useMemo(() => buildTree(resources), [resources]);
 
@@ -233,8 +273,44 @@ export function DatabaseTable({
       });
     }
 
+    if (isHealthGradeFilterApplied) {
+      tree = tree.reduce<TreeRow[]>((acc, row) => {
+        if (row.resourceType === "database_cluster") {
+          const matchingChildren = (row.subRows ?? []).filter((child) =>
+            healthItemMatchesGradeBucket(
+              lookupHealthItem(child.id),
+              activeHealthGradeFilter,
+            ),
+          );
+          if (matchingChildren.length > 0) {
+            acc.push({ ...row, subRows: matchingChildren });
+          }
+          return acc;
+        }
+        if (row.resourceType !== "database_instance") {
+          return acc;
+        }
+        if (
+          healthItemMatchesGradeBucket(
+            lookupHealthItem(row.id),
+            activeHealthGradeFilter,
+          )
+        ) {
+          acc.push(row);
+        }
+        return acc;
+      }, []);
+    }
+
     return sortDatabaseRowsBySignal(tree, signalSort);
-  }, [preSignalTree, signalFilter, signalSort]);
+  }, [
+    preSignalTree,
+    signalFilter,
+    signalSort,
+    isHealthGradeFilterApplied,
+    activeHealthGradeFilter,
+    lookupHealthItem,
+  ]);
 
   const { pagedTree, totalPages, safePage } = useMemo(
     () => paginateTree(filteredTree, page, clustersPerPage),
@@ -491,6 +567,105 @@ export function DatabaseTable({
         );
       },
     }),
+    columnHelper.display({
+      id: "healthScore",
+      header: t("tables.databases.healthScore"),
+      cell: ({ row }) => {
+        if (
+          row.original.resourceType !== "database_instance" ||
+          row.original.isArchived
+        ) {
+          return (
+            <span className="font-mono text-xs text-muted-foreground">—</span>
+          );
+        }
+        const item = lookupHealthItem(row.original.id);
+        const supported = isSupportedDBDiagEngine(row.original.resourceSubtype);
+        const hasScore =
+          item !== undefined &&
+          item.overallScore !== null &&
+          item.grade !== "unknown";
+
+        if (!hasScore) {
+          if (!supported && !item) {
+            return (
+              <span className="font-mono text-xs text-muted-foreground">—</span>
+            );
+          }
+          return (
+            <Link
+              href={`/databases/${row.original.id}/diagnostics?tab=health`}
+              data-testid={`database-row-health-${row.original.id}`}
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground hover:bg-muted"
+            >
+              —
+            </Link>
+          );
+        }
+
+        const deltaText = formatScoreDelta(item.scoreDelta24h);
+        const tooltipParts = [
+          t("tables.databases.healthScoreTooltip", {
+            score: item.overallScore as number,
+            grade: item.grade,
+            critical: item.criticalFindings,
+            warning: item.warningFindings,
+          }),
+        ];
+        if (deltaText) {
+          tooltipParts.push(
+            t("tables.databases.healthDeltaTooltip", { delta: deltaText }),
+          );
+        }
+        if (item.daysUntilCapacityThreshold !== null) {
+          tooltipParts.push(
+            t("tables.databases.healthRunwayTooltip", {
+              days: item.daysUntilCapacityThreshold,
+            }),
+          );
+        }
+
+        return (
+          <Link
+            href={`/databases/${row.original.id}/diagnostics?tab=health`}
+            data-testid={`database-row-health-${row.original.id}`}
+            data-grade={item.grade}
+            title={tooltipParts.join(" · ")}
+            onClick={(e) => e.stopPropagation()}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <span
+              className={cn(
+                "inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-xs font-semibold tabular-nums transition-opacity hover:opacity-85",
+                healthGradeToneClass(item.grade),
+              )}
+            >
+              {item.overallScore} · {item.grade}
+            </span>
+            {deltaText ? (
+              <span
+                className={cn(
+                  "inline-flex items-center font-mono text-[11px] tabular-nums",
+                  (item.scoreDelta24h ?? 0) > 0
+                    ? "text-emerald-600 dark:text-emerald-400"
+                    : (item.scoreDelta24h ?? 0) < 0
+                      ? "text-rose-600 dark:text-rose-400"
+                      : "text-muted-foreground",
+                )}
+              >
+                {(item.scoreDelta24h ?? 0) > 0 ? (
+                  <ArrowUpRight className="size-3" aria-hidden />
+                ) : (item.scoreDelta24h ?? 0) < 0 ? (
+                  <ArrowDownRight className="size-3" aria-hidden />
+                ) : null}
+                {deltaText}
+              </span>
+            ) : null}
+          </Link>
+        );
+      },
+    }),
     columnHelper.accessor("environmentName", {
       header: t("common.fields.environment"),
       cell: (info) => (
@@ -546,7 +721,7 @@ export function DatabaseTable({
         </span>
       ),
     }),
-  ], [locale, t]);
+  ], [locale, t, lookupHealthItem]);
 
   const table = useReactTable({
     data: tableData,
