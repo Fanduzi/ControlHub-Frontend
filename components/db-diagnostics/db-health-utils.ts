@@ -33,8 +33,11 @@ export function healthItemMatchesGradeBucket(
   bucket: DBHealthGradeBucket,
 ): boolean {
   if (bucket === "all") return true;
+  // Distinguish an explicit diagnostic target with grade "unknown" / null score
+  // from resources absent from the diagnostic fleet (e.g. Redis, MongoDB, unbound DBs).
+  if (!item) return false;
   const grade: DBHealthGrade =
-    item && item.overallScore !== null ? item.grade : "unknown";
+    item.overallScore !== null ? item.grade : "unknown";
   switch (bucket) {
     case "ab":
       return grade === "A" || grade === "B";

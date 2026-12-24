@@ -93,6 +93,8 @@ export const dbDiagnosticsQueryKeys = {
       "health-profile",
       targetGeneration ?? "unknown",
     ] as const,
+  tableLifecycleResourcePrefix: (resourceId: number) =>
+    ["db-diagnostics", "target", resourceId, "table-lifecycle"] as const,
   tableLifecyclePrefix: (
     resourceId: number,
     database?: string,

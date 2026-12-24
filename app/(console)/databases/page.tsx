@@ -1,16 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { ArrowRightLeft } from "lucide-react";
+import { AlertTriangle, ArrowRightLeft, RefreshCw, X } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import ConsoleLoading from "@/app/(console)/loading";
 import { PageHeader } from "@/components/blocks/page-header";
 import { DatabaseTable } from "@/components/databases/database-table";
 import {
+  healthItemMatchesGradeBucket,
   isDBHealthGradeBucket,
   type DBHealthGradeBucket,
 } from "@/components/db-diagnostics/db-health-utils";
 import { DBOnboardingHubTrigger } from "@/components/settings/db-onboarding-hub-entry";
+import { Button } from "@/components/ui/button";
 import { resolveEnvironmentSlugToId } from "@/lib/environment-params";
 import Link from "@/lib/link";
 import { parseResourceListSearchParams } from "@/lib/list-page-search-params";
@@ -26,6 +28,9 @@ import {
   getDatabaseFleetHealthSummary,
 } from "@/services/db-diagnostics";
 import type { DBFleetHealthSummaryItem } from "@/types/db-diagnostics";
+import type { ResourceListViewModel } from "@/types/view-models";
+
+const MAX_HEALTH_FILTER_ID_BATCH = 200;
 
 function parsePositiveEnvId(value: unknown): number | undefined {
   if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
@@ -58,8 +63,8 @@ export default function DatabasesPage() {
     setHealthGradeFilter(urlGradeBucket);
   }, [urlGradeBucket]);
 
-  const query = useQuery({
-    queryKey: ["databases", queryString],
+  const paramsQuery = useQuery({
+    queryKey: ["databases-params", queryString],
     placeholderData: keepPreviousData,
     queryFn: async () => {
       const parsedParams = await parseResourceListSearchParams(
@@ -69,54 +74,45 @@ export default function DatabasesPage() {
       if (!params) {
         return {
           resolved: false as const,
+          params: null,
           environmentId: undefined as number | undefined,
-          databaseResources: [],
-          pageInfo: undefined,
-          clusters: 0,
-          instances: 0,
         };
       }
-      const [
-        { items: databaseResources, pageInfo },
-        { clusters, instances },
-      ] = await Promise.all([
-        listDatabaseResourceViewModels(params),
-        getDatabasePostureCounts(params),
-      ]);
       return {
         resolved: true as const,
+        params,
         environmentId: parsePositiveEnvId(params.environmentId),
-        databaseResources,
-        pageInfo,
-        clusters,
-        instances,
       };
     },
   });
 
-  const resolvedEnvId = query.data?.resolved
-    ? query.data.environmentId
+  const resolvedParams = paramsQuery.data?.resolved
+    ? paramsQuery.data.params
+    : null;
+  const resolvedEnvId = paramsQuery.data?.resolved
+    ? paramsQuery.data.environmentId
     : undefined;
 
   const fleetHealthQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.fleetHealthSummary(resolvedEnvId ?? null),
-    enabled: query.data?.resolved === true,
-    queryFn: async ({ signal }) => {
-      try {
-        return await getDatabaseFleetHealthSummary(
-          resolvedEnvId !== undefined
-            ? { environmentId: resolvedEnvId }
-            : undefined,
-          { signal },
-        );
-      } catch {
-        return null;
-      }
-    },
+    enabled: paramsQuery.data?.resolved === true,
+    queryFn: ({ signal }) =>
+      getDatabaseFleetHealthSummary(
+        resolvedEnvId !== undefined
+          ? { environmentId: resolvedEnvId }
+          : undefined,
+        { signal },
+      ),
     retry: false,
   });
 
-  const fleetHealth = fleetHealthQuery.data ?? null;
+  const fleetHealth = fleetHealthQuery.isSuccess ? fleetHealthQuery.data : null;
+  const fleetHealthUnavailable = fleetHealthQuery.isError;
+  const isGradeFilterSuspended =
+    healthGradeFilter !== "all" && fleetHealth === null;
+  const effectiveHealthGradeFilter: DBHealthGradeBucket = fleetHealth
+    ? healthGradeFilter
+    : "all";
 
   const healthSummaryByResourceId = useMemo(() => {
     if (!fleetHealth) return undefined;
@@ -126,6 +122,137 @@ export default function DatabasesPage() {
     }
     return map;
   }, [fleetHealth]);
+
+  const matchingHealthIds = useMemo(() => {
+    if (effectiveHealthGradeFilter === "all" || !fleetHealth) return null;
+    return fleetHealth.items
+      .filter((item) =>
+        healthItemMatchesGradeBucket(item, effectiveHealthGradeFilter),
+      )
+      .map((item) => item.resourceId);
+  }, [effectiveHealthGradeFilter, fleetHealth]);
+
+  const matchingIdsKey =
+    matchingHealthIds === null ? "unfiltered" : matchingHealthIds.join(",");
+
+  const inventoryQuery = useQuery({
+    queryKey: [
+      "databases",
+      queryString,
+      effectiveHealthGradeFilter,
+      matchingIdsKey,
+    ],
+    enabled:
+      resolvedParams !== null &&
+      (healthGradeFilter === "all" || !fleetHealthQuery.isPending),
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      const params = resolvedParams!;
+      if (matchingHealthIds !== null) {
+        if (matchingHealthIds.length === 0) {
+          const posture = await getDatabasePostureCounts(params);
+          const pageSize = params.pageSize ?? 10;
+          return {
+            databaseResources: [] as ResourceListViewModel[],
+            pageInfo: {
+              page: 1,
+              pageSize,
+              totalItems: 0,
+              totalPages: 1,
+              hasNextPage: false,
+              hasPreviousPage: false,
+            },
+            clusters: posture.clusters,
+            instances: posture.instances,
+          };
+        }
+        if (matchingHealthIds.length <= MAX_HEALTH_FILTER_ID_BATCH) {
+          const effectivePage =
+            healthGradeFilter !== urlGradeBucket ? 1 : params.page;
+          const [
+            { items: databaseResources, pageInfo },
+            { clusters, instances },
+          ] = await Promise.all([
+            listDatabaseResourceViewModels({
+              ...params,
+              page: effectivePage,
+              id: matchingHealthIds,
+            }),
+            getDatabasePostureCounts(params),
+          ]);
+          return {
+            databaseResources,
+            pageInfo,
+            clusters,
+            instances,
+          };
+        }
+
+        const chunks: number[][] = [];
+        for (
+          let i = 0;
+          i < matchingHealthIds.length;
+          i += MAX_HEALTH_FILTER_ID_BATCH
+        ) {
+          chunks.push(
+            matchingHealthIds.slice(i, i + MAX_HEALTH_FILTER_ID_BATCH),
+          );
+        }
+        const [chunkResponses, posture] = await Promise.all([
+          Promise.all(
+            chunks.map((chunk) =>
+              listDatabaseResourceViewModels({
+                ...params,
+                id: chunk,
+                page: 1,
+                pageSize: chunk.length,
+              }),
+            ),
+          ),
+          getDatabasePostureCounts(params),
+        ]);
+        const deduped = new Map<number, ResourceListViewModel>();
+        for (const resp of chunkResponses) {
+          for (const item of resp.items) {
+            deduped.set(item.id, item);
+          }
+        }
+        const allMatched = Array.from(deduped.values());
+        const pageSize = params.pageSize ?? 10;
+        const totalItems = allMatched.length;
+        const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+        const safePage = Math.min(Math.max(1, params.page ?? 1), totalPages);
+        const start = (safePage - 1) * pageSize;
+        return {
+          databaseResources: allMatched.slice(start, start + pageSize),
+          pageInfo: {
+            page: safePage,
+            pageSize,
+            totalItems,
+            totalPages,
+            hasNextPage: safePage < totalPages,
+            hasPreviousPage: safePage > 1,
+          },
+          clusters: posture.clusters,
+          instances: posture.instances,
+        };
+      }
+
+      const [
+        { items: databaseResources, pageInfo },
+        { clusters, instances },
+      ] = await Promise.all([
+        listDatabaseResourceViewModels(params),
+        getDatabasePostureCounts(params),
+      ]);
+      return {
+        databaseResources,
+        pageInfo,
+        clusters,
+        instances,
+      };
+    },
+  });
 
   function handleSelectHealthGrade(nextBucket: DBHealthGradeBucket) {
     setHealthGradeFilter(nextBucket);
@@ -140,14 +267,14 @@ export default function DatabasesPage() {
     router.replace(nextQs ? `${pathname}?${nextQs}` : pathname);
   }
 
-  if (query.isError) {
-    throw query.error;
+  if (paramsQuery.isError) {
+    throw paramsQuery.error;
   }
-  if (query.isPending || !query.data) {
+  if (paramsQuery.isPending || !paramsQuery.data) {
     return <ConsoleLoading />;
   }
 
-  if (!query.data.resolved) {
+  if (!paramsQuery.data.resolved) {
     return (
       <div className="space-y-6">
         <PageHeader
@@ -160,7 +287,15 @@ export default function DatabasesPage() {
     );
   }
 
-  const { databaseResources, pageInfo, clusters, instances } = query.data;
+  if (inventoryQuery.isError) {
+    throw inventoryQuery.error;
+  }
+  if (inventoryQuery.isPending || !inventoryQuery.data) {
+    return <ConsoleLoading />;
+  }
+
+  const { databaseResources, pageInfo, clusters, instances } =
+    inventoryQuery.data;
   const healthCounts = fleetHealth?.counts;
 
   return (
@@ -277,11 +412,62 @@ export default function DatabasesPage() {
         ) : null}
       </div>
 
+      {fleetHealthUnavailable ? (
+        <div
+          role="alert"
+          data-testid="databases-health-degraded-banner"
+          data-filter-suspended={isGradeFilterSuspended ? "true" : "false"}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <div className="flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>
+              {isGradeFilterSuspended
+                ? t("pages.databases.posture.healthFilterSuspended")
+                : t("pages.databases.posture.healthUnavailable")}
+            </span>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-testid="databases-health-retry-btn"
+              disabled={fleetHealthQuery.isFetching}
+              onClick={() => void fleetHealthQuery.refetch()}
+              className="h-7 border-amber-500/40 bg-background text-xs text-foreground hover:bg-accent"
+            >
+              <RefreshCw
+                className={cn(
+                  "mr-1 size-3",
+                  fleetHealthQuery.isFetching && "animate-spin",
+                )}
+                aria-hidden
+              />
+              {t("pages.databases.posture.healthRetry")}
+            </Button>
+            {healthGradeFilter !== "all" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="databases-health-clear-filter-btn"
+                onClick={() => handleSelectHealthGrade("all")}
+                className="h-7 border-amber-500/40 bg-background text-xs text-foreground hover:bg-accent"
+              >
+                <X className="mr-1 size-3" aria-hidden />
+                {t("pages.databases.posture.healthClearFilter")}
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+
       <DatabaseTable
         resources={databaseResources}
         pageInfo={pageInfo}
         healthSummaryByResourceId={healthSummaryByResourceId}
-        healthGradeFilter={healthGradeFilter}
+        healthGradeFilter={effectiveHealthGradeFilter}
       />
     </div>
   );

@@ -24,27 +24,34 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
+import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
+import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
+import { savePendingChangeSql } from "@/lib/byoa-sql-handoff";
 import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
+import { useRouter } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import {
   dbDiagnosticsQueryKeys,
   getDatabaseHealthProfile,
 } from "@/services/db-diagnostics";
-import type {
-  DBDiagEngine,
-  DBHealthCapabilityStatus,
-  DBHealthCapacitySeriesPoint,
-  DBHealthDiurnalHourBucket,
-  DBHealthFindingSeverity,
-  DBHealthProfileResponse,
-  DBHealthScoreHistoryPoint,
+import {
+  DEFAULT_DB_HEALTH_SCORING_THRESHOLDS,
+  isPostgresDiagEngine,
+  type DBDiagEngine,
+  type DBHealthCapabilityStatus,
+  type DBHealthCapacitySeriesPoint,
+  type DBHealthDiurnalHourBucket,
+  type DBHealthFinding,
+  type DBHealthFindingSeverity,
+  type DBHealthProfileResponse,
+  type DBHealthScoreHistoryPoint,
 } from "@/types/db-diagnostics";
 import { formatBytes, formatPct } from "./db-diag-badges";
 import {
@@ -65,9 +72,56 @@ export type DBDiagHealthTabProps = {
   engine?: DBDiagEngine | string | null;
   targetGeneration: number | null;
   persistedOnly?: boolean;
+  canCreateChange?: boolean;
+  onTargetGenerationChanged?: (nextGeneration: number) => void;
 };
 
 type FindingSeverityFilter = "all" | DBHealthFindingSeverity;
+
+type DraftChangeTarget = {
+  resourceId: number;
+  changeType: "database_ddl" | "database_dml";
+};
+
+function parseDraftChangeTarget(
+  finding: DBHealthFinding,
+  safeHref: string | null,
+  fallbackResourceId: number,
+): DraftChangeTarget | null {
+  if (!safeHref) return null;
+  const kind = finding.actionHint.kind;
+  const isDraftKind =
+    kind === "draft_ddl_change" ||
+    kind === "draft_index_change" ||
+    kind === "plan_archive_or_cleanup";
+  if (!isDraftKind) return null;
+  if (safeHref !== "/changes" && !safeHref.startsWith("/changes?")) {
+    return null;
+  }
+  try {
+    const parsed = new URL(safeHref, "http://controlhub.local");
+    if (parsed.pathname !== "/changes") return null;
+    const rawResId = parsed.searchParams.get("resourceId");
+    const parsedId =
+      rawResId && /^[1-9]\d*$/.test(rawResId) ? Number(rawResId) : NaN;
+    const targetResourceId =
+      Number.isSafeInteger(parsedId) && parsedId > 0
+        ? parsedId
+        : fallbackResourceId;
+    const rawType = parsed.searchParams.get("changeType");
+    const changeType: "database_ddl" | "database_dml" =
+      rawType === "database_dml"
+        ? "database_dml"
+        : rawType === "database_ddl"
+          ? "database_ddl"
+          : kind === "plan_archive_or_cleanup"
+            ? "database_dml"
+            : "database_ddl";
+    return { resourceId: targetResourceId, changeType };
+  } catch {
+    return null;
+  }
+}
 
 const GAUGE_VIEWBOX_WIDTH = 180;
 const GAUGE_VIEWBOX_HEIGHT = 104;
@@ -103,10 +157,7 @@ function formatSignedBytes(bytes: number | null | undefined): string {
   return `${sign}${formatBytes(Math.abs(bytes))}`;
 }
 
-function formatMetricBadge(
-  key: string,
-  value: number | string | boolean | null,
-): string | null {
+function formatMetricBadge(key: string, value: unknown): string | null {
   if (value === null || value === undefined) return null;
   if (typeof value === "boolean") {
     return `${key}: ${value ? "yes" : "no"}`;
@@ -114,14 +165,28 @@ function formatMetricBadge(
   if (typeof value === "string") {
     return `${key}: ${value}`;
   }
-  const lower = key.toLowerCase();
-  if (lower.includes("bytes")) {
-    return `${key}: ${formatBytes(value)}`;
+  if (typeof value === "number" && Number.isFinite(value)) {
+    const lower = key.toLowerCase();
+    if (lower.includes("bytes")) {
+      return `${key}: ${formatBytes(value)}`;
+    }
+    if (lower.includes("pct") || lower.includes("ratio")) {
+      return `${key}: ${value.toFixed(1)}%`;
+    }
+    return `${key}: ${value.toLocaleString()}`;
   }
-  if (lower.includes("pct") || lower.includes("ratio")) {
-    return `${key}: ${value.toFixed(1)}%`;
+  if (Array.isArray(value)) {
+    const parts = value.filter(
+      (item): item is string | number | boolean =>
+        typeof item === "string" ||
+        typeof item === "number" ||
+        typeof item === "boolean",
+    );
+    if (parts.length > 0) {
+      return `${key}: ${parts.join(", ")}`;
+    }
   }
-  return `${key}: ${value.toLocaleString()}`;
+  return null;
 }
 
 function formatShortAxisDate(iso: string): string {
@@ -603,12 +668,21 @@ export function DBDiagHealthTab({
   engine = null,
   targetGeneration,
   persistedOnly = false,
+  canCreateChange,
+  onTargetGenerationChanged,
 }: DBDiagHealthTabProps) {
   const t = useTranslations("dbDiagnostics.healthProfile");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const queryClient = useQueryClient();
+  const router = useRouter();
+  const session = useOperatorSession();
+
+  const operatorScope = deriveOperatorStorageScope(session.identity);
+  const role = session.loading ? null : (session.identity?.role ?? null);
+  const effectiveCanCreateChange =
+    canCreateChange ?? (role === "admin" || role === "editor");
 
   const [severityFilter, setSeverityFilter] =
     useState<FindingSeverityFilter>("all");
@@ -616,10 +690,17 @@ export function DBDiagHealthTab({
   const [copiedFindingId, setCopiedFindingId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [reboundPendingGen, setReboundPendingGen] = useState<number | null>(
+    null,
+  );
 
   const mountedRef = useRef(true);
   const activeResourceIdRef = useRef(resourceId);
   const activeTargetGenerationRef = useRef<number | null>(targetGeneration);
+  const onTargetGenerationChangedRef = useRef(onTargetGenerationChanged);
+  onTargetGenerationChangedRef.current = onTargetGenerationChanged;
+  const notifiedReboundGenRef = useRef<number | null>(null);
   const refreshAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
   const publishSeqRef = useRef(0);
@@ -650,8 +731,11 @@ export function DBDiagHealthTab({
     refreshAbortRef.current?.abort();
     refreshAbortRef.current = null;
     refreshSeqRef.current += 1;
+    notifiedReboundGenRef.current = null;
     setRefreshing(false);
     setRefreshError(null);
+    setHandoffError(null);
+    setReboundPendingGen(null);
     setSeverityFilter("all");
     setCopiedFindingId(null);
   }, [resourceId, targetGeneration]);
@@ -682,7 +766,33 @@ export function DBDiagHealthTab({
     retry: false,
   });
 
+  // Detect verified target rebind on normal persisted GET and initiate recovery.
+  useEffect(() => {
+    const fetched = profileQuery.data;
+    if (
+      !fetched ||
+      fetched.resourceId !== resourceId ||
+      targetGeneration === null ||
+      fetched.targetGeneration <= 0 ||
+      fetched.targetGeneration === targetGeneration
+    ) {
+      return;
+    }
+    const nextGen = fetched.targetGeneration;
+    setReboundPendingGen(nextGen);
+    queryClient.removeQueries({ queryKey, exact: true });
+    if (nextGen > targetGeneration) {
+      const nextKey = dbDiagnosticsQueryKeys.healthProfile(resourceId, nextGen);
+      queryClient.setQueryData(nextKey, fetched);
+    }
+    if (notifiedReboundGenRef.current !== nextGen) {
+      notifiedReboundGenRef.current = nextGen;
+      onTargetGenerationChangedRef.current?.(nextGen);
+    }
+  }, [profileQuery.data, resourceId, targetGeneration, queryKey, queryClient]);
+
   const data =
+    reboundPendingGen === null &&
     profileQuery.data &&
     profileQuery.data.resourceId === resourceId &&
     (targetGeneration === null ||
@@ -720,11 +830,14 @@ export function DBDiagHealthTab({
       ) {
         return;
       }
+      if (fresh.resourceId !== reqResourceId) {
+        return;
+      }
       const matchesGen =
         reqTargetGeneration === null ||
         fresh.targetGeneration === reqTargetGeneration ||
         fresh.targetGeneration === 0;
-      if (fresh.resourceId === reqResourceId && matchesGen) {
+      if (matchesGen) {
         await queryClient.cancelQueries({ queryKey: reqQueryKey, exact: true });
         if (
           !mountedRef.current ||
@@ -742,6 +855,38 @@ export function DBDiagHealthTab({
           queryKey: ["db-diagnostics", "fleet-health-summary"],
           refetchType: "none",
         });
+      } else {
+        // Verified target rebind (e.g. gen 1 -> gen 2): suppress stale gen-1 data,
+        // seed the confirmed generation cache when advancing, and revalidate overview.
+        await queryClient.cancelQueries({ queryKey: reqQueryKey, exact: true });
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          refreshSeqRef.current !== seq ||
+          activeResourceIdRef.current !== reqResourceId ||
+          activeTargetGenerationRef.current !== reqTargetGeneration
+        ) {
+          return;
+        }
+        publishSeqRef.current += 1;
+        manualPublishEpochByKeyRef.current.set(reqKeyHash, publishSeqRef.current);
+        queryClient.removeQueries({ queryKey: reqQueryKey, exact: true });
+        setReboundPendingGen(fresh.targetGeneration);
+        if (fresh.targetGeneration > reqTargetGeneration) {
+          const nextQueryKey = dbDiagnosticsQueryKeys.healthProfile(
+            reqResourceId,
+            fresh.targetGeneration,
+          );
+          queryClient.setQueryData(nextQueryKey, fresh);
+        }
+        void queryClient.invalidateQueries({
+          queryKey: ["db-diagnostics", "fleet-health-summary"],
+          refetchType: "none",
+        });
+        if (notifiedReboundGenRef.current !== fresh.targetGeneration) {
+          notifiedReboundGenRef.current = fresh.targetGeneration;
+          onTargetGenerationChangedRef.current?.(fresh.targetGeneration);
+        }
       }
     } catch (err) {
       if (
@@ -767,6 +912,57 @@ export function DBDiagHealthTab({
         setRefreshing(false);
       }
     }
+  }
+
+  function handleDraftFindingChange(
+    finding: DBHealthFinding,
+    target: DraftChangeTarget,
+  ) {
+    if (!effectiveCanCreateChange) return;
+    const effectiveEng = engine ?? data?.engine ?? "";
+    const isPg = isPostgresDiagEngine(effectiveEng);
+    const objectLabel = [
+      finding.databaseName,
+      finding.tableName,
+      finding.objectName,
+    ]
+      .filter(Boolean)
+      .join(".");
+    const title = [
+      finding.actionHint.label || finding.title,
+      objectLabel,
+    ]
+      .filter(Boolean)
+      .join(": ")
+      .slice(0, 200);
+    const description = [finding.title, finding.summary]
+      .filter(Boolean)
+      .join(" — ");
+    const suggestedSql = finding.actionHint.suggestedSql?.trim() ?? "";
+
+    if (suggestedSql) {
+      const saved = savePendingChangeSql(suggestedSql, operatorScope, {
+        source: "health_profile",
+        engine: effectiveEng || null,
+        targetId: target.resourceId,
+        database: isPg ? null : finding.databaseName || null,
+        schema: isPg ? finding.databaseName || null : null,
+        title,
+        description,
+        changeType: target.changeType,
+        executionKind: "managed_sql",
+      });
+      if (!saved) {
+        setHandoffError(t("findings.handoffFailed"));
+        return;
+      }
+    }
+    setHandoffError(null);
+    const params = new URLSearchParams();
+    params.set("newChange", "1");
+    params.set("resourceId", String(target.resourceId));
+    params.set("changeType", target.changeType);
+    router.push(`/changes?${params.toString()}`);
   }
 
   async function handleCopySql(findingId: string, sql: string) {
@@ -859,7 +1055,18 @@ export function DBDiagHealthTab({
         </div>
       ) : null}
 
-      {profileQuery.isError || refreshError ? (
+      {reboundPendingGen !== null ? (
+        <div
+          role="status"
+          data-testid="health-rebound-syncing"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <RefreshCw className="mt-0.5 size-4 shrink-0 animate-spin" aria-hidden />
+          <span>{t("reboundSyncing", { generation: reboundPendingGen })}</span>
+        </div>
+      ) : null}
+
+      {profileQuery.isError || refreshError || handoffError ? (
         <div
           role="alert"
           data-testid="health-profile-error-alert"
@@ -867,7 +1074,8 @@ export function DBDiagHealthTab({
         >
           <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>
-            {refreshError ??
+            {handoffError ??
+              refreshError ??
               (profileQuery.error instanceof ApiError
                 ? controlledErrorCopy(tErrors, profileQuery.error)
                 : tErrors("unexpected"))}
@@ -1296,25 +1504,69 @@ export function DBDiagHealthTab({
                   <p className="text-[11px] text-muted-foreground">
                     {t("capacity.runway")}
                   </p>
-                  <p
-                    data-testid="health-capacity-runway"
-                    className={cn(
-                      "mt-0.5 font-mono text-sm font-semibold tabular-nums",
-                      data.capacityForecast.daysUntilThreshold !== null &&
-                        data.capacityForecast.daysUntilThreshold <= 14
+                  {(() => {
+                    const thresholdExceeded =
+                      data.capacityForecast.totalStorageBytes !== null &&
+                      data.capacityForecast.thresholdBytes > 0 &&
+                      data.capacityForecast.totalStorageBytes >=
+                        data.capacityForecast.thresholdBytes;
+                    const capacityRiskFinding = data.findings.find(
+                      (f) => f.code === "capacity_runway_risk",
+                    );
+                    const capacityDim = data.dimensions.find(
+                      (d) => d.key === "capacity_runway",
+                    );
+                    const runwaySeverity: "critical" | "warning" | "normal" =
+                      thresholdExceeded
+                        ? "critical"
+                        : capacityRiskFinding?.severity === "critical"
+                          ? "critical"
+                          : capacityRiskFinding?.severity === "warning"
+                            ? "warning"
+                            : data.capacityForecast.daysUntilThreshold !== null
+                              ? capacityDim &&
+                                capacityDim.status === "available" &&
+                                capacityDim.deduction === 0
+                                ? "normal"
+                                : data.capacityForecast.daysUntilThreshold <=
+                                    DEFAULT_DB_HEALTH_SCORING_THRESHOLDS.runwayDaysCrit
+                                  ? "critical"
+                                  : data.capacityForecast.daysUntilThreshold <=
+                                      DEFAULT_DB_HEALTH_SCORING_THRESHOLDS.runwayDaysWarn
+                                    ? "warning"
+                                    : "normal"
+                              : "normal";
+                    const runwayToneClass =
+                      runwaySeverity === "critical"
                         ? "text-destructive"
-                        : data.capacityForecast.daysUntilThreshold !== null &&
-                            data.capacityForecast.daysUntilThreshold <= 60
+                        : runwaySeverity === "warning"
                           ? "text-amber-700 dark:text-amber-300"
-                          : "text-foreground",
-                    )}
-                  >
-                    {data.capacityForecast.daysUntilThreshold !== null
-                      ? t("capacity.runwayDays", {
-                          days: data.capacityForecast.daysUntilThreshold,
-                        })
-                      : t("capacity.runwayUnavailable")}
-                  </p>
+                          : "text-foreground";
+                    const runwayState = thresholdExceeded
+                      ? "exceeded"
+                      : data.capacityForecast.daysUntilThreshold !== null
+                        ? "projected"
+                        : "unavailable";
+                    return (
+                      <p
+                        data-testid="health-capacity-runway"
+                        data-runway-state={runwayState}
+                        data-runway-severity={runwaySeverity}
+                        className={cn(
+                          "mt-0.5 font-mono text-sm font-semibold tabular-nums",
+                          runwayToneClass,
+                        )}
+                      >
+                        {thresholdExceeded
+                          ? t("capacity.thresholdExceeded")
+                          : data.capacityForecast.daysUntilThreshold !== null
+                            ? t("capacity.runwayDays", {
+                                days: data.capacityForecast.daysUntilThreshold,
+                              })
+                            : t("capacity.runwayUnavailable")}
+                      </p>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1557,11 +1809,16 @@ export function DBDiagHealthTab({
                     .filter(Boolean)
                     .join(".");
                   const primaryHref = normalizeSafeInternalHref(
-                    finding.actionHint?.href,
+                    finding.actionHint.href,
+                  );
+                  const draftTarget = parseDraftChangeTarget(
+                    finding,
+                    primaryHref,
+                    resourceId,
                   );
                   const lifecycleHref =
                     normalizeSafeInternalHref(
-                      finding.actionHint?.lifecycleHref,
+                      finding.actionHint.lifecycleHref,
                     ) ??
                     (finding.tableName
                       ? buildTableLifecycleHref({
@@ -1622,7 +1879,24 @@ export function DBDiagHealthTab({
                         </div>
 
                         <div className="flex flex-wrap items-center gap-1.5">
-                          {primaryHref && finding.actionHint ? (
+                          {draftTarget ? (
+                            effectiveCanCreateChange ? (
+                              <button
+                                type="button"
+                                data-testid={`health-finding-action-${finding.id}`}
+                                onClick={() =>
+                                  handleDraftFindingChange(finding, draftTarget)
+                                }
+                                className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+                              >
+                                <ExternalLink className="size-3" aria-hidden />
+                                {finding.actionHint.label ||
+                                  t(
+                                    `findings.actionKinds.${finding.actionHint.kind}`,
+                                  )}
+                              </button>
+                            ) : null
+                          ) : primaryHref ? (
                             <Link
                               href={primaryHref}
                               data-testid={`health-finding-action-${finding.id}`}

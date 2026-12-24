@@ -76,6 +76,7 @@ export type DBDiagInsightsTabsProps = {
   canHardTerminate?: boolean;
   environmentTier?: string | null;
   onRemediate?: (session: DBDiagSessionItem, mode: "soft" | "hard") => void;
+  onTargetGenerationChanged?: (nextGeneration: number) => void;
 };
 
 export function DBDiagInsightsTabs({
@@ -89,6 +90,7 @@ export function DBDiagInsightsTabs({
   canHardTerminate = false,
   environmentTier = null,
   onRemediate,
+  onTargetGenerationChanged,
 }: DBDiagInsightsTabsProps) {
   const t = useTranslations("dbDiagnostics.insights");
   const tRem = useTranslations("dbDiagnostics.remediation");
@@ -207,6 +209,8 @@ export function DBDiagInsightsTabs({
               resourceId={resourceId}
               engine={overview.engine}
               targetGeneration={overview.targetGeneration}
+              canCreateChange={canDraftIndex}
+              onTargetGenerationChanged={onTargetGenerationChanged}
             />
           </Suspense>
         ) : null}

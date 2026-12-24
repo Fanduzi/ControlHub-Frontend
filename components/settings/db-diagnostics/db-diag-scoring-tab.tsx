@@ -1,10 +1,12 @@
 "use client";
 
-import { type FormEvent, useEffect, useMemo, useState } from "react";
+import { type FormEvent, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
   CheckCircle2,
+  Info,
+  RefreshCw,
   RotateCcw,
   Save,
   SlidersHorizontal,
@@ -30,6 +32,7 @@ import {
   DB_HEALTH_SCORING_SCOPE_KEYS,
   DEFAULT_DB_HEALTH_SCORING_THRESHOLDS,
   DEFAULT_DB_HEALTH_SCORING_WEIGHTS,
+  type DBHealthScoringPoliciesResponse,
   type DBHealthScoringPolicy,
   type DBHealthScoringScopeKey,
   type DBHealthScoringThresholds,
@@ -39,6 +42,29 @@ import {
 export type DBDiagScoringTabProps = {
   onFeedback: (message: string) => void;
   onError: (message: string) => void;
+};
+
+type ScopeBaselineSource =
+  | "customized"
+  | "inherited_default"
+  | "engine_fallback_default"
+  | "engine_fallback_builtin"
+  | "builtin";
+
+type ScopeBaseline = {
+  weights: DBHealthScoringWeights;
+  thresholds: DBHealthScoringThresholds;
+  version: number | null;
+  source: ScopeBaselineSource;
+  inheritedDefaultVersion: number | null;
+};
+
+type ScopeDraftState = {
+  weights: DBHealthScoringWeights;
+  thresholds: DBHealthScoringThresholds;
+  dirty: boolean;
+  revision: number;
+  baseVersion: number | null;
 };
 
 const WEIGHT_FIELDS: ReadonlyArray<keyof DBHealthScoringWeights> = [
@@ -61,16 +87,56 @@ const THRESHOLD_FIELDS: ReadonlyArray<keyof DBHealthScoringThresholds> = [
   "runwayDaysCrit",
 ];
 
+const MAX_LARGE_TABLE_GIB = 1_000_000;
+const MAX_UNUSED_INDEX_MIN_MIB = 1_048_576;
+const MAX_CAPACITY_TARGET_GIB = 10_000_000;
+const MAX_RUNWAY_DAYS = 3650;
+
+const THRESHOLD_INPUT_SPECS: Record<
+  keyof DBHealthScoringThresholds,
+  { min: number; max: number; step: number | "any" }
+> = {
+  largeTableGib: { min: 0, max: MAX_LARGE_TABLE_GIB, step: "any" },
+  bloatPctWarn: { min: 0, max: 100, step: "any" },
+  bloatPctCrit: { min: 0, max: 100, step: "any" },
+  autoIncPctWarn: { min: 0, max: 100, step: "any" },
+  autoIncPctCrit: { min: 0, max: 100, step: "any" },
+  unusedIndexMinMib: { min: 0, max: MAX_UNUSED_INDEX_MIN_MIB, step: "any" },
+  capacityTargetGib: { min: 0, max: MAX_CAPACITY_TARGET_GIB, step: "any" },
+  runwayDaysWarn: { min: 1, max: MAX_RUNWAY_DAYS, step: 1 },
+  runwayDaysCrit: { min: 1, max: MAX_RUNWAY_DAYS, step: 1 },
+};
+
+function isFinitePositive(val: number): boolean {
+  return typeof val === "number" && Number.isFinite(val) && val > 0;
+}
+
+function isFiniteNonNeg(val: number): boolean {
+  return typeof val === "number" && Number.isFinite(val) && val >= 0;
+}
+
 function validatePolicyDraft(
   weights: DBHealthScoringWeights,
   thresholds: DBHealthScoringThresholds,
 ):
   | { ok: true }
-  | { ok: false; reason: "weights_value" | "weights_sum" | "threshold_invalid" | "threshold_order"; sum: number } {
+  | {
+      ok: false;
+      reason:
+        | "weights_value"
+        | "weights_sum"
+        | "threshold_invalid"
+        | "threshold_order";
+      sum: number;
+    } {
   for (const key of WEIGHT_FIELDS) {
     const val = weights[key];
     if (!Number.isInteger(val) || val < 0 || val > 100) {
-      return { ok: false, reason: "weights_value", sum: sumScoringWeights(weights) };
+      return {
+        ok: false,
+        reason: "weights_value",
+        sum: sumScoringWeights(weights),
+      };
     }
   }
   const sum = sumScoringWeights(weights);
@@ -78,20 +144,52 @@ function validatePolicyDraft(
     return { ok: false, reason: "weights_sum", sum };
   }
 
-  for (const key of THRESHOLD_FIELDS) {
-    const val = thresholds[key];
-    if (typeof val !== "number" || !Number.isFinite(val) || val <= 0) {
-      return { ok: false, reason: "threshold_invalid", sum };
-    }
+  // Mirror internal/model/db_health_profile.go DBHealthScoringThresholds.Validate()
+  if (
+    !isFinitePositive(thresholds.largeTableGib) ||
+    thresholds.largeTableGib > MAX_LARGE_TABLE_GIB
+  ) {
+    return { ok: false, reason: "threshold_invalid", sum };
   }
   if (
-    thresholds.bloatPctWarn > 100 ||
-    thresholds.bloatPctCrit > 100 ||
-    thresholds.autoIncPctWarn > 100 ||
+    !isFinitePositive(thresholds.bloatPctWarn) ||
+    thresholds.bloatPctWarn >= 100 ||
+    !isFinitePositive(thresholds.bloatPctCrit) ||
+    thresholds.bloatPctCrit > 100
+  ) {
+    return { ok: false, reason: "threshold_invalid", sum };
+  }
+  if (
+    !isFinitePositive(thresholds.autoIncPctWarn) ||
+    thresholds.autoIncPctWarn >= 100 ||
+    !isFinitePositive(thresholds.autoIncPctCrit) ||
     thresholds.autoIncPctCrit > 100
   ) {
     return { ok: false, reason: "threshold_invalid", sum };
   }
+  if (
+    !isFiniteNonNeg(thresholds.unusedIndexMinMib) ||
+    thresholds.unusedIndexMinMib > MAX_UNUSED_INDEX_MIN_MIB
+  ) {
+    return { ok: false, reason: "threshold_invalid", sum };
+  }
+  if (
+    !isFinitePositive(thresholds.capacityTargetGib) ||
+    thresholds.capacityTargetGib > MAX_CAPACITY_TARGET_GIB
+  ) {
+    return { ok: false, reason: "threshold_invalid", sum };
+  }
+  if (
+    !Number.isInteger(thresholds.runwayDaysCrit) ||
+    thresholds.runwayDaysCrit < 1 ||
+    thresholds.runwayDaysCrit > MAX_RUNWAY_DAYS ||
+    !Number.isInteger(thresholds.runwayDaysWarn) ||
+    thresholds.runwayDaysWarn < 1 ||
+    thresholds.runwayDaysWarn > MAX_RUNWAY_DAYS
+  ) {
+    return { ok: false, reason: "threshold_invalid", sum };
+  }
+
   if (
     thresholds.bloatPctWarn >= thresholds.bloatPctCrit ||
     thresholds.autoIncPctWarn >= thresholds.autoIncPctCrit ||
@@ -100,6 +198,73 @@ function validatePolicyDraft(
     return { ok: false, reason: "threshold_order", sum };
   }
   return { ok: true };
+}
+
+function resolveScopeBaseline(
+  scope: DBHealthScoringScopeKey,
+  policyByScope: ReadonlyMap<DBHealthScoringScopeKey, DBHealthScoringPolicy>,
+  builtInTemplate: {
+    weights: DBHealthScoringWeights;
+    thresholds: DBHealthScoringThresholds;
+  },
+): ScopeBaseline {
+  const exact = policyByScope.get(scope);
+  if (exact) {
+    return {
+      weights: exact.weights,
+      thresholds: exact.thresholds,
+      version: exact.version,
+      source: "customized",
+      inheritedDefaultVersion: null,
+    };
+  }
+
+  const defaultPolicy = policyByScope.get("default");
+  if (scope.startsWith("tier:")) {
+    if (defaultPolicy) {
+      return {
+        weights: defaultPolicy.weights,
+        thresholds: defaultPolicy.thresholds,
+        version: null,
+        source: "inherited_default",
+        inheritedDefaultVersion: defaultPolicy.version,
+      };
+    }
+    return {
+      weights: builtInTemplate.weights,
+      thresholds: builtInTemplate.thresholds,
+      version: null,
+      source: "builtin",
+      inheritedDefaultVersion: null,
+    };
+  }
+
+  if (scope.startsWith("engine:")) {
+    if (defaultPolicy) {
+      return {
+        weights: defaultPolicy.weights,
+        thresholds: defaultPolicy.thresholds,
+        version: null,
+        source: "engine_fallback_default",
+        inheritedDefaultVersion: defaultPolicy.version,
+      };
+    }
+    return {
+      weights: builtInTemplate.weights,
+      thresholds: builtInTemplate.thresholds,
+      version: null,
+      source: "engine_fallback_builtin",
+      inheritedDefaultVersion: null,
+    };
+  }
+
+  return {
+    weights: builtInTemplate.weights,
+    thresholds: builtInTemplate.thresholds,
+    version: null,
+    source: "builtin",
+    inheritedDefaultVersion: null,
+  };
 }
 
 export function DBDiagScoringTab({
@@ -112,14 +277,19 @@ export function DBDiagScoringTab({
 
   const [selectedScope, setSelectedScope] =
     useState<DBHealthScoringScopeKey>("default");
-  const [weights, setWeights] = useState<DBHealthScoringWeights>({
-    ...DEFAULT_DB_HEALTH_SCORING_WEIGHTS,
-  });
-  const [thresholds, setThresholds] = useState<DBHealthScoringThresholds>({
-    ...DEFAULT_DB_HEALTH_SCORING_THRESHOLDS,
-  });
-  const [saving, setSaving] = useState(false);
-  const [resetting, setResetting] = useState(false);
+  const [draftsByScope, setDraftsByScope] = useState<
+    Partial<Record<DBHealthScoringScopeKey, ScopeDraftState>>
+  >({});
+  const draftsByScopeRef =
+    useRef<Partial<Record<DBHealthScoringScopeKey, ScopeDraftState>>>({});
+  const [pendingByScope, setPendingByScope] = useState<
+    Partial<Record<DBHealthScoringScopeKey, "saving" | "resetting">>
+  >({});
+  const [conflictByScope, setConflictByScope] = useState<
+    Partial<Record<DBHealthScoringScopeKey, string>>
+  >({});
+  const [reloadingScope, setReloadingScope] =
+    useState<DBHealthScoringScopeKey | null>(null);
 
   const policiesQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.adminScoringPolicies(),
@@ -135,32 +305,38 @@ export function DBDiagScoringTab({
     return map;
   }, [policiesQuery.data]);
 
-  const defaultTemplate = useMemo(
+  const builtInTemplate = useMemo(
     () => ({
       weights:
-        policiesQuery.data?.defaultTemplate?.weights ??
+        policiesQuery.data?.builtInDefault?.weights ??
         DEFAULT_DB_HEALTH_SCORING_WEIGHTS,
       thresholds:
-        policiesQuery.data?.defaultTemplate?.thresholds ??
+        policiesQuery.data?.builtInDefault?.thresholds ??
         DEFAULT_DB_HEALTH_SCORING_THRESHOLDS,
     }),
     [policiesQuery.data],
   );
 
   const activePolicy = policyByScope.get(selectedScope);
-  const isCustomized = Boolean(
-    activePolicy && (activePolicy.customized ?? true),
+  const isCustomized = activePolicy !== undefined;
+  const activeBaseline = useMemo(
+    () => resolveScopeBaseline(selectedScope, policyByScope, builtInTemplate),
+    [selectedScope, policyByScope, builtInTemplate],
   );
 
-  useEffect(() => {
-    if (activePolicy) {
-      setWeights({ ...activePolicy.weights });
-      setThresholds({ ...activePolicy.thresholds });
-    } else {
-      setWeights({ ...defaultTemplate.weights });
-      setThresholds({ ...defaultTemplate.thresholds });
-    }
-  }, [selectedScope, activePolicy, defaultTemplate]);
+  const currentDraft = draftsByScope[selectedScope];
+  const isDirty = Boolean(currentDraft?.dirty);
+  const weights = currentDraft?.dirty
+    ? currentDraft.weights
+    : activeBaseline.weights;
+  const thresholds = currentDraft?.dirty
+    ? currentDraft.thresholds
+    : activeBaseline.thresholds;
+
+  const pendingAction = pendingByScope[selectedScope];
+  const saving = pendingAction === "saving";
+  const resetting = pendingAction === "resetting";
+  const scopeConflict = conflictByScope[selectedScope] ?? null;
 
   const weightSum = sumScoringWeights(weights);
   const validation = useMemo(
@@ -168,52 +344,231 @@ export function DBDiagScoringTab({
     [weights, thresholds],
   );
 
+  function updateScopeDraft(
+    scope: DBHealthScoringScopeKey,
+    updater: (cur: {
+      weights: DBHealthScoringWeights;
+      thresholds: DBHealthScoringThresholds;
+    }) => {
+      weights: DBHealthScoringWeights;
+      thresholds: DBHealthScoringThresholds;
+    },
+  ) {
+    const baseline = resolveScopeBaseline(
+      scope,
+      policyByScope,
+      builtInTemplate,
+    );
+    setDraftsByScope((prev) => {
+      const existing = prev[scope];
+      const start = existing?.dirty
+        ? { weights: existing.weights, thresholds: existing.thresholds }
+        : {
+            weights: { ...baseline.weights },
+            thresholds: { ...baseline.thresholds },
+          };
+      const nextValues = updater(start);
+      const nextEntry: ScopeDraftState = {
+        weights: nextValues.weights,
+        thresholds: nextValues.thresholds,
+        dirty: true,
+        revision: (existing?.revision ?? 0) + 1,
+        baseVersion: existing?.dirty ? existing.baseVersion : baseline.version,
+      };
+      const nextMap = { ...prev, [scope]: nextEntry };
+      draftsByScopeRef.current = nextMap;
+      return nextMap;
+    });
+  }
+
+  function clearScopeDraftIfRevisionMatches(
+    scope: DBHealthScoringScopeKey,
+    expectedRevision: number,
+    nextBaseVersion?: number | null,
+    submittedBaseVersion?: number | null,
+  ) {
+    setDraftsByScope((prev) => {
+      const current = prev[scope];
+      if (!current) return prev;
+      if (current.revision === expectedRevision) {
+        const nextMap = { ...prev };
+        delete nextMap[scope];
+        draftsByScopeRef.current = nextMap;
+        return nextMap;
+      }
+      if (
+        nextBaseVersion !== undefined &&
+        current.baseVersion === (submittedBaseVersion ?? null)
+      ) {
+        const nextMap = {
+          ...prev,
+          [scope]: { ...current, baseVersion: nextBaseVersion },
+        };
+        draftsByScopeRef.current = nextMap;
+        return nextMap;
+      }
+      return prev;
+    });
+  }
+
   async function handleSave(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!validation.ok || saving || resetting) return;
-    setSaving(true);
+    const originScope = selectedScope;
+    if (!validation.ok || pendingByScope[originScope]) return;
+
+    const originDraft = draftsByScopeRef.current[originScope];
+    const originRevision = originDraft?.revision ?? 0;
+    const originPolicy = policyByScope.get(originScope);
+    const expectedVersion = originDraft?.dirty
+      ? (originDraft.baseVersion ?? undefined)
+      : originPolicy?.version;
+    const submitWeights: DBHealthScoringWeights = { ...weights };
+    const submitThresholds: DBHealthScoringThresholds = { ...thresholds };
+
+    setPendingByScope((prev) => ({ ...prev, [originScope]: "saving" }));
     try {
-      const saved = await upsertDBHealthScoringPolicy(selectedScope, {
-        weights,
-        thresholds,
-        ...(isCustomized && activePolicy?.version
-          ? { expectedVersion: activePolicy.version }
-          : {}),
+      const saved = await upsertDBHealthScoringPolicy(originScope, {
+        weights: submitWeights,
+        thresholds: submitThresholds,
+        ...(expectedVersion !== undefined ? { expectedVersion } : {}),
       });
-      await queryClient.invalidateQueries({
+
+      queryClient.setQueryData<DBHealthScoringPoliciesResponse>(
+        dbDiagnosticsQueryKeys.adminScoringPolicies(),
+        (prev) => {
+          if (!prev) return prev;
+          const exists = prev.items.some(
+            (item) => item.scopeKey === saved.scopeKey,
+          );
+          const nextItems = exists
+            ? prev.items.map((item) =>
+                item.scopeKey === saved.scopeKey ? saved : item,
+              )
+            : [...prev.items, saved];
+          return { ...prev, items: nextItems };
+        },
+      );
+
+      clearScopeDraftIfRevisionMatches(
+        originScope,
+        originRevision,
+        saved.version,
+        expectedVersion ?? null,
+      );
+      setConflictByScope((prev) => {
+        if (!(originScope in prev)) return prev;
+        const next = { ...prev };
+        delete next[originScope];
+        return next;
+      });
+      void queryClient.invalidateQueries({
         queryKey: dbDiagnosticsQueryKeys.adminScoringPolicies(),
       });
-      setWeights({ ...saved.weights });
-      setThresholds({ ...saved.thresholds });
-      onFeedback(t("savedFeedback", { scope: t(`scopes.${selectedScope}`) }));
+      onFeedback(t("savedFeedback", { scope: t(`scopes.${originScope}`) }));
     } catch (err) {
-      onError(
+      const message =
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
-          : tErrors("unexpected"),
-      );
+          : tErrors("unexpected");
+      if (err instanceof ApiError && err.status === 409) {
+        setConflictByScope((prev) => ({ ...prev, [originScope]: message }));
+      }
+      onError(message);
     } finally {
-      setSaving(false);
+      setPendingByScope((prev) => {
+        const next = { ...prev };
+        delete next[originScope];
+        return next;
+      });
     }
   }
 
   async function handleReset() {
-    if (!isCustomized || saving || resetting) return;
-    setResetting(true);
+    const originScope = selectedScope;
+    if (!policyByScope.has(originScope) || pendingByScope[originScope]) return;
+
+    const originRevision = draftsByScopeRef.current[originScope]?.revision ?? 0;
+
+    setPendingByScope((prev) => ({ ...prev, [originScope]: "resetting" }));
     try {
-      await deleteDBHealthScoringPolicy(selectedScope);
-      await queryClient.invalidateQueries({
+      await deleteDBHealthScoringPolicy(originScope);
+
+      queryClient.setQueryData<DBHealthScoringPoliciesResponse>(
+        dbDiagnosticsQueryKeys.adminScoringPolicies(),
+        (prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            items: prev.items.filter((item) => item.scopeKey !== originScope),
+          };
+        },
+      );
+
+      clearScopeDraftIfRevisionMatches(originScope, originRevision, null, null);
+      setConflictByScope((prev) => {
+        if (!(originScope in prev)) return prev;
+        const next = { ...prev };
+        delete next[originScope];
+        return next;
+      });
+      void queryClient.invalidateQueries({
         queryKey: dbDiagnosticsQueryKeys.adminScoringPolicies(),
       });
-      onFeedback(t("resetFeedback", { scope: t(`scopes.${selectedScope}`) }));
+      onFeedback(t("resetFeedback", { scope: t(`scopes.${originScope}`) }));
     } catch (err) {
-      onError(
+      const message =
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
-          : tErrors("unexpected"),
-      );
+          : tErrors("unexpected");
+      if (err instanceof ApiError && err.status === 409) {
+        setConflictByScope((prev) => ({ ...prev, [originScope]: message }));
+      }
+      onError(message);
     } finally {
-      setResetting(false);
+      setPendingByScope((prev) => {
+        const next = { ...prev };
+        delete next[originScope];
+        return next;
+      });
+    }
+  }
+
+  async function handleReloadScope() {
+    const originScope = selectedScope;
+    setReloadingScope(originScope);
+    try {
+      await queryClient.refetchQueries({
+        queryKey: dbDiagnosticsQueryKeys.adminScoringPolicies(),
+        exact: true,
+      });
+      setDraftsByScope((prev) => {
+        const next = { ...prev };
+        delete next[originScope];
+        draftsByScopeRef.current = next;
+        return next;
+      });
+      setConflictByScope((prev) => {
+        const next = { ...prev };
+        delete next[originScope];
+        return next;
+      });
+    } finally {
+      setReloadingScope((prev) => (prev === originScope ? null : prev));
+    }
+  }
+
+  function badgeLabelForBaseline(baseline: ScopeBaseline): string {
+    switch (baseline.source) {
+      case "customized":
+        return t("customizedBadge");
+      case "inherited_default":
+        return t("inheritsDefaultBadge");
+      case "engine_fallback_default":
+      case "engine_fallback_builtin":
+        return t("inheritsTierOrDefaultBadge");
+      case "builtin":
+      default:
+        return t("builtInBadge");
     }
   }
 
@@ -256,14 +611,21 @@ export function DBDiagScoringTab({
             className="flex flex-wrap gap-2"
           >
             {DB_HEALTH_SCORING_SCOPE_KEYS.map((scope) => {
-              const policy = policyByScope.get(scope);
-              const custom = Boolean(policy && (policy.customized ?? true));
+              const baseline = resolveScopeBaseline(
+                scope,
+                policyByScope,
+                builtInTemplate,
+              );
+              const custom = baseline.source === "customized";
+              const dirty = Boolean(draftsByScope[scope]?.dirty);
               const selected = selectedScope === scope;
               return (
                 <button
                   key={scope}
                   type="button"
                   data-testid={`scoring-scope-${scope}`}
+                  data-source={baseline.source}
+                  data-dirty={dirty ? "true" : "false"}
                   aria-pressed={selected}
                   onClick={() => setSelectedScope(scope)}
                   className={cn(
@@ -284,8 +646,21 @@ export function DBDiagScoringTab({
                           : "bg-muted text-muted-foreground",
                     )}
                   >
-                    {custom ? t("customizedBadge") : t("inheritedBadge")}
+                    {badgeLabelForBaseline(baseline)}
                   </span>
+                  {dirty ? (
+                    <span
+                      data-testid={`scoring-scope-dirty-${scope}`}
+                      className={cn(
+                        "rounded px-1 text-[10px] font-semibold",
+                        selected
+                          ? "bg-primary-foreground/30 text-primary-foreground"
+                          : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+                      )}
+                    >
+                      *
+                    </span>
+                  ) : null}
                 </button>
               );
             })}
@@ -294,25 +669,99 @@ export function DBDiagScoringTab({
 
         {/* Policy Editor Form */}
         <form onSubmit={(e) => void handleSave(e)} className="space-y-6">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
-            <div className="flex items-center gap-2">
-              <SlidersHorizontal
-                className="size-4 text-primary"
-                aria-hidden
-              />
-              <span className="text-sm font-semibold text-foreground">
-                {t(`scopes.${selectedScope}`)}
-              </span>
-              <Badge variant={isCustomized ? "secondary" : "outline"}>
-                {isCustomized ? t("customizedBadge") : t("inheritedBadge")}
-              </Badge>
-              {activePolicy ? (
-                <Badge variant="outline" className="font-mono text-[11px]">
-                  {t("versionBadge", { version: activePolicy.version })}
+          <div className="space-y-2 border-b border-border pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <SlidersHorizontal
+                  className="size-4 text-primary"
+                  aria-hidden
+                />
+                <span className="text-sm font-semibold text-foreground">
+                  {t(`scopes.${selectedScope}`)}
+                </span>
+                <Badge
+                  data-testid="scoring-active-source-badge"
+                  data-source={activeBaseline.source}
+                  variant={isCustomized ? "secondary" : "outline"}
+                >
+                  {badgeLabelForBaseline(activeBaseline)}
                 </Badge>
-              ) : null}
+                {activePolicy ? (
+                  <Badge variant="outline" className="font-mono text-[11px]">
+                    {t("versionBadge", { version: activePolicy.version })}
+                  </Badge>
+                ) : null}
+                {isDirty ? (
+                  <Badge
+                    variant="outline"
+                    data-testid="scoring-unsaved-badge"
+                    className="border-amber-500/45 bg-amber-500/10 text-[10px] text-amber-800 dark:text-amber-300"
+                  >
+                    {t("unsavedBadge")}
+                  </Badge>
+                ) : null}
+              </div>
             </div>
+
+            {!isCustomized ? (
+              <p
+                data-testid="scoring-inheritance-note"
+                data-source={activeBaseline.source}
+                className="flex items-start gap-1.5 text-xs text-muted-foreground"
+              >
+                <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>
+                  {activeBaseline.source === "inherited_default" &&
+                  activeBaseline.inheritedDefaultVersion !== null
+                    ? t("inheritanceSource.inheritedDefault", {
+                        version: activeBaseline.inheritedDefaultVersion,
+                        scope: t(`scopes.${selectedScope}`),
+                      })
+                    : activeBaseline.source === "engine_fallback_default" &&
+                        activeBaseline.inheritedDefaultVersion !== null
+                      ? t("inheritanceSource.engineFallbackDefault", {
+                          version: activeBaseline.inheritedDefaultVersion,
+                        })
+                      : activeBaseline.source === "engine_fallback_builtin"
+                        ? t("inheritanceSource.engineFallbackBuiltin")
+                        : t("inheritanceSource.builtin")}
+                </span>
+              </p>
+            ) : null}
           </div>
+
+          {scopeConflict ? (
+            <div
+              role="alert"
+              data-testid="scoring-conflict-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/45 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span>{scopeConflict}</span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-testid="scoring-conflict-reload-btn"
+                disabled={reloadingScope === selectedScope}
+                onClick={() => void handleReloadScope()}
+                className="h-7 border-destructive/40 bg-background text-xs text-foreground hover:bg-accent"
+              >
+                <RefreshCw
+                  className={cn(
+                    "mr-1.5 size-3",
+                    reloadingScope === selectedScope && "animate-spin",
+                  )}
+                  aria-hidden
+                />
+                {reloadingScope === selectedScope
+                  ? t("reloading")
+                  : t("conflictReload")}
+              </Button>
+            </div>
+          ) : null}
 
           {/* 5 Dimension Weights */}
           <section className="space-y-3">
@@ -356,7 +805,10 @@ export function DBDiagScoringTab({
                     onChange={(e) => {
                       const next =
                         e.target.value === "" ? NaN : Number(e.target.value);
-                      setWeights((prev) => ({ ...prev, [field]: next }));
+                      updateScopeDraft(selectedScope, (cur) => ({
+                        weights: { ...cur.weights, [field]: next },
+                        thresholds: cur.thresholds,
+                      }));
                     }}
                     className="h-9 font-mono text-sm tabular-nums"
                   />
@@ -371,28 +823,35 @@ export function DBDiagScoringTab({
               {t("thresholdsTitle")}
             </h4>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {THRESHOLD_FIELDS.map((field) => (
-                <label key={field} className="space-y-1 text-xs">
-                  <span className="block font-medium text-muted-foreground">
-                    {t(`thresholds.${field}`)}
-                  </span>
-                  <Input
-                    type="number"
-                    min={1}
-                    step="any"
-                    data-testid={`scoring-threshold-${field}`}
-                    value={
-                      Number.isNaN(thresholds[field]) ? "" : thresholds[field]
-                    }
-                    onChange={(e) => {
-                      const next =
-                        e.target.value === "" ? NaN : Number(e.target.value);
-                      setThresholds((prev) => ({ ...prev, [field]: next }));
-                    }}
-                    className="h-9 font-mono text-sm tabular-nums"
-                  />
-                </label>
-              ))}
+              {THRESHOLD_FIELDS.map((field) => {
+                const spec = THRESHOLD_INPUT_SPECS[field];
+                return (
+                  <label key={field} className="space-y-1 text-xs">
+                    <span className="block font-medium text-muted-foreground">
+                      {t(`thresholds.${field}`)}
+                    </span>
+                    <Input
+                      type="number"
+                      min={spec.min}
+                      max={spec.max}
+                      step={spec.step}
+                      data-testid={`scoring-threshold-${field}`}
+                      value={
+                        Number.isNaN(thresholds[field]) ? "" : thresholds[field]
+                      }
+                      onChange={(e) => {
+                        const next =
+                          e.target.value === "" ? NaN : Number(e.target.value);
+                        updateScopeDraft(selectedScope, (cur) => ({
+                          weights: cur.weights,
+                          thresholds: { ...cur.thresholds, [field]: next },
+                        }));
+                      }}
+                      className="h-9 font-mono text-sm tabular-nums"
+                    />
+                  </label>
+                );
+              })}
             </div>
           </section>
 

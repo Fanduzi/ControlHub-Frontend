@@ -378,6 +378,35 @@ export function DatabaseDiagnosticsPage() {
   const confirmedTargetGeneration =
     !overviewQuery.isError && overview ? overview.targetGeneration : null;
 
+  const reboundNotifiedKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    reboundNotifiedKeyRef.current = null;
+  }, [resourceId, confirmedTargetGeneration]);
+
+  const handleTargetGenerationChanged = useCallback(
+    (nextGeneration: number) => {
+      if (!validId || nextGeneration <= 0) return;
+      if (
+        confirmedTargetGeneration !== null &&
+        nextGeneration === confirmedTargetGeneration
+      ) {
+        return;
+      }
+      const key = `${resourceId}:${confirmedTargetGeneration ?? "none"}:${nextGeneration}`;
+      if (reboundNotifiedKeyRef.current === key) return;
+      reboundNotifiedKeyRef.current = key;
+      void queryClient.invalidateQueries({
+        queryKey: dbDiagnosticsQueryKeys.overview(resourceId),
+        exact: true,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["db-diagnostics", "fleet-health-summary"],
+        refetchType: "none",
+      });
+    },
+    [validId, resourceId, confirmedTargetGeneration, queryClient],
+  );
+
   // Once a confirmed target generation loads (including after a target rebind),
   // purge any unverified outage fallback ("unknown") workload cache so a future
   // outage can never display rows from a previous target binding.
@@ -420,6 +449,25 @@ export function DatabaseDiagnosticsPage() {
       headerHealthQuery.data.targetGeneration === 0)
       ? headerHealthQuery.data
       : null;
+
+  useEffect(() => {
+    if (
+      !overviewQuery.isError &&
+      overview &&
+      headerHealthQuery.data &&
+      headerHealthQuery.data.resourceId === resourceId &&
+      headerHealthQuery.data.targetGeneration > 0 &&
+      headerHealthQuery.data.targetGeneration !== overview.targetGeneration
+    ) {
+      handleTargetGenerationChanged(headerHealthQuery.data.targetGeneration);
+    }
+  }, [
+    overviewQuery.isError,
+    overview,
+    headerHealthQuery.data,
+    resourceId,
+    handleTargetGenerationChanged,
+  ]);
 
   // Best-effort persisted workload snapshot for Replication Lag Write-Storm Culprits;
   // shares the exact generation-scoped default query key with DBDiagWorkloadTab so React Query deduplicates it.
@@ -902,6 +950,7 @@ export function DatabaseDiagnosticsPage() {
               canDraftIndex={canSoftCancel}
               canHardTerminate={canHardTerminate}
               environmentTier={tierQuery.data ?? null}
+              onTargetGenerationChanged={handleTargetGenerationChanged}
               onRemediate={(targetSession, mode) =>
                 setRemediationState({
                   actorUserId,

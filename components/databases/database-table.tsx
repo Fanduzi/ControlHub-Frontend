@@ -215,11 +215,14 @@ export function DatabaseTable({
   const activeHealthGradeFilter: DBHealthGradeBucket =
     healthGradeFilter ??
     (isDBHealthGradeBucket(urlHealthGradeParam) ? urlHealthGradeParam : "all");
+  const isHealthGradeFilterApplied =
+    activeHealthGradeFilter !== "all" &&
+    healthSummaryByResourceId !== undefined;
   const hasActiveFilters =
     urlSearchQuery.length > 0 ||
     selectedEngines.length > 0 ||
     signalFilter !== "all" ||
-    activeHealthGradeFilter !== "all";
+    isHealthGradeFilterApplied;
 
   const lookupHealthItem = useCallback(
     (resourceId: number): DBFleetHealthSummaryItem | undefined => {
@@ -270,31 +273,44 @@ export function DatabaseTable({
       });
     }
 
-    if (activeHealthGradeFilter !== "all") {
-      tree = tree.filter((row) => {
+    if (isHealthGradeFilterApplied) {
+      tree = tree.reduce<TreeRow[]>((acc, row) => {
         if (row.resourceType === "database_cluster") {
-          if (row.subRows?.length) {
-            return row.subRows.some((child) =>
-              healthItemMatchesGradeBucket(
-                lookupHealthItem(child.id),
-                activeHealthGradeFilter,
-              ),
-            );
+          const matchingChildren = (row.subRows ?? []).filter((child) =>
+            healthItemMatchesGradeBucket(
+              lookupHealthItem(child.id),
+              activeHealthGradeFilter,
+            ),
+          );
+          if (matchingChildren.length > 0) {
+            acc.push({ ...row, subRows: matchingChildren });
           }
-          return false;
+          return acc;
         }
         if (row.resourceType !== "database_instance") {
-          return false;
+          return acc;
         }
-        return healthItemMatchesGradeBucket(
-          lookupHealthItem(row.id),
-          activeHealthGradeFilter,
-        );
-      });
+        if (
+          healthItemMatchesGradeBucket(
+            lookupHealthItem(row.id),
+            activeHealthGradeFilter,
+          )
+        ) {
+          acc.push(row);
+        }
+        return acc;
+      }, []);
     }
 
     return sortDatabaseRowsBySignal(tree, signalSort);
-  }, [preSignalTree, signalFilter, signalSort, activeHealthGradeFilter, lookupHealthItem]);
+  }, [
+    preSignalTree,
+    signalFilter,
+    signalSort,
+    isHealthGradeFilterApplied,
+    activeHealthGradeFilter,
+    lookupHealthItem,
+  ]);
 
   const { pagedTree, totalPages, safePage } = useMemo(
     () => paginateTree(filteredTree, page, clustersPerPage),

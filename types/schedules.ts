@@ -1,3 +1,4 @@
+import type { DBHealthGrade } from "@/types/db-diagnostics";
 import type { PageInfo } from "@/types/resource";
 
 export type ScheduledJobKind =
@@ -229,21 +230,21 @@ export interface DBHealthDigestScoreDropItem {
   resourceId: number;
   resourceName: string;
   engine: string;
-  environmentSlug?: string | null;
-  overallScore: number | null;
-  grade: string;
+  environmentSlug: string;
+  overallScore: number;
+  grade: DBHealthGrade;
   scoreDelta24h: number;
   criticalFindings: number;
-  topFindingSummary?: string | null;
+  topFindingSummary: string;
 }
 
 export interface DBHealthDigestCapacityRiskItem {
   resourceId: number;
   resourceName: string;
   engine: string;
-  totalStorageBytes: number | null;
-  estimatedDailyGrowthBytes: number | null;
-  daysUntilThreshold: number | null;
+  totalStorageBytes: number;
+  estimatedDailyGrowthBytes: number;
+  daysUntilThreshold: number;
 }
 
 export interface DBHealthDigestSummary {

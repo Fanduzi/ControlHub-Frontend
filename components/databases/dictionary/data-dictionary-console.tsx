@@ -552,6 +552,36 @@ export function DataDictionaryConsole() {
   const targetByIdRef = useRef(targetById);
   targetByIdRef.current = targetById;
 
+  // Enrich deep-linked selection once async target discovery completes so engine,
+  // environment, and display name stay accurate after cold mount.
+  useEffect(() => {
+    setSelectedItem((prev) => {
+      if (!prev) return prev;
+      const target = targetById.get(prev.targetId);
+      if (!target) return prev;
+      const nextEngine = prev.engine || target.connectionContext.engine || "";
+      const nextEnvironment =
+        prev.environment || target.connectionContext.environment || "";
+      const nextDisplayName =
+        prev.displayName === `#${prev.targetId}` && target.displayName
+          ? target.displayName
+          : prev.displayName;
+      if (
+        nextEngine === prev.engine &&
+        nextEnvironment === prev.environment &&
+        nextDisplayName === prev.displayName
+      ) {
+        return prev;
+      }
+      return {
+        ...prev,
+        engine: nextEngine,
+        environment: nextEnvironment,
+        displayName: nextDisplayName,
+      };
+    });
+  }, [targetById]);
+
   const activeErTarget = useMemo(
     () => (erTargetId > 0 ? targetById.get(erTargetId) : undefined),
     [erTargetId, targetById],

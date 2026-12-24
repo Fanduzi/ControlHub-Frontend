@@ -56,8 +56,17 @@ export type DataDictionaryLifecyclePanelProps = {
 
 type LifecycleDays = 7 | 30 | 90;
 type LifecycleEventFilter = "all" | DBTableLifecycleEventType;
+type LifecycleChartMetric = "bytes" | "rows";
 
 const DAY_OPTIONS: readonly LifecycleDays[] = [7, 30, 90];
+
+function formatCompactRowCount(value: number): string {
+  if (!Number.isFinite(value) || value <= 0) return "0";
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  return String(Math.round(value));
+}
 
 function capabilityTone(status: DBHealthCapabilityStatus): string {
   switch (status) {
@@ -116,24 +125,34 @@ function formatSignedBytes(bytes: number | null | undefined): string {
 
 function LifecycleStorageChart({
   series,
+  metric,
   ariaLabel,
+  rowsAriaLabel,
   emptyMessage,
   locale,
   totalLabel,
   dataLabel,
   indexLabel,
+  rowsLabel,
   rowsFormatter,
 }: {
   series: readonly DBTableLifecycleStoragePoint[];
+  metric: LifecycleChartMetric;
   ariaLabel: string;
+  rowsAriaLabel: string;
   emptyMessage: string;
   locale: "en" | "zh-CN";
   totalLabel: string;
   dataLabel: string;
   indexLabel: string;
+  rowsLabel: string;
   rowsFormatter: (rows: string) => string;
 }) {
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setActiveIdx(null);
+  }, [metric]);
 
   if (series.length === 0) {
     return (
@@ -155,8 +174,11 @@ function LifecycleStorageChart({
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
 
-  const totals = series.map((pt) => pt.dataBytes + pt.indexBytes);
-  const maxY = Math.max(1, ...totals);
+  const isRowsMode = metric === "rows";
+  const primaryValues = isRowsMode
+    ? series.map((pt) => pt.estimatedRows)
+    : series.map((pt) => pt.dataBytes + pt.indexBytes);
+  const maxY = Math.max(1, ...primaryValues);
 
   const getX = (idx: number) =>
     series.length === 1
@@ -165,25 +187,31 @@ function LifecycleStorageChart({
   const getY = (val: number) =>
     padT + plotH - (Math.max(0, val) / maxY) * plotH;
 
-  const totalCoords = totals.map((val, idx) => ({ x: getX(idx), y: getY(val) }));
-  const dataCoords = series.map((pt, idx) => ({
+  const primaryCoords = primaryValues.map((val, idx) => ({
     x: getX(idx),
-    y: getY(pt.dataBytes),
+    y: getY(val),
   }));
+  const dataCoords = isRowsMode
+    ? []
+    : series.map((pt, idx) => ({
+        x: getX(idx),
+        y: getY(pt.dataBytes),
+      }));
 
   const baselineY = padT + plotH;
   const areaPath =
-    totalCoords.length >= 2
+    primaryCoords.length >= 2
       ? [
-          `M ${totalCoords[0].x.toFixed(1)} ${baselineY.toFixed(1)}`,
-          ...totalCoords.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
-          `L ${totalCoords[totalCoords.length - 1].x.toFixed(1)} ${baselineY.toFixed(1)}`,
+          `M ${primaryCoords[0].x.toFixed(1)} ${baselineY.toFixed(1)}`,
+          ...primaryCoords.map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`),
+          `L ${primaryCoords[primaryCoords.length - 1].x.toFixed(1)} ${baselineY.toFixed(1)}`,
           "Z",
         ].join(" ")
       : null;
 
   const yTicks = [0, maxY / 2, maxY];
   const activePoint = activeIdx !== null ? series[activeIdx] : null;
+  const primaryColor = isRowsMode ? "var(--chart-3, var(--chart-2))" : "var(--chart-1)";
 
   return (
     <div className="space-y-1.5" onMouseLeave={() => setActiveIdx(null)}>
@@ -195,6 +223,11 @@ function LifecycleStorageChart({
             className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 rounded border border-border bg-popover px-2 py-0.5 font-mono text-popover-foreground"
           >
             <span>{formatDateTimeSafe(activePoint.capturedAt, locale)}</span>
+            {isRowsMode ? (
+              <span>
+                {rowsLabel}: {activePoint.estimatedRows.toLocaleString()}
+              </span>
+            ) : null}
             <span>
               {totalLabel}:{" "}
               {formatBytes(activePoint.dataBytes + activePoint.indexBytes)}
@@ -205,17 +238,20 @@ function LifecycleStorageChart({
             <span>
               {indexLabel}: {formatBytes(activePoint.indexBytes)}
             </span>
-            <span>
-              {rowsFormatter(activePoint.estimatedRows.toLocaleString())}
-            </span>
+            {!isRowsMode ? (
+              <span>
+                {rowsFormatter(activePoint.estimatedRows.toLocaleString())}
+              </span>
+            ) : null}
           </div>
         ) : null}
       </div>
 
       <svg
         role="img"
-        aria-label={ariaLabel}
+        aria-label={isRowsMode ? rowsAriaLabel : ariaLabel}
         data-testid="lifecycle-storage-svg"
+        data-metric={metric}
         viewBox={`0 0 ${W} ${H}`}
         className="h-36 w-full overflow-visible"
       >
@@ -238,30 +274,35 @@ function LifecycleStorageChart({
                 textAnchor="end"
                 className="fill-muted-foreground font-mono text-[9px]"
               >
-                {formatBytes(tick)}
+                {isRowsMode ? formatCompactRowCount(tick) : formatBytes(tick)}
               </text>
             </g>
           );
         })}
 
         {areaPath ? (
-          <path d={areaPath} fill="var(--chart-1)" fillOpacity={0.14} />
+          <path d={areaPath} fill={primaryColor} fillOpacity={0.14} />
         ) : null}
 
-        {totalCoords.length >= 2 ? (
+        {primaryCoords.length >= 2 ? (
           <polyline
-            points={totalCoords
+            data-testid={
+              isRowsMode
+                ? "lifecycle-rows-polyline"
+                : "lifecycle-bytes-polyline"
+            }
+            points={primaryCoords
               .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
               .join(" ")}
             fill="none"
-            stroke="var(--chart-1)"
+            stroke={primaryColor}
             strokeWidth={2}
             strokeLinecap="round"
             strokeLinejoin="round"
           />
         ) : null}
 
-        {dataCoords.length >= 2 ? (
+        {!isRowsMode && dataCoords.length >= 2 ? (
           <polyline
             points={dataCoords
               .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
@@ -273,17 +314,21 @@ function LifecycleStorageChart({
           />
         ) : null}
 
-        {totalCoords.map((pt, idx) => (
+        {primaryCoords.map((pt, idx) => (
           <circle
             key={idx}
             cx={pt.x}
             cy={pt.y}
             r={activeIdx === idx ? 4 : 2.8}
-            fill="var(--chart-1)"
+            fill={primaryColor}
             className="cursor-pointer stroke-card"
             strokeWidth={1.5}
             tabIndex={0}
-            aria-label={`${formatShortDate(series[idx].capturedAt)} ${formatBytes(totals[idx])}`}
+            aria-label={
+              isRowsMode
+                ? `${formatShortDate(series[idx].capturedAt)} ${rowsFormatter(series[idx].estimatedRows.toLocaleString())}`
+                : `${formatShortDate(series[idx].capturedAt)} ${formatBytes(primaryValues[idx])}`
+            }
             onMouseEnter={() => setActiveIdx(idx)}
             onFocus={() => setActiveIdx(idx)}
             onBlur={() => setActiveIdx(null)}
@@ -327,10 +372,18 @@ export function DataDictionaryLifecyclePanel({
   const queryClient = useQueryClient();
 
   const queryDatabase = useMemo(() => {
+    const trimmedSchema = schema.trim();
+    const trimmedDatabase = database.trim();
     if (isPostgresDiagEngine(engine)) {
-      return schema.trim() || database.trim();
+      return trimmedSchema || trimmedDatabase;
     }
-    return database.trim() || schema.trim();
+    // Cold-mount deep links with an explicit schema param (e.g. ?database=shop&schema=public)
+    // come from schema-qualified engines like PostgreSQL; prefer schema before async target
+    // metadata resolves engine so the very first lifecycle GET hits the right schema.
+    if (!engine.trim() && trimmedSchema) {
+      return trimmedSchema;
+    }
+    return trimmedDatabase || trimmedSchema;
   }, [engine, database, schema]);
 
   const identityKey = `${resourceId}:${queryDatabase}:${table}`;
@@ -343,6 +396,16 @@ export function DataDictionaryLifecyclePanel({
     daysState.identity === identityKey ? daysState.value : 30;
   function setDays(next: LifecycleDays) {
     setDaysState({ identity: identityKey, value: next });
+  }
+
+  const [chartMetricState, setChartMetricState] = useState<{
+    identity: string;
+    value: LifecycleChartMetric;
+  }>({ identity: identityKey, value: "bytes" });
+  const chartMetric: LifecycleChartMetric =
+    chartMetricState.identity === identityKey ? chartMetricState.value : "bytes";
+  function setChartMetric(next: LifecycleChartMetric) {
+    setChartMetricState({ identity: identityKey, value: next });
   }
 
   const [eventFilterState, setEventFilterState] = useState<{
@@ -362,11 +425,25 @@ export function DataDictionaryLifecyclePanel({
   const expandedVersions =
     expandedState.identity === identityKey ? expandedState.value : {};
 
+  const [confirmedGenState, setConfirmedGenState] = useState<{
+    identity: string;
+    generation: number;
+  }>({ identity: identityKey, generation: 0 });
+  const confirmedGeneration =
+    confirmedGenState.identity === identityKey
+      ? confirmedGenState.generation
+      : 0;
+
   const [refreshing, setRefreshing] = useState(false);
   const [refreshError, setRefreshError] = useState<string | null>(null);
 
   const activeIdentityRef = useRef(identityKey);
   const activeDaysRef = useRef<LifecycleDays>(days);
+  const confirmedGenRef = useRef<{ identity: string; generation: number }>({
+    identity: identityKey,
+    generation: 0,
+  });
+  const staleRecoveryKeyRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
   const refreshAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
@@ -387,11 +464,13 @@ export function DataDictionaryLifecyclePanel({
     activeDaysRef.current = days;
   }, [identityKey, days]);
 
-  // Cancel any in-flight refresh and clear refresh error when switching table or target.
+  // Cancel any in-flight refresh and reset generation/error state when switching table or target.
   useEffect(() => {
     refreshAbortRef.current?.abort();
     refreshAbortRef.current = null;
     refreshSeqRef.current += 1;
+    confirmedGenRef.current = { identity: identityKey, generation: 0 };
+    staleRecoveryKeyRef.current = null;
     setRefreshing(false);
     setRefreshError(null);
   }, [identityKey]);
@@ -406,6 +485,69 @@ export function DataDictionaryLifecyclePanel({
     [resourceId, queryDatabase, table, days],
   );
 
+  function reconcileGeneration(
+    nextGen: number,
+    currentKey: readonly unknown[],
+    targetIdentity: string,
+    targetResourceId: number,
+  ) {
+    if (nextGen <= 0) return;
+    const prevGen =
+      confirmedGenRef.current.identity === targetIdentity
+        ? confirmedGenRef.current.generation
+        : 0;
+    if (nextGen > prevGen) {
+      confirmedGenRef.current = { identity: targetIdentity, generation: nextGen };
+      setConfirmedGenState({ identity: targetIdentity, generation: nextGen });
+      if (prevGen > 0) {
+        // Evict all older-generation cached sibling windows across this target
+        // and collapse expanded DDL diffs so no pre-rebind history can resurface.
+        const currentKeyHash = JSON.stringify(currentKey);
+        const cachedEntries =
+          queryClient.getQueriesData<DBTableLifecycleResponse>({
+            queryKey:
+              dbDiagnosticsQueryKeys.tableLifecycleResourcePrefix(
+                targetResourceId,
+              ),
+          });
+        for (const [qKey, cached] of cachedEntries) {
+          if (JSON.stringify(qKey) === currentKeyHash) continue;
+          if (!cached || cached.targetGeneration !== nextGen) {
+            queryClient.removeQueries({ queryKey: qKey, exact: true });
+          }
+        }
+        setExpandedState({ identity: targetIdentity, value: {} });
+        void queryClient.invalidateQueries({
+          queryKey: dbDiagnosticsQueryKeys.overview(targetResourceId),
+          exact: true,
+          refetchType: "none",
+        });
+        void queryClient.invalidateQueries({
+          queryKey: ["db-diagnostics", "fleet-health-summary"],
+          refetchType: "none",
+        });
+      }
+    }
+  }
+
+  function invalidateSiblingWindows(
+    currentKey: readonly unknown[],
+    targetResourceId: number,
+    targetDatabase: string,
+    targetTable: string,
+  ) {
+    const currentKeyHash = JSON.stringify(currentKey);
+    void queryClient.invalidateQueries({
+      queryKey: dbDiagnosticsQueryKeys.tableLifecyclePrefix(
+        targetResourceId,
+        targetDatabase || undefined,
+        targetTable,
+      ),
+      predicate: (query) => JSON.stringify(query.queryKey) !== currentKeyHash,
+      refetchType: "none",
+    });
+  }
+
   useEffect(() => {
     if (refreshAbortRef.current) {
       refreshAbortRef.current.abort();
@@ -419,6 +561,7 @@ export function DataDictionaryLifecyclePanel({
     queryKey,
     enabled: resourceId > 0 && table.trim().length > 0,
     queryFn: async ({ signal }) => {
+      const reqIdentity = identityKey;
       const keyHash = JSON.stringify(queryKey);
       const startEpoch = manualPublishEpochByKeyRef.current.get(keyHash) ?? 0;
       const res = await getDatabaseTableLifecycle(
@@ -436,15 +579,68 @@ export function DataDictionaryLifecyclePanel({
           queryClient.getQueryData<DBTableLifecycleResponse>(queryKey);
         if (cached) return cached;
       }
+      const currentConfirmed =
+        confirmedGenRef.current.identity === reqIdentity
+          ? confirmedGenRef.current.generation
+          : 0;
+      if (
+        currentConfirmed > 0 &&
+        res.targetGeneration > 0 &&
+        res.targetGeneration < currentConfirmed
+      ) {
+        const cached =
+          queryClient.getQueryData<DBTableLifecycleResponse>(queryKey);
+        if (cached && cached.targetGeneration >= currentConfirmed) {
+          return cached;
+        }
+      }
       return res;
     },
     retry: false,
   });
 
+  // Track confirmed targetGeneration across windows and evict older-generation siblings.
+  useEffect(() => {
+    const fetched = lifecycleQuery.data;
+    if (
+      !fetched ||
+      fetched.resourceId !== resourceId ||
+      fetched.tableName !== table
+    ) {
+      return;
+    }
+    const prevGen =
+      confirmedGenRef.current.identity === identityKey
+        ? confirmedGenRef.current.generation
+        : 0;
+    if (fetched.targetGeneration > prevGen) {
+      reconcileGeneration(
+        fetched.targetGeneration,
+        queryKey,
+        identityKey,
+        resourceId,
+      );
+    } else if (
+      prevGen > 0 &&
+      fetched.targetGeneration > 0 &&
+      fetched.targetGeneration < prevGen
+    ) {
+      const staleKey = `${JSON.stringify(queryKey)}:${prevGen}:${fetched.targetGeneration}`;
+      if (staleRecoveryKeyRef.current !== staleKey) {
+        staleRecoveryKeyRef.current = staleKey;
+        queryClient.removeQueries({ queryKey, exact: true });
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lifecycleQuery.data, resourceId, table, identityKey, queryKey, queryClient]);
+
   const data =
     lifecycleQuery.data &&
     lifecycleQuery.data.resourceId === resourceId &&
-    lifecycleQuery.data.tableName === table
+    lifecycleQuery.data.tableName === table &&
+    (confirmedGeneration === 0 ||
+      lifecycleQuery.data.targetGeneration === 0 ||
+      lifecycleQuery.data.targetGeneration >= confirmedGeneration)
       ? lifecycleQuery.data
       : null;
 
@@ -455,6 +651,9 @@ export function DataDictionaryLifecyclePanel({
     refreshAbortRef.current = controller;
     refreshSeqRef.current += 1;
     const seq = refreshSeqRef.current;
+    const reqResourceId = resourceId;
+    const reqDatabase = queryDatabase;
+    const reqTable = table;
     const reqIdentity = identityKey;
     const reqDays = days;
     const reqQueryKey = queryKey;
@@ -464,10 +663,10 @@ export function DataDictionaryLifecyclePanel({
     setRefreshError(null);
     try {
       const fresh = await getDatabaseTableLifecycle(
-        resourceId,
+        reqResourceId,
         {
-          database: queryDatabase || undefined,
-          table,
+          database: reqDatabase || undefined,
+          table: reqTable,
           days: reqDays,
           refresh: true,
         },
@@ -482,6 +681,21 @@ export function DataDictionaryLifecyclePanel({
       ) {
         return;
       }
+      if (fresh.resourceId !== reqResourceId || fresh.tableName !== reqTable) {
+        return;
+      }
+      const currentConfirmed =
+        confirmedGenRef.current.identity === reqIdentity
+          ? confirmedGenRef.current.generation
+          : 0;
+      // Reject responses older than an already confirmed generation.
+      if (
+        currentConfirmed > 0 &&
+        fresh.targetGeneration > 0 &&
+        fresh.targetGeneration < currentConfirmed
+      ) {
+        return;
+      }
       await queryClient.cancelQueries({ queryKey: reqQueryKey, exact: true });
       if (
         !mountedRef.current ||
@@ -492,9 +706,16 @@ export function DataDictionaryLifecyclePanel({
       ) {
         return;
       }
+      reconcileGeneration(
+        fresh.targetGeneration,
+        reqQueryKey,
+        reqIdentity,
+        reqResourceId,
+      );
       publishSeqRef.current += 1;
       manualPublishEpochByKeyRef.current.set(reqKeyHash, publishSeqRef.current);
       queryClient.setQueryData(reqQueryKey, fresh);
+      invalidateSiblingWindows(reqQueryKey, reqResourceId, reqDatabase, reqTable);
     } catch (err) {
       if (
         !mountedRef.current ||
@@ -668,10 +889,40 @@ export function DataDictionaryLifecyclePanel({
             data-testid="lifecycle-storage-section"
             className="space-y-2.5 rounded-lg border border-border bg-background/60 p-3"
           >
-            <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
-              <HardDrive className="size-3.5 text-primary" aria-hidden />
-              {t("storage.title")}
-            </h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <HardDrive className="size-3.5 text-primary" aria-hidden />
+                {t("storage.title")}
+              </h4>
+              <div
+                role="group"
+                aria-label={t("storage.metricLabel")}
+                className="inline-flex items-center gap-1"
+              >
+                {(["bytes", "rows"] as const).map((metricOption) => {
+                  const active = chartMetric === metricOption;
+                  return (
+                    <button
+                      key={metricOption}
+                      type="button"
+                      data-testid={`lifecycle-chart-metric-${metricOption}`}
+                      aria-pressed={active}
+                      onClick={() => setChartMetric(metricOption)}
+                      className={cn(
+                        "h-6 cursor-pointer rounded px-2 text-[11px] font-medium transition-colors",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+                      )}
+                    >
+                      {metricOption === "bytes"
+                        ? t("storage.metricBytes")
+                        : t("storage.metricRows")}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-3">
               <div className="rounded border border-border/80 bg-card px-2 py-1.5">
@@ -730,12 +981,15 @@ export function DataDictionaryLifecyclePanel({
 
             <LifecycleStorageChart
               series={data.storageSummary.series}
+              metric={chartMetric}
               ariaLabel={t("storage.chartAriaLabel")}
+              rowsAriaLabel={t("storage.rowsChartAriaLabel")}
               emptyMessage={t("storage.emptySeries")}
               locale={locale}
               totalLabel={t("storage.totalSeries")}
               dataLabel={t("storage.dataSeries")}
               indexLabel={t("storage.indexSeries")}
+              rowsLabel={t("storage.rowsSeries")}
               rowsFormatter={(rows) => t("storage.rowsTooltip", { rows })}
             />
           </section>

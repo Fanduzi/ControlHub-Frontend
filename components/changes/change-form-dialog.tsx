@@ -294,7 +294,9 @@ export function ChangeFormDialog({
               ? t("defaultDescriptionPgAdvisor")
               : initialDraft?.source === "query_workbench"
                 ? t("defaultDescriptionWorkbench")
-                : t("defaultDescriptionAi"))
+                : initialDraft?.source === "health_profile"
+                  ? t("defaultDescriptionHealthProfile")
+                  : t("defaultDescriptionAi"))
           : "");
       const boundedDesc = rawDraftDesc
         ? boundChangeDescriptionDraft(rawDraftDesc)
@@ -905,6 +907,13 @@ export function ChangeFormDialog({
                       className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
                     >
                       {t("workbenchSqlDraftNotice")}
+                    </p>
+                  ) : initialDraft.source === "health_profile" ? (
+                    <p
+                      data-testid="change-health-profile-draft-notice"
+                      className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
+                    >
+                      {t("healthProfileDraftNotice")}
                     </p>
                   ) : (
                     <p

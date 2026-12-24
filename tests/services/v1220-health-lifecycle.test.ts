@@ -28,16 +28,28 @@ import {
   DEFAULT_DB_HEALTH_SCORING_WEIGHTS,
   type DBFleetHealthSummaryItem,
   type DBHealthActionKind,
+  type DBHealthCapacityForecast,
   type DBHealthCheckStatus,
   type DBHealthDimensionKey,
+  type DBHealthFinding,
+  type DBHealthFindingActionHint,
   type DBHealthFindingCode,
   type DBHealthGrade,
   type DBHealthProfileResponse,
+  type DBHealthScoringPoliciesResponse,
+  type DBHealthScoringPolicy,
   type DBHealthScoringScopeKey,
+  type DBHealthWorkloadTableItem,
   type DBTableLifecycleDiffLineKind,
+  type DBTableLifecycleEvent,
   type DBTableLifecycleEventType,
   type DBTableLifecycleResponse,
 } from "@/types/db-diagnostics";
+import type {
+  DBHealthDigestCapacityRiskItem,
+  DBHealthDigestScoreDropItem,
+  DBHealthDigestSummary,
+} from "@/types/schedules";
 
 const mockApiClient = vi.mocked(apiClient);
 
@@ -234,7 +246,13 @@ describe("v1.22.0 health profile & table lifecycle services", () => {
     expect(healthItemMatchesGradeBucket(itemA, "ab")).toBe(true);
     expect(healthItemMatchesGradeBucket(itemA, "df")).toBe(false);
     expect(healthItemMatchesGradeBucket(itemUnscored, "unscored")).toBe(true);
-    expect(healthItemMatchesGradeBucket(undefined, "unscored")).toBe(true);
+    // Absence from /databases/health-summary (e.g. Redis / unbound DB) is NOT unscored
+    expect(healthItemMatchesGradeBucket(undefined, "unscored")).toBe(false);
+    expect(healthItemMatchesGradeBucket(undefined, "all")).toBe(true);
+
+    // Server built-in threshold defaults (internal/model/db_health_profile.go)
+    expect(DEFAULT_DB_HEALTH_SCORING_THRESHOLDS.unusedIndexMinMib).toBe(10);
+    expect(DEFAULT_DB_HEALTH_SCORING_THRESHOLDS.capacityTargetGib).toBe(100);
 
     expect(
       buildTableLifecycleHref({
@@ -370,5 +388,156 @@ describe("v1.22.0 health profile & table lifecycle services", () => {
     };
     expect(sampleProfile.grade).toBe("D");
     expect(sampleLifecycle.tableName).toBe("orders");
+
+    // Strict Type Precision parity with OpenAPI 216b4431
+    const samplePolicy: DBHealthScoringPolicy = {
+      id: 1,
+      scopeKey: "default",
+      weights: DEFAULT_DB_HEALTH_SCORING_WEIGHTS,
+      thresholds: DEFAULT_DB_HEALTH_SCORING_THRESHOLDS,
+      updatedByUserId: null,
+      version: 1,
+      createdAt: "2026-12-24T00:00:00Z",
+      updatedAt: "2026-12-24T00:00:00Z",
+    };
+    const samplePolicyList: DBHealthScoringPoliciesResponse = {
+      items: [samplePolicy],
+      builtInDefault: {
+        scopeKey: "default",
+        weights: DEFAULT_DB_HEALTH_SCORING_WEIGHTS,
+        thresholds: DEFAULT_DB_HEALTH_SCORING_THRESHOLDS,
+      },
+    };
+    const sampleActionHint: DBHealthFindingActionHint = {
+      kind: "draft_ddl_change",
+      label: "Draft Primary Key DDL",
+      href: "/changes?create=1&resourceId=102&changeType=database_ddl",
+      lifecycleHref: null,
+      suggestedSql: null,
+    };
+    const sampleFinding: DBHealthFinding = {
+      id: "redundant_index:shop.orders:idx_a",
+      code: "redundant_index",
+      dimension: "index_hygiene",
+      severity: "warning",
+      deduction: 10,
+      databaseName: "shop",
+      tableName: "orders",
+      objectName: "idx_a",
+      title: "Redundant index",
+      summary: "Covered by idx_a_b",
+      metrics: {
+        indexColumns: ["customer_id"],
+        coveredByColumns: ["customer_id", "created_at"],
+      },
+      actionHint: sampleActionHint,
+    };
+    const sampleForecast: DBHealthCapacityForecast = {
+      totalStorageBytes: 1024,
+      thresholdBytes: 107374182400,
+      estimatedDailyGrowthBytes: 128,
+      daysUntilThreshold: 10,
+      sampleCount: 2,
+      status: "available",
+      reason: null,
+      series: [],
+    };
+    const sampleWorkloadItem: DBHealthWorkloadTableItem = {
+      tableKey: "shop.orders",
+      databaseName: "shop",
+      tableName: "orders",
+      tier: "hot",
+      totalWrites24h: 100,
+      totalReads24h: 200,
+      writeRatioPct: 33.3,
+      lifecycleHref:
+        "/databases/dictionary?targetId=102&database=shop&table=orders&panel=lifecycle",
+    };
+    const sampleEvent: DBTableLifecycleEvent = {
+      id: "sql_rollout:1",
+      eventType: "sql_rollout",
+      occurredAt: "2026-12-24T00:00:00Z",
+      title: "Rollout",
+      status: "succeeded",
+      actorLabel: null,
+      summary: "Done",
+      href: "/changes/1",
+      schemaVersionNumber: null,
+    };
+    const sampleDrop: DBHealthDigestScoreDropItem = {
+      resourceId: 102,
+      resourceName: "Shop MySQL",
+      engine: "mysql",
+      environmentSlug: "prod",
+      overallScore: 64,
+      grade: "D",
+      scoreDelta24h: -12,
+      criticalFindings: 1,
+      topFindingSummary: "Missing PK",
+    };
+    const sampleRisk: DBHealthDigestCapacityRiskItem = {
+      resourceId: 102,
+      resourceName: "Shop MySQL",
+      engine: "mysql",
+      totalStorageBytes: 2147483648,
+      estimatedDailyGrowthBytes: 536870912,
+      daysUntilThreshold: 12,
+    };
+    const backwardCompatibleDigest: DBHealthDigestSummary = {
+      generatedAt: "2026-12-24T00:00:00Z",
+      lookbackHours: 24,
+      fleetHealth: {
+        totalTargets: 1,
+        healthyCount: 1,
+        warningCount: 0,
+        criticalCount: 0,
+        unreachableCount: 0,
+        noSnapshotCount: 0,
+      },
+      topDegradedTargets: [],
+      topSlowQueries: [],
+      pendingApprovals: {
+        pendingChanges: 0,
+        pendingDataExports: 0,
+        pendingQueryAccessRequests: 0,
+        pendingDisclosureReveals: 0,
+        totalPending: 0,
+      },
+      openIncidentsCount: 0,
+      markdownPreview: "# Digest",
+    };
+
+    // @ts-expect-error actionHint.href must be non-null string
+    const badHref: DBHealthFindingActionHint["href"] = null;
+    // @ts-expect-error thresholdBytes must be non-null number
+    const badThresholdBytes: DBHealthCapacityForecast["thresholdBytes"] = null;
+    // @ts-expect-error workload lifecycleHref must be non-null string
+    const badWorkloadHref: DBHealthWorkloadTableItem["lifecycleHref"] = null;
+    // @ts-expect-error policyScopeKey must be DBHealthScoringScopeKey
+    const badProfileScope: DBHealthProfileResponse["policyScopeKey"] = "custom:bad";
+    // @ts-expect-error digest score drop overallScore must be non-null number
+    const badDropScore: DBHealthDigestScoreDropItem["overallScore"] = null;
+    // @ts-expect-error digest score drop grade must be DBHealthGrade
+    const badDropGrade: DBHealthDigestScoreDropItem["grade"] = "Z";
+    // @ts-expect-error digest capacity risk daysUntilThreshold must be non-null number
+    const badRiskDays: DBHealthDigestCapacityRiskItem["daysUntilThreshold"] = null;
+
+    expect(samplePolicyList.builtInDefault.scopeKey).toBe("default");
+    void [
+      sampleFinding,
+      sampleForecast,
+      sampleWorkloadItem,
+      sampleEvent,
+      sampleDrop,
+      sampleRisk,
+      backwardCompatibleDigest,
+      badHref,
+      badThresholdBytes,
+      badWorkloadHref,
+      badProfileScope,
+      badDropScore,
+      badDropGrade,
+      badRiskDays,
+    ];
   });
 });

@@ -57,6 +57,7 @@ import type {
   ChangeRequest,
   ChangeRequestStatus,
   ChangeRiskLevel,
+  ChangeType,
 } from "@/types/change";
 import {
   ChangeExecutionKindBadge,
@@ -92,6 +93,16 @@ const RISK_OPTIONS: readonly ChangeRiskLevel[] = [
   "medium",
   "high",
   "critical",
+];
+
+const CHANGE_TYPE_OPTIONS: readonly ChangeType[] = [
+  "deployment",
+  "config",
+  "database_ddl",
+  "database_dml",
+  "infrastructure",
+  "runbook",
+  "other",
 ];
 
 export function ChangesPage() {
@@ -163,7 +174,18 @@ export function ChangesPage() {
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const operatorScope = deriveOperatorStorageScope(session.identity);
-  const wantsNewChange = searchParams.get("newChange") === "1";
+  const wantsNewChange =
+    searchParams.get("newChange") === "1" ||
+    searchParams.get("create") === "1";
+  const urlDraftResourceId = parsePositiveDecimalInteger(
+    searchParams.get("resourceId") ?? undefined,
+  );
+  const rawUrlDraftChangeType = searchParams.get("changeType");
+  const urlDraftChangeType: ChangeType | undefined =
+    rawUrlDraftChangeType &&
+    (CHANGE_TYPE_OPTIONS as readonly string[]).includes(rawUrlDraftChangeType)
+      ? (rawUrlDraftChangeType as ChangeType)
+      : undefined;
   const handledNewChangeRef = useRef(false);
 
   useEffect(() => {
@@ -197,14 +219,21 @@ export function ChangesPage() {
             ? t("form.pgAdvisorDraftDefaultTitle")
             : resolvedSource === "query_workbench"
               ? t("form.workbenchSqlDraftDefaultTitle")
-              : t("form.aiSqlDraftDefaultTitle"));
+              : resolvedSource === "health_profile"
+                ? t("form.healthProfileDraftDefaultTitle")
+                : t("form.aiSqlDraftDefaultTitle"));
         const proseLines: string[] = [];
         if (resolvedSource === "pg_advisor") {
           proseLines.push(t("form.defaultDescriptionPgAdvisor"));
         } else if (resolvedSource === "query_workbench") {
           proseLines.push(t("form.defaultDescriptionWorkbench"));
+        } else if (resolvedSource === "health_profile") {
+          proseLines.push(t("form.defaultDescriptionHealthProfile"));
         } else {
           proseLines.push(t("form.defaultDescriptionAi"));
+        }
+        if (pending.changeMeta?.description) {
+          proseLines.push(pending.changeMeta.description);
         }
         if (pending.changeMeta?.database) {
           proseLines.push(
@@ -219,6 +248,13 @@ export function ChangesPage() {
           );
         }
         const bounded = boundChangeDescriptionDraft(proseLines.join("\n"));
+        const resolvedResourceId =
+          pending.changeMeta?.targetId ?? urlDraftResourceId;
+        const resolvedChangeType = isPgRepackDraft
+          ? "database_ddl"
+          : (pending.changeMeta?.changeType ??
+            urlDraftChangeType ??
+            inferSqlChangeType(pending.sql));
         setPrefillDraft({
           sql: pending.sql,
           description: bounded.text,
@@ -227,9 +263,7 @@ export function ChangesPage() {
           ...(pending.changeMeta?.engine
             ? { engine: pending.changeMeta.engine }
             : {}),
-          changeType: isPgRepackDraft
-            ? "database_ddl"
-            : inferSqlChangeType(pending.sql),
+          changeType: resolvedChangeType,
           executionKind: resolvedExecutionKind,
           ...(pending.changeMeta?.database
             ? { database: pending.changeMeta.database }
@@ -249,7 +283,16 @@ export function ChangesPage() {
               }
             : {}),
           title: resolvedTitle,
-          ...(pending.changeMeta?.targetId ? { resourceId: pending.changeMeta.targetId } : {}),
+          ...(resolvedResourceId ? { resourceId: resolvedResourceId } : {}),
+        });
+      } else if (urlDraftResourceId || urlDraftChangeType) {
+        const isSqlUrlType =
+          urlDraftChangeType === "database_ddl" ||
+          urlDraftChangeType === "database_dml";
+        setPrefillDraft({
+          ...(urlDraftResourceId ? { resourceId: urlDraftResourceId } : {}),
+          ...(urlDraftChangeType ? { changeType: urlDraftChangeType } : {}),
+          ...(isSqlUrlType ? { executionKind: "managed_sql" } : {}),
         });
       } else {
         setPrefillDraft(null);
@@ -258,9 +301,22 @@ export function ChangesPage() {
     }
     const nextParams = new URLSearchParams(searchParams.toString());
     nextParams.delete("newChange");
+    nextParams.delete("create");
+    nextParams.delete("resourceId");
+    nextParams.delete("changeType");
     const qs = nextParams.toString();
     router.replace(qs ? `/changes?${qs}` : "/changes");
-  }, [wantsNewChange, session.loading, operatorScope, canMutate, searchParams, router, t]);
+  }, [
+    wantsNewChange,
+    urlDraftResourceId,
+    urlDraftChangeType,
+    session.loading,
+    operatorScope,
+    canMutate,
+    searchParams,
+    router,
+    t,
+  ]);
 
   const refsQuery = useQuery({
     queryKey: ["changes-reference-data"],

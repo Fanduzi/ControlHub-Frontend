@@ -587,4 +587,247 @@ describe("v1.22.0 Single-Table Full Lifecycle Timeline & Deep-Link Handoffs", ()
       "/databases/dictionary?targetId=2&database=app_db&table=orders&panel=lifecycle",
     );
   });
+
+  // ==========================================================================
+  // Independent Review Regression Tests (P1 #5, P1 #6, P2 #2)
+  // ==========================================================================
+
+  it("P1 #5: evicts older-generation sibling cached windows on rebind refresh (inside 10s staleTime) and collapses expanded diffs", async () => {
+    const user = userEvent.setup();
+    const gen1Res = (days: number) =>
+      buildLifecycleResponse({
+        targetGeneration: 1,
+        days,
+        events: [
+          {
+            id: "schema_change:12",
+            eventType: "schema_change",
+            occurredAt: "2026-12-23T08:00:00Z",
+            title: "Gen1 Schema v2",
+            status: "captured",
+            actorLabel: null,
+            summary: "Gen1 event",
+            href: "/databases/schema-diff",
+            schemaVersionNumber: 2,
+          },
+        ],
+      });
+    const gen2Res = (days: number) =>
+      buildLifecycleResponse({
+        targetGeneration: 2,
+        days,
+        events: [
+          {
+            id: "sql_rollout:99",
+            eventType: "sql_rollout",
+            occurredAt: "2026-12-24T11:00:00Z",
+            title: "Gen2 Fresh Rollout",
+            status: "succeeded",
+            actorLabel: "bob@example.com",
+            summary: "Gen2 event after rebind",
+            href: "/changes/99",
+            schemaVersionNumber: null,
+          },
+        ],
+      });
+
+    mockLifecycle
+      .mockResolvedValueOnce(gen1Res(30)) // initial 30d (gen 1)
+      .mockResolvedValueOnce(gen1Res(90)) // switch to 90d (gen 1)
+      .mockResolvedValueOnce(gen2Res(90)) // refresh 90d -> gen 2!
+      .mockResolvedValueOnce(gen2Res(30)); // switch back to 30d -> must fetch fresh gen 2
+
+    // Use 10s staleTime matching lib/query-client.ts
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false, staleTime: 10_000 } },
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DataDictionaryLifecyclePanel
+            resourceId={102}
+            database="shop_demo"
+            table="orders"
+            engine="mysql"
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // 1. Load 30d (gen 1) and expand DDL diff
+    expect(await screen.findByText("Gen1 Schema v2")).toBeInTheDocument();
+    await user.click(screen.getByTestId("lifecycle-toggle-diff-2"));
+    expect(screen.getByTestId("lifecycle-ddl-diff-2")).toBeInTheDocument();
+
+    // 2. Switch to 90d (gen 1)
+    await user.click(screen.getByTestId("lifecycle-days-90"));
+    await waitFor(() => expect(mockLifecycle).toHaveBeenCalledTimes(2));
+
+    // 3. Refresh 90d -> returns gen 2 -> evicts gen-1 30d cache and resets expanded diffs
+    await user.click(screen.getByTestId("lifecycle-refresh-btn"));
+    expect(await screen.findByText("Gen2 Fresh Rollout")).toBeInTheDocument();
+    expect(screen.queryByText("Gen1 Schema v2")).toBeNull();
+    expect(screen.queryByTestId("lifecycle-ddl-diff-2")).toBeNull();
+
+    // 4. Switch back to 30d within the 10s staleTime -> ZERO gen-1 events shown, fresh gen-2 fetched!
+    await user.click(screen.getByTestId("lifecycle-days-30"));
+    await waitFor(() => expect(mockLifecycle).toHaveBeenCalledTimes(4));
+    expect(await screen.findByText("Gen2 Fresh Rollout")).toBeInTheDocument();
+    expect(screen.queryByText("Gen1 Schema v2")).toBeNull();
+  });
+
+  it("P1 #6: cold-mount PostgreSQL deep link (?database=shop&schema=public&table=orders&panel=lifecycle) sends database=public on the very first request", async () => {
+    currentSearchParams = new URLSearchParams(
+      "targetId=102&database=shop&schema=public&table=orders&panel=lifecycle",
+    );
+
+    // Delay async target discovery so engine is initially empty on cold mount
+    let resolveTargets!: (value: {
+      items: QueryTarget[];
+      pageInfo: { page: number; pageSize: number; totalItems: number; totalPages: number };
+    }) => void;
+    const targetsPromise = new Promise<{
+      items: QueryTarget[];
+      pageInfo: { page: number; pageSize: number; totalItems: number; totalPages: number };
+    }>((res) => {
+      resolveTargets = res;
+    });
+    getQueryTargetsMock.mockImplementationOnce(() => targetsPromise);
+
+    mockLifecycle.mockResolvedValue(
+      buildLifecycleResponse({
+        engine: "postgresql",
+        databaseName: "public",
+        tableName: "orders",
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DataDictionaryConsole />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(mockLifecycle).toHaveBeenCalledTimes(1));
+    // Very first GET MUST request database="public" (NOT "shop")!
+    expect(mockLifecycle).toHaveBeenNthCalledWith(
+      1,
+      102,
+      expect.objectContaining({
+        database: "public",
+        table: "orders",
+        days: 30,
+      }),
+      expect.anything(),
+    );
+
+    // Resolve async target discovery as PostgreSQL -> still no bogus database="shop" fetch
+    const pgTarget: QueryTarget = {
+      ...makeTarget(102, "Shop PG", "shop"),
+      connectionContext: {
+        environment: "production",
+        owner: "core",
+        engine: "postgresql",
+        host: "10.0.0.20",
+        port: 5432,
+      },
+      connections: [
+        {
+          database: "shop",
+          defaultSchema: "public",
+          enabled: true,
+          environmentPolicy: "all_environments",
+        },
+      ],
+    };
+    resolveTargets({
+      items: [pgTarget],
+      pageInfo: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("lifecycle-storage-svg")).toBeInTheDocument(),
+    );
+    for (const call of mockLifecycle.mock.calls) {
+      expect(call[1].database).toBe("public");
+    }
+  });
+
+  it("P2 #2: switches lifecycle chart to Estimated Rows mode on its own Y-axis scale when bytes stay flat but rows double", async () => {
+    const user = userEvent.setup();
+    mockLifecycle.mockResolvedValueOnce(
+      buildLifecycleResponse({
+        storageSummary: {
+          currentDataBytes: 524288000,
+          currentIndexBytes: 0,
+          currentFreeOrDeadBytes: 0,
+          currentEstimatedRows: 2000000,
+          currentBloatRatioPct: 0,
+          estimatedDailyGrowthBytes: 0,
+          series: [
+            {
+              capturedAt: "2026-12-20T00:00:00Z",
+              dataBytes: 524288000,
+              indexBytes: 0,
+              freeOrDeadBytes: 0,
+              estimatedRows: 1000000,
+              bloatRatioPct: 0,
+            },
+            {
+              capturedAt: "2026-12-24T00:00:00Z",
+              dataBytes: 524288000,
+              indexBytes: 0,
+              freeOrDeadBytes: 0,
+              estimatedRows: 2000000,
+              bloatRatioPct: 0,
+            },
+          ],
+        },
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DataDictionaryLifecyclePanel
+            resourceId={102}
+            database="shop_demo"
+            table="orders"
+            engine="mysql"
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const svg = await screen.findByTestId("lifecycle-storage-svg");
+    expect(svg).toHaveAttribute("data-metric", "bytes");
+
+    // Switch to Estimated Rows
+    await user.click(screen.getByTestId("lifecycle-chart-metric-rows"));
+    expect(screen.getByTestId("lifecycle-chart-metric-rows")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(svg).toHaveAttribute("data-metric", "rows");
+    expect(svg).toHaveAttribute(
+      "aria-label",
+      "Table estimated row count trend chart",
+    );
+
+    // Row polyline plots two distinct Y coordinates (1M vs 2M -> non-flat!)
+    const rowsPolyline = screen.getByTestId("lifecycle-rows-polyline");
+    const pointsAttr = rowsPolyline.getAttribute("points") ?? "";
+    const ys = pointsAttr
+      .trim()
+      .split(/\s+/)
+      .map((pair) => Number(pair.split(",")[1]));
+    expect(ys).toHaveLength(2);
+    expect(ys[0]).not.toBe(ys[1]);
+    expect(ys[1]).toBeLessThan(ys[0]); // 2M is plotted higher (smaller SVG y) than 1M
+    expect(svg).toHaveTextContent("2.0M");
+    expect(svg).toHaveTextContent("1.0M");
+  });
 });

@@ -1111,7 +1111,7 @@ export type DBHealthCheckAvailability = {
 export type DBHealthFindingActionHint = {
   kind: DBHealthActionKind;
   label: string;
-  href: string | null;
+  href: string;
   lifecycleHref: string | null;
   suggestedSql: string | null;
 };
@@ -1122,13 +1122,13 @@ export type DBHealthFinding = {
   dimension: DBHealthDimensionKey;
   severity: DBHealthFindingSeverity;
   deduction: number;
-  databaseName: string | null;
-  tableName: string | null;
+  databaseName: string;
+  tableName: string;
   objectName: string | null;
   title: string;
   summary: string;
-  metrics: Record<string, number | string | boolean | null>;
-  actionHint: DBHealthFindingActionHint | null;
+  metrics: Record<string, unknown>;
+  actionHint: DBHealthFindingActionHint;
 };
 
 export type DBHealthCapacitySeriesPoint = {
@@ -1140,7 +1140,7 @@ export type DBHealthCapacitySeriesPoint = {
 
 export type DBHealthCapacityForecast = {
   totalStorageBytes: number | null;
-  thresholdBytes: number | null;
+  thresholdBytes: number;
   estimatedDailyGrowthBytes: number | null;
   daysUntilThreshold: number | null;
   sampleCount: number;
@@ -1157,7 +1157,7 @@ export type DBHealthWorkloadTableItem = {
   totalWrites24h: number;
   totalReads24h: number;
   writeRatioPct: number;
-  lifecycleHref: string | null;
+  lifecycleHref: string;
 };
 
 export type DBHealthDiurnalHourBucket = {
@@ -1194,7 +1194,7 @@ export type DBHealthProfileResponse = {
   overallScore: number | null;
   grade: DBHealthGrade;
   scoreDelta24h: number | null;
-  policyScopeKey: string;
+  policyScopeKey: DBHealthScoringScopeKey;
   policyVersion: number;
   dimensions: DBHealthDimensionScore[];
   checks: DBHealthCheckAvailability[];
@@ -1242,30 +1242,32 @@ export const DEFAULT_DB_HEALTH_SCORING_THRESHOLDS: DBHealthScoringThresholds = {
   bloatPctCrit: 40,
   autoIncPctWarn: 70,
   autoIncPctCrit: 85,
-  unusedIndexMinMib: 64,
-  capacityTargetGib: 500,
+  unusedIndexMinMib: 10,
+  capacityTargetGib: 100,
   runwayDaysWarn: 60,
   runwayDaysCrit: 14,
 };
 
 export type DBHealthScoringPolicy = {
-  id?: number;
+  id: number;
   scopeKey: DBHealthScoringScopeKey;
   weights: DBHealthScoringWeights;
   thresholds: DBHealthScoringThresholds;
+  updatedByUserId: number | null;
   version: number;
-  customized?: boolean;
-  updatedByUserId?: number | null;
-  createdAt?: string | null;
-  updatedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type DBHealthScoringPolicyTemplate = {
+  scopeKey: DBHealthScoringScopeKey;
+  weights: DBHealthScoringWeights;
+  thresholds: DBHealthScoringThresholds;
 };
 
 export type DBHealthScoringPoliciesResponse = {
   items: DBHealthScoringPolicy[];
-  defaultTemplate: {
-    weights: DBHealthScoringWeights;
-    thresholds: DBHealthScoringThresholds;
-  };
+  builtInDefault: DBHealthScoringPolicyTemplate;
 };
 
 export type DBHealthScoringPolicyUpsertRequest = {
@@ -1337,7 +1339,7 @@ export type DBTableLifecycleEvent = {
   actorLabel: string | null;
   summary: string;
   href: string | null;
-  schemaVersionNumber?: number | null;
+  schemaVersionNumber: number | null;
 };
 
 export type DBTableLifecycleUpstreamService = {
