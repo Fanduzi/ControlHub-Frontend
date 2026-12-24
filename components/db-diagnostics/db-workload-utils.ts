@@ -104,23 +104,42 @@ function pad2(n: number): string {
 }
 
 /**
- * Formats a valid RFC3339 timestamp as a `datetime-local` input value (YYYY-MM-DDTHH:MM:SS).
+ * Formats a valid RFC3339 timestamp as a UTC `datetime-local` input value (YYYY-MM-DDTHH:MM:SS).
+ * Formatting explicitly in UTC prevents local DST fall-back repeated-hour shifts.
  * Returns empty string for invalid inputs without throwing.
  */
 export function toDateTimeLocalInputValue(value: string | null | undefined): string {
   const ms = parseStrictRFC3339(value);
   if (ms === null) return "";
   const d = new Date(ms);
-  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}T${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
 }
 
 /**
- * Converts a `datetime-local` value (local time) or RFC3339 string into an RFC3339 UTC ISO string.
+ * Converts a UTC `datetime-local` value or RFC3339 string into an RFC3339 UTC ISO string.
+ * When `preservedOriginalIso` is provided and the input matches its formatted UTC value,
+ * the original RFC3339 instant (including sub-second precision) is returned verbatim.
  * Unrecognized strings are returned trimmed so `validateCustomWorkloadRange` rejects them cleanly.
  */
-export function normalizeCustomRangeInputToRFC3339(raw: string): string {
+export function normalizeCustomRangeInputToRFC3339(
+  raw: string,
+  preservedOriginalIso?: string | null,
+): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
+  if (preservedOriginalIso) {
+    const origTrimmed = preservedOriginalIso.trim();
+    if (parseStrictRFC3339(origTrimmed) !== null) {
+      const formattedOriginal = toDateTimeLocalInputValue(origTrimmed);
+      if (
+        trimmed === formattedOriginal ||
+        (formattedOriginal.endsWith(":00") &&
+          `${trimmed}:00` === formattedOriginal)
+      ) {
+        return origTrimmed;
+      }
+    }
+  }
   if (parseStrictRFC3339(trimmed) !== null) {
     return trimmed;
   }
@@ -134,9 +153,9 @@ export function normalizeCustomRangeInputToRFC3339(raw: string): string {
   const second = match[6] ? Number(match[6]) : 0;
   if (!isValidCalendarDate(year, month, day)) return trimmed;
   if (hour > 23 || minute > 59 || second > 59) return trimmed;
-  const d = new Date(year, month - 1, day, hour, minute, second, 0);
-  if (!Number.isFinite(d.getTime())) return trimmed;
-  return d.toISOString();
+  const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, 0);
+  if (!Number.isFinite(utcMs)) return trimmed;
+  return new Date(utcMs).toISOString();
 }
 
 export function formatDateTimeSafe(

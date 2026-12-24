@@ -55,6 +55,7 @@ import {
   type IncidentPostmortemDraftExternalPrefill,
 } from "@/components/incidents/incident-postmortem-draft-section";
 import { IncidentTimelinePanel } from "@/components/incidents/incident-timeline-panel";
+import { createAppQueryClient } from "@/lib/query-client";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
 import {
@@ -796,7 +797,10 @@ describe("v1.21.0 IncidentDetailView Forensics -> Postmortem Draft Injection & I
 
     await user.click(screen.getByTestId("postmortem-draft-check-button"));
     await waitFor(() => {
-      expect(mockGetDraft).toHaveBeenCalledWith(12);
+      expect(mockGetDraft).toHaveBeenCalledWith(
+        12,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      );
     });
     await user.click(screen.getByTestId("postmortem-draft-open-editor"));
     await user.type(
@@ -814,6 +818,167 @@ describe("v1.21.0 IncidentDetailView Forensics -> Postmortem Draft Injection & I
         }),
       );
     });
+  });
+
+  // P1 #1 (late Check draft race): A delayed Check draft response returning either
+  // empty evidence or stale snapshot #100 must NEVER overwrite a newer saved draft (#101).
+  it("discards delayed Check draft responses (empty-evidence and stale #100) after saving injected snapshot #101", async () => {
+    const priorVariants: Array<{
+      label: string;
+      priorDraft: PostmortemDraft;
+    }> = [
+      {
+        label: "empty-evidence prior draft",
+        priorDraft: {
+          id: 40,
+          incidentId: 12,
+          ownerUserId: 7,
+          summary: "Prior draft without evidence",
+          rootCause: "Prior cause",
+          actionItems: "- Prior action",
+          actorMachinePrincipalId: null,
+          status: "draft",
+          promotedAt: null,
+          createdAt: "2026-12-24T00:10:00Z",
+          updatedAt: "2026-12-24T00:10:00Z",
+        },
+      },
+      {
+        label: "stale snapshot #100 prior draft",
+        priorDraft: {
+          id: 41,
+          incidentId: 12,
+          ownerUserId: 7,
+          summary: "Prior draft with snapshot #100",
+          rootCause: "Old #100 cause",
+          actionItems: "- Old #100 action",
+          evidence: {
+            source: "alert_auto_forensics",
+            snapshotId: 100,
+          },
+          actorMachinePrincipalId: null,
+          status: "draft",
+          promotedAt: null,
+          createdAt: "2026-12-24T00:10:00Z",
+          updatedAt: "2026-12-24T00:10:00Z",
+        },
+      },
+    ];
+
+    for (const variant of priorVariants) {
+      vi.clearAllMocks();
+      const user = userEvent.setup();
+      mockGetIncident.mockResolvedValue(buildIncidentDetail(12));
+      mockGetForensics.mockResolvedValue(
+        buildForensicsResponse({ incidentId: 12 }),
+      );
+
+      let resolveDelayedCheck!: (draft: PostmortemDraft | null) => void;
+      let capturedSignal: AbortSignal | undefined;
+      mockGetDraft.mockImplementationOnce((_incId, options) => {
+        capturedSignal = options?.signal;
+        return new Promise<PostmortemDraft | null>((resolve) => {
+          resolveDelayedCheck = resolve;
+        });
+      });
+
+      mockUpsertDraft.mockImplementation(async (incId, payload) => ({
+        id: 55,
+        incidentId: incId,
+        ownerUserId: 7,
+        summary: payload.summary ?? "",
+        rootCause: payload.rootCause ?? "",
+        actionItems: payload.actionItems ?? "",
+        evidence: payload.evidence,
+        actorMachinePrincipalId: null,
+        status: "draft",
+        promotedAt: null,
+        createdAt: "2026-12-24T01:00:00Z",
+        updatedAt: "2026-12-24T01:01:00Z",
+      }));
+
+      const { unmount } = renderWithProviders(
+        <MemoryRouter initialEntries={["/incidents/12"]}>
+          <Routes>
+            <Route path="/incidents/:id" element={<IncidentDetailView />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      const injectBtn = await screen.findByTestId(
+        "incident-forensics-inject-draft-btn",
+      );
+
+      // 1. Start Check draft (kept pending)
+      await user.click(screen.getByTestId("postmortem-draft-check-button"));
+      await waitFor(() => {
+        expect(mockGetDraft).toHaveBeenCalledTimes(1);
+      });
+      expect(capturedSignal?.aborted).toBe(false);
+
+      // 2. Inject snapshot #101 and save privately while Check draft is still pending
+      await user.click(injectBtn);
+      const initialSummaryInput = (await screen.findByTestId(
+        "postmortem-draft-summary-input",
+      )) as HTMLTextAreaElement;
+      const saved101Summary = initialSummaryInput.value;
+      expect(saved101Summary).toContain("#101");
+
+      await user.click(screen.getByTestId("postmortem-draft-save-button"));
+
+      await waitFor(() => {
+        expect(mockUpsertDraft).toHaveBeenCalledTimes(1);
+        expect(
+          screen.queryByTestId("postmortem-draft-editor-form"),
+        ).not.toBeInTheDocument();
+      });
+      expect(capturedSignal?.aborted).toBe(true);
+      expect(mockUpsertDraft.mock.calls[0]?.[1]).toEqual(
+        expect.objectContaining({
+          evidence: expect.objectContaining({
+            source: "alert_auto_forensics",
+            snapshotId: 101,
+          }),
+        }),
+      );
+
+      // 3. Release the delayed Check draft response AFTER save completed
+      await act(async () => {
+        resolveDelayedCheck(variant.priorDraft);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
+
+      // 4. Reopen Edit draft -> text must still belong to #101 (never rolled back)
+      await user.click(screen.getByTestId("postmortem-draft-open-editor"));
+      const reopenedSummary = screen.getByTestId(
+        "postmortem-draft-summary-input",
+      ) as HTMLTextAreaElement;
+      expect(reopenedSummary.value).toBe(saved101Summary);
+      expect(reopenedSummary.value).not.toContain("Prior draft");
+
+      // 5. Append text and save 2nd time -> 2nd PUT must still belong to #101
+      await user.type(reopenedSummary, " revised");
+      await user.click(screen.getByTestId("postmortem-draft-save-button"));
+
+      await waitFor(() => {
+        expect(mockUpsertDraft).toHaveBeenCalledTimes(2);
+      });
+      expect(
+        mockUpsertDraft.mock.calls[1]?.[1],
+        `variant failed: ${variant.label}`,
+      ).toEqual(
+        expect.objectContaining({
+          summary: `${saved101Summary} revised`,
+          evidence: expect.objectContaining({
+            source: "alert_auto_forensics",
+            snapshotId: 101,
+          }),
+        }),
+      );
+
+      unmount();
+    }
   });
 
   // P1 #3: Repeated injection preserves dirty edits, requires explicit replace confirmation,
@@ -1279,5 +1444,129 @@ describe("v1.21.0 IncidentForensicsCard regression coverage (P1 #2, P2 #2, P2 #5
         screen.queryByTestId("incident-forensics-injected-feedback"),
       ).not.toBeInTheDocument();
     });
+  });
+
+  // P2 #5 (cached revisit): Revisiting an incident within staleTime after cooldown
+  // elapsed must compute expiry from dataUpdatedAt and NEVER restart the badge.
+  it("does not restart an elapsed cooldown badge when remounting with a cached forensics query", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-24T01:00:00Z"));
+    const appQueryClient = createAppQueryClient(); // 10s staleTime
+
+    mockGetForensics.mockResolvedValueOnce(
+      buildForensicsResponse({
+        incidentId: 12,
+        cooldownRemainingSec: 3,
+      }),
+    );
+
+    const firstMount = render(
+      <QueryClientProvider client={appQueryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <IncidentForensicsCard
+            incidentId={12}
+            incidentKey="INC-2026-0012"
+            incidentResourceType="database_instance"
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(mockGetForensics).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByTestId("incident-forensics-cooldown-active"),
+    ).toHaveTextContent("3s");
+
+    // Unmount and advance clock 5s (past 3s cooldown, still within 10s staleTime)
+    firstMount.unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+
+    const secondMount = render(
+      <QueryClientProvider client={appQueryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <IncidentForensicsCard
+            incidentId={12}
+            incidentKey="INC-2026-0012"
+            incidentResourceType="database_instance"
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+
+    // Served from cache (single GET total), and expired cooldown must NOT restart
+    expect(mockGetForensics).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByTestId("incident-forensics-cooldown-active"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("incident-forensics-cooldown-notice"),
+    ).not.toBeInTheDocument();
+    secondMount.unmount();
+
+    // Also verify partial elapsed revisit resumes remaining time (6s - 2s = 4s) instead of restarting to 6s
+    mockGetForensics.mockResolvedValueOnce(
+      buildForensicsResponse({
+        incidentId: 13,
+        latest: buildSnapshot({ id: 201, incidentId: 13 }),
+        cooldownRemainingSec: 6,
+      }),
+    );
+
+    const partialFirst = render(
+      <QueryClientProvider client={appQueryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <IncidentForensicsCard
+            incidentId={13}
+            incidentKey="INC-2026-0013"
+            incidentResourceType="database_instance"
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(
+      screen.getByTestId("incident-forensics-cooldown-active"),
+    ).toHaveTextContent("6s");
+
+    partialFirst.unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    const partialSecond = render(
+      <QueryClientProvider client={appQueryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <IncidentForensicsCard
+            incidentId={13}
+            incidentKey="INC-2026-0013"
+            incidentResourceType="database_instance"
+            canMutate
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(
+      screen.getByTestId("incident-forensics-cooldown-active"),
+    ).toHaveTextContent("4s");
+    partialSecond.unmount();
   });
 });

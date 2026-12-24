@@ -8,7 +8,9 @@ vi.mock("@/services/api-client", async () => {
 });
 
 import {
+  normalizeCustomRangeInputToRFC3339,
   normalizeSafeInternalHref,
+  toDateTimeLocalInputValue,
   validateCustomWorkloadRange,
 } from "@/components/db-diagnostics/db-workload-utils";
 import { apiClient } from "@/services/api-client";
@@ -244,6 +246,45 @@ describe("v1.21.0 workload & forensics services", () => {
     expect(normalizeSafeInternalHref("//evil.example/path")).toBeNull();
     expect(normalizeSafeInternalHref("https://evil.example/path")).toBeNull();
     expect(normalizeSafeInternalHref("/\\evil")).toBeNull();
+  });
+
+  // New P1: UTC formatting/parsing & exact original instant preservation across DST fall-back
+  it("formats and parses custom datetime-local values strictly in UTC and preserves unchanged original instants", () => {
+    expect(toDateTimeLocalInputValue("2026-11-01T05:15:00Z")).toBe(
+      "2026-11-01T05:15:00",
+    );
+    expect(toDateTimeLocalInputValue("2026-11-01T06:15:00Z")).toBe(
+      "2026-11-01T06:15:00",
+    );
+    expect(toDateTimeLocalInputValue("2026-11-02T06:15:00Z")).toBe(
+      "2026-11-02T06:15:00",
+    );
+    expect(toDateTimeLocalInputValue("invalid")).toBe("");
+
+    // Unchanged values preserve exact original RFC3339 instant (including sub-seconds)
+    expect(
+      normalizeCustomRangeInputToRFC3339(
+        "2026-11-01T06:15:00",
+        "2026-11-01T06:15:00Z",
+      ),
+    ).toBe("2026-11-01T06:15:00Z");
+    expect(
+      normalizeCustomRangeInputToRFC3339(
+        "2026-11-01T06:15:00",
+        "2026-11-01T06:15:00.250Z",
+      ),
+    ).toBe("2026-11-01T06:15:00.250Z");
+
+    // Edited datetime-local values parse strictly in UTC without local DST shift
+    expect(normalizeCustomRangeInputToRFC3339("2026-11-01T05:15:00")).toBe(
+      "2026-11-01T05:15:00.000Z",
+    );
+    expect(normalizeCustomRangeInputToRFC3339("2026-11-01T06:15:00")).toBe(
+      "2026-11-01T06:15:00.000Z",
+    );
+    expect(normalizeCustomRangeInputToRFC3339("2026-11-02T06:15:00")).toBe(
+      "2026-11-02T06:15:00.000Z",
+    );
   });
 
   // P1 #11: Strict OpenAPI wire-type parity assertions (verified by tsc --noEmit)

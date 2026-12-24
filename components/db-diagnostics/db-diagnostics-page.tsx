@@ -363,19 +363,37 @@ export function DatabaseDiagnosticsPage() {
   });
 
   const overview = overviewQuery.data;
-  const currentTargetGeneration = overview?.targetGeneration ?? null;
+  const confirmedTargetGeneration =
+    !overviewQuery.isError && overview ? overview.targetGeneration : null;
+
+  // Once a confirmed target generation loads (including after a target rebind),
+  // purge any unverified outage fallback ("unknown") workload cache so a future
+  // outage can never display rows from a previous target binding.
+  useEffect(() => {
+    if (validId && confirmedTargetGeneration !== null) {
+      queryClient.removeQueries({
+        queryKey: dbDiagnosticsQueryKeys.workloadPrefix(resourceId, null),
+      });
+    }
+  }, [
+    validId,
+    resourceId,
+    confirmedTargetGeneration,
+    overviewQuery.dataUpdatedAt,
+    queryClient,
+  ]);
 
   // Best-effort persisted workload snapshot for Replication Lag Write-Storm Culprits;
   // shares the exact generation-scoped default query key with DBDiagWorkloadTab so React Query deduplicates it.
   const workloadCulpritsQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.workload(validId ? resourceId : 0, {
-      targetGeneration: currentTargetGeneration,
+      targetGeneration: confirmedTargetGeneration,
       window: "1h",
       op: "all",
       metric: "rows_affected",
       limit: 10,
     }),
-    enabled: validId && Boolean(overview),
+    enabled: validId && confirmedTargetGeneration !== null,
     queryFn: ({ signal }) =>
       getDatabaseWorkload(
         resourceId,
@@ -386,6 +404,7 @@ export function DatabaseDiagnosticsPage() {
   });
 
   const replicationWriteCulprits =
+    !overviewQuery.isError &&
     overview &&
     workloadCulpritsQuery.data &&
     workloadCulpritsQuery.data.resourceId === resourceId &&

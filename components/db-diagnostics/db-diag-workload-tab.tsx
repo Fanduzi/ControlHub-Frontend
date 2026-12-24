@@ -190,6 +190,12 @@ export function DBDiagWorkloadTab({
       ? toDateTimeLocalInputValue(initialTo)
       : "",
   );
+  const [customFromOriginIso, setCustomFromOriginIso] = useState(
+    resolvedInitialWindow === "custom" ? initialFrom : "",
+  );
+  const [customToOriginIso, setCustomToOriginIso] = useState(
+    resolvedInitialWindow === "custom" ? initialTo : "",
+  );
   const [customRangeOpen, setCustomRangeOpen] = useState(
     resolvedInitialWindow === "custom",
   );
@@ -253,6 +259,8 @@ export function DBDiagWorkloadTab({
       setCustomToDraft(
         nextWin === "custom" ? toDateTimeLocalInputValue(nextTo) : "",
       );
+      setCustomFromOriginIso(nextFrom);
+      setCustomToOriginIso(nextTo);
       setCustomRangeOpen(nextWin === "custom");
       setCustomInputError(null);
       setOp(initialOp);
@@ -291,10 +299,12 @@ export function DBDiagWorkloadTab({
     if (nextFrom !== customFrom) {
       setCustomFrom(nextFrom);
       setCustomFromDraft(toDateTimeLocalInputValue(nextFrom));
+      setCustomFromOriginIso(nextFrom);
     }
     if (nextTo !== customTo) {
       setCustomTo(nextTo);
       setCustomToDraft(toDateTimeLocalInputValue(nextTo));
+      setCustomToOriginIso(nextTo);
     }
     if (initialOp !== op) setOp(initialOp);
     if (initialMetric !== metric) setMetric(initialMetric);
@@ -370,6 +380,16 @@ export function DBDiagWorkloadTab({
   const workloadQuery = useQuery({
     queryKey,
     enabled: !hasInvalidCustomRange,
+    // When targetGeneration is null (unverified outage fallback), never reuse
+    // an "unknown" cache entry across outages or rebinds; always fetch fresh
+    // persisted rows directly from the backend.
+    ...(targetGeneration === null
+      ? {
+          staleTime: 0,
+          gcTime: 0,
+          refetchOnMount: "always" as const,
+        }
+      : {}),
     queryFn: async ({ signal }) => {
       const keyHash = JSON.stringify(queryKey);
       const startEpoch = manualPublishEpochByKeyRef.current.get(keyHash) ?? 0;
@@ -411,6 +431,8 @@ export function DBDiagWorkloadTab({
     setCustomTo("");
     setCustomFromDraft("");
     setCustomToDraft("");
+    setCustomFromOriginIso("");
+    setCustomToOriginIso("");
     setCustomRangeOpen(false);
     setCustomInputError(null);
     setRefreshError(null);
@@ -435,6 +457,8 @@ export function DBDiagWorkloadTab({
     setCustomTo(validation.toIso);
     setCustomFromDraft(toDateTimeLocalInputValue(validation.fromIso));
     setCustomToDraft(toDateTimeLocalInputValue(validation.toIso));
+    setCustomFromOriginIso(validation.fromIso);
+    setCustomToOriginIso(validation.toIso);
     setCustomRangeOpen(true);
     setCustomInputError(null);
     setRefreshError(null);
@@ -453,23 +477,29 @@ export function DBDiagWorkloadTab({
   }
 
   function handleToggleCustomRangePanel() {
-    setCustomRangeOpen((prev) => {
-      const nextOpen = !prev;
-      if (nextOpen && !customFromDraft && !customToDraft && data) {
-        setCustomFromDraft(toDateTimeLocalInputValue(data.from));
-        setCustomToDraft(toDateTimeLocalInputValue(data.to));
-      }
-      if (!nextOpen) {
-        setCustomInputError(null);
-      }
-      return nextOpen;
-    });
+    const nextOpen = !customRangeOpen;
+    setCustomRangeOpen(nextOpen);
+    if (nextOpen && !customFromDraft && !customToDraft && data) {
+      setCustomFromDraft(toDateTimeLocalInputValue(data.from));
+      setCustomToDraft(toDateTimeLocalInputValue(data.to));
+      setCustomFromOriginIso(data.from);
+      setCustomToOriginIso(data.to);
+    }
+    if (!nextOpen) {
+      setCustomInputError(null);
+    }
   }
 
   function handleCustomRangeSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const normalizedFrom = normalizeCustomRangeInputToRFC3339(customFromDraft);
-    const normalizedTo = normalizeCustomRangeInputToRFC3339(customToDraft);
+    const normalizedFrom = normalizeCustomRangeInputToRFC3339(
+      customFromDraft,
+      customFromOriginIso,
+    );
+    const normalizedTo = normalizeCustomRangeInputToRFC3339(
+      customToDraft,
+      customToOriginIso,
+    );
     applyCustomRange(normalizedFrom, normalizedTo);
   }
 
@@ -557,11 +587,23 @@ export function DBDiagWorkloadTab({
         fresh.targetGeneration === reqTargetGeneration ||
         fresh.targetGeneration === 0;
       if (fresh.resourceId === reqResourceId && matchesGeneration) {
-        // Cancel any older in-flight persisted GET for this exact key BEFORE
-        // publishing fresh data so a slow initial read can never overwrite refresh=true.
+        const workloadPrefixKey = dbDiagnosticsQueryKeys.workloadPrefix(
+          reqResourceId,
+          reqTargetGeneration,
+        );
+        // Cancel any older in-flight persisted GET for this exact key AND any
+        // active sibling queries (e.g. an initial in-flight 1h culprit read
+        // with no prior data) BEFORE publishing & invalidating so stale reads
+        // can never overwrite refresh=true or be reused instead of refetching.
         await queryClient.cancelQueries({
           queryKey: reqQueryKey,
           exact: true,
+        });
+        await queryClient.cancelQueries({
+          queryKey: workloadPrefixKey,
+          exact: false,
+          predicate: (query) =>
+            JSON.stringify(query.queryKey) !== reqKeyHash && query.isActive(),
         });
         if (
           !mountedRef.current ||
@@ -575,17 +617,21 @@ export function DBDiagWorkloadTab({
         publishSeqRef.current += 1;
         manualPublishEpochByKeyRef.current.set(reqKeyHash, publishSeqRef.current);
         queryClient.setQueryData(reqQueryKey, fresh);
-        // Mark all other queries for this (resourceId, targetGeneration) stale and
-        // refetch only active sibling views (e.g. 1h replication culprits), without
-        // eagerly refetching inactive historical windows.
+        // Mark inactive sibling windows stale without fetching unused tabs, and
+        // refetch active sibling views (e.g. 1h replication culprits).
         void queryClient.invalidateQueries({
-          queryKey: dbDiagnosticsQueryKeys.workloadPrefix(
-            reqResourceId,
-            reqTargetGeneration,
-          ),
+          queryKey: workloadPrefixKey,
+          exact: false,
+          refetchType: "none",
+          predicate: (query) =>
+            JSON.stringify(query.queryKey) !== reqKeyHash && !query.isActive(),
+        });
+        void queryClient.invalidateQueries({
+          queryKey: workloadPrefixKey,
           exact: false,
           refetchType: "active",
-          predicate: (query) => JSON.stringify(query.queryKey) !== reqKeyHash,
+          predicate: (query) =>
+            JSON.stringify(query.queryKey) !== reqKeyHash && query.isActive(),
         });
       }
     } catch (err) {
@@ -876,6 +922,7 @@ export function DBDiagWorkloadTab({
               value={customFromDraft}
               onChange={(e) => {
                 setCustomFromDraft(e.target.value);
+                setCustomFromOriginIso("");
                 setCustomInputError(null);
               }}
               data-testid="workload-custom-from-input"
@@ -896,6 +943,7 @@ export function DBDiagWorkloadTab({
               value={customToDraft}
               onChange={(e) => {
                 setCustomToDraft(e.target.value);
+                setCustomToOriginIso("");
                 setCustomInputError(null);
               }}
               data-testid="workload-custom-to-input"

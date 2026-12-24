@@ -86,6 +86,8 @@ export function IncidentPostmortemDraftSection({
   const prevIncidentIdRef = useRef(incident.id);
   const lastPrefillNonceRef = useRef<number | null>(null);
   const editorSessionEpochRef = useRef(0);
+  const draftReadEpochRef = useRef(0);
+  const checkAbortRef = useRef<AbortController | null>(null);
   const isWritePendingRef = useRef(false);
   const editorStateRef = useRef({
     editorOpen,
@@ -108,12 +110,32 @@ export function IncidentPostmortemDraftSection({
     onWritePendingChange?.(isWritePending);
   }, [isWritePending, onWritePendingChange]);
 
+  useEffect(() => {
+    return () => {
+      draftReadEpochRef.current += 1;
+      checkAbortRef.current?.abort();
+      checkAbortRef.current = null;
+    };
+  }, []);
+
+  function invalidatePendingDraftCheck() {
+    draftReadEpochRef.current += 1;
+    if (checkAbortRef.current) {
+      checkAbortRef.current.abort();
+      checkAbortRef.current = null;
+    }
+    setChecking(false);
+  }
+
   // Reset all private draft editor state when switching incidents to prevent cross-incident bleed.
   useEffect(() => {
     if (prevIncidentIdRef.current !== incident.id) {
       prevIncidentIdRef.current = incident.id;
       lastPrefillNonceRef.current = null;
       editorSessionEpochRef.current += 1;
+      draftReadEpochRef.current += 1;
+      checkAbortRef.current?.abort();
+      checkAbortRef.current = null;
       isWritePendingRef.current = false;
       setDraft(null);
       setCheckedEmpty(false);
@@ -202,27 +224,53 @@ export function IncidentPostmortemDraftSection({
   }
 
   async function handleCheckDraft() {
+    checkAbortRef.current?.abort();
+    const controller = new AbortController();
+    checkAbortRef.current = controller;
+    draftReadEpochRef.current += 1;
+    const reqEpoch = draftReadEpochRef.current;
     const reqIncidentId = incident.id;
     setChecking(true);
     setError(null);
     setFeedback(null);
     setCheckedEmpty(false);
     try {
-      const loaded = await getPostmortemDraft(reqIncidentId);
-      if (prevIncidentIdRef.current !== reqIncidentId) return;
+      const loaded = await getPostmortemDraft(reqIncidentId, {
+        signal: controller.signal,
+      });
+      if (
+        prevIncidentIdRef.current !== reqIncidentId ||
+        draftReadEpochRef.current !== reqEpoch ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
       setDraft(loaded);
       if (!loaded) {
         setCheckedEmpty(true);
       }
     } catch (err) {
-      if (prevIncidentIdRef.current !== reqIncidentId) return;
+      if (
+        prevIncidentIdRef.current !== reqIncidentId ||
+        draftReadEpochRef.current !== reqEpoch ||
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
       setError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      if (prevIncidentIdRef.current === reqIncidentId) {
+      if (
+        prevIncidentIdRef.current === reqIncidentId &&
+        draftReadEpochRef.current === reqEpoch
+      ) {
+        if (checkAbortRef.current === controller) {
+          checkAbortRef.current = null;
+        }
         setChecking(false);
       }
     }
@@ -277,6 +325,7 @@ export function IncidentPostmortemDraftSection({
     const saveEpoch = editorSessionEpochRef.current;
     const evidencePayload = extractPreservableEvidence(pendingEvidence);
 
+    invalidatePendingDraftCheck();
     isWritePendingRef.current = true;
     setSaving(true);
     try {
@@ -314,6 +363,7 @@ export function IncidentPostmortemDraftSection({
     if (!canMutate) return;
     const reqIncidentId = incident.id;
     const opEpoch = editorSessionEpochRef.current;
+    invalidatePendingDraftCheck();
     isWritePendingRef.current = true;
     setPromoting(true);
     setError(null);
@@ -347,6 +397,7 @@ export function IncidentPostmortemDraftSection({
     if (!canMutate) return;
     const reqIncidentId = incident.id;
     const opEpoch = editorSessionEpochRef.current;
+    invalidatePendingDraftCheck();
     isWritePendingRef.current = true;
     setDiscarding(true);
     setError(null);

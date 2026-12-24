@@ -202,9 +202,6 @@ export function IncidentForensicsCard({
   const [captureCooldownExpiresAtMs, setCaptureCooldownExpiresAtMs] = useState<
     number | null
   >(null);
-  const [serverCooldownExpiresAtMs, setServerCooldownExpiresAtMs] = useState<
-    number | null
-  >(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [injectedFeedback, setInjectedFeedback] = useState<string | null>(null);
 
@@ -227,7 +224,6 @@ export function IncidentForensicsCard({
     setCaptureError(null);
     setReusedSnapshotId(null);
     setCaptureCooldownExpiresAtMs(null);
-    setServerCooldownExpiresAtMs(null);
     setNowMs(Date.now());
     setInjectedFeedback(null);
   }, [incidentId]);
@@ -245,27 +241,27 @@ export function IncidentForensicsCard({
       ? forensicsQuery.data
       : null;
 
+  // Anchor query-derived cooldown expiry to React Query's response dataUpdatedAt
+  // so revisiting a cached entry within staleTime never restarts an elapsed timer.
+  const serverCooldownExpiresAtMs =
+    data && data.cooldownRemainingSec > 0 && forensicsQuery.dataUpdatedAt > 0
+      ? forensicsQuery.dataUpdatedAt + data.cooldownRemainingSec * 1000
+      : null;
+
   useEffect(() => {
-    if (!data) {
-      setServerCooldownExpiresAtMs(null);
-      return;
+    if (forensicsQuery.dataUpdatedAt > 0) {
+      setNowMs(Date.now());
     }
-    const current = Date.now();
-    setNowMs(current);
-    if (data.cooldownRemainingSec > 0) {
-      setServerCooldownExpiresAtMs(current + data.cooldownRemainingSec * 1000);
-    } else {
-      setServerCooldownExpiresAtMs(null);
-    }
-  }, [data, forensicsQuery.dataUpdatedAt]);
+  }, [forensicsQuery.dataUpdatedAt]);
 
   const activeCooldownExpiresAtMs = Math.max(
     captureCooldownExpiresAtMs ?? 0,
     serverCooldownExpiresAtMs ?? 0,
   );
+  const effectiveNowMs = Math.max(nowMs, forensicsQuery.dataUpdatedAt);
   const remainingCooldownSec =
-    activeCooldownExpiresAtMs > nowMs
-      ? Math.ceil((activeCooldownExpiresAtMs - nowMs) / 1000)
+    activeCooldownExpiresAtMs > effectiveNowMs
+      ? Math.ceil((activeCooldownExpiresAtMs - effectiveNowMs) / 1000)
       : 0;
 
   useEffect(() => {

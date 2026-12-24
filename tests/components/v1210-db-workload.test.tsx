@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -890,6 +890,133 @@ describe("v1.21.0 DatabaseDiagnosticsPage deep-links, replication culprits & tar
     ).not.toBeInTheDocument();
   });
 
+  // P1 #4 (outage fallback cache): 502 gen-1 -> healthy gen-2 -> 502 gen-2 inside 10s staleTime
+  // must purge stale "unknown" fallback cache and fetch fresh gen-2 persisted rows with zero gen-1 rows.
+  it("never restores stale gen-1 outage fallback cache on a second 502 outage after generation-2 is confirmed", async () => {
+    const user = userEvent.setup();
+    const appQueryClient = createAppQueryClient(); // real 10_000ms staleTime
+
+    mockOverview
+      .mockRejectedValueOnce(
+        new ApiError(502, "target unreachable", undefined, "db_diag_unreachable"),
+      )
+      .mockResolvedValueOnce(
+        buildOverview({ resourceId: 42, targetGeneration: 2 }),
+      )
+      .mockRejectedValueOnce(
+        new ApiError(502, "target unreachable", undefined, "db_diag_unreachable"),
+      );
+
+    let activeGen = 1;
+    mockWorkload.mockImplementation(async () =>
+      activeGen === 1
+        ? buildWorkloadResponse({
+            resourceId: 42,
+            targetGeneration: 1,
+            sampleCount: 11,
+            tables: [
+              {
+                tableKey: "gen1_db.old_orders",
+                databaseName: "gen1_db",
+                tableName: "old_orders",
+                dominantOp: "update",
+                rowsAffected: 1000,
+                qps: 5,
+                totalLatencyMs: 200,
+                rowsExamined: 2000,
+                writeSharePct: 90,
+                surgeRatio: 3.0,
+                attributionSource: "table_io",
+                topDigests: [],
+              },
+            ],
+          })
+        : buildWorkloadResponse({
+            resourceId: 42,
+            targetGeneration: 2,
+            sampleCount: 22,
+            tables: [
+              {
+                tableKey: "gen2_db.new_orders",
+                databaseName: "gen2_db",
+                tableName: "new_orders",
+                dominantOp: "insert",
+                rowsAffected: 9000,
+                qps: 40,
+                totalLatencyMs: 800,
+                rowsExamined: 9000,
+                writeSharePct: 95,
+                surgeRatio: 5.5,
+                attributionSource: "hybrid",
+                topDigests: [],
+              },
+            ],
+          }),
+    );
+
+    render(
+      <QueryClientProvider client={appQueryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/databases/42/diagnostics?tab=workload"]}>
+            <Routes>
+              <Route
+                path="/databases/:id/diagnostics"
+                element={<DatabaseDiagnosticsPage />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // 1. First outage (gen-1 persisted fallback) -> 11 samples, 1 GET
+    expect(await screen.findByTestId("db-diag-error-state")).toHaveAttribute(
+      "data-error-code",
+      "db_diag_unreachable",
+    );
+    expect(await screen.findByTestId("workload-sample-count")).toHaveTextContent(
+      "11",
+    );
+    expect(
+      screen.getByTestId("workload-table-row-gen1_db.old_orders"),
+    ).toBeInTheDocument();
+    expect(mockWorkload).toHaveBeenCalledTimes(1);
+
+    // 2. Healthy refresh after rebind to gen-2 -> 22 samples, 2 cumulative GETs
+    activeGen = 2;
+    await user.click(screen.getByTestId("db-diag-refresh-button"));
+
+    expect(
+      await screen.findByTestId("workload-table-row-gen2_db.new_orders"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("workload-sample-count")).toHaveTextContent("22");
+    expect(
+      screen.queryByTestId("workload-table-row-gen1_db.old_orders"),
+    ).not.toBeInTheDocument();
+    expect(mockWorkload).toHaveBeenCalledTimes(2);
+
+    // 3. Second 502 outage within 10s staleTime -> MUST issue 3rd GET and show gen-2 (22), zero gen-1 rows
+    await user.click(screen.getByTestId("db-diag-refresh-button"));
+
+    expect(await screen.findByTestId("db-diag-error-state")).toHaveAttribute(
+      "data-error-code",
+      "db_diag_unreachable",
+    );
+    expect(
+      await screen.findByTestId("db-diag-persisted-workload-panel"),
+    ).toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockWorkload).toHaveBeenCalledTimes(3);
+    });
+    expect(
+      await screen.findByTestId("workload-table-row-gen2_db.new_orders"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("workload-sample-count")).toHaveTextContent("22");
+    expect(
+      screen.queryByTestId("workload-table-row-gen1_db.old_orders"),
+    ).not.toBeInTheDocument();
+  });
+
   // P1 #8: Malformed custom deep link (?from=invalid&to=...) must not throw RangeError
   // and must preserve valid table/op/metric filters.
   it("handles malformed custom deep link (?from=invalid&to=...) without crashing while preserving table and op filters", async () => {
@@ -1101,6 +1228,146 @@ describe("v1.21.0 DatabaseDiagnosticsPage deep-links, replication culprits & tar
     expect(fetchedWindows).not.toContain("24h");
   });
 
+  // P2 #1 (in-flight sibling race): Holding initial 1h culprit GET while refreshing 6h
+  // must cancel the stale 1h read, issue a fresh 1h culprit GET, and keep inactive windows idle.
+  it("cancels an in-flight initial 1h culprit GET and fetches fresh culprits when 6h manual refresh completes", async () => {
+    const user = userEvent.setup();
+    const qc = createAppQueryClient();
+
+    // Pre-seed inactive 15m and 24h cache entries
+    qc.setQueryData(
+      dbDiagnosticsQueryKeys.workload(42, {
+        targetGeneration: 1,
+        window: "15m",
+        op: "all",
+        metric: "rows_affected",
+        limit: 10,
+      }),
+      buildWorkloadResponse({ window: "15m", sampleCount: 3 }),
+    );
+    qc.setQueryData(
+      dbDiagnosticsQueryKeys.workload(42, {
+        targetGeneration: 1,
+        window: "24h",
+        op: "all",
+        metric: "rows_affected",
+        limit: 10,
+      }),
+      buildWorkloadResponse({ window: "24h", sampleCount: 50 }),
+    );
+
+    let resolveHeld1h!: (val: DBWorkloadAttributionResponse) => void;
+    let oneHourCalls = 0;
+
+    mockOverview.mockResolvedValue(
+      buildOverview({ resourceId: 42, targetGeneration: 1 }),
+    );
+    mockWorkload.mockImplementation(async (_id, params) => {
+      if (params?.refresh) {
+        return buildWorkloadResponse({
+          window: params.window ?? "6h",
+          sampleCount: 33,
+        });
+      }
+      if (params?.window === "1h") {
+        oneHourCalls += 1;
+        if (oneHourCalls === 1) {
+          // Hold initial 1h culprit GET until after 6h manual refresh completes
+          return new Promise<DBWorkloadAttributionResponse>((resolve) => {
+            resolveHeld1h = resolve;
+          });
+        }
+        return buildWorkloadResponse({
+          window: "1h",
+          replicationLagCulprits: [
+            {
+              tableKey: "shop_demo.new_order",
+              databaseName: "shop_demo",
+              tableName: "new_order",
+              dominantOp: "delete",
+              rowsAffected: 640000,
+              writeSharePct: 91.5,
+              surgeRatio: 8.2,
+              reason: "Fresh culprit after 6h manual refresh",
+            },
+          ],
+        });
+      }
+      return buildWorkloadResponse({
+        window: params?.window ?? "6h",
+        sampleCount: 12,
+      });
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter
+            initialEntries={["/databases/42/diagnostics?tab=workload&window=6h"]}
+          >
+            <Routes>
+              <Route
+                path="/databases/:id/diagnostics"
+                element={<DatabaseDiagnosticsPage />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // 6h loads (12 samples) while initial 1h culprit GET is still in flight
+    expect(await screen.findByTestId("workload-sample-count")).toHaveTextContent(
+      "12",
+    );
+    await waitFor(() => {
+      expect(oneHourCalls).toBe(1);
+    });
+    expect(
+      screen.queryByTestId("replication-culprit-shop_demo.orders"),
+    ).not.toBeInTheDocument();
+
+    // Refresh 6h -> returns 33 samples, cancels stale 1h GET, and starts fresh 1h GET
+    await user.click(screen.getByTestId("workload-refresh-btn"));
+    expect(await screen.findByTestId("workload-sample-count")).toHaveTextContent(
+      "33",
+    );
+    await waitFor(() => {
+      expect(oneHourCalls).toBe(2);
+    });
+
+    // Release the old held 1h GET -> stale result must be ignored; fresh culprit must display
+    resolveHeld1h(
+      buildWorkloadResponse({
+        window: "1h",
+        replicationLagCulprits: [
+          {
+            tableKey: "shop_demo.orders",
+            databaseName: "shop_demo",
+            tableName: "orders",
+            dominantOp: "update",
+            rowsAffected: 148200,
+            writeSharePct: 76.4,
+            surgeRatio: 4.8,
+            reason: "Stale pre-refresh culprit",
+          },
+        ],
+      }),
+    );
+
+    expect(
+      await screen.findByTestId("replication-culprit-shop_demo.new_order"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("replication-culprit-shop_demo.orders"),
+    ).not.toBeInTheDocument();
+
+    // Inactive 15m and 24h entries remained untouched
+    const fetchedWindows = mockWorkload.mock.calls.map(([, p]) => p?.window);
+    expect(fetchedWindows).not.toContain("15m");
+    expect(fetchedWindows).not.toContain("24h");
+  });
+
   // P2 #4: Keyboard-accessible custom time-range controls share validation & URL sync path.
   it("allows keyboard-accessible custom range selection and validates invalid ranges without querying", async () => {
     const user = userEvent.setup();
@@ -1164,6 +1431,162 @@ describe("v1.21.0 DatabaseDiagnosticsPage deep-links, replication culprits & tar
         }),
         expect.anything(),
       );
+    });
+  });
+
+  // New P1 (DST fall-back custom range): Explicitly UTC inputs + preserved original instants
+  // ensure zero 1-hour shift across both repeated fall-back hours (05:15–05:45Z, 06:15–06:45Z)
+  // and next-day control (2026-11-02).
+  it("keeps custom range inputs explicitly in UTC with zero shift on Apply across DST fall-back hours and next-day control", async () => {
+    const user = userEvent.setup();
+
+    function LocationSearchProbe() {
+      const location = useLocation();
+      return <output data-testid="location-search">{location.search}</output>;
+    }
+
+    const cases = [
+      {
+        label: "DST fall-back 1st occurrence (05:15-05:45Z)",
+        from: "2026-11-01T05:15:00Z",
+        to: "2026-11-01T05:45:00Z",
+        expectedFromInput: "2026-11-01T05:15",
+        expectedToInput: "2026-11-01T05:45",
+      },
+      {
+        label: "DST fall-back 2nd occurrence (06:15-06:45Z)",
+        from: "2026-11-01T06:15:00Z",
+        to: "2026-11-01T06:45:00Z",
+        expectedFromInput: "2026-11-01T06:15",
+        expectedToInput: "2026-11-01T06:45",
+      },
+      {
+        label: "Next-day control (2026-11-02 06:15-06:45Z)",
+        from: "2026-11-02T06:15:00Z",
+        to: "2026-11-02T06:45:00Z",
+        expectedFromInput: "2026-11-02T06:15",
+        expectedToInput: "2026-11-02T06:45",
+      },
+    ];
+
+    for (const tc of cases) {
+      vi.clearAllMocks();
+      mockOverview.mockResolvedValueOnce(buildOverview({ resourceId: 42 }));
+      mockWorkload.mockImplementation(async (_id, params) =>
+        buildWorkloadResponse({
+          window: params?.window ?? "custom",
+          from: params?.from ?? tc.from,
+          to: params?.to ?? tc.to,
+        }),
+      );
+
+      const initialUrl = `/databases/42/diagnostics?tab=workload&window=custom&from=${encodeURIComponent(tc.from)}&to=${encodeURIComponent(tc.to)}&table=shop.orders&op=update`;
+      const { unmount } = renderWithProviders(
+        <MemoryRouter initialEntries={[initialUrl]}>
+          <Routes>
+            <Route
+              path="/databases/:id/diagnostics"
+              element={
+                <>
+                  <DatabaseDiagnosticsPage />
+                  <LocationSearchProbe />
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>,
+      );
+
+      const fromInput = (await screen.findByTestId(
+        "workload-custom-from-input",
+      )) as HTMLInputElement;
+      const toInput = screen.getByTestId(
+        "workload-custom-to-input",
+      ) as HTMLInputElement;
+
+      // Inputs are explicitly labeled (UTC) and display UTC wall-clock values
+      expect(screen.getByLabelText("Start time (UTC)")).toBe(fromInput);
+      expect(screen.getByLabelText("End time (UTC)")).toBe(toInput);
+      expect(fromInput.value, tc.label).toBe(tc.expectedFromInput);
+      expect(toInput.value, tc.label).toBe(tc.expectedToInput);
+
+      await waitFor(() => {
+        expect(mockWorkload).toHaveBeenCalledWith(
+          42,
+          expect.objectContaining({
+            window: "custom",
+            from: tc.from,
+            to: tc.to,
+            table: "shop.orders",
+            op: "update",
+          }),
+          expect.anything(),
+        );
+      });
+
+      // Click Apply without editing either field -> exact same URL & zero shifted GET
+      await user.click(screen.getByTestId("workload-custom-range-apply"));
+
+      const liveSearch = new URLSearchParams(
+        screen.getByTestId("location-search").textContent ?? "",
+      );
+      expect(liveSearch.get("from"), tc.label).toBe(tc.from);
+      expect(liveSearch.get("to"), tc.label).toBe(tc.to);
+
+      const customCalls = mockWorkload.mock.calls.filter(
+        ([, params]) => params?.window === "custom",
+      );
+      for (const [, params] of customCalls) {
+        expect(params?.from, tc.label).toBe(tc.from);
+        expect(params?.to, tc.label).toBe(tc.to);
+      }
+
+      unmount();
+    }
+
+    // Editing only `to` preserves sub-second original `from` instant and parses `to` in UTC
+    vi.clearAllMocks();
+    mockOverview.mockResolvedValueOnce(buildOverview({ resourceId: 42 }));
+    mockWorkload.mockImplementation(async (_id, params) =>
+      buildWorkloadResponse({
+        window: params?.window ?? "custom",
+        from: params?.from ?? "2026-11-01T06:15:00.250Z",
+        to: params?.to ?? "2026-11-01T06:45:00.750Z",
+      }),
+    );
+
+    renderWithProviders(
+      <MemoryRouter
+        initialEntries={[
+          "/databases/42/diagnostics?tab=workload&window=custom&from=2026-11-01T06:15:00.250Z&to=2026-11-01T06:45:00.750Z",
+        ]}
+      >
+        <Routes>
+          <Route
+            path="/databases/:id/diagnostics"
+            element={
+              <>
+                <DatabaseDiagnosticsPage />
+                <LocationSearchProbe />
+              </>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const toInput = (await screen.findByTestId(
+      "workload-custom-to-input",
+    )) as HTMLInputElement;
+    fireEvent.change(toInput, { target: { value: "2026-11-01T06:50:00" } });
+    await user.click(screen.getByTestId("workload-custom-range-apply"));
+
+    await waitFor(() => {
+      const liveSearch = new URLSearchParams(
+        screen.getByTestId("location-search").textContent ?? "",
+      );
+      expect(liveSearch.get("from")).toBe("2026-11-01T06:15:00.250Z");
+      expect(liveSearch.get("to")).toBe("2026-11-01T06:50:00.000Z");
     });
   });
 });
