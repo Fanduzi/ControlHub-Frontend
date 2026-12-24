@@ -52,7 +52,9 @@ import {
 import type {
   IncidentForensicsCaptureStatus,
   IncidentForensicsRCASeverity,
+  IncidentForensicsResponse,
   IncidentForensicsSnapshot,
+  IncidentForensicsSummary,
   PostmortemDraftPrefillPayload,
 } from "@/types/incident";
 
@@ -61,6 +63,7 @@ export type IncidentForensicsCardProps = {
   incidentKey: string;
   incidentResourceType?: string | null;
   canMutate: boolean;
+  injectDisabled?: boolean;
   onCaptured?: () => void | Promise<void>;
   onInjectIntoPostmortemDraft?: (payload: PostmortemDraftPrefillPayload) => void;
 };
@@ -74,8 +77,34 @@ const SCENE_TABS: readonly ForensicsSceneTab[] = [
   "changes",
 ];
 
-function isSafeInternalPath(href: string | null | undefined): href is string {
-  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
+function normalizeSafeInternalPath(
+  href: string | null | undefined,
+): string | null {
+  if (typeof href !== "string") return null;
+  const trimmed = href.trim();
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("\\")
+  ) {
+    return null;
+  }
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const code = trimmed.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return null;
+  }
+  try {
+    const parsed = new URL(trimmed, "https://controlhub.local");
+    if (parsed.origin !== "https://controlhub.local") return null;
+    if (parsed.pathname === "/governance-windows") {
+      const nextParams = new URLSearchParams(parsed.search);
+      nextParams.set("tab", "windows");
+      return `/changes?${nextParams.toString()}${parsed.hash}`;
+    }
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return null;
+  }
 }
 
 function formatMsShort(value: number | null | undefined): string {
@@ -148,6 +177,7 @@ export function IncidentForensicsCard({
   incidentKey,
   incidentResourceType = null,
   canMutate,
+  injectDisabled = false,
   onCaptured,
   onInjectIntoPostmortemDraft,
 }: IncidentForensicsCardProps) {
@@ -163,11 +193,19 @@ export function IncidentForensicsCard({
   const [activeSceneTab, setActiveSceneTab] =
     useState<ForensicsSceneTab>("locks");
   const [capturing, setCapturing] = useState(false);
-  const [captureFeedback, setCaptureFeedback] = useState<string | null>(null);
+  const [captureFeedbackState, setCaptureFeedbackState] = useState<{
+    kind: "captured" | "reused";
+    snapshotId: number;
+  } | null>(null);
   const [captureError, setCaptureError] = useState<string | null>(null);
-  const [cooldownReusedSec, setCooldownReusedSec] = useState<number | null>(
-    null,
-  );
+  const [reusedSnapshotId, setReusedSnapshotId] = useState<number | null>(null);
+  const [captureCooldownExpiresAtMs, setCaptureCooldownExpiresAtMs] = useState<
+    number | null
+  >(null);
+  const [serverCooldownExpiresAtMs, setServerCooldownExpiresAtMs] = useState<
+    number | null
+  >(null);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [injectedFeedback, setInjectedFeedback] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
@@ -185,9 +223,12 @@ export function IncidentForensicsCard({
     setSelectedSnapshotId(null);
     setActiveSceneTab("locks");
     setCapturing(false);
-    setCaptureFeedback(null);
+    setCaptureFeedbackState(null);
     setCaptureError(null);
-    setCooldownReusedSec(null);
+    setReusedSnapshotId(null);
+    setCaptureCooldownExpiresAtMs(null);
+    setServerCooldownExpiresAtMs(null);
+    setNowMs(Date.now());
     setInjectedFeedback(null);
   }, [incidentId]);
 
@@ -204,39 +245,175 @@ export function IncidentForensicsCard({
       ? forensicsQuery.data
       : null;
 
+  useEffect(() => {
+    if (!data) {
+      setServerCooldownExpiresAtMs(null);
+      return;
+    }
+    const current = Date.now();
+    setNowMs(current);
+    if (data.cooldownRemainingSec > 0) {
+      setServerCooldownExpiresAtMs(current + data.cooldownRemainingSec * 1000);
+    } else {
+      setServerCooldownExpiresAtMs(null);
+    }
+  }, [data, forensicsQuery.dataUpdatedAt]);
+
+  const activeCooldownExpiresAtMs = Math.max(
+    captureCooldownExpiresAtMs ?? 0,
+    serverCooldownExpiresAtMs ?? 0,
+  );
+  const remainingCooldownSec =
+    activeCooldownExpiresAtMs > nowMs
+      ? Math.ceil((activeCooldownExpiresAtMs - nowMs) / 1000)
+      : 0;
+
+  useEffect(() => {
+    if (activeCooldownExpiresAtMs <= Date.now()) {
+      return;
+    }
+    const intervalId = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (current >= activeCooldownExpiresAtMs) {
+        window.clearInterval(intervalId);
+      }
+    }, 1000);
+    return () => {
+      window.clearInterval(intervalId);
+    };
+  }, [activeCooldownExpiresAtMs]);
+
   const latest: IncidentForensicsSnapshot | null = data?.latest ?? null;
   const history = data?.history ?? [];
   const effectiveResourceId = latest?.resourceId ?? data?.resourceId ?? null;
   const effectiveResourceType = data?.resourceType ?? incidentResourceType;
+  // Strictly gate database workload diagnostics links on database_instance resources only.
+  const isDatabaseInstance = data?.resourceType === "database_instance";
+  const databaseDiagnosticsResourceId =
+    isDatabaseInstance && effectiveResourceId ? effectiveResourceId : null;
+
+  const isDisplayedSnapshotSynced =
+    latest !== null &&
+    (selectedSnapshotId === null || latest.id === selectedSnapshotId);
+
+  const captureFeedback =
+    captureFeedbackState && latest && captureFeedbackState.snapshotId === latest.id
+      ? captureFeedbackState.kind === "captured"
+        ? t("captureSucceeded", { id: captureFeedbackState.snapshotId })
+        : remainingCooldownSec > 0
+          ? t("cooldownReusedFeedback", {
+              id: captureFeedbackState.snapshotId,
+              seconds: remainingCooldownSec,
+            })
+          : t("cooldownReusedExpiredFeedback", {
+              id: captureFeedbackState.snapshotId,
+            })
+      : null;
 
   async function handleCapture() {
     if (!canMutate || capturing) return;
     const reqIncidentId = incidentId;
+    const prevSelectedSnapshotId = selectedSnapshotId;
     setCapturing(true);
     setCaptureError(null);
-    setCaptureFeedback(null);
+    setCaptureFeedbackState(null);
     setInjectedFeedback(null);
     try {
       const res = await captureIncidentForensics(reqIncidentId);
       if (!mountedRef.current || activeIncidentIdRef.current !== reqIncidentId) {
         return;
       }
-      if (res.reusedExisting) {
-        setCooldownReusedSec(res.cooldownRemainingSec);
-        setCaptureFeedback(
-          t("cooldownReusedFeedback", { seconds: res.cooldownRemainingSec }),
+
+      const targetSnapshotId = res.snapshot.id;
+      const now = Date.now();
+      setNowMs(now);
+      setCaptureCooldownExpiresAtMs(
+        res.cooldownRemainingSec > 0
+          ? now + res.cooldownRemainingSec * 1000
+          : null,
+      );
+
+      // Mark all cached snapshot entries for this incident stale without triggering
+      // a refetch of an older selected snapshot (e.g. #100 when cooldown reuses #101).
+      await queryClient.invalidateQueries({
+        queryKey: ["incident-forensics", reqIncidentId],
+        refetchType: "none",
+      });
+
+      const baseData =
+        queryClient.getQueryData<IncidentForensicsResponse>([
+          "incident-forensics",
+          reqIncidentId,
+          targetSnapshotId,
+        ]) ??
+        queryClient.getQueryData<IncidentForensicsResponse>([
+          "incident-forensics",
+          reqIncidentId,
+          null,
+        ]) ??
+        data;
+
+      if (baseData && baseData.incidentId === reqIncidentId) {
+        const nextSummary: IncidentForensicsSummary = {
+          id: res.snapshot.id,
+          triggerSource: res.snapshot.triggerSource,
+          captureStatus: res.snapshot.captureStatus,
+          capturedAt: res.snapshot.capturedAt,
+          captureDurationMs: res.snapshot.captureDurationMs,
+          summaryHeadline: res.snapshot.summaryHeadline,
+          primaryRootCauseCode: res.snapshot.primaryRootCauseCode,
+          primaryConfidence: res.snapshot.primaryConfidence,
+        };
+        const existingHistory = baseData.history ?? [];
+        const nextHistory = existingHistory.some(
+          (item) => item.id === targetSnapshotId,
+        )
+          ? existingHistory.map((item) =>
+              item.id === targetSnapshotId ? nextSummary : item,
+            )
+          : [nextSummary, ...existingHistory];
+        const nextCached: IncidentForensicsResponse = {
+          ...baseData,
+          cooldownRemainingSec: res.cooldownRemainingSec,
+          latest: res.snapshot,
+          history: nextHistory,
+        };
+        queryClient.setQueryData(
+          ["incident-forensics", reqIncidentId, targetSnapshotId],
+          nextCached,
         );
-      } else {
-        setCooldownReusedSec(null);
-        setSelectedSnapshotId(null);
-        setCaptureFeedback(t("captureSucceeded", { id: res.snapshot.id }));
+        // Mark the newly seeded target snapshot key stale so the observer refetches
+        // server-authoritative history & metadata for targetSnapshotId immediately.
+        await queryClient.invalidateQueries({
+          queryKey: ["incident-forensics", reqIncidentId, targetSnapshotId],
+          exact: true,
+          refetchType: "none",
+        });
       }
-      await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: ["incident-forensics", reqIncidentId],
-        }),
-        Promise.resolve(onCaptured?.()),
-      ]);
+
+      setSelectedSnapshotId(targetSnapshotId);
+      if (res.reusedExisting) {
+        setReusedSnapshotId(targetSnapshotId);
+        setCaptureFeedbackState({ kind: "reused", snapshotId: targetSnapshotId });
+      } else {
+        setReusedSnapshotId(null);
+        setCaptureFeedbackState({
+          kind: "captured",
+          snapshotId: targetSnapshotId,
+        });
+      }
+
+      const postTasks: Promise<unknown>[] = [Promise.resolve(onCaptured?.())];
+      if (prevSelectedSnapshotId === targetSnapshotId) {
+        postTasks.push(
+          queryClient.refetchQueries({
+            queryKey: ["incident-forensics", reqIncidentId, targetSnapshotId],
+            exact: true,
+          }),
+        );
+      }
+      await Promise.all(postTasks);
     } catch (err) {
       if (!mountedRef.current || activeIncidentIdRef.current !== reqIncidentId) {
         return;
@@ -254,7 +431,15 @@ export function IncidentForensicsCard({
   }
 
   function handleInjectDraft() {
-    if (!canMutate || !latest || !onInjectIntoPostmortemDraft) return;
+    if (
+      !canMutate ||
+      injectDisabled ||
+      !latest ||
+      !isDisplayedSnapshotSynced ||
+      !onInjectIntoPostmortemDraft
+    ) {
+      return;
+    }
     const snap = latest.snapshot;
     const formattedTime = formatDateTime(latest.capturedAt, locale);
     const statusLabel = t.has(`captureStatuses.${latest.captureStatus}`)
@@ -369,9 +554,9 @@ export function IncidentForensicsCard({
       actions={
         data && !data.resourceRestricted ? (
           <div className="flex flex-wrap items-center gap-2">
-            {effectiveResourceId ? (
+            {databaseDiagnosticsResourceId ? (
               <Link
-                href={`/databases/${effectiveResourceId}/diagnostics?tab=workload`}
+                href={`/databases/${databaseDiagnosticsResourceId}/diagnostics?tab=workload`}
                 data-testid="incident-forensics-diagnostics-link"
                 className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-background px-2.5 text-xs font-medium text-foreground hover:bg-accent"
               >
@@ -385,6 +570,7 @@ export function IncidentForensicsCard({
                 type="button"
                 size="xs"
                 variant="secondary"
+                disabled={injectDisabled || !isDisplayedSnapshotSynced}
                 data-testid="incident-forensics-inject-draft-btn"
                 onClick={handleInjectDraft}
               >
@@ -582,23 +768,32 @@ export function IncidentForensicsCard({
                 <span className="font-mono text-muted-foreground tabular-nums">
                   {t("duration", { ms: latest.captureDurationMs })}
                 </span>
-                {latest.snapshot.cooldownReused || cooldownReusedSec !== null ? (
+                {reusedSnapshotId !== null &&
+                latest.id === reusedSnapshotId &&
+                remainingCooldownSec > 0 ? (
                   <Badge
                     variant="outline"
                     data-testid="incident-forensics-cooldown-notice"
                     className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
                   >
-                    {cooldownReusedSec !== null
-                      ? t("cooldownActiveHint", { seconds: cooldownReusedSec })
-                      : t("cooldownReusedBadge")}
+                    {t("cooldownActiveHint", { seconds: remainingCooldownSec })}
                   </Badge>
-                ) : data.cooldownRemainingSec > 0 ? (
+                ) : latest.snapshot.cooldownReused ? (
                   <Badge
                     variant="outline"
+                    data-testid="incident-forensics-cooldown-notice"
+                    className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300"
+                  >
+                    {t("cooldownReusedBadge")}
+                  </Badge>
+                ) : remainingCooldownSec > 0 ? (
+                  <Badge
+                    variant="outline"
+                    data-testid="incident-forensics-cooldown-active"
                     className="font-mono text-[11px] text-muted-foreground"
                   >
                     {t("cooldownActiveHint", {
-                      seconds: data.cooldownRemainingSec,
+                      seconds: remainingCooldownSec,
                     })}
                   </Badge>
                 ) : null}
@@ -616,6 +811,10 @@ export function IncidentForensicsCard({
                       const parsed = Number(val);
                       if (Number.isSafeInteger(parsed) && parsed > 0) {
                         setSelectedSnapshotId(parsed);
+                        setCaptureFeedbackState(null);
+                        setCaptureError(null);
+                        setInjectedFeedback(null);
+                        setReusedSnapshotId(null);
                       }
                     }}
                   >
@@ -705,11 +904,11 @@ export function IncidentForensicsCard({
                       0,
                       Math.min(100, Math.round(item.confidence)),
                     );
-                    const diagHref = isSafeInternalPath(item.diagnosticsPath)
-                      ? item.diagnosticsPath
-                      : effectiveResourceId
-                        ? `/databases/${effectiveResourceId}/diagnostics?tab=workload`
-                        : null;
+                    const diagHref =
+                      normalizeSafeInternalPath(item.diagnosticsPath) ??
+                      (databaseDiagnosticsResourceId
+                        ? `/databases/${databaseDiagnosticsResourceId}/diagnostics?tab=workload`
+                        : null);
 
                     return (
                       <div
@@ -1115,9 +1314,9 @@ export function IncidentForensicsCard({
                                   )}
                                 </TableCell>
                                 <TableCell>
-                                  {effectiveResourceId ? (
+                                  {databaseDiagnosticsResourceId ? (
                                     <Link
-                                      href={`/databases/${effectiveResourceId}/diagnostics?tab=workload&table=${encodeURIComponent(tbl.tableKey)}`}
+                                      href={`/databases/${databaseDiagnosticsResourceId}/diagnostics?tab=workload&table=${encodeURIComponent(tbl.tableKey)}`}
                                       data-testid={`forensics-write-storm-link-${tbl.tableKey}`}
                                       className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline"
                                     >
@@ -1261,7 +1460,9 @@ export function IncidentForensicsCard({
                       data-testid="forensics-correlated-changes-list"
                       className="divide-y divide-border rounded-lg border border-border bg-background"
                     >
-                      {latest.snapshot.correlatedChanges.map((ch) => (
+                      {latest.snapshot.correlatedChanges.map((ch) => {
+                        const changeHref = normalizeSafeInternalPath(ch.href);
+                        return (
                         <li
                           key={`${ch.kind}-${ch.id}`}
                           className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
@@ -1287,9 +1488,9 @@ export function IncidentForensicsCard({
                               {formatDateTime(ch.occurredAt, locale)}
                             </span>
                           </div>
-                          {isSafeInternalPath(ch.href) ? (
+                          {changeHref ? (
                             <Link
-                              href={ch.href}
+                              href={changeHref}
                               data-testid={`forensics-change-link-${ch.kind}-${ch.id}`}
                               className="inline-flex shrink-0 items-center gap-1 font-medium text-primary hover:underline"
                             >
@@ -1298,7 +1499,8 @@ export function IncidentForensicsCard({
                             </Link>
                           ) : null}
                         </li>
-                      ))}
+                        );
+                      })}
                     </ul>
                   )}
                 </div>

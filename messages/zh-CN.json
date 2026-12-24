@@ -5202,7 +5202,14 @@
         "saved": "已私密保存个人复盘草稿。",
         "promoted": "已将个人草稿采纳并发布至事故共享复盘。",
         "discarded": "已丢弃个人复盘草稿。",
-        "prefilledFromForensics": "已将自动取证快照预填至复盘草稿编辑器，请由人类审阅修改后私密保存。"
+        "prefilledFromForensics": "已将自动取证快照预填至复盘草稿编辑器，请由人类审阅修改后私密保存。",
+        "prefillBlockedWhileSaving": "当前有复盘草稿正在保存、采纳或丢弃中，请等待操作完成后再注入取证快照。"
+      },
+      "conflict": {
+        "title": "检测到未保存的草稿修改",
+        "description": "将此自动取证快照预填至编辑器会覆盖你当前尚未保存的修改。",
+        "replaceButton": "替换未保存修改",
+        "keepButton": "保留我的修改"
       }
     },
     "forensics": {
@@ -5219,7 +5226,8 @@
       "injectDraft": "注入复盘草稿",
       "injectedFeedback": "已将取证根因与结构化证据预填至下方个人复盘草稿编辑器。",
       "captureSucceeded": "已完成最新现场取证快照 #{id} 采集。",
-      "cooldownReusedFeedback": "命中 90 秒冷却保护，已复用最近一次取证快照（剩余 {seconds} 秒）。",
+      "cooldownReusedFeedback": "命中 90 秒冷却保护，已复用最近取证快照 #{id}（剩余 {seconds} 秒）。",
+      "cooldownReusedExpiredFeedback": "已复用冷却窗口内的最近取证快照 #{id}（冷却已结束）。",
       "cooldownReusedBadge": "冷却复用",
       "cooldownActiveHint": "冷却中（{seconds}s）",
       "historyLabel": "快照历史",
@@ -7921,6 +7929,9 @@
     "openSettingsToRebind": "前往诊断设置",
     "unboundTitle": "该数据库尚未配置诊断目标",
     "unboundDescription": "请先在系统设置中为该数据库实例绑定最小权限诊断凭据，再查看实时性能诊断。",
+    "persistedWorkloadTitle": "持久化表级负载历史（只读）",
+    "persistedWorkloadDescription": "实时诊断探测当前不可用，下方展示已持久化的历史负载数据；实时刷新与会话处置在连通恢复前保持禁用。",
+    "viewPersistedWorkload": "查看持久化负载历史",
     "engines": {
       "mysql": "MySQL",
       "tidb": "TiDB",
@@ -8203,6 +8214,15 @@
         },
         "customZoomBadge": "已缩放：{from} – {to}",
         "resetZoom": "重置缩放",
+        "customFromLabel": "开始时间",
+        "customToLabel": "结束时间",
+        "applyCustomRange": "应用区间",
+        "customRangeErrors": {
+          "missing": "自定义时间范围必须同时提供有效的开始时间与结束时间。",
+          "invalid_timestamp": "自定义时间范围包含无效的 RFC3339 时间戳，请选择预设时间窗或重新输入有效的开始与结束时间。",
+          "invalid_order": "自定义区间的开始时间必须早于结束时间。",
+          "exceeds_max_span": "自定义时间范围跨度不能超过 7 天。"
+        },
         "opLabel": "操作类型",
         "ops": {
           "all": "全部操作",
@@ -8255,7 +8275,9 @@
         "binlogTitle": "已就绪 Binlog 分析上下文",
         "binlogProvider": "集成引擎：{provider}",
         "binlogWindow": "建议回溯窗口：{from} – {to}",
-        "binlogFocusTable": "聚焦表：{table}"
+        "binlogFocusTable": "聚焦表：{table}",
+        "persistedOnlyTitle": "持久化历史只读模式",
+        "persistedOnlyDescription": "目标数据库实时探测不可用，已禁用「立即采样刷新」，仅展示已采集的持久化历史样本。"
       },
       "chart": {
         "title": "表级负载时序曲线",

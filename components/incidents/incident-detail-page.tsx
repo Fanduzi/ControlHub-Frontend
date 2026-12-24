@@ -97,11 +97,13 @@ export function IncidentDetailView() {
   const [draftPrefill, setDraftPrefill] = useState<
     (PostmortemDraftPrefillPayload & { incidentId: number; nonce: number }) | null
   >(null);
+  const [draftWritePending, setDraftWritePending] = useState(false);
   const prefillNonceRef = useRef(0);
   const draftSectionRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     setDraftPrefill(null);
+    setDraftWritePending(false);
     setFeedback(null);
   }, [incidentId]);
 
@@ -444,8 +446,10 @@ export function IncidentDetailView() {
               : null
           }
           canMutate={canMutate}
+          injectDisabled={draftWritePending}
           onCaptured={() => refreshDetail()}
           onInjectIntoPostmortemDraft={(payload) => {
+            if (draftWritePending) return;
             prefillNonceRef.current += 1;
             setDraftPrefill({
               ...payload,
@@ -501,6 +505,7 @@ export function IncidentDetailView() {
                 ? draftPrefill
                 : null
             }
+            onWritePendingChange={setDraftWritePending}
             onPromoted={async (updatedIncident) => {
               queryClient.setQueryData<IncidentDetail | null>(
                 ["incident-detail", incidentId],

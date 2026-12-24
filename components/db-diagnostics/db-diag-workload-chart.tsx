@@ -24,7 +24,6 @@ import { useLocale, useTranslations } from "use-intl";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
-import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
 import { cn } from "@/lib/utils";
 import type {
@@ -35,6 +34,10 @@ import type {
   DBWorkloadTimelineMarkerKind,
 } from "@/types/db-diagnostics";
 import { formatMs } from "./db-diag-badges";
+import {
+  formatDateTimeSafe,
+  normalizeSafeInternalHref,
+} from "./db-workload-utils";
 
 export type DBDiagWorkloadChartProps = {
   series: readonly DBWorkloadSeries[];
@@ -73,8 +76,16 @@ const PLOT_WIDTH = VIEWBOX_WIDTH - PAD_LEFT - PAD_RIGHT;
 const PLOT_HEIGHT = VIEWBOX_HEIGHT - PAD_TOP - PAD_BOTTOM;
 const MIN_BRUSH_PX = 8;
 
-function isSafeInternalHref(href: string | null | undefined): href is string {
-  return typeof href === "string" && href.startsWith("/") && !href.startsWith("//");
+type BrushDragState = {
+  pointerId: number;
+  anchorX: number;
+  currentX: number;
+};
+
+function normalizePointerId(event: { pointerId?: number }): number {
+  return typeof event.pointerId === "number" && Number.isFinite(event.pointerId)
+    ? event.pointerId
+    : 0;
 }
 
 export function formatWorkloadMetricAxis(
@@ -189,11 +200,8 @@ export function DBDiagWorkloadChart({
   const [hoverMs, setHoverMs] = useState<number | null>(null);
   const [hoveredMarkerId, setHoveredMarkerId] = useState<string | null>(null);
   const [pinnedMarkerId, setPinnedMarkerId] = useState<string | null>(null);
-  const [brushDrag, setBrushDrag] = useState<{
-    anchorX: number;
-    currentX: number;
-  } | null>(null);
-  const brushDragRef = useRef<{ anchorX: number; currentX: number } | null>(null);
+  const [brushDrag, setBrushDrag] = useState<BrushDragState | null>(null);
+  const brushDragRef = useRef<BrushDragState | null>(null);
   const activeMarkerId = pinnedMarkerId ?? hoveredMarkerId;
 
   // Clear solo selection if the soloed table is no longer present in the new series list.
@@ -359,10 +367,35 @@ export function DBDiagWorkloadChart({
       ? (parsedMarkers.find((m) => m.id === activeMarkerId) ?? null)
       : null;
 
-  const clientXToSvgX = useCallback((clientX: number): number => {
+  const clientToSvgX = useCallback((clientX: number, clientY = 0): number => {
     const svgEl = svgRef.current;
     if (!svgEl) return PAD_LEFT;
+
+    if (typeof svgEl.getScreenCTM === "function") {
+      const ctm = svgEl.getScreenCTM();
+      if (ctm && Number.isFinite(ctm.a) && ctm.a !== 0) {
+        const inv = typeof ctm.inverse === "function" ? ctm.inverse() : null;
+        if (inv) {
+          const svgX = clientX * inv.a + clientY * inv.c + inv.e;
+          if (Number.isFinite(svgX)) {
+            return Math.max(PAD_LEFT, Math.min(PAD_LEFT + PLOT_WIDTH, svgX));
+          }
+        }
+      }
+    }
+
     const rect = svgEl.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      // Account for centered preserveAspectRatio="xMidYMid meet" horizontal letterboxing.
+      const scale = Math.min(
+        rect.width / VIEWBOX_WIDTH,
+        rect.height / VIEWBOX_HEIGHT,
+      );
+      const renderedWidth = VIEWBOX_WIDTH * scale;
+      const offsetX = (rect.width - renderedWidth) / 2;
+      const svgX = (clientX - rect.left - offsetX) / scale;
+      return Math.max(PAD_LEFT, Math.min(PAD_LEFT + PLOT_WIDTH, svgX));
+    }
     if (rect.width > 0) {
       const ratio = (clientX - rect.left) / rect.width;
       return Math.max(
@@ -371,6 +404,11 @@ export function DBDiagWorkloadChart({
       );
     }
     return Math.max(PAD_LEFT, Math.min(PAD_LEFT + PLOT_WIDTH, clientX));
+  }, []);
+
+  const clearBrush = useCallback(() => {
+    brushDragRef.current = null;
+    setBrushDrag(null);
   }, []);
 
   const commitBrush = useCallback(
@@ -393,38 +431,96 @@ export function DBDiagWorkloadChart({
 
   useEffect(() => {
     if (!brushDrag) return;
-    function handleWindowPointerUp() {
-      commitBrush(brushDragRef.current);
+    function handleWindowPointerUp(event: PointerEvent) {
+      const active = brushDragRef.current;
+      if (!active || active.pointerId !== normalizePointerId(event)) return;
+      commitBrush(active);
+    }
+    function handleWindowPointerCancel(event: PointerEvent) {
+      const active = brushDragRef.current;
+      if (!active || active.pointerId !== normalizePointerId(event)) return;
+      clearBrush();
     }
     window.addEventListener("pointerup", handleWindowPointerUp);
+    window.addEventListener("pointercancel", handleWindowPointerCancel);
     return () => {
       window.removeEventListener("pointerup", handleWindowPointerUp);
+      window.removeEventListener("pointercancel", handleWindowPointerCancel);
     };
-  }, [brushDrag, commitBrush]);
+  }, [brushDrag, clearBrush, commitBrush]);
 
   function handlePlotPointerDown(event: ReactPointerEvent<SVGRectElement>) {
     if (event.button !== 0 && event.pointerType === "mouse") return;
-    const svgX = clientXToSvgX(event.clientX);
-    const next = { anchorX: svgX, currentX: svgX };
+    if (brushDragRef.current !== null) return;
+    const pointerId = normalizePointerId(event);
+    if (
+      typeof event.pointerId === "number" &&
+      typeof event.currentTarget.setPointerCapture === "function"
+    ) {
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Ignore synthetic test events without an active browser pointer ID.
+      }
+    }
+    const svgX = clientToSvgX(event.clientX, event.clientY);
+    const next: BrushDragState = {
+      pointerId,
+      anchorX: svgX,
+      currentX: svgX,
+    };
     brushDragRef.current = next;
     setBrushDrag(next);
     setHoverMs(msOfX(svgX));
   }
 
   function handlePlotPointerMove(event: ReactPointerEvent<SVGRectElement>) {
-    const svgX = clientXToSvgX(event.clientX);
-    setHoverMs(msOfX(svgX));
-    if (brushDragRef.current) {
-      const next = { anchorX: brushDragRef.current.anchorX, currentX: svgX };
+    const svgX = clientToSvgX(event.clientX, event.clientY);
+    const active = brushDragRef.current;
+    if (active) {
+      if (active.pointerId !== normalizePointerId(event)) return;
+      const next: BrushDragState = {
+        pointerId: active.pointerId,
+        anchorX: active.anchorX,
+        currentX: svgX,
+      };
       brushDragRef.current = next;
       setBrushDrag(next);
     }
+    setHoverMs(msOfX(svgX));
   }
 
   function handlePlotPointerUp(event: ReactPointerEvent<SVGRectElement>) {
-    if (!brushDragRef.current) return;
-    const svgX = clientXToSvgX(event.clientX);
-    commitBrush({ anchorX: brushDragRef.current.anchorX, currentX: svgX });
+    const active = brushDragRef.current;
+    if (!active || active.pointerId !== normalizePointerId(event)) return;
+    if (
+      typeof event.pointerId === "number" &&
+      typeof event.currentTarget.releasePointerCapture === "function"
+    ) {
+      try {
+        if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+          event.currentTarget.releasePointerCapture(event.pointerId);
+        }
+      } catch {
+        // Ignore synthetic test events without active capture.
+      }
+    }
+    const svgX = clientToSvgX(event.clientX, event.clientY);
+    commitBrush({ anchorX: active.anchorX, currentX: svgX });
+  }
+
+  function handlePlotPointerCancel(event: ReactPointerEvent<SVGRectElement>) {
+    const active = brushDragRef.current;
+    if (!active || active.pointerId !== normalizePointerId(event)) return;
+    clearBrush();
+  }
+
+  function handlePlotLostPointerCapture(
+    event: ReactPointerEvent<SVGRectElement>,
+  ) {
+    const active = brushDragRef.current;
+    if (!active || active.pointerId !== normalizePointerId(event)) return;
+    clearBrush();
   }
 
   const hoverSnapshot = useMemo(() => {
@@ -630,7 +726,10 @@ export function DBDiagWorkloadChart({
                 className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-xs"
               >
                 <span className="font-mono font-medium text-foreground">
-                  {formatDateTime(new Date(hoverSnapshot.ms).toISOString(), locale)}
+                  {formatDateTimeSafe(
+                    new Date(hoverSnapshot.ms).toISOString(),
+                    locale,
+                  )}
                 </span>
                 {hoverSnapshot.rows.map((row) => (
                   <span
@@ -680,6 +779,7 @@ export function DBDiagWorkloadChart({
             role="img"
             aria-label={t("ariaLabel")}
             viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`}
+            preserveAspectRatio="xMidYMid meet"
             className="h-[250px] w-full select-none overflow-visible"
             data-testid="workload-chart-svg"
           >
@@ -878,6 +978,8 @@ export function DBDiagWorkloadChart({
               onPointerDown={handlePlotPointerDown}
               onPointerMove={handlePlotPointerMove}
               onPointerUp={handlePlotPointerUp}
+              onPointerCancel={handlePlotPointerCancel}
+              onLostPointerCapture={handlePlotLostPointerCapture}
             />
 
             {/* Interactive Marker Dots along top rail (above plot rect so clickable) */}
@@ -921,118 +1023,122 @@ export function DBDiagWorkloadChart({
               );
             })}
           </svg>
+        </div>
+      )}
 
-          {/* Interactive Event Markers Rail & Detail Popover */}
-          {parsedMarkers.length > 0 ? (
-            <div
-              data-testid="workload-markers-bar"
-              className="space-y-2 border-t border-border/70 pt-2.5"
-            >
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-medium text-muted-foreground">
-                  {t("timelineMarkersLabel", { count: parsedMarkers.length })}
-                </span>
-                {parsedMarkers.map((marker) => {
-                  const isSelected = activeMarkerId === marker.id;
-                  const color = markerColor(marker.kind);
-                  return (
-                    <button
-                      key={marker.id}
-                      type="button"
-                      data-testid={`workload-marker-chip-${marker.id}`}
-                      aria-expanded={isSelected}
-                      onMouseEnter={() => setHoveredMarkerId(marker.id)}
-                      onMouseLeave={() =>
-                        setHoveredMarkerId((prev) =>
-                          prev === marker.id ? null : prev,
-                        )
-                      }
-                      onClick={() =>
-                        setPinnedMarkerId((prev) =>
-                          prev === marker.id ? null : marker.id,
-                        )
-                      }
-                      className={cn(
-                        "inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors",
-                        isSelected
-                          ? "border-primary/50 bg-primary/10 text-foreground"
-                          : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground",
-                      )}
-                    >
-                      <span
-                        className="size-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: color }}
-                        aria-hidden
-                      />
-                      <MarkerKindIcon kind={marker.kind} className="size-3 shrink-0" />
-                      <span className="font-medium">
-                        {t(`markerKinds.${marker.kind}`)}
-                      </span>
-                      <span className="max-w-[140px] truncate font-mono">
-                        {marker.title}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {activeMarker ? (
-                <div
-                  role="region"
-                  data-testid="workload-marker-popover"
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-xs"
+      {/* Interactive Event Markers Rail & Detail Popover (rendered even when numeric samples are absent) */}
+      {parsedMarkers.length > 0 ? (
+        <div
+          data-testid="workload-markers-bar"
+          className="space-y-2 border-t border-border/70 pt-2.5"
+        >
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-medium text-muted-foreground">
+              {t("timelineMarkersLabel", { count: parsedMarkers.length })}
+            </span>
+            {parsedMarkers.map((marker) => {
+              const isSelected = activeMarkerId === marker.id;
+              const color = markerColor(marker.kind);
+              return (
+                <button
+                  key={marker.id}
+                  type="button"
+                  data-testid={`workload-marker-chip-${marker.id}`}
+                  aria-expanded={isSelected}
+                  onMouseEnter={() => setHoveredMarkerId(marker.id)}
+                  onMouseLeave={() =>
+                    setHoveredMarkerId((prev) =>
+                      prev === marker.id ? null : prev,
+                    )
+                  }
+                  onClick={() =>
+                    setPinnedMarkerId((prev) =>
+                      prev === marker.id ? null : marker.id,
+                    )
+                  }
+                  className={cn(
+                    "inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition-colors",
+                    isSelected
+                      ? "border-primary/50 bg-primary/10 text-foreground"
+                      : "border-border bg-background text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                  )}
                 >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline" className="gap-1 text-[11px]">
-                      <MarkerKindIcon kind={activeMarker.kind} className="size-3" />
-                      {t(`markerKinds.${activeMarker.kind}`)}
-                    </Badge>
-                    <span className="font-medium text-foreground">
-                      {activeMarker.title}
-                    </span>
-                    {activeMarker.status ? (
-                      <Badge variant="secondary" className="text-[10px]">
-                        {activeMarker.status}
-                      </Badge>
-                    ) : null}
-                    {activeMarker.severity ? (
-                      <Badge variant="outline" className="text-[10px] uppercase">
-                        {activeMarker.severity}
-                      </Badge>
-                    ) : null}
-                    <span className="font-mono text-[11px] text-muted-foreground">
-                      {formatDateTime(activeMarker.occurredAt, locale)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {isSafeInternalHref(activeMarker.href) ? (
-                      <Link
-                        href={activeMarker.href}
-                        data-testid="workload-marker-link"
-                        className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
-                      >
-                        {t("openEvent")}
-                        <ExternalLink className="size-3" aria-hidden />
-                      </Link>
-                    ) : null}
-                    <button
-                      type="button"
-                      aria-label={t("closeMarker")}
-                      onClick={() => {
-                        setPinnedMarkerId(null);
-                        setHoveredMarkerId(null);
-                      }}
-                      className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                  <span
+                    className="size-2 shrink-0 rounded-full"
+                    style={{ backgroundColor: color }}
+                    aria-hidden
+                  />
+                  <MarkerKindIcon kind={marker.kind} className="size-3 shrink-0" />
+                  <span className="font-medium">
+                    {t(`markerKinds.${marker.kind}`)}
+                  </span>
+                  <span className="max-w-[140px] truncate font-mono">
+                    {marker.title}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeMarker ? (
+            <div
+              role="region"
+              data-testid="workload-marker-popover"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-popover px-3 py-2 text-xs text-popover-foreground shadow-xs"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <Badge variant="outline" className="gap-1 text-[11px]">
+                  <MarkerKindIcon kind={activeMarker.kind} className="size-3" />
+                  {t(`markerKinds.${activeMarker.kind}`)}
+                </Badge>
+                <span className="font-medium text-foreground">
+                  {activeMarker.title}
+                </span>
+                {activeMarker.status ? (
+                  <Badge variant="secondary" className="text-[10px]">
+                    {activeMarker.status}
+                  </Badge>
+                ) : null}
+                {activeMarker.severity ? (
+                  <Badge variant="outline" className="text-[10px] uppercase">
+                    {activeMarker.severity}
+                  </Badge>
+                ) : null}
+                <span className="font-mono text-[11px] text-muted-foreground">
+                  {formatDateTimeSafe(activeMarker.occurredAt, locale)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                {(() => {
+                  const safeHref = normalizeSafeInternalHref(activeMarker.href);
+                  if (!safeHref) return null;
+                  return (
+                    <Link
+                      href={safeHref}
+                      data-testid="workload-marker-link"
+                      className="inline-flex items-center gap-1 font-medium text-primary hover:underline"
                     >
-                      <X className="size-3.5" aria-hidden />
-                    </button>
-                  </div>
-                </div>
-              ) : null}
+                      {t("openEvent")}
+                      <ExternalLink className="size-3" aria-hidden />
+                    </Link>
+                  );
+                })()}
+                <button
+                  type="button"
+                  aria-label={t("closeMarker")}
+                  onClick={() => {
+                    setPinnedMarkerId(null);
+                    setHoveredMarkerId(null);
+                  }}
+                  className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                >
+                  <X className="size-3.5" aria-hidden />
+                </button>
+              </div>
             </div>
           ) : null}
         </div>
-      )}
+      ) : null}
     </figure>
   );
 }

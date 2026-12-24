@@ -794,7 +794,7 @@ export const DB_WORKLOAD_PRESET_WINDOWS: readonly DBWorkloadPresetWindow[] = [
   "24h",
 ];
 
-export type DBWorkloadOp =
+export type DBWorkloadOpFilter =
   | "all"
   | "write"
   | "delete"
@@ -802,7 +802,11 @@ export type DBWorkloadOp =
   | "insert"
   | "select";
 
-export const DB_WORKLOAD_OPS: readonly DBWorkloadOp[] = [
+export type DBWorkloadOp = DBWorkloadOpFilter;
+
+export type DBWorkloadObservedOp = "insert" | "update" | "delete" | "select";
+
+export const DB_WORKLOAD_OPS: readonly DBWorkloadOpFilter[] = [
   "all",
   "write",
   "delete",
@@ -845,8 +849,8 @@ export type DBWorkloadTimelineMarkerKind =
 export type DBWorkloadBinlogIntegration = {
   configured: boolean;
   provider: string | null;
-  recommendedFrom: string | null;
-  recommendedTo: string | null;
+  recommendedFrom: string;
+  recommendedTo: string;
   focusTable: string | null;
 };
 
@@ -864,7 +868,7 @@ export type DBWorkloadSeries = {
   tableKey: string;
   databaseName: string;
   tableName: string;
-  dominantOp: DBWorkloadOp;
+  dominantOp: DBWorkloadObservedOp;
   totalValue: number;
   surgeRatio: number | null;
   points: DBWorkloadPoint[];
@@ -881,15 +885,15 @@ export type DBWorkloadTimelineMarker = {
   kind: DBWorkloadTimelineMarkerKind;
   occurredAt: string;
   title: string;
-  severity: string | null;
-  status: string | null;
-  href: string | null;
+  severity: string;
+  status: string;
+  href: string;
 };
 
 export type DBWorkloadTopDigest = {
   digest: string;
   digestText: string;
-  opType: DBWorkloadOp;
+  opType: DBWorkloadObservedOp;
   stmtCount: number;
   rowsAffected: number;
   totalLatencyMs: number;
@@ -902,7 +906,7 @@ export type DBWorkloadTableRank = {
   tableKey: string;
   databaseName: string;
   tableName: string;
-  dominantOp: DBWorkloadOp;
+  dominantOp: DBWorkloadObservedOp;
   rowsAffected: number;
   qps: number;
   totalLatencyMs: number;
@@ -917,7 +921,7 @@ export type DBWorkloadLagCulprit = {
   tableKey: string;
   databaseName: string;
   tableName: string;
-  dominantOp: DBWorkloadOp;
+  dominantOp: DBWorkloadObservedOp;
   rowsAffected: number;
   writeSharePct: number;
   surgeRatio: number | null;
@@ -927,17 +931,18 @@ export type DBWorkloadLagCulprit = {
 export type DBWorkloadAttributionResponse = {
   resourceId: number;
   resourceName: string;
-  engine: DBDiagEngine;
+  engine: string;
   targetGeneration: number;
   window: DBWorkloadWindow;
   from: string;
   to: string;
-  op: DBWorkloadOp;
+  op: DBWorkloadOpFilter;
   metric: DBWorkloadMetric;
   capabilityStatus: DBWorkloadCapabilityStatus;
   capabilityReason: string | null;
   wholeInstanceRedacted: boolean;
   counterResetDetected: boolean;
+  truncated?: boolean;
   sampleCount: number;
   latestCapturedAt: string | null;
   binlogIntegration: DBWorkloadBinlogIntegration;
@@ -952,7 +957,7 @@ export type DBWorkloadQueryParams = {
   window?: DBWorkloadWindow;
   from?: string;
   to?: string;
-  op?: DBWorkloadOp;
+  op?: DBWorkloadOpFilter;
   metric?: DBWorkloadMetric;
   table?: string;
   limit?: number;

@@ -5202,7 +5202,14 @@
         "saved": "Personal postmortem draft saved privately.",
         "promoted": "Personal draft promoted to the shared incident postmortem.",
         "discarded": "Personal postmortem draft discarded.",
-        "prefilledFromForensics": "Draft editor pre-filled from Auto-Forensics snapshot. Review and edit before saving privately."
+        "prefilledFromForensics": "Draft editor pre-filled from Auto-Forensics snapshot. Review and edit before saving privately.",
+        "prefillBlockedWhileSaving": "A draft write operation is currently in progress. Wait for it to finish before injecting a forensics snapshot."
+      },
+      "conflict": {
+        "title": "Unsaved draft edits detected",
+        "description": "Replacing the editor with this Auto-Forensics snapshot will overwrite your unsaved edits.",
+        "replaceButton": "Replace unsaved edits",
+        "keepButton": "Keep my edits"
       }
     },
     "forensics": {
@@ -5219,7 +5226,8 @@
       "injectDraft": "Inject into Postmortem Draft",
       "injectedFeedback": "Forensics RCA & evidence loaded into the private postmortem draft editor below.",
       "captureSucceeded": "Captured fresh forensics snapshot #{id}.",
-      "cooldownReusedFeedback": "Reused recent snapshot within 90s cooldown ({seconds}s remaining).",
+      "cooldownReusedFeedback": "Reused recent snapshot #{id} within 90s cooldown ({seconds}s remaining).",
+      "cooldownReusedExpiredFeedback": "Reused recent snapshot #{id} from cooldown window (cooldown elapsed).",
       "cooldownReusedBadge": "Cooldown reused",
       "cooldownActiveHint": "Cooldown active ({seconds}s)",
       "historyLabel": "Snapshot",
@@ -7921,6 +7929,9 @@
     "openSettingsToRebind": "Open Diagnostics Settings",
     "unboundTitle": "Diagnostics not configured for this database",
     "unboundDescription": "Bind a least-privilege diagnostic credential to this database instance in Settings before inspecting live diagnostics.",
+    "persistedWorkloadTitle": "Persisted Workload History (Read-Only)",
+    "persistedWorkloadDescription": "Live diagnostic probing is currently unavailable. Showing previously captured workload history from storage while live actions remain disabled.",
+    "viewPersistedWorkload": "Inspect Persisted Workload History",
     "engines": {
       "mysql": "MySQL",
       "tidb": "TiDB",
@@ -8203,6 +8214,15 @@
         },
         "customZoomBadge": "Zoomed: {from} – {to}",
         "resetZoom": "Reset Zoom",
+        "customFromLabel": "Start time",
+        "customToLabel": "End time",
+        "applyCustomRange": "Apply range",
+        "customRangeErrors": {
+          "missing": "Custom time range requires both a valid start and end timestamp.",
+          "invalid_timestamp": "Custom time range contains an invalid RFC3339 timestamp. Choose a preset window or enter valid start and end times.",
+          "invalid_order": "Custom start time must be strictly earlier than end time.",
+          "exceeds_max_span": "Custom time range cannot exceed 7 days."
+        },
         "opLabel": "Operation",
         "ops": {
           "all": "All Ops",
@@ -8255,7 +8275,9 @@
         "binlogTitle": "Binlog analysis context ready",
         "binlogProvider": "Provider: {provider}",
         "binlogWindow": "Recommended window: {from} – {to}",
-        "binlogFocusTable": "Focus table: {table}"
+        "binlogFocusTable": "Focus table: {table}",
+        "persistedOnlyTitle": "Persisted history mode",
+        "persistedOnlyDescription": "Live database probing is currently unavailable; live sample refresh is disabled."
       },
       "chart": {
         "title": "Table Workload Timeline",

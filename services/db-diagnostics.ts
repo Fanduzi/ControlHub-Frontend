@@ -73,11 +73,23 @@ export const dbDiagnosticsQueryKeys = {
     ["db-diagnostics", "target", resourceId] as const,
   pgMaintenanceAdvisor: (resourceId: number) =>
     ["db-diagnostics", "target", resourceId, "pg-maintenance-advisor"] as const,
-  workloadPrefix: (resourceId: number) =>
-    ["db-diagnostics", "target", resourceId, "workload"] as const,
+  workloadPrefix: (
+    resourceId: number,
+    targetGeneration?: number | null,
+  ) =>
+    targetGeneration !== undefined
+      ? ([
+          "db-diagnostics",
+          "target",
+          resourceId,
+          "workload",
+          targetGeneration ?? "unknown",
+        ] as const)
+      : (["db-diagnostics", "target", resourceId, "workload"] as const),
   workload: (
     resourceId: number,
     params: {
+      targetGeneration?: number | null;
       window: DBWorkloadWindow;
       from?: string;
       to?: string;
@@ -92,6 +104,7 @@ export const dbDiagnosticsQueryKeys = {
       "target",
       resourceId,
       "workload",
+      params.targetGeneration ?? "unknown",
       params.window,
       params.from ?? "",
       params.to ?? "",

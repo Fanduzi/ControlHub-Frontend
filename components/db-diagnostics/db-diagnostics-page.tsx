@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -65,6 +73,46 @@ import { DBDiagLocksPanel } from "./db-diag-locks-panel";
 import { DBDiagRemediationModal } from "./db-diag-remediation-modal";
 import { DBDiagReplicationPanel } from "./db-diag-replication-panel";
 import type { DBWorkloadFilterState } from "./db-diag-workload-tab";
+import { validateCustomWorkloadRange } from "./db-workload-utils";
+
+const DBDiagWorkloadTab = lazy(() =>
+  import("./db-diag-workload-tab").then((mod) => ({
+    default: mod.DBDiagWorkloadTab,
+  })),
+);
+
+function canShowPersistedWorkloadOnOverviewError(err: unknown): boolean {
+  if (!(err instanceof ApiError)) {
+    return true;
+  }
+  if (
+    err.status === 401 ||
+    err.status === 403 ||
+    err.status === 404 ||
+    err.status === 400 ||
+    err.status === 422
+  ) {
+    return false;
+  }
+  if (
+    err.code === "db_diag_target_not_found" ||
+    err.code === "resource_not_found" ||
+    err.code === "db_diag_target_unsupported" ||
+    err.code === "db_diag_credential_overprivileged" ||
+    err.code === "resource_archived" ||
+    err.code === "mfa_enrollment_required" ||
+    err.code === "forbidden"
+  ) {
+    return false;
+  }
+  return (
+    err.code === "db_diag_unreachable" ||
+    err.code === "query_rate_limited" ||
+    err.status >= 500 ||
+    err.status === 429 ||
+    err.status === 408
+  );
+}
 
 const VALID_DIAG_TABS: readonly DBDiagInsightsTabId[] = [
   "workload",
@@ -93,7 +141,7 @@ function parseDiagnosticsSearchParams(params: URLSearchParams): {
   let windowVal: DBWorkloadWindow = "1h";
   let from = "";
   let to = "";
-  if (rawFrom && rawTo) {
+  if (rawWindow === "custom" || rawFrom || rawTo) {
     windowVal = "custom";
     from = rawFrom;
     to = rawTo;
@@ -210,10 +258,19 @@ export function DatabaseDiagnosticsPage() {
     (nextFilters: DBWorkloadFilterState) => {
       const next = new URLSearchParams(searchKey);
       next.set("tab", "workload");
-      if (nextFilters.window === "custom" && nextFilters.from && nextFilters.to) {
+      if (
+        nextFilters.window === "custom" &&
+        validateCustomWorkloadRange(nextFilters.from, nextFilters.to).ok
+      ) {
         next.set("window", "custom");
         next.set("from", nextFilters.from);
         next.set("to", nextFilters.to);
+      } else if (nextFilters.window === "custom") {
+        next.set("window", "custom");
+        if (nextFilters.from) next.set("from", nextFilters.from);
+        else next.delete("from");
+        if (nextFilters.to) next.set("to", nextFilters.to);
+        else next.delete("to");
       } else {
         next.delete("from");
         next.delete("to");
@@ -306,11 +363,13 @@ export function DatabaseDiagnosticsPage() {
   });
 
   const overview = overviewQuery.data;
+  const currentTargetGeneration = overview?.targetGeneration ?? null;
 
   // Best-effort persisted workload snapshot for Replication Lag Write-Storm Culprits;
-  // shares the exact default query key with DBDiagWorkloadTab so React Query deduplicates it.
+  // shares the exact generation-scoped default query key with DBDiagWorkloadTab so React Query deduplicates it.
   const workloadCulpritsQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.workload(validId ? resourceId : 0, {
+      targetGeneration: currentTargetGeneration,
       window: "1h",
       op: "all",
       metric: "rows_affected",
@@ -327,14 +386,21 @@ export function DatabaseDiagnosticsPage() {
   });
 
   const replicationWriteCulprits =
+    overview &&
     workloadCulpritsQuery.data &&
-    workloadCulpritsQuery.data.resourceId === resourceId
+    workloadCulpritsQuery.data.resourceId === resourceId &&
+    (workloadCulpritsQuery.data.targetGeneration ===
+      overview.targetGeneration ||
+      workloadCulpritsQuery.data.targetGeneration === 0)
       ? workloadCulpritsQuery.data.replicationLagCulprits
       : [];
   const overviewError =
     overviewQuery.isError && overviewQuery.error instanceof ApiError
       ? overviewQuery.error
       : null;
+  const allowPersistedWorkloadFallback =
+    overviewQuery.isError &&
+    canShowPersistedWorkloadOnOverviewError(overviewQuery.error);
 
   const isRemediationStateValid = (() => {
     if (!remediationState) return false;
@@ -472,47 +538,100 @@ export function DatabaseDiagnosticsPage() {
           <Skeleton className="h-48 w-full" />
         </div>
       ) : overviewQuery.isError ? (
-        <DetailPanel
-          title={
-            overviewError?.code === "db_diag_target_not_found"
-              ? t("unboundTitle")
-              : t("title")
-          }
-          description={
-            overviewError?.code === "db_diag_target_not_found"
-              ? t("unboundDescription")
-              : undefined
-          }
-        >
-          <div
-            role="alert"
-            data-testid="db-diag-error-state"
-            data-error-code={overviewError?.code ?? ""}
-            className="space-y-3"
+        <div className="space-y-4">
+          <DetailPanel
+            title={
+              overviewError?.code === "db_diag_target_not_found"
+                ? t("unboundTitle")
+                : t("title")
+            }
+            description={
+              overviewError?.code === "db_diag_target_not_found"
+                ? t("unboundDescription")
+                : undefined
+            }
           >
-            <p className="text-sm text-destructive">
-              {overviewError
-                ? controlledErrorCopy(tErrors, overviewError)
-                : tErrors("unexpected")}
-            </p>
-            {overviewError?.code === "db_diag_target_drift" ? (
-              <p className="text-xs text-muted-foreground">
-                {t("driftActionHint")}
+            <div
+              role="alert"
+              data-testid="db-diag-error-state"
+              data-error-code={overviewError?.code ?? ""}
+              className="space-y-3"
+            >
+              <p className="text-sm text-destructive">
+                {overviewError
+                  ? controlledErrorCopy(tErrors, overviewError)
+                  : tErrors("unexpected")}
               </p>
-            ) : null}
-            {isAdmin &&
-            (overviewError?.code === "db_diag_target_not_found" ||
-              overviewError?.code === "db_diag_target_drift") ? (
-              <Link
-                href="/settings/db-diagnostics"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+              {overviewError?.code === "db_diag_target_drift" ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("driftActionHint")}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                {isAdmin &&
+                (overviewError?.code === "db_diag_target_not_found" ||
+                  overviewError?.code === "db_diag_target_drift") ? (
+                  <Link
+                    href="/settings/db-diagnostics"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-border bg-background px-3 text-sm font-medium text-foreground hover:bg-accent"
+                  >
+                    <Settings className="size-3.5" aria-hidden />
+                    {t("openSettingsToRebind")}
+                  </Link>
+                ) : null}
+                {allowPersistedWorkloadFallback &&
+                parsedUrlState.tab !== "workload" ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="db-diag-open-persisted-workload"
+                    onClick={() => handleTabChange("workload")}
+                  >
+                    {t("viewPersistedWorkload")}
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </DetailPanel>
+
+          {allowPersistedWorkloadFallback &&
+          parsedUrlState.tab === "workload" ? (
+            <div data-testid="db-diag-persisted-workload-panel">
+              <DetailPanel
+                title={t("persistedWorkloadTitle")}
+                description={t("persistedWorkloadDescription")}
               >
-                <Settings className="size-3.5" aria-hidden />
-                {t("openSettingsToRebind")}
-              </Link>
-            ) : null}
-          </div>
-        </DetailPanel>
+                <Suspense
+                  fallback={
+                    <div
+                      className="space-y-3"
+                      data-testid="workload-tab-suspense"
+                    >
+                      <Skeleton className="h-12 w-full" />
+                      <Skeleton className="h-64 w-full" />
+                    </div>
+                  }
+                >
+                  <DBDiagWorkloadTab
+                    key={`${resourceId}:persisted`}
+                    resourceId={resourceId}
+                    engine={null}
+                    targetGeneration={null}
+                    persistedOnly
+                    initialWindow={parsedUrlState.workload.window}
+                    initialFrom={parsedUrlState.workload.from}
+                    initialTo={parsedUrlState.workload.to}
+                    initialOp={parsedUrlState.workload.op}
+                    initialMetric={parsedUrlState.workload.metric}
+                    initialTable={parsedUrlState.workload.table}
+                    onFiltersChange={handleWorkloadFiltersChange}
+                  />
+                </Suspense>
+              </DetailPanel>
+            </div>
+          ) : null}
+        </div>
       ) : !overview ? (
         <EmptyState
           title={t("unboundTitle")}

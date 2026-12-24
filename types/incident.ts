@@ -1,4 +1,8 @@
 import type {
+  DBDiagEngine,
+  DBWorkloadObservedOp,
+} from "@/types/db-diagnostics";
+import type {
   DeploymentReceipt,
   PageInfo,
   TopologyEdge,
@@ -341,7 +345,7 @@ export type PostmortemDraftPrefillPayload = {
   summary: string;
   rootCause: string;
   actionItems: string;
-  evidence?: Record<string, unknown>;
+  evidence?: unknown;
 };
 
 // ============================================================================
@@ -382,15 +386,17 @@ export type IncidentForensicsEvidenceItem = {
   value: string;
 };
 
+export type IncidentForensicsEngine = DBDiagEngine | "unknown";
+
 export type IncidentForensicsRCAConclusion = {
-  code: IncidentForensicsRCACode | string;
+  code: IncidentForensicsRCACode;
   severity: IncidentForensicsRCASeverity;
   confidence: number;
   title: string;
   summary: string;
   evidence: IncidentForensicsEvidenceItem[];
   recommendedAction: string;
-  diagnosticsPath: string | null;
+  diagnosticsPath: string;
 };
 
 export type IncidentForensicsSessionState = {
@@ -427,7 +433,7 @@ export type IncidentForensicsWriteStormTable = {
   tableKey: string;
   databaseName: string;
   tableName: string;
-  dominantOp: string;
+  dominantOp: DBWorkloadObservedOp;
   rowsAffected: number;
   writeSharePct: number;
   surgeRatio: number | null;
@@ -440,11 +446,11 @@ export type IncidentForensicsCorrelatedChange = {
   title: string;
   status: string;
   occurredAt: string;
-  href: string | null;
+  href: string;
 };
 
 export type IncidentForensicsSnapshotPayload = {
-  overviewStatus: string | null;
+  overviewStatus: string;
   activeSessions: number | null;
   blockedSessions: number | null;
   maxLockWaitMs: number | null;
@@ -454,7 +460,7 @@ export type IncidentForensicsSnapshotPayload = {
   sessionStates: IncidentForensicsSessionState[];
   rootBlockers: IncidentForensicsRootBlocker[];
   longTransactions: IncidentForensicsLongTransaction[];
-  replication: IncidentForensicsReplication | null;
+  replication: IncidentForensicsReplication;
   writeStormTables: IncidentForensicsWriteStormTable[];
   correlatedChanges: IncidentForensicsCorrelatedChange[];
   cooldownReused: boolean;
@@ -466,13 +472,13 @@ export type IncidentForensicsSnapshot = {
   alertId: number | null;
   resourceId: number | null;
   targetGeneration: number | null;
-  engine: string | null;
+  engine: IncidentForensicsEngine;
   triggerSource: IncidentForensicsTriggerSource;
   captureStatus: IncidentForensicsCaptureStatus;
   capturedAt: string;
   captureDurationMs: number;
   summaryHeadline: string;
-  primaryRootCauseCode: string | null;
+  primaryRootCauseCode: IncidentForensicsRCACode | null;
   primaryConfidence: number;
   errorCode: string | null;
   errorSummary: string | null;
@@ -488,7 +494,7 @@ export type IncidentForensicsSummary = {
   capturedAt: string;
   captureDurationMs: number;
   summaryHeadline: string;
-  primaryRootCauseCode: string | null;
+  primaryRootCauseCode: IncidentForensicsRCACode | null;
   primaryConfidence: number;
 };
 

@@ -60,9 +60,12 @@ vi.mock("@/components/providers/operator-session-provider", () => ({
 import { DBDiagWorkloadChart } from "@/components/db-diagnostics/db-diag-workload-chart";
 import { DBDiagWorkloadTab } from "@/components/db-diagnostics/db-diag-workload-tab";
 import { DatabaseDiagnosticsPage } from "@/components/db-diagnostics/db-diagnostics-page";
+import { createAppQueryClient } from "@/lib/query-client";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
+import { ApiError } from "@/services/api-client";
 import {
+  dbDiagnosticsQueryKeys,
   getDatabaseDiagnosticsOverview,
   getDatabaseWorkload,
 } from "@/services/db-diagnostics";
@@ -457,6 +460,7 @@ describe("v1.21.0 DBDiagWorkloadTab", () => {
     const user = userEvent.setup();
     mockWorkload.mockResolvedValueOnce(
       buildWorkloadResponse({
+        targetGeneration: 2,
         capabilityStatus: "permission_denied",
         capabilityReason: "Missing SELECT on performance_schema.table_io_waits_summary_by_table",
         wholeInstanceRedacted: true,
@@ -760,5 +764,746 @@ describe("v1.21.0 DatabaseDiagnosticsPage deep-links, replication culprits & tar
       ).toBeInTheDocument();
       rendered.unmount();
     }
+  });
+
+  // P1 #4: Target rebind generation 1 -> generation 2 inside 10s staleTime window
+  it("fetches fresh generation-2 workload and culprits on target rebind inside 10s staleTime window with zero generation-1 data shown", async () => {
+    const user = userEvent.setup();
+    const appQueryClient = createAppQueryClient(); // uses real 10_000ms staleTime
+
+    mockOverview
+      .mockResolvedValueOnce(
+        buildOverview({ resourceId: 42, targetGeneration: 1 }),
+      )
+      .mockResolvedValueOnce(
+        buildOverview({ resourceId: 42, targetGeneration: 2 }),
+      );
+
+    let activeGen = 1;
+    mockWorkload.mockImplementation(async () =>
+      activeGen === 1
+        ? buildWorkloadResponse({
+            resourceId: 42,
+            targetGeneration: 1,
+            sampleCount: 11,
+            tables: [
+              {
+                tableKey: "gen1_db.old_orders",
+                databaseName: "gen1_db",
+                tableName: "old_orders",
+                dominantOp: "update",
+                rowsAffected: 1000,
+                qps: 5,
+                totalLatencyMs: 200,
+                rowsExamined: 2000,
+                writeSharePct: 90,
+                surgeRatio: 3.0,
+                attributionSource: "table_io",
+                topDigests: [],
+              },
+            ],
+            replicationLagCulprits: [
+              {
+                tableKey: "gen1_db.old_orders",
+                databaseName: "gen1_db",
+                tableName: "old_orders",
+                dominantOp: "update",
+                rowsAffected: 1000,
+                writeSharePct: 90,
+                surgeRatio: 3.0,
+                reason: "Gen 1 write surge",
+              },
+            ],
+          })
+        : buildWorkloadResponse({
+            resourceId: 42,
+            targetGeneration: 2,
+            sampleCount: 22,
+            tables: [
+              {
+                tableKey: "gen2_db.new_orders",
+                databaseName: "gen2_db",
+                tableName: "new_orders",
+                dominantOp: "insert",
+                rowsAffected: 9000,
+                qps: 40,
+                totalLatencyMs: 800,
+                rowsExamined: 9000,
+                writeSharePct: 95,
+                surgeRatio: 5.5,
+                attributionSource: "hybrid",
+                topDigests: [],
+              },
+            ],
+            replicationLagCulprits: [
+              {
+                tableKey: "gen2_db.new_orders",
+                databaseName: "gen2_db",
+                tableName: "new_orders",
+                dominantOp: "insert",
+                rowsAffected: 9000,
+                writeSharePct: 95,
+                surgeRatio: 5.5,
+                reason: "Gen 2 write surge",
+              },
+            ],
+          }),
+    );
+
+    render(
+      <QueryClientProvider client={appQueryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/databases/42/diagnostics?tab=workload"]}>
+            <Routes>
+              <Route
+                path="/databases/:id/diagnostics"
+                element={<DatabaseDiagnosticsPage />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("workload-table-row-gen1_db.old_orders"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("replication-culprit-gen1_db.old_orders"),
+    ).toBeInTheDocument();
+
+    // Target rebinds to generation 2 inside the 10s staleTime window
+    activeGen = 2;
+    await user.click(screen.getByTestId("db-diag-refresh-button"));
+
+    expect(
+      await screen.findByTestId("workload-table-row-gen2_db.new_orders"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("replication-culprit-gen2_db.new_orders"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("workload-table-row-gen1_db.old_orders"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("replication-culprit-gen1_db.old_orders"),
+    ).not.toBeInTheDocument();
+  });
+
+  // P1 #8: Malformed custom deep link (?from=invalid&to=...) must not throw RangeError
+  // and must preserve valid table/op/metric filters.
+  it("handles malformed custom deep link (?from=invalid&to=...) without crashing while preserving table and op filters", async () => {
+    mockOverview.mockResolvedValueOnce(buildOverview({ resourceId: 42 }));
+    mockWorkload.mockResolvedValue(buildWorkloadResponse({ resourceId: 42 }));
+
+    renderWithProviders(
+      <MemoryRouter
+        initialEntries={[
+          "/databases/42/diagnostics?tab=workload&from=invalid&to=2026-12-24T01:00:00Z&table=orders&op=update",
+        ]}
+      >
+        <Routes>
+          <Route
+            path="/databases/:id/diagnostics"
+            element={<DatabaseDiagnosticsPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const rangeError = await screen.findByTestId("workload-custom-range-error");
+    expect(rangeError).toHaveAttribute("data-error-reason", "invalid_timestamp");
+    expect(screen.getByTestId("workload-table-input")).toHaveValue("orders");
+    expect(screen.getByTestId("workload-op-select")).toHaveTextContent("UPDATE");
+    expect(
+      screen.queryByTestId("workload-custom-zoom-badge"),
+    ).not.toBeInTheDocument();
+
+    // Must NOT issue any window=custom API query with invalid bounds
+    const customCalls = mockWorkload.mock.calls.filter(
+      ([, params]) => params?.window === "custom",
+    );
+    expect(customCalls).toHaveLength(0);
+  });
+
+  // P1 #9: Failed live overview probe (502 db_diag_unreachable) on ?tab=workload keeps
+  // error banner visible AND renders persisted-only workload history without live refresh.
+  it("renders both the live overview error banner and persisted workload history on 502 db_diag_unreachable for ?tab=workload", async () => {
+    mockOverview.mockRejectedValueOnce(
+      new ApiError(502, "target unreachable", undefined, "db_diag_unreachable"),
+    );
+    mockWorkload.mockResolvedValueOnce(
+      buildWorkloadResponse({ resourceId: 42, sampleCount: 15 }),
+    );
+
+    const { unmount } = renderWithProviders(
+      <MemoryRouter initialEntries={["/databases/42/diagnostics?tab=workload"]}>
+        <Routes>
+          <Route
+            path="/databases/:id/diagnostics"
+            element={<DatabaseDiagnosticsPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId("db-diag-error-state")).toHaveAttribute(
+      "data-error-code",
+      "db_diag_unreachable",
+    );
+    expect(
+      await screen.findByTestId("db-diag-persisted-workload-panel"),
+    ).toBeInTheDocument();
+    expect(
+      await screen.findByTestId("workload-table-row-shop_demo.orders"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTestId("workload-persisted-only-notice"),
+    ).toBeInTheDocument();
+    // Live-only refresh button must be absent in persisted-only mode
+    expect(
+      screen.queryByTestId("workload-refresh-btn"),
+    ).not.toBeInTheDocument();
+    unmount();
+
+    // 403 forbidden / 404 unbound MUST NOT render persisted workload fallback
+    mockOverview.mockRejectedValueOnce(
+      new ApiError(403, "forbidden", undefined, "forbidden"),
+    );
+    mockWorkload.mockClear();
+
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/databases/42/diagnostics?tab=workload"]}>
+        <Routes>
+          <Route
+            path="/databases/:id/diagnostics"
+            element={<DatabaseDiagnosticsPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    expect(await screen.findByTestId("db-diag-error-state")).toHaveAttribute(
+      "data-error-code",
+      "forbidden",
+    );
+    expect(
+      screen.queryByTestId("db-diag-persisted-workload-panel"),
+    ).not.toBeInTheDocument();
+    expect(mockWorkload).not.toHaveBeenCalled();
+  });
+
+  // P2 #1: Refreshing 6h updates active 1h culprit query without fetching inactive 15m/24h cache entries.
+  it("refreshes active 1h culprit summary when refreshing 6h tab without fetching inactive 15m/24h entries", async () => {
+    const user = userEvent.setup();
+    const qc = createAppQueryClient();
+
+    // Pre-seed inactive 15m and 24h entries in cache
+    qc.setQueryData(
+      dbDiagnosticsQueryKeys.workload(42, {
+        targetGeneration: 1,
+        window: "15m",
+        op: "all",
+        metric: "rows_affected",
+        limit: 10,
+      }),
+      buildWorkloadResponse({ window: "15m", sampleCount: 3 }),
+    );
+    qc.setQueryData(
+      dbDiagnosticsQueryKeys.workload(42, {
+        targetGeneration: 1,
+        window: "24h",
+        op: "all",
+        metric: "rows_affected",
+        limit: 10,
+      }),
+      buildWorkloadResponse({ window: "24h", sampleCount: 50 }),
+    );
+
+    let refreshed = false;
+    mockOverview.mockResolvedValue(
+      buildOverview({ resourceId: 42, targetGeneration: 1 }),
+    );
+    mockWorkload.mockImplementation(async (_id, params) => {
+      if (params?.refresh) {
+        refreshed = true;
+        return buildWorkloadResponse({
+          window: params.window ?? "6h",
+          sampleCount: 33,
+        });
+      }
+      if (params?.window === "1h") {
+        return buildWorkloadResponse({
+          window: "1h",
+          replicationLagCulprits: refreshed
+            ? [
+                {
+                  tableKey: "shop_demo.fresh_culprit",
+                  databaseName: "shop_demo",
+                  tableName: "fresh_culprit",
+                  dominantOp: "delete",
+                  rowsAffected: 500000,
+                  writeSharePct: 88.2,
+                  surgeRatio: 7.4,
+                  reason: "Fresh surge after manual refresh",
+                },
+              ]
+            : buildWorkloadResponse().replicationLagCulprits,
+        });
+      }
+      return buildWorkloadResponse({
+        window: params?.window ?? "6h",
+        sampleCount: 12,
+      });
+    });
+
+    render(
+      <QueryClientProvider client={qc}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter
+            initialEntries={["/databases/42/diagnostics?tab=workload&window=6h"]}
+          >
+            <Routes>
+              <Route
+                path="/databases/:id/diagnostics"
+                element={<DatabaseDiagnosticsPage />}
+              />
+            </Routes>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("replication-culprit-shop_demo.orders"),
+    ).toBeInTheDocument();
+    expect(await screen.findByTestId("workload-sample-count")).toHaveTextContent(
+      "12",
+    );
+
+    mockWorkload.mockClear();
+
+    await user.click(screen.getByTestId("workload-refresh-btn"));
+
+    // 6h sample count updates AND active 1h culprit summary updates
+    expect(await screen.findByTestId("workload-sample-count")).toHaveTextContent(
+      "33",
+    );
+    expect(
+      await screen.findByTestId("replication-culprit-shop_demo.fresh_culprit"),
+    ).toBeInTheDocument();
+
+    // Inactive 15m and 24h cache entries must NOT have been refetched
+    const fetchedWindows = mockWorkload.mock.calls.map(([, p]) => p?.window);
+    expect(fetchedWindows).toContain("6h");
+    expect(fetchedWindows).toContain("1h");
+    expect(fetchedWindows).not.toContain("15m");
+    expect(fetchedWindows).not.toContain("24h");
+  });
+
+  // P2 #4: Keyboard-accessible custom time-range controls share validation & URL sync path.
+  it("allows keyboard-accessible custom range selection and validates invalid ranges without querying", async () => {
+    const user = userEvent.setup();
+    mockOverview.mockResolvedValue(buildOverview({ resourceId: 42 }));
+    mockWorkload.mockImplementation(async (_id, params) =>
+      buildWorkloadResponse({
+        window: params?.window ?? "1h",
+        from: params?.from ?? "2026-12-24T00:00:00Z",
+        to: params?.to ?? "2026-12-24T01:00:00Z",
+      }),
+    );
+
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/databases/42/diagnostics?tab=workload"]}>
+        <Routes>
+          <Route
+            path="/databases/:id/diagnostics"
+            element={<DatabaseDiagnosticsPage />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await screen.findByTestId("workload-ranked-table");
+
+    // Open custom range controls via keyboard-focusable toggle button
+    await user.click(screen.getByTestId("workload-window-custom"));
+    const fromInput = screen.getByTestId("workload-custom-from-input");
+    const toInput = screen.getByTestId("workload-custom-to-input");
+
+    // Invalid reversed range -> shows controlled validation notice, no window=custom API call
+    fireEvent.change(fromInput, { target: { value: "2026-12-24T02:00:00" } });
+    fireEvent.change(toInput, { target: { value: "2026-12-24T01:00:00" } });
+    await user.click(screen.getByTestId("workload-custom-range-apply"));
+
+    expect(
+      await screen.findByTestId("workload-custom-range-error"),
+    ).toHaveAttribute("data-error-reason", "invalid_order");
+    expect(
+      mockWorkload.mock.calls.filter(([, p]) => p?.window === "custom"),
+    ).toHaveLength(0);
+
+    // Valid range -> applies custom window, syncs URL, and issues window=custom API query
+    fireEvent.change(fromInput, { target: { value: "2026-12-24T00:15:00" } });
+    fireEvent.change(toInput, { target: { value: "2026-12-24T00:45:00" } });
+    await user.click(screen.getByTestId("workload-custom-range-apply"));
+
+    expect(
+      await screen.findByTestId("workload-custom-zoom-badge"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("workload-custom-range-error"),
+    ).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(mockWorkload).toHaveBeenCalledWith(
+        42,
+        expect.objectContaining({
+          window: "custom",
+          from: expect.any(String),
+          to: expect.any(String),
+        }),
+        expect.anything(),
+      );
+    });
+  });
+});
+
+describe("v1.21.0 DBDiagWorkloadChart & DBDiagWorkloadTab race/geometry regression tests (P1 #5, #6, #7, #10, P2 #3)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  // P1 #5: Older persisted GET must NEVER overwrite newer manual refresh=true in either completion order.
+  it("prevents an older in-flight persisted GET from overwriting a newer manual refresh=true in both completion orders", async () => {
+    const user = userEvent.setup();
+
+    // Order 1: refresh=true (20) resolves BEFORE initial persisted GET (3)
+    let resolveInitial1!: (val: DBWorkloadAttributionResponse) => void;
+    let resolveRefresh1!: (val: DBWorkloadAttributionResponse) => void;
+    mockWorkload.mockImplementation((_id, params) => {
+      if (params?.refresh) {
+        return new Promise((resolve) => {
+          resolveRefresh1 = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolveInitial1 = resolve;
+      });
+    });
+
+    const first = renderWithProviders(
+      <DBDiagWorkloadTab resourceId={42} engine="mysql" targetGeneration={1} />,
+    );
+
+    await waitFor(() => {
+      expect(mockWorkload).toHaveBeenCalledTimes(1);
+    });
+
+    // Click Refresh while initial persisted GET is still pending
+    await user.click(screen.getByTestId("workload-refresh-btn"));
+    await waitFor(() => {
+      expect(mockWorkload).toHaveBeenCalledTimes(2);
+    });
+
+    // Resolve refresh=true FIRST with 20 samples
+    resolveRefresh1(buildWorkloadResponse({ sampleCount: 20 }));
+    expect(await screen.findByTestId("workload-sample-count")).toHaveTextContent(
+      "20",
+    );
+
+    // Resolve older persisted GET SECOND with 3 samples -> UI must STAY at 20
+    resolveInitial1(buildWorkloadResponse({ sampleCount: 3 }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(screen.getByTestId("workload-sample-count")).toHaveTextContent("20");
+    first.unmount();
+
+    // Order 2: initial persisted GET (3) resolves BEFORE manual refresh=true (20)
+    vi.clearAllMocks();
+    let resolveInitial2!: (val: DBWorkloadAttributionResponse) => void;
+    let resolveRefresh2!: (val: DBWorkloadAttributionResponse) => void;
+    mockWorkload.mockImplementation((_id, params) => {
+      if (params?.refresh) {
+        return new Promise((resolve) => {
+          resolveRefresh2 = resolve;
+        });
+      }
+      return new Promise((resolve) => {
+        resolveInitial2 = resolve;
+      });
+    });
+
+    renderWithProviders(
+      <DBDiagWorkloadTab resourceId={42} engine="mysql" targetGeneration={1} />,
+    );
+
+    await waitFor(() => {
+      expect(mockWorkload).toHaveBeenCalledTimes(1);
+    });
+    await user.click(screen.getByTestId("workload-refresh-btn"));
+    await waitFor(() => {
+      expect(mockWorkload).toHaveBeenCalledTimes(2);
+    });
+
+    resolveInitial2(buildWorkloadResponse({ sampleCount: 3 }));
+    expect(await screen.findByTestId("workload-sample-count")).toHaveTextContent(
+      "3",
+    );
+
+    resolveRefresh2(buildWorkloadResponse({ sampleCount: 20 }));
+    await waitFor(() => {
+      expect(screen.getByTestId("workload-sample-count")).toHaveTextContent(
+        "20",
+      );
+    });
+  });
+
+  // P1 #6: Wide (1200x250) and narrow (380x250) SVG pointer-to-SVG coordinate conversion
+  // emits exact timestamps in both drag directions and accurate hover coordinates.
+  it("converts drag-brush and hover pointer coordinates accurately at wide (1200x250) and narrow (380x250) SVG sizes", () => {
+    const onBrushRange = vi.fn();
+    const fixture = buildWorkloadResponse({
+      from: "2026-12-24T00:00:00Z",
+      to: "2026-12-24T01:00:00Z",
+    });
+
+    renderWithProviders(
+      <DBDiagWorkloadChart
+        series={fixture.series}
+        replicationLagSeries={fixture.replicationLagSeries}
+        timelineMarkers={fixture.timelineMarkers}
+        metric="rows_affected"
+        from={fixture.from}
+        to={fixture.to}
+        onBrushRange={onBrushRange}
+      />,
+    );
+
+    const svg = screen.getByTestId("workload-chart-svg");
+    const plotArea = screen.getByTestId("workload-chart-plot-area");
+
+    // 1. Wide 1200x250 viewport (letterboxed xMidYMid meet: scale=250/264, offsetX=240.151515...)
+    // Plot 25% (viewBox x=221) -> screen x=449.431818...; Plot 75% (viewBox x=539) -> screen x=750.568182...
+    const wideRect = {
+      left: 0,
+      top: 0,
+      width: 1200,
+      height: 250,
+      right: 1200,
+      bottom: 250,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect;
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue(wideRect);
+
+    const wideScale = 250 / 264;
+    const wideOffsetX = (1200 - 760 * wideScale) / 2;
+    const wideX25 = wideOffsetX + 221 * wideScale;
+    const wideX75 = wideOffsetX + 539 * wideScale;
+
+    // Hover at 25% snaps to the 00:15:00Z point (crosshair x=221)
+    fireEvent.pointerMove(plotArea, { clientX: wideX25, clientY: 120 });
+    expect(
+      Number(
+        screen.getByTestId("workload-chart-crosshair").getAttribute("x1"),
+      ),
+    ).toBeCloseTo(221, 1);
+
+    // Wide drag left-to-right
+    fireEvent.pointerDown(plotArea, { clientX: wideX25, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(plotArea, { clientX: wideX75, pointerId: 1 });
+    fireEvent.pointerUp(plotArea, { clientX: wideX75, pointerId: 1 });
+    expect(onBrushRange).toHaveBeenNthCalledWith(
+      1,
+      "2026-12-24T00:15:00.000Z",
+      "2026-12-24T00:45:00.000Z",
+    );
+
+    // Wide drag right-to-left
+    fireEvent.pointerDown(plotArea, { clientX: wideX75, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(plotArea, { clientX: wideX25, pointerId: 1 });
+    fireEvent.pointerUp(plotArea, { clientX: wideX25, pointerId: 1 });
+    expect(onBrushRange).toHaveBeenNthCalledWith(
+      2,
+      "2026-12-24T00:15:00.000Z",
+      "2026-12-24T00:45:00.000Z",
+    );
+
+    // 2. Narrow 380x250 viewport (scale=0.5, offsetX=0, left=20)
+    const narrowRect = {
+      left: 20,
+      top: 0,
+      width: 380,
+      height: 250,
+      right: 400,
+      bottom: 250,
+      x: 20,
+      y: 0,
+      toJSON: () => ({}),
+    } as DOMRect;
+    vi.spyOn(svg, "getBoundingClientRect").mockReturnValue(narrowRect);
+
+    const narrowX25 = 20 + 221 * 0.5;
+    const narrowX75 = 20 + 539 * 0.5;
+
+    fireEvent.pointerDown(plotArea, { clientX: narrowX25, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(plotArea, { clientX: narrowX75, pointerId: 1 });
+    fireEvent.pointerUp(plotArea, { clientX: narrowX75, pointerId: 1 });
+    expect(onBrushRange).toHaveBeenNthCalledWith(
+      3,
+      "2026-12-24T00:15:00.000Z",
+      "2026-12-24T00:45:00.000Z",
+    );
+
+    fireEvent.pointerDown(plotArea, { clientX: narrowX75, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(plotArea, { clientX: narrowX25, pointerId: 1 });
+    fireEvent.pointerUp(plotArea, { clientX: narrowX25, pointerId: 1 });
+    expect(onBrushRange).toHaveBeenNthCalledWith(
+      4,
+      "2026-12-24T00:15:00.000Z",
+      "2026-12-24T00:45:00.000Z",
+    );
+
+    // 3. Inverse getScreenCTM() path when browser provides a screen transform matrix
+    const svgWithCtm = svg as unknown as {
+      getScreenCTM?: () => {
+        a: number;
+        b: number;
+        c: number;
+        d: number;
+        e: number;
+        f: number;
+        inverse: () => {
+          a: number;
+          b: number;
+          c: number;
+          d: number;
+          e: number;
+          f: number;
+        };
+      } | null;
+    };
+    const origGetScreenCTM = svgWithCtm.getScreenCTM;
+    svgWithCtm.getScreenCTM = () => ({
+      a: wideScale,
+      b: 0,
+      c: 0,
+      d: wideScale,
+      e: wideOffsetX,
+      f: 0,
+      inverse: () => ({
+        a: 1 / wideScale,
+        b: 0,
+        c: 0,
+        d: 1 / wideScale,
+        e: -wideOffsetX / wideScale,
+        f: 0,
+      }),
+    });
+    try {
+      fireEvent.pointerDown(plotArea, { clientX: wideX25, clientY: 120, button: 0, pointerId: 1 });
+      fireEvent.pointerMove(plotArea, { clientX: wideX75, clientY: 120, pointerId: 1 });
+      fireEvent.pointerUp(plotArea, { clientX: wideX75, clientY: 120, pointerId: 1 });
+      expect(onBrushRange).toHaveBeenNthCalledWith(
+        5,
+        "2026-12-24T00:15:00.000Z",
+        "2026-12-24T00:45:00.000Z",
+      );
+    } finally {
+      svgWithCtm.getScreenCTM = origGetScreenCTM;
+    }
+  });
+
+  // P1 #7: pointercancel clears drag state & ref so a later pointerup from pointer 2 emits zero callbacks.
+  it("clears drag selection on pointercancel and ignores non-matching pointerId releases", () => {
+    const onBrushRange = vi.fn();
+    const fixture = buildWorkloadResponse();
+
+    renderWithProviders(
+      <DBDiagWorkloadChart
+        series={fixture.series}
+        replicationLagSeries={fixture.replicationLagSeries}
+        timelineMarkers={fixture.timelineMarkers}
+        metric="rows_affected"
+        from={fixture.from}
+        to={fixture.to}
+        onBrushRange={onBrushRange}
+      />,
+    );
+
+    const plotArea = screen.getByTestId("workload-chart-plot-area");
+
+    // Pointer 1 starts drag -> move -> pointercancel
+    fireEvent.pointerDown(plotArea, { clientX: 430, button: 0, pointerId: 1 });
+    fireEvent.pointerMove(plotArea, { clientX: 690, pointerId: 1 });
+    expect(screen.getByTestId("workload-chart-brush-rect")).toBeInTheDocument();
+
+    fireEvent.pointerCancel(plotArea, { pointerId: 1 });
+    expect(
+      screen.queryByTestId("workload-chart-brush-rect"),
+    ).not.toBeInTheDocument();
+
+    // Later window pointerup from pointer 2 (and pointer 1) must emit ZERO callbacks
+    const pointer2Up = new Event("pointerup", { bubbles: true });
+    Object.defineProperty(pointer2Up, "pointerId", { value: 2 });
+    window.dispatchEvent(pointer2Up);
+
+    const pointer1Up = new Event("pointerup", { bubbles: true });
+    Object.defineProperty(pointer1Up, "pointerId", { value: 1 });
+    window.dispatchEvent(pointer1Up);
+
+    expect(onBrushRange).not.toHaveBeenCalled();
+
+    // Also verify non-matching pointerId during active drag is ignored
+    fireEvent.pointerDown(plotArea, { clientX: 200, button: 0, pointerId: 3 });
+    fireEvent.pointerMove(plotArea, { clientX: 460, pointerId: 3 });
+    fireEvent.pointerUp(plotArea, { clientX: 460, pointerId: 4 });
+    expect(onBrushRange).not.toHaveBeenCalled();
+    expect(screen.getByTestId("workload-chart-brush-rect")).toBeInTheDocument();
+
+    fireEvent.pointerCancel(plotArea, { pointerId: 3 });
+    expect(
+      screen.queryByTestId("workload-chart-brush-rect"),
+    ).not.toBeInTheDocument();
+  });
+
+  // P1 #10 & P2 #3: Maintenance marker normalizes /governance-windows -> /changes?tab=windows
+  // AND marker rail still renders when numeric series & lag points are absent.
+  it("renders event marker rail even when numeric samples are absent and maps /governance-windows to /changes?tab=windows", async () => {
+    const user = userEvent.setup();
+
+    renderWithProviders(
+      <DBDiagWorkloadChart
+        series={[]}
+        replicationLagSeries={[]}
+        timelineMarkers={[
+          {
+            id: "maint:1",
+            kind: "maintenance",
+            occurredAt: "2026-12-24T00:30:00Z",
+            title: "Nightly schema maintenance",
+            severity: "info",
+            status: "active",
+            href: "/governance-windows",
+          },
+        ]}
+        metric="rows_affected"
+        from="2026-12-24T00:00:00Z"
+        to="2026-12-24T01:00:00Z"
+      />,
+    );
+
+    // Empty chart state renders AND marker rail is still visible alongside it
+    expect(screen.getByTestId("workload-chart-empty")).toBeInTheDocument();
+    expect(screen.getByTestId("workload-markers-bar")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("workload-marker-chip-maint:1"));
+    expect(screen.getByTestId("workload-marker-popover")).toHaveTextContent(
+      "Nightly schema maintenance",
+    );
+    expect(screen.getByTestId("workload-marker-link")).toHaveAttribute(
+      "href",
+      "/changes?tab=windows",
+    );
   });
 });

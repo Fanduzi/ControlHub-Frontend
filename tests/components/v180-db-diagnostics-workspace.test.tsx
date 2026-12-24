@@ -333,8 +333,8 @@ describe("v1.8.0 /databases/:id/diagnostics workspace", () => {
       binlogIntegration: {
         configured: false,
         provider: null,
-        recommendedFrom: null,
-        recommendedTo: null,
+        recommendedFrom: "2026-12-13T09:00:00Z",
+        recommendedTo: "2026-12-13T10:00:00Z",
         focusTable: null,
       },
       series: [],

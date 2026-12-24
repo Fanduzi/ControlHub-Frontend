@@ -46,7 +46,6 @@ import {
 } from "@/components/ui/table";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
-import { formatDateTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import {
@@ -58,6 +57,7 @@ import {
   DB_WORKLOAD_OPS,
   DB_WORKLOAD_PRESET_WINDOWS,
   type DBDiagEngine,
+  type DBWorkloadAttributionResponse,
   type DBWorkloadAttributionSource,
   type DBWorkloadCapabilityStatus,
   type DBWorkloadMetric,
@@ -68,6 +68,13 @@ import {
 } from "@/types/db-diagnostics";
 import { formatMs, formatPct } from "./db-diag-badges";
 import { DBDiagWorkloadChart } from "./db-diag-workload-chart";
+import {
+  type CustomWorkloadRangeErrorReason,
+  formatDateTimeSafe,
+  normalizeCustomRangeInputToRFC3339,
+  toDateTimeLocalInputValue,
+  validateCustomWorkloadRange,
+} from "./db-workload-utils";
 
 export type DBWorkloadFilterState = {
   window: DBWorkloadWindow;
@@ -80,8 +87,9 @@ export type DBWorkloadFilterState = {
 
 export type DBDiagWorkloadTabProps = {
   resourceId: number;
-  engine: DBDiagEngine;
-  targetGeneration: number;
+  engine?: DBDiagEngine | string | null;
+  targetGeneration: number | null;
+  persistedOnly?: boolean;
   initialWindow?: DBWorkloadWindow;
   initialFrom?: string;
   initialTo?: string;
@@ -137,8 +145,9 @@ function sourceBadgeToneClass(source: DBWorkloadAttributionSource): string {
 
 export function DBDiagWorkloadTab({
   resourceId,
-  engine,
+  engine = null,
   targetGeneration,
+  persistedOnly = false,
   initialWindow = "1h",
   initialFrom = "",
   initialTo = "",
@@ -154,11 +163,9 @@ export function DBDiagWorkloadTab({
   const queryClient = useQueryClient();
 
   const resolvedInitialWindow: DBWorkloadWindow =
-    initialWindow === "custom" && initialFrom && initialTo
+    initialWindow === "custom" || Boolean(initialFrom) || Boolean(initialTo)
       ? "custom"
-      : initialWindow === "custom"
-        ? "1h"
-        : initialWindow;
+      : initialWindow;
 
   const [windowVal, setWindowVal] = useState<DBWorkloadWindow>(
     resolvedInitialWindow,
@@ -173,6 +180,21 @@ export function DBDiagWorkloadTab({
   const [customTo, setCustomTo] = useState(
     resolvedInitialWindow === "custom" ? initialTo : "",
   );
+  const [customFromDraft, setCustomFromDraft] = useState(() =>
+    resolvedInitialWindow === "custom"
+      ? toDateTimeLocalInputValue(initialFrom)
+      : "",
+  );
+  const [customToDraft, setCustomToDraft] = useState(() =>
+    resolvedInitialWindow === "custom"
+      ? toDateTimeLocalInputValue(initialTo)
+      : "",
+  );
+  const [customRangeOpen, setCustomRangeOpen] = useState(
+    resolvedInitialWindow === "custom",
+  );
+  const [customInputError, setCustomInputError] =
+    useState<CustomWorkloadRangeErrorReason | null>(null);
   const [op, setOp] = useState<DBWorkloadOp>(initialOp);
   const [metric, setMetric] = useState<DBWorkloadMetric>(initialMetric);
   const [tableInput, setTableInput] = useState(initialTable);
@@ -185,8 +207,11 @@ export function DBDiagWorkloadTab({
 
   const mountedRef = useRef(true);
   const activeResourceIdRef = useRef(resourceId);
+  const activeTargetGenerationRef = useRef<number | null>(targetGeneration);
   const refreshAbortRef = useRef<AbortController | null>(null);
   const refreshSeqRef = useRef(0);
+  const publishSeqRef = useRef(0);
+  const manualPublishEpochByKeyRef = useRef<Map<string, number>>(new Map());
   const prevResourceIdRef = useRef(resourceId);
 
   useEffect(() => {
@@ -200,7 +225,8 @@ export function DBDiagWorkloadTab({
 
   useEffect(() => {
     activeResourceIdRef.current = resourceId;
-  }, [resourceId]);
+    activeTargetGenerationRef.current = targetGeneration;
+  }, [resourceId, targetGeneration]);
 
   // Reset local state cleanly when switching database target without stale carryover.
   useEffect(() => {
@@ -212,15 +238,23 @@ export function DBDiagWorkloadTab({
       setRefreshError(null);
       setExpandedTables({});
       const nextWin: DBWorkloadWindow =
-        initialWindow === "custom" && initialFrom && initialTo
+        initialWindow === "custom" || Boolean(initialFrom) || Boolean(initialTo)
           ? "custom"
-          : initialWindow === "custom"
-            ? "1h"
-            : initialWindow;
+          : initialWindow;
+      const nextFrom = nextWin === "custom" ? initialFrom : "";
+      const nextTo = nextWin === "custom" ? initialTo : "";
       setWindowVal(nextWin);
       setLastPresetWindow(nextWin === "custom" ? "1h" : nextWin);
-      setCustomFrom(nextWin === "custom" ? initialFrom : "");
-      setCustomTo(nextWin === "custom" ? initialTo : "");
+      setCustomFrom(nextFrom);
+      setCustomTo(nextTo);
+      setCustomFromDraft(
+        nextWin === "custom" ? toDateTimeLocalInputValue(nextFrom) : "",
+      );
+      setCustomToDraft(
+        nextWin === "custom" ? toDateTimeLocalInputValue(nextTo) : "",
+      );
+      setCustomRangeOpen(nextWin === "custom");
+      setCustomInputError(null);
       setOp(initialOp);
       setMetric(initialMetric);
       setTableInput(initialTable);
@@ -239,21 +273,29 @@ export function DBDiagWorkloadTab({
   // Sync external deep-link / back-forward / replication-culprit filter updates cleanly without loops.
   useEffect(() => {
     const nextWin: DBWorkloadWindow =
-      initialWindow === "custom" && initialFrom && initialTo
+      initialWindow === "custom" || Boolean(initialFrom) || Boolean(initialTo)
         ? "custom"
-        : initialWindow === "custom"
-          ? "1h"
-          : initialWindow;
+        : initialWindow;
     const nextFrom = nextWin === "custom" ? initialFrom : "";
     const nextTo = nextWin === "custom" ? initialTo : "";
     if (nextWin !== windowVal) {
       setWindowVal(nextWin);
       if (nextWin !== "custom") {
         setLastPresetWindow(nextWin);
+        setCustomRangeOpen(false);
+        setCustomInputError(null);
+      } else {
+        setCustomRangeOpen(true);
       }
     }
-    if (nextFrom !== customFrom) setCustomFrom(nextFrom);
-    if (nextTo !== customTo) setCustomTo(nextTo);
+    if (nextFrom !== customFrom) {
+      setCustomFrom(nextFrom);
+      setCustomFromDraft(toDateTimeLocalInputValue(nextFrom));
+    }
+    if (nextTo !== customTo) {
+      setCustomTo(nextTo);
+      setCustomToDraft(toDateTimeLocalInputValue(nextTo));
+    }
     if (initialOp !== op) setOp(initialOp);
     if (initialMetric !== metric) setMetric(initialMetric);
     if (initialTable !== submittedTable) {
@@ -262,22 +304,48 @@ export function DBDiagWorkloadTab({
     }
   }, [initialWindow, initialFrom, initialTo, initialOp, initialMetric, initialTable]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const activeCustomValidation = useMemo(
+    () =>
+      windowVal === "custom"
+        ? validateCustomWorkloadRange(customFrom, customTo)
+        : null,
+    [windowVal, customFrom, customTo],
+  );
+
+  const hasValidCustomRange =
+    windowVal === "custom" && activeCustomValidation?.ok === true;
+  const hasInvalidCustomRange =
+    windowVal === "custom" && activeCustomValidation?.ok === false;
+  const customRangeErrorReason: CustomWorkloadRangeErrorReason | null =
+    customInputError ??
+    (activeCustomValidation && !activeCustomValidation.ok
+      ? activeCustomValidation.reason
+      : null);
+
   const queryParams = useMemo(
     () => ({
       window: windowVal,
-      from: windowVal === "custom" ? customFrom : undefined,
-      to: windowVal === "custom" ? customTo : undefined,
+      from: hasValidCustomRange ? activeCustomValidation.fromIso : undefined,
+      to: hasValidCustomRange ? activeCustomValidation.toIso : undefined,
       op,
       metric,
       table: submittedTable || undefined,
       limit: 10,
     }),
-    [windowVal, customFrom, customTo, op, metric, submittedTable],
+    [
+      windowVal,
+      hasValidCustomRange,
+      activeCustomValidation,
+      op,
+      metric,
+      submittedTable,
+    ],
   );
 
   const queryKey = useMemo(
     () =>
       dbDiagnosticsQueryKeys.workload(resourceId, {
+        targetGeneration,
         window: queryParams.window,
         from: queryParams.from,
         to: queryParams.to,
@@ -286,10 +354,10 @@ export function DBDiagWorkloadTab({
         table: queryParams.table,
         limit: queryParams.limit,
       }),
-    [resourceId, queryParams],
+    [resourceId, targetGeneration, queryParams],
   );
 
-  // Cancel any in-flight manual refresh if query parameters change.
+  // Cancel any in-flight manual refresh if query parameters or target generation change.
   useEffect(() => {
     if (refreshAbortRef.current) {
       refreshAbortRef.current.abort();
@@ -301,14 +369,34 @@ export function DBDiagWorkloadTab({
 
   const workloadQuery = useQuery({
     queryKey,
-    queryFn: ({ signal }) =>
-      getDatabaseWorkload(resourceId, queryParams, { signal }),
+    enabled: !hasInvalidCustomRange,
+    queryFn: async ({ signal }) => {
+      const keyHash = JSON.stringify(queryKey);
+      const startEpoch = manualPublishEpochByKeyRef.current.get(keyHash) ?? 0;
+      const result = await getDatabaseWorkload(resourceId, queryParams, {
+        signal,
+      });
+      const latestEpoch = manualPublishEpochByKeyRef.current.get(keyHash) ?? 0;
+      if (latestEpoch > startEpoch) {
+        const cached =
+          queryClient.getQueryData<DBWorkloadAttributionResponse>(queryKey);
+        if (cached) {
+          return cached;
+        }
+      }
+      return result;
+    },
     retry: false,
   });
 
-  // Strict stale-target guard so switching resourceId never displays prior target rows.
+  // Strict stale-target & target-generation guard so switching target or rebinding
+  // generation never displays prior target/generation rows.
   const data =
-    workloadQuery.data && workloadQuery.data.resourceId === resourceId
+    workloadQuery.data &&
+    workloadQuery.data.resourceId === resourceId &&
+    (targetGeneration === null ||
+      workloadQuery.data.targetGeneration === targetGeneration ||
+      workloadQuery.data.targetGeneration === 0)
       ? workloadQuery.data
       : null;
 
@@ -321,6 +409,10 @@ export function DBDiagWorkloadTab({
     setLastPresetWindow(preset);
     setCustomFrom("");
     setCustomTo("");
+    setCustomFromDraft("");
+    setCustomToDraft("");
+    setCustomRangeOpen(false);
+    setCustomInputError(null);
     setRefreshError(null);
     emitFilters({
       window: preset,
@@ -332,19 +424,53 @@ export function DBDiagWorkloadTab({
     });
   }
 
-  function handleBrushRange(fromIso: string, toIso: string) {
+  function applyCustomRange(fromIso: string, toIso: string) {
+    const validation = validateCustomWorkloadRange(fromIso, toIso);
+    if (!validation.ok) {
+      setCustomInputError(validation.reason);
+      return;
+    }
     setWindowVal("custom");
-    setCustomFrom(fromIso);
-    setCustomTo(toIso);
+    setCustomFrom(validation.fromIso);
+    setCustomTo(validation.toIso);
+    setCustomFromDraft(toDateTimeLocalInputValue(validation.fromIso));
+    setCustomToDraft(toDateTimeLocalInputValue(validation.toIso));
+    setCustomRangeOpen(true);
+    setCustomInputError(null);
     setRefreshError(null);
     emitFilters({
       window: "custom",
-      from: fromIso,
-      to: toIso,
+      from: validation.fromIso,
+      to: validation.toIso,
       op,
       metric,
       table: submittedTable,
     });
+  }
+
+  function handleBrushRange(fromIso: string, toIso: string) {
+    applyCustomRange(fromIso, toIso);
+  }
+
+  function handleToggleCustomRangePanel() {
+    setCustomRangeOpen((prev) => {
+      const nextOpen = !prev;
+      if (nextOpen && !customFromDraft && !customToDraft && data) {
+        setCustomFromDraft(toDateTimeLocalInputValue(data.from));
+        setCustomToDraft(toDateTimeLocalInputValue(data.to));
+      }
+      if (!nextOpen) {
+        setCustomInputError(null);
+      }
+      return nextOpen;
+    });
+  }
+
+  function handleCustomRangeSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const normalizedFrom = normalizeCustomRangeInputToRFC3339(customFromDraft);
+    const normalizedTo = normalizeCustomRangeInputToRFC3339(customToDraft);
+    applyCustomRange(normalizedFrom, normalizedTo);
   }
 
   function handleResetZoom() {
@@ -398,13 +524,16 @@ export function DBDiagWorkloadTab({
   }
 
   async function handleRefreshSample() {
+    if (persistedOnly || hasInvalidCustomRange) return;
     refreshAbortRef.current?.abort();
     const controller = new AbortController();
     refreshAbortRef.current = controller;
     refreshSeqRef.current += 1;
     const seq = refreshSeqRef.current;
     const reqResourceId = resourceId;
+    const reqTargetGeneration = targetGeneration;
     const reqQueryKey = queryKey;
+    const reqKeyHash = JSON.stringify(reqQueryKey);
 
     setRefreshing(true);
     setRefreshError(null);
@@ -418,16 +547,45 @@ export function DBDiagWorkloadTab({
         !mountedRef.current ||
         controller.signal.aborted ||
         refreshSeqRef.current !== seq ||
-        activeResourceIdRef.current !== reqResourceId
+        activeResourceIdRef.current !== reqResourceId ||
+        activeTargetGenerationRef.current !== reqTargetGeneration
       ) {
         return;
       }
-      if (fresh.resourceId === reqResourceId) {
+      const matchesGeneration =
+        reqTargetGeneration === null ||
+        fresh.targetGeneration === reqTargetGeneration ||
+        fresh.targetGeneration === 0;
+      if (fresh.resourceId === reqResourceId && matchesGeneration) {
+        // Cancel any older in-flight persisted GET for this exact key BEFORE
+        // publishing fresh data so a slow initial read can never overwrite refresh=true.
+        await queryClient.cancelQueries({
+          queryKey: reqQueryKey,
+          exact: true,
+        });
+        if (
+          !mountedRef.current ||
+          controller.signal.aborted ||
+          refreshSeqRef.current !== seq ||
+          activeResourceIdRef.current !== reqResourceId ||
+          activeTargetGenerationRef.current !== reqTargetGeneration
+        ) {
+          return;
+        }
+        publishSeqRef.current += 1;
+        manualPublishEpochByKeyRef.current.set(reqKeyHash, publishSeqRef.current);
         queryClient.setQueryData(reqQueryKey, fresh);
+        // Mark all other queries for this (resourceId, targetGeneration) stale and
+        // refetch only active sibling views (e.g. 1h replication culprits), without
+        // eagerly refetching inactive historical windows.
         void queryClient.invalidateQueries({
-          queryKey: dbDiagnosticsQueryKeys.workloadPrefix(reqResourceId),
+          queryKey: dbDiagnosticsQueryKeys.workloadPrefix(
+            reqResourceId,
+            reqTargetGeneration,
+          ),
           exact: false,
-          refetchType: "inactive",
+          refetchType: "active",
+          predicate: (query) => JSON.stringify(query.queryKey) !== reqKeyHash,
         });
       }
     } catch (err) {
@@ -435,7 +593,8 @@ export function DBDiagWorkloadTab({
         !mountedRef.current ||
         controller.signal.aborted ||
         refreshSeqRef.current !== seq ||
-        activeResourceIdRef.current !== reqResourceId
+        activeResourceIdRef.current !== reqResourceId ||
+        activeTargetGenerationRef.current !== reqTargetGeneration
       ) {
         return;
       }
@@ -464,13 +623,14 @@ export function DBDiagWorkloadTab({
 
   const tables: readonly DBWorkloadTableRank[] = data?.tables ?? [];
   const isBusy = refreshing || workloadQuery.isFetching;
+  const effectiveEngine = engine ?? data?.engine ?? "";
 
   return (
     <div
       role="tabpanel"
       data-testid="db-diag-tabpanel-workload"
-      data-engine={engine}
-      data-target-generation={targetGeneration}
+      data-engine={effectiveEngine}
+      data-target-generation={targetGeneration ?? ""}
       className="space-y-4"
     >
       {/* Safe note + sample metadata */}
@@ -484,13 +644,27 @@ export function DBDiagWorkloadTab({
             {data.latestCapturedAt ? (
               <span>
                 {t("meta.latestCaptured", {
-                  time: formatDateTime(data.latestCapturedAt, locale),
+                  time: formatDateTimeSafe(data.latestCapturedAt, locale),
                 })}
               </span>
             ) : null}
           </div>
         ) : null}
       </div>
+
+      {persistedOnly ? (
+        <div
+          role="status"
+          data-testid="workload-persisted-only-notice"
+          className="flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+        >
+          <Info className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <div>
+            <p className="font-semibold">{t("banners.persistedOnlyTitle")}</p>
+            <p className="mt-0.5">{t("banners.persistedOnlyDescription")}</p>
+          </div>
+        </div>
+      ) : null}
 
       {/* Filter Bar */}
       <div
@@ -523,7 +697,22 @@ export function DBDiagWorkloadTab({
               </button>
             );
           })}
-          {windowVal === "custom" && customFrom && customTo ? (
+          <button
+            type="button"
+            data-testid="workload-window-custom"
+            aria-pressed={windowVal === "custom"}
+            aria-expanded={customRangeOpen || hasInvalidCustomRange}
+            onClick={handleToggleCustomRangePanel}
+            className={cn(
+              "h-8 cursor-pointer rounded-md px-2.5 text-xs font-medium transition-colors",
+              windowVal === "custom"
+                ? "bg-primary text-primary-foreground"
+                : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            {t("filters.windows.custom")}
+          </button>
+          {hasValidCustomRange ? (
             <div className="inline-flex items-center gap-1">
               <Badge
                 variant="secondary"
@@ -531,8 +720,11 @@ export function DBDiagWorkloadTab({
                 className="h-8 font-mono text-[11px]"
               >
                 {t("filters.customZoomBadge", {
-                  from: formatDateTime(customFrom, locale),
-                  to: formatDateTime(customTo, locale),
+                  from: formatDateTimeSafe(
+                    activeCustomValidation.fromIso,
+                    locale,
+                  ),
+                  to: formatDateTimeSafe(activeCustomValidation.toIso, locale),
                 })}
               </Badge>
               <Button
@@ -643,23 +835,110 @@ export function DBDiagWorkloadTab({
           </Button>
         </form>
 
-        {/* Live Sample Refresh Trigger */}
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-8 text-xs"
-          data-testid="workload-refresh-btn"
-          disabled={refreshing}
-          onClick={() => void handleRefreshSample()}
-        >
-          <RefreshCw
-            className={cn("mr-1.5 size-3.5", isBusy && "animate-spin")}
-            aria-hidden
-          />
-          {refreshing ? t("filters.refreshing") : t("filters.refresh")}
-        </Button>
+        {/* Live Sample Refresh Trigger (disabled/hidden in persisted-only outage mode) */}
+        {!persistedOnly ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-8 text-xs"
+            data-testid="workload-refresh-btn"
+            disabled={refreshing || hasInvalidCustomRange}
+            onClick={() => void handleRefreshSample()}
+          >
+            <RefreshCw
+              className={cn("mr-1.5 size-3.5", isBusy && "animate-spin")}
+              aria-hidden
+            />
+            {refreshing ? t("filters.refreshing") : t("filters.refresh")}
+          </Button>
+        ) : null}
       </div>
+
+      {/* Keyboard-Accessible Custom Time-Range Controls */}
+      {customRangeOpen || hasInvalidCustomRange ? (
+        <form
+          onSubmit={handleCustomRangeSubmit}
+          data-testid="workload-custom-range-form"
+          className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-muted/15 p-2.5 text-xs"
+        >
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="workload-custom-from"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              {t("filters.customFromLabel")}
+            </label>
+            <Input
+              id="workload-custom-from"
+              type="datetime-local"
+              step={1}
+              value={customFromDraft}
+              onChange={(e) => {
+                setCustomFromDraft(e.target.value);
+                setCustomInputError(null);
+              }}
+              data-testid="workload-custom-from-input"
+              className="h-8 w-[200px] font-mono text-xs"
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor="workload-custom-to"
+              className="text-[11px] font-medium text-muted-foreground"
+            >
+              {t("filters.customToLabel")}
+            </label>
+            <Input
+              id="workload-custom-to"
+              type="datetime-local"
+              step={1}
+              value={customToDraft}
+              onChange={(e) => {
+                setCustomToDraft(e.target.value);
+                setCustomInputError(null);
+              }}
+              data-testid="workload-custom-to-input"
+              className="h-8 w-[200px] font-mono text-xs"
+            />
+          </div>
+          <Button
+            type="submit"
+            size="sm"
+            variant="secondary"
+            className="h-8 text-xs"
+            data-testid="workload-custom-range-apply"
+          >
+            {t("filters.applyCustomRange")}
+          </Button>
+          {windowVal === "custom" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 text-xs"
+              data-testid="workload-custom-range-reset"
+              onClick={handleResetZoom}
+            >
+              <RotateCcw className="mr-1 size-3" aria-hidden />
+              {t("filters.resetZoom")}
+            </Button>
+          ) : null}
+        </form>
+      ) : null}
+
+      {/* Controlled Validation Notice for Malformed Custom Time Ranges */}
+      {customRangeErrorReason ? (
+        <div
+          role="alert"
+          data-testid="workload-custom-range-error"
+          data-error-reason={customRangeErrorReason}
+          className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+        >
+          <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>{t(`filters.customRangeErrors.${customRangeErrorReason}`)}</span>
+        </div>
+      ) : null}
 
       {/* Query or Manual Refresh Error */}
       {workloadQuery.isError || refreshError ? (
@@ -678,7 +957,7 @@ export function DBDiagWorkloadTab({
         </div>
       ) : null}
 
-      {workloadQuery.isPending && !data ? (
+      {!hasInvalidCustomRange && workloadQuery.isPending && !data ? (
         <div className="space-y-3" data-testid="workload-loading">
           <Skeleton className="h-[280px] w-full rounded-xl" />
           <Skeleton className="h-40 w-full rounded-xl" />
@@ -779,11 +1058,11 @@ export function DBDiagWorkloadTab({
               data.binlogIntegration.recommendedTo ? (
                 <span className="font-mono text-[11px] text-muted-foreground">
                   {t("banners.binlogWindow", {
-                    from: formatDateTime(
+                    from: formatDateTimeSafe(
                       data.binlogIntegration.recommendedFrom,
                       locale,
                     ),
-                    to: formatDateTime(
+                    to: formatDateTimeSafe(
                       data.binlogIntegration.recommendedTo,
                       locale,
                     ),
@@ -801,7 +1080,7 @@ export function DBDiagWorkloadTab({
             metric={metric}
             from={data.from}
             to={data.to}
-            isCustomZoom={windowVal === "custom"}
+            isCustomZoom={hasValidCustomRange}
             onBrushRange={handleBrushRange}
             onResetZoom={handleResetZoom}
           />

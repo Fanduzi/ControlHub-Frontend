@@ -1,9 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { IntlProvider } from "use-intl";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/link", () => ({
   default: ({
@@ -50,6 +50,10 @@ vi.mock("@/components/providers/operator-session-provider", () => ({
 
 import { IncidentDetailView } from "@/components/incidents/incident-detail-page";
 import { IncidentForensicsCard } from "@/components/incidents/incident-forensics-card";
+import {
+  IncidentPostmortemDraftSection,
+  type IncidentPostmortemDraftExternalPrefill,
+} from "@/components/incidents/incident-postmortem-draft-section";
 import { IncidentTimelinePanel } from "@/components/incidents/incident-timeline-panel";
 import enMessages from "@/messages/en.json";
 import zhMessages from "@/messages/zh-CN.json";
@@ -57,17 +61,20 @@ import {
   captureIncidentForensics,
   getIncident,
   getIncidentForensics,
+  getPostmortemDraft,
   upsertPostmortemDraft,
 } from "@/services/incidents";
 import type {
   IncidentDetail,
   IncidentForensicsResponse,
   IncidentForensicsSnapshot,
+  PostmortemDraft,
 } from "@/types/incident";
 
 const mockGetIncident = vi.mocked(getIncident);
 const mockGetForensics = vi.mocked(getIncidentForensics);
 const mockCaptureForensics = vi.mocked(captureIncidentForensics);
+const mockGetDraft = vi.mocked(getPostmortemDraft);
 const mockUpsertDraft = vi.mocked(upsertPostmortemDraft);
 
 function buildSnapshot(
@@ -673,5 +680,604 @@ describe("v1.21.0 IncidentDetailView Forensics -> Postmortem Draft Injection & I
     expect(
       screen.queryByTestId("postmortem-draft-editor-form"),
     ).not.toBeInTheDocument();
+  });
+
+  // P1 #1: Second draft save must preserve injected structured evidence (object & array).
+  it("preserves injected forensics evidence across save -> reopen Edit draft -> edit -> second save and preserves array evidence", async () => {
+    const user = userEvent.setup();
+    mockGetIncident.mockResolvedValue(buildIncidentDetail(12));
+    mockGetForensics.mockResolvedValue(buildForensicsResponse({ incidentId: 12 }));
+    mockUpsertDraft.mockImplementation(async (incId, payload) => ({
+      id: 50,
+      incidentId: incId,
+      ownerUserId: 7,
+      summary: payload.summary ?? "",
+      rootCause: payload.rootCause ?? "",
+      actionItems: payload.actionItems ?? "",
+      evidence: payload.evidence,
+      actorMachinePrincipalId: null,
+      status: "draft",
+      promotedAt: null,
+      createdAt: "2026-12-24T01:00:00Z",
+      updatedAt: "2026-12-24T01:00:00Z",
+    }));
+
+    const { unmount } = renderWithProviders(
+      <MemoryRouter initialEntries={["/incidents/12"]}>
+        <Routes>
+          <Route path="/incidents/:id" element={<IncidentDetailView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    // 1. Inject snapshot #101 -> Save privately
+    await user.click(
+      await screen.findByTestId("incident-forensics-inject-draft-btn"),
+    );
+    await user.click(await screen.findByTestId("postmortem-draft-save-button"));
+
+    await waitFor(() => {
+      expect(mockUpsertDraft).toHaveBeenCalledTimes(1);
+    });
+    expect(mockUpsertDraft.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        evidence: expect.objectContaining({
+          source: "alert_auto_forensics",
+          snapshotId: 101,
+        }),
+      }),
+    );
+
+    // 2. Reopen Edit draft -> modify summary -> Save again
+    await user.click(screen.getByTestId("postmortem-draft-open-editor"));
+    const summaryInput = screen.getByTestId(
+      "postmortem-draft-summary-input",
+    ) as HTMLTextAreaElement;
+    await user.type(summaryInput, "\nOperator verified timeline.");
+    await user.click(screen.getByTestId("postmortem-draft-save-button"));
+
+    await waitFor(() => {
+      expect(mockUpsertDraft).toHaveBeenCalledTimes(2);
+    });
+    expect(mockUpsertDraft.mock.calls[1]?.[1]).toEqual(
+      expect.objectContaining({
+        summary: expect.stringContaining("Operator verified timeline."),
+        evidence: expect.objectContaining({
+          source: "alert_auto_forensics",
+          snapshotId: 101,
+        }),
+      }),
+    );
+
+    unmount();
+    vi.clearAllMocks();
+
+    // 3. Array evidence loaded from server must also survive Edit draft -> Save
+    const arrayEvidence = [
+      { kind: "query_run", id: 9001 },
+      { kind: "forensics_snapshot", snapshotId: 101 },
+    ];
+    mockGetDraft.mockResolvedValueOnce({
+      id: 51,
+      incidentId: 12,
+      ownerUserId: 7,
+      summary: "Initial BYOA summary",
+      rootCause: "Initial cause",
+      actionItems: "- Follow up",
+      evidence: arrayEvidence,
+      actorMachinePrincipalId: 3,
+      status: "draft",
+      promotedAt: null,
+      createdAt: "2026-12-24T01:00:00Z",
+      updatedAt: "2026-12-24T01:05:00Z",
+    });
+    mockUpsertDraft.mockImplementationOnce(async (incId, payload) => ({
+      id: 51,
+      incidentId: incId,
+      ownerUserId: 7,
+      summary: payload.summary ?? "",
+      rootCause: payload.rootCause ?? "",
+      actionItems: payload.actionItems ?? "",
+      evidence: payload.evidence,
+      actorMachinePrincipalId: 3,
+      status: "draft",
+      promotedAt: null,
+      createdAt: "2026-12-24T01:00:00Z",
+      updatedAt: "2026-12-24T01:06:00Z",
+    }));
+
+    renderWithProviders(
+      <IncidentPostmortemDraftSection
+        incident={buildIncidentDetail(12).incident}
+        canMutate
+        onPromoted={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId("postmortem-draft-check-button"));
+    await waitFor(() => {
+      expect(mockGetDraft).toHaveBeenCalledWith(12);
+    });
+    await user.click(screen.getByTestId("postmortem-draft-open-editor"));
+    await user.type(
+      screen.getByTestId("postmortem-draft-summary-input"),
+      " (edited)",
+    );
+    await user.click(screen.getByTestId("postmortem-draft-save-button"));
+
+    await waitFor(() => {
+      expect(mockUpsertDraft).toHaveBeenCalledWith(
+        12,
+        expect.objectContaining({
+          summary: "Initial BYOA summary (edited)",
+          evidence: arrayEvidence,
+        }),
+      );
+    });
+  });
+
+  // P1 #3: Repeated injection preserves dirty edits, requires explicit replace confirmation,
+  // supports clean re-injection after close, and guards against pending-save races.
+  it("protects unsaved human edits on repeated injection, confirms replacement, allows clean re-inject, and guards pending saves", async () => {
+    const user = userEvent.setup();
+    mockGetIncident.mockResolvedValue(buildIncidentDetail(12));
+    mockGetForensics.mockResolvedValue(buildForensicsResponse({ incidentId: 12 }));
+
+    let resolveSave!: (draft: PostmortemDraft) => void;
+    const pendingSave = new Promise<PostmortemDraft>((resolve) => {
+      resolveSave = resolve;
+    });
+    mockUpsertDraft.mockReturnValueOnce(pendingSave);
+
+    renderWithProviders(
+      <MemoryRouter initialEntries={["/incidents/12"]}>
+        <Routes>
+          <Route path="/incidents/:id" element={<IncidentDetailView />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    const injectBtn = await screen.findByTestId(
+      "incident-forensics-inject-draft-btn",
+    );
+    await user.click(injectBtn);
+
+    const summaryInput = (await screen.findByTestId(
+      "postmortem-draft-summary-input",
+    )) as HTMLTextAreaElement;
+    const originalInjectedSummary = summaryInput.value;
+    await user.type(summaryInput, "\nmy additions");
+    expect(summaryInput.value).toContain("my additions");
+
+    // Repeat click while dirty -> must NOT overwrite; shows explicit confirmation prompt
+    await user.click(injectBtn);
+    expect(
+      await screen.findByTestId("postmortem-draft-prefill-conflict"),
+    ).toBeInTheDocument();
+    expect(summaryInput.value).toContain("my additions");
+
+    // Keep my edits -> dismisses confirmation and preserves human edits
+    await user.click(screen.getByTestId("postmortem-draft-keep-edits"));
+    expect(
+      screen.queryByTestId("postmortem-draft-prefill-conflict"),
+    ).not.toBeInTheDocument();
+    expect(summaryInput.value).toContain("my additions");
+
+    // Repeat click -> Replace unsaved edits -> explicitly replaces fields
+    await user.click(injectBtn);
+    expect(
+      await screen.findByTestId("postmortem-draft-prefill-conflict"),
+    ).toBeInTheDocument();
+    await user.click(screen.getByTestId("postmortem-draft-replace-confirm"));
+    expect(
+      screen.queryByTestId("postmortem-draft-prefill-conflict"),
+    ).not.toBeInTheDocument();
+    expect(summaryInput.value).toBe(originalInjectedSummary);
+
+    // Close clean editor -> repeat inject reopens smoothly with no conflict prompt
+    await user.click(screen.getByTestId("postmortem-draft-open-editor"));
+    expect(
+      screen.queryByTestId("postmortem-draft-editor-form"),
+    ).not.toBeInTheDocument();
+    await user.click(injectBtn);
+    expect(
+      await screen.findByTestId("postmortem-draft-editor-form"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("postmortem-draft-prefill-conflict"),
+    ).not.toBeInTheDocument();
+
+    // Start save -> while pending, Inject button is disabled
+    await user.click(screen.getByTestId("postmortem-draft-save-button"));
+    await waitFor(() => {
+      expect(injectBtn).toBeDisabled();
+    });
+
+    // Resolve save cleanly -> editor closes and Inject button re-enables
+    resolveSave({
+      id: 60,
+      incidentId: 12,
+      ownerUserId: 7,
+      summary: originalInjectedSummary,
+      rootCause: "root cause",
+      actionItems: "action items",
+      evidence: { source: "alert_auto_forensics", snapshotId: 101 },
+      actorMachinePrincipalId: null,
+      status: "draft",
+      promotedAt: null,
+      createdAt: "2026-12-24T01:00:00Z",
+      updatedAt: "2026-12-24T01:00:00Z",
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("postmortem-draft-editor-form"),
+      ).not.toBeInTheDocument();
+      expect(injectBtn).not.toBeDisabled();
+    });
+  });
+
+  // P1 #3 direct component race guard: externalPrefill arriving mid-save is blocked
+  // and never overwrites in-flight fields.
+  it("blocks externalPrefill delivered directly to IncidentPostmortemDraftSection while a save is pending", async () => {
+    const user = userEvent.setup();
+    let resolveSave!: (draft: PostmortemDraft) => void;
+    mockUpsertDraft.mockReturnValueOnce(
+      new Promise<PostmortemDraft>((resolve) => {
+        resolveSave = resolve;
+      }),
+    );
+
+    const incident = buildIncidentDetail(12).incident;
+    const { rerender } = renderWithProviders(
+      <IncidentPostmortemDraftSection
+        incident={incident}
+        canMutate
+        externalPrefill={null}
+        onPromoted={vi.fn()}
+      />,
+    );
+
+    await user.click(screen.getByTestId("postmortem-draft-open-editor"));
+    await user.type(
+      screen.getByTestId("postmortem-draft-summary-input"),
+      "Human draft being saved",
+    );
+    await user.click(screen.getByTestId("postmortem-draft-save-button"));
+
+    const incomingPrefill: IncidentPostmortemDraftExternalPrefill = {
+      nonce: 1,
+      summary: "Injected mid-save summary",
+      rootCause: "Injected mid-save cause",
+      actionItems: "- Injected action",
+      evidence: { source: "alert_auto_forensics", snapshotId: 101 },
+    };
+
+    rerender(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <IntlProvider locale="en" messages={enMessages}>
+          <IncidentPostmortemDraftSection
+            incident={incident}
+            canMutate
+            externalPrefill={incomingPrefill}
+            onPromoted={vi.fn()}
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // Mid-save prefill is blocked and in-flight text stays untouched
+    expect(
+      await screen.findByTestId("postmortem-draft-feedback"),
+    ).toHaveTextContent(/in progress/i);
+    expect(
+      (
+        screen.getByTestId(
+          "postmortem-draft-summary-input",
+        ) as HTMLTextAreaElement
+      ).value,
+    ).toBe("Human draft being saved");
+
+    resolveSave({
+      id: 61,
+      incidentId: 12,
+      ownerUserId: 7,
+      summary: "Human draft being saved",
+      rootCause: "",
+      actionItems: "",
+      actorMachinePrincipalId: null,
+      status: "draft",
+      promotedAt: null,
+      createdAt: "2026-12-24T01:00:00Z",
+      updatedAt: "2026-12-24T01:00:00Z",
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("postmortem-draft-editor-form"),
+      ).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("v1.21.0 IncidentForensicsCard regression coverage (P1 #2, P2 #2, P2 #5)", () => {
+  beforeEach(() => {
+    mockGetIncident.mockReset();
+    mockGetForensics.mockReset();
+    mockCaptureForensics.mockReset();
+    mockGetDraft.mockReset();
+    mockUpsertDraft.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  // P1 #2: Selecting historical #100 then Re-capture returning reused #101 must display,
+  // refetch, and inject #101 (never #100).
+  it("switches selection, refetches, and injects returned snapshot #101 when cooldown reuse fires while #100 is selected", async () => {
+    const user = userEvent.setup();
+    const onInject = vi.fn();
+    const snap100 = buildSnapshot({
+      id: 100,
+      triggerSource: "manual",
+      captureStatus: "partial",
+      summaryHeadline: "Historical snapshot #100 headline",
+    });
+    const snap101 = buildSnapshot({
+      id: 101,
+      triggerSource: "alert_created",
+      captureStatus: "succeeded",
+      summaryHeadline: "Fresh reusable snapshot #101 headline",
+    });
+
+    mockGetForensics.mockImplementation(async (_incId, snapId) => {
+      if (snapId === 100) {
+        return buildForensicsResponse({ latest: snap100 });
+      }
+      return buildForensicsResponse({
+        latest: snap101,
+        cooldownRemainingSec: 54,
+      });
+    });
+    mockCaptureForensics.mockResolvedValueOnce({
+      snapshot: snap101,
+      reusedExisting: true,
+      cooldownRemainingSec: 54,
+    });
+
+    renderWithProviders(
+      <IncidentForensicsCard
+        incidentId={12}
+        incidentKey="INC-2026-0012"
+        incidentResourceType="database_instance"
+        canMutate
+        onInjectIntoPostmortemDraft={onInject}
+      />,
+    );
+
+    // Switch to historical snapshot #100
+    await user.click(
+      await screen.findByTestId("incident-forensics-history-select"),
+    );
+    await user.click(await screen.findByRole("option", { name: /#100/ }));
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("incident-forensics-status-banner"),
+      ).toHaveTextContent("Historical snapshot #100 headline");
+    });
+
+    mockGetForensics.mockClear();
+
+    // Click Re-capture while #100 is selected -> server reuses #101
+    await user.click(screen.getByTestId("incident-forensics-recapture-btn"));
+
+    const feedback = await screen.findByTestId(
+      "incident-forensics-capture-feedback",
+    );
+    expect(feedback).toHaveTextContent("#101");
+    expect(feedback).toHaveTextContent("54");
+
+    // Must refetch snapshot #101, NEVER refetch #100
+    await waitFor(() => {
+      expect(mockGetForensics).toHaveBeenCalledWith(12, 101, expect.anything());
+    });
+    expect(mockGetForensics).not.toHaveBeenCalledWith(
+      12,
+      100,
+      expect.anything(),
+    );
+
+    // Displayed selector shows #101 and Inject binds strictly to snapshotId 101
+    expect(
+      screen.getByTestId("incident-forensics-history-select"),
+    ).toHaveTextContent("#101");
+    await user.click(screen.getByTestId("incident-forensics-inject-draft-btn"));
+    expect(onInject).toHaveBeenCalledTimes(1);
+    expect(onInject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        summary: expect.stringContaining("#101"),
+        evidence: expect.objectContaining({ snapshotId: 101 }),
+      }),
+    );
+  });
+
+  // P2 #2: Host incidents with a resourceId must NEVER offer /databases/{id}/diagnostics links.
+  it("never renders database diagnostics links for non-database (host) incidents", async () => {
+    mockGetForensics.mockResolvedValueOnce(
+      buildForensicsResponse({
+        resourceId: 77,
+        resourceName: "app-host-77",
+        resourceType: "host",
+        canManualCapture: false,
+        latest: null,
+        history: [],
+      }),
+    );
+
+    const { unmount } = renderWithProviders(
+      <IncidentForensicsCard
+        incidentId={12}
+        incidentKey="INC-2026-0012"
+        incidentResourceType="host"
+        canMutate
+      />,
+    );
+
+    expect(
+      await screen.findByTestId("incident-forensics-empty"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("incident-forensics-diagnostics-link"),
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector('a[href*="/databases/77/diagnostics"]'),
+    ).toBeNull();
+    unmount();
+
+    // Even if a snapshot payload exists on a non-database resourceType, fallback links stay gated
+    mockGetForensics.mockResolvedValueOnce(
+      buildForensicsResponse({
+        resourceId: 77,
+        resourceName: "app-host-77",
+        resourceType: "host",
+        latest: buildSnapshot({
+          resourceId: 77,
+          rcaConclusions: [
+            {
+              code: "telemetry_incomplete",
+              severity: "info",
+              confidence: 50,
+              title: "Host telemetry",
+              summary: "Not a database instance",
+              evidence: [],
+              recommendedAction: "Inspect host metrics",
+              diagnosticsPath: "",
+            },
+          ],
+        }),
+      }),
+    );
+
+    renderWithProviders(
+      <IncidentForensicsCard
+        incidentId={12}
+        incidentKey="INC-2026-0012"
+        incidentResourceType="host"
+        canMutate
+      />,
+    );
+
+    expect(
+      await screen.findByTestId("incident-forensics-rca-telemetry_incomplete"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("incident-forensics-diagnostics-link"),
+    ).not.toBeInTheDocument();
+    expect(
+      document.querySelector('a[href*="/databases/77/diagnostics"]'),
+    ).toBeNull();
+  });
+
+  // P2 #5: Dynamic cooldown countdown ticks down cleanly to 0 and clears snapshot feedback on selection change.
+  it("ticks down cooldown seconds dynamically to zero and clears snapshot feedback when switching snapshots", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-24T01:00:00Z"));
+
+    mockGetForensics.mockImplementation(async (_incId, snapId) => {
+      if (snapId === 100) {
+        return buildForensicsResponse({
+          latest: buildSnapshot({ id: 100, captureStatus: "partial" }),
+          cooldownRemainingSec: 0,
+        });
+      }
+      return buildForensicsResponse({ cooldownRemainingSec: 0 });
+    });
+    mockCaptureForensics.mockResolvedValueOnce({
+      snapshot: buildSnapshot({ id: 101 }),
+      reusedExisting: true,
+      cooldownRemainingSec: 10,
+    });
+
+    const onInject = vi.fn();
+    renderWithProviders(
+      <IncidentForensicsCard
+        incidentId={12}
+        incidentKey="INC-2026-0012"
+        incidentResourceType="database_instance"
+        canMutate
+        onInjectIntoPostmortemDraft={onInject}
+      />,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(
+      screen.getByTestId("incident-forensics-recapture-btn"),
+    ).toBeInTheDocument();
+
+    // Trigger cooldown reuse (10s remaining)
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("incident-forensics-recapture-btn"));
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(
+      screen.getByTestId("incident-forensics-cooldown-notice"),
+    ).toHaveTextContent("10s");
+    expect(
+      screen.getByTestId("incident-forensics-capture-feedback"),
+    ).toHaveTextContent("10");
+
+    // Advance 4 seconds -> must tick down to 6s
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(4000);
+    });
+    expect(
+      screen.getByTestId("incident-forensics-cooldown-notice"),
+    ).toHaveTextContent("6s");
+    expect(
+      screen.getByTestId("incident-forensics-capture-feedback"),
+    ).toHaveTextContent("6");
+
+    // Advance remaining 6 seconds -> cooldown reaches 0 and active badge clears cleanly
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    expect(
+      screen.queryByTestId("incident-forensics-cooldown-notice"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByTestId("incident-forensics-capture-feedback"),
+    ).toHaveTextContent(/cooldown elapsed/i);
+    expect(
+      screen.getByTestId("incident-forensics-capture-feedback"),
+    ).not.toHaveTextContent("10s");
+
+    // Trigger inject feedback, then switch to historical snapshot #100 -> snapshot-specific feedback must clear
+    await act(async () => {
+      fireEvent.click(screen.getByTestId("incident-forensics-inject-draft-btn"));
+    });
+    expect(
+      screen.getByTestId("incident-forensics-injected-feedback"),
+    ).toBeInTheDocument();
+
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("incident-forensics-history-select"));
+    await user.click(await screen.findByRole("option", { name: /#100/ }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByTestId("incident-forensics-capture-feedback"),
+      ).not.toBeInTheDocument();
+      expect(
+        screen.queryByTestId("incident-forensics-injected-feedback"),
+      ).not.toBeInTheDocument();
+    });
   });
 });
