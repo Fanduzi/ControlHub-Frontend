@@ -962,13 +962,6 @@ export function DBDiagHealthTab({
   }
 
   const findings = useMemo(() => data?.findings ?? [], [data?.findings]);
-  const findingCountByDimension = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const f of findings) {
-      counts[f.dimension] = (counts[f.dimension] ?? 0) + 1;
-    }
-    return counts;
-  }, [findings]);
   const findingCounts = useMemo(() => {
     let critical = 0;
     let warning = 0;
@@ -1362,11 +1355,7 @@ export function DBDiagHealthTab({
                       </div>
                     </div>
                     <p className="text-[11px] leading-snug text-muted-foreground">
-                      {resolveHealthDimensionSummary(
-                        dim,
-                        findingCountByDimension[dim.key] ?? 0,
-                        t,
-                      )}
+                      {resolveHealthDimensionSummary(dim, t)}
                     </p>
                   </div>
                 );
@@ -1846,7 +1835,7 @@ export function DBDiagHealthTab({
                         })
                       : null);
                   const metricEntries = Object.entries(finding.metrics ?? {})
-                    .map(([k, v]) => formatLocalizedMetricBadge(k, v, t))
+                    .map(([k, v]) => formatLocalizedMetricBadge(k, v, t, finding))
                     .filter((item): item is string => item !== null);
                   const localizedTitle = resolveHealthFindingTitle(finding, t);
                   const localizedSummary = resolveHealthFindingSummary(

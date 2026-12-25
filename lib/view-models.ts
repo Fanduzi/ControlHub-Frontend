@@ -166,14 +166,19 @@ function toAuditEventViewModels(
 
 export async function getDatabasePostureCounts(
   params: ResourceListParams = {},
-): Promise<{ clusters: number; instances: number }> {
+): Promise<{
+  clusters: number;
+  instances: number;
+  proxies: number;
+  total: number;
+}> {
   const baseParams = {
     ...params,
     page: 1,
     pageSize: 1,
   };
 
-  const [instanceResponse, clusterResponse] = await Promise.all([
+  const [instanceResponse, clusterResponse, proxyResponse] = await Promise.all([
     listResources({
       ...baseParams,
       resourceType: "database_instance",
@@ -182,11 +187,21 @@ export async function getDatabasePostureCounts(
       ...baseParams,
       resourceType: "database_cluster",
     }) as Promise<ResourceListResult>,
+    listResources({
+      ...baseParams,
+      resourceType: "database_proxy",
+    }) as Promise<ResourceListResult>,
   ]);
 
+  const instances = toResourcePageInfo(instanceResponse).totalItems;
+  const clusters = toResourcePageInfo(clusterResponse).totalItems;
+  const proxies = toResourcePageInfo(proxyResponse).totalItems;
+
   return {
-    instances: toResourcePageInfo(instanceResponse).totalItems,
-    clusters: toResourcePageInfo(clusterResponse).totalItems,
+    instances,
+    clusters,
+    proxies,
+    total: clusters + instances + proxies,
   };
 }
 

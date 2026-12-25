@@ -11,6 +11,7 @@ import {
   FileCode2,
   GitCommitHorizontal,
   HardDrive,
+  Info,
   Lock,
   Network,
   RefreshCw,
@@ -1040,13 +1041,16 @@ export function DataDictionaryLifecyclePanel({
   }
 
   const isBusy = refreshing || lifecycleQuery.isFetching;
+  const localizedCapabilityReason = data
+    ? resolveLifecycleCapabilityReason(data.capabilityReason, t)
+    : null;
 
   return (
     <div
       data-testid="dictionary-lifecycle-panel"
       data-resource-id={resourceId}
       data-table={table}
-      className="space-y-4"
+      className="min-w-0 space-y-4"
     >
       {/* Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1135,16 +1139,20 @@ export function DataDictionaryLifecyclePanel({
                     status: t(`capabilityStatuses.${data.capabilityStatus}`),
                   })}
                 </p>
-                {(() => {
-                  const localizedReason = resolveLifecycleCapabilityReason(
-                    data.capabilityReason,
-                    t,
-                  );
-                  return localizedReason ? (
-                    <p className="mt-0.5">{localizedReason}</p>
-                  ) : null;
-                })()}
+                {localizedCapabilityReason ? (
+                  <p className="mt-0.5">{localizedCapabilityReason}</p>
+                ) : null}
               </div>
+            </div>
+          ) : localizedCapabilityReason ? (
+            <div
+              role="status"
+              data-testid="lifecycle-capability-notice"
+              data-capability-status={data.capabilityStatus}
+              className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <p>{localizedCapabilityReason}</p>
             </div>
           ) : null}
 
@@ -1415,7 +1423,7 @@ export function DataDictionaryLifecyclePanel({
                       key={ev.id}
                       data-testid={`lifecycle-event-${ev.id}`}
                       data-event-type={ev.eventType}
-                      className="space-y-2 rounded-lg border border-border bg-card p-2.5 text-xs"
+                      className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-2.5 text-xs"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1511,7 +1519,7 @@ export function DataDictionaryLifecyclePanel({
                           {isDiffExpanded ? (
                             <div
                               data-testid={`lifecycle-ddl-diff-${schemaVersion.versionNumber}`}
-                              className="overflow-x-auto rounded-md border border-border bg-background font-mono text-[11px] leading-5"
+                              className="max-w-full overflow-x-auto rounded-md border border-border bg-background font-mono text-[11px] leading-5"
                             >
                               {schemaVersion.diffLines.length > 0 ? (
                                 <table className="min-w-full border-collapse">
@@ -1556,7 +1564,7 @@ export function DataDictionaryLifecyclePanel({
                                   <p className="font-sans text-[10px] font-medium text-muted-foreground">
                                     {t("events.initialSnapshotLabel")}
                                   </p>
-                                  <pre className="overflow-x-auto whitespace-pre text-[11px] text-foreground">
+                                  <pre className="max-w-full overflow-x-auto whitespace-pre text-[11px] text-foreground">
                                     <code>{schemaVersion.canonicalDdl}</code>
                                   </pre>
                                 </div>

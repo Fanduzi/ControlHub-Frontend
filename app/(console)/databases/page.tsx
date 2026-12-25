@@ -164,27 +164,31 @@ export default function DatabasesPage() {
             },
             clusters: posture.clusters,
             instances: posture.instances,
+            totalInventory:
+              posture.total ??
+              posture.clusters + posture.instances + (posture.proxies ?? 0),
           };
         }
         if (matchingHealthIds.length <= MAX_HEALTH_FILTER_ID_BATCH) {
           const effectivePage =
             healthGradeFilter !== urlGradeBucket ? 1 : params.page;
-          const [
-            { items: databaseResources, pageInfo },
-            { clusters, instances },
-          ] = await Promise.all([
-            listDatabaseResourceViewModels({
-              ...params,
-              page: effectivePage,
-              id: matchingHealthIds,
-            }),
-            getDatabasePostureCounts(params),
-          ]);
+          const [{ items: databaseResources, pageInfo }, posture] =
+            await Promise.all([
+              listDatabaseResourceViewModels({
+                ...params,
+                page: effectivePage,
+                id: matchingHealthIds,
+              }),
+              getDatabasePostureCounts(params),
+            ]);
           return {
             databaseResources,
             pageInfo,
-            clusters,
-            instances,
+            clusters: posture.clusters,
+            instances: posture.instances,
+            totalInventory:
+              posture.total ??
+              posture.clusters + posture.instances + (posture.proxies ?? 0),
           };
         }
 
@@ -235,21 +239,25 @@ export default function DatabasesPage() {
           },
           clusters: posture.clusters,
           instances: posture.instances,
+          totalInventory:
+            posture.total ??
+            posture.clusters + posture.instances + (posture.proxies ?? 0),
         };
       }
 
-      const [
-        { items: databaseResources, pageInfo },
-        { clusters, instances },
-      ] = await Promise.all([
-        listDatabaseResourceViewModels(params),
-        getDatabasePostureCounts(params),
-      ]);
+      const [{ items: databaseResources, pageInfo }, posture] =
+        await Promise.all([
+          listDatabaseResourceViewModels(params),
+          getDatabasePostureCounts(params),
+        ]);
       return {
         databaseResources,
         pageInfo,
-        clusters,
-        instances,
+        clusters: posture.clusters,
+        instances: posture.instances,
+        totalInventory:
+          posture.total ??
+          posture.clusters + posture.instances + (posture.proxies ?? 0),
       };
     },
   });
@@ -294,7 +302,7 @@ export default function DatabasesPage() {
     return <ConsoleLoading />;
   }
 
-  const { databaseResources, pageInfo, clusters, instances } =
+  const { databaseResources, pageInfo, clusters, instances, totalInventory } =
     inventoryQuery.data;
   const healthCounts = fleetHealth?.counts;
 
@@ -359,7 +367,7 @@ export default function DatabasesPage() {
                 {
                   bucket: "all" as const,
                   label: t("pages.databases.posture.healthAll", {
-                    count: clusters + instances,
+                    count: totalInventory,
                   }),
                   tone: "border-border bg-background text-foreground",
                 },

@@ -8943,19 +8943,6 @@
         "drift": "Endpoint Drift",
         "unsupported": "Unsupported"
       },
-      "capabilityReasons": {
-        "unsupportedEngine": "Single-table lifecycle timeline supports MySQL, TiDB, and PostgreSQL targets.",
-        "unconfiguredTarget": "No database diagnostic target is bound; showing governance history and upstream blast radius only.",
-        "disabledTarget": "Database diagnostic target is disabled; showing persisted lifecycle history.",
-        "driftedTarget": "Diagnostic target endpoint drifted from live CMDB profile.",
-        "versionsTruncated": "Showing the latest {count} schema version(s) within the bounded lifecycle payload limit.",
-        "mysqlDdlDenied": "Permission denied executing SHOW CREATE TABLE during single-table refresh.",
-        "mysqlDdlUnavailable": "Unable to capture SHOW CREATE TABLE DDL during single-table refresh.",
-        "pgDdlDenied": "Permission denied reading pg_catalog metadata for canonical DDL synthesis during single-table refresh.",
-        "pgDdlUnavailable": "Unable to synthesize canonical PostgreSQL DDL during single-table refresh.",
-        "ddlNormalizeFailed": "Failed to normalize captured table DDL during single-table refresh.",
-        "ddlEmpty": "Live DDL capture returned empty output during single-table refresh."
-      },
       "capabilityDescriptions": {
         "available": "All configured health checks completed normally.",
         "partial": "Some health checks were unavailable or denied. Missing checks are not treated as healthy.",
@@ -10986,6 +10973,12 @@
       "scopeTable": "Table-level note",
       "scopeColumn": "Column-level note: {column}",
       "loadingNote": "Loading business note...",
+      "resolvingScope": "Resolving target database scope...",
+      "scopeResolveError": "Could not verify target database scope. Retry before editing notes.",
+      "scopeUnavailable": "Target metadata is unavailable, so note scope cannot be verified.",
+      "pgAmbiguousTitle": "Select a PostgreSQL database",
+      "pgAmbiguousDescription": "Multiple enabled PostgreSQL databases exist on this target for schema \"{schema}\". Choose a database below (or pick a glossary entry) before editing notes.",
+      "pgNoEnabledConnection": "No enabled PostgreSQL database connections are configured on this target, so notes cannot be edited for this link.",
       "loadError": "Could not verify the persisted business note. Retry before editing.",
       "retryLoad": "Retry",
       "cappedWarning": "This table has at least {limit} notes, so authoritative note status could not be verified.",
@@ -11167,6 +11160,10 @@
           "rejected": "Rejected",
           "cancelled": "Cancelled",
           "scheduled": "Scheduled",
+          "queued": "Queued",
+          "in_progress": "In Progress",
+          "paused": "Paused",
+          "awaiting_cutover": "Awaiting Cut-Over",
           "running": "Running",
           "executing": "Executing",
           "executed": "Executed",
@@ -11178,7 +11175,8 @@
           "revoked": "Revoked",
           "completed": "Completed",
           "denied": "Denied",
-          "blocked": "Blocked"
+          "blocked": "Blocked",
+          "unknown": "Unknown"
         },
         "changeTypes": {
           "database_ddl": "database_ddl",

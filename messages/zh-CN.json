@@ -8943,19 +8943,6 @@
         "drift": "端点漂移",
         "unsupported": "不支持"
       },
-      "capabilityReasons": {
-        "unsupportedEngine": "单表生命周期时间轴仅支持 MySQL、TiDB 和 PostgreSQL 目标。",
-        "unconfiguredTarget": "尚未绑定数据库诊断目标，当前仅展示治理变更记录与上游影响范围。",
-        "disabledTarget": "数据库诊断目标已停用，当前展示已持久化的生命周期历史。",
-        "driftedTarget": "诊断目标端点已与实时 CMDB 配置发生漂移。",
-        "versionsTruncated": "在单次响应大小限制内，当前展示最近 {count} 个表结构版本。",
-        "mysqlDdlDenied": "单表刷新时执行 SHOW CREATE TABLE 权限不足。",
-        "mysqlDdlUnavailable": "单表刷新时暂时无法采集 SHOW CREATE TABLE 语句。",
-        "pgDdlDenied": "单表刷新时读取 pg_catalog 元数据以生成规范化 DDL 权限不足。",
-        "pgDdlUnavailable": "单表刷新时暂时无法生成规范化 PostgreSQL DDL。",
-        "ddlNormalizeFailed": "单表刷新时规范化表结构 DDL 失败。",
-        "ddlEmpty": "单表刷新时实时 DDL 采集返回空结果。"
-      },
       "capabilityDescriptions": {
         "available": "全部已配置的健康检查项均正常完成。",
         "partial": "部分健康检查项不可用或无权限，缺失检查项不会被假定为健康。",
@@ -10986,6 +10973,12 @@
       "scopeTable": "表级备注",
       "scopeColumn": "字段级备注：{column}",
       "loadingNote": "正在加载业务备注...",
+      "resolvingScope": "正在解析目标数据库作用域...",
+      "scopeResolveError": "无法校验目标数据库作用域，请重试后再编辑业务备注。",
+      "scopeUnavailable": "目标元数据不可用，暂无法校验业务备注的作用域。",
+      "pgAmbiguousTitle": "请选择 PostgreSQL 数据库",
+      "pgAmbiguousDescription": "当前目标存在多个已启用的 PostgreSQL 数据库，无法仅凭 Schema“{schema}”确定归属库。请先在下方选择数据库（或点击左侧备注条目），再编辑业务备注。",
+      "pgNoEnabledConnection": "当前 PostgreSQL 目标未配置已启用的数据库连接，无法通过该链接编辑业务备注。",
       "loadError": "无法校验已保存的业务备注，请重试后再编辑。",
       "retryLoad": "重试",
       "cappedWarning": "当前表的备注数量已达到 {limit} 条上限，暂无法校验权威备注状态。",
@@ -11167,6 +11160,10 @@
           "rejected": "已驳回",
           "cancelled": "已取消",
           "scheduled": "已排期",
+          "queued": "排队中",
+          "in_progress": "进行中",
+          "paused": "已暂停",
+          "awaiting_cutover": "等待切换确认",
           "running": "运行中",
           "executing": "执行中",
           "executed": "已执行",
@@ -11178,7 +11175,8 @@
           "revoked": "已撤销",
           "completed": "已完成",
           "denied": "已拒绝",
-          "blocked": "已阻断"
+          "blocked": "已阻断",
+          "unknown": "未知"
         },
         "changeTypes": {
           "database_ddl": "数据库 DDL",

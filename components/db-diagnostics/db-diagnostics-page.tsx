@@ -392,12 +392,11 @@ export function DatabaseDiagnosticsPage() {
     !overviewQuery.isError && overview ? overview.targetGeneration : null;
 
   useEffect(() => {
-    if (
-      !validId ||
-      !parsedUrlState.explicitTab ||
-      !overview ||
-      overviewQuery.isError
-    ) {
+    if (!parsedUrlState.explicitTab) {
+      lastAutoScrolledKeyRef.current = null;
+      return;
+    }
+    if (!validId || !overview || overviewQuery.isError) {
       return;
     }
     const scrollKey = `${resourceId}:${parsedUrlState.explicitTab}`;

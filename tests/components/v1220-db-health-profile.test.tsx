@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -2596,6 +2596,335 @@ describe("v1.22.0 Database Health Profile, Fleet Posture, Scoring Policy & Diges
 
       await user.click(headerBadge);
       expect(scrollSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  // ==========================================================================
+  // v1.22.1 Astra Review Regression Tests (P2 #5, P2 #6, P2 #9, P2 #10)
+  // ==========================================================================
+
+  it("v1.22.1 P2 #5 & #6: uses authoritative backend dimension finding counts beyond 80-item cap, preserves custom summaries, and keeps BIGINT headroom exact without precision loss", async () => {
+    const cappedSchemaFindings = Array.from({ length: 79 }, (_, idx) => ({
+      id: `missing_primary_key:shop_demo.tbl_${idx}`,
+      code: "missing_primary_key" as const,
+      dimension: "schema_design" as const,
+      severity: "warning" as const,
+      deduction: 5,
+      databaseName: "shop_demo",
+      tableName: `tbl_${idx}`,
+      objectName: null,
+      title: "Table without primary key",
+      summary: `shop_demo.tbl_${idx} lacks a PRIMARY KEY.`,
+      metrics: { estimatedRows: 100 },
+      actionHint: {
+        kind: "draft_ddl_change" as const,
+        label: "Draft Primary Key DDL",
+        href: "/changes?create=1&resourceId=102&changeType=database_ddl",
+        lifecycleHref: null,
+        suggestedSql: null,
+      },
+    }));
+
+    const bigIntFinding = {
+      id: "auto_increment_saturation:public.events:id",
+      code: "auto_increment_saturation" as const,
+      dimension: "schema_design" as const,
+      severity: "critical" as const,
+      deduction: 30,
+      databaseName: "public",
+      tableName: "events",
+      objectName: "id",
+      title: "Auto-increment headroom saturation",
+      summary:
+        "public.events.id (bigint) is at 100.00% of its maximum integer capacity (9223372036854775806 / 9223372036854775807).",
+      metrics: {
+        saturationPct: 100,
+        // Simulates JSON.parse precision loss of 9223372036854775806 and 9223372036854775807
+        currentValue: Number("9223372036854775806"),
+        maxValue: Number("9223372036854775807"),
+        columnType: "bigint",
+        // Arbitrary unsafe integer metric without exact decimal summary fallback
+        opaqueUnsafeCounter: Number("9223372036854775807"),
+      },
+      actionHint: {
+        kind: "draft_ddl_change" as const,
+        label: "Draft BIGINT Migration",
+        href: "/changes?create=1&resourceId=102&changeType=database_ddl",
+        lifecycleHref: null,
+        suggestedSql: null,
+      },
+    };
+
+    const profile = buildHealthProfile({
+      resourceId: 102,
+      engine: "postgresql",
+      dimensions: [
+        {
+          key: "schema_design",
+          score: 0,
+          weight: 20,
+          deduction: 100,
+          status: "available",
+          // Authoritative pre-cap total is 81, while data.findings is capped to 80!
+          summary: "81 actionable finding(s) reducing dimension score by 100.",
+        },
+        {
+          key: "index_hygiene",
+          score: 90,
+          weight: 20,
+          deduction: 10,
+          status: "available",
+          // Unrecognized custom backend text MUST be preserved verbatim
+          summary: "Custom scorer note for index hygiene.",
+        },
+        {
+          key: "storage_bloat",
+          score: 100,
+          weight: 20,
+          deduction: 0,
+          status: "available",
+          summary: "Table size and bloat checks are within configured thresholds.",
+        },
+        {
+          key: "capacity_runway",
+          score: 100,
+          weight: 20,
+          deduction: 0,
+          status: "available",
+          summary: "Projected storage runway is within configured capacity limits.",
+        },
+        {
+          key: "runtime_stability",
+          score: 75,
+          weight: 20,
+          deduction: 25,
+          status: "available",
+          // Scoped redaction removed runtime finding from data.findings, but dim.summary retains count 1
+          summary: "1 actionable finding(s) reducing dimension score by 25.",
+        },
+      ],
+      findings: [bigIntFinding, ...cappedSchemaFindings],
+    });
+
+    mockHealthProfile.mockResolvedValue(profile);
+
+    const { unmount } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="zh-CN" messages={zhMessages}>
+          <MemoryRouter initialEntries={["/health-host"]}>
+            <AppNavigationProvider>
+              <DBDiagHealthTab
+                resourceId={102}
+                engine="postgresql"
+                targetGeneration={1}
+              />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // P2 #5: Authoritative 81 (NOT 80 or 79) and 1 for redacted runtime dimension; custom text preserved
+    expect(
+      await screen.findByTestId("health-dimension-schema_design"),
+    ).toHaveTextContent("81 项可处理发现项，共扣减 100 分。");
+    expect(
+      screen.getByTestId("health-dimension-runtime_stability"),
+    ).toHaveTextContent("1 项可处理发现项，共扣减 25 分。");
+    expect(
+      screen.getByTestId("health-dimension-index_hygiene"),
+    ).toHaveTextContent("Custom scorer note for index hygiene.");
+
+    // P2 #6: Exact BIGINT values preserved in BOTH summary and metric badges, NEVER rounded to 9,223,372,036,854,776,000
+    const bigIntCard = screen.getByTestId(
+      "health-finding-auto_increment_saturation:public.events:id",
+    );
+    expect(bigIntCard).toHaveTextContent("9,223,372,036,854,775,806");
+    expect(bigIntCard).toHaveTextContent("9,223,372,036,854,775,807");
+    expect(bigIntCard).not.toHaveTextContent("9,223,372,036,854,776,000");
+    expect(bigIntCard).not.toHaveTextContent("opaqueUnsafeCounter");
+
+    unmount();
+
+    // Verify English locale as well
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/health-host"]}>
+            <AppNavigationProvider>
+              <DBDiagHealthTab
+                resourceId={102}
+                engine="postgresql"
+                targetGeneration={1}
+              />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("health-dimension-schema_design"),
+    ).toHaveTextContent(
+      "81 actionable finding(s) reducing dimension score by 100 pts.",
+    );
+    const enCard = screen.getByTestId(
+      "health-finding-auto_increment_saturation:public.events:id",
+    );
+    expect(enCard).toHaveTextContent(
+      "9,223,372,036,854,775,806 / 9,223,372,036,854,775,807",
+    );
+    expect(enCard).not.toHaveTextContent("9,223,372,036,854,776,000");
+  });
+
+  it("v1.22.1 P2 #9: includes database_proxy resources in the Databases All (count) chip so a proxy-only search never shows All (0)", async () => {
+    const proxyVM: ResourceListViewModel = {
+      ...makeInstanceVM(501, "GatewayX", "proxysql"),
+      resourceType: "database_proxy",
+      resourceSubtype: "proxysql",
+    };
+    listDatabaseResourceViewModelsMock.mockResolvedValue({
+      items: [proxyVM],
+      pageInfo: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    getDatabasePostureCountsMock.mockResolvedValue({
+      clusters: 0,
+      instances: 0,
+      proxies: 1,
+      total: 1,
+    });
+    mockFleetHealth.mockResolvedValue({
+      generatedAt: "2026-12-25T00:00:00Z",
+      counts: {
+        total: 0,
+        gradeA: 0,
+        gradeB: 0,
+        gradeC: 0,
+        gradeD: 0,
+        gradeF: 0,
+        unscored: 0,
+      },
+      items: [],
+    });
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/databases?q=GatewayX&environmentId=1"]}>
+            <AppNavigationProvider>
+              <DatabasesPage />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("GatewayX")).toBeInTheDocument();
+    expect(screen.getByTestId("databases-health-filter-all")).toHaveTextContent(
+      "All (1)",
+    );
+  });
+
+  it("v1.22.1 P2 #10: resets auto-scroll guard on returning to bare diagnostics URL so navigating back to ?tab=health scrolls again while preserving manual tab-click guard", async () => {
+    const user = userEvent.setup();
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+
+    function NavHelpers() {
+      const navigate = useNavigate();
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="nav-to-bare"
+            onClick={() => navigate("/databases/102/diagnostics")}
+          >
+            Bare
+          </button>
+          <button
+            type="button"
+            data-testid="nav-back"
+            onClick={() => navigate(-1)}
+          >
+            Back
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      mockOverview.mockResolvedValue(buildOverview({ resourceId: 102 }));
+      mockHealthProfile.mockResolvedValue(buildHealthProfile({ resourceId: 102 }));
+
+      render(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <MemoryRouter
+              initialEntries={["/databases/102/diagnostics?tab=health"]}
+            >
+              <NavHelpers />
+              <Routes>
+                <Route
+                  path="/databases/:id/diagnostics"
+                  element={<DatabaseDiagnosticsPage />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+
+      expect(
+        await screen.findByTestId("db-diag-tabpanel-health"),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(1));
+
+      // Navigate to bare URL -> clears lastAutoScrolledKeyRef
+      await user.click(screen.getByTestId("nav-to-bare"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-deadlocks")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      // Navigate Back to ?tab=health -> MUST scroll a second time!
+      await user.click(screen.getByTestId("nav-back"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-health")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(2));
+
+      // Manual in-page tab clicks (Deadlocks -> Health) still MUST NOT scroll jump
+      await user.click(screen.getByTestId("db-diag-tab-deadlocks"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-deadlocks")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      await user.click(screen.getByTestId("db-diag-tab-health"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-health")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      expect(scrollSpy).toHaveBeenCalledTimes(2);
     } finally {
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     }

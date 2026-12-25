@@ -190,11 +190,74 @@ export function resolveHealthCapabilityDescription(
   return trimmed;
 }
 
+const KNOWN_DIMENSION_CLEAN_SUMMARY_MAP: Readonly<Record<string, string>> = {
+  "Schema checks passed with no primary-key or auto-increment issues.":
+    "dimensions.summaries.clean.schema_design",
+  "Index hygiene checks passed with no unused or redundant indexes.":
+    "dimensions.summaries.clean.index_hygiene",
+  "Table size and bloat checks are within configured thresholds.":
+    "dimensions.summaries.clean.storage_bloat",
+  "Projected storage runway is within configured capacity limits.":
+    "dimensions.summaries.clean.capacity_runway",
+  "Runtime locks, replication, and transaction health are stable.":
+    "dimensions.summaries.clean.runtime_stability",
+};
+
+const CANONICAL_DIMENSION_FINDINGS_RE =
+  /^(\d+)\s+actionable finding\(s\) reducing dimension score by (\d+)\.$/;
+
+const AUTO_INC_EXACT_PAIR_RE = /\((\d+)\s*\/\s*(\d+)\)\.?$/;
+
+function extractAutoIncExactPair(
+  summary: string | null | undefined,
+): { current: string; max: string } | null {
+  const trimmed = (summary ?? "").trim();
+  if (!trimmed) return null;
+  const match = trimmed.match(AUTO_INC_EXACT_PAIR_RE);
+  if (!match?.[1] || !match[2]) return null;
+  return { current: match[1], max: match[2] };
+}
+
+function formatExactIntegerDigits(digits: string): string {
+  try {
+    return BigInt(digits).toLocaleString();
+  } catch {
+    return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  }
+}
+
 export function resolveHealthDimensionSummary(
   dim: DBHealthDimensionScore,
-  findingCount: number,
   t: HealthProfileTranslator,
 ): string {
+  const trimmed = (dim.summary ?? "").trim();
+
+  const findingsMatch = trimmed.match(CANONICAL_DIMENSION_FINDINGS_RE);
+  if (findingsMatch?.[1] && findingsMatch[2]) {
+    return t("dimensions.summaries.findings", {
+      count: Number(findingsMatch[1]),
+      deduction: Number(findingsMatch[2]),
+    });
+  }
+
+  const cleanKey = KNOWN_DIMENSION_CLEAN_SUMMARY_MAP[trimmed];
+  if (cleanKey && t.has(cleanKey)) {
+    return t(cleanKey);
+  }
+
+  if (
+    trimmed === "Required telemetry checks were unavailable or unsupported."
+  ) {
+    if (dim.status === "permission_denied") {
+      return t("dimensions.summaries.permissionDenied");
+    }
+    return t("dimensions.summaries.unavailable");
+  }
+
+  if (trimmed.length > 0) {
+    return dim.summary;
+  }
+
   if (dim.status === "permission_denied") {
     return t("dimensions.summaries.permissionDenied");
   }
@@ -205,20 +268,14 @@ export function resolveHealthDimensionSummary(
   ) {
     return t("dimensions.summaries.unavailable");
   }
-  if (findingCount > 0) {
-    return t("dimensions.summaries.findings", {
-      count: findingCount,
-      deduction: dim.deduction,
-    });
-  }
   if (dim.deduction > 0) {
     return t("dimensions.summaries.deducted", {
       deduction: dim.deduction,
     });
   }
-  const cleanKey = `dimensions.summaries.clean.${dim.key}`;
-  if (t.has(cleanKey)) {
-    return t(cleanKey);
+  const fallbackCleanKey = `dimensions.summaries.clean.${dim.key}`;
+  if (t.has(fallbackCleanKey)) {
+    return t(fallbackCleanKey);
   }
   return dim.summary;
 }
@@ -335,13 +392,27 @@ export function resolveHealthFindingSummary(
         columnType &&
         t.has("findings.codes.auto_increment_saturation.summary")
       ) {
-        return t("findings.codes.auto_increment_saturation.summary", {
-          object: objectRef,
-          columnType,
-          pct: pct.toFixed(2),
-          current: current.toLocaleString(),
-          max: max.toLocaleString(),
-        });
+        let currentFormatted: string | null = null;
+        let maxFormatted: string | null = null;
+        if (Number.isSafeInteger(current) && Number.isSafeInteger(max)) {
+          currentFormatted = current.toLocaleString();
+          maxFormatted = max.toLocaleString();
+        } else {
+          const exactPair = extractAutoIncExactPair(finding.summary);
+          if (exactPair) {
+            currentFormatted = formatExactIntegerDigits(exactPair.current);
+            maxFormatted = formatExactIntegerDigits(exactPair.max);
+          }
+        }
+        if (currentFormatted !== null && maxFormatted !== null) {
+          return t("findings.codes.auto_increment_saturation.summary", {
+            object: objectRef,
+            columnType,
+            pct: pct.toFixed(2),
+            current: currentFormatted,
+            max: maxFormatted,
+          });
+        }
       }
       return finding.summary;
     }
@@ -403,6 +474,8 @@ export function resolveHealthFindingSummary(
         stalePct !== null &&
         modifyCount !== null &&
         rowCount !== null &&
+        Number.isSafeInteger(modifyCount) &&
+        Number.isSafeInteger(rowCount) &&
         t.has("findings.codes.tidb_stale_stats.summary")
       ) {
         return t("findings.codes.tidb_stale_stats.summary", {
@@ -564,6 +637,7 @@ export function formatLocalizedMetricBadge(
   key: string,
   value: unknown,
   t: HealthProfileTranslator,
+  finding?: DBHealthFinding,
 ): string | null {
   if (value === null || value === undefined) return null;
   const labelKey = `findings.metricLabels.${key}`;
@@ -592,10 +666,26 @@ export function formatLocalizedMetricBadge(
       return `${label}: ${value.toFixed(1)}%`;
     }
     if (key === "replicationLagMs" || key === "maxLockWaitMs") {
+      if (Math.abs(value) > Number.MAX_SAFE_INTEGER) return null;
       return `${label}: ${value.toLocaleString()} ms`;
     }
     if (key === "daysUntilThreshold") {
+      if (Math.abs(value) > Number.MAX_SAFE_INTEGER) return null;
       return `${label}: ${t("capacity.runwayDays", { days: value })}`;
+    }
+    if (Math.abs(value) > Number.MAX_SAFE_INTEGER) {
+      if (
+        finding?.code === "auto_increment_saturation" &&
+        (key === "currentValue" || key === "maxValue")
+      ) {
+        const exactPair = extractAutoIncExactPair(finding.summary);
+        if (exactPair) {
+          const exactDigits =
+            key === "currentValue" ? exactPair.current : exactPair.max;
+          return `${label}: ${formatExactIntegerDigits(exactDigits)}`;
+        }
+      }
+      return null;
     }
     return `${label}: ${value.toLocaleString()}`;
   }
