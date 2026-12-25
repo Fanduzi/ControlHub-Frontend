@@ -11701,6 +11701,7 @@
       "check_panic": "该检查项发生内部异常，已按未知状态保守上报。",
       "check_unavailable": "该检查项的数据源暂不可用。",
       "target_eval_unavailable": "阶段预检期间无法获取该目标的预检评估结果。",
+      "target_restricted": "目标数据库不在当前权限范围内，详细信息已脱敏隐藏。",
       "unknownFallback": "预检返回了未识别的检查状态码。"
     },
     "metricLabels": {

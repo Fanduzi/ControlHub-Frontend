@@ -11701,6 +11701,7 @@
       "check_panic": "Check encountered an internal error and was reported as unknown.",
       "check_unavailable": "Check data source is temporarily unavailable.",
       "target_eval_unavailable": "Target pre-flight evaluation was unavailable during rollout stage check.",
+      "target_restricted": "Target database is outside your live access scope; details are redacted.",
       "unknownFallback": "Pre-flight check returned an unrecognized status code."
     },
     "metricLabels": {
