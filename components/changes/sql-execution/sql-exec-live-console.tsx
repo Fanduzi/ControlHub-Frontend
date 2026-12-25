@@ -54,6 +54,7 @@ import { SqlExecReconcileModal } from "./sql-exec-reconcile-modal";
 import { SqlExecRollbackPanel } from "./sql-exec-rollback-panel";
 import {
   buildThrottleUpdatePayload,
+  resolveThrottleBatchBounds,
   SqlExecRecoveryCoordsCard,
   SqlExecStepsList,
   SqlExecThrottleCard,
@@ -313,6 +314,11 @@ export function SqlExecLiveConsole({
     }
   }
 
+  const throttleBatchBounds = resolveThrottleBatchBounds(
+    execution?.executionMode,
+    activePlan?.bounds.archiveOptions,
+  );
+
   async function handleThrottleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canMutate || !execution || controlBusy) return;
@@ -327,9 +333,18 @@ export function SqlExecLiveConsole({
         maxLagMs: liveMaxLagMs,
       },
       lagCheckRequired,
+      execution.executionMode,
+      activePlan?.bounds.archiveOptions,
     );
     if (!built.ok) {
-      setConsoleError(t(built.errorKey));
+      setConsoleError(
+        built.errorKey === "throttleValidationError"
+          ? t(built.errorKey, {
+              min: throttleBatchBounds.minBatch,
+              max: throttleBatchBounds.maxBatch,
+            })
+          : t(built.errorKey),
+      );
       return;
     }
 
@@ -441,6 +456,16 @@ export function SqlExecLiveConsole({
   const orphan = execution?.recoveryCoords?.orphanGuidance ?? null;
   const coords = execution?.recoveryCoords ?? null;
   const isPgRepackExecution = execution?.executionMode === "pg_repack";
+  const isGhostOrphanCleanupExecution =
+    execution?.executionMode === "ghost_orphan_cleanup";
+  const canPauseExecution =
+    !isPgRepackExecution &&
+    !isGhostOrphanCleanupExecution &&
+    (execution?.status === "queued" || execution?.status === "running");
+  const canResumeExecution =
+    !isPgRepackExecution && execution?.status === "paused";
+  const canThrottleExecution =
+    !isPgRepackExecution && !isGhostOrphanCleanupExecution;
   const livePgRepackVersion = isPgRepackExecution
     ? (execution?.runnerToolVersion?.trim() || null)
     : null;
@@ -934,6 +959,13 @@ export function SqlExecLiveConsole({
                 {t("unknownBannerTitle")}
               </p>
               <p>{t("unknownBannerDescription")}</p>
+              <p
+                data-testid="sql-exec-unknown-cluster-lock-notice"
+                className="flex items-start gap-1.5 rounded border border-rose-600/40 bg-rose-600/10 px-2.5 py-1.5 font-medium"
+              >
+                <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>{t("unknownClusterLockHeldWarning")}</span>
+              </p>
               {orphan ? (
                 <div
                   data-testid="sql-exec-orphan-guidance"
@@ -999,9 +1031,7 @@ export function SqlExecLiveConsole({
                 {t("controlsTitle")}
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                {!isPgRepackExecution &&
-                (execution.status === "queued" ||
-                  execution.status === "running") ? (
+                {canPauseExecution ? (
                   <Button
                     type="button"
                     size="sm"
@@ -1014,7 +1044,7 @@ export function SqlExecLiveConsole({
                     {t("pauseButton")}
                   </Button>
                 ) : null}
-                {!isPgRepackExecution && execution.status === "paused" ? (
+                {canResumeExecution ? (
                   <Button
                     type="button"
                     size="sm"
@@ -1040,8 +1070,9 @@ export function SqlExecLiveConsole({
                 </Button>
               </div>
 
-              {!isPgRepackExecution ? (
+              {canThrottleExecution ? (
                 <form
+                  noValidate
                   onSubmit={(e) => void handleThrottleSubmit(e)}
                   className="space-y-2 border-t border-border pt-2.5"
                 >
@@ -1053,8 +1084,8 @@ export function SqlExecLiveConsole({
                       aria-label={t("batchSizeLabel")}
                       data-testid="sql-exec-throttle-batch-input"
                       type="number"
-                      min={100}
-                      max={5000}
+                      min={throttleBatchBounds.minBatch}
+                      max={throttleBatchBounds.maxBatch}
                       value={throttleBatchSize}
                       onChange={(e) =>
                         setThrottleDraft((prev) => ({

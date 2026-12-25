@@ -53,8 +53,10 @@ import {
 import type { ChangeRiskLevel } from "@/types/change";
 import type { Resource } from "@/types/resource";
 import {
-  getCompatibleModesForEngine,
+  getRolloutCompatibleModesForEngine,
+  isRolloutCompatibleMode,
   isSupportedDBExecEngine,
+  SQL_ROLLOUT_COMPATIBLE_MODES,
   type DBExecCredential,
   type ScopedDBExecCredential,
   type SQLExecMode,
@@ -68,16 +70,7 @@ import type {
   SQLRolloutStageMode,
 } from "@/types/v110-gitops-rollouts";
 
-const EXECUTION_MODES: readonly SQLExecMode[] = [
-  "dml_single_tx",
-  "dml_batched",
-  "mysql_instant",
-  "mysql_inplace",
-  "mysql_ghost",
-  "tidb_native_ddl",
-  "pg_safe_ddl",
-  "pg_repack",
-];
+const EXECUTION_MODES: readonly SQLExecMode[] = SQL_ROLLOUT_COMPATIBLE_MODES;
 
 type DraftTarget = {
   targetResourceId: string;
@@ -350,7 +343,8 @@ export function SqlRolloutsConsole() {
             tg.targetResourceId < 1 ||
             !tg.databaseName ||
             !Number.isInteger(tg.execCredentialId) ||
-            tg.execCredentialId < 1,
+            tg.execCredentialId < 1 ||
+            !isRolloutCompatibleMode(tg.executionMode),
         )
       ) {
         setPipelineFormError(t("validation.targetFieldsRequired", { index: i + 1 }));
@@ -1007,12 +1001,22 @@ export function SqlRolloutsConsole() {
 
                   {stage.targets.map((tg, tIdx) => {
                     const selectedResNum = Number(tg.targetResourceId);
+                    const hasRolloutModes = (
+                      c: DBExecCredential | ScopedDBExecCredential,
+                    ) =>
+                      c.allowedModes.length === 0 ||
+                      c.allowedModes.some(isRolloutCompatibleMode);
                     const filteredCreds =
                       Number.isInteger(selectedResNum) && selectedResNum > 0
                         ? execCredentials.filter(
-                            (c) => c.enabled && c.resourceId === selectedResNum,
+                            (c) =>
+                              c.enabled &&
+                              c.resourceId === selectedResNum &&
+                              hasRolloutModes(c),
                           )
-                        : execCredentials.filter((c) => c.enabled);
+                        : execCredentials.filter(
+                            (c) => c.enabled && hasRolloutModes(c),
+                          );
                     const selectedCred = filteredCreds.find(
                       (c) => String(c.id) === tg.execCredentialId,
                     );
@@ -1022,11 +1026,14 @@ export function SqlRolloutsConsole() {
                     const resEngine = (selectedRes?.resourceSubtype ?? "")
                       .trim()
                       .toLowerCase();
+                    const credRolloutModes = selectedCred?.allowedModes?.filter(
+                      isRolloutCompatibleMode,
+                    );
                     const allowedModes: readonly SQLExecMode[] =
-                      selectedCred?.allowedModes?.length
-                        ? selectedCred.allowedModes
+                      credRolloutModes?.length
+                        ? credRolloutModes
                         : isSupportedDBExecEngine(resEngine)
-                          ? getCompatibleModesForEngine(resEngine)
+                          ? getRolloutCompatibleModesForEngine(resEngine)
                           : EXECUTION_MODES;
 
                     return (
@@ -1043,12 +1050,33 @@ export function SqlRolloutsConsole() {
                                 const nextResId = e.target.value;
                                 const nextResNum = Number(nextResId);
                                 const matchingCreds = execCredentials.filter(
-                                  (c) => c.enabled && c.resourceId === nextResNum,
+                                  (c) =>
+                                    c.enabled &&
+                                    c.resourceId === nextResNum &&
+                                    hasRolloutModes(c),
                                 );
                                 const nextCred = matchingCreds[0];
+                                const nextCredModes = (
+                                  nextCred?.allowedModes ?? []
+                                ).filter(isRolloutCompatibleMode);
+                                const nextRes = Number.isInteger(nextResNum)
+                                  ? resourceNameMap.get(nextResNum)
+                                  : undefined;
+                                const nextResEngine = (
+                                  nextRes?.resourceSubtype ?? ""
+                                )
+                                  .trim()
+                                  .toLowerCase();
                                 const nextMode =
-                                  nextCred?.allowedModes?.[0] ??
-                                  tg.executionMode;
+                                  nextCredModes[0] ??
+                                  (isSupportedDBExecEngine(nextResEngine)
+                                    ? getRolloutCompatibleModesForEngine(
+                                        nextResEngine,
+                                      )[0]
+                                    : undefined) ??
+                                  (isRolloutCompatibleMode(tg.executionMode)
+                                    ? tg.executionMode
+                                    : EXECUTION_MODES[0]!);
                                 setDraftStages((prev) =>
                                   prev.map((s, i) =>
                                     i === sIdx
@@ -1169,6 +1197,9 @@ export function SqlRolloutsConsole() {
                                 const picked = filteredCreds.find(
                                   (c) => String(c.id) === nextCredId,
                                 );
+                                const pickedModes = (
+                                  picked?.allowedModes ?? []
+                                ).filter(isRolloutCompatibleMode);
                                 setDraftStages((prev) =>
                                   prev.map((s, i) =>
                                     i === sIdx
@@ -1180,12 +1211,17 @@ export function SqlRolloutsConsole() {
                                                   ...tItem,
                                                   execCredentialId: nextCredId,
                                                   executionMode:
-                                                    picked?.allowedModes?.length &&
-                                                    !picked.allowedModes.includes(
+                                                    pickedModes.length > 0 &&
+                                                    !pickedModes.includes(
                                                       tItem.executionMode,
                                                     )
-                                                      ? picked.allowedModes[0]!
-                                                      : tItem.executionMode,
+                                                      ? pickedModes[0]!
+                                                      : isRolloutCompatibleMode(
+                                                            tItem.executionMode,
+                                                          )
+                                                        ? tItem.executionMode
+                                                        : (pickedModes[0] ??
+                                                          EXECUTION_MODES[0]!),
                                                 }
                                               : tItem,
                                           ),
@@ -1234,7 +1270,11 @@ export function SqlRolloutsConsole() {
                           <label className="block min-w-0 flex-1 space-y-1 text-[11px] font-medium">
                             <span>{t("targetModeLabel")}</span>
                             <select
-                              value={tg.executionMode}
+                              value={
+                                allowedModes.includes(tg.executionMode)
+                                  ? tg.executionMode
+                                  : allowedModes[0]!
+                              }
                               onChange={(e) =>
                                 setDraftStages((prev) =>
                                   prev.map((s, i) =>

@@ -11,12 +11,15 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertOctagon,
   AlertTriangle,
   ArrowLeft,
   ExternalLink,
+  Lock,
   RefreshCw,
   Settings,
   Shield,
+  ShieldCheck,
 } from "lucide-react";
 import { useParams, useSearchParams } from "react-router";
 import { useLocale, useTranslations } from "use-intl";
@@ -41,6 +44,7 @@ import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
 import {
   dbDiagnosticsQueryKeys,
+  getDBClusterMaintenanceLock,
   getDatabaseDiagnosticsOverview,
   getDatabaseHealthProfile,
   getDatabaseWorkload,
@@ -74,6 +78,7 @@ import {
   DBDiagInsightsTabs,
   type DBDiagInsightsTabId,
 } from "./db-diag-insights-tabs";
+import type { DBMaintenancePrefillState } from "./db-diag-maintenance-tab";
 import { DBDiagLocksPanel } from "./db-diag-locks-panel";
 import { DBDiagRemediationModal } from "./db-diag-remediation-modal";
 import { DBDiagReplicationPanel } from "./db-diag-replication-panel";
@@ -130,7 +135,7 @@ const VALID_DIAG_TABS: readonly DBDiagInsightsTabId[] = [
   "workload",
   "deadlocks",
   "slowDigests",
-  "pgMaintenance",
+  "maintenance",
   "history",
   "remediations",
 ];
@@ -139,14 +144,27 @@ function parseDiagnosticsSearchParams(params: URLSearchParams): {
   tab: DBDiagInsightsTabId;
   explicitTab: DBDiagInsightsTabId | null;
   workload: DBWorkloadFilterState;
+  maintenancePrefill: DBMaintenancePrefillState;
 } {
   const rawTab = (params.get("tab") ?? "").trim();
+  const normalizedTab = rawTab === "pgMaintenance" ? "maintenance" : rawTab;
   const explicitTab: DBDiagInsightsTabId | null = VALID_DIAG_TABS.includes(
-    rawTab as DBDiagInsightsTabId,
+    normalizedTab as DBDiagInsightsTabId,
   )
-    ? (rawTab as DBDiagInsightsTabId)
+    ? (normalizedTab as DBDiagInsightsTabId)
     : null;
   const tab: DBDiagInsightsTabId = explicitTab ?? "deadlocks";
+
+  const rawAction = (params.get("action") ?? "").trim();
+  const maintenanceAction: "archive" | "ghost_cleanup" | null =
+    rawAction === "archive" || rawAction === "ghost_cleanup"
+      ? rawAction
+      : null;
+  const maintenanceDatabase = (params.get("database") ?? "")
+    .trim()
+    .slice(0, 128);
+  const maintenanceSchema = (params.get("schema") ?? "").trim().slice(0, 128);
+  const maintenanceTable = (params.get("table") ?? "").trim().slice(0, 128);
 
   const rawFrom = (params.get("from") ?? "").trim();
   const rawTo = (params.get("to") ?? "").trim();
@@ -192,6 +210,12 @@ function parseDiagnosticsSearchParams(params: URLSearchParams): {
       metric,
       table,
     },
+    maintenancePrefill: {
+      action: maintenanceAction,
+      database: maintenanceDatabase,
+      schema: maintenanceSchema,
+      table: maintenanceTable,
+    },
   };
 }
 
@@ -234,6 +258,7 @@ function buildCapabilityEntries(
 
 export function DatabaseDiagnosticsPage() {
   const t = useTranslations("dbDiagnostics");
+  const tModes = useTranslations("sqlExecution.modes");
   const tNav = useTranslations("navigation");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
@@ -390,6 +415,24 @@ export function DatabaseDiagnosticsPage() {
   const overview = overviewQuery.data;
   const confirmedTargetGeneration =
     !overviewQuery.isError && overview ? overview.targetGeneration : null;
+
+  // Target-scoped Cluster Maintenance Lock query (guarded against stale target switches).
+  const maintenanceLockQuery = useQuery({
+    queryKey: dbDiagnosticsQueryKeys.maintenanceLock(validId ? resourceId : 0),
+    enabled: validId && Boolean(overview) && !overviewQuery.isError,
+    queryFn: async ({ signal }) =>
+      (await getDBClusterMaintenanceLock(resourceId, { signal })) ?? null,
+    retry: false,
+  });
+
+  const clusterMaintenanceLock =
+    !overviewQuery.isError &&
+    overview &&
+    !maintenanceLockQuery.isError &&
+    maintenanceLockQuery.data &&
+    maintenanceLockQuery.data.resourceId === resourceId
+      ? maintenanceLockQuery.data
+      : null;
 
   useEffect(() => {
     if (!parsedUrlState.explicitTab) {
@@ -661,6 +704,7 @@ export function DatabaseDiagnosticsPage() {
               onClick={() => {
                 setRemediationState(null);
                 void overviewQuery.refetch();
+                void maintenanceLockQuery.refetch();
               }}
             >
               <RefreshCw
@@ -888,6 +932,101 @@ export function DatabaseDiagnosticsPage() {
                     ? t("remediationReadyBadge")
                     : t("remediationUnavailableBadge")}
                 </Badge>
+                {maintenanceLockQuery.isError ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="db-diag-cluster-lock-badge"
+                      data-lock-state="unavailable"
+                      onClick={() => {
+                        handleTabChange("maintenance");
+                        insightsRef.current?.scrollIntoView?.({
+                          behavior: "smooth",
+                          block: "start",
+                        });
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-500/55 bg-amber-500/12 px-2 py-0.5 text-xs font-medium text-amber-900 transition-opacity hover:opacity-85 dark:text-amber-200"
+                    >
+                      <AlertTriangle className="size-3 shrink-0" aria-hidden />
+                      <span>
+                        {t("maintenance.clusterLock.badges.unavailable")}
+                      </span>
+                    </button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      data-testid="db-diag-cluster-lock-badge-retry"
+                      disabled={maintenanceLockQuery.isFetching}
+                      onClick={() => void maintenanceLockQuery.refetch()}
+                    >
+                      <RefreshCw
+                        className={`mr-1 size-3 ${maintenanceLockQuery.isFetching ? "animate-spin" : ""}`}
+                        aria-hidden
+                      />
+                      {t("maintenance.clusterLock.retry")}
+                    </Button>
+                  </div>
+                ) : clusterMaintenanceLock ? (() => {
+                  const lock = clusterMaintenanceLock.locked
+                    ? clusterMaintenanceLock.lock
+                    : null;
+                  const lockState: "unlocked" | "active" | "unknown_held" = !lock
+                    ? "unlocked"
+                    : lock.lockState === "unknown_held"
+                      ? "unknown_held"
+                      : "active";
+                  const modeLabel =
+                    lock?.executionMode
+                      ? tModes.has(lock.executionMode)
+                        ? tModes(lock.executionMode)
+                        : lock.executionMode
+                      : null;
+                  const tone =
+                    lockState === "unknown_held"
+                      ? "border-rose-600/55 bg-rose-600/12 text-rose-800 dark:text-rose-200"
+                      : lockState === "active"
+                        ? "border-violet-500/45 bg-violet-500/12 text-violet-800 dark:text-violet-200"
+                        : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300";
+                  return (
+                    <button
+                      type="button"
+                      data-testid="db-diag-cluster-lock-badge"
+                      data-lock-state={lockState}
+                      onClick={() => {
+                        handleTabChange("maintenance");
+                        insightsRef.current?.scrollIntoView?.({
+                          behavior: "smooth",
+                          block: "start",
+                        });
+                      }}
+                      className={`inline-flex cursor-pointer items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium transition-opacity hover:opacity-85 ${tone}`}
+                    >
+                      {lockState === "unknown_held" ? (
+                        <AlertOctagon className="size-3 shrink-0" aria-hidden />
+                      ) : lockState === "active" ? (
+                        <Lock className="size-3 shrink-0" aria-hidden />
+                      ) : (
+                        <ShieldCheck className="size-3 shrink-0" aria-hidden />
+                      )}
+                      <span>
+                        {t(`maintenance.clusterLock.badges.${lockState}`)}
+                      </span>
+                      {lockState === "active" && lock ? (
+                        lock.holderRestricted ? (
+                          <span className="text-[11px] opacity-85">
+                            · {t("maintenance.clusterLock.holderRestrictedShort")}
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[11px] opacity-90">
+                            {lock.holderChangeKey ? `· ${lock.holderChangeKey}` : ""}
+                            {modeLabel ? ` (${modeLabel})` : ""}
+                          </span>
+                        )
+                      ) : null}
+                    </button>
+                  );
+                })() : null}
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                 <Badge variant="outline" className="font-mono">
@@ -984,8 +1123,11 @@ export function DatabaseDiagnosticsPage() {
               onTabChange={handleTabChange}
               workloadFilters={parsedUrlState.workload}
               onWorkloadFiltersChange={handleWorkloadFiltersChange}
+              maintenancePrefill={parsedUrlState.maintenancePrefill}
+              maintenanceLock={clusterMaintenanceLock}
               canDraftIndex={canSoftCancel}
               canHardTerminate={canHardTerminate}
+              isAdmin={isAdmin}
               environmentTier={tierQuery.data ?? null}
               onTargetGenerationChanged={handleTargetGenerationChanged}
               onRemediate={(targetSession, mode) =>

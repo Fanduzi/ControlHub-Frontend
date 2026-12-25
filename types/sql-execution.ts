@@ -20,6 +20,8 @@ export const SQL_EXEC_MODES = [
   "tidb_native_ddl",
   "pg_safe_ddl",
   "pg_repack",
+  "throttled_archive",
+  "ghost_orphan_cleanup",
 ] as const;
 export type SQLExecMode = (typeof SQL_EXEC_MODES)[number];
 
@@ -34,16 +36,42 @@ export function getCompatibleModesForEngine(
         "mysql_instant",
         "mysql_inplace",
         "mysql_ghost",
+        "throttled_archive",
+        "ghost_orphan_cleanup",
       ];
     case "tidb":
-      return ["dml_single_tx", "dml_batched", "tidb_native_ddl"];
+      return [
+        "dml_single_tx",
+        "dml_batched",
+        "tidb_native_ddl",
+        "throttled_archive",
+      ];
     case "postgresql":
-      return ["dml_single_tx", "dml_batched", "pg_safe_ddl", "pg_repack"];
+      return [
+        "dml_single_tx",
+        "dml_batched",
+        "pg_safe_ddl",
+        "pg_repack",
+        "throttled_archive",
+      ];
   }
 }
 
 export function isDmlExecutionMode(mode: SQLExecMode): boolean {
   return mode === "dml_single_tx" || mode === "dml_batched";
+}
+
+export function isRolloutCompatibleMode(mode: SQLExecMode): boolean {
+  return mode !== "throttled_archive" && mode !== "ghost_orphan_cleanup";
+}
+
+export const SQL_ROLLOUT_COMPATIBLE_MODES: readonly SQLExecMode[] =
+  SQL_EXEC_MODES.filter(isRolloutCompatibleMode);
+
+export function getRolloutCompatibleModesForEngine(
+  engine: DBExecEngine,
+): readonly SQLExecMode[] {
+  return getCompatibleModesForEngine(engine).filter(isRolloutCompatibleMode);
 }
 
 export const SQL_EXEC_STATUSES = [
@@ -187,6 +215,64 @@ export type SQLExecPGRepackBounds = {
   noKillBackend: boolean;
 };
 
+export type SQLExecArchiveAction = "purge" | "copy_then_delete";
+
+export type SQLExecArchiveOptionsInput = {
+  archiveAction: SQLExecArchiveAction;
+  archiveTargetTable?: string;
+  tableName: string;
+  wherePredicate: string;
+  minBatchSize?: number;
+  maxBatchSize?: number;
+  targetBatchLatencyMs?: number;
+  maxThreadsRunning?: number;
+};
+
+export type SQLExecArchivePlanBounds = {
+  archiveAction: SQLExecArchiveAction;
+  archiveTargetTable?: string;
+  tableName: string;
+  pkColumn: string;
+  estimatedRows: number;
+  indexUsed: string | null;
+  minBatchSize: number;
+  maxBatchSize: number;
+  targetBatchLatencyMs: number;
+  maxThreadsRunning: number;
+};
+
+export type SQLExecGhostOrphanTableRef = {
+  databaseName: string;
+  tableName: string;
+};
+
+export type SQLExecGhostOrphanCleanupOptionsInput = {
+  tables: SQLExecGhostOrphanTableRef[];
+  minCooldownHours?: number;
+  drainLargeTables?: boolean;
+  drainBatchSize?: number;
+  drainSleepMs?: number;
+};
+
+export type SQLExecGhostOrphanCleanupPlanTable = {
+  databaseName: string;
+  tableName: string;
+  baseTableName: string;
+  suffix: "gho" | "ghc" | "del";
+  sizeBytes: number;
+  estimatedRows: number;
+  requiresPreDrain: boolean;
+};
+
+export type SQLExecGhostOrphanCleanupPlanBounds = {
+  tables: SQLExecGhostOrphanCleanupPlanTable[];
+  minCooldownHours: number;
+  drainLargeTables: boolean;
+  drainBatchSize: number;
+  drainSleepMs: number;
+  totalReclaimableBytes: number;
+};
+
 export type SQLExecPlanBounds = {
   maxAffectedRows: number;
   statementTimeoutSec: number;
@@ -203,6 +289,8 @@ export type SQLExecPlanBounds = {
   enableLocalRollback?: boolean;
   rollbackTtlHours?: number;
   pgRepackOptions?: SQLExecPGRepackBounds;
+  archiveOptions?: SQLExecArchivePlanBounds;
+  ghostOrphanCleanupOptions?: SQLExecGhostOrphanCleanupPlanBounds;
 };
 
 export type SQLExecPlanStep = {
@@ -225,7 +313,15 @@ export type SQLExecPlanStep = {
   lockClause?: string;
   ghostAlterClause?: string;
   lockSelectSql?: string;
+  copySqlTemplate?: string;
   applySqlTemplate?: string;
+  archiveAction?: SQLExecArchiveAction;
+  archiveTargetTable?: string;
+  baseTableName?: string;
+  orphanSuffix?: "gho" | "ghc" | "del";
+  estimatedRows?: number;
+  sizeBytes?: number;
+  requiresPreDrain?: boolean;
   renderedSql: string;
 };
 
@@ -302,6 +398,8 @@ export type ChangeSQLExecutionPlanCreateRequest = {
   allowOnMaster?: boolean;
   criticalLoad?: string;
   pgRepackOptions?: SQLExecPGRepackOptions;
+  archiveOptions?: SQLExecArchiveOptionsInput;
+  ghostOrphanCleanupOptions?: SQLExecGhostOrphanCleanupOptionsInput;
 };
 
 export type ChangeSQLExecutionPlanListResponse = {
@@ -388,6 +486,25 @@ export type SQLExecRecoveryCoords = {
   capturedAtUtc?: string;
 };
 
+export type SQLExecAimdAction = "increase" | "decrease" | "hold";
+
+export const SQL_EXEC_THROTTLE_REASONS = [
+  "replica_lag",
+  "threads_running",
+  "batch_latency",
+  "lag_hold",
+  "manual_override",
+  "healthy_recovery",
+  "change_freeze_active",
+  "control_plane_poll_failed",
+  "paused_by_operator",
+  "cancelled_by_operator",
+  "replica_lag_unavailable",
+  "replica_lag_unmeasured",
+  "replica_lag_exceeded",
+] as const;
+export type SQLExecThrottleReason = (typeof SQL_EXEC_THROTTLE_REASONS)[number];
+
 export type SQLExecThrottleState = {
   batchNo: number;
   rowsProcessed: number;
@@ -396,8 +513,16 @@ export type SQLExecThrottleState = {
   maxLagMs: number;
   observedLagMs?: number | null;
   throttled: boolean;
-  throttleReason?: string;
+  throttleReason?: SQLExecThrottleReason;
   updatedAtUtc?: string;
+  batchDurationMs?: number;
+  threadsRunning?: number | null;
+  maxThreadsRunning?: number;
+  aimdAction?: SQLExecAimdAction;
+  rowsArchived?: number;
+  rowsDeleted?: number;
+  estimatedTotalRows?: number;
+  etaSeconds?: number | null;
 };
 
 export type ChangeSQLExecutionStep = {

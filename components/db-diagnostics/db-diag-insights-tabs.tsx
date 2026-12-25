@@ -27,14 +27,17 @@ import {
 } from "@/services/db-diagnostics";
 import {
   isPostgresDiagEngine,
+  type DBClusterMaintenanceLockResponse,
   type DBDiagOverviewResponse,
   type DBDiagSessionItem,
 } from "@/types/db-diagnostics";
+import { DBClusterMaintenanceLockBanner } from "./db-cluster-lock-banner";
 import {
   DBDiagCapabilityBadge,
   remediationStatusToneClass,
 } from "./db-diag-badges";
 import { DBDiagHistoryTab } from "./db-diag-history-tab";
+import type { DBMaintenancePrefillState } from "./db-diag-maintenance-tab";
 import { DBDiagSlowQueriesTab } from "./db-diag-slow-queries-tab";
 import type { DBWorkloadFilterState } from "./db-diag-workload-tab";
 
@@ -50,6 +53,18 @@ const DBDiagPGAdvisorTab = lazy(() =>
   })),
 );
 
+const DBDiagMaintenanceTab = lazy(() =>
+  import("./db-diag-maintenance-tab").then((mod) => ({
+    default: mod.DBDiagMaintenanceTab,
+  })),
+);
+
+const DBArchivePlannerSection = lazy(() =>
+  import("./db-diag-maintenance-tab").then((mod) => ({
+    default: mod.DBArchivePlannerSection,
+  })),
+);
+
 const DBDiagWorkloadTab = lazy(() =>
   import("./db-diag-workload-tab").then((mod) => ({
     default: mod.DBDiagWorkloadTab,
@@ -61,19 +76,22 @@ export type DBDiagInsightsTabId =
   | "workload"
   | "deadlocks"
   | "slowDigests"
-  | "pgMaintenance"
+  | "maintenance"
   | "history"
   | "remediations";
 
 export type DBDiagInsightsTabsProps = {
   resourceId: number;
   overview: DBDiagOverviewResponse;
-  activeTab?: DBDiagInsightsTabId;
+  activeTab?: DBDiagInsightsTabId | "pgMaintenance";
   onTabChange?: (tab: DBDiagInsightsTabId) => void;
   workloadFilters?: Partial<DBWorkloadFilterState>;
   onWorkloadFiltersChange?: (filters: DBWorkloadFilterState) => void;
+  maintenancePrefill?: DBMaintenancePrefillState;
+  maintenanceLock?: DBClusterMaintenanceLockResponse | null;
   canDraftIndex?: boolean;
   canHardTerminate?: boolean;
+  isAdmin?: boolean;
   environmentTier?: string | null;
   onRemediate?: (session: DBDiagSessionItem, mode: "soft" | "hard") => void;
   onTargetGenerationChanged?: (nextGeneration: number) => void;
@@ -86,8 +104,11 @@ export function DBDiagInsightsTabs({
   onTabChange,
   workloadFilters,
   onWorkloadFiltersChange,
+  maintenancePrefill,
+  maintenanceLock = null,
   canDraftIndex = false,
   canHardTerminate = false,
+  isAdmin = false,
   environmentTier = null,
   onRemediate,
   onTargetGenerationChanged,
@@ -103,10 +124,11 @@ export function DBDiagInsightsTabs({
   const [remediationsPage, setRemediationsPage] = useState(1);
   const pageSize = 20;
 
-  const rawActiveTab = controlledTab ?? uncontrolledTab;
-  const isPostgres = isPostgresDiagEngine(overview.engine);
+  const normalizedControlledTab: DBDiagInsightsTabId | undefined =
+    controlledTab === "pgMaintenance" ? "maintenance" : controlledTab;
   const effectiveActiveTab: DBDiagInsightsTabId =
-    !isPostgres && rawActiveTab === "pgMaintenance" ? "deadlocks" : rawActiveTab;
+    normalizedControlledTab ?? uncontrolledTab;
+  const isPostgres = isPostgresDiagEngine(overview.engine);
 
   function selectTab(nextTab: DBDiagInsightsTabId) {
     if (controlledTab === undefined) {
@@ -118,16 +140,6 @@ export function DBDiagInsightsTabs({
   useEffect(() => {
     setRemediationsPage(1);
   }, [resourceId]);
-
-  useEffect(() => {
-    if (!isPostgres && rawActiveTab === "pgMaintenance") {
-      if (controlledTab === undefined) {
-        setUncontrolledTab("deadlocks");
-      } else {
-        onTabChange?.("deadlocks");
-      }
-    }
-  }, [isPostgres, rawActiveTab, controlledTab, onTabChange]);
 
   const remediationsQuery = useQuery({
     queryKey: dbDiagnosticsQueryKeys.remediations(
@@ -145,24 +157,15 @@ export function DBDiagInsightsTabs({
     retry: false,
   });
 
-  const tabs: readonly DBDiagInsightsTabId[] = isPostgres
-    ? [
-        "health",
-        "workload",
-        "deadlocks",
-        "slowDigests",
-        "pgMaintenance",
-        "history",
-        "remediations",
-      ]
-    : [
-        "health",
-        "workload",
-        "deadlocks",
-        "slowDigests",
-        "history",
-        "remediations",
-      ];
+  const tabs: readonly DBDiagInsightsTabId[] = [
+    "health",
+    "workload",
+    "deadlocks",
+    "slowDigests",
+    "maintenance",
+    "history",
+    "remediations",
+  ];
   const { deadlocks } = overview;
 
   return (
@@ -364,28 +367,70 @@ export function DBDiagInsightsTabs({
           />
         ) : null}
 
-        {effectiveActiveTab === "pgMaintenance" && isPostgres ? (
-          <Suspense
-            fallback={
-              <div className="space-y-3" data-testid="pg-advisor-suspense">
-                <Skeleton className="h-20 w-full" />
-                <Skeleton className="h-44 w-full" />
-              </div>
-            }
-          >
-            <DBDiagPGAdvisorTab
-              key={`${resourceId}:${overview.targetGeneration}`}
-              resourceId={resourceId}
-              targetGeneration={overview.targetGeneration}
-              canCreateChange={canDraftIndex}
-              canHardTerminate={canHardTerminate}
-              environmentTier={environmentTier}
-              overviewRedactedByScope={overview.detailRedactedByScope}
-              overviewSessions={overview.locks.sessions}
-              remediationAvailable={overview.remediationAvailable}
-              onRemediate={onRemediate}
-            />
-          </Suspense>
+        {effectiveActiveTab === "maintenance" ? (
+          isPostgres ? (
+            <div className="space-y-5" data-testid="db-diag-maintenance-pg-wrap">
+              <DBClusterMaintenanceLockBanner
+                resourceId={resourceId}
+                initialData={maintenanceLock}
+              />
+              <Suspense
+                fallback={
+                  <div className="space-y-3" data-testid="pg-advisor-suspense">
+                    <Skeleton className="h-20 w-full" />
+                    <Skeleton className="h-44 w-full" />
+                  </div>
+                }
+              >
+                <DBDiagPGAdvisorTab
+                  key={`${resourceId}:${overview.targetGeneration}`}
+                  resourceId={resourceId}
+                  targetGeneration={overview.targetGeneration}
+                  canCreateChange={canDraftIndex}
+                  canHardTerminate={canHardTerminate}
+                  environmentTier={environmentTier}
+                  overviewRedactedByScope={overview.detailRedactedByScope}
+                  overviewSessions={overview.locks.sessions}
+                  remediationAvailable={overview.remediationAvailable}
+                  onRemediate={onRemediate}
+                />
+              </Suspense>
+              <Suspense
+                fallback={<Skeleton className="h-16 w-full rounded-xl" />}
+              >
+                <DBArchivePlannerSection
+                  key={`${resourceId}:pg-archive`}
+                  resourceId={resourceId}
+                  engine="postgresql"
+                  canCreateChange={canDraftIndex}
+                  isAdmin={isAdmin}
+                  prefill={maintenancePrefill}
+                  collapsible
+                  defaultOpen={maintenancePrefill?.action === "archive"}
+                />
+              </Suspense>
+            </div>
+          ) : (
+            <Suspense
+              fallback={
+                <div className="space-y-3" data-testid="maintenance-tab-suspense">
+                  <Skeleton className="h-16 w-full rounded-xl" />
+                  <Skeleton className="h-48 w-full rounded-xl" />
+                  <Skeleton className="h-44 w-full rounded-xl" />
+                </div>
+              }
+            >
+              <DBDiagMaintenanceTab
+                key={`${resourceId}:${overview.targetGeneration}`}
+                resourceId={resourceId}
+                engine={overview.engine}
+                canCreateChange={canDraftIndex}
+                isAdmin={isAdmin}
+                prefill={maintenancePrefill}
+                initialMaintenanceLock={maintenanceLock}
+              />
+            </Suspense>
+          )
         ) : null}
 
         {effectiveActiveTab === "history" ? (

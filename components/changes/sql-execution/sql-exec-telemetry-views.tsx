@@ -4,10 +4,13 @@ import { AlertTriangle } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import type {
   ChangeSQLExecutionControlRequest,
   ChangeSQLExecutionStep,
+  SQLExecAimdAction,
   SQLExecFlashbackPlanSummary,
+  SQLExecMode,
   SQLExecRecoveryCoords,
   SQLExecThrottleState,
 } from "@/types/sql-execution";
@@ -35,23 +38,59 @@ export type BuildThrottlePayloadResult =
         | "throttleNoChangesError";
     };
 
+export type ThrottleBatchBounds = {
+  minBatchSize?: number;
+  maxBatchSize?: number;
+};
+
+export function resolveThrottleBatchBounds(
+  executionMode?: SQLExecMode,
+  planBatchBounds?: ThrottleBatchBounds | null,
+): { minBatch: number; maxBatch: number } {
+  const defaultMin = executionMode === "throttled_archive" ? 10 : 100;
+  const defaultMax = executionMode === "throttled_archive" ? 10000 : 5000;
+  if (executionMode === "throttled_archive" && planBatchBounds) {
+    const minBatch =
+      typeof planBatchBounds.minBatchSize === "number" &&
+      Number.isSafeInteger(planBatchBounds.minBatchSize) &&
+      planBatchBounds.minBatchSize >= 10
+        ? planBatchBounds.minBatchSize
+        : defaultMin;
+    const maxBatch =
+      typeof planBatchBounds.maxBatchSize === "number" &&
+      Number.isSafeInteger(planBatchBounds.maxBatchSize) &&
+      planBatchBounds.maxBatchSize >= minBatch &&
+      planBatchBounds.maxBatchSize <= 10000
+        ? planBatchBounds.maxBatchSize
+        : defaultMax;
+    return { minBatch, maxBatch };
+  }
+  return { minBatch: defaultMin, maxBatch: defaultMax };
+}
+
 export function buildThrottleUpdatePayload(
   draft: ThrottleDraftValues,
   baseline: ThrottleBaselineValues,
   lagCheckRequired: boolean,
+  executionMode?: SQLExecMode,
+  planBatchBounds?: ThrottleBatchBounds | null,
 ): BuildThrottlePayloadResult {
   const payload: ChangeSQLExecutionControlRequest = {
     action: "throttle_update",
   };
   let hasAnyField = false;
+  const { minBatch, maxBatch } = resolveThrottleBatchBounds(
+    executionMode,
+    planBatchBounds,
+  );
 
   if (draft.batchSize !== undefined) {
     const raw = draft.batchSize.trim();
     const parsedBatch = raw ? Number(raw) : Number.NaN;
     if (
       !Number.isSafeInteger(parsedBatch) ||
-      parsedBatch < 100 ||
-      parsedBatch > 5000
+      parsedBatch < minBatch ||
+      parsedBatch > maxBatch
     ) {
       return { ok: false, errorKey: "throttleValidationError" };
     }
@@ -102,16 +141,63 @@ export function buildThrottleUpdatePayload(
   return { ok: true, payload };
 }
 
+const AIMD_ACTION_STYLE: Record<SQLExecAimdAction, string> = {
+  increase:
+    "border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300",
+  decrease:
+    "border-amber-500/50 bg-amber-500/12 text-amber-800 dark:text-amber-200",
+  hold: "border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-300",
+};
+
+function formatEtaSeconds(
+  seconds: number | null | undefined,
+  t: { (key: string, values?: Record<string, string | number>): string },
+): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return t("etaUnknown");
+  }
+  const whole = Math.round(seconds);
+  if (whole < 60) {
+    return t("etaSeconds", { seconds: whole });
+  }
+  const mins = Math.floor(whole / 60);
+  const remSec = whole % 60;
+  if (mins < 60) {
+    return t("etaMinutesSeconds", { minutes: mins, seconds: remSec });
+  }
+  const hours = Math.floor(mins / 60);
+  const remMin = mins % 60;
+  return t("etaHoursMinutes", { hours, minutes: remMin });
+}
+
 export function SqlExecThrottleCard({
   throttleState,
 }: {
   throttleState: SQLExecThrottleState;
 }) {
   const t = useTranslations("sqlExecution.console");
+
+  const localizedReason = (() => {
+    const raw = throttleState.throttleReason?.trim();
+    if (!raw) return null;
+    const key = `throttleReasons.${raw}`;
+    return t.has(key) ? t(key) : t("throttleReasons.unknown");
+  })();
+
+  const hasAimdTelemetry =
+    throttleState.aimdAction !== undefined ||
+    throttleState.batchDurationMs !== undefined ||
+    throttleState.threadsRunning !== undefined ||
+    throttleState.maxThreadsRunning !== undefined ||
+    throttleState.rowsArchived !== undefined ||
+    throttleState.rowsDeleted !== undefined ||
+    throttleState.estimatedTotalRows !== undefined ||
+    throttleState.etaSeconds !== undefined;
+
   return (
     <div
       data-testid="sql-exec-throttle-card"
-      className="space-y-1.5 rounded-md border border-border bg-muted/15 p-3"
+      className="space-y-2 rounded-md border border-border bg-muted/15 p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="font-semibold text-foreground">
@@ -125,9 +211,25 @@ export function SqlExecThrottleCard({
             ? t("throttledBadge")
             : t("runningNormalBadge")}
         </Badge>
-        {throttleState.throttleReason ? (
-          <span className="text-muted-foreground">
-            {throttleState.throttleReason}
+        {throttleState.aimdAction ? (
+          <Badge
+            variant="outline"
+            data-testid="sql-exec-aimd-action-badge"
+            data-aimd-action={throttleState.aimdAction}
+            className={cn(
+              "font-mono text-[10px]",
+              AIMD_ACTION_STYLE[throttleState.aimdAction],
+            )}
+          >
+            {t(`aimdActions.${throttleState.aimdAction}`)}
+          </Badge>
+        ) : null}
+        {localizedReason ? (
+          <span
+            data-testid="sql-exec-throttle-reason"
+            className="text-muted-foreground"
+          >
+            {localizedReason}
           </span>
         ) : null}
       </div>
@@ -161,6 +263,65 @@ export function SqlExecThrottleCard({
           </dt>
           <dd>{throttleState.sleepMs} ms</dd>
         </div>
+        {hasAimdTelemetry ? (
+          <>
+            {throttleState.batchDurationMs !== undefined ? (
+              <div>
+                <dt className="font-sans text-muted-foreground">
+                  {t("batchLatencyLabel")}
+                </dt>
+                <dd data-testid="sql-exec-throttle-batch-duration">
+                  {throttleState.batchDurationMs} ms
+                </dd>
+              </div>
+            ) : null}
+            {throttleState.threadsRunning !== undefined ||
+            throttleState.maxThreadsRunning !== undefined ? (
+              <div>
+                <dt className="font-sans text-muted-foreground">
+                  {t("threadsRunningLabel")}
+                </dt>
+                <dd data-testid="sql-exec-throttle-threads">
+                  {throttleState.threadsRunning !== undefined &&
+                  throttleState.threadsRunning !== null
+                    ? throttleState.threadsRunning
+                    : "—"}
+                  {throttleState.maxThreadsRunning !== undefined
+                    ? ` / ${throttleState.maxThreadsRunning}`
+                    : ""}
+                </dd>
+              </div>
+            ) : null}
+            {throttleState.rowsArchived !== undefined ||
+            throttleState.rowsDeleted !== undefined ||
+            throttleState.estimatedTotalRows !== undefined ? (
+              <div>
+                <dt className="font-sans text-muted-foreground">
+                  {t("archiveRowsLabel")}
+                </dt>
+                <dd data-testid="sql-exec-throttle-archive-rows">
+                  {t("archiveRowsSummary", {
+                    archived: (throttleState.rowsArchived ?? 0).toLocaleString(),
+                    deleted: (throttleState.rowsDeleted ?? 0).toLocaleString(),
+                  })}
+                  {throttleState.estimatedTotalRows !== undefined
+                    ? ` / ${throttleState.estimatedTotalRows.toLocaleString()}`
+                    : ""}
+                </dd>
+              </div>
+            ) : null}
+            {throttleState.etaSeconds !== undefined ? (
+              <div>
+                <dt className="font-sans text-muted-foreground">
+                  {t("etaLabel")}
+                </dt>
+                <dd data-testid="sql-exec-throttle-eta">
+                  {formatEtaSeconds(throttleState.etaSeconds, t)}
+                </dd>
+              </div>
+            ) : null}
+          </>
+        ) : null}
       </dl>
     </div>
   );

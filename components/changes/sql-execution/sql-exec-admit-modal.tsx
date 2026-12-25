@@ -6,6 +6,7 @@ import {
   AlertTriangle,
   CalendarClock,
   ExternalLink,
+  Lock,
   Play,
   RefreshCw,
   ShieldCheck,
@@ -17,6 +18,7 @@ import {
   isoToLocalDateTimeInput,
   resolveLocalDateTimeCandidates,
 } from "@/components/changes/change-badges";
+import { formatBytes } from "@/components/db-diagnostics/db-diag-badges";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -581,6 +583,68 @@ export function SqlExecAdmitModal({
               {plan.planSha256}
             </code>
           </div>
+          {plan.executionMode === "throttled_archive" &&
+          plan.bounds.archiveOptions ? (
+            <div
+              data-testid="sql-exec-admit-mode-summary"
+              className="space-y-1 rounded-md border border-purple-500/35 bg-purple-500/10 px-2.5 py-2 text-[11px] text-foreground"
+            >
+              <p className="font-semibold">
+                {plan.bounds.archiveOptions.archiveAction === "purge"
+                  ? t("archivePurgeSummary", {
+                      table: plan.bounds.archiveOptions.tableName,
+                      rows: plan.bounds.archiveOptions.estimatedRows.toLocaleString(),
+                    })
+                  : t("archiveCopySummary", {
+                      table: plan.bounds.archiveOptions.tableName,
+                      target:
+                        plan.bounds.archiveOptions.archiveTargetTable || "—",
+                      rows: plan.bounds.archiveOptions.estimatedRows.toLocaleString(),
+                    })}
+              </p>
+              {plan.bounds.archiveOptions.indexUsed ? (
+                <p className="font-mono text-muted-foreground">
+                  {t("archiveIndexLine", {
+                    index: plan.bounds.archiveOptions.indexUsed,
+                    minBatch: plan.bounds.archiveOptions.minBatchSize,
+                    maxBatch: plan.bounds.archiveOptions.maxBatchSize,
+                  })}
+                </p>
+              ) : null}
+            </div>
+          ) : plan.executionMode === "ghost_orphan_cleanup" &&
+            plan.bounds.ghostOrphanCleanupOptions ? (
+            <div
+              data-testid="sql-exec-admit-mode-summary"
+              className="space-y-1 rounded-md border border-rose-500/35 bg-rose-500/10 px-2.5 py-2 text-[11px] text-foreground"
+            >
+              <p className="font-semibold">
+                {t("ghostCleanupSummary", {
+                  count: plan.bounds.ghostOrphanCleanupOptions.tables.length,
+                  bytes: formatBytes(
+                    plan.bounds.ghostOrphanCleanupOptions.totalReclaimableBytes,
+                  ),
+                })}
+              </p>
+              <p className="font-mono text-muted-foreground">
+                {t("ghostCleanupDetailLine", {
+                  hours:
+                    plan.bounds.ghostOrphanCleanupOptions.minCooldownHours,
+                  tables: plan.bounds.ghostOrphanCleanupOptions.tables
+                    .slice(0, 4)
+                    .map((tbl) => `${tbl.databaseName}.${tbl.tableName}`)
+                    .join(", "),
+                })}
+              </p>
+            </div>
+          ) : null}
+          <p
+            data-testid="sql-exec-admit-cluster-mutex-notice"
+            className="flex items-start gap-1.5 text-[11px] text-muted-foreground"
+          >
+            <Lock className="mt-0.5 size-3 shrink-0 text-primary" aria-hidden />
+            <span>{t("clusterMutexNotice")}</span>
+          </p>
         </div>
 
         <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>

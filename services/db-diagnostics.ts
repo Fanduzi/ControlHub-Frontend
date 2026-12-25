@@ -1,5 +1,8 @@
 import { apiClient } from "@/services/api-client";
 import type {
+  DBArchiveEstimateRequest,
+  DBArchiveEstimateResponse,
+  DBClusterMaintenanceLockResponse,
   DBDiagCredential,
   DBDiagCredentialCreateRequest,
   DBDiagCredentialListResponse,
@@ -14,6 +17,7 @@ import type {
   DBDiagTargetUpdateRequest,
   DBFleetHealthSummaryQuery,
   DBFleetHealthSummaryResponse,
+  DBGhostOrphanScanResponse,
   DBHealthProfileQueryParams,
   DBHealthProfileResponse,
   DBHealthScoringPoliciesResponse,
@@ -142,6 +146,16 @@ export const dbDiagnosticsQueryKeys = {
     ["db-diagnostics", "target", resourceId] as const,
   pgMaintenanceAdvisor: (resourceId: number) =>
     ["db-diagnostics", "target", resourceId, "pg-maintenance-advisor"] as const,
+  maintenanceLock: (resourceId: number) =>
+    ["db-diagnostics", "target", resourceId, "maintenance-lock"] as const,
+  ghostOrphans: (resourceId: number, cooldownHours = 24) =>
+    [
+      "db-diagnostics",
+      "target",
+      resourceId,
+      "ghost-orphans",
+      cooldownHours,
+    ] as const,
   workloadPrefix: (
     resourceId: number,
     targetGeneration?: number | null,
@@ -489,5 +503,60 @@ export function deleteDBHealthScoringPolicy(
       method: "DELETE",
       ...(options?.signal ? { signal: options.signal } : {}),
     },
+  );
+}
+
+// ============================================================================
+// v1.24.0 — Cluster Maintenance Lock, Throttled Archive & gh-ost Orphan Cleanup
+// ============================================================================
+
+export function getDBClusterMaintenanceLock(
+  resourceId: number,
+  options?: RequestOptions,
+): Promise<DBClusterMaintenanceLockResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  return apiClient<DBClusterMaintenanceLockResponse>(
+    `/databases/${validId}/maintenance-lock`,
+    options?.signal ? { signal: options.signal } : undefined,
+  );
+}
+
+export function estimateDBArchive(
+  resourceId: number,
+  body: DBArchiveEstimateRequest,
+  options?: RequestOptions,
+): Promise<DBArchiveEstimateResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  return apiClient<DBArchiveEstimateResponse>(
+    `/databases/${validId}/maintenance/archive-estimate`,
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
+  );
+}
+
+export function scanDBGhostOrphans(
+  resourceId: number,
+  params?: { cooldownHours?: number },
+  options?: RequestOptions,
+): Promise<DBGhostOrphanScanResponse> {
+  const validId = assertPositiveSafeId(resourceId, "resourceId");
+  const search = new URLSearchParams();
+  if (params?.cooldownHours !== undefined) {
+    if (
+      !Number.isInteger(params.cooldownHours) ||
+      params.cooldownHours < 24 ||
+      params.cooldownHours > 720
+    ) {
+      throw new Error("cooldownHours must be an integer between 24 and 720");
+    }
+    search.set("cooldownHours", String(params.cooldownHours));
+  }
+  const qs = search.toString();
+  return apiClient<DBGhostOrphanScanResponse>(
+    `/databases/${validId}/maintenance/ghost-orphans${qs ? `?${qs}` : ""}`,
+    options?.signal ? { signal: options.signal } : undefined,
   );
 }

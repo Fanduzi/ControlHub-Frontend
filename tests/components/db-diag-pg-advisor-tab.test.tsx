@@ -872,7 +872,7 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
     );
   });
 
-  it("shows Maintenance & Indexes tab only on PostgreSQL targets and falls back when switching to MySQL", async () => {
+  it("generalizes Maintenance tab across PostgreSQL (PG Advisor) and MySQL (Maintenance & Cleanup) and supports legacy pgMaintenance alias", async () => {
     const user = userEvent.setup();
     mockGetAdvisor.mockResolvedValue(buildAdvisorResponse());
 
@@ -898,17 +898,17 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       </QueryClientProvider>,
     );
 
-    // PG target exposes the Maintenance & Indexes tab
-    const pgTab = screen.getByTestId("db-diag-tab-pgMaintenance");
-    expect(pgTab).toBeVisible();
-    expect(pgTab).toHaveTextContent("维护与索引建议");
+    // PG target exposes the generalized Maintenance tab and renders PG Advisor panel
+    const maintTab = screen.getByTestId("db-diag-tab-maintenance");
+    expect(maintTab).toBeVisible();
+    expect(maintTab).toHaveTextContent("维护与清理");
 
-    await user.click(pgTab);
+    await user.click(maintTab);
     expect(
       await screen.findByTestId("db-diag-tabpanel-pgMaintenance"),
     ).toBeVisible();
 
-    // Switching to MySQL target hides the PG tab and automatically falls back to deadlocks
+    // Switching to MySQL target keeps the generalized Maintenance tab and renders MySQL Maintenance tabpanel (hiding PG Advisor)
     rerender(
       <QueryClientProvider client={queryClient}>
         <IntlProvider locale="zh-CN" messages={zhMessages}>
@@ -927,8 +927,34 @@ describe("v1.16.0 PostgreSQL Maintenance & Index Advisor Tab", () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.queryByTestId("db-diag-tab-pgMaintenance")).toBeNull();
+    expect(screen.getByTestId("db-diag-tab-maintenance")).toBeVisible();
     expect(screen.queryByTestId("db-diag-tabpanel-pgMaintenance")).toBeNull();
-    expect(screen.getByTestId("db-diag-tabpanel-deadlocks")).toBeVisible();
+    expect(
+      await screen.findByTestId("db-diag-tabpanel-maintenance"),
+    ).toBeVisible();
+
+    // Legacy controlled activeTab="pgMaintenance" transparently normalizes to maintenance on PG
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="zh-CN" messages={zhMessages}>
+          <OperatorSessionProvider initialIdentity={EDITOR_OPERATOR}>
+            <MemoryRouter>
+              <AppNavigationProvider>
+                <DBDiagInsightsTabs
+                  resourceId={42}
+                  overview={buildOverview("postgresql", 42)}
+                  activeTab="pgMaintenance"
+                  canDraftIndex
+                />
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("db-diag-tabpanel-pgMaintenance"),
+    ).toBeVisible();
   });
 });

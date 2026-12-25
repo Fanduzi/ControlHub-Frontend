@@ -59,6 +59,7 @@ import type {
   ChangeRiskLevel,
   ChangeType,
 } from "@/types/change";
+import type { SQLExecMode } from "@/types/sql-execution";
 import {
   ChangeExecutionKindBadge,
   ChangeRiskBadge,
@@ -208,11 +209,21 @@ export function ChangesPage() {
       if (pending) {
         const isPgRepackDraft =
           pending.changeMeta?.executionMode === "pg_repack";
+        const isArchiveDraft =
+          pending.changeMeta?.executionMode === "throttled_archive";
+        const isGhostCleanupDraft =
+          pending.changeMeta?.executionMode === "ghost_orphan_cleanup";
         const resolvedExecutionKind =
           pending.changeMeta?.executionKind ?? "managed_sql";
         const resolvedSource =
           pending.changeMeta?.source ??
-          (isPgRepackDraft ? "pg_advisor" : "ai");
+          (isPgRepackDraft
+            ? "pg_advisor"
+            : isArchiveDraft
+              ? "maintenance_archive"
+              : isGhostCleanupDraft
+                ? "maintenance_ghost_cleanup"
+                : "ai");
         const resolvedTitle =
           pending.changeMeta?.title?.trim() ||
           (resolvedSource === "pg_advisor"
@@ -221,7 +232,11 @@ export function ChangesPage() {
               ? t("form.workbenchSqlDraftDefaultTitle")
               : resolvedSource === "health_profile"
                 ? t("form.healthProfileDraftDefaultTitle")
-                : t("form.aiSqlDraftDefaultTitle"));
+                : resolvedSource === "maintenance_archive"
+                  ? t("form.maintenanceArchiveDraftDefaultTitle")
+                  : resolvedSource === "maintenance_ghost_cleanup"
+                    ? t("form.maintenanceGhostCleanupDraftDefaultTitle")
+                    : t("form.aiSqlDraftDefaultTitle"));
         const proseLines: string[] = [];
         if (resolvedSource === "pg_advisor") {
           proseLines.push(t("form.defaultDescriptionPgAdvisor"));
@@ -229,6 +244,10 @@ export function ChangesPage() {
           proseLines.push(t("form.defaultDescriptionWorkbench"));
         } else if (resolvedSource === "health_profile") {
           proseLines.push(t("form.defaultDescriptionHealthProfile"));
+        } else if (resolvedSource === "maintenance_archive") {
+          proseLines.push(t("form.defaultDescriptionMaintenanceArchive"));
+        } else if (resolvedSource === "maintenance_ghost_cleanup") {
+          proseLines.push(t("form.defaultDescriptionMaintenanceGhostCleanup"));
         } else {
           proseLines.push(t("form.defaultDescriptionAi"));
         }
@@ -250,11 +269,13 @@ export function ChangesPage() {
         const bounded = boundChangeDescriptionDraft(proseLines.join("\n"));
         const resolvedResourceId =
           pending.changeMeta?.targetId ?? urlDraftResourceId;
-        const resolvedChangeType = isPgRepackDraft
+        const resolvedChangeType = isPgRepackDraft || isGhostCleanupDraft
           ? "database_ddl"
-          : (pending.changeMeta?.changeType ??
-            urlDraftChangeType ??
-            inferSqlChangeType(pending.sql));
+          : isArchiveDraft
+            ? "database_dml"
+            : (pending.changeMeta?.changeType ??
+              urlDraftChangeType ??
+              inferSqlChangeType(pending.sql));
         setPrefillDraft({
           sql: pending.sql,
           description: bounded.text,
@@ -279,6 +300,22 @@ export function ChangesPage() {
                 executionMode: "pg_repack",
                 ...(pending.changeMeta?.repackTarget
                   ? { repackTarget: pending.changeMeta.repackTarget }
+                  : {}),
+              }
+            : {}),
+          ...(isArchiveDraft
+            ? {
+                executionMode: "throttled_archive",
+                ...(pending.changeMeta?.archiveDraft
+                  ? { archiveDraft: pending.changeMeta.archiveDraft }
+                  : {}),
+              }
+            : {}),
+          ...(isGhostCleanupDraft
+            ? {
+                executionMode: "ghost_orphan_cleanup",
+                ...(pending.changeMeta?.ghostCleanupDraft
+                  ? { ghostCleanupDraft: pending.changeMeta.ghostCleanupDraft }
                   : {}),
               }
             : {}),
@@ -930,21 +967,76 @@ export function ChangesPage() {
           );
           if (mode === "created" && meta?.executionKind === "managed_sql") {
             const expectedResourceId = prefillDraft?.resourceId ?? null;
+            let draftSaveFailedMode: SQLExecMode | null = null;
             if (
               meta.executionMode === "pg_repack" &&
               prefillDraft?.executionMode === "pg_repack" &&
               expectedResourceId !== null &&
               saved.resourceId === expectedResourceId
             ) {
-              savePendingSqlExecPlanDraft(saved.id, operatorScope, {
-                executionMode: "pg_repack",
-                repackTarget: meta.repackTarget,
-                database: meta.database,
-                schema: meta.schema,
-              });
+              const savedDraft = savePendingSqlExecPlanDraft(
+                saved.id,
+                operatorScope,
+                {
+                  executionMode: "pg_repack",
+                  repackTarget: meta.repackTarget,
+                  database: meta.database,
+                  schema: meta.schema,
+                },
+              );
+              if (!savedDraft) {
+                draftSaveFailedMode = "pg_repack";
+              }
+            } else if (
+              meta.executionMode === "throttled_archive" &&
+              prefillDraft?.executionMode === "throttled_archive" &&
+              expectedResourceId !== null &&
+              saved.resourceId === expectedResourceId &&
+              meta.archiveDraft
+            ) {
+              const savedDraft = savePendingSqlExecPlanDraft(
+                saved.id,
+                operatorScope,
+                {
+                  executionMode: "throttled_archive",
+                  database: meta.database,
+                  schema: meta.schema,
+                  archiveDraft: meta.archiveDraft,
+                },
+              );
+              if (!savedDraft) {
+                draftSaveFailedMode = "throttled_archive";
+              }
+            } else if (
+              meta.executionMode === "ghost_orphan_cleanup" &&
+              prefillDraft?.executionMode === "ghost_orphan_cleanup" &&
+              expectedResourceId !== null &&
+              saved.resourceId === expectedResourceId &&
+              meta.ghostCleanupDraft
+            ) {
+              const savedDraft = savePendingSqlExecPlanDraft(
+                saved.id,
+                operatorScope,
+                {
+                  executionMode: "ghost_orphan_cleanup",
+                  database: meta.database,
+                  ghostCleanupDraft: meta.ghostCleanupDraft,
+                },
+              );
+              if (!savedDraft) {
+                draftSaveFailedMode = "ghost_orphan_cleanup";
+              }
+            }
+            if (draftSaveFailedMode) {
+              setFeedback(
+                t("feedback.planDraftStorageFailed", { key: saved.changeKey }),
+              );
             }
             void refreshAll();
-            router.push(`/changes/${saved.id}?managedSql=1`);
+            const targetUrl = draftSaveFailedMode
+              ? `/changes/${saved.id}?managedSql=1&planDraftLost=1&intendedMode=${encodeURIComponent(draftSaveFailedMode)}`
+              : `/changes/${saved.id}?managedSql=1`;
+            router.push(targetUrl);
             return;
           }
           setSelectedChangeId(saved.id);
