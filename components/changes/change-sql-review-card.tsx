@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -13,12 +13,15 @@ import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { copyToClipboard } from "@/lib/clipboard";
 import type { ChangeRequest } from "@/types/change";
 import type { ChangeSQLExecutionPlanSummary } from "@/types/change-sql-precheck";
 import type { ChangeSQLExecutionPlan } from "@/types/sql-execution";
 import { SqlPrecheckRiskBadge } from "./change-sql-precheck-views";
 import { SqlExecModeBadge } from "./sql-execution/sql-exec-badges";
+
+const ChangePreflightPanel = lazy(() => import("./change-preflight-panel"));
 
 export type ResolvedChangeSqlPlanState = {
   currentFullPlan: ChangeSQLExecutionPlan | null;
@@ -181,11 +184,13 @@ export function resolveCurrentExecutionPlan(
 export type ChangeSqlReviewCardProps = {
   change: ChangeRequest;
   latestExecutionPlan?: ChangeSQLExecutionPlan | null;
+  canMutate?: boolean;
 };
 
 export function ChangeSqlReviewCard({
   change,
   latestExecutionPlan = null,
+  canMutate,
 }: ChangeSqlReviewCardProps) {
   const t = useTranslations("changes.detail.sqlReview");
   const tPrecheck = useTranslations("changes.detail.sqlPrecheck");
@@ -199,7 +204,15 @@ export function ChangeSqlReviewCard({
     Boolean(change.latestSqlExecutionPlan) ||
     Boolean(latestExecutionPlan);
 
-  if (!isSqlChange) return null;
+  const preflightSlot = (
+    <Suspense fallback={<Skeleton className="h-24 w-full rounded-lg" />}>
+      <ChangePreflightPanel change={change} canMutate={canMutate} />
+    </Suspense>
+  );
+
+  if (!isSqlChange) {
+    return preflightSlot;
+  }
 
   const precheck = change.latestSqlPrecheck ?? null;
   const planState = resolveCurrentExecutionPlan(change, latestExecutionPlan);
@@ -257,10 +270,11 @@ export function ChangeSqlReviewCard({
   }
 
   return (
-    <section
-      data-testid="change-sql-review-card"
-      className="space-y-3 rounded-lg border border-primary/35 bg-card p-3.5 text-xs shadow-xs"
-    >
+    <div className="space-y-3">
+      <section
+        data-testid="change-sql-review-card"
+        className="space-y-3 rounded-lg border border-primary/35 bg-card p-3.5 text-xs shadow-xs"
+      >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
           <FileCode2 className="size-4 text-primary" aria-hidden />
@@ -378,6 +392,8 @@ export function ChangeSqlReviewCard({
           <span>{t("missingSqlBanner")}</span>
         </div>
       )}
-    </section>
+      </section>
+      {preflightSlot}
+    </div>
   );
 }

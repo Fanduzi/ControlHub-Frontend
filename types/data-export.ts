@@ -1,3 +1,4 @@
+import type { ApprovalWorkflowProgress } from "@/types/approval-workflow";
 import type { PageInfo } from "@/types/resource";
 
 export type DataExportEngine = "mysql" | "tidb" | "postgresql";
@@ -68,6 +69,7 @@ export interface DataExportTicket {
   version: number;
   createdAt: string;
   updatedAt: string;
+  approvalWorkflow?: ApprovalWorkflowProgress | null;
 }
 
 export interface DataExportListResponse {
@@ -91,10 +93,14 @@ export interface DataExportApproveRequest {
   expectedSpecSha256: string;
   note?: string;
   totpCode?: string;
+  expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 }
 
 export interface DataExportDecisionRequest {
   note?: string;
+  expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 }
 
 export interface DataExportDownloadResult {

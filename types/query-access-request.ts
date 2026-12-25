@@ -1,3 +1,5 @@
+import type { ApprovalWorkflowProgress } from "@/types/approval-workflow";
+
 export type QueryAccessRequestKind =
   | "target_access"
   | "export_exception"
@@ -27,7 +29,7 @@ export type QueryAccessRequestStatusFilter =
   | "revoked"
   | "canceled";
 
-export type QueryAccessRequestScope = "mine" | "all";
+export type QueryAccessRequestScope = "mine" | "all" | "approvable";
 
 export type QueryAccessStandardDurationMinutes = 60 | 240 | 1440;
 export type QueryDisclosureRevealDurationMinutes = 15 | 30 | 60 | 240;
@@ -135,6 +137,7 @@ export type QueryAccessRequest = {
   revokedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  approvalWorkflow?: ApprovalWorkflowProgress | null;
 };
 
 export type QueryAccessRequestListResponse = {
@@ -174,10 +177,14 @@ export type CreateQueryAccessRequestInput =
 export type ApproveQueryAccessRequestInput = {
   approvedDurationMinutes?: QueryAccessDurationMinutes;
   decisionNote?: string;
+  expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type RejectQueryAccessRequestInput = {
   decisionNote: string;
+  expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type RevokeQueryAccessRequestInput = {

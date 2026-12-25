@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
 import { AlertCircle, Loader2, ShieldAlert } from "lucide-react";
 
+import { ApprovalWorkflowStepper } from "@/components/approvals/approval-workflow-stepper";
 import { AccessRequestScopeChips } from "@/components/query/access-request-scope-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -81,6 +82,17 @@ export function DecisionDialogForm({
       return;
     }
 
+    const expectedStageOrder =
+      decision.request.approvalWorkflow?.currentStageOrder ?? undefined;
+    const rawWorkflowRound =
+      decision.request.approvalWorkflow?.workflowRound ?? undefined;
+    const expectedWorkflowRound =
+      expectedStageOrder &&
+      typeof rawWorkflowRound === "number" &&
+      rawWorkflowRound > 0
+        ? rawWorkflowRound
+        : undefined;
+
     setSubmitting(true);
     setErrorMessage(null);
     try {
@@ -89,10 +101,14 @@ export function DecisionDialogForm({
         updated = await approveQueryAccessRequest(decision.request.id, {
           approvedDurationMinutes,
           decisionNote: trimmedNote || undefined,
+          ...(expectedStageOrder ? { expectedStageOrder } : {}),
+          ...(expectedWorkflowRound ? { expectedWorkflowRound } : {}),
         });
       } else if (decision.mode === "reject") {
         updated = await rejectQueryAccessRequest(decision.request.id, {
           decisionNote: trimmedNote,
+          ...(expectedStageOrder ? { expectedStageOrder } : {}),
+          ...(expectedWorkflowRound ? { expectedWorkflowRound } : {}),
         });
       } else {
         updated = await revokeQueryAccessRequest(decision.request.id, {
@@ -192,6 +208,13 @@ export function DecisionDialogForm({
           {t("fields.reason")}: {decision.request.reason}
         </p>
       </div>
+
+      {decision.request.approvalWorkflow ? (
+        <ApprovalWorkflowStepper
+          workflow={decision.request.approvalWorkflow}
+          compact
+        />
+      ) : null}
 
       {decision.mode === "approve" ? (
         <div className="space-y-1.5">

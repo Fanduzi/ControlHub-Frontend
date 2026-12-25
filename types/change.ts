@@ -1,3 +1,4 @@
+import type { ApprovalWorkflowProgress } from "@/types/approval-workflow";
 import type {
   ChangeSQLExecutionPlanSummary,
   ChangeSQLPrecheckCreateRequest,
@@ -98,6 +99,27 @@ export type ChangeRequestStatus =
 
 export type ChangeCompleteOutcome = "completed" | "failed" | "rolled_back";
 
+export type ChangeScheduleStatus =
+  | "none"
+  | "armed"
+  | "held_freeze"
+  | "held_lag"
+  | "held_busy"
+  | "dispatched"
+  | "cancelled";
+
+export type ChangeScheduledExecutionSummary = {
+  status: ChangeScheduleStatus;
+  scheduledExecuteAt: string | null;
+  scheduledWindowId?: number | null;
+  scheduledWindowName?: string | null;
+  statusReason?: string | null;
+  scheduledByUserId?: number | null;
+  scheduledByDisplayName?: string | null;
+  scheduledByEmail?: string | null;
+  expectedPlanSha256?: string | null;
+};
+
 export type ChangeRequest = {
   id: number;
   changeKey: string;
@@ -150,6 +172,9 @@ export type ChangeRequest = {
   rejectedByEmail?: string | null;
   resourceName?: string | null;
   resourceDisplayName?: string | null;
+  rolloutRunId?: number | null;
+  approvalWorkflow?: ApprovalWorkflowProgress | null;
+  scheduledExecution?: ChangeScheduledExecutionSummary | null;
 };
 
 export type ChangeRequestListParams = {
@@ -206,10 +231,14 @@ export type ChangeRequestApproveRequest = {
   criticalPrecheckId?: number;
   expectedPrecheckId?: number;
   expectedPlanSha256?: string;
+  expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type ChangeRequestRejectRequest = {
   reason?: string;
+  expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type ChangeRequestStartRequest = {

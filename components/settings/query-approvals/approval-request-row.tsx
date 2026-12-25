@@ -10,6 +10,10 @@ import {
   XCircle,
 } from "lucide-react";
 
+import {
+  ApprovalWorkflowStepper,
+  localizeWorkflowBlockedReason,
+} from "@/components/approvals/approval-workflow-stepper";
 import { AccessRequestScopeChips } from "@/components/query/access-request-scope-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -24,6 +28,7 @@ export function ApprovalRequestRow({
   isAdmin,
   currentUserId,
   currentUserEmail,
+  sessionProvided = true,
   activeTab,
   locale,
   cancelingId,
@@ -34,6 +39,7 @@ export function ApprovalRequestRow({
   isAdmin: boolean;
   currentUserId?: number;
   currentUserEmail?: string;
+  sessionProvided?: boolean;
   activeTab: ApprovalTab;
   locale: AppLocale;
   cancelingId: number | null;
@@ -41,7 +47,9 @@ export function ApprovalRequestRow({
   onCancelRequest: (request: QueryAccessRequest) => void;
 }) {
   const t = useTranslations("queryApprovals");
+  const tWorkflow = useTranslations("approvalWorkflows.stepper");
   const isQueueView = isAdmin && activeTab === "queue";
+  const isReviewQueueView = isQueueView || activeTab === "approvable";
   const normalizedCurrentEmail = currentUserEmail?.trim().toLowerCase() || "";
   const normalizedRequesterEmail = req.requesterEmail?.trim().toLowerCase() || "";
   const isSelfRequest =
@@ -49,9 +57,21 @@ export function ApprovalRequestRow({
     (normalizedCurrentEmail.length > 0 &&
       normalizedRequesterEmail.length > 0 &&
       normalizedCurrentEmail === normalizedRequesterEmail);
-  const canReview = isQueueView && req.effectiveStatus === "pending";
+  const workflow = req.approvalWorkflow ?? null;
+  const hasWorkflowStages = Boolean(workflow && workflow.steps.length > 0);
+  const workflowBlocked = Boolean(
+    hasWorkflowStages && !workflow?.canApproveCurrentStage,
+  );
+  const canReview = isReviewQueueView && req.effectiveStatus === "pending";
   const canRevoke = isQueueView && req.effectiveStatus === "active";
-  const canCancel = activeTab === "mine" && req.effectiveStatus === "pending";
+  const isOwnedByCurrentUser =
+    currentUserId !== undefined
+      ? req.requesterUserId === currentUserId
+      : !sessionProvided;
+  const canCancel =
+    activeTab === "mine" &&
+    req.effectiveStatus === "pending" &&
+    isOwnedByCurrentUser;
   const isProduction =
     (req.targetTier ?? "").trim().toLowerCase() === "production";
   const requesterLabel = req.requesterDisplayName
@@ -172,6 +192,10 @@ export function ApprovalRequestRow({
           ) : null}
         </div>
 
+        {workflow ? (
+          <ApprovalWorkflowStepper workflow={workflow} compact />
+        ) : null}
+
         {reviewerLabel || req.decisionNote ? (
           <div className="rounded-md border border-border/70 bg-muted/25 px-3 py-2 text-xs text-muted-foreground">
             {reviewerLabel ? (
@@ -202,6 +226,40 @@ export function ApprovalRequestRow({
             >
               <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">
                 {t("sodSelfReviewNotice")}
+              </span>
+              <Button
+                type="button"
+                size="sm"
+                disabled
+                data-testid={`query-approval-approve-${req.id}`}
+              >
+                <ShieldCheck className="mr-1.5 size-3.5" aria-hidden />
+                {t("actions.approve")}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled
+                data-testid={`query-approval-reject-${req.id}`}
+              >
+                <XCircle className="mr-1.5 size-3.5" aria-hidden />
+                {t("actions.reject")}
+              </Button>
+            </div>
+          ) : workflowBlocked ? (
+            <div
+              role="status"
+              data-testid={`query-approval-workflow-blocked-${req.id}`}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-900 dark:text-amber-200">
+                {workflow?.cannotApproveReason
+                  ? localizeWorkflowBlockedReason(
+                      tWorkflow,
+                      workflow.cannotApproveReason,
+                    )
+                  : t("workflowNotEligibleNotice")}
               </span>
               <Button
                 type="button"

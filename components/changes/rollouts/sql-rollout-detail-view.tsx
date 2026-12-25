@@ -7,6 +7,9 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Copy,
   ExternalLink,
   GitBranch,
@@ -15,10 +18,11 @@ import {
   Play,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { useParams } from "react-router";
-import { useTranslations } from "use-intl";
+import { useLocale, useTranslations } from "use-intl";
 
 import NotFound from "@/app/not-found";
 import { PageHeader } from "@/components/blocks/page-header";
@@ -41,10 +45,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
+import { getRolloutStagePreflight } from "@/services/change-preflight";
 import { getChange } from "@/services/changes";
 import {
   approveSQLRolloutStage,
@@ -58,9 +65,22 @@ import {
 } from "@/services/v110-gitops-rollouts";
 import type { ChangeRequest, ChangeRequestStatus, ChangeRiskLevel } from "@/types/change";
 import type {
+  ChangePreflightStatus,
+  RolloutStagePreflightSummary,
+} from "@/types/change-preflight";
+import type {
   SQLRolloutRun,
   SQLRolloutStageView,
 } from "@/types/v110-gitops-rollouts";
+
+const ROLLOUT_PREFLIGHT_PILL_STYLE: Record<ChangePreflightStatus, string> = {
+  green:
+    "border-emerald-500/45 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300",
+  yellow:
+    "border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-200",
+  red: "border-rose-500/50 bg-rose-500/15 text-rose-800 dark:text-rose-200",
+  gray: "border-border bg-muted/60 text-muted-foreground",
+};
 
 const ACTIVE_EXEC_STATUSES = new Set([
   "queued",
@@ -75,10 +95,13 @@ function stageStateKey(runId: number, stage: SQLRolloutStageView): string {
 
 export function SqlRolloutDetailView() {
   const t = useTranslations("sqlRollouts");
+  const tPreflight = useTranslations("changePreflight");
   const tChanges = useTranslations("changes");
   const tSqlModes = useTranslations("sqlExecution.modes");
   const tSqlStatuses = useTranslations("sqlExecution.statuses");
   const tErrors = useTranslations("errors");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
   const { id = "" } = useParams<{ id: string }>();
   const session = useOperatorSession();
   const invalidatePendingApprovals = useInvalidatePendingApprovals();
@@ -121,11 +144,33 @@ export function SqlRolloutDetailView() {
   const [freezeReasonByKey, setFreezeReasonByKey] = useState<
     Record<string, string>
   >({});
+  const [stagePreflightByKey, setStagePreflightByKey] = useState<
+    Record<string, RolloutStagePreflightSummary>
+  >({});
+  const [stagePreflightLoadingByKey, setStagePreflightLoadingByKey] = useState<
+    Record<string, boolean>
+  >({});
+  const [stagePreflightErrorByKey, setStagePreflightErrorByKey] = useState<
+    Record<string, string | null>
+  >({});
+  const [stagePreflightExpandedByKey, setStagePreflightExpandedByKey] =
+    useState<Record<string, boolean>>({});
 
   const mountedRef = useRef(true);
   const loadAttemptRef = useRef(0);
   const actionCycleRef = useRef(0);
   const mutationInFlightRef = useRef(false);
+  const runEpochRef = useRef(0);
+  const stagePreflightReqGenRef = useRef<Record<string, number>>({});
+  const stagePreflightAbortRef = useRef<Record<string, AbortController>>({});
+
+  const abortAllStagePreflights = useCallback(() => {
+    for (const controller of Object.values(stagePreflightAbortRef.current)) {
+      controller.abort();
+    }
+    stagePreflightAbortRef.current = {};
+    stagePreflightReqGenRef.current = {};
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -134,14 +179,18 @@ export function SqlRolloutDetailView() {
       mutationInFlightRef.current = false;
       loadAttemptRef.current += 1;
       actionCycleRef.current += 1;
+      runEpochRef.current += 1;
+      abortAllStagePreflights();
     };
-  }, []);
+  }, [abortAllStagePreflights]);
 
   // Reset all run-scoped state immediately when navigating to a different rollout ID.
   useEffect(() => {
     loadAttemptRef.current += 1;
     actionCycleRef.current += 1;
+    runEpochRef.current += 1;
     mutationInFlightRef.current = false;
+    abortAllStagePreflights();
     setRun(null);
     setNotFound(false);
     setError(null);
@@ -154,7 +203,11 @@ export function SqlRolloutDetailView() {
     setConfirmCanaryByKey({});
     setFreezeOverrideByKey({});
     setFreezeReasonByKey({});
-  }, [rolloutId]);
+    setStagePreflightByKey({});
+    setStagePreflightLoadingByKey({});
+    setStagePreflightErrorByKey({});
+    setStagePreflightExpandedByKey({});
+  }, [rolloutId, abortAllStagePreflights]);
 
   const fetchRun = useCallback(async () => {
     if (!validId) return;
@@ -443,6 +496,82 @@ export function SqlRolloutDetailView() {
     if (!ok) return;
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 2500);
+  }
+
+  async function handleRunStagePreflight(stage: SQLRolloutStageView) {
+    if (!run) return;
+    const stageKey = stageStateKey(run.id, stage);
+    if (stagePreflightLoadingByKey[stageKey]) return;
+
+    const targetRunId = run.id;
+    const epoch = runEpochRef.current;
+    stagePreflightAbortRef.current[stageKey]?.abort();
+    const controller = new AbortController();
+    stagePreflightAbortRef.current[stageKey] = controller;
+    const reqGen = (stagePreflightReqGenRef.current[stageKey] ?? 0) + 1;
+    stagePreflightReqGenRef.current[stageKey] = reqGen;
+
+    setStagePreflightLoadingByKey((prev) => ({
+      ...prev,
+      [stageKey]: true,
+    }));
+    setStagePreflightErrorByKey((prev) => ({
+      ...prev,
+      [stageKey]: null,
+    }));
+    try {
+      const summary = await getRolloutStagePreflight(
+        targetRunId,
+        stage.stageOrdinal,
+        { signal: controller.signal },
+      );
+      if (
+        !mountedRef.current ||
+        epoch !== runEpochRef.current ||
+        stagePreflightReqGenRef.current[stageKey] !== reqGen ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+      setStagePreflightByKey((prev) => ({
+        ...prev,
+        [stageKey]: summary,
+      }));
+      setStagePreflightExpandedByKey((prev) => ({
+        ...prev,
+        [stageKey]:
+          summary.verdict === "red" ||
+          summary.verdict === "yellow" ||
+          summary.timedOut,
+      }));
+    } catch (err: unknown) {
+      if (
+        !mountedRef.current ||
+        epoch !== runEpochRef.current ||
+        stagePreflightReqGenRef.current[stageKey] !== reqGen ||
+        controller.signal.aborted
+      ) {
+        return;
+      }
+      setStagePreflightErrorByKey((prev) => ({
+        ...prev,
+        [stageKey]:
+          err instanceof ApiError
+            ? controlledErrorCopy(tErrors, err)
+            : tErrors("unavailable"),
+      }));
+    } finally {
+      if (
+        mountedRef.current &&
+        epoch === runEpochRef.current &&
+        stagePreflightReqGenRef.current[stageKey] === reqGen
+      ) {
+        setStagePreflightLoadingByKey((prev) => ({
+          ...prev,
+          [stageKey]: false,
+        }));
+      }
+    }
   }
 
   return (
@@ -763,6 +892,21 @@ export function SqlRolloutDetailView() {
                 (stage.touchesProduction && totpValue.trim().length < 6) ||
                 (stage.awaitingCanaryConfirm && !canaryChecked);
 
+              const stagePreflightSummary = stagePreflightByKey[key] ?? null;
+              const stagePreflightLoading = Boolean(
+                stagePreflightLoadingByKey[key],
+              );
+              const stagePreflightError = stagePreflightErrorByKey[key] ?? null;
+              const stagePreflightExpanded = Boolean(
+                stagePreflightExpandedByKey[key],
+              );
+              const stagePreflightDisplayVerdict: ChangePreflightStatus | null =
+                stagePreflightSummary
+                  ? stagePreflightError
+                    ? "gray"
+                    : stagePreflightSummary.verdict
+                  : null;
+
               return (
                 <section
                   key={stage.stageOrdinal}
@@ -790,17 +934,250 @@ export function SqlRolloutDetailView() {
                         <Badge variant="secondary">{t("canaryBadge")}</Badge>
                       ) : null}
                     </div>
-                    {stage.stagePlansDigestSha256 ? (
-                      <span
-                        data-testid={`rollout-stage-digest-${stage.stageOrdinal}`}
-                        className="font-mono text-xs text-muted-foreground"
-                        title={stage.stagePlansDigestSha256}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-testid={`rollout-stage-preflight-btn-${stage.stageOrdinal}`}
+                        disabled={stagePreflightLoading}
+                        onClick={() => void handleRunStagePreflight(stage)}
                       >
-                        {t("digestLabel")}:{" "}
-                        {stage.stagePlansDigestSha256.slice(0, 16)}…
-                      </span>
-                    ) : null}
+                        {stagePreflightLoading ? (
+                          <Loader2
+                            className="mr-1 size-3 animate-spin"
+                            aria-hidden
+                          />
+                        ) : (
+                          <ShieldCheck className="mr-1 size-3" aria-hidden />
+                        )}
+                        {stagePreflightLoading
+                          ? tPreflight("rollout.checking")
+                          : tPreflight("rollout.checkButton")}
+                      </Button>
+                      {stagePreflightSummary && stagePreflightDisplayVerdict ? (
+                        <>
+                          <Badge
+                            variant="outline"
+                            data-testid={`rollout-stage-preflight-badge-${stage.stageOrdinal}`}
+                            data-verdict={stagePreflightDisplayVerdict}
+                            className={
+                              ROLLOUT_PREFLIGHT_PILL_STYLE[
+                                stagePreflightDisplayVerdict
+                              ]
+                            }
+                          >
+                            {stagePreflightError
+                              ? tPreflight("verdicts.gray")
+                              : tPreflight("rollout.summaryBadge", {
+                                  verdict: tPreflight(
+                                    `verdicts.${stagePreflightSummary.verdict}`,
+                                  ),
+                                  blocks: stagePreflightSummary.hardBlockCount,
+                                  warnings: stagePreflightSummary.warningCount,
+                                  unknowns: stagePreflightSummary.unknownCount,
+                                })}
+                          </Badge>
+                          {stagePreflightSummary.timedOut ? (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 border-amber-500/45 bg-amber-500/12 text-[10px] text-amber-800 dark:text-amber-200"
+                            >
+                              <Clock className="size-2.5" aria-hidden />
+                              {tPreflight("timeoutBadge")}
+                            </Badge>
+                          ) : null}
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            data-testid={`rollout-stage-preflight-toggle-${stage.stageOrdinal}`}
+                            onClick={() =>
+                              setStagePreflightExpandedByKey((prev) => ({
+                                ...prev,
+                                [key]: !prev[key],
+                              }))
+                            }
+                          >
+                            {stagePreflightExpanded ? (
+                              <>
+                                {tPreflight("rollout.collapseDetails")}
+                                <ChevronUp
+                                  className="ml-0.5 size-3"
+                                  aria-hidden
+                                />
+                              </>
+                            ) : (
+                              <>
+                                {tPreflight("rollout.expandDetails")}
+                                <ChevronDown
+                                  className="ml-0.5 size-3"
+                                  aria-hidden
+                                />
+                              </>
+                            )}
+                          </Button>
+                        </>
+                      ) : null}
+                      {stage.stagePlansDigestSha256 ? (
+                        <span
+                          data-testid={`rollout-stage-digest-${stage.stageOrdinal}`}
+                          className="font-mono text-xs text-muted-foreground"
+                          title={stage.stagePlansDigestSha256}
+                        >
+                          {t("digestLabel")}:{" "}
+                          {stage.stagePlansDigestSha256.slice(0, 16)}…
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
+
+                  {stagePreflightError ? (
+                    <div
+                      role="alert"
+                      data-testid={`rollout-stage-preflight-error-${stage.stageOrdinal}`}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                    >
+                      <span>
+                        {stagePreflightSummary
+                          ? tPreflight("errors.refreshFailedStaleEvidence", {
+                              error: stagePreflightError,
+                              time: stagePreflightSummary.evaluatedAt
+                                ? formatDateTime(
+                                    stagePreflightSummary.evaluatedAt,
+                                    locale,
+                                  )
+                                : "—",
+                            })
+                          : stagePreflightError}
+                      </span>
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-testid={`rollout-stage-preflight-retry-${stage.stageOrdinal}`}
+                        disabled={stagePreflightLoading}
+                        onClick={() => void handleRunStagePreflight(stage)}
+                      >
+                        {tPreflight("actions.retry")}
+                      </Button>
+                    </div>
+                  ) : null}
+
+                  {stagePreflightSummary && stagePreflightExpanded ? (
+                    <div
+                      data-testid={`rollout-stage-preflight-details-${stage.stageOrdinal}`}
+                      className="overflow-x-auto rounded-lg border border-border bg-muted/15"
+                    >
+                      {stagePreflightSummary.evaluatedAt ? (
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border bg-muted/30 px-3 py-1.5 text-[11px] text-muted-foreground">
+                          <span
+                            data-testid={`rollout-stage-preflight-evaluated-at-${stage.stageOrdinal}`}
+                          >
+                            {tPreflight("evaluatedAt", {
+                              time: formatDateTime(
+                                stagePreflightSummary.evaluatedAt,
+                                locale,
+                              ),
+                            })}
+                          </span>
+                          <span className="font-mono tabular-nums">
+                            {tPreflight("counters.elapsedMs", {
+                              ms: stagePreflightSummary.durationMs,
+                            })}
+                          </span>
+                        </div>
+                      ) : null}
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-border bg-muted/40 text-muted-foreground">
+                          <tr>
+                            <th className="px-3 py-1.5 font-medium">
+                              {tPreflight("rollout.targetColumn")}
+                            </th>
+                            <th className="px-3 py-1.5 font-medium">
+                              {tPreflight("rollout.verdictColumn")}
+                            </th>
+                            <th className="px-3 py-1.5 font-medium">
+                              {tPreflight("rollout.issuesColumn")}
+                            </th>
+                            <th className="px-3 py-1.5 font-medium">
+                              {tPreflight("rollout.topReasonsColumn")}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {stagePreflightSummary.targets.map((pt) => {
+                            const detailCodes = pt.topDetailCodes ?? [];
+                            return (
+                              <tr
+                                key={`${pt.changeRequestId}-${pt.targetOrdinal}`}
+                                data-testid={`rollout-stage-preflight-target-${stage.stageOrdinal}-${pt.targetOrdinal}`}
+                              >
+                                <td className="px-3 py-1.5 font-mono">
+                                  <Link
+                                    href={`/changes/${pt.changeRequestId}`}
+                                    className="text-primary hover:underline"
+                                  >
+                                    {pt.changeKey}
+                                  </Link>{" "}
+                                  ·{" "}
+                                  {pt.targetDisplayName ||
+                                    `#${pt.targetResourceId}`}
+                                </td>
+                                <td className="px-3 py-1.5">
+                                  <Badge
+                                    variant="outline"
+                                    className={
+                                      ROLLOUT_PREFLIGHT_PILL_STYLE[pt.verdict]
+                                    }
+                                  >
+                                    {tPreflight(`verdicts.${pt.verdict}`)}
+                                  </Badge>
+                                </td>
+                                <td className="px-3 py-1.5 tabular-nums text-muted-foreground">
+                                  {tPreflight("counters.hardBlocks", {
+                                    count: pt.hardBlockCount,
+                                  })}{" "}
+                                  ·{" "}
+                                  {tPreflight("counters.warnings", {
+                                    count: pt.warningCount,
+                                  })}{" "}
+                                  ·{" "}
+                                  {tPreflight("counters.unknowns", {
+                                    count: pt.unknownCount,
+                                  })}
+                                </td>
+                                <td className="px-3 py-1.5 text-[11px] text-muted-foreground">
+                                  {detailCodes.length > 0 ? (
+                                    <div className="flex flex-wrap gap-1">
+                                      {detailCodes.map((code) => {
+                                        const codeKey = `detailCodes.${code}`;
+                                        return (
+                                          <Badge
+                                            key={code}
+                                            variant="outline"
+                                            className="text-[10px] font-normal"
+                                          >
+                                            {tPreflight.has(codeKey)
+                                              ? tPreflight(codeKey)
+                                              : tPreflight(
+                                                  "detailCodes.unknownFallback",
+                                                )}
+                                          </Badge>
+                                        );
+                                      })}
+                                    </div>
+                                  ) : (
+                                    "—"
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
 
                   <div className="overflow-x-auto rounded-lg border border-border">
                     <table className="w-full text-left text-xs">

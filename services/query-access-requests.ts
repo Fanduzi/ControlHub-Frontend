@@ -178,6 +178,20 @@ export function approveQueryAccessRequest(
   if (decisionNote) {
     body.decisionNote = decisionNote;
   }
+  if (
+    typeof input.expectedStageOrder === "number" &&
+    Number.isInteger(input.expectedStageOrder) &&
+    input.expectedStageOrder > 0
+  ) {
+    body.expectedStageOrder = input.expectedStageOrder;
+  }
+  if (
+    typeof input.expectedWorkflowRound === "number" &&
+    Number.isInteger(input.expectedWorkflowRound) &&
+    input.expectedWorkflowRound > 0
+  ) {
+    body.expectedWorkflowRound = input.expectedWorkflowRound;
+  }
 
   return apiClient<QueryAccessRequest>(
     `/query-access-requests/${encodeURIComponent(String(id))}/approve`,
@@ -194,12 +208,26 @@ export function rejectQueryAccessRequest(
   input: RejectQueryAccessRequestInput,
   options?: RequestOptions,
 ): Promise<QueryAccessRequest> {
-  const body = {
+  const body: Record<string, unknown> = {
     decisionNote: normalizeBoundedText(
       input.decisionNote,
       MAX_QUERY_ACCESS_DECISION_NOTE_LENGTH,
     ),
   };
+  if (
+    typeof input.expectedStageOrder === "number" &&
+    Number.isInteger(input.expectedStageOrder) &&
+    input.expectedStageOrder > 0
+  ) {
+    body.expectedStageOrder = input.expectedStageOrder;
+  }
+  if (
+    typeof input.expectedWorkflowRound === "number" &&
+    Number.isInteger(input.expectedWorkflowRound) &&
+    input.expectedWorkflowRound > 0
+  ) {
+    body.expectedWorkflowRound = input.expectedWorkflowRound;
+  }
 
   return apiClient<QueryAccessRequest>(
     `/query-access-requests/${encodeURIComponent(String(id))}/reject`,

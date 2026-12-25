@@ -193,19 +193,42 @@ export function isoToLocalDateTimeInput(iso?: string | null): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** Parses a `YYYY-MM-DDTHH:mm` local browser datetime-local input back to RFC 3339 (`...Z`). */
-export function localDateTimeInputToIso(value: string): string | null {
+export type LocalDateTimeCandidate = {
+  iso: string;
+  offsetLabel: string;
+};
+
+function formatUtcOffsetLabel(date: Date): string {
+  const totalMinutesEast = -date.getTimezoneOffset();
+  const sign = totalMinutesEast >= 0 ? "+" : "-";
+  const abs = Math.abs(totalMinutesEast);
+  const hh = String(Math.floor(abs / 60)).padStart(2, "0");
+  const mm = String(abs % 60).padStart(2, "0");
+  return `UTC${sign}${hh}:${mm}`;
+}
+
+/**
+ * Resolves a local browser `YYYY-MM-DDTHH:mm` datetime-local input to all exact
+ * UTC instants matching that local wall-clock time:
+ * - 0 entries for invalid calendar dates or nonexistent DST spring-forward gaps
+ * - 1 entry for unambiguous local times
+ * - 2+ entries (ascending) for DST fall-back repeated hours
+ */
+export function resolveLocalDateTimeCandidates(
+  value: string,
+): LocalDateTimeCandidate[] {
   const trimmed = value.trim();
-  if (!trimmed) return null;
-  // If value already includes a timezone offset or Z, parse directly.
+  if (!trimmed) return [];
   if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(trimmed)) {
     const ms = Date.parse(trimmed);
-    return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+    if (!Number.isFinite(ms)) return [];
+    const d = new Date(ms);
+    return [{ iso: d.toISOString(), offsetLabel: formatUtcOffsetLabel(d) }];
   }
   const match = trimmed.match(
     /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/,
   );
-  if (!match) return null;
+  if (!match) return [];
   const [, y, mo, da, h, mi, s] = match;
   const year = Number(y);
   const month = Number(mo);
@@ -213,22 +236,89 @@ export function localDateTimeInputToIso(value: string): string | null {
   const hour = Number(h);
   const minute = Number(mi);
   const second = s ? Number(s) : 0;
-  const date = new Date(year, month - 1, day, hour, minute, second, 0);
-  const ms = date.getTime();
-  if (!Number.isFinite(ms)) return null;
-  // Reject invalid calendar dates (e.g. Feb 30) and nonexistent DST spring-forward
-  // gap wall-clock times where JS Date silently rolls forward by 1 hour.
+
+  const base = new Date(year, month - 1, day, hour, minute, second, 0);
+  const baseMs = base.getTime();
+  if (!Number.isFinite(baseMs)) return [];
   if (
-    date.getFullYear() !== year ||
-    date.getMonth() !== month - 1 ||
-    date.getDate() !== day ||
-    date.getHours() !== hour ||
-    date.getMinutes() !== minute ||
-    date.getSeconds() !== second
+    base.getFullYear() !== year ||
+    base.getMonth() !== month - 1 ||
+    base.getDate() !== day ||
+    base.getHours() !== hour ||
+    base.getMinutes() !== minute ||
+    base.getSeconds() !== second
   ) {
-    return null;
+    return [];
   }
-  return date.toISOString();
+
+  const probeOffsetsMin = [-180, -120, -90, -60, -30, 0, 30, 60, 90, 120, 180];
+  const matchedMs = new Set<number>();
+  for (const deltaMin of probeOffsetsMin) {
+    const candidateMs = baseMs + deltaMin * 60_000;
+    const d = new Date(candidateMs);
+    if (
+      d.getFullYear() === year &&
+      d.getMonth() === month - 1 &&
+      d.getDate() === day &&
+      d.getHours() === hour &&
+      d.getMinutes() === minute &&
+      d.getSeconds() === second
+    ) {
+      matchedMs.add(candidateMs);
+    }
+  }
+  return [...matchedMs]
+    .sort((a, b) => a - b)
+    .map((ms) => {
+      const d = new Date(ms);
+      return { iso: d.toISOString(), offsetLabel: formatUtcOffsetLabel(d) };
+    });
+}
+
+/**
+ * Returns the polling interval (ms) for a change detail query while a scheduled
+ * execution is armed or held so the UI observes worker dispatches, holds, and
+ * cancellations automatically without manual page reloads.
+ */
+export function getScheduledExecutionPollIntervalMs(
+  change: ChangeRequest | null | undefined,
+  nowMs = Date.now(),
+): number | false {
+  if (!change) return false;
+  if (
+    change.status === "completed" ||
+    change.status === "failed" ||
+    change.status === "rolled_back" ||
+    change.status === "rejected" ||
+    change.status === "cancelled"
+  ) {
+    return false;
+  }
+  const sched = change.scheduledExecution;
+  if (!sched) return false;
+  if (
+    sched.status === "held_freeze" ||
+    sched.status === "held_lag" ||
+    sched.status === "held_busy"
+  ) {
+    return 5_000;
+  }
+  if (sched.status === "armed") {
+    const targetMs = sched.scheduledExecuteAt
+      ? Date.parse(sched.scheduledExecuteAt)
+      : NaN;
+    if (Number.isFinite(targetMs) && targetMs - nowMs <= 2 * 60 * 1000) {
+      return 5_000;
+    }
+    return 15_000;
+  }
+  return false;
+}
+
+/** Parses a `YYYY-MM-DDTHH:mm` local browser datetime-local input back to RFC 3339 (`...Z`). */
+export function localDateTimeInputToIso(value: string): string | null {
+  const candidates = resolveLocalDateTimeCandidates(value);
+  return candidates[0]?.iso ?? null;
 }
 
 export function getBrowserTimeZoneLabel(): string {

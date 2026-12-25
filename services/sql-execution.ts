@@ -1,4 +1,5 @@
 import { apiClient } from "@/services/api-client";
+import type { ChangeRequest } from "@/types/change";
 import type {
   ChangeSQLExecution,
   ChangeSQLExecutionAdmitRequest,
@@ -11,6 +12,7 @@ import type {
   ChangeSQLExecutionReconcileRequest,
   ChangeSQLExecutionRollbackRequest,
   ChangeSQLExecutionRollbackResponse,
+  ChangeSQLExecutionScheduleRequest,
   DBDDLRunner,
   DBDDLRunnerCreateRequest,
   DBDDLRunnerIssueResponse,
@@ -231,6 +233,48 @@ export function admitChangeSQLExecution(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export function scheduleChangeSQLExecution(
+  changeId: number,
+  input: ChangeSQLExecutionScheduleRequest,
+  options?: RequestOptions,
+): Promise<ChangeRequest> {
+  const validId = assertPositiveSafeId(changeId, "changeId");
+  const body: Record<string, unknown> = {
+    scheduledExecuteAt: input.scheduledExecuteAt,
+    expectedPlanSha256: input.expectedPlanSha256.trim().toLowerCase(),
+  };
+  if (
+    typeof input.scheduledWindowId === "number" &&
+    Number.isSafeInteger(input.scheduledWindowId) &&
+    input.scheduledWindowId > 0
+  ) {
+    body.scheduledWindowId = input.scheduledWindowId;
+  }
+  if (input.totpCode?.trim()) {
+    body.totpCode = input.totpCode.trim();
+  }
+  return apiClient<ChangeRequest>(`/changes/${validId}/execution/schedule`, {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...(options?.signal ? { signal: options.signal } : {}),
+  });
+}
+
+export function cancelChangeSQLExecutionSchedule(
+  changeId: number,
+  options?: RequestOptions,
+): Promise<ChangeRequest> {
+  const validId = assertPositiveSafeId(changeId, "changeId");
+  return apiClient<ChangeRequest>(
+    `/changes/${validId}/execution/schedule/cancel`,
+    {
+      method: "POST",
+      body: JSON.stringify({}),
+      ...(options?.signal ? { signal: options.signal } : {}),
+    },
+  );
 }
 
 export function controlChangeSQLExecution(

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
+import { ApprovalWorkflowStepper } from "@/components/approvals/approval-workflow-stepper";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { PENDING_APPROVALS_QUERY_KEY } from "@/components/providers/pending-approvals-provider";
@@ -55,6 +56,7 @@ import {
   ChangeStatusBadge,
   ChangeTypeBadge,
   formatChangeActor,
+  getScheduledExecutionPollIntervalMs,
 } from "./change-badges";
 import { ChangeApproveControls } from "./change-approve-controls";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
@@ -83,6 +85,7 @@ export function ChangeDetailSheet({
   onUpdated,
 }: ChangeDetailSheetProps) {
   const t = useTranslations("changes.detail");
+  const tScheduledStatuses = useTranslations("sqlExecution.console.scheduled.statuses");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
@@ -126,6 +129,8 @@ export function ChangeDetailSheet({
     queryKey: ["change-detail", changeId],
     enabled: open && changeId !== null,
     queryFn: ({ signal }) => getChange(changeId!, { signal }),
+    refetchInterval: (q) =>
+      open ? getScheduledExecutionPollIntervalMs(q.state.data) : false,
   });
 
   const change = query.data ?? null;
@@ -186,7 +191,7 @@ export function ChangeDetailSheet({
     targetChangeId: number,
     actionKey: string,
     fn: () => Promise<ChangeRequest>,
-    feedbackKey: string,
+    feedbackKeyOrBuilder: string | ((updated: ChangeRequest) => string),
   ) {
     const cycle = ++actionCycleRef.current;
     setActionError(null);
@@ -202,7 +207,12 @@ export function ChangeDetailSheet({
       ]);
       if (cycle !== actionCycleRef.current) return;
       setFreezeBlockedHint(false);
-      onUpdated(updated, t(`feedback.${feedbackKey}`, { key: updated.changeKey }));
+      onUpdated(
+        updated,
+        typeof feedbackKeyOrBuilder === "function"
+          ? feedbackKeyOrBuilder(updated)
+          : t(`feedback.${feedbackKeyOrBuilder}`, { key: updated.changeKey }),
+      );
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -375,7 +385,13 @@ export function ChangeDetailSheet({
               <ChangeSqlReviewCard
                 change={change}
                 latestExecutionPlan={latestApprovalPlan}
+                canMutate={effectiveCanMutate}
               />
+
+              {change.approvalWorkflow &&
+              (!effectiveCanMutate || change.status !== "pending_approval") ? (
+                <ApprovalWorkflowStepper workflow={change.approvalWorkflow} />
+              ) : null}
 
               {change.rollbackPlan ? (
                 <div className="space-y-1 rounded-lg border border-border p-3 text-xs">
@@ -514,14 +530,45 @@ export function ChangeDetailSheet({
                             change.id,
                             "approve",
                             () => approveChange(change.id, input),
-                            "approved",
+                            (updated) => {
+                              if (updated.status === "pending_approval") {
+                                const approvedStage =
+                                  input.expectedStageOrder ??
+                                  (updated.approvalWorkflow
+                                    ?.currentStageOrder &&
+                                  updated.approvalWorkflow.currentStageOrder > 1
+                                    ? updated.approvalWorkflow
+                                        .currentStageOrder - 1
+                                    : 1);
+                                return t("feedback.stageApproved", {
+                                  key: updated.changeKey,
+                                  stage: approvedStage,
+                                });
+                              }
+                              return t("feedback.approved", {
+                                key: updated.changeKey,
+                              });
+                            },
                           )
                         }
-                        onReject={(reason) =>
+                        onReject={(
+                          reason,
+                          expectedStageOrder,
+                          expectedWorkflowRound,
+                        ) =>
                           void runAction(
                             change.id,
                             "reject",
-                            () => rejectChange(change.id, { reason }),
+                            () =>
+                              rejectChange(change.id, {
+                                reason,
+                                ...(expectedStageOrder
+                                  ? { expectedStageOrder }
+                                  : {}),
+                                ...(expectedWorkflowRound
+                                  ? { expectedWorkflowRound }
+                                  : {}),
+                              }),
                             "rejected",
                           )
                         }
@@ -562,6 +609,22 @@ export function ChangeDetailSheet({
                   (change.status === "approved" ||
                     change.status === "executing") ? (
                     <div className="space-y-2 rounded-lg border border-primary/35 bg-primary/5 p-3 text-xs">
+                      {change.scheduledExecution &&
+                      (change.scheduledExecution.status === "armed" ||
+                        change.scheduledExecution.status === "held_freeze" ||
+                        change.scheduledExecution.status === "held_lag" ||
+                        change.scheduledExecution.status === "held_busy") ? (
+                        <p
+                          data-testid="change-sheet-scheduled-hint"
+                          className="font-medium text-primary"
+                        >
+                          {t("scheduledStatusHint", {
+                            status: tScheduledStatuses(
+                              change.scheduledExecution.status,
+                            ),
+                          })}
+                        </p>
+                      ) : null}
                       <p className="text-foreground">
                         {t("managedSqlOpenConsoleToExecute")}
                       </p>
