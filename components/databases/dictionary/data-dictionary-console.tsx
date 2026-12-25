@@ -121,7 +121,41 @@ type SelectedDictionaryItem = {
   isFavorite?: boolean;
   updatedBy?: string;
   updatedAt?: string;
+  provisionalScope?: boolean;
 };
+
+type PostgresScopeResolution =
+  | {
+      status: "resolved";
+      normalized: SelectedDictionaryItem;
+      identityChanged: boolean;
+      changed: boolean;
+    }
+  | {
+      status: "waiting_notes";
+      normalized: SelectedDictionaryItem;
+      changed: boolean;
+    }
+  | {
+      status: "ambiguous";
+      normalized: SelectedDictionaryItem;
+      changed: boolean;
+      candidateDatabases: string[];
+      schemaName: string;
+    }
+  | {
+      status: "no_enabled_connection";
+      normalized: SelectedDictionaryItem;
+      changed: boolean;
+    };
+
+type InspectorScopeState =
+  | { status: "resolved" }
+  | { status: "resolving" }
+  | { status: "ambiguous"; candidateDatabases: string[]; schemaName: string }
+  | { status: "no_enabled_connection" }
+  | { status: "error" }
+  | { status: "unavailable" };
 
 type FavoriteMutationEntry =
   | { epoch: number; action: "add"; item: FavoriteTable }
@@ -290,6 +324,193 @@ function formatQualifiedTablePath(
     .join(".");
 }
 
+function resolveNormalizedPostgresSelection(
+  item: SelectedDictionaryItem,
+  target: QueryTarget | undefined,
+  recentNotes: readonly SchemaCatalogNote[],
+  recentNotesLoading: boolean,
+): PostgresScopeResolution | null {
+  if (!target) return null;
+  const nextEngine = item.engine || target.connectionContext.engine || "";
+  const nextEnvironment =
+    item.environment || target.connectionContext.environment || "";
+  const nextDisplayName =
+    item.displayName === `#${item.targetId}` && target.displayName
+      ? target.displayName
+      : item.displayName;
+  const metaChanged =
+    nextEngine !== item.engine ||
+    nextEnvironment !== item.environment ||
+    nextDisplayName !== item.displayName;
+
+  const schemaOnlyName =
+    item.schema === "" && item.database !== ""
+      ? item.database
+      : item.database === "" && item.schema !== ""
+        ? item.schema
+        : null;
+
+  if (
+    schemaOnlyName !== null &&
+    isPostgresEngine(target.connectionContext.engine)
+  ) {
+    const enabledConns = enabledPostgresConnections(target);
+    const enabledDbByLower = new Map<string, string>();
+    const enabledDbList: string[] = [];
+    for (const conn of enabledConns) {
+      const db = conn.database.trim();
+      const lower = db.toLowerCase();
+      if (db && !enabledDbByLower.has(lower)) {
+        enabledDbByLower.set(lower, db);
+        enabledDbList.push(db);
+      }
+    }
+
+    if (enabledDbList.length === 0) {
+      return {
+        status: "no_enabled_connection",
+        normalized: {
+          ...item,
+          displayName: target.displayName || nextDisplayName,
+          engine: target.connectionContext.engine || nextEngine,
+          environment: target.connectionContext.environment || nextEnvironment,
+          provisionalScope: true,
+        },
+        changed: metaChanged || !item.provisionalScope,
+      };
+    }
+
+    // Strictly restrict candidate recent notes to currently enabled PG connections.
+    const matchingEnabledNotes = recentNotes.filter(
+      (n) =>
+        n.resourceId === item.targetId &&
+        n.schema === schemaOnlyName &&
+        n.table === item.table &&
+        n.column === item.column &&
+        enabledDbByLower.has(n.database.trim().toLowerCase()),
+    );
+
+    if (enabledDbList.length === 1) {
+      const soleDb = enabledDbList[0];
+      const matchedNote = matchingEnabledNotes.find(
+        (n) => n.database.trim().toLowerCase() === soleDb.toLowerCase(),
+      );
+      return {
+        status: "resolved",
+        normalized: {
+          ...item,
+          displayName: target.displayName || nextDisplayName,
+          engine: target.connectionContext.engine || nextEngine,
+          environment: target.connectionContext.environment || nextEnvironment,
+          database: soleDb,
+          schema: schemaOnlyName,
+          provisionalScope: false,
+          ...(matchedNote
+            ? {
+                noteId: matchedNote.id,
+                businessNote: matchedNote.businessNote,
+                tags: matchedNote.tags,
+                updatedBy: matchedNote.updatedByName,
+                updatedAt: matchedNote.updatedAt,
+              }
+            : {}),
+        },
+        identityChanged: true,
+        changed: true,
+      };
+    }
+
+    if (recentNotesLoading) {
+      return {
+        status: "waiting_notes",
+        normalized: {
+          ...item,
+          displayName: target.displayName || nextDisplayName,
+          engine: target.connectionContext.engine || nextEngine,
+          environment: target.connectionContext.environment || nextEnvironment,
+          provisionalScope: true,
+        },
+        changed: metaChanged || !item.provisionalScope,
+      };
+    }
+
+    const uniqueEnabledDbs = Array.from(
+      new Set(
+        matchingEnabledNotes.map(
+          (n) => enabledDbByLower.get(n.database.trim().toLowerCase())!,
+        ),
+      ),
+    );
+
+    if (
+      uniqueEnabledDbs.length === 1 &&
+      recentNotes.length < CATALOG_NOTES_LIST_LIMIT
+    ) {
+      const resolvedDb = uniqueEnabledDbs[0];
+      const matchedNote = matchingEnabledNotes[0];
+      return {
+        status: "resolved",
+        normalized: {
+          ...item,
+          displayName: target.displayName || nextDisplayName,
+          engine: target.connectionContext.engine || nextEngine,
+          environment: target.connectionContext.environment || nextEnvironment,
+          database: resolvedDb,
+          schema: schemaOnlyName,
+          provisionalScope: false,
+          ...(matchedNote
+            ? {
+                noteId: matchedNote.id,
+                businessNote: matchedNote.businessNote,
+                tags: matchedNote.tags,
+                updatedBy: matchedNote.updatedByName,
+                updatedAt: matchedNote.updatedAt,
+              }
+            : {}),
+        },
+        identityChanged: true,
+        changed: true,
+      };
+    }
+
+    return {
+      status: "ambiguous",
+      normalized: {
+        ...item,
+        displayName: target.displayName || nextDisplayName,
+        engine: target.connectionContext.engine || nextEngine,
+        environment: target.connectionContext.environment || nextEnvironment,
+        provisionalScope: true,
+      },
+      changed: metaChanged || !item.provisionalScope,
+      candidateDatabases: enabledDbList,
+      schemaName: schemaOnlyName,
+    };
+  }
+
+  const clearingProvisional = Boolean(item.provisionalScope);
+  if (!metaChanged && !clearingProvisional) {
+    return {
+      status: "resolved",
+      normalized: item,
+      identityChanged: false,
+      changed: false,
+    };
+  }
+  return {
+    status: "resolved",
+    normalized: {
+      ...item,
+      engine: nextEngine,
+      environment: nextEnvironment,
+      displayName: nextDisplayName,
+      provisionalScope: false,
+    },
+    identityChanged: clearingProvisional,
+    changed: true,
+  };
+}
+
 function toErrorDescriptor(err: unknown): ErrorDescriptor {
   if (err instanceof ApiError) {
     return { kind: "api", code: err.code, status: err.status };
@@ -422,9 +643,16 @@ export function DataDictionaryConsole() {
         ? "resolving"
         : "idle",
     );
+  const [targetResolutionTargetId, setTargetResolutionTargetId] =
+    useState<number>(
+      (urlTab === "er" || urlTab === "pii") && urlTargetId ? urlTargetId : 0,
+    );
   const [targetResolutionError, setTargetResolutionError] =
     useState<ErrorDescriptor | null>(null);
   const [targetResolutionNonce, setTargetResolutionNonce] = useState(0);
+  const [nonErTargetById, setNonErTargetById] = useState<
+    Map<number, QueryTarget>
+  >(() => new Map());
 
   const [erTargetId, setErTargetId] = useState<number>(
     urlTab === "er" && urlTargetId ? urlTargetId : 0,
@@ -551,36 +779,12 @@ export function DataDictionaryConsole() {
   }, [targets]);
   const targetByIdRef = useRef(targetById);
   targetByIdRef.current = targetById;
-
-  // Enrich deep-linked selection once async target discovery completes so engine,
-  // environment, and display name stay accurate after cold mount.
-  useEffect(() => {
-    setSelectedItem((prev) => {
-      if (!prev) return prev;
-      const target = targetById.get(prev.targetId);
-      if (!target) return prev;
-      const nextEngine = prev.engine || target.connectionContext.engine || "";
-      const nextEnvironment =
-        prev.environment || target.connectionContext.environment || "";
-      const nextDisplayName =
-        prev.displayName === `#${prev.targetId}` && target.displayName
-          ? target.displayName
-          : prev.displayName;
-      if (
-        nextEngine === prev.engine &&
-        nextEnvironment === prev.environment &&
-        nextDisplayName === prev.displayName
-      ) {
-        return prev;
-      }
-      return {
-        ...prev,
-        engine: nextEngine,
-        environment: nextEnvironment,
-        displayName: nextDisplayName,
-      };
-    });
-  }, [targetById]);
+  const nonErTargetByIdRef = useRef(nonErTargetById);
+  nonErTargetByIdRef.current = nonErTargetById;
+  const recentNotesRef = useRef(recentNotes);
+  recentNotesRef.current = recentNotes;
+  const recentNotesLoadingRef = useRef(recentNotesLoading);
+  recentNotesLoadingRef.current = recentNotesLoading;
 
   const activeErTarget = useMemo(
     () => (erTargetId > 0 ? targetById.get(erTargetId) : undefined),
@@ -688,22 +892,37 @@ export function DataDictionaryConsole() {
     )
       .then((res) => {
         if (controller.signal.aborted) return;
-        const sqlTargets = sortTargets(
-          (res.items ?? []).filter(isEREligibleTarget),
+        const allPageItems = res.items ?? [];
+        const nonErItems = allPageItems.filter(
+          (item) => !isEREligibleTarget(item),
         );
+        if (nonErItems.length > 0) {
+          setNonErTargetById((prev) => {
+            const next = new Map(prev);
+            for (const item of nonErItems) {
+              next.set(item.resourceId, item);
+            }
+            return next;
+          });
+        }
+        const sqlTargets = sortTargets(allPageItems.filter(isEREligibleTarget));
         setTargets((prev) => {
           const merged = new Map<number, QueryTarget>();
           for (const item of sqlTargets) {
             merged.set(item.resourceId, item);
           }
-          // Preserve an explicitly resolved pinned target from a later page.
-          const currentPinned = pinnedTargetIdRef.current;
-          if (currentPinned && !merged.has(currentPinned)) {
-            const existingPinned = prev.find(
-              (item) => item.resourceId === currentPinned,
-            );
-            if (existingPinned) {
-              merged.set(existingPinned.resourceId, existingPinned);
+          // Preserve explicitly resolved pinned or inspector targets from a later page.
+          for (const keepId of [
+            pinnedTargetIdRef.current,
+            selectedItemRef.current?.targetId ?? null,
+          ]) {
+            if (keepId && !merged.has(keepId)) {
+              const existingPinned = prev.find(
+                (item) => item.resourceId === keepId,
+              );
+              if (existingPinned) {
+                merged.set(existingPinned.resourceId, existingPinned);
+              }
             }
           }
           return sortTargets(Array.from(merged.values()));
@@ -745,22 +964,29 @@ export function DataDictionaryConsole() {
     return () => controller.abort();
   }, [targetsReloadNonce]);
 
-  // Resolve an explicitly pinned ER or PII targetId (URL, favorite, or inspector jump)
-  // via getQueryTargets({ targetId }) whenever it is absent from the first page.
+  const selectedTargetId = selectedItem?.targetId ?? 0;
+
+  // Resolve an explicitly pinned ER, PII, or Search inspector targetId (URL,
+  // favorite, or inspector jump) via getQueryTargets({ targetId }) whenever it
+  // is absent from the first page.
   useEffect(() => {
     const targetIdToResolve =
       activeTab === "er"
         ? erTargetId
         : activeTab === "pii" && role === "admin"
           ? (piiPinnedTargetId ?? 0)
-          : 0;
+          : activeTab === "search" && selectedTargetId > 0
+            ? selectedTargetId
+            : 0;
     if (targetIdToResolve <= 0) {
+      setTargetResolutionTargetId(0);
       setTargetResolutionStatus("idle");
       setTargetResolutionError(null);
       return;
     }
     const existing = targetById.get(targetIdToResolve);
     if (existing) {
+      setTargetResolutionTargetId(targetIdToResolve);
       setTargetResolutionStatus(
         isEREligibleTarget(existing) ? "resolved" : "unavailable",
       );
@@ -786,13 +1012,21 @@ export function DataDictionaryConsole() {
       }
       return;
     }
+    if (activeTab === "search" && nonErTargetByIdRef.current.has(targetIdToResolve)) {
+      setTargetResolutionTargetId(targetIdToResolve);
+      setTargetResolutionStatus("resolved");
+      setTargetResolutionError(null);
+      return;
+    }
     if (targetsLoading) {
+      setTargetResolutionTargetId(targetIdToResolve);
       setTargetResolutionStatus("resolving");
       setTargetResolutionError(null);
       return;
     }
 
     const controller = new AbortController();
+    setTargetResolutionTargetId(targetIdToResolve);
     setTargetResolutionStatus("resolving");
     setTargetResolutionError(null);
     void getQueryTargets(
@@ -826,6 +1060,13 @@ export function DataDictionaryConsole() {
             }
           }
           setTargetResolutionStatus("resolved");
+        } else if (found && activeTab === "search") {
+          setNonErTargetById((prev) => {
+            const next = new Map(prev);
+            next.set(found.resourceId, found);
+            return next;
+          });
+          setTargetResolutionStatus("resolved");
         } else {
           setTargetResolutionStatus("unavailable");
         }
@@ -841,6 +1082,7 @@ export function DataDictionaryConsole() {
     activeTab,
     erTargetId,
     piiPinnedTargetId,
+    selectedTargetId,
     role,
     targetById,
     targetsLoading,
@@ -866,25 +1108,40 @@ export function DataDictionaryConsole() {
   }, []);
 
   // Select a dictionary entry and load its authoritative persisted note
-  const selectDictionaryItem = useCallback((item: SelectedDictionaryItem) => {
-    const selGen = ++selectionGenRef.current;
-    noteFetchAbortRef.current?.abort();
-    const controller = new AbortController();
-    noteFetchAbortRef.current = controller;
-    const gen = ++noteFetchGenRef.current;
+  const selectDictionaryItem = useCallback(
+    (
+      item: SelectedDictionaryItem,
+      options?: { preserveDirtyDraft?: boolean; deferNoteFetch?: boolean },
+    ) => {
+      const selGen = ++selectionGenRef.current;
+      noteFetchAbortRef.current?.abort();
+      const gen = ++noteFetchGenRef.current;
 
-    draftDirtyRef.current = false;
-    setSelectedItem(item);
-    setNoteDraft(item.businessNote);
-    setTagsDraft(item.tags);
-    setTagInput("");
-    setNoteBusy(null);
-    setNoteFeedback(null);
-    setNoteValidationError(null);
-    setNoteError(null);
-    setNoteLoadError(null);
-    setNoteReadCapped(false);
-    setNoteLoading(true);
+      const keepDraft = Boolean(
+        options?.preserveDirtyDraft && draftDirtyRef.current,
+      );
+      if (!keepDraft) {
+        draftDirtyRef.current = false;
+        setNoteDraft(item.businessNote);
+        setTagsDraft(item.tags);
+        setTagInput("");
+      }
+      setSelectedItem(item);
+      setNoteBusy(null);
+      setNoteFeedback(null);
+      setNoteValidationError(null);
+      setNoteError(null);
+      setNoteLoadError(null);
+      setNoteReadCapped(false);
+
+      if (options?.deferNoteFetch) {
+        setNoteLoading(false);
+        return;
+      }
+
+      const controller = new AbortController();
+      noteFetchAbortRef.current = controller;
+      setNoteLoading(true);
 
     const expectedKey = makeNoteIdentityKey({
       resourceId: item.targetId,
@@ -1242,8 +1499,12 @@ export function DataDictionaryConsole() {
         setSearchQuery("");
       }
       if (desiredSelection) {
-        const target = targetByIdRef.current.get(desiredSelection.targetId);
-        selectDictionaryItem({
+        const target =
+          targetByIdRef.current.get(desiredSelection.targetId) ??
+          nonErTargetByIdRef.current.get(desiredSelection.targetId);
+        const isProvisionalLink =
+          desiredSelection.schema === "" || desiredSelection.database === "";
+        const initialItem: SelectedDictionaryItem = {
           targetId: desiredSelection.targetId,
           displayName: target?.displayName ?? `#${desiredSelection.targetId}`,
           engine: target?.connectionContext.engine ?? "",
@@ -1257,7 +1518,21 @@ export function DataDictionaryConsole() {
           businessNote: "",
           tags: [],
           noteId: null,
-        });
+          provisionalScope: isProvisionalLink,
+        };
+        const resolved = resolveNormalizedPostgresSelection(
+          initialItem,
+          target,
+          recentNotesRef.current,
+          recentNotesLoadingRef.current,
+        );
+        if (resolved && resolved.status === "resolved") {
+          selectDictionaryItem(resolved.normalized);
+        } else {
+          selectDictionaryItem(resolved?.normalized ?? initialItem, {
+            deferNoteFetch: isProvisionalLink,
+          });
+        }
       }
     }
   }, [
@@ -1272,6 +1547,37 @@ export function DataDictionaryConsole() {
     urlPanel,
     clearSelectedItem,
     executeSearch,
+    selectDictionaryItem,
+  ]);
+
+  // Enrich deep-linked selection once async target discovery & recent notes complete
+  // so engine, display name, and PostgreSQL (database, schema) identity align with
+  // left-list rows and hydrate persisted business notes cleanly without discarding
+  // any dirty draft or guessing among ambiguous PostgreSQL connections.
+  useEffect(() => {
+    if (!selectedItem) return;
+    const target =
+      targetById.get(selectedItem.targetId) ??
+      nonErTargetById.get(selectedItem.targetId);
+    if (!target) return;
+    const resolved = resolveNormalizedPostgresSelection(
+      selectedItem,
+      target,
+      recentNotes,
+      recentNotesLoading,
+    );
+    if (!resolved || !resolved.changed) return;
+    if (resolved.status === "resolved" && resolved.identityChanged) {
+      selectDictionaryItem(resolved.normalized, { preserveDirtyDraft: true });
+      return;
+    }
+    setSelectedItem(resolved.normalized);
+  }, [
+    selectedItem,
+    targetById,
+    nonErTargetById,
+    recentNotes,
+    recentNotesLoading,
     selectDictionaryItem,
   ]);
 
@@ -1619,9 +1925,99 @@ export function DataDictionaryConsole() {
     [router, searchParams, targetById],
   );
 
+  const inspectorScopeState = useMemo<InspectorScopeState>(() => {
+    if (!selectedItem || !selectedItem.provisionalScope) {
+      return { status: "resolved" };
+    }
+    const target =
+      targetById.get(selectedItem.targetId) ??
+      nonErTargetById.get(selectedItem.targetId);
+    if (!target) {
+      const directLookupSettled =
+        !targetsLoading &&
+        targetResolutionTargetId === selectedItem.targetId &&
+        (targetResolutionStatus === "resolved" ||
+          targetResolutionStatus === "unavailable" ||
+          targetResolutionStatus === "error");
+      if (!directLookupSettled) {
+        return { status: "resolving" };
+      }
+      if (targetResolutionStatus === "error" || targetsError !== null) {
+        return { status: "error" };
+      }
+      return { status: "unavailable" };
+    }
+    const resolved = resolveNormalizedPostgresSelection(
+      selectedItem,
+      target,
+      recentNotes,
+      recentNotesLoading,
+    );
+    if (!resolved) return { status: "resolving" };
+    if (resolved.status === "waiting_notes") {
+      return { status: "resolving" };
+    }
+    if (resolved.status === "ambiguous") {
+      return {
+        status: "ambiguous",
+        candidateDatabases: resolved.candidateDatabases,
+        schemaName: resolved.schemaName,
+      };
+    }
+    if (resolved.status === "no_enabled_connection") {
+      return { status: "no_enabled_connection" };
+    }
+    // Resolved, awaiting enrichment effect commit to clear provisionalScope.
+    return { status: "resolving" };
+  }, [
+    selectedItem,
+    targetById,
+    nonErTargetById,
+    targetsLoading,
+    targetsError,
+    targetResolutionTargetId,
+    targetResolutionStatus,
+    recentNotes,
+    recentNotesLoading,
+  ]);
+  const noteScopeBlocked = inspectorScopeState.status !== "resolved";
+
+  function handleSelectDisambiguatedDatabase(
+    databaseName: string,
+    schemaName: string,
+  ) {
+    if (!selectedItem) return;
+    const matchedNote = recentNotes.find(
+      (n) =>
+        n.resourceId === selectedItem.targetId &&
+        n.database.trim().toLowerCase() === databaseName.trim().toLowerCase() &&
+        n.schema === schemaName &&
+        n.table === selectedItem.table &&
+        n.column === selectedItem.column,
+    );
+    selectDictionaryItem(
+      {
+        ...selectedItem,
+        database: databaseName,
+        schema: schemaName,
+        provisionalScope: false,
+        ...(matchedNote
+          ? {
+              noteId: matchedNote.id,
+              businessNote: matchedNote.businessNote,
+              tags: matchedNote.tags,
+              updatedBy: matchedNote.updatedByName,
+              updatedAt: matchedNote.updatedAt,
+            }
+          : {}),
+      },
+      { preserveDirtyDraft: true },
+    );
+  }
+
   // Business note tags helpers
   function handleAddTag() {
-    if (noteLoadError || noteReadCapped) return;
+    if (noteScopeBlocked || noteLoadError || noteReadCapped) return;
     const cleaned = tagInput.trim();
     if (!cleaned) return;
     if (tagsDraft.length >= CATALOG_NOTE_MAX_TAGS) return;
@@ -1641,7 +2037,7 @@ export function DataDictionaryConsole() {
   }
 
   function handleRemoveTag(tagToRemove: string) {
-    if (noteLoadError || noteReadCapped) return;
+    if (noteScopeBlocked || noteLoadError || noteReadCapped) return;
     draftDirtyRef.current = true;
     setTagsDraft((prev) => prev.filter((tag) => tag !== tagToRemove));
     setNoteFeedback(null);
@@ -1651,6 +2047,7 @@ export function DataDictionaryConsole() {
     if (
       !selectedItem ||
       !canEditNotes ||
+      noteScopeBlocked ||
       noteBusy ||
       noteLoadError ||
       noteReadCapped
@@ -1822,6 +2219,7 @@ export function DataDictionaryConsole() {
       !selectedItem ||
       !selectedItem.noteId ||
       !canEditNotes ||
+      noteScopeBlocked ||
       noteBusy ||
       noteLoadError ||
       noteReadCapped
@@ -2412,7 +2810,10 @@ export function DataDictionaryConsole() {
     ? resolveTableIsFavorite(selectedItemFavoriteKey, selectedItem?.isFavorite)
     : false;
   const noteEditingBlocked =
-    noteBusy !== null || noteLoadError !== null || noteReadCapped;
+    noteScopeBlocked ||
+    noteBusy !== null ||
+    noteLoadError !== null ||
+    noteReadCapped;
   const hasCurrentSearchResult =
     !searchLoading &&
     !searchError &&
@@ -2667,9 +3068,9 @@ export function DataDictionaryConsole() {
 
       {/* TAB 1: GLOBAL DATA DICTIONARY SEARCH */}
       {activeTab === "search" ? (
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)]">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.45fr)_minmax(320px,1fr)]">
           {/* Left column: search bar + results / team glossary */}
-          <div className="space-y-4">
+          <div className="min-w-0 space-y-4">
             <form
               onSubmit={handleSearchSubmit}
               className="flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-3"
@@ -3187,7 +3588,7 @@ export function DataDictionaryConsole() {
           {/* Right column: Dictionary Inspector & Business Note Editor */}
           <aside
             data-testid="dictionary-inspector"
-            className="h-fit rounded-xl border border-border bg-card p-4"
+            className="h-fit min-w-0 rounded-xl border border-border bg-card p-4"
           >
             {!selectedItem ? (
               <EmptyState
@@ -3215,9 +3616,10 @@ export function DataDictionaryConsole() {
                     <button
                       type="button"
                       disabled={
-                        selectedItemFavoriteKey
+                        noteScopeBlocked ||
+                        (selectedItemFavoriteKey
                           ? pendingFavoriteKeys.has(selectedItemFavoriteKey)
-                          : false
+                          : false)
                       }
                       data-testid="inspector-star-button"
                       aria-label={
@@ -3226,7 +3628,8 @@ export function DataDictionaryConsole() {
                           : t("favorites.star")
                       }
                       aria-pressed={isSelectedItemFavorite}
-                      onClick={() =>
+                      onClick={() => {
+                        if (noteScopeBlocked) return;
                         void handleToggleFavorite({
                           resourceId: selectedItem.targetId,
                           database: selectedItem.database,
@@ -3235,10 +3638,10 @@ export function DataDictionaryConsole() {
                           displayName: selectedItem.displayName,
                           engine: selectedItem.engine,
                           environment: selectedItem.environment,
-                        })
-                      }
+                        });
+                      }}
                       className={cn(
-                        "inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border transition-colors hover:bg-muted",
+                        "inline-flex size-8 shrink-0 items-center justify-center rounded-md border border-border transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50",
                         isSelectedItemFavorite
                           ? "text-amber-500"
                           : "text-muted-foreground hover:text-amber-500",
@@ -3271,48 +3674,62 @@ export function DataDictionaryConsole() {
                   </div>
 
                   <div className="flex flex-wrap gap-2 pt-1">
-                    <Link
-                      href={buildQueryWorkbenchHref(
-                        selectedItem.targetId,
-                        selectedItem.database,
-                        selectedItem.schema,
-                      )}
-                      data-testid="inspector-open-query"
-                      onClick={() => {
-                        const previewSql = buildTablePreviewSql(
-                          selectedItem.engine,
+                    {noteScopeBlocked ? (
+                      <button
+                        type="button"
+                        disabled
+                        data-testid="inspector-open-query"
+                        className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground opacity-50"
+                      >
+                        <ExternalLink className="size-3.5" aria-hidden />
+                        {t("search.openInWorkbench")}
+                      </button>
+                    ) : (
+                      <Link
+                        href={buildQueryWorkbenchHref(
+                          selectedItem.targetId,
                           selectedItem.database,
                           selectedItem.schema,
-                          selectedItem.table,
-                        );
-                        if (previewSql) {
-                          savePendingQuerySql(previewSql, operatorScope, {
-                            targetId: selectedItem.targetId,
-                            engine: selectedItem.engine || null,
-                            database: selectedItem.database || null,
-                            schema: selectedItem.schema || null,
-                          });
-                        }
-                      }}
-                      className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
-                    >
-                      <ExternalLink className="size-3.5" aria-hidden />
-                      {t("search.openInWorkbench")}
-                    </Link>
+                        )}
+                        data-testid="inspector-open-query"
+                        onClick={() => {
+                          const previewSql = buildTablePreviewSql(
+                            selectedItem.engine,
+                            selectedItem.database,
+                            selectedItem.schema,
+                            selectedItem.table,
+                          );
+                          if (previewSql) {
+                            savePendingQuerySql(previewSql, operatorScope, {
+                              targetId: selectedItem.targetId,
+                              engine: selectedItem.engine || null,
+                              database: selectedItem.database || null,
+                              schema: selectedItem.schema || null,
+                            });
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
+                      >
+                        <ExternalLink className="size-3.5" aria-hidden />
+                        {t("search.openInWorkbench")}
+                      </Link>
+                    )}
                     <Button
                       type="button"
                       size="sm"
                       variant="outline"
+                      disabled={noteScopeBlocked}
                       className="h-7 px-2.5 text-xs"
                       data-testid="inspector-open-er"
-                      onClick={() =>
+                      onClick={() => {
+                        if (noteScopeBlocked) return;
                         jumpToERGraph({
                           targetId: selectedItem.targetId,
                           database: selectedItem.database,
                           schema: selectedItem.schema,
                           table: selectedItem.table,
-                        })
-                      }
+                        });
+                      }}
                     >
                       <GitFork className="mr-1.5 size-3.5" aria-hidden />
                       {t("search.viewInEr")}
@@ -3374,7 +3791,14 @@ export function DataDictionaryConsole() {
                     }
                   >
                     <LazyDataDictionaryLifecyclePanel
-                      key={`${selectedItem.targetId}:${selectedItem.database}:${selectedItem.schema}:${selectedItem.table}`}
+                      key={`${selectedItem.targetId}:${
+                        (isPostgresEngine(selectedItem.engine) ||
+                          !selectedItem.engine.trim()) &&
+                        selectedItem.schema.trim()
+                          ? selectedItem.schema.trim()
+                          : selectedItem.database.trim() ||
+                            selectedItem.schema.trim()
+                      }:${selectedItem.table}`}
                       resourceId={selectedItem.targetId}
                       database={selectedItem.database}
                       schema={selectedItem.schema}
@@ -3392,6 +3816,96 @@ export function DataDictionaryConsole() {
                     <p className="mt-1 text-foreground">
                       {selectedItem.comment}
                     </p>
+                  </div>
+                ) : null}
+
+                {inspectorScopeState.status === "resolving" ? (
+                  <p
+                    role="status"
+                    data-testid="inspector-scope-resolving"
+                    className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+                  >
+                    <Loader2 className="size-3.5 animate-spin shrink-0" aria-hidden />
+                    <span>{t("inspector.resolvingScope")}</span>
+                  </p>
+                ) : inspectorScopeState.status === "ambiguous" ? (
+                  <div
+                    role="status"
+                    data-testid="inspector-scope-ambiguous"
+                    className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-200"
+                  >
+                    <p className="font-semibold">
+                      {t("inspector.pgAmbiguousTitle")}
+                    </p>
+                    <p>
+                      {t("inspector.pgAmbiguousDescription", {
+                        schema: inspectorScopeState.schemaName,
+                      })}
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {inspectorScopeState.candidateDatabases.map((dbName) => (
+                        <Button
+                          key={dbName}
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          data-testid={`inspector-pg-db-option-${dbName}`}
+                          className="h-7 border-amber-500/40 bg-background px-2.5 font-mono text-xs text-foreground hover:bg-accent"
+                          onClick={() =>
+                            handleSelectDisambiguatedDatabase(
+                              dbName,
+                              inspectorScopeState.schemaName,
+                            )
+                          }
+                        >
+                          <Database className="mr-1.5 size-3" aria-hidden />
+                          {dbName}
+                        </Button>
+                      ))}
+                    </div>
+                  </div>
+                ) : inspectorScopeState.status === "no_enabled_connection" ? (
+                  <div
+                    role="status"
+                    data-testid="inspector-scope-no-connection"
+                    className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                  >
+                    {t("inspector.pgNoEnabledConnection")}
+                  </div>
+                ) : inspectorScopeState.status === "error" ? (
+                  <div
+                    role="alert"
+                    data-testid="inspector-scope-error"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-destructive"
+                  >
+                    <span>
+                      {renderDescriptorMessage(
+                        targetResolutionError ?? targetsError,
+                        t("inspector.scopeResolveError"),
+                        tErrors,
+                      )}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="inspector-scope-retry"
+                      className="h-7 shrink-0 px-2 text-xs"
+                      onClick={() => {
+                        setTargetsReloadNonce((n) => n + 1);
+                        setTargetResolutionNonce((n) => n + 1);
+                      }}
+                    >
+                      {t("inspector.retryLoad")}
+                    </Button>
+                  </div>
+                ) : inspectorScopeState.status === "unavailable" ? (
+                  <div
+                    role="status"
+                    data-testid="inspector-scope-unavailable"
+                    className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+                  >
+                    {t("inspector.scopeUnavailable")}
                   </div>
                 ) : null}
 
@@ -3452,7 +3966,7 @@ export function DataDictionaryConsole() {
                       <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                       <span>{t("inspector.viewerReadOnly")}</span>
                     </div>
-                    {!noteLoadError ? (
+                    {!noteLoadError && !noteScopeBlocked ? (
                       <>
                         <div className="space-y-1.5">
                           <p className="text-xs font-medium text-muted-foreground">

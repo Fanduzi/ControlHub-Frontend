@@ -1,4 +1,5 @@
 import {
+  getDatabasePostureCounts,
   getResourceViewModel,
   listOverviewResourceViewModels,
   listAuditEventViewModels,
@@ -512,6 +513,52 @@ describe("getResourceViewModel", () => {
 
     expect(result.pageInfo.totalItems).toBe(10);
     expect(result.items).toHaveLength(2);
+  });
+
+  it("includes database_proxy resources in getDatabasePostureCounts total", async () => {
+    mockedListResources.mockImplementation(async (params?: { resourceType?: unknown }) => {
+      const totalByType: Record<string, number> = {
+        database_instance: 2,
+        database_cluster: 1,
+        database_proxy: 3,
+      };
+      const totalItems =
+        typeof params?.resourceType === "string"
+          ? (totalByType[params.resourceType] ?? 0)
+          : 0;
+      return {
+        items: [],
+        pageInfo: {
+          page: 1,
+          pageSize: 1,
+          totalItems,
+          totalPages: 1,
+          hasNextPage: false,
+          hasPreviousPage: false,
+        },
+      };
+    });
+
+    const posture = await getDatabasePostureCounts({
+      environmentId: 1,
+      q: "GatewayX",
+    });
+
+    expect(posture).toEqual({
+      clusters: 1,
+      instances: 2,
+      proxies: 3,
+      total: 6,
+    });
+    expect(mockedListResources).toHaveBeenCalledWith(
+      expect.objectContaining({
+        environmentId: 1,
+        q: "GatewayX",
+        page: 1,
+        pageSize: 1,
+        resourceType: "database_proxy",
+      }),
+    );
   });
 
   it("preserves pageInfo when listing audit event view models", async () => {

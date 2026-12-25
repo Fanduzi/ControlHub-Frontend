@@ -164,27 +164,31 @@ export default function DatabasesPage() {
             },
             clusters: posture.clusters,
             instances: posture.instances,
+            totalInventory:
+              posture.total ??
+              posture.clusters + posture.instances + (posture.proxies ?? 0),
           };
         }
         if (matchingHealthIds.length <= MAX_HEALTH_FILTER_ID_BATCH) {
           const effectivePage =
             healthGradeFilter !== urlGradeBucket ? 1 : params.page;
-          const [
-            { items: databaseResources, pageInfo },
-            { clusters, instances },
-          ] = await Promise.all([
-            listDatabaseResourceViewModels({
-              ...params,
-              page: effectivePage,
-              id: matchingHealthIds,
-            }),
-            getDatabasePostureCounts(params),
-          ]);
+          const [{ items: databaseResources, pageInfo }, posture] =
+            await Promise.all([
+              listDatabaseResourceViewModels({
+                ...params,
+                page: effectivePage,
+                id: matchingHealthIds,
+              }),
+              getDatabasePostureCounts(params),
+            ]);
           return {
             databaseResources,
             pageInfo,
-            clusters,
-            instances,
+            clusters: posture.clusters,
+            instances: posture.instances,
+            totalInventory:
+              posture.total ??
+              posture.clusters + posture.instances + (posture.proxies ?? 0),
           };
         }
 
@@ -235,21 +239,25 @@ export default function DatabasesPage() {
           },
           clusters: posture.clusters,
           instances: posture.instances,
+          totalInventory:
+            posture.total ??
+            posture.clusters + posture.instances + (posture.proxies ?? 0),
         };
       }
 
-      const [
-        { items: databaseResources, pageInfo },
-        { clusters, instances },
-      ] = await Promise.all([
-        listDatabaseResourceViewModels(params),
-        getDatabasePostureCounts(params),
-      ]);
+      const [{ items: databaseResources, pageInfo }, posture] =
+        await Promise.all([
+          listDatabaseResourceViewModels(params),
+          getDatabasePostureCounts(params),
+        ]);
       return {
         databaseResources,
         pageInfo,
-        clusters,
-        instances,
+        clusters: posture.clusters,
+        instances: posture.instances,
+        totalInventory:
+          posture.total ??
+          posture.clusters + posture.instances + (posture.proxies ?? 0),
       };
     },
   });
@@ -294,7 +302,7 @@ export default function DatabasesPage() {
     return <ConsoleLoading />;
   }
 
-  const { databaseResources, pageInfo, clusters, instances } =
+  const { databaseResources, pageInfo, clusters, instances, totalInventory } =
     inventoryQuery.data;
   const healthCounts = fleetHealth?.counts;
 
@@ -343,19 +351,23 @@ export default function DatabasesPage() {
         {healthCounts ? (
           <div
             role="group"
-            aria-label={t("pages.databases.posture.healthLabel")}
+            aria-label={t("pages.databases.posture.healthLabel", {
+              count: healthCounts.total,
+            })}
             data-testid="databases-health-grade-strip"
             className="flex flex-wrap items-center gap-1.5"
           >
             <span className="mr-1 text-xs uppercase tracking-[0.12em] text-muted-foreground">
-              {t("pages.databases.posture.healthLabel")}
+              {t("pages.databases.posture.healthLabel", {
+                count: healthCounts.total,
+              })}
             </span>
             {(
               [
                 {
                   bucket: "all" as const,
                   label: t("pages.databases.posture.healthAll", {
-                    count: healthCounts.total,
+                    count: totalInventory,
                   }),
                   tone: "border-border bg-background text-foreground",
                 },
@@ -385,9 +397,15 @@ export default function DatabasesPage() {
                   label: t("pages.databases.posture.healthUnscored", {
                     count: healthCounts.unscored,
                   }),
+                  title: t("pages.databases.posture.healthUnscoredHint"),
                   tone: "border-border bg-muted text-muted-foreground",
                 },
-              ] as const
+              ] as readonly {
+                bucket: DBHealthGradeBucket;
+                label: string;
+                title?: string;
+                tone: string;
+              }[]
             ).map((chip) => {
               const active = healthGradeFilter === chip.bucket;
               return (
@@ -396,6 +414,7 @@ export default function DatabasesPage() {
                   type="button"
                   data-testid={`databases-health-filter-${chip.bucket}`}
                   aria-pressed={active}
+                  title={chip.title}
                   onClick={() => handleSelectHealthGrade(chip.bucket)}
                   className={cn(
                     "h-7 cursor-pointer rounded-md border px-2.5 font-mono text-xs font-medium tabular-nums transition-colors",

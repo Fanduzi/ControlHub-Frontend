@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -176,6 +176,7 @@ import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
 import { scopedPendingChangeSqlKey } from "@/lib/byoa-sql-handoff";
 import { AppNavigationProvider } from "@/lib/router";
 import enMessages from "@/messages/en.json";
+import zhMessages from "@/messages/zh-CN.json";
 import { ApiError } from "@/services/api-client";
 import {
   deleteDBHealthScoringPolicy,
@@ -830,7 +831,7 @@ describe("v1.22.0 Database Health Profile, Fleet Posture, Scoring Policy & Diges
       "health-finding-action-missing_primary_key:shop_demo.audit_scratch",
     );
     expect(draftActionBtn.tagName).toBe("BUTTON");
-    expect(draftActionBtn).toHaveTextContent("Draft Primary Key DDL");
+    expect(draftActionBtn).toHaveTextContent("Draft DDL Change");
     expect(
       screen.queryByTestId("health-finding-action-unsafe_href_finding"),
     ).toBeNull();
@@ -1634,7 +1635,7 @@ describe("v1.22.0 Database Health Profile, Fleet Posture, Scoring Policy & Diges
     const draftBtn = await screen.findByTestId(
       "health-finding-action-missing_primary_key:shop_demo.audit_scratch",
     );
-    expect(draftBtn).toHaveTextContent("Draft Primary Key DDL");
+    expect(draftBtn).toHaveTextContent("Draft DDL Change");
 
     const scope = deriveOperatorStorageScope({
       userId: 1,
@@ -2134,5 +2135,798 @@ describe("v1.22.0 Database Health Profile, Fleet Posture, Scoring Policy & Diges
       "critical",
     );
     expect(policyDrivenRunway.className).toContain("text-destructive");
+  });
+
+  // ==========================================================================
+  // v1.22.1 Regression Tests (Issues #1, #2, #4)
+  // ==========================================================================
+
+  it("v1.22.1 Issue #1: /databases grade strip displays full CMDB count (clusters + instances) on All pill, monitored count in label, and Pending score tooltip", async () => {
+    const fleetSummary: DBFleetHealthSummaryResponse = {
+      generatedAt: "2026-12-25T00:00:00Z",
+      counts: {
+        total: 3,
+        gradeA: 2,
+        gradeB: 1,
+        gradeC: 0,
+        gradeD: 0,
+        gradeF: 0,
+        unscored: 0,
+      },
+      items: [
+        {
+          resourceId: 101,
+          resourceName: "Core MySQL",
+          engine: "mysql",
+          targetGeneration: 1,
+          overallScore: 95,
+          grade: "A",
+          scoreDelta24h: 0,
+          criticalFindings: 0,
+          warningFindings: 0,
+          totalStorageBytes: 1024,
+          daysUntilCapacityThreshold: null,
+          capabilityStatus: "available",
+          capturedAt: "2026-12-25T00:00:00Z",
+        },
+      ],
+    };
+
+    listDatabaseResourceViewModelsMock.mockResolvedValue({
+      items: [makeInstanceVM(101, "Core MySQL", "mysql")],
+      pageInfo: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 23,
+        totalPages: 3,
+        hasNextPage: true,
+        hasPreviousPage: false,
+      },
+    });
+    getDatabasePostureCountsMock.mockResolvedValue({
+      clusters: 16,
+      instances: 7,
+    });
+    mockFleetHealth.mockResolvedValue(fleetSummary);
+
+    const { unmount } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/databases"]}>
+            <AppNavigationProvider>
+              <DatabasesPage />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const enStrip = await screen.findByTestId("databases-health-grade-strip");
+    expect(enStrip).toHaveAttribute(
+      "aria-label",
+      "Diagnostics health (3 monitored)",
+    );
+    expect(enStrip).toHaveTextContent("Diagnostics health (3 monitored)");
+    expect(screen.getByTestId("databases-health-filter-all")).toHaveTextContent(
+      "All (23)",
+    );
+    const enPendingBtn = screen.getByTestId("databases-health-filter-unscored");
+    expect(enPendingBtn).toHaveTextContent("Pending score (0)");
+    expect(enPendingBtn).toHaveAttribute(
+      "title",
+      "Diagnostic targets bound without a health score yet",
+    );
+
+    unmount();
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="zh-CN" messages={zhMessages}>
+          <MemoryRouter initialEntries={["/databases"]}>
+            <AppNavigationProvider>
+              <DatabasesPage />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const zhStrip = await screen.findByTestId("databases-health-grade-strip");
+    expect(zhStrip).toHaveAttribute("aria-label", "诊断健康评级（已接入 3）");
+    expect(zhStrip).toHaveTextContent("诊断健康评级（已接入 3）");
+    expect(screen.getByTestId("databases-health-filter-all")).toHaveTextContent(
+      "全部 (23)",
+    );
+    const zhPendingBtn = screen.getByTestId("databases-health-filter-unscored");
+    expect(zhPendingBtn).toHaveTextContent("待评分 (0)");
+    expect(zhPendingBtn).toHaveAttribute(
+      "title",
+      "已绑定诊断目标但尚未生成健康评分的实例",
+    );
+  });
+
+  it("v1.22.1 Issue #2: localizes health profile dynamic copy in zh-CN, deduplicates identical TiDB lifecycle buttons, and uses localized draft change title", async () => {
+    const user = userEvent.setup();
+    const tidbLifecycleHref =
+      "/databases/dictionary?targetId=104&database=tidb_demo&table=events&panel=lifecycle";
+
+    mockHealthProfile.mockResolvedValueOnce(
+      buildHealthProfile({
+        resourceId: 104,
+        resourceName: "TiDB Demo",
+        engine: "tidb",
+        capabilityStatus: "partial",
+        capabilityReason:
+          "One or more diagnostic checks were permission-denied or unavailable; overall score reflects measurable dimensions only.",
+        dimensions: [
+          {
+            key: "schema_design",
+            score: 85,
+            weight: 20,
+            deduction: 15,
+            status: "available",
+            summary: "1 actionable finding(s) reducing dimension score by 15.",
+          },
+          {
+            key: "index_hygiene",
+            score: 82,
+            weight: 20,
+            deduction: 18,
+            status: "available",
+            summary: "2 actionable finding(s) reducing dimension score by 18.",
+          },
+          {
+            key: "storage_bloat",
+            score: 88,
+            weight: 20,
+            deduction: 12,
+            status: "available",
+            summary: "1 actionable finding(s) reducing dimension score by 12.",
+          },
+          {
+            key: "capacity_runway",
+            score: 100,
+            weight: 20,
+            deduction: 0,
+            status: "available",
+            summary: "Projected storage runway is within configured capacity limits.",
+          },
+          {
+            key: "runtime_stability",
+            score: null,
+            weight: 20,
+            deduction: 0,
+            status: "unavailable",
+            summary: "Required telemetry checks were unavailable or unsupported.",
+          },
+        ],
+        checks: [
+          { checkKey: "missing_primary_key", status: "available", reason: null },
+          {
+            checkKey: "table_bloat_fragmentation",
+            status: "unsupported",
+            reason:
+              "TiDB uses TiKV LSM-tree storage; MySQL DATA_FREE fragmentation metrics do not apply.",
+          },
+          {
+            checkKey: "unused_indexes",
+            status: "unsupported",
+            reason:
+              "TiDB does not expose MySQL performance_schema.table_io_waits_summary_by_index_usage.",
+          },
+          {
+            checkKey: "tidb_mvcc_or_region_skew",
+            status: "unsupported",
+            reason:
+              "INFORMATION_SCHEMA.TIKV_REGION_STATUS unavailable (e.g. unistore or unsupported build).",
+          },
+        ],
+        capacityForecast: {
+          totalStorageBytes: 536870912,
+          thresholdBytes: 107374182400,
+          estimatedDailyGrowthBytes: null,
+          daysUntilThreshold: null,
+          sampleCount: 1,
+          status: "partial",
+          reason:
+            "At least 2 size snapshots spanning >= 1 hour are required to project daily growth.",
+          series: [],
+        },
+        findings: [
+          {
+            id: "missing_primary_key:tidb_demo.raw_logs",
+            code: "missing_primary_key",
+            dimension: "schema_design",
+            severity: "critical",
+            deduction: 15,
+            databaseName: "tidb_demo",
+            tableName: "raw_logs",
+            objectName: null,
+            title: "Table without primary key",
+            summary: "tidb_demo.raw_logs lacks a PRIMARY KEY.",
+            metrics: { estimatedRows: 12000, totalBytes: 10485760 },
+            actionHint: {
+              kind: "draft_ddl_change",
+              label: "Draft Primary Key DDL",
+              href: "/changes?create=1&resourceId=104&changeType=database_ddl",
+              lifecycleHref:
+                "/databases/dictionary?targetId=104&database=tidb_demo&table=raw_logs&panel=lifecycle",
+              suggestedSql:
+                "ALTER TABLE `tidb_demo`.`raw_logs` ADD COLUMN `id` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY FIRST;",
+            },
+          },
+          {
+            id: "tidb_stale_stats:tidb_demo.events",
+            code: "tidb_stale_stats",
+            dimension: "index_hygiene",
+            severity: "warning",
+            deduction: 10,
+            databaseName: "tidb_demo",
+            tableName: "events",
+            objectName: null,
+            title: "Stale TiDB optimizer statistics",
+            summary:
+              "tidb_demo.events has 45.00% modified rows (4500 / 10000) since last ANALYZE.",
+            metrics: { stalePct: 45, modifyCount: 4500, rowCount: 10000 },
+            actionHint: {
+              kind: "inspect_lifecycle",
+              label: "Inspect Table Lifecycle",
+              href: tidbLifecycleHref,
+              lifecycleHref: tidbLifecycleHref,
+              suggestedSql: "ANALYZE TABLE `tidb_demo`.`events`;",
+            },
+          },
+          {
+            id: "unused_index:tidb_demo.events:idx_legacy",
+            code: "unused_index",
+            dimension: "index_hygiene",
+            severity: "warning",
+            deduction: 8,
+            databaseName: "tidb_demo",
+            tableName: "events",
+            objectName: "idx_legacy",
+            title: "Unused secondary index",
+            summary: "Index idx_legacy on tidb_demo.events has zero reads.",
+            metrics: { indexName: "idx_legacy", indexSizeKnown: false },
+            actionHint: {
+              kind: "draft_index_change",
+              label: "Draft Index Drop Change",
+              href: "/changes?create=1&resourceId=104&changeType=database_ddl",
+              lifecycleHref: tidbLifecycleHref,
+              suggestedSql:
+                "ALTER TABLE `tidb_demo`.`events` DROP INDEX `idx_legacy`;",
+            },
+          },
+          {
+            id: "tidb_mvcc_or_region_skew:tidb_demo.events",
+            code: "tidb_mvcc_or_region_skew",
+            dimension: "storage_bloat",
+            severity: "warning",
+            deduction: 12,
+            databaseName: "tidb_demo",
+            tableName: "events",
+            objectName: null,
+            title: "TiKV empty-region / MVCC skew",
+            summary: "tidb_demo.events spans 80 regions with 60 empty regions.",
+            metrics: {
+              regionCount: 80,
+              emptyRegionCount: 60,
+              approxTotalBytes: 20971520,
+            },
+            actionHint: {
+              kind: "inspect_lifecycle",
+              label: "Inspect Table Lifecycle",
+              href: tidbLifecycleHref,
+              lifecycleHref: tidbLifecycleHref,
+              suggestedSql: null,
+            },
+          },
+        ],
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="zh-CN" messages={zhMessages}>
+          <MemoryRouter initialEntries={["/health-host"]}>
+            <AppNavigationProvider>
+              <Routes>
+                <Route
+                  path="/health-host"
+                  element={
+                    <DBDiagHealthTab
+                      resourceId={104}
+                      engine="tidb"
+                      targetGeneration={1}
+                    />
+                  }
+                />
+                <Route path="/changes" element={<div data-testid="changes-dest" />} />
+              </Routes>
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // 1. Capability banner localized in zh-CN (no raw English sentence)
+    const banner = await screen.findByTestId("health-capability-banner");
+    expect(banner).toHaveTextContent("部分健康检查项不可用或无权限");
+    expect(banner).not.toHaveTextContent("One or more diagnostic checks");
+
+    // 2. 5-Dimension summaries localized
+    expect(screen.getByTestId("health-dimension-schema_design")).toHaveTextContent(
+      "1 项可处理发现项，共扣减 15 分。",
+    );
+    expect(screen.getByTestId("health-dimension-capacity_runway")).toHaveTextContent(
+      "预计存储容量剩余处于配置安全范围内。",
+    );
+    expect(screen.getByTestId("health-dimension-runtime_stability")).toHaveTextContent(
+      "所需的遥测检查项不可用或当前引擎不支持。",
+    );
+
+    // 3. Check labels & reasons localized, raw key preserved in title attribute
+    const bloatCheck = screen.getByTestId("health-check-table_bloat_fragmentation");
+    expect(bloatCheck).toHaveTextContent("表碎片 / 膨胀检查");
+    expect(bloatCheck).toHaveTextContent("TiKV LSM-tree");
+    expect(
+      within(bloatCheck).getByTitle("table_bloat_fragmentation"),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("health-check-tidb_mvcc_or_region_skew")).toHaveTextContent(
+      "unistore",
+    );
+
+    // 4. Capacity reason localized
+    expect(screen.getByTestId("health-capacity-reason")).toHaveTextContent(
+      "至少需要跨度 ≥ 1 小时的 2 次存储快照",
+    );
+
+    // 5. Findings localized + metric badges localized + TiDB duplicate Lifecycle CTA deduplicated
+    const staleCard = screen.getByTestId("health-finding-tidb_stale_stats:tidb_demo.events");
+    expect(staleCard).toHaveTextContent("TiDB 优化器统计信息过期");
+    expect(staleCard).toHaveTextContent("过期比例: 45.0%");
+    expect(
+      screen.queryByTestId("health-finding-action-tidb_stale_stats:tidb_demo.events"),
+    ).toBeNull();
+    expect(
+      screen.getByTestId("health-finding-lifecycle-tidb_stale_stats:tidb_demo.events"),
+    ).toHaveAttribute("href", tidbLifecycleHref);
+
+    const skewCard = screen.getByTestId("health-finding-tidb_mvcc_or_region_skew:tidb_demo.events");
+    expect(skewCard).toHaveTextContent("TiKV 空 Region / MVCC 倾斜");
+    expect(skewCard).toHaveTextContent("空 Region 数: 60");
+    expect(
+      screen.queryByTestId("health-finding-action-tidb_mvcc_or_region_skew:tidb_demo.events"),
+    ).toBeNull();
+    expect(
+      screen.getByTestId("health-finding-lifecycle-tidb_mvcc_or_region_skew:tidb_demo.events"),
+    ).toBeInTheDocument();
+
+    const unusedCard = screen.getByTestId(
+      "health-finding-unused_index:tidb_demo.events:idx_legacy",
+    );
+    expect(unusedCard).toHaveTextContent("未使用的二级索引");
+    expect(unusedCard).toHaveTextContent("索引大小已知: 否");
+
+    // 6. Localized action button label + localized drafted Change handoff title/description
+    const draftBtn = screen.getByTestId(
+      "health-finding-action-missing_primary_key:tidb_demo.raw_logs",
+    );
+    expect(draftBtn).toHaveTextContent("起草 DDL 变更");
+
+    const scope = deriveOperatorStorageScope({
+      userId: 1,
+      email: "admin@example.com",
+    });
+    const setItemSpy = vi.spyOn(Storage.prototype, "setItem");
+    await user.click(draftBtn);
+    expect(setItemSpy).toHaveBeenCalledWith(
+      scopedPendingChangeSqlKey(scope!),
+      expect.stringContaining("起草 DDL 变更: tidb_demo.raw_logs"),
+    );
+    setItemSpy.mockRestore();
+  });
+
+  it("v1.22.1 Issue #4: auto-scrolls insights tab bar once on ?tab= deep link without jumping on in-page tab clicks", async () => {
+    const user = userEvent.setup();
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+
+    try {
+      mockOverview.mockResolvedValue(buildOverview({ resourceId: 102 }));
+      mockHealthProfile.mockResolvedValue(buildHealthProfile({ resourceId: 102 }));
+
+      // Case 1: Deep link with ?tab=health auto-scrolls ONCE after overview renders
+      const { unmount } = render(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <MemoryRouter initialEntries={["/databases/102/diagnostics?tab=health"]}>
+              <Routes>
+                <Route
+                  path="/databases/:id/diagnostics"
+                  element={<DatabaseDiagnosticsPage />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+
+      expect(await screen.findByTestId("db-diag-tabpanel-health")).toBeInTheDocument();
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(1));
+      expect(scrollSpy).toHaveBeenCalledWith({
+        behavior: "smooth",
+        block: "start",
+      });
+
+      // Clicking another tab directly in-page must NOT trigger an unwanted scroll jump
+      await user.click(screen.getByTestId("db-diag-tab-workload"));
+      expect(screen.getByTestId("db-diag-tab-workload")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      unmount();
+      scrollSpy.mockClear();
+
+      // Case 2: Visiting without ?tab= does NOT auto-scroll; clicking tab in-page does NOT scroll;
+      // clicking headerHealthBadge DOES scroll explicitly.
+      render(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <MemoryRouter initialEntries={["/databases/102/diagnostics"]}>
+              <Routes>
+                <Route
+                  path="/databases/:id/diagnostics"
+                  element={<DatabaseDiagnosticsPage />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+
+      const headerBadge = await screen.findByTestId("db-diag-header-health-badge");
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      await user.click(screen.getByTestId("db-diag-tab-workload"));
+      expect(scrollSpy).not.toHaveBeenCalled();
+
+      await user.click(headerBadge);
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+  });
+
+  // ==========================================================================
+  // v1.22.1 Astra Review Regression Tests (P2 #5, P2 #6, P2 #9, P2 #10)
+  // ==========================================================================
+
+  it("v1.22.1 P2 #5 & #6: uses authoritative backend dimension finding counts beyond 80-item cap, preserves custom summaries, and keeps BIGINT headroom exact without precision loss", async () => {
+    const cappedSchemaFindings = Array.from({ length: 79 }, (_, idx) => ({
+      id: `missing_primary_key:shop_demo.tbl_${idx}`,
+      code: "missing_primary_key" as const,
+      dimension: "schema_design" as const,
+      severity: "warning" as const,
+      deduction: 5,
+      databaseName: "shop_demo",
+      tableName: `tbl_${idx}`,
+      objectName: null,
+      title: "Table without primary key",
+      summary: `shop_demo.tbl_${idx} lacks a PRIMARY KEY.`,
+      metrics: { estimatedRows: 100 },
+      actionHint: {
+        kind: "draft_ddl_change" as const,
+        label: "Draft Primary Key DDL",
+        href: "/changes?create=1&resourceId=102&changeType=database_ddl",
+        lifecycleHref: null,
+        suggestedSql: null,
+      },
+    }));
+
+    const bigIntFinding = {
+      id: "auto_increment_saturation:public.events:id",
+      code: "auto_increment_saturation" as const,
+      dimension: "schema_design" as const,
+      severity: "critical" as const,
+      deduction: 30,
+      databaseName: "public",
+      tableName: "events",
+      objectName: "id",
+      title: "Auto-increment headroom saturation",
+      summary:
+        "public.events.id (bigint) is at 100.00% of its maximum integer capacity (9223372036854775806 / 9223372036854775807).",
+      metrics: {
+        saturationPct: 100,
+        // Simulates JSON.parse precision loss of 9223372036854775806 and 9223372036854775807
+        currentValue: Number("9223372036854775806"),
+        maxValue: Number("9223372036854775807"),
+        columnType: "bigint",
+        // Arbitrary unsafe integer metric without exact decimal summary fallback
+        opaqueUnsafeCounter: Number("9223372036854775807"),
+      },
+      actionHint: {
+        kind: "draft_ddl_change" as const,
+        label: "Draft BIGINT Migration",
+        href: "/changes?create=1&resourceId=102&changeType=database_ddl",
+        lifecycleHref: null,
+        suggestedSql: null,
+      },
+    };
+
+    const profile = buildHealthProfile({
+      resourceId: 102,
+      engine: "postgresql",
+      dimensions: [
+        {
+          key: "schema_design",
+          score: 0,
+          weight: 20,
+          deduction: 100,
+          status: "available",
+          // Authoritative pre-cap total is 81, while data.findings is capped to 80!
+          summary: "81 actionable finding(s) reducing dimension score by 100.",
+        },
+        {
+          key: "index_hygiene",
+          score: 90,
+          weight: 20,
+          deduction: 10,
+          status: "available",
+          // Unrecognized custom backend text MUST be preserved verbatim
+          summary: "Custom scorer note for index hygiene.",
+        },
+        {
+          key: "storage_bloat",
+          score: 100,
+          weight: 20,
+          deduction: 0,
+          status: "available",
+          summary: "Table size and bloat checks are within configured thresholds.",
+        },
+        {
+          key: "capacity_runway",
+          score: 100,
+          weight: 20,
+          deduction: 0,
+          status: "available",
+          summary: "Projected storage runway is within configured capacity limits.",
+        },
+        {
+          key: "runtime_stability",
+          score: 75,
+          weight: 20,
+          deduction: 25,
+          status: "available",
+          // Scoped redaction removed runtime finding from data.findings, but dim.summary retains count 1
+          summary: "1 actionable finding(s) reducing dimension score by 25.",
+        },
+      ],
+      findings: [bigIntFinding, ...cappedSchemaFindings],
+    });
+
+    mockHealthProfile.mockResolvedValue(profile);
+
+    const { unmount } = render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="zh-CN" messages={zhMessages}>
+          <MemoryRouter initialEntries={["/health-host"]}>
+            <AppNavigationProvider>
+              <DBDiagHealthTab
+                resourceId={102}
+                engine="postgresql"
+                targetGeneration={1}
+              />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // P2 #5: Authoritative 81 (NOT 80 or 79) and 1 for redacted runtime dimension; custom text preserved
+    expect(
+      await screen.findByTestId("health-dimension-schema_design"),
+    ).toHaveTextContent("81 项可处理发现项，共扣减 100 分。");
+    expect(
+      screen.getByTestId("health-dimension-runtime_stability"),
+    ).toHaveTextContent("1 项可处理发现项，共扣减 25 分。");
+    expect(
+      screen.getByTestId("health-dimension-index_hygiene"),
+    ).toHaveTextContent("Custom scorer note for index hygiene.");
+
+    // P2 #6: Exact BIGINT values preserved in BOTH summary and metric badges, NEVER rounded to 9,223,372,036,854,776,000
+    const bigIntCard = screen.getByTestId(
+      "health-finding-auto_increment_saturation:public.events:id",
+    );
+    expect(bigIntCard).toHaveTextContent("9,223,372,036,854,775,806");
+    expect(bigIntCard).toHaveTextContent("9,223,372,036,854,775,807");
+    expect(bigIntCard).not.toHaveTextContent("9,223,372,036,854,776,000");
+    expect(bigIntCard).not.toHaveTextContent("opaqueUnsafeCounter");
+
+    unmount();
+
+    // Verify English locale as well
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/health-host"]}>
+            <AppNavigationProvider>
+              <DBDiagHealthTab
+                resourceId={102}
+                engine="postgresql"
+                targetGeneration={1}
+              />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByTestId("health-dimension-schema_design"),
+    ).toHaveTextContent(
+      "81 actionable finding(s) reducing dimension score by 100 pts.",
+    );
+    const enCard = screen.getByTestId(
+      "health-finding-auto_increment_saturation:public.events:id",
+    );
+    expect(enCard).toHaveTextContent(
+      "9,223,372,036,854,775,806 / 9,223,372,036,854,775,807",
+    );
+    expect(enCard).not.toHaveTextContent("9,223,372,036,854,776,000");
+  });
+
+  it("v1.22.1 P2 #9: includes database_proxy resources in the Databases All (count) chip so a proxy-only search never shows All (0)", async () => {
+    const proxyVM: ResourceListViewModel = {
+      ...makeInstanceVM(501, "GatewayX", "proxysql"),
+      resourceType: "database_proxy",
+      resourceSubtype: "proxysql",
+    };
+    listDatabaseResourceViewModelsMock.mockResolvedValue({
+      items: [proxyVM],
+      pageInfo: {
+        page: 1,
+        pageSize: 10,
+        totalItems: 1,
+        totalPages: 1,
+        hasNextPage: false,
+        hasPreviousPage: false,
+      },
+    });
+    getDatabasePostureCountsMock.mockResolvedValue({
+      clusters: 0,
+      instances: 0,
+      proxies: 1,
+      total: 1,
+    });
+    mockFleetHealth.mockResolvedValue({
+      generatedAt: "2026-12-25T00:00:00Z",
+      counts: {
+        total: 0,
+        gradeA: 0,
+        gradeB: 0,
+        gradeC: 0,
+        gradeD: 0,
+        gradeF: 0,
+        unscored: 0,
+      },
+      items: [],
+    });
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <MemoryRouter initialEntries={["/databases?q=GatewayX&environmentId=1"]}>
+            <AppNavigationProvider>
+              <DatabasesPage />
+            </AppNavigationProvider>
+          </MemoryRouter>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("GatewayX")).toBeInTheDocument();
+    expect(screen.getByTestId("databases-health-filter-all")).toHaveTextContent(
+      "All (1)",
+    );
+  });
+
+  it("v1.22.1 P2 #10: resets auto-scroll guard on returning to bare diagnostics URL so navigating back to ?tab=health scrolls again while preserving manual tab-click guard", async () => {
+    const user = userEvent.setup();
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+
+    function NavHelpers() {
+      const navigate = useNavigate();
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="nav-to-bare"
+            onClick={() => navigate("/databases/102/diagnostics")}
+          >
+            Bare
+          </button>
+          <button
+            type="button"
+            data-testid="nav-back"
+            onClick={() => navigate(-1)}
+          >
+            Back
+          </button>
+        </div>
+      );
+    }
+
+    try {
+      mockOverview.mockResolvedValue(buildOverview({ resourceId: 102 }));
+      mockHealthProfile.mockResolvedValue(buildHealthProfile({ resourceId: 102 }));
+
+      render(
+        <QueryClientProvider client={makeQueryClient()}>
+          <IntlProvider locale="en" messages={enMessages}>
+            <MemoryRouter
+              initialEntries={["/databases/102/diagnostics?tab=health"]}
+            >
+              <NavHelpers />
+              <Routes>
+                <Route
+                  path="/databases/:id/diagnostics"
+                  element={<DatabaseDiagnosticsPage />}
+                />
+              </Routes>
+            </MemoryRouter>
+          </IntlProvider>
+        </QueryClientProvider>,
+      );
+
+      expect(
+        await screen.findByTestId("db-diag-tabpanel-health"),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(1));
+
+      // Navigate to bare URL -> clears lastAutoScrolledKeyRef
+      await user.click(screen.getByTestId("nav-to-bare"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-deadlocks")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
+
+      // Navigate Back to ?tab=health -> MUST scroll a second time!
+      await user.click(screen.getByTestId("nav-back"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-health")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalledTimes(2));
+
+      // Manual in-page tab clicks (Deadlocks -> Health) still MUST NOT scroll jump
+      await user.click(screen.getByTestId("db-diag-tab-deadlocks"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-deadlocks")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      await user.click(screen.getByTestId("db-diag-tab-health"));
+      await waitFor(() =>
+        expect(screen.getByTestId("db-diag-tab-health")).toHaveAttribute(
+          "aria-selected",
+          "true",
+        ),
+      );
+      expect(scrollSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
   });
 });

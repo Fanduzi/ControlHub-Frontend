@@ -11,6 +11,7 @@ import {
   FileCode2,
   GitCommitHorizontal,
   HardDrive,
+  Info,
   Lock,
   Network,
   RefreshCw,
@@ -40,11 +41,269 @@ import {
   DB_TABLE_LIFECYCLE_EVENT_TYPES,
   isPostgresDiagEngine,
   type DBHealthCapabilityStatus,
+  type DBTableLifecycleEvent,
   type DBTableLifecycleEventType,
   type DBTableLifecycleResponse,
   type DBTableLifecycleSchemaVersion,
   type DBTableLifecycleStoragePoint,
 } from "@/types/db-diagnostics";
+
+type LifecycleTranslator = {
+  (key: string, values?: Record<string, string | number>): string;
+  has: (key: string) => boolean;
+};
+
+const KNOWN_LIFECYCLE_CAPABILITY_REASONS: Readonly<Record<string, string>> = {
+  "Single-table lifecycle timeline supports MySQL, TiDB, and PostgreSQL targets.":
+    "capabilityReasons.unsupportedEngine",
+  "No database diagnostic target is bound; showing governance history and upstream blast radius only.":
+    "capabilityReasons.unconfiguredTarget",
+  "Database diagnostic target is disabled; showing persisted lifecycle history.":
+    "capabilityReasons.disabledTarget",
+  "Diagnostic target endpoint drifted from live CMDB profile.":
+    "capabilityReasons.driftedTarget",
+  "Permission denied executing SHOW CREATE TABLE during single-table refresh.":
+    "capabilityReasons.mysqlDdlDenied",
+  "Unable to capture SHOW CREATE TABLE DDL during single-table refresh.":
+    "capabilityReasons.mysqlDdlUnavailable",
+  "Permission denied reading pg_catalog metadata for canonical DDL synthesis during single-table refresh.":
+    "capabilityReasons.pgDdlDenied",
+  "Unable to synthesize canonical PostgreSQL DDL during single-table refresh.":
+    "capabilityReasons.pgDdlUnavailable",
+  "Failed to normalize captured table DDL during single-table refresh.":
+    "capabilityReasons.ddlNormalizeFailed",
+  "Live DDL capture returned empty output during single-table refresh.":
+    "capabilityReasons.ddlEmpty",
+};
+
+function resolveLifecycleCapabilityReason(
+  rawReason: string | null | undefined,
+  t: LifecycleTranslator,
+): string | null {
+  const trimmed = (rawReason ?? "").trim();
+  if (!trimmed) return null;
+  const mappedKey = KNOWN_LIFECYCLE_CAPABILITY_REASONS[trimmed];
+  if (mappedKey && t.has(mappedKey)) {
+    return t(mappedKey);
+  }
+  const truncMatch = trimmed.match(
+    /^Showing the latest (\d+) schema version\(s\) within the bounded lifecycle payload limit\.$/,
+  );
+  if (truncMatch?.[1] && t.has("capabilityReasons.versionsTruncated")) {
+    return t("capabilityReasons.versionsTruncated", {
+      count: Number(truncMatch[1]),
+    });
+  }
+  return trimmed;
+}
+
+function resolveLifecycleStatusLabel(
+  status: string,
+  t: LifecycleTranslator,
+): string {
+  const normalized = status.trim().toLowerCase();
+  const canonical = normalized === "canceled" ? "cancelled" : normalized;
+  const key = `events.statuses.${canonical}`;
+  return t.has(key) ? t(key) : status;
+}
+
+function resolveLifecycleChangeTypeLabel(
+  changeType: string,
+  t: LifecycleTranslator,
+): string {
+  const normalized = changeType.trim().toLowerCase();
+  const key = `events.changeTypes.${normalized}`;
+  return t.has(key) ? t(key) : changeType;
+}
+
+function resolveLifecycleRiskLabel(
+  risk: string,
+  t: LifecycleTranslator,
+): string {
+  const normalized = risk.trim().toLowerCase();
+  const key = `events.riskLevels.${normalized}`;
+  return t.has(key) ? t(key) : risk;
+}
+
+function resolveLifecycleEventTitle(
+  ev: DBTableLifecycleEvent,
+  schemaVersion: DBTableLifecycleSchemaVersion | undefined,
+  t: LifecycleTranslator,
+): string {
+  const trimmed = ev.title.trim();
+  if (ev.eventType === "schema_change") {
+    const baselineMatch = trimmed.match(/^Schema v(\d+) captured$/);
+    if (baselineMatch?.[1] && t.has("events.schemaTitleBaseline")) {
+      return t("events.schemaTitleBaseline", {
+        version: schemaVersion?.versionNumber ?? Number(baselineMatch[1]),
+      });
+    }
+    const changedMatch = trimmed.match(
+      /^Schema v(\d+) \(\+(\d+) \/ -(\d+) lines\)$/,
+    );
+    if (changedMatch?.[1] && t.has("events.schemaTitleChanged")) {
+      return t("events.schemaTitleChanged", {
+        version: schemaVersion?.versionNumber ?? Number(changedMatch[1]),
+        added: schemaVersion?.addedLines ?? Number(changedMatch[2]),
+        removed: schemaVersion?.removedLines ?? Number(changedMatch[3]),
+      });
+    }
+    return ev.title;
+  }
+
+  if (ev.eventType === "sql_change" || ev.eventType === "sql_rollout") {
+    const keyMatch = trimmed.match(
+      /^([A-Z]+-\d+)\s*·\s*([a-z0-9_]+)\s*\(([a-z0-9_]+)\)$/,
+    );
+    if (keyMatch && t.has("events.sqlChangeTitle")) {
+      return t("events.sqlChangeTitle", {
+        key: keyMatch[1],
+        changeType: resolveLifecycleChangeTypeLabel(keyMatch[2], t),
+        status: resolveLifecycleStatusLabel(keyMatch[3], t),
+      });
+    }
+    return ev.title;
+  }
+
+  if (ev.eventType === "disclosure_policy") {
+    const discMatch = trimmed.match(
+      /^Disclosure policy (created|updated|removed|bulk updated)(?: \((.+)\))?$/,
+    );
+    if (discMatch) {
+      const actionKey =
+        discMatch[1] === "bulk updated" ? "bulk_updated" : discMatch[1];
+      const actionI18nKey = `events.disclosureActions.${actionKey}`;
+      if (t.has(actionI18nKey)) {
+        const actionLabel = t(actionI18nKey);
+        if (discMatch[2] && t.has("events.disclosureTitleWithColumn")) {
+          return t("events.disclosureTitleWithColumn", {
+            action: actionLabel,
+            column: discMatch[2],
+          });
+        }
+        return actionLabel;
+      }
+    }
+    return ev.title;
+  }
+
+  return ev.title;
+}
+
+function resolveLifecycleEventSummary(
+  ev: DBTableLifecycleEvent,
+  engine: string,
+  t: LifecycleTranslator,
+): string {
+  const trimmed = ev.summary.trim();
+  if (!trimmed) return "";
+
+  if (ev.eventType === "schema_change") {
+    if (
+      trimmed ===
+        "Baseline canonical CREATE TABLE DDL captured (volatile options excluded)." &&
+      t.has("events.schemaSummaryBaseline")
+    ) {
+      return t("events.schemaSummaryBaseline");
+    }
+    if (
+      trimmed ===
+        "Normalized DDL changed (volatile AUTO_INCREMENT excluded)." ||
+      trimmed === "Normalized DDL changed (volatile table options excluded)."
+    ) {
+      const key = isPostgresDiagEngine(engine)
+        ? "events.schemaSummaryChangedPg"
+        : "events.schemaSummaryChangedMysql";
+      if (t.has(key)) return t(key);
+    }
+    return ev.summary;
+  }
+
+  if (ev.eventType === "sql_change") {
+    const m = trimmed.match(
+      /^Governed ([a-z0-9_]+) change \(([a-z0-9_]+) risk, status ([a-z0-9_]+)\)\.$/,
+    );
+    if (m && t.has("events.sqlChangeSummary")) {
+      return t("events.sqlChangeSummary", {
+        changeType: resolveLifecycleChangeTypeLabel(m[1], t),
+        risk: resolveLifecycleRiskLabel(m[2], t),
+        status: resolveLifecycleStatusLabel(m[3], t),
+      });
+    }
+    return ev.summary;
+  }
+
+  if (ev.eventType === "sql_rollout") {
+    const m = trimmed.match(
+      /^Progressive ([a-z0-9_]+) rollout \(stage (\d+), mode ([a-z0-9_-]+), status ([a-z0-9_]+)\)\.$/,
+    );
+    if (m && t.has("events.sqlRolloutSummary")) {
+      return t("events.sqlRolloutSummary", {
+        changeType: resolveLifecycleChangeTypeLabel(m[1], t),
+        stage: Number(m[2]),
+        mode: m[3],
+        status: resolveLifecycleStatusLabel(m[4], t),
+      });
+    }
+    return ev.summary;
+  }
+
+  if (ev.eventType === "maintenance_execution") {
+    const m = trimmed.match(
+      /^Managed SQL\/maintenance execution finished with status ([a-z0-9_]+) \((\d+) rows affected\)\.$/,
+    );
+    if (m && t.has("events.maintenanceExecSummary")) {
+      return t("events.maintenanceExecSummary", {
+        status: resolveLifecycleStatusLabel(m[1], t),
+        rows: Number(m[2]).toLocaleString(),
+      });
+    }
+    return ev.summary;
+  }
+
+  if (ev.eventType === "disclosure_policy") {
+    const bulkMatch = trimmed.match(
+      /^Bulk disclosure policy update included table (.+) \((.+)\)\.$/,
+    );
+    if (bulkMatch && t.has("events.disclosureSummaryBulk")) {
+      return t("events.disclosureSummaryBulk", {
+        table: bulkMatch[1],
+        eventType: bulkMatch[2],
+      });
+    }
+    const colModeMatch = trimmed.match(
+      /^Column (.+) disclosure mode set to (.+) \((.+)\)\.$/,
+    );
+    if (colModeMatch && t.has("events.disclosureSummaryColumnMode")) {
+      return t("events.disclosureSummaryColumnMode", {
+        column: colModeMatch[1],
+        mode: colModeMatch[2],
+        eventType: colModeMatch[3],
+      });
+    }
+    const colMatch = trimmed.match(
+      /^Column (.+) disclosure policy updated \((.+)\)\.$/,
+    );
+    if (colMatch && t.has("events.disclosureSummaryColumn")) {
+      return t("events.disclosureSummaryColumn", {
+        column: colMatch[1],
+        eventType: colMatch[2],
+      });
+    }
+    const tblMatch = trimmed.match(
+      /^Disclosure policy event (.+) recorded for table (.+)\.$/,
+    );
+    if (tblMatch && t.has("events.disclosureSummaryTable")) {
+      return t("events.disclosureSummaryTable", {
+        eventType: tblMatch[1],
+        table: tblMatch[2],
+      });
+    }
+    return ev.summary;
+  }
+
+  return ev.summary;
+}
 
 export type DataDictionaryLifecyclePanelProps = {
   resourceId: number;
@@ -782,13 +1041,16 @@ export function DataDictionaryLifecyclePanel({
   }
 
   const isBusy = refreshing || lifecycleQuery.isFetching;
+  const localizedCapabilityReason = data
+    ? resolveLifecycleCapabilityReason(data.capabilityReason, t)
+    : null;
 
   return (
     <div
       data-testid="dictionary-lifecycle-panel"
       data-resource-id={resourceId}
       data-table={table}
-      className="space-y-4"
+      className="min-w-0 space-y-4"
     >
       {/* Controls Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -877,10 +1139,20 @@ export function DataDictionaryLifecyclePanel({
                     status: t(`capabilityStatuses.${data.capabilityStatus}`),
                   })}
                 </p>
-                {data.capabilityReason ? (
-                  <p className="mt-0.5">{data.capabilityReason}</p>
+                {localizedCapabilityReason ? (
+                  <p className="mt-0.5">{localizedCapabilityReason}</p>
                 ) : null}
               </div>
+            </div>
+          ) : localizedCapabilityReason ? (
+            <div
+              role="status"
+              data-testid="lifecycle-capability-notice"
+              data-capability-status={data.capabilityStatus}
+              className="flex items-start gap-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground"
+            >
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <p>{localizedCapabilityReason}</p>
             </div>
           ) : null}
 
@@ -1131,13 +1403,27 @@ export function DataDictionaryLifecyclePanel({
                   const isDiffExpanded = schemaVersion
                     ? Boolean(expandedVersions[schemaVersion.versionNumber])
                     : false;
+                  const localizedStatus = resolveLifecycleStatusLabel(
+                    ev.status,
+                    t,
+                  );
+                  const localizedEventTitle = resolveLifecycleEventTitle(
+                    ev,
+                    schemaVersion,
+                    t,
+                  );
+                  const localizedEventSummary = resolveLifecycleEventSummary(
+                    ev,
+                    data.engine || engine,
+                    t,
+                  );
 
                   return (
                     <li
                       key={ev.id}
                       data-testid={`lifecycle-event-${ev.id}`}
                       data-event-type={ev.eventType}
-                      className="space-y-2 rounded-lg border border-border bg-card p-2.5 text-xs"
+                      className="min-w-0 space-y-2 rounded-lg border border-border bg-card p-2.5 text-xs"
                     >
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
@@ -1152,7 +1438,7 @@ export function DataDictionaryLifecyclePanel({
                             {t(`events.types.${ev.eventType}`)}
                           </Badge>
                           <Badge variant="outline" className="text-[10px]">
-                            {ev.status}
+                            {localizedStatus}
                           </Badge>
                           <span className="font-mono text-[10px] text-muted-foreground">
                             {formatDateTimeSafe(ev.occurredAt, locale)}
@@ -1172,10 +1458,12 @@ export function DataDictionaryLifecyclePanel({
                       </div>
 
                       <div className="space-y-0.5">
-                        <p className="font-medium text-foreground">{ev.title}</p>
-                        {ev.summary ? (
+                        <p className="font-medium text-foreground">
+                          {localizedEventTitle}
+                        </p>
+                        {localizedEventSummary ? (
                           <p className="text-[11px] text-muted-foreground">
-                            {ev.summary}
+                            {localizedEventSummary}
                           </p>
                         ) : null}
                         {ev.actorLabel ? (
@@ -1231,10 +1519,10 @@ export function DataDictionaryLifecyclePanel({
                           {isDiffExpanded ? (
                             <div
                               data-testid={`lifecycle-ddl-diff-${schemaVersion.versionNumber}`}
-                              className="overflow-x-auto rounded-md border border-border bg-background font-mono text-[11px] leading-5"
+                              className="max-w-full overflow-x-auto rounded-md border border-border bg-background font-mono text-[11px] leading-5"
                             >
                               {schemaVersion.diffLines.length > 0 ? (
-                                <table className="w-full border-collapse">
+                                <table className="min-w-full border-collapse">
                                   <tbody>
                                     {schemaVersion.diffLines.map((dl, idx) => (
                                       <tr
@@ -1264,7 +1552,7 @@ export function DataDictionaryLifecyclePanel({
                                               ? "-"
                                               : " "}
                                         </td>
-                                        <td className="whitespace-pre-wrap break-all px-2 py-0.5">
+                                        <td className="whitespace-pre px-2 py-0.5">
                                           {dl.line}
                                         </td>
                                       </tr>
@@ -1276,7 +1564,7 @@ export function DataDictionaryLifecyclePanel({
                                   <p className="font-sans text-[10px] font-medium text-muted-foreground">
                                     {t("events.initialSnapshotLabel")}
                                   </p>
-                                  <pre className="whitespace-pre-wrap break-all text-[11px] text-foreground">
+                                  <pre className="max-w-full overflow-x-auto whitespace-pre text-[11px] text-foreground">
                                     <code>{schemaVersion.canonicalDdl}</code>
                                   </pre>
                                 </div>
