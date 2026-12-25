@@ -66,6 +66,7 @@ import {
   ChangeStatusBadge,
   ChangeTypeBadge,
   formatChangeActor,
+  getScheduledExecutionPollIntervalMs,
 } from "./change-badges";
 import { ChangeFormDialog } from "./change-form-dialog";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
@@ -140,6 +141,7 @@ export function ChangeDetailView() {
     queryKey: ["change-detail", changeId],
     enabled: validId,
     queryFn: ({ signal }) => getChange(changeId, { signal }),
+    refetchInterval: (q) => getScheduledExecutionPollIntervalMs(q.state.data),
   });
 
   const shouldLoadPlans =
@@ -230,7 +232,7 @@ export function ChangeDetailView() {
     targetChangeId: number,
     actionKey: string,
     fn: () => Promise<ChangeRequest>,
-    feedbackKey: string,
+    feedbackKeyOrBuilder: string | ((updated: ChangeRequest) => string),
   ) {
     const cycle = ++actionCycleRef.current;
     setActionError(null);
@@ -247,7 +249,11 @@ export function ChangeDetailView() {
       ]);
       if (cycle !== actionCycleRef.current) return;
       setFreezeBlockedHint(false);
-      setFeedback(t(`feedback.${feedbackKey}`, { key: updated.changeKey }));
+      setFeedback(
+        typeof feedbackKeyOrBuilder === "function"
+          ? feedbackKeyOrBuilder(updated)
+          : t(`feedback.${feedbackKeyOrBuilder}`, { key: updated.changeKey }),
+      );
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -352,7 +358,8 @@ export function ChangeDetailView() {
             canMutate={canMutate}
           />
 
-          {change.approvalWorkflow && change.status !== "pending_approval" ? (
+          {change.approvalWorkflow &&
+          (!canMutate || change.status !== "pending_approval") ? (
             <ApprovalWorkflowStepper workflow={change.approvalWorkflow} />
           ) : null}
 
@@ -586,10 +593,30 @@ export function ChangeDetailView() {
                         change.id,
                         "approve",
                         () => approveChange(change.id, input),
-                        "approved",
+                        (updated) => {
+                          if (updated.status === "pending_approval") {
+                            const approvedStage =
+                              input.expectedStageOrder ??
+                              (updated.approvalWorkflow?.currentStageOrder &&
+                              updated.approvalWorkflow.currentStageOrder > 1
+                                ? updated.approvalWorkflow.currentStageOrder - 1
+                                : 1);
+                            return t("feedback.stageApproved", {
+                              key: updated.changeKey,
+                              stage: approvedStage,
+                            });
+                          }
+                          return t("feedback.approved", {
+                            key: updated.changeKey,
+                          });
+                        },
                       )
                     }
-                    onReject={(reason, expectedStageOrder) =>
+                    onReject={(
+                      reason,
+                      expectedStageOrder,
+                      expectedWorkflowRound,
+                    ) =>
                       void runAction(
                         change.id,
                         "reject",
@@ -598,6 +625,9 @@ export function ChangeDetailView() {
                             reason,
                             ...(expectedStageOrder
                               ? { expectedStageOrder }
+                              : {}),
+                            ...(expectedWorkflowRound
+                              ? { expectedWorkflowRound }
                               : {}),
                           }),
                         "rejected",

@@ -105,6 +105,13 @@ export function approveDataExport(
   ) {
     payload.expectedStageOrder = request.expectedStageOrder;
   }
+  if (
+    typeof request.expectedWorkflowRound === "number" &&
+    Number.isInteger(request.expectedWorkflowRound) &&
+    request.expectedWorkflowRound > 0
+  ) {
+    payload.expectedWorkflowRound = request.expectedWorkflowRound;
+  }
   return apiClient<DataExportTicket>(`/data-exports/${id}/approve`, {
     method: "POST",
     body: JSON.stringify(payload),
@@ -125,6 +132,13 @@ export function rejectDataExport(
     request.expectedStageOrder > 0
   ) {
     payload.expectedStageOrder = request.expectedStageOrder;
+  }
+  if (
+    typeof request.expectedWorkflowRound === "number" &&
+    Number.isInteger(request.expectedWorkflowRound) &&
+    request.expectedWorkflowRound > 0
+  ) {
+    payload.expectedWorkflowRound = request.expectedWorkflowRound;
   }
   return apiClient<DataExportTicket>(`/data-exports/${id}/reject`, {
     method: "POST",

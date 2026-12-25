@@ -41,7 +41,11 @@ export type ChangeApproveControlsProps = {
   planError?: boolean;
   onRetryPlan?: () => void;
   onApprove: (input: ChangeRequestApproveRequest) => void;
-  onReject: (reason?: string, expectedStageOrder?: number) => void;
+  onReject: (
+    reason?: string,
+    expectedStageOrder?: number,
+    expectedWorkflowRound?: number,
+  ) => void;
 };
 
 /**
@@ -377,7 +381,13 @@ export function ChangeApproveControls({
                       }
                     : {}),
                   ...(workflow?.currentStageOrder
-                    ? { expectedStageOrder: workflow.currentStageOrder }
+                    ? {
+                        expectedStageOrder: workflow.currentStageOrder,
+                        ...(typeof workflow.workflowRound === "number" &&
+                        workflow.workflowRound > 0
+                          ? { expectedWorkflowRound: workflow.workflowRound }
+                          : {}),
+                      }
                     : {}),
                 });
               }}
@@ -410,7 +420,12 @@ export function ChangeApproveControls({
               onClick={() => {
                 const trimmed = rejectReason.trim() || undefined;
                 if (workflow?.currentStageOrder) {
-                  onReject(trimmed, workflow.currentStageOrder);
+                  const round =
+                    typeof workflow.workflowRound === "number" &&
+                    workflow.workflowRound > 0
+                      ? workflow.workflowRound
+                      : undefined;
+                  onReject(trimmed, workflow.currentStageOrder, round);
                 } else {
                   onReject(trimmed);
                 }

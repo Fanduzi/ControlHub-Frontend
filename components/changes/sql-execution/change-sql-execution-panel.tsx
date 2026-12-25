@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { DatabaseZap } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { changePreflightQueryKeys } from "@/services/change-preflight";
 import {
   listChangeSQLExecutionPlans,
   sqlExecutionQueryKeys,
@@ -113,6 +114,9 @@ export function ChangeSqlExecutionPanel({
     });
     void queryClient.invalidateQueries({
       queryKey: ["change-detail", change.id],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: changePreflightQueryKeys.forChange(change.id),
     });
     onChangeMutated?.();
   }

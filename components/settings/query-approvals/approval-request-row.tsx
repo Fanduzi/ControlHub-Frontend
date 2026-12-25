@@ -28,6 +28,7 @@ export function ApprovalRequestRow({
   isAdmin,
   currentUserId,
   currentUserEmail,
+  sessionProvided = true,
   activeTab,
   locale,
   cancelingId,
@@ -38,6 +39,7 @@ export function ApprovalRequestRow({
   isAdmin: boolean;
   currentUserId?: number;
   currentUserEmail?: string;
+  sessionProvided?: boolean;
   activeTab: ApprovalTab;
   locale: AppLocale;
   cancelingId: number | null;
@@ -62,7 +64,14 @@ export function ApprovalRequestRow({
   );
   const canReview = isReviewQueueView && req.effectiveStatus === "pending";
   const canRevoke = isQueueView && req.effectiveStatus === "active";
-  const canCancel = activeTab === "mine" && req.effectiveStatus === "pending";
+  const isOwnedByCurrentUser =
+    currentUserId !== undefined
+      ? req.requesterUserId === currentUserId
+      : !sessionProvided;
+  const canCancel =
+    activeTab === "mine" &&
+    req.effectiveStatus === "pending" &&
+    isOwnedByCurrentUser;
   const isProduction =
     (req.targetTier ?? "").trim().toLowerCase() === "production";
   const requesterLabel = req.requesterDisplayName

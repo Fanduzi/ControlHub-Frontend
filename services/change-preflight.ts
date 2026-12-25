@@ -16,14 +16,46 @@ function assertPositiveSafeId(id: number, label: string): number {
   return id;
 }
 
+export type ChangePreflightEvidenceRevision = {
+  specSha256?: string | null;
+  precheckId?: number | null;
+  planId?: number | null;
+  planSha256?: string | null;
+};
+
 export const changePreflightQueryKeys = {
   all: ["change-preflight"] as const,
-  latest: (changeId: number) =>
-    ["change-preflight", "latest", changeId] as const,
+  forChange: (changeId: number) =>
+    ["change-preflight", "change", changeId] as const,
+  latest: (changeId: number, revision?: ChangePreflightEvidenceRevision) =>
+    revision
+      ? ([
+          "change-preflight",
+          "change",
+          changeId,
+          "latest",
+          revision.specSha256 ?? "",
+          revision.precheckId ?? null,
+          revision.planId ?? null,
+          revision.planSha256 ?? "",
+        ] as const)
+      : (["change-preflight", "change", changeId, "latest"] as const),
   history: (changeId: number, limit = 10) =>
-    ["change-preflight", "history", changeId, limit] as const,
-  rolloutStage: (rolloutId: number, stageOrdinal: number) =>
-    ["change-preflight", "rollout-stage", rolloutId, stageOrdinal] as const,
+    ["change-preflight", "change", changeId, "history", limit] as const,
+  rolloutStage: (
+    rolloutId: number,
+    stageOrdinal: number,
+    stagePlanDigest?: string | null,
+  ) =>
+    stagePlanDigest !== undefined
+      ? ([
+          "change-preflight",
+          "rollout-stage",
+          rolloutId,
+          stageOrdinal,
+          stagePlanDigest ?? "",
+        ] as const)
+      : (["change-preflight", "rollout-stage", rolloutId, stageOrdinal] as const),
 };
 
 export function getChangePreflight(

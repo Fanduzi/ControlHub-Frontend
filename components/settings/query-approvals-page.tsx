@@ -1,6 +1,15 @@
 "use client";
 
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { QueryClientContext } from "@tanstack/react-query";
 import Link from "@/lib/link";
 import { useLocale, useTranslations } from "use-intl";
 import {
@@ -35,6 +44,7 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { usePathname, useRouter, useSearchParams } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
+import { approvalWorkflowQueryKeys } from "@/services/approval-workflows";
 import {
   cancelQueryAccessRequest,
   listQueryAccessRequests,
@@ -71,6 +81,7 @@ export function QueryApprovalsPage({
   const currentUserId = session.identity?.userId;
   const currentUserEmail = session.identity?.email;
   const isViewer = session.identity?.role === "viewer";
+  const queryClient = useContext(QueryClientContext);
   const invalidatePendingApprovals = useInvalidatePendingApprovals();
 
   const urlTabParam = searchParams.get("tab");
@@ -98,7 +109,10 @@ export function QueryApprovalsPage({
   const [kindFilter, setKindFilter] = useState<
     "all" | QueryAccessRequestKind
   >("all");
-  const [items, setItems] = useState<QueryAccessRequest[] | null>(null);
+  const [listState, setListState] = useState<{
+    requestKey: string;
+    items: QueryAccessRequest[];
+  } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -161,6 +175,12 @@ export function QueryApprovalsPage({
     router.replace(qs ? `${pathname}?${qs}` : pathname);
   };
 
+  const activeRequestKey = `${activeTab}|${queueFilter}|${kindFilter}|${mineStatusFilter}`;
+  const visibleItems =
+    listState && listState.requestKey === activeRequestKey
+      ? listState.items
+      : null;
+
   const fetchRequests = useCallback(
     (
       tab: ApprovalTab,
@@ -175,6 +195,7 @@ export function QueryApprovalsPage({
       listControllerRef.current?.abort();
       const controller = new AbortController();
       listControllerRef.current = controller;
+      const requestKey = `${tab}|${filter}|${kind}|${mineStatus}`;
 
       const params =
         tab === "queue"
@@ -197,7 +218,7 @@ export function QueryApprovalsPage({
       void listQueryAccessRequests(params, { signal: controller.signal }).then(
         (response) => {
           if (controller.signal.aborted || !mountedRef.current) return;
-          setItems(response.items);
+          setListState({ requestKey, items: response.items });
           setLoadError(null);
           setRefreshing(false);
         },
@@ -365,12 +386,32 @@ export function QueryApprovalsPage({
               type="button"
               variant="outline"
               size="sm"
+              data-testid="query-approval-refresh"
               disabled={isAdmin === null || refreshing}
               onClick={() => {
                 setActionError(null);
                 setLoadError(null);
                 setRefreshing(true);
                 invalidatePendingApprovals();
+                if (activeTab === "workflows") {
+                  void Promise.all([
+                    queryClient
+                      ? queryClient.invalidateQueries({
+                          queryKey: approvalWorkflowQueryKeys.all,
+                        })
+                      : Promise.resolve(),
+                    queryClient
+                      ? queryClient.invalidateQueries({
+                          queryKey: ["teams", "public"],
+                        })
+                      : Promise.resolve(),
+                  ]).finally(() => {
+                    if (mountedRef.current) {
+                      setRefreshing(false);
+                    }
+                  });
+                  return;
+                }
                 fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
               }}
             >
@@ -674,25 +715,26 @@ export function QueryApprovalsPage({
                       {t("retry")}
                     </Button>
                   </div>
-                ) : items === null ? (
+                ) : visibleItems === null ? (
                   <div className="space-y-3" aria-busy="true">
                     <Skeleton className="h-24 w-full" />
                     <Skeleton className="h-24 w-full" />
                   </div>
-                ) : !items || items.length === 0 ? (
+                ) : visibleItems.length === 0 ? (
                   <EmptyState
                     title={emptyStateCopy.title}
                     description={emptyStateCopy.description}
                   />
                 ) : (
                   <ul className="divide-y divide-border">
-                    {items.map((req) => (
+                    {visibleItems.map((req) => (
                       <ApprovalRequestRow
                         key={req.id}
                         request={req}
                         isAdmin={isAdmin}
                         currentUserId={currentUserId}
                         currentUserEmail={currentUserEmail}
+                        sessionProvided={session.provided}
                         activeTab={activeTab}
                         locale={locale}
                         cancelingId={cancelingId}
@@ -740,15 +782,30 @@ export function QueryApprovalsPage({
               key={`${activeDecision.mode}-${activeDecision.request.id}`}
               decision={activeDecision}
               onCancel={() => setActiveDecision(null)}
-              onCompleted={(mode) => {
+              onCompleted={(mode, updated) => {
+                const prevStageOrder =
+                  activeDecision.request.approvalWorkflow?.currentStageOrder ??
+                  null;
                 setActiveDecision(null);
-                setNotice(
-                  mode === "approve"
-                    ? t("notices.approved")
-                    : mode === "reject"
-                      ? t("notices.rejected")
-                      : t("notices.revoked"),
-                );
+                if (mode === "approve" && updated.status === "pending") {
+                  const approvedStage =
+                    prevStageOrder ??
+                    (updated.approvalWorkflow?.currentStageOrder &&
+                    updated.approvalWorkflow.currentStageOrder > 1
+                      ? updated.approvalWorkflow.currentStageOrder - 1
+                      : 1);
+                  setNotice(
+                    t("notices.stageApproved", { stage: approvedStage }),
+                  );
+                } else {
+                  setNotice(
+                    mode === "approve"
+                      ? t("notices.approved")
+                      : mode === "reject"
+                        ? t("notices.rejected")
+                        : t("notices.revoked"),
+                  );
+                }
                 invalidatePendingApprovals();
                 fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
               }}

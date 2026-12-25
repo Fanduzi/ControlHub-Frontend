@@ -56,6 +56,7 @@ import {
   ChangeStatusBadge,
   ChangeTypeBadge,
   formatChangeActor,
+  getScheduledExecutionPollIntervalMs,
 } from "./change-badges";
 import { ChangeApproveControls } from "./change-approve-controls";
 import { ChangeSqlPrecheckPanel } from "./change-sql-precheck-panel";
@@ -128,6 +129,8 @@ export function ChangeDetailSheet({
     queryKey: ["change-detail", changeId],
     enabled: open && changeId !== null,
     queryFn: ({ signal }) => getChange(changeId!, { signal }),
+    refetchInterval: (q) =>
+      open ? getScheduledExecutionPollIntervalMs(q.state.data) : false,
   });
 
   const change = query.data ?? null;
@@ -188,7 +191,7 @@ export function ChangeDetailSheet({
     targetChangeId: number,
     actionKey: string,
     fn: () => Promise<ChangeRequest>,
-    feedbackKey: string,
+    feedbackKeyOrBuilder: string | ((updated: ChangeRequest) => string),
   ) {
     const cycle = ++actionCycleRef.current;
     setActionError(null);
@@ -204,7 +207,12 @@ export function ChangeDetailSheet({
       ]);
       if (cycle !== actionCycleRef.current) return;
       setFreezeBlockedHint(false);
-      onUpdated(updated, t(`feedback.${feedbackKey}`, { key: updated.changeKey }));
+      onUpdated(
+        updated,
+        typeof feedbackKeyOrBuilder === "function"
+          ? feedbackKeyOrBuilder(updated)
+          : t(`feedback.${feedbackKeyOrBuilder}`, { key: updated.changeKey }),
+      );
     } catch (err) {
       if (
         err instanceof ApiError &&
@@ -381,7 +389,7 @@ export function ChangeDetailSheet({
               />
 
               {change.approvalWorkflow &&
-              change.status !== "pending_approval" ? (
+              (!effectiveCanMutate || change.status !== "pending_approval") ? (
                 <ApprovalWorkflowStepper workflow={change.approvalWorkflow} />
               ) : null}
 
@@ -522,10 +530,32 @@ export function ChangeDetailSheet({
                             change.id,
                             "approve",
                             () => approveChange(change.id, input),
-                            "approved",
+                            (updated) => {
+                              if (updated.status === "pending_approval") {
+                                const approvedStage =
+                                  input.expectedStageOrder ??
+                                  (updated.approvalWorkflow
+                                    ?.currentStageOrder &&
+                                  updated.approvalWorkflow.currentStageOrder > 1
+                                    ? updated.approvalWorkflow
+                                        .currentStageOrder - 1
+                                    : 1);
+                                return t("feedback.stageApproved", {
+                                  key: updated.changeKey,
+                                  stage: approvedStage,
+                                });
+                              }
+                              return t("feedback.approved", {
+                                key: updated.changeKey,
+                              });
+                            },
                           )
                         }
-                        onReject={(reason, expectedStageOrder) =>
+                        onReject={(
+                          reason,
+                          expectedStageOrder,
+                          expectedWorkflowRound,
+                        ) =>
                           void runAction(
                             change.id,
                             "reject",
@@ -534,6 +564,9 @@ export function ChangeDetailSheet({
                                 reason,
                                 ...(expectedStageOrder
                                   ? { expectedStageOrder }
+                                  : {}),
+                                ...(expectedWorkflowRound
+                                  ? { expectedWorkflowRound }
                                   : {}),
                               }),
                             "rejected",

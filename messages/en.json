@@ -4234,6 +4234,7 @@
     "notices": {
       "submitted": "Access request submitted.",
       "approved": "Access request approved.",
+      "stageApproved": "Stage {stage} approved; routed to the next approval stage.",
       "rejected": "Access request rejected.",
       "revoked": "Active grant revoked.",
       "canceled": "Pending request canceled."
@@ -6072,6 +6073,7 @@
       "feedback": {
         "submitted": "Submitted {key} for approval.",
         "approved": "Approved {key}.",
+        "stageApproved": "Stage {stage} approved for {key}; routed to the next approval stage.",
         "rejected": "Rejected {key}.",
         "started": "Started execution of {key}.",
         "completed": "Recorded completion outcome for {key}.",
@@ -9449,6 +9451,11 @@
           "window_cancelled": "Bound maintenance window was cancelled.",
           "window_expired": "Bound maintenance window has ended."
         },
+        "reasonTemplates": {
+          "replicationLagExceeded": "Target replication lag ({observedMs}ms) exceeded threshold ({thresholdMs}ms).",
+          "lockContention": "Target critical lock contention ({count} blocked sessions) held scheduled execution.",
+          "diagnosticCritical": "Target diagnostic status is critical; scheduled execution is held."
+        },
         "targetTimeLabel": "Target Execution Time",
         "windowLabel": "Maintenance Window",
         "armedByLabel": "Armed By",
@@ -9457,7 +9464,9 @@
         "cancelling": "Cancelling...",
         "executeNowButton": "Execute Now",
         "scheduledFeedback": "Scheduled auto-execution armed for {time}.",
-        "cancelledFeedback": "Scheduled auto-execution cancelled."
+        "cancelledFeedback": "Scheduled auto-execution cancelled.",
+        "rolloutChildNote": "Scheduled execution is disabled for rollout child changes; manage execution from the parent rollout run.",
+        "openRolloutLink": "Open Rollout #{id}"
       }
     },
     "admit": {
@@ -9484,16 +9493,29 @@
         "scheduleTimeFuture": "Scheduled execution time must be in the future.",
         "scheduleTimeMaxRange": "Scheduled execution time must be within 30 days.",
         "scheduleAfterApprovalExpiry": "Scheduled execution time must be earlier than the approval expiration time.",
-        "scheduleOutsideWindow": "Scheduled execution time must fall inside the selected maintenance window."
+        "scheduleOutsideWindow": "Scheduled execution time must fall inside the selected maintenance window.",
+        "scheduleWindowsStillLoading": "Wait for maintenance windows to finish loading or choose Custom Time.",
+        "scheduleWindowUnavailable": "The selected maintenance window is no longer available (cancelled or out of scope). Select another window or explicitly choose Custom Time.",
+        "scheduleAmbiguousDstTime": "This local time occurs twice due to daylight saving fall-back. Choose the exact UTC offset before submitting."
       },
+      "rolloutScheduleDisabledNote": "Rollout child changes cannot be scheduled individually. Run or coordinate them from the parent rollout run.",
+      "openRolloutRunLink": "Open Rollout #{id}",
       "modeLabelSwitch": "Execution timing mode",
       "modeExecuteNow": "Execute Now",
       "modeSchedule": "Schedule for Maintenance Window",
       "scheduleWindowLabel": "Maintenance Window (optional)",
       "scheduleWindowCustom": "Custom future time (no bound window)",
+      "scheduleWindowUnavailableOption": "Unavailable window: {window}",
       "scheduleWindowsLoading": "Loading upcoming maintenance windows...",
-      "scheduleNoWindows": "No active or upcoming maintenance windows found; choose a custom future time.",
+      "scheduleWindowsError": "Could not load maintenance windows.",
+      "scheduleWindowsRetry": "Retry",
+      "scheduleNoWindows": "No compatible active or upcoming maintenance windows found; choose a custom future time.",
       "scheduleDatetimeLabel": "Scheduled Execution Time ({tz})",
+      "scheduleDstAmbiguousHint": "Repeated local time during DST fall-back — choose which exact instant to schedule:",
+      "scheduleDstOffsetLabel": "Exact UTC offset occurrence",
+      "scheduleDstSelectPrompt": "Select earlier or later occurrence...",
+      "scheduleDstEarlierOption": "Earlier occurrence ({offset} · {utc})",
+      "scheduleDstLaterOption": "Later occurrence ({offset} · {utc})",
       "scheduleTimezoneHint": "Converted to UTC when submitted. Worker checks freeze, lag, and conflicts before dispatch.",
       "scheduleApprovalExpiryHint": "Must run before approval expires: {time}.",
       "scheduleSubmit": "Arm Scheduled Execution",
@@ -10307,6 +10329,7 @@
       "validationTotpRequired": "Enter a 6-digit TOTP code to approve a production export.",
       "requesterOnlyDownloadHint": "Only the original requester can download this archive.",
       "approvedSuccess": "Ticket #{id} approved and queued for background export.",
+      "stageApprovedSuccess": "Stage {stage} approved for ticket #{id}; awaiting next stage approval.",
       "rejectedSuccess": "Ticket #{id} rejected.",
       "cancelledSuccess": "Ticket #{id} cancelled.",
       "revokedSuccess": "Ticket #{id} revoked and encrypted archive purged.",
@@ -11547,6 +11570,7 @@
     },
     "timeoutBadge": "Partial (3s timeout)",
     "timedOutNotice": "One or more checks reached the 3-second budget and were reported honestly as unknown.",
+    "evaluatedAt": "Evaluated: {time}",
     "persistedBadge": "Saved snapshot #{id}",
     "lastSavedAt": "Last saved: {time}",
     "actions": {
@@ -11562,11 +11586,27 @@
       "viewSnapshot": "Inspect",
       "backToLive": "Back to live check",
       "openLink": "Inspect",
-      "retry": "Retry"
+      "retry": "Retry",
+      "dismiss": "Dismiss"
     },
     "feedback": {
       "saved": "Pre-Flight snapshot #{id} saved.",
-      "copied": "Affected owners notice copied to clipboard."
+      "copied": "Affected owners notice copied to clipboard.",
+      "copyFallbackHint": "Clipboard access failed. Copy the affected owners notice below manually:"
+    },
+    "errors": {
+      "refreshFailedStaleEvidence": "Live refresh failed ({error}). Current status is unknown; showing previous evidence from {time}.",
+      "historyLoadFailed": "Failed to load persisted Pre-Flight history ({error})."
+    },
+    "noticeTemplate": {
+      "header": "[ControlHub Change Pre-Flight] {key}: {title}",
+      "targetLine": "Target: {target}",
+      "verdictLine": "Verdict: {verdict} ({blocks} hard blocks, {warnings} warnings, {unknowns} unknown)",
+      "evaluatedLine": "Evaluated: {time}",
+      "servicesLine": "Impacted Services: {services}",
+      "teamsLine": "Affected Teams: {teams}",
+      "unspecifiedTarget": "Unspecified target",
+      "noneDetected": "None detected"
     },
     "empty": {
       "terminalNoHistory": "No persisted Pre-Flight snapshot on this change yet. Run an on-demand check if you want a fresh read-only evaluation.",
@@ -11608,6 +11648,7 @@
     },
     "detailCodes": {
       "precheck_missing": "No SQL static precheck matches the current change specification.",
+      "precheck_stale": "Latest SQL precheck does not match the current change specification.",
       "not_applicable": "Not applicable for a non-SQL manual change.",
       "critical_sql_findings": "Critical SQL static audit findings detected; explicit review required.",
       "sql_findings_warning": "High or medium SQL static audit findings detected.",
@@ -11616,8 +11657,13 @@
       "elevated_row_impact": "Elevated estimated row impact or wide scan detected.",
       "full_table_scan": "Read-only impact check detected a full table scan.",
       "not_requested": "Live read-only impact check was not requested.",
+      "live_impact_not_requested": "Live read-only impact check was not requested on this precheck.",
       "skipped_unsupported": "Live read-only impact check was skipped for this statement or engine.",
+      "live_impact_unsupported": "Live read-only impact check is not supported for this statement or engine.",
       "failed_target": "Live read-only impact check failed against the target database.",
+      "live_impact_failed": "Read-only live impact evaluation failed against the target database.",
+      "live_impact_missing": "Read-only live impact telemetry is missing from the precheck.",
+      "live_impact_unknown": "Read-only live impact status could not be determined.",
       "live_check_unavailable": "Read-only impact telemetry is unavailable for this change.",
       "change_freeze_active": "An active or planned change freeze window blocks this change.",
       "in_maintenance_window": "Change falls inside an active or planned maintenance window.",
@@ -11632,18 +11678,30 @@
       "diagnostics_unconfigured": "Database diagnostics are not configured for this target.",
       "diagnostics_disabled": "Database diagnostics are disabled for this target.",
       "diagnostics_drifted": "Database diagnostic endpoint has drifted from CMDB and needs reconciliation.",
+      "diagnostics_target_drift": "Diagnostic connection endpoint has drifted from CMDB and needs reconciliation.",
+      "diagnostics_target_unreachable": "Diagnostic collector could not reach the target database.",
       "diagnostics_stale": "Latest diagnostic snapshot is older than 30 minutes.",
+      "diagnostics_snapshot_stale": "Latest diagnostic snapshot is older than 30 minutes and may be stale.",
       "diagnostics_missing": "No diagnostic snapshot has been collected yet.",
+      "diagnostics_no_snapshot": "No diagnostic snapshot has been collected for this target yet.",
       "active_execution_conflict": "Another active or unknown SQL execution is running on this target or cluster.",
       "no_cluster_conflicts": "No conflicting SQL executions on this target or cluster peers.",
       "off_peak_window": "Target tables are currently outside their 24h write peak.",
       "write_peak_active": "Target tables are currently near their 24h write peak; consider a quieter window.",
       "workload_unavailable": "24h table workload telemetry is unavailable for this target.",
+      "workload_telemetry_unavailable": "24-hour table write workload telemetry is unavailable for this target.",
       "no_sql_tables": "No target tables could be extracted from this change.",
+      "no_sql_tables_detected": "No target SQL tables could be extracted from this change.",
       "upstream_services_impacted": "Upstream dependent services were found in the blast radius.",
+      "upstream_services_nonprod": "Only non-production upstream services were found in the blast radius.",
       "no_upstream_services": "No upstream dependent services detected in blast radius.",
+      "blast_radius_unavailable": "Upstream blast radius graph is unavailable for this target.",
       "check_timeout": "Check exceeded the 3-second Pre-Flight budget.",
-      "check_error": "Check could not be evaluated due to a transient error."
+      "check_error": "Check could not be evaluated due to a transient error.",
+      "check_panic": "Check encountered an internal error and was reported as unknown.",
+      "check_unavailable": "Check data source is temporarily unavailable.",
+      "target_eval_unavailable": "Target pre-flight evaluation was unavailable during rollout stage check.",
+      "unknownFallback": "Pre-flight check returned an unrecognized status code."
     },
     "metricLabels": {
       "findingCount": "Findings",
@@ -11654,33 +11712,64 @@
       "estimatedRows": "Est. Rows",
       "maxAffectedRows": "Max Rows",
       "fullTableScan": "Full Scan",
+      "fullTableScanCount": "Full Table Scans",
       "liveCheckStatus": "Live Check",
       "activeFreezeCount": "Active Freezes",
+      "activeNowFreezeCount": "Active Freezes Now",
+      "blockingFreezeCount": "Blocking Freezes",
+      "plannedOverlapCount": "Planned Overlaps",
+      "allowEmergencyOverride": "Emergency Override",
       "inMaintenanceWindow": "Maintenance Window",
+      "maintenanceWindowCount": "Maintenance Windows",
       "maintenanceWindowName": "Window",
       "freezeWindowName": "Freeze",
       "p1Count": "Open P1",
       "p2Count": "Open P2",
+      "visibleIncidentKeys": "Open Incidents",
       "restrictedIncidentCount": "Restricted Incidents",
       "replicationLagMs": "Repl. Lag (ms)",
       "blockedSessions": "Blocked Sessions",
+      "activeSessions": "Active Sessions",
       "maxTrxAgeSec": "Max Trx (s)",
       "snapshotAgeMin": "Snapshot Age (m)",
+      "snapshotAgeSec": "Snapshot Age (s)",
+      "snapshotStatus": "Snapshot Status",
       "healthStatus": "Health",
+      "configured": "Configured",
+      "enabled": "Enabled",
+      "endpointDrift": "Endpoint Drift",
+      "hasSnapshot": "Has Snapshot",
+      "hasPrecheck": "Has Precheck",
+      "precheckId": "Precheck ID",
+      "specMatches": "Spec Match",
+      "changeType": "Change Type",
+      "riskLevel": "Risk Level",
+      "rowBound": "Row Limit",
+      "maxExplainRows": "Max Explain Rows",
+      "maxTableRows": "Max Table Rows",
+      "failureCode": "Failure Code",
+      "timeoutMs": "Timeout (ms)",
+      "clusterResourceCount": "Cluster Nodes",
       "conflictCount": "Conflicts",
       "restrictedConflictCount": "Restricted Conflicts",
       "executionKeys": "Executions",
+      "visibleExecutionKeys": "Active Executions",
       "recentWriteRate": "Recent Writes/s",
       "peakWriteRate": "24h Peak/s",
       "peakRatioPct": "Peak Ratio (%)",
+      "writePeakRatioPct": "Write Peak Ratio (%)",
+      "currentHourUtc": "Current Hour (UTC)",
       "peakHourUtc": "Peak Hour (UTC)",
       "quietHourUtc": "Quiet Hour (UTC)",
       "tableCount": "Tables",
+      "tablesEvaluated": "Tables Evaluated",
       "tables": "Target Tables",
       "impactedServiceCount": "Impacted Services",
       "upstreamServiceCount": "Upstream Services",
       "prodImpactedCount": "Prod Impacted",
+      "highestTier": "Highest Tier",
       "restrictedImpactedCount": "Restricted Services",
+      "impactedTeamCount": "Impacted Teams",
       "affectedOwnerCount": "Affected Teams"
     },
     "metricValues": {
@@ -11691,6 +11780,7 @@
     "affectedOwners": {
       "title": "Affected Services & Team Leads",
       "empty": "No affected upstream teams detected.",
+      "servicesLabel": "Services",
       "leadsLabel": "Leads",
       "restrictedBadge": "+{count} out-of-scope restricted",
       "hopLabel": "Hop {hop}"
@@ -11700,7 +11790,8 @@
       "empty": "No saved Pre-Flight snapshots yet.",
       "snapshotLabel": "Snapshot #{id}",
       "liveLabel": "Live Check",
-      "viewingSnapshot": "Viewing saved snapshot #{id}"
+      "viewingSnapshot": "Viewing saved snapshot #{id}",
+      "viewingHistorical": "Viewing historical Pre-Flight snapshot"
     },
     "rollout": {
       "checkButton": "Pre-Flight Check",
@@ -11710,7 +11801,8 @@
       "collapseDetails": "Hide",
       "targetColumn": "Target",
       "verdictColumn": "Verdict",
-      "issuesColumn": "Blocks / Warnings / Unknown"
+      "issuesColumn": "Blocks / Warnings / Unknown",
+      "topReasonsColumn": "Top Reasons"
     }
   },
   "approvalWorkflows": {
@@ -11718,6 +11810,7 @@
       "title": "Approval Workflow",
       "stageFraction": "{completed}/{total} stages",
       "autoApprovedBadge": "Auto-Approved by Policy",
+      "autoApprovedStepLabel": "Auto-Approved",
       "currentStageBadge": "Current Stage",
       "statuses": {
         "pending": "Pending",
@@ -11738,10 +11831,14 @@
       "blockedReasons": {
         "self_approval_forbidden": "Requester or author cannot approve their own request.",
         "distinct_approver_required": "You already approved an earlier stage; a distinct approver is required for this stage.",
+        "already_approved_prior_stage": "You already approved an earlier stage; a distinct approver is required for this stage.",
         "not_stage_approver": "Waiting for the designated approver of the current stage.",
+        "viewer_read_only": "Viewer accounts are read-only and cannot approve or reject tickets.",
         "mfa_required": "MFA verification is required to approve production-tier tickets.",
         "admin_required_for_critical_sql": "An Admin must acknowledge critical SQL findings on the final stage.",
+        "critical_sql_admin_required": "An Admin must acknowledge critical SQL findings on the final stage.",
         "stage_not_pending": "No pending approval stage is currently open.",
+        "not_pending": "No pending approval stage is currently open.",
         "fallback": "You are not eligible to approve the current stage."
       }
     },
@@ -11757,6 +11854,7 @@
       "deleteButton": "Delete",
       "cancelButton": "Cancel",
       "editButton": "Edit",
+      "retryButton": "Retry",
       "enabledBadge": "Enabled",
       "disabledBadge": "Disabled",
       "priorityBadge": "Priority {priority}",
@@ -11815,8 +11913,10 @@
       "requireCriticalSqlLabel": "Match only changes with critical SQL findings",
       "requirePiiLabel": "Match only tickets involving PII / masked columns",
       "autoApproveLabel": "Enable safe auto-approve",
-      "autoApproveEnabledHint": "Applies only to human non-prod low-risk tickets without critical SQL, PII, or freeze overrides. Configured stages remain as fallback.",
-      "autoApproveDisabledReason": "Auto-approve is locked unless an explicit non-production tier (Staging/Development/Test), Low risk (for changes), no Critical SQL, and no PII are selected.",
+      "autoApproveEnabledHint": "Applies only to human non-prod low-risk tickets without critical SQL, PII, or freeze overrides. Auto-approve policies save with zero manual approval stages.",
+      "autoApproveDisabledReason": "Auto-approve is locked unless an explicit non-production tier (Staging/Development/Test), Low or omitted risk (for changes), no Critical SQL, and no PII are selected.",
+      "autoApproveZeroStagesNotice": "Auto-approve mode submits zero manual stages. Turn off auto-approve to configure 1–3 serial manual stages.",
+      "teamsLoadError": "Could not load teams for stage approver selection. Retry to refresh the list without losing your draft.",
       "stagesTitle": "Approval Stages (1–3 Serial)",
       "stagesHint": "Stages execute in order. Every stage enforces Separation of Duties.",
       "addStage": "Add Stage",

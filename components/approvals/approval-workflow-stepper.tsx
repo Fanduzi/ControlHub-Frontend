@@ -97,6 +97,16 @@ export function ApprovalWorkflowStepper({
   const orderedSteps = [...workflow.steps].sort(
     (a, b) => a.stageOrder - b.stageOrder,
   );
+  const totalStages =
+    typeof workflow.totalStages === "number" && workflow.totalStages > 0
+      ? workflow.totalStages
+      : orderedSteps.length;
+  const completedStages = orderedSteps.filter(
+    (step) =>
+      step.status === "approved" ||
+      (step.status === "skipped" &&
+        step.decisionNote === "auto_approved_by_policy"),
+  ).length;
 
   return (
     <div
@@ -123,10 +133,14 @@ export function ApprovalWorkflowStepper({
               {t("autoApprovedBadge")}
             </Badge>
           ) : (
-            <Badge variant="outline" className="font-mono text-[10px]">
+            <Badge
+              variant="outline"
+              data-testid="approval-workflow-stage-fraction"
+              className="font-mono text-[10px]"
+            >
               {t("stageFraction", {
-                completed: workflow.completedStages,
-                total: workflow.totalStages,
+                completed: completedStages,
+                total: totalStages,
               })}
             </Badge>
           )}
@@ -152,6 +166,15 @@ export function ApprovalWorkflowStepper({
               step.decidedByDisplayName ||
               step.decidedByEmail ||
               (step.decidedByUserId ? `#${step.decidedByUserId}` : null);
+            const isAutoApprovedStep =
+              step.decisionNote === "auto_approved_by_policy" ||
+              (workflow.autoApproved && step.status === "skipped");
+            const trimmedLabel = (step.stageLabel ?? "").trim();
+            const displayStageLabel =
+              isAutoApprovedStep &&
+              (!trimmedLabel || trimmedLabel === "Auto-Approved")
+                ? t("autoApprovedStepLabel")
+                : step.stageLabel;
             const localizedNote =
               step.decisionNote === "auto_approved_by_policy"
                 ? t("autoApprovedNote")
@@ -177,7 +200,7 @@ export function ApprovalWorkflowStepper({
                   <span className="inline-flex items-center gap-1 font-semibold text-foreground">
                     <StepIcon status={step.status} />
                     <span>
-                      {step.stageOrder}. {step.stageLabel}
+                      {step.stageOrder}. {displayStageLabel}
                     </span>
                   </span>
                   <Badge

@@ -4234,6 +4234,7 @@
     "notices": {
       "submitted": "访问申请已提交。",
       "approved": "访问申请已批准。",
+      "stageApproved": "第 {stage} 级审批已通过，已流转至下一级审批。",
       "rejected": "访问申请已驳回。",
       "revoked": "生效授权已吊销。",
       "canceled": "待审批申请已取消。"
@@ -6072,6 +6073,7 @@
       "feedback": {
         "submitted": "已提交 {key} 等待审批。",
         "approved": "已批准变更 {key}。",
+        "stageApproved": "{key} 第 {stage} 级审批已通过，已流转至下一级审批。",
         "rejected": "已驳回变更 {key}。",
         "started": "已开始执行变更 {key}。",
         "completed": "已记录变更 {key} 的完成结果。",
@@ -9449,6 +9451,11 @@
           "window_cancelled": "绑定的维护窗口已被取消。",
           "window_expired": "绑定的维护窗口已结束。"
         },
+        "reasonTemplates": {
+          "replicationLagExceeded": "目标库复制延迟（{observedMs}ms）超出安全阈值（{thresholdMs}ms），已挂起派发。",
+          "lockContention": "目标库存在严重锁阻塞（{count} 个阻塞会话），已挂起定时执行。",
+          "diagnosticCritical": "目标库诊断状态处于严重告警，已安全挂起定时执行。"
+        },
         "targetTimeLabel": "目标执行时间",
         "windowLabel": "绑定维护窗口",
         "armedByLabel": "预约操作人",
@@ -9457,7 +9464,9 @@
         "cancelling": "取消中...",
         "executeNowButton": "立即执行",
         "scheduledFeedback": "已预约自动执行，目标时间：{time}。",
-        "cancelledFeedback": "已取消维护窗口定时预约。"
+        "cancelledFeedback": "已取消维护窗口定时预约。",
+        "rolloutChildNote": "分阶段发布（Rollout）的子变更不支持单独预约执行，请前往所属发布单统一调度。",
+        "openRolloutLink": "打开所属发布单 #{id}"
       }
     },
     "admit": {
@@ -9484,16 +9493,29 @@
         "scheduleTimeFuture": "预约执行时间必须晚于当前时间。",
         "scheduleTimeMaxRange": "预约执行时间不能超过未来 30 天。",
         "scheduleAfterApprovalExpiry": "预约执行时间必须早于审批过期时间。",
-        "scheduleOutsideWindow": "预约执行时间必须位于所选维护窗口区间内。"
+        "scheduleOutsideWindow": "预约执行时间必须位于所选维护窗口区间内。",
+        "scheduleWindowsStillLoading": "请等待维护窗口加载完成，或显式切换为自定义时间。",
+        "scheduleWindowUnavailable": "此前选择的维护窗口已不可用（已取消或范围不匹配），请重新选择维护窗口或显式切换为自定义时间。",
+        "scheduleAmbiguousDstTime": "当前本地时间位于夏令时回拨重叠小时内，请先明确选择对应的 UTC 偏移时刻再提交。"
       },
+      "rolloutScheduleDisabledNote": "分阶段发布（Rollout）的子变更不支持单独定时预约，请前往所属发布单统一推进。",
+      "openRolloutRunLink": "打开所属发布单 #{id}",
       "modeLabelSwitch": "执行时机模式",
       "modeExecuteNow": "立即执行",
       "modeSchedule": "预约维护窗口自动执行",
       "scheduleWindowLabel": "绑定维护窗口（可选）",
       "scheduleWindowCustom": "自定义未来时间（不绑定窗口）",
+      "scheduleWindowUnavailableOption": "维护窗口已失效：{window}",
       "scheduleWindowsLoading": "正在加载可用的维护窗口...",
-      "scheduleNoWindows": "暂无生效中或即将开始的维护窗口，可直接指定未来时间。",
+      "scheduleWindowsError": "维护窗口列表加载失败。",
+      "scheduleWindowsRetry": "重试",
+      "scheduleNoWindows": "暂无匹配的生效中或即将开始的维护窗口，可直接指定未来时间。",
       "scheduleDatetimeLabel": "预约执行时间（{tz}）",
+      "scheduleDstAmbiguousHint": "该本地时间因夏令时回拨出现两次，请选择需要预约的准确时刻：",
+      "scheduleDstOffsetLabel": "选择精确 UTC 偏移时刻",
+      "scheduleDstSelectPrompt": "请选择较早或较晚的时刻...",
+      "scheduleDstEarlierOption": "较早一次（{offset} · {utc}）",
+      "scheduleDstLaterOption": "较晚一次（{offset} · {utc}）",
       "scheduleTimezoneHint": "提交时将自动转换为 UTC；调度器在派发前会自动复核冻结窗口、延迟与集群冲突。",
       "scheduleApprovalExpiryHint": "须早于审批过期时间：{time}。",
       "scheduleSubmit": "确认预约自动执行",
@@ -10307,6 +10329,7 @@
       "validationTotpRequired": "审批生产环境数据导出必须输入 6 位 TOTP 验证码。",
       "requesterOnlyDownloadHint": "仅原始申请人本人有权限下载该导出归档。",
       "approvedSuccess": "已批准工单 #{id} 并排队执行后台导出。",
+      "stageApprovedSuccess": "工单 #{id} 第 {stage} 级审批已通过，等待下一级审批。",
       "rejectedSuccess": "已驳回工单 #{id}。",
       "cancelledSuccess": "已取消工单 #{id}。",
       "revokedSuccess": "已吊销工单 #{id} 并永久清除加密归档。",
@@ -11547,6 +11570,7 @@
     },
     "timeoutBadge": "部分超时（3s 上限）",
     "timedOutNotice": "部分检查项达到 3 秒时间上限，已如实标记为“未知”而不阻断页面响应。",
+    "evaluatedAt": "评估时间：{time}",
     "persistedBadge": "已留痕快照 #{id}",
     "lastSavedAt": "最近留痕：{time}",
     "actions": {
@@ -11562,11 +11586,27 @@
       "viewSnapshot": "查看",
       "backToLive": "返回实时预检",
       "openLink": "查看详情",
-      "retry": "重试"
+      "retry": "重试",
+      "dismiss": "关闭"
     },
     "feedback": {
       "saved": "预检快照 #{id} 已留痕保存。",
-      "copied": "受影响方通知文案已复制到剪贴板。"
+      "copied": "受影响方通知文案已复制到剪贴板。",
+      "copyFallbackHint": "浏览器剪贴板写入失败，请手动复制下方受影响方通知："
+    },
+    "errors": {
+      "refreshFailedStaleEvidence": "实时刷新失败（{error}），当前状态未知；下方为 {time} 的历史检查证据。",
+      "historyLoadFailed": "预检留痕历史加载失败（{error}）。"
+    },
+    "noticeTemplate": {
+      "header": "【ControlHub 变更预检通知】{key}：{title}",
+      "targetLine": "目标实例：{target}",
+      "verdictLine": "预检结论：{verdict}（{blocks} 项阻断，{warnings} 项警告，{unknowns} 项未知）",
+      "evaluatedLine": "评估时间：{time}",
+      "servicesLine": "受影响服务：{services}",
+      "teamsLine": "受影响团队：{teams}",
+      "unspecifiedTarget": "未指定目标",
+      "noneDetected": "无"
     },
     "empty": {
       "terminalNoHistory": "该变更暂无已留痕的预检快照。如需查看当前状态，可按需运行一次只读预检。",
@@ -11608,6 +11648,7 @@
     },
     "detailCodes": {
       "precheck_missing": "当前变更规格尚未匹配到有效的 SQL 静态预检记录。",
+      "precheck_stale": "最新 SQL 预检记录与当前变更规格不匹配，请重新预检。",
       "not_applicable": "非 SQL 人工变更不适用此项。",
       "critical_sql_findings": "检测到严重（Critical）SQL 静态审计告警，需显式复核确认。",
       "sql_findings_warning": "检测到高/中危 SQL 静态审计告警。",
@@ -11616,8 +11657,13 @@
       "elevated_row_impact": "预估受影响行数偏高或扫描范围较大。",
       "full_table_scan": "只读影响评估检测到全表扫描风险。",
       "not_requested": "尚未发起实时只读影响评估。",
+      "live_impact_not_requested": "本次预检未请求执行实时只读影响评估。",
       "skipped_unsupported": "当前语句或数据库引擎暂不支持实时只读影响评估。",
+      "live_impact_unsupported": "当前语句或数据库引擎不支持实时只读影响评估。",
       "failed_target": "对目标数据库执行只读影响评估失败。",
+      "live_impact_failed": "对目标数据库执行只读影响预估失败。",
+      "live_impact_missing": "当前预检缺少只读影响预估遥测数据。",
+      "live_impact_unknown": "无法确定只读影响评估结果。",
       "live_check_unavailable": "当前变更暂无可用的只读影响评估数据。",
       "change_freeze_active": "当前或计划时段处于变更冻结窗口，禁止执行。",
       "in_maintenance_window": "变更处于已规划的维护窗口内。",
@@ -11632,18 +11678,30 @@
       "diagnostics_unconfigured": "目标实例尚未配置数据库诊断接入。",
       "diagnostics_disabled": "目标实例的数据库诊断采集已停用。",
       "diagnostics_drifted": "诊断连接端点与 CMDB 发生漂移，需重新核验。",
+      "diagnostics_target_drift": "诊断连接端点与 CMDB 记录发生漂移，需重新核验。",
+      "diagnostics_target_unreachable": "诊断采集器无法连通目标数据库。",
       "diagnostics_stale": "最新运行诊断快照已超过 30 分钟，数据已过期。",
+      "diagnostics_snapshot_stale": "最新运行诊断快照已超过 30 分钟，数据可能已过期。",
       "diagnostics_missing": "尚未采集到任何运行诊断快照。",
+      "diagnostics_no_snapshot": "该目标实例尚未采集到任何运行诊断快照。",
       "active_execution_conflict": "目标实例或同集群存在正在执行或状态未知的 SQL 任务。",
       "no_cluster_conflicts": "目标实例及同集群无冲突的 SQL 执行任务。",
       "off_peak_window": "目标表当前处于 24 小时写入低峰时段。",
       "write_peak_active": "目标表正接近 24 小时写入高峰，建议改至低峰时段执行。",
       "workload_unavailable": "该目标暂无 24 小时表写入负载遥测数据。",
+      "workload_telemetry_unavailable": "该目标暂无 24 小时表写入负载遥测数据。",
       "no_sql_tables": "未能从当前变更中解析出目标数据表。",
+      "no_sql_tables_detected": "未能从当前变更中解析出目标 SQL 数据表。",
       "upstream_services_impacted": "影响面分析发现受影响的上游依赖服务。",
+      "upstream_services_nonprod": "影响面中仅发现非生产环境的上游依赖服务。",
       "no_upstream_services": "影响面分析未发现上游依赖服务。",
+      "blast_radius_unavailable": "目标实例的上游影响面拓扑暂不可用。",
       "check_timeout": "该检查项超出 3 秒预检时间预算。",
-      "check_error": "因临时异常未能完成该项评估。"
+      "check_error": "因临时异常未能完成该项评估。",
+      "check_panic": "该检查项发生内部异常，已按未知状态保守上报。",
+      "check_unavailable": "该检查项的数据源暂不可用。",
+      "target_eval_unavailable": "阶段预检期间无法获取该目标的预检评估结果。",
+      "unknownFallback": "预检返回了未识别的检查状态码。"
     },
     "metricLabels": {
       "findingCount": "告警数",
@@ -11654,33 +11712,64 @@
       "estimatedRows": "预估行数",
       "maxAffectedRows": "行数上限",
       "fullTableScan": "全表扫描",
+      "fullTableScanCount": "全表扫描数",
       "liveCheckStatus": "实时评估",
       "activeFreezeCount": "冻结窗口数",
+      "activeNowFreezeCount": "当前生效冻结",
+      "blockingFreezeCount": "阻断冻结数",
+      "plannedOverlapCount": "计划重叠冻结",
+      "allowEmergencyOverride": "允许紧急豁免",
       "inMaintenanceWindow": "维护窗口内",
+      "maintenanceWindowCount": "维护窗口数",
       "maintenanceWindowName": "维护窗口",
       "freezeWindowName": "冻结窗口",
       "p1Count": "未恢复 P1",
       "p2Count": "未恢复 P2",
+      "visibleIncidentKeys": "活跃故障单",
       "restrictedIncidentCount": "受限范围故障",
       "replicationLagMs": "复制延迟 (ms)",
       "blockedSessions": "阻塞会话",
+      "activeSessions": "活跃会话",
       "maxTrxAgeSec": "最长事务 (s)",
       "snapshotAgeMin": "快照距今 (分)",
+      "snapshotAgeSec": "快照距今 (秒)",
+      "snapshotStatus": "快照状态",
       "healthStatus": "健康状态",
+      "configured": "已配置",
+      "enabled": "已启用",
+      "endpointDrift": "端点漂移",
+      "hasSnapshot": "已有快照",
+      "hasPrecheck": "已有预检",
+      "precheckId": "预检编号",
+      "specMatches": "规格匹配",
+      "changeType": "变更类型",
+      "riskLevel": "风险等级",
+      "rowBound": "行数上限",
+      "maxExplainRows": "最大 Explain 行数",
+      "maxTableRows": "最大表行数",
+      "failureCode": "失败码",
+      "timeoutMs": "超时上限 (ms)",
+      "clusterResourceCount": "集群节点数",
       "conflictCount": "冲突数",
       "restrictedConflictCount": "受限范围冲突",
       "executionKeys": "执行单号",
+      "visibleExecutionKeys": "活跃执行单",
       "recentWriteRate": "近期写入/秒",
       "peakWriteRate": "24h 峰值/秒",
       "peakRatioPct": "峰值占比 (%)",
+      "writePeakRatioPct": "写入峰值占比 (%)",
+      "currentHourUtc": "当前时段 (UTC)",
       "peakHourUtc": "峰值时段 (UTC)",
       "quietHourUtc": "低峰时段 (UTC)",
       "tableCount": "涉及表数",
+      "tablesEvaluated": "已评估表数",
       "tables": "目标表",
       "impactedServiceCount": "受影响服务",
       "upstreamServiceCount": "上游服务",
       "prodImpactedCount": "生产受影响",
+      "highestTier": "最高环境层级",
       "restrictedImpactedCount": "受限范围服务",
+      "impactedTeamCount": "受影响团队",
       "affectedOwnerCount": "受影响团队"
     },
     "metricValues": {
@@ -11691,6 +11780,7 @@
     "affectedOwners": {
       "title": "受影响服务与团队负责人",
       "empty": "未发现受影响的上游团队。",
+      "servicesLabel": "关联服务",
       "leadsLabel": "负责人",
       "restrictedBadge": "另有 {count} 个受权限范围限制的受影响方",
       "hopLabel": "第 {hop} 跳"
@@ -11700,7 +11790,8 @@
       "empty": "暂无已保存的预检快照。",
       "snapshotLabel": "快照 #{id}",
       "liveLabel": "实时预检",
-      "viewingSnapshot": "正在查看历史快照 #{id}"
+      "viewingSnapshot": "正在查看历史快照 #{id}",
+      "viewingHistorical": "正在查看历史预检快照"
     },
     "rollout": {
       "checkButton": "阶段预检",
@@ -11710,7 +11801,8 @@
       "collapseDetails": "收起",
       "targetColumn": "目标实例",
       "verdictColumn": "结论",
-      "issuesColumn": "阻断 / 警告 / 未知"
+      "issuesColumn": "阻断 / 警告 / 未知",
+      "topReasonsColumn": "主要原因"
     }
   },
   "approvalWorkflows": {
@@ -11718,6 +11810,7 @@
       "title": "多级审批流程",
       "stageFraction": "已完成 {completed}/{total} 级",
       "autoApprovedBadge": "策略自动审批",
+      "autoApprovedStepLabel": "策略自动审批",
       "currentStageBadge": "当前节点",
       "statuses": {
         "pending": "待审批",
@@ -11738,10 +11831,14 @@
       "blockedReasons": {
         "self_approval_forbidden": "申请人或方案作者不可审批自己的单据。",
         "distinct_approver_required": "您已审批过前置节点，当前节点须由其他审批人处理。",
+        "already_approved_prior_stage": "您已审批过前置节点，当前节点须由其他审批人处理。",
         "not_stage_approver": "等待当前节点指定的审批人处理。",
+        "viewer_read_only": "只读观察者（Viewer）账号无权审批或驳回工单。",
         "mfa_required": "审批生产环境单据前须完成 MFA 认证。",
         "admin_required_for_critical_sql": "最终节点须由管理员确认严重 SQL 风险。",
+        "critical_sql_admin_required": "最终节点须由管理员确认严重 SQL 风险。",
         "stage_not_pending": "当前没有待审批的流程节点。",
+        "not_pending": "当前没有待审批的流程节点。",
         "fallback": "您当前无权审批该节点。"
       }
     },
@@ -11757,6 +11854,7 @@
       "deleteButton": "删除",
       "cancelButton": "取消",
       "editButton": "编辑",
+      "retryButton": "重试",
       "enabledBadge": "已启用",
       "disabledBadge": "已停用",
       "priorityBadge": "优先级 {priority}",
@@ -11815,8 +11913,10 @@
       "requireCriticalSqlLabel": "仅匹配包含严重 SQL 告警的变更",
       "requirePiiLabel": "仅匹配涉及 PII / 脱敏列的工单",
       "autoApproveLabel": "开启安全自动审批",
-      "autoApproveEnabledHint": "仅对人工发起的非生产低风险且无严重 SQL、无 PII、无冻结豁免的单据自动放行；下方节点保留为兜底审批链。",
-      "autoApproveDisabledReason": "安全边界限制：仅当明确指定非生产环境（预发/开发/测试）、低风险（变更类）、不含严重 SQL 且不涉及 PII 时，方可开启自动审批。",
+      "autoApproveEnabledHint": "仅对人工发起的非生产低风险且无严重 SQL、无 PII、无冻结豁免的单据自动放行；自动审批策略无需配置人工审批节点。",
+      "autoApproveDisabledReason": "安全边界限制：仅当明确指定非生产环境（预发/开发/测试）、低风险或不限风险（变更类）、不含严重 SQL 且不涉及 PII 时，方可开启自动审批。",
+      "autoApproveZeroStagesNotice": "自动审批模式将保存 0 个人工审批节点；如需配置 1–3 级串行人工审批，请先关闭自动审批。",
+      "teamsLoadError": "团队列表加载失败，可点击重试刷新而不丢失当前草稿。",
       "stagesTitle": "审批节点（1–3 级串行）",
       "stagesHint": "各节点按顺序串行流转，每个节点均强制执行职责分离（SoD）。",
       "addStage": "添加节点",

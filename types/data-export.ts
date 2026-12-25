@@ -94,11 +94,13 @@ export interface DataExportApproveRequest {
   note?: string;
   totpCode?: string;
   expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 }
 
 export interface DataExportDecisionRequest {
   note?: string;
   expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 }
 
 export interface DataExportDownloadResult {

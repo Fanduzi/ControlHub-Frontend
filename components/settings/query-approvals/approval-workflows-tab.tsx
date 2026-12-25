@@ -82,7 +82,7 @@ const CHANGE_TYPES: readonly ChangeType[] = [
 ];
 
 type StageDraft = {
-  stageLabel: string;
+  label: string;
   approverKind: ApprovalWorkflowApproverKind;
   approverTeamId: string;
   allowAdminFallback: boolean;
@@ -106,7 +106,7 @@ type PolicyFormState = {
 
 function createDefaultStage(order: number): StageDraft {
   return {
-    stageLabel: order === 1 ? "Team Lead Review" : `Stage ${order} Review`,
+    label: order === 1 ? "Team Lead Review" : `Stage ${order} Review`,
     approverKind: order === 1 ? "team_lead" : "admin",
     approverTeamId: "",
     allowAdminFallback: true,
@@ -134,7 +134,7 @@ function createEmptyFormState(
 }
 
 function policyToFormState(policy: ApprovalWorkflowPolicy): PolicyFormState {
-  const ordered = [...policy.stages].sort(
+  const ordered = [...(policy.stages ?? [])].sort(
     (a, b) => a.stageOrder - b.stageOrder,
   );
   return {
@@ -149,10 +149,11 @@ function policyToFormState(policy: ApprovalWorkflowPolicy): PolicyFormState {
     requireCriticalSql: policy.requireCriticalSql,
     requirePii: policy.requirePii,
     autoApprove: policy.autoApprove,
-    stages:
-      ordered.length > 0
+    stages: policy.autoApprove
+      ? []
+      : ordered.length > 0
         ? ordered.map((s) => ({
-            stageLabel: s.stageLabel,
+            label: s.label ?? "",
             approverKind: s.approverKind,
             approverTeamId: s.approverTeamId ? String(s.approverTeamId) : "",
             allowAdminFallback: s.allowAdminFallback,
@@ -247,7 +248,18 @@ export function ApprovalWorkflowsTab() {
           next.ticketKind !== "change_request" ? next.requirePii : false,
       });
       if (!nextSafe && next.autoApprove) {
-        return { ...next, autoApprove: false };
+        return {
+          ...next,
+          autoApprove: false,
+          stages:
+            next.stages.length > 0 ? next.stages : [createDefaultStage(1)],
+        };
+      }
+      if (!next.autoApprove && next.stages.length === 0) {
+        return {
+          ...next,
+          stages: [createDefaultStage(1)],
+        };
       }
       return next;
     });
@@ -290,43 +302,48 @@ export function ApprovalWorkflowsTab() {
       return;
     }
 
-    if (formState.stages.length < 1 || formState.stages.length > 3) {
-      setFormError(t("validation.stagesRange"));
-      return;
-    }
-
+    const effectiveAutoApprove = autoApproveSafe && formState.autoApprove;
     const stagesPayload: ApprovalWorkflowStageInput[] = [];
-    for (let i = 0; i < formState.stages.length; i++) {
-      const stage = formState.stages[i]!;
-      const label = stage.stageLabel.trim();
-      if (!label || label.length > 120) {
-        setFormError(t("validation.stageLabelRequired", { order: i + 1 }));
+    if (!effectiveAutoApprove) {
+      if (formState.stages.length < 1 || formState.stages.length > 3) {
+        setFormError(t("validation.stagesRange"));
         return;
       }
-      const parsedTeamId = stage.approverTeamId
-        ? Number.parseInt(stage.approverTeamId, 10)
-        : null;
-      if (
-        stage.approverKind === "team_member" &&
-        (!parsedTeamId || !Number.isSafeInteger(parsedTeamId) || parsedTeamId <= 0)
-      ) {
-        setFormError(t("validation.teamRequired", { order: i + 1 }));
-        return;
+
+      for (let i = 0; i < formState.stages.length; i++) {
+        const stage = formState.stages[i]!;
+        const label = (stage.label ?? "").trim();
+        if (!label || label.length > 120) {
+          setFormError(t("validation.stageLabelRequired", { order: i + 1 }));
+          return;
+        }
+        const parsedTeamId = stage.approverTeamId
+          ? Number.parseInt(stage.approverTeamId, 10)
+          : null;
+        if (
+          stage.approverKind === "team_member" &&
+          (!parsedTeamId ||
+            !Number.isSafeInteger(parsedTeamId) ||
+            parsedTeamId <= 0)
+        ) {
+          setFormError(t("validation.teamRequired", { order: i + 1 }));
+          return;
+        }
+        stagesPayload.push({
+          stageOrder: i + 1,
+          label,
+          approverKind: stage.approverKind,
+          approverTeamId:
+            stage.approverKind === "admin"
+              ? null
+              : parsedTeamId && parsedTeamId > 0
+                ? parsedTeamId
+                : null,
+          allowAdminFallback:
+            stage.approverKind === "admin" ? true : stage.allowAdminFallback,
+          requireDistinctApprover: stage.requireDistinctApprover,
+        });
       }
-      stagesPayload.push({
-        stageOrder: i + 1,
-        stageLabel: label,
-        approverKind: stage.approverKind,
-        approverTeamId:
-          stage.approverKind === "admin"
-            ? null
-            : parsedTeamId && parsedTeamId > 0
-              ? parsedTeamId
-              : null,
-        allowAdminFallback:
-          stage.approverKind === "admin" ? true : stage.allowAdminFallback,
-        requireDistinctApprover: stage.requireDistinctApprover,
-      });
     }
 
     const payload = {
@@ -350,7 +367,7 @@ export function ApprovalWorkflowsTab() {
         formState.ticketKind === "change_request"
           ? formState.changeType || null
           : null,
-      autoApprove: autoApproveSafe && formState.autoApprove,
+      autoApprove: effectiveAutoApprove,
       stages: stagesPayload,
       ...(editingPolicy ? { expectedVersion: editingPolicy.version } : {}),
     };
@@ -466,11 +483,23 @@ export function ApprovalWorkflowsTab() {
         ) : workflowsQuery.isError ? (
           <div
             role="alert"
-            className="rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            data-testid="approval-workflow-list-error"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
           >
-            {workflowsQuery.error instanceof ApiError
-              ? controlledErrorCopy(tErrors, workflowsQuery.error)
-              : tErrors("unavailable")}
+            <span>
+              {workflowsQuery.error instanceof ApiError
+                ? controlledErrorCopy(tErrors, workflowsQuery.error)
+                : tErrors("unavailable")}
+            </span>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="approval-workflow-list-retry"
+              onClick={() => void workflowsQuery.refetch()}
+            >
+              {t("tab.retryButton")}
+            </Button>
           </div>
         ) : policies.length === 0 ? (
           <EmptyState
@@ -575,36 +604,38 @@ export function ApprovalWorkflowsTab() {
                       ) : null}
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                      {orderedStages.map((stage) => {
-                        const resolvedTeam =
-                          stage.approverTeamName ||
-                          (stage.approverTeamId
-                            ? teamNameById.get(stage.approverTeamId) ||
-                              `#${stage.approverTeamId}`
-                            : null);
-                        return (
-                          <span
-                            key={`${policy.id}-stage-${stage.stageOrder}`}
-                            className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-0.5 text-[11px]"
-                          >
-                            <span className="font-mono font-semibold text-foreground">
-                              {stage.stageOrder}.
+                    {orderedStages.length > 0 ? (
+                      <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                        {orderedStages.map((stage) => {
+                          const resolvedTeam =
+                            stage.approverTeamName ||
+                            (stage.approverTeamId
+                              ? teamNameById.get(stage.approverTeamId) ||
+                                `#${stage.approverTeamId}`
+                              : null);
+                          return (
+                            <span
+                              key={`${policy.id}-stage-${stage.stageOrder}`}
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-muted/30 px-2 py-0.5 text-[11px]"
+                            >
+                              <span className="font-mono font-semibold text-foreground">
+                                {stage.stageOrder}.
+                              </span>
+                              <span className="font-medium text-foreground">
+                                {stage.label}
+                              </span>
+                              <span className="text-muted-foreground">
+                                ({t(`stepper.approverKinds.${stage.approverKind}`)}
+                                {stage.approverKind !== "admin"
+                                  ? ` · ${resolvedTeam ?? t("tab.owningTeamLabel")}`
+                                  : ""}
+                                )
+                              </span>
                             </span>
-                            <span className="font-medium text-foreground">
-                              {stage.stageLabel}
-                            </span>
-                            <span className="text-muted-foreground">
-                              ({t(`stepper.approverKinds.${stage.approverKind}`)}
-                              {stage.approverKind !== "admin"
-                                ? ` · ${resolvedTeam ?? t("tab.owningTeamLabel")}`
-                                : ""}
-                              )
-                            </span>
-                          </span>
-                        );
-                      })}
-                    </div>
+                          );
+                        })}
+                      </div>
+                    ) : null}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-2">
@@ -946,6 +977,15 @@ export function ApprovalWorkflowsTab() {
               </div>
             </div>
 
+            {autoApproveSafe && formState.autoApprove ? (
+              <div
+                data-testid="approval-workflow-auto-stages-notice"
+                className="flex items-start gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/8 p-3 text-xs text-emerald-900 dark:text-emerald-200"
+              >
+                <Sparkles className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>{t("form.autoApproveZeroStagesNotice")}</span>
+              </div>
+            ) : (
             <div
               data-testid="approval-workflow-stages-builder"
               className="space-y-3 rounded-lg border border-border p-3"
@@ -979,6 +1019,25 @@ export function ApprovalWorkflowsTab() {
                   {t("form.addStage")}
                 </Button>
               </div>
+
+              {teamsQuery.isError ? (
+                <div
+                  role="alert"
+                  data-testid="approval-workflow-teams-error"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
+                >
+                  <span>{t("form.teamsLoadError")}</span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-testid="approval-workflow-teams-retry"
+                    onClick={() => void teamsQuery.refetch()}
+                  >
+                    {t("tab.retryButton")}
+                  </Button>
+                </div>
+              ) : null}
 
               <div className="space-y-3">
                 {formState.stages.map((stage, idx) => (
@@ -1023,13 +1082,13 @@ export function ApprovalWorkflowsTab() {
                           id={`workflow-stage-label-${idx}`}
                           data-testid={`approval-workflow-stage-label-${idx}`}
                           maxLength={120}
-                          value={stage.stageLabel}
+                          value={stage.label}
                           onChange={(e) =>
                             updateForm((prev) => ({
                               ...prev,
                               stages: prev.stages.map((s, i) =>
                                 i === idx
-                                  ? { ...s, stageLabel: e.target.value }
+                                  ? { ...s, label: e.target.value }
                                   : s,
                               ),
                             }))
@@ -1175,6 +1234,7 @@ export function ApprovalWorkflowsTab() {
                 ))}
               </div>
             </div>
+            )}
 
             {formError ? (
               <div

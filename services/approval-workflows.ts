@@ -62,16 +62,22 @@ function buildPolicyPayload(
     changeType:
       input.ticketKind === "change_request" ? (input.changeType ?? null) : null,
     autoApprove: Boolean(input.autoApprove),
-    stages: input.stages.map((stage, idx) => ({
-      stageOrder: idx + 1,
-      stageLabel: stage.stageLabel.trim(),
-      approverKind: stage.approverKind,
-      approverTeamId:
-        stage.approverKind === "admin" ? null : (stage.approverTeamId ?? null),
-      allowAdminFallback:
-        stage.approverKind === "admin" ? true : Boolean(stage.allowAdminFallback),
-      requireDistinctApprover: Boolean(stage.requireDistinctApprover),
-    })),
+    stages: input.autoApprove
+      ? []
+      : input.stages.map((stage, idx) => ({
+          stageOrder: idx + 1,
+          label: stage.label.trim(),
+          approverKind: stage.approverKind,
+          approverTeamId:
+            stage.approverKind === "admin"
+              ? null
+              : (stage.approverTeamId ?? null),
+          allowAdminFallback:
+            stage.approverKind === "admin"
+              ? true
+              : Boolean(stage.allowAdminFallback),
+          requireDistinctApprover: Boolean(stage.requireDistinctApprover),
+        })),
   };
   if (
     typeof input.expectedVersion === "number" &&

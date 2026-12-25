@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError } from "@/services/api-client";
+import { changePreflightQueryKeys } from "@/services/change-preflight";
 import {
   attachChangeSqlPrecheck,
   lintChangeSql,
@@ -497,6 +498,9 @@ export function ChangeSqlPrecheckPanel({
       });
       await queryClient.invalidateQueries({
         queryKey: ["change-detail", change.id],
+      });
+      await queryClient.invalidateQueries({
+        queryKey: changePreflightQueryKeys.forChange(change.id),
       });
       onPrecheckAttached?.(created);
     } catch (err) {

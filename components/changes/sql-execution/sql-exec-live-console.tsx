@@ -1,12 +1,13 @@
 "use client";
 
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertOctagon,
   AlertTriangle,
   ArrowLeftRight,
   CalendarClock,
+  ExternalLink,
   Gauge,
   Lock,
   Pause,
@@ -27,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
+import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
 import {
   cancelChangeSQLExecutionSchedule,
@@ -41,7 +43,11 @@ import {
   type ChangeSQLExecutionPlan,
   type SQLExecControlAction,
 } from "@/types/sql-execution";
-import { SqlExecAdmitModal, type SqlExecAdmitMode } from "./sql-exec-admit-modal";
+import {
+  requiresStepUpTotpForTiers,
+  SqlExecAdmitModal,
+  type SqlExecAdmitMode,
+} from "./sql-exec-admit-modal";
 import { SqlExecModeBadge, SqlExecStatusBadge } from "./sql-exec-badges";
 import { SqlExecCutoverModal } from "./sql-exec-cutover-modal";
 import { SqlExecReconcileModal } from "./sql-exec-reconcile-modal";
@@ -134,8 +140,11 @@ export function SqlExecLiveConsole({
   const [throttleDraft, setThrottleDraft] = useState<ThrottleDraftValues>({});
   const [consoleError, setConsoleError] = useState<string | null>(null);
   const [consoleFeedback, setConsoleFeedback] = useState<string | null>(null);
+  const feedbackScheduleStatusRef = useRef<ChangeScheduleStatus | null>(null);
 
   const scheduledExecution = change.scheduledExecution ?? null;
+  const isRolloutChild =
+    typeof change.rolloutRunId === "number" && change.rolloutRunId > 0;
   const activeScheduleStatus =
     scheduledExecution &&
     ACTIVE_SCHEDULE_STATUSES.has(scheduledExecution.status)
@@ -146,12 +155,49 @@ export function SqlExecLiveConsole({
           | "held_busy")
       : null;
 
+  const prevScheduleStatusRef = useRef<ChangeScheduleStatus | undefined>(
+    scheduledExecution?.status,
+  );
+  const prevChangeStatusRef = useRef(change.status);
+
+  useEffect(() => {
+    setAdmittedLocal(false);
+    setConsoleError(null);
+    setConsoleFeedback(null);
+    feedbackScheduleStatusRef.current = null;
+    prevScheduleStatusRef.current = scheduledExecution?.status;
+    prevChangeStatusRef.current = change.status;
+    // Reset only when switching to a different change record.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [change.id]);
+
+  useEffect(() => {
+    const currentSched = scheduledExecution?.status;
+    const schedChanged = prevScheduleStatusRef.current !== currentSched;
+    const changeStatusChanged = prevChangeStatusRef.current !== change.status;
+    prevScheduleStatusRef.current = currentSched;
+    prevChangeStatusRef.current = change.status;
+
+    if (
+      (schedChanged &&
+        feedbackScheduleStatusRef.current !== null &&
+        feedbackScheduleStatusRef.current !== currentSched) ||
+      (changeStatusChanged &&
+        feedbackScheduleStatusRef.current !== null &&
+        change.status !== "approved")
+    ) {
+      feedbackScheduleStatusRef.current = null;
+      setConsoleFeedback(null);
+    }
+  }, [scheduledExecution?.status, change.status]);
+
   const hasExecutionRecord =
     change.executionKind === "managed_sql" &&
     (change.status === "executing" ||
       change.status === "completed" ||
       change.status === "failed" ||
       change.status === "rolled_back" ||
+      scheduledExecution?.status === "dispatched" ||
       Boolean(change.startedAt) ||
       admittedLocal);
 
@@ -199,9 +245,10 @@ export function SqlExecLiveConsole({
     : null;
   const activePlan = executionPlan ?? approvedPlan ?? latestPlan;
 
-  const effectiveTier =
-    activePlan?.targetEnvironmentTier || change.environmentTier || "";
-  const stepUpRequired = !effectiveTier || effectiveTier === "production";
+  const stepUpRequired = requiresStepUpTotpForTiers(
+    change.environmentTier,
+    activePlan?.targetEnvironmentTier,
+  );
   const lagCheckRequired = activePlan?.bounds.lagCheckMode === "required";
 
   const liveBatchSize =
@@ -318,6 +365,7 @@ export function SqlExecLiveConsole({
       void queryClient.invalidateQueries({
         queryKey: ["change-detail", change.id],
       });
+      feedbackScheduleStatusRef.current = "cancelled";
       setConsoleFeedback(t("scheduled.cancelledFeedback"));
       onChangeMutated();
     } catch (err) {
@@ -331,16 +379,65 @@ export function SqlExecLiveConsole({
     }
   }
 
-  function localizeScheduleReason(reason: string | null | undefined): string | null {
+  function localizeScheduleReason(
+    status: "armed" | "held_freeze" | "held_lag" | "held_busy",
+    reason: string | null | undefined,
+  ): string | null {
     const trimmed = reason?.trim();
     if (!trimmed) return null;
     const codeKey = `scheduled.reasonCodes.${trimmed}`;
-    return t.has(codeKey) ? t(codeKey) : trimmed;
+    if (t.has(codeKey)) {
+      return t(codeKey);
+    }
+    const lagMatch = trimmed.match(
+      /replication lag\s*\((\d+)\s*ms\)\s*exceeded threshold\s*\((\d+)\s*ms\)/i,
+    );
+    if (lagMatch) {
+      return t("scheduled.reasonTemplates.replicationLagExceeded", {
+        observedMs: lagMatch[1]!,
+        thresholdMs: lagMatch[2]!,
+      });
+    }
+    const lockMatch = trimmed.match(
+      /lock contention\s*\((\d+)\s*blocked sessions?\)/i,
+    );
+    if (lockMatch) {
+      return t("scheduled.reasonTemplates.lockContention", {
+        count: Number(lockMatch[1]!),
+      });
+    }
+    if (/diagnostic status is critical/i.test(trimmed)) {
+      return t("scheduled.reasonTemplates.diagnosticCritical");
+    }
+    if (/change freeze window/i.test(trimmed)) {
+      return t("scheduled.reasonCodes.change_freeze_active");
+    }
+    if (/active or unreconciled sql execution/i.test(trimmed)) {
+      return t("scheduled.reasonCodes.cluster_execution_busy");
+    }
+    if (/replication lag|lock contention/i.test(trimmed)) {
+      return t("scheduled.reasonCodes.replication_lag_exceeded");
+    }
+    if (/approval expired/i.test(trimmed)) {
+      return t("scheduled.reasonCodes.approval_expired");
+    }
+    if (/window.*cancelled/i.test(trimmed)) {
+      return t("scheduled.reasonCodes.window_cancelled");
+    }
+    if (/window.*ended|window.*expired/i.test(trimmed)) {
+      return t("scheduled.reasonCodes.window_expired");
+    }
+    if (/plan.*changed|plan.*mismatch/i.test(trimmed)) {
+      return t("scheduled.reasonCodes.plan_changed");
+    }
+    // Fail closed against raw English backend prose leaks in non-English locales.
+    return t(`scheduled.holdDescriptions.${status}`);
   }
 
   const isPolling =
     flashbackPolling ||
-    (execution !== null && isActiveSQLExecStatus(execution.status));
+    (execution !== null && isActiveSQLExecStatus(execution.status)) ||
+    (change.status === "approved" && activeScheduleStatus !== null);
   const orphan = execution?.recoveryCoords?.orphanGuidance ?? null;
   const coords = execution?.recoveryCoords ?? null;
   const isPgRepackExecution = execution?.executionMode === "pg_repack";
@@ -430,6 +527,21 @@ export function SqlExecLiveConsole({
                   {t(`scheduled.statuses.${activeScheduleStatus}`)}
                 </Badge>
               </div>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="sql-exec-scheduled-refresh-button"
+                onClick={() => {
+                  void queryClient.invalidateQueries({
+                    queryKey: ["change-detail", change.id],
+                  });
+                  onChangeMutated();
+                }}
+              >
+                <RefreshCw className="mr-1 size-3" aria-hidden />
+                {t("refreshButton")}
+              </Button>
             </div>
 
             <p className="text-xs opacity-90">
@@ -485,7 +597,10 @@ export function SqlExecLiveConsole({
                   </dd>
                 </div>
               ) : null}
-              {localizeScheduleReason(scheduledExecution.statusReason) ? (
+              {localizeScheduleReason(
+                activeScheduleStatus,
+                scheduledExecution.statusReason,
+              ) ? (
                 <div className="sm:col-span-2">
                   <dt className="text-[11px] text-muted-foreground">
                     {t("scheduled.reasonLabel")}
@@ -494,7 +609,10 @@ export function SqlExecLiveConsole({
                     data-testid="sql-exec-scheduled-reason"
                     className="font-medium"
                   >
-                    {localizeScheduleReason(scheduledExecution.statusReason)}
+                    {localizeScheduleReason(
+                      activeScheduleStatus,
+                      scheduledExecution.statusReason,
+                    )}
                   </dd>
                 </div>
               ) : null}
@@ -550,32 +668,54 @@ export function SqlExecLiveConsole({
               })}
             </p>
             {canMutate ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  data-testid="sql-exec-admit-button"
-                  onClick={() => {
-                    setAdmitInitialMode("now");
-                    setAdmitOpen(true);
-                  }}
-                >
-                  <Play className="mr-1.5 size-3.5" aria-hidden />
-                  {t("admitButton")}
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  data-testid="sql-exec-schedule-open-button"
-                  onClick={() => {
-                    setAdmitInitialMode("schedule");
-                    setAdmitOpen(true);
-                  }}
-                >
-                  <CalendarClock className="mr-1.5 size-3.5" aria-hidden />
-                  {t("scheduleOpenButton")}
-                </Button>
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    data-testid="sql-exec-admit-button"
+                    onClick={() => {
+                      setAdmitInitialMode("now");
+                      setAdmitOpen(true);
+                    }}
+                  >
+                    <Play className="mr-1.5 size-3.5" aria-hidden />
+                    {t("admitButton")}
+                  </Button>
+                  {!isRolloutChild ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      data-testid="sql-exec-schedule-open-button"
+                      onClick={() => {
+                        setAdmitInitialMode("schedule");
+                        setAdmitOpen(true);
+                      }}
+                    >
+                      <CalendarClock className="mr-1.5 size-3.5" aria-hidden />
+                      {t("scheduleOpenButton")}
+                    </Button>
+                  ) : null}
+                </div>
+                {isRolloutChild ? (
+                  <p
+                    data-testid="sql-exec-rollout-schedule-disabled-note"
+                    className="flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"
+                  >
+                    <span>{t("scheduled.rolloutChildNote")}</span>
+                    <Link
+                      href={`/changes/rollouts/${change.rolloutRunId}`}
+                      data-testid="sql-exec-rollout-child-link"
+                      className="inline-flex items-center gap-0.5 font-medium text-primary hover:underline"
+                    >
+                      {t("scheduled.openRolloutLink", {
+                        id: change.rolloutRunId!,
+                      })}
+                      <ExternalLink className="size-3" aria-hidden />
+                    </Link>
+                  </p>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -1005,12 +1145,18 @@ export function SqlExecLiveConsole({
         onOpenChange={setAdmitOpen}
         changeId={change.id}
         environmentTier={change.environmentTier}
+        scopeEnvironmentId={change.scopeEnvironmentId}
+        scopeOwnerId={change.scopeOwnerId}
+        owningTeamId={change.owningTeamId}
+        resourceId={change.resourceId}
+        rolloutRunId={change.rolloutRunId ?? null}
         approvalExpiresAt={change.approvalExpiresAt}
         plan={approvedPlan}
         expectedApprovedPlanId={approvedPlanId}
         isAdmin={isAdmin}
         initialMode={admitInitialMode}
         onAdmitted={(created) => {
+          feedbackScheduleStatusRef.current = null;
           void commitExecutionUpdate(created, undefined, {
             markAdmitted: true,
           });
@@ -1025,6 +1171,8 @@ export function SqlExecLiveConsole({
                 locale,
               )
             : "—";
+          feedbackScheduleStatusRef.current =
+            updatedChange.scheduledExecution?.status ?? "armed";
           setConsoleError(null);
           setConsoleFeedback(
             t("scheduled.scheduledFeedback", { time: targetTime }),

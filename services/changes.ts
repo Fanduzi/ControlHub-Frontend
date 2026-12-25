@@ -285,6 +285,13 @@ export function approveChange(
   ) {
     body.expectedStageOrder = input.expectedStageOrder;
   }
+  if (
+    typeof input.expectedWorkflowRound === "number" &&
+    Number.isInteger(input.expectedWorkflowRound) &&
+    input.expectedWorkflowRound > 0
+  ) {
+    body.expectedWorkflowRound = input.expectedWorkflowRound;
+  }
   return apiClient<ChangeRequest>(`/changes/${id}/approve`, {
     method: "POST",
     body: JSON.stringify(body),
@@ -306,6 +313,13 @@ export function rejectChange(
     input.expectedStageOrder > 0
   ) {
     body.expectedStageOrder = input.expectedStageOrder;
+  }
+  if (
+    typeof input.expectedWorkflowRound === "number" &&
+    Number.isInteger(input.expectedWorkflowRound) &&
+    input.expectedWorkflowRound > 0
+  ) {
+    body.expectedWorkflowRound = input.expectedWorkflowRound;
   }
   return apiClient<ChangeRequest>(`/changes/${id}/reject`, {
     method: "POST",

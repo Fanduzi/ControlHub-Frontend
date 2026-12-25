@@ -34,39 +34,36 @@ export type ChangePreflightCheckItem = {
 };
 
 export type ChangePreflightAffectedOwner = {
-  serviceResourceId?: number | null;
-  serviceName?: string | null;
-  teamId?: number | null;
-  teamName?: string | null;
-  leadDisplayNames?: string[];
-  environmentTier?: string | null;
-  hopDistance?: number | null;
-  restricted?: boolean;
+  teamId: number;
+  teamSlug: string;
+  teamName: string;
+  leadNames: string[];
+  serviceNames: string[];
 };
 
 export type ChangePreflightReport = {
-  id?: number | null;
+  reportId: number | null;
   changeRequestId: number;
-  changeKey?: string;
+  changeKey: string;
   changeSpecSha256: string;
-  precheckId?: number | null;
-  planId?: number | null;
-  targetResourceId?: number | null;
+  precheckId: number | null;
+  planId: number | null;
+  targetResourceId: number | null;
+  targetDisplayName?: string | null;
   verdict: ChangePreflightStatus;
   hardBlockCount: number;
   warningCount: number;
   unknownCount: number;
   durationMs: number;
   timedOut: boolean;
+  evaluatedAt: string;
   checks: ChangePreflightCheckItem[];
   affectedOwners: ChangePreflightAffectedOwner[];
-  restrictedOwnerCount?: number;
+  restrictedImpactedCount: number;
   notificationDraft: string;
-  persisted?: boolean;
-  latestSavedReportId?: number | null;
-  latestSavedAt?: string | null;
+  latestSavedReportId: number | null;
+  latestSavedAt: string | null;
   triggeredByUserId?: number | null;
-  triggeredByDisplayName?: string | null;
   createdAt?: string | null;
 };
 
@@ -79,26 +76,25 @@ export type RolloutStagePreflightTargetSummary = {
   changeRequestId: number;
   changeKey: string;
   targetResourceId: number;
-  targetDisplayName?: string | null;
-  databaseName?: string | null;
+  targetDisplayName: string;
+  databaseName: string;
   verdict: ChangePreflightStatus;
   hardBlockCount: number;
   warningCount: number;
   unknownCount: number;
-  timedOut?: boolean;
-  durationMs?: number;
-  checks?: ChangePreflightCheckItem[];
+  timedOut: boolean;
+  topDetailCodes: string[];
 };
 
 export type RolloutStagePreflightSummary = {
   rolloutRunId: number;
   stageOrdinal: number;
-  stageName?: string;
   verdict: ChangePreflightStatus;
   hardBlockCount: number;
   warningCount: number;
   unknownCount: number;
   durationMs: number;
   timedOut: boolean;
+  evaluatedAt: string;
   targets: RolloutStagePreflightTargetSummary[];
 };

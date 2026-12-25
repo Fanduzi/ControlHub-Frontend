@@ -84,6 +84,14 @@ export function DecisionDialogForm({
 
     const expectedStageOrder =
       decision.request.approvalWorkflow?.currentStageOrder ?? undefined;
+    const rawWorkflowRound =
+      decision.request.approvalWorkflow?.workflowRound ?? undefined;
+    const expectedWorkflowRound =
+      expectedStageOrder &&
+      typeof rawWorkflowRound === "number" &&
+      rawWorkflowRound > 0
+        ? rawWorkflowRound
+        : undefined;
 
     setSubmitting(true);
     setErrorMessage(null);
@@ -94,11 +102,13 @@ export function DecisionDialogForm({
           approvedDurationMinutes,
           decisionNote: trimmedNote || undefined,
           ...(expectedStageOrder ? { expectedStageOrder } : {}),
+          ...(expectedWorkflowRound ? { expectedWorkflowRound } : {}),
         });
       } else if (decision.mode === "reject") {
         updated = await rejectQueryAccessRequest(decision.request.id, {
           decisionNote: trimmedNote,
           ...(expectedStageOrder ? { expectedStageOrder } : {}),
+          ...(expectedWorkflowRound ? { expectedWorkflowRound } : {}),
         });
       } else {
         updated = await revokeQueryAccessRequest(decision.request.id, {

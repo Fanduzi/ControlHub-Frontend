@@ -172,6 +172,7 @@ export type ChangeRequest = {
   rejectedByEmail?: string | null;
   resourceName?: string | null;
   resourceDisplayName?: string | null;
+  rolloutRunId?: number | null;
   approvalWorkflow?: ApprovalWorkflowProgress | null;
   scheduledExecution?: ChangeScheduledExecutionSummary | null;
 };
@@ -231,11 +232,13 @@ export type ChangeRequestApproveRequest = {
   expectedPrecheckId?: number;
   expectedPlanSha256?: string;
   expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type ChangeRequestRejectRequest = {
   reason?: string;
   expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type ChangeRequestStartRequest = {

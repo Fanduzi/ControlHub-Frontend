@@ -759,7 +759,15 @@ export function DataExportDetailDrawer({
                       disabled={!canReviewNow || actionPending !== null}
                       aria-busy={actionPending === "approve"}
                       data-testid="approve-data-export"
-                      onClick={() =>
+                      onClick={() => {
+                        const prevStageOrder =
+                          workflow?.currentStageOrder ?? null;
+                        const workflowRound =
+                          prevStageOrder &&
+                          typeof workflow?.workflowRound === "number" &&
+                          workflow.workflowRound > 0
+                            ? workflow.workflowRound
+                            : undefined;
                         void runAction(
                           "approve",
                           () =>
@@ -771,17 +779,33 @@ export function DataExportDetailDrawer({
                               ...(totpCode.trim()
                                 ? { totpCode: totpCode.trim() }
                                 : {}),
-                              ...(workflow?.currentStageOrder
-                                ? {
-                                    expectedStageOrder:
-                                      workflow.currentStageOrder,
-                                  }
+                              ...(prevStageOrder
+                                ? { expectedStageOrder: prevStageOrder }
+                                : {}),
+                              ...(workflowRound
+                                ? { expectedWorkflowRound: workflowRound }
                                 : {}),
                             }),
-                          (updated) =>
-                            t("detail.approvedSuccess", { id: updated.id }),
-                        )
-                      }
+                          (updated) => {
+                            if (updated.status === "pending_approval") {
+                              const approvedStage =
+                                prevStageOrder ??
+                                (updated.approvalWorkflow?.currentStageOrder &&
+                                updated.approvalWorkflow.currentStageOrder > 1
+                                  ? updated.approvalWorkflow.currentStageOrder -
+                                    1
+                                  : 1);
+                              return t("detail.stageApprovedSuccess", {
+                                id: updated.id,
+                                stage: approvedStage,
+                              });
+                            }
+                            return t("detail.approvedSuccess", {
+                              id: updated.id,
+                            });
+                          },
+                        );
+                      }}
                     >
                       <CheckCircle2 className="mr-1.5 size-3.5" aria-hidden />
                       {actionPending === "approve"
@@ -795,7 +819,15 @@ export function DataExportDetailDrawer({
                       disabled={!canReviewNow || actionPending !== null}
                       aria-busy={actionPending === "reject"}
                       data-testid="reject-data-export"
-                      onClick={() =>
+                      onClick={() => {
+                        const prevStageOrder =
+                          workflow?.currentStageOrder ?? null;
+                        const workflowRound =
+                          prevStageOrder &&
+                          typeof workflow?.workflowRound === "number" &&
+                          workflow.workflowRound > 0
+                            ? workflow.workflowRound
+                            : undefined;
                         void runAction(
                           "reject",
                           () =>
@@ -803,17 +835,17 @@ export function DataExportDetailDrawer({
                               ...(decisionNote.trim()
                                 ? { note: decisionNote.trim() }
                                 : {}),
-                              ...(workflow?.currentStageOrder
-                                ? {
-                                    expectedStageOrder:
-                                      workflow.currentStageOrder,
-                                  }
+                              ...(prevStageOrder
+                                ? { expectedStageOrder: prevStageOrder }
+                                : {}),
+                              ...(workflowRound
+                                ? { expectedWorkflowRound: workflowRound }
                                 : {}),
                             }),
                           (updated) =>
                             t("detail.rejectedSuccess", { id: updated.id }),
-                        )
-                      }
+                        );
+                      }}
                     >
                       <XCircle className="mr-1.5 size-3.5" aria-hidden />
                       {actionPending === "reject"

@@ -2,7 +2,7 @@ import { type ReactElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router";
 import { IntlProvider } from "use-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -72,7 +72,10 @@ vi.mock("@/services/changes", async (importOriginal) => {
   };
 });
 
-import { ChangePreflightPanel } from "@/components/changes/change-preflight-panel";
+import {
+  ChangePreflightPanel,
+  normalizeSafePreflightHref,
+} from "@/components/changes/change-preflight-panel";
 import { ChangeSqlReviewCard } from "@/components/changes/change-sql-review-card";
 import { SqlRolloutDetailView } from "@/components/changes/rollouts/sql-rollout-detail-view";
 
@@ -82,6 +85,7 @@ function renderApp(
     locale?: "en" | "zh-CN";
     route?: string;
     routePattern?: string;
+    queryClient?: QueryClient;
     identity?: {
       userId: number;
       email: string;
@@ -90,9 +94,11 @@ function renderApp(
     };
   },
 ) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+  const queryClient =
+    options?.queryClient ??
+    new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
   const locale = options?.locale ?? "en";
   const identity = options?.identity ?? {
     userId: 10,
@@ -108,7 +114,7 @@ function renderApp(
   ) : (
     ui
   );
-  return render(
+  const result = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider
         locale={locale}
@@ -122,6 +128,7 @@ function renderApp(
       </IntlProvider>
     </QueryClientProvider>,
   );
+  return { ...result, queryClient };
 }
 
 function makeChange(overrides: Partial<ChangeRequest> = {}): ChangeRequest {
@@ -188,20 +195,21 @@ function makeFullPreflightReport(
   overrides: Partial<ChangePreflightReport> = {},
 ): ChangePreflightReport {
   return {
-    id: null,
+    reportId: null,
     changeRequestId: 505,
     changeKey: "CHG-000505",
     changeSpecSha256: "a".repeat(64),
     precheckId: 21,
     planId: 7,
     targetResourceId: 101,
+    targetDisplayName: "Shop MySQL Primary",
     verdict: "red",
     hardBlockCount: 1,
     warningCount: 2,
     unknownCount: 1,
     durationMs: 412,
     timedOut: false,
-    // Intentionally shuffled to verify canonical ordering in UI
+    evaluatedAt: "2026-12-25T03:00:00Z",
     checks: [
       {
         checkKey: "blast_radius",
@@ -221,7 +229,7 @@ function makeFullPreflightReport(
         summary: "Write peak active",
         detailCode: "write_peak_active",
         metrics: { peakRatioPct: 86, quietHourUtc: 3 },
-        href: "/databases/101?tab=workload",
+        href: "/databases/101/workload",
       },
       {
         checkKey: "cluster_conflicts",
@@ -239,9 +247,9 @@ function makeFullPreflightReport(
         severity: "unknown",
         durationMs: 52,
         summary: "Snapshot stale",
-        detailCode: "diagnostics_stale",
-        metrics: { snapshotAgeMin: 45 },
-        href: "/resources/101?tab=diagnostics",
+        detailCode: "diagnostics_snapshot_stale",
+        metrics: { snapshotAgeSec: 2700 },
+        href: "/databases/101/diagnostics",
       },
       {
         checkKey: "active_incidents",
@@ -260,8 +268,8 @@ function makeFullPreflightReport(
         durationMs: 18,
         summary: "Freeze window active",
         detailCode: "change_freeze_active",
-        metrics: { activeFreezeCount: 1, inMaintenanceWindow: false },
-        href: "/changes?tab=windows",
+        metrics: { blockingFreezeCount: 1, inMaintenanceWindow: false },
+        href: "/governance-windows",
       },
       {
         checkKey: "readonly_impact",
@@ -270,7 +278,7 @@ function makeFullPreflightReport(
         durationMs: 41,
         summary: "Within bounds",
         detailCode: "impact_within_bounds",
-        metrics: { estimatedRows: 1200, fullTableScan: false },
+        metrics: { maxExplainRows: 1200, fullTableScanCount: 0 },
         href: null,
       },
       {
@@ -281,30 +289,29 @@ function makeFullPreflightReport(
         summary: "Clean SQL audit",
         detailCode: "clean",
         metrics: { findingCount: 0, statementCount: 1 },
-        href: "javascript:alert(1)", // Unsafe href must NOT be rendered as link!
+        href: "javascript:alert(1)",
       },
     ],
     affectedOwners: [
       {
-        serviceResourceId: 301,
-        serviceName: "checkout-api",
         teamId: 8,
+        teamSlug: "payments",
         teamName: "Payments Team",
-        leadDisplayNames: ["Alice Chen", "Bob Lin"],
-        environmentTier: "production",
-        hopDistance: 1,
-        restricted: false,
+        leadNames: ["Alice Chen", "Bob Lin"],
+        serviceNames: ["checkout-api", "billing-worker"],
       },
       {
-        restricted: true,
+        teamId: 9,
+        teamSlug: "analytics",
+        teamName: "Analytics Team",
+        leadNames: [],
+        serviceNames: [],
       },
     ],
-    restrictedOwnerCount: 2,
-    notificationDraft:
-      "[CHG-000505] Pre-Flight Verdict: RED | Target: Shop MySQL Primary | Impacted: checkout-api (Payments Team)",
-    persisted: false,
-    latestSavedReportId: null,
-    latestSavedAt: null,
+    restrictedImpactedCount: 3,
+    notificationDraft: "Raw English Server Draft",
+    latestSavedReportId: 70,
+    latestSavedAt: "2026-12-25T02:00:00Z",
     ...overrides,
   };
 }
@@ -316,54 +323,74 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
     listChangePreflightHistoryMock.mockResolvedValue({ items: [] });
   });
 
-  it("renders all 8 checks in canonical order with green/yellow/red/gray badges, affected owners + restricted count, safe links, Copy Notice, and Run & Save persistence", async () => {
+  it("normalizes internal preflight links and rejects unsupported or unsafe routes", () => {
+    expect(normalizeSafePreflightHref("/governance-windows")).toBe(
+      "/changes?tab=windows",
+    );
+    expect(normalizeSafePreflightHref("/databases/101/workload")).toBe(
+      "/databases/101/diagnostics?tab=workload",
+    );
+    expect(normalizeSafePreflightHref("/databases/101/diagnostics?tab=workload")).toBe(
+      "/databases/101/diagnostics?tab=workload",
+    );
+    expect(normalizeSafePreflightHref("/changes?tab=windows")).toBe(
+      "/changes?tab=windows",
+    );
+    expect(normalizeSafePreflightHref("/sql-rollouts/77")).toBe(
+      "/changes/rollouts/77",
+    );
+    expect(normalizeSafePreflightHref("javascript:alert(1)")).toBeNull();
+    expect(normalizeSafePreflightHref("//evil.example/changes")).toBeNull();
+    expect(normalizeSafePreflightHref("/unknown-broken-route")).toBeNull();
+  });
+
+  it("renders canonical reportId/evaluatedAt, normalized links, affected owners (leadNames/serviceNames/restrictedImpactedCount), snapshot banner with Back to Live, and Run & Save", async () => {
     const user = userEvent.setup();
-    const report = makeFullPreflightReport();
+    const liveReport = makeFullPreflightReport({
+      reportId: null,
+      latestSavedReportId: 70,
+      verdict: "red",
+    });
     const savedReport = makeFullPreflightReport({
-      id: 88,
-      persisted: true,
+      reportId: 88,
       verdict: "green",
       hardBlockCount: 0,
       warningCount: 0,
       unknownCount: 0,
+      evaluatedAt: "2026-12-25T03:10:00Z",
       createdAt: "2026-12-25T03:10:00Z",
-      triggeredByDisplayName: "DBA Lead",
+      latestSavedReportId: 88,
+      latestSavedAt: "2026-12-25T03:10:00Z",
+    });
+    const olderSnapshot = makeFullPreflightReport({
+      reportId: 70,
+      verdict: "yellow",
+      hardBlockCount: 0,
+      warningCount: 1,
+      unknownCount: 0,
+      evaluatedAt: "2026-12-25T02:00:00Z",
+      createdAt: "2026-12-25T02:00:00Z",
     });
 
-    getChangePreflightMock.mockResolvedValue(report);
+    getChangePreflightMock.mockResolvedValue(liveReport);
     runAndSaveChangePreflightMock.mockResolvedValue(savedReport);
     listChangePreflightHistoryMock.mockResolvedValue({
-      items: [savedReport],
+      items: [savedReport, olderSnapshot],
     });
 
     renderApp(<ChangeSqlReviewCard change={makeChange()} canMutate />);
 
-    // Lazy ChangePreflightPanel loads automatically inside ChangeSqlReviewCard
-    const panel = await screen.findByTestId("change-preflight-panel");
-    expect(panel).toBeVisible();
-    expect(getChangePreflightMock).toHaveBeenCalledWith(
-      505,
-      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    expect(await screen.findByTestId("change-preflight-panel")).toBeVisible();
+    expect(await screen.findByTestId("preflight-verdict-pill")).toHaveAttribute(
+      "data-verdict",
+      "red",
     );
+    // Live report has reportId: null -> NOT treated as saved snapshot #70!
+    expect(screen.queryByTestId("preflight-viewing-snapshot-banner")).toBeNull();
+    expect(screen.queryByTestId("preflight-persisted-badge")).toBeNull();
+    expect(screen.getByTestId("preflight-evaluated-at")).toBeVisible();
 
-    // Overall verdict & counters
-    const verdict = await screen.findByTestId("preflight-verdict-pill");
-    expect(verdict).toHaveAttribute("data-verdict", "red");
-    expect(verdict).toHaveTextContent("Hard Block");
-    expect(screen.getByTestId("preflight-counters")).toHaveTextContent(
-      "1 hard blocks",
-    );
-    expect(screen.getByTestId("preflight-counters")).toHaveTextContent(
-      "2 warnings",
-    );
-    expect(screen.getByTestId("preflight-counters")).toHaveTextContent(
-      "1 unknown",
-    );
-    expect(screen.getByTestId("preflight-elapsed-ms")).toHaveTextContent(
-      "412 ms",
-    );
-
-    // Verify canonical 8-check order
+    // Canonical 8-check order
     const listItems = within(
       screen.getByTestId("preflight-checks-list"),
     ).getAllByRole("listitem");
@@ -378,35 +405,49 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
       "preflight-check-blast_radius",
     ]);
 
-    // Safe internal link rendered; unsafe javascript: href rejected
+    // Normalized links: /governance-windows -> /changes?tab=windows, /databases/101/workload -> /databases/101/diagnostics?tab=workload
     expect(
       screen.getByTestId("preflight-check-link-governance_windows"),
     ).toHaveAttribute("href", "/changes?tab=windows");
     expect(
+      screen.getByTestId("preflight-check-link-table_write_peak"),
+    ).toHaveAttribute("href", "/databases/101/diagnostics?tab=workload");
+    expect(
       screen.queryByTestId("preflight-check-link-sql_static_audit"),
     ).toBeNull();
 
-    // Affected owners + redacted restricted count badge
+    // Canonical affectedOwners: teamName, teamSlug, serviceNames, leadNames, restrictedImpactedCount
     const ownersBox = screen.getByTestId("preflight-affected-owners");
-    expect(ownersBox).toHaveTextContent("checkout-api");
     expect(ownersBox).toHaveTextContent("Payments Team");
+    expect(ownersBox).toHaveTextContent("@payments");
+    expect(ownersBox).toHaveTextContent("checkout-api, billing-worker");
     expect(ownersBox).toHaveTextContent("Alice Chen, Bob Lin");
+    expect(ownersBox).toHaveTextContent("Analytics Team");
     expect(
       screen.getByTestId("preflight-restricted-owners-badge"),
-    ).toHaveTextContent("+2 out-of-scope restricted");
+    ).toHaveTextContent("+3 out-of-scope restricted");
 
-    // Copy Affected Owners Notice
-    await user.click(screen.getByTestId("preflight-copy-notice-button"));
-    await waitFor(() =>
-      expect(copyToClipboardMock).toHaveBeenCalledWith(
-        report.notificationDraft,
-      ),
-    );
+    // Inspect historical snapshot #70 -> explicit banner + Back to live check button!
+    await user.click(screen.getByTestId("preflight-history-toggle"));
     expect(
-      screen.getByTestId("preflight-copy-notice-button"),
-    ).toHaveTextContent("Copied Notice");
+      await screen.findByTestId("preflight-history-item-70"),
+    ).toHaveTextContent("Snapshot #70");
+    await user.click(screen.getByTestId("preflight-history-inspect-70"));
+    expect(
+      screen.getByTestId("preflight-viewing-snapshot-banner"),
+    ).toHaveTextContent("Viewing saved snapshot #70");
+    expect(screen.getByTestId("preflight-verdict-pill")).toHaveAttribute(
+      "data-verdict",
+      "yellow",
+    );
+    await user.click(screen.getByTestId("preflight-back-to-live-button"));
+    expect(screen.queryByTestId("preflight-viewing-snapshot-banner")).toBeNull();
+    expect(screen.getByTestId("preflight-verdict-pill")).toHaveAttribute(
+      "data-verdict",
+      "red",
+    );
 
-    // Run & Save Pre-Flight persists snapshot and updates verdict
+    // Run & Save Pre-Flight -> toast uses reportId (#88)
     await user.click(screen.getByTestId("preflight-run-save-button"));
     await waitFor(() =>
       expect(runAndSaveChangePreflightMock).toHaveBeenCalledWith(505),
@@ -418,16 +459,268 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
       "data-verdict",
       "green",
     );
-
-    // Toggle persisted history list
-    await user.click(screen.getByTestId("preflight-history-toggle"));
-    expect(
-      await screen.findByTestId("preflight-history-item-88"),
-    ).toBeVisible();
   });
 
-  it("renders honest gray timeout state and 100% Chinese localization without English leaks", async () => {
-    const timedOutReport = makeFullPreflightReport({
+  it("re-fetches live preflight when SQL evidence changes and isolates in-flight Save callbacks across change switches", async () => {
+    const user = userEvent.setup();
+    const greenReport505 = makeFullPreflightReport({
+      changeRequestId: 505,
+      verdict: "green",
+      hardBlockCount: 0,
+      warningCount: 0,
+      unknownCount: 0,
+    });
+    const redReport505Updated = makeFullPreflightReport({
+      changeRequestId: 505,
+      precheckId: 22,
+      verdict: "red",
+      hardBlockCount: 1,
+      warningCount: 0,
+      unknownCount: 0,
+    });
+    const yellowReport506 = makeFullPreflightReport({
+      changeRequestId: 506,
+      changeKey: "CHG-000506",
+      verdict: "yellow",
+      hardBlockCount: 0,
+      warningCount: 1,
+      unknownCount: 0,
+    });
+
+    getChangePreflightMock
+      .mockResolvedValueOnce(greenReport505)
+      .mockResolvedValueOnce(redReport505Updated)
+      .mockResolvedValueOnce(yellowReport506);
+
+    let resolveSave505!: (r: ChangePreflightReport) => void;
+    runAndSaveChangePreflightMock.mockImplementationOnce(
+      () =>
+        new Promise<ChangePreflightReport>((resolve) => {
+          resolveSave505 = resolve;
+        }),
+    );
+
+    const change505v1 = makeChange({ id: 505 });
+    const change505v2 = makeChange({
+      id: 505,
+      latestSqlPrecheck: {
+        ...change505v1.latestSqlPrecheck!,
+        id: 22,
+      },
+    });
+    const change506 = makeChange({ id: 506, changeKey: "CHG-000506" });
+
+    const { rerender, queryClient } = renderApp(
+      <ChangePreflightPanel change={change505v1} canMutate />,
+    );
+
+    expect(await screen.findByTestId("preflight-verdict-pill")).toHaveAttribute(
+      "data-verdict",
+      "green",
+    );
+
+    // Replacing precheck 21 -> 22 on same mounted change MUST trigger fresh GET and update verdict!
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <OperatorSessionProvider
+            initialIdentity={{ userId: 10, email: "dba@example.com", role: "editor" }}
+          >
+            <MemoryRouter>
+              <AppNavigationProvider>
+                <ChangePreflightPanel change={change505v2} canMutate />
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("preflight-verdict-pill")).toHaveAttribute(
+        "data-verdict",
+        "red",
+      ),
+    );
+    expect(getChangePreflightMock).toHaveBeenCalledTimes(2);
+
+    // Start Save on 505, switch to 506 before Save resolves -> 505 toast MUST NOT leak onto 506!
+    await user.click(screen.getByTestId("preflight-run-save-button"));
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <OperatorSessionProvider
+            initialIdentity={{ userId: 10, email: "dba@example.com", role: "editor" }}
+          >
+            <MemoryRouter>
+              <AppNavigationProvider>
+                <ChangePreflightPanel change={change506} canMutate />
+              </AppNavigationProvider>
+            </MemoryRouter>
+          </OperatorSessionProvider>
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("preflight-verdict-pill")).toHaveAttribute(
+        "data-verdict",
+        "yellow",
+      ),
+    );
+
+    resolveSave505(
+      makeFullPreflightReport({
+        reportId: 99,
+        changeRequestId: 505,
+        verdict: "green",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(screen.getByTestId("preflight-verdict-pill")).toHaveAttribute(
+        "data-verdict",
+        "yellow",
+      ),
+    );
+    expect(screen.queryByTestId("preflight-save-feedback")).toBeNull();
+  });
+
+  it("surfaces failed live refresh as unknown alongside dated previous evidence and gives history its own error/retry UI", async () => {
+    const user = userEvent.setup();
+    getChangePreflightMock
+      .mockResolvedValueOnce(
+        makeFullPreflightReport({
+          verdict: "green",
+          hardBlockCount: 0,
+          warningCount: 0,
+          unknownCount: 0,
+        }),
+      )
+      .mockRejectedValueOnce(new Error("backend timeout"));
+
+    const liveView = renderApp(
+      <ChangePreflightPanel change={makeChange()} canMutate />,
+    );
+    expect(await screen.findByTestId("preflight-verdict-pill")).toHaveAttribute(
+      "data-verdict",
+      "green",
+    );
+
+    await user.click(screen.getByTestId("preflight-refresh-button"));
+    expect(await screen.findByTestId("preflight-refresh-error")).toBeVisible();
+    // MUST NOT continue presenting unqualified all-clear green!
+    expect(screen.getByTestId("preflight-verdict-pill")).toHaveAttribute(
+      "data-verdict",
+      "gray",
+    );
+    expect(screen.getByTestId("preflight-refresh-retry")).toBeVisible();
+    liveView.unmount();
+
+    // Terminal change with failed history request MUST show history error + retry, NEVER empty snapshot notice!
+    listChangePreflightHistoryMock.mockRejectedValueOnce(new Error("db error"));
+    const termView = renderApp(
+      <ChangePreflightPanel
+        change={makeChange({ status: "completed" })}
+        canMutate
+      />,
+    );
+    expect(await screen.findByTestId("preflight-history-error")).toBeVisible();
+    expect(screen.getByTestId("preflight-history-retry")).toBeVisible();
+    expect(screen.queryByTestId("preflight-terminal-empty")).toBeNull();
+    termView.unmount();
+
+    // Terminal change with persisted history snapshot explicitly shows historical snapshot banner
+    listChangePreflightHistoryMock.mockResolvedValueOnce({
+      items: [
+        makeFullPreflightReport({
+          reportId: 88,
+          verdict: "green",
+          hardBlockCount: 0,
+          warningCount: 0,
+          unknownCount: 0,
+        }),
+      ],
+    });
+    renderApp(
+      <ChangePreflightPanel
+        change={makeChange({ status: "completed" })}
+        canMutate
+      />,
+    );
+    expect(
+      await screen.findByTestId("preflight-viewing-snapshot-banner"),
+    ).toHaveTextContent("Viewing saved snapshot #88");
+    expect(getChangePreflightMock).toHaveBeenCalledTimes(2); // no live auto-fetch on terminal
+  });
+
+  it("localizes all emitted detailCodes and metricLabels in zh-CN without English leaks and reveals selectable fallback textarea when clipboard fails", async () => {
+    const user = userEvent.setup();
+
+    // Verify 100% coverage of all 17 newly added detailCodes and 31 newly added metricLabels in BOTH locales
+    const requiredDetailCodes = [
+      "blast_radius_unavailable",
+      "check_panic",
+      "check_unavailable",
+      "diagnostics_no_snapshot",
+      "diagnostics_snapshot_stale",
+      "diagnostics_target_drift",
+      "diagnostics_target_unreachable",
+      "live_impact_failed",
+      "live_impact_missing",
+      "live_impact_not_requested",
+      "live_impact_unknown",
+      "live_impact_unsupported",
+      "no_sql_tables_detected",
+      "precheck_stale",
+      "upstream_services_nonprod",
+      "workload_telemetry_unavailable",
+      "target_eval_unavailable",
+    ] as const;
+    for (const code of requiredDetailCodes) {
+      expect(enMessages.changePreflight.detailCodes[code]).toBeTruthy();
+      expect(zhMessages.changePreflight.detailCodes[code]).toBeTruthy();
+    }
+
+    const requiredMetrics = [
+      "activeNowFreezeCount",
+      "activeSessions",
+      "allowEmergencyOverride",
+      "blockingFreezeCount",
+      "changeType",
+      "clusterResourceCount",
+      "configured",
+      "currentHourUtc",
+      "enabled",
+      "endpointDrift",
+      "failureCode",
+      "fullTableScanCount",
+      "hasPrecheck",
+      "hasSnapshot",
+      "highestTier",
+      "impactedTeamCount",
+      "maintenanceWindowCount",
+      "maxExplainRows",
+      "maxTableRows",
+      "plannedOverlapCount",
+      "precheckId",
+      "riskLevel",
+      "rowBound",
+      "snapshotAgeSec",
+      "snapshotStatus",
+      "specMatches",
+      "tablesEvaluated",
+      "timeoutMs",
+      "visibleExecutionKeys",
+      "visibleIncidentKeys",
+      "writePeakRatioPct",
+    ] as const;
+    for (const metric of requiredMetrics) {
+      expect(enMessages.changePreflight.metricLabels[metric]).toBeTruthy();
+      expect(zhMessages.changePreflight.metricLabels[metric]).toBeTruthy();
+    }
+
+    const zhReport = makeFullPreflightReport({
       verdict: "gray",
       hardBlockCount: 0,
       warningCount: 0,
@@ -436,13 +729,13 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
       timedOut: true,
       checks: [
         {
-          checkKey: "sql_static_audit",
-          status: "green",
-          severity: "info",
-          durationMs: 10,
-          summary: "raw english summary should be overridden by detailCode",
-          detailCode: "clean",
-          metrics: { findingCount: 0, statementCount: 1 },
+          checkKey: "readonly_impact",
+          status: "gray",
+          severity: "unknown",
+          durationMs: 12,
+          summary: "RAW ENGLISH SUMMARY THAT MUST NEVER LEAK",
+          detailCode: "live_impact_not_requested",
+          metrics: { currentHourUtc: 14, tablesEvaluated: 2 },
           href: null,
         },
         {
@@ -450,85 +743,73 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
           status: "gray",
           severity: "unknown",
           durationMs: 3000,
-          summary: "deadline exceeded",
-          detailCode: "check_timeout",
-          metrics: { inMaintenanceWindow: false },
+          summary: "UNTRANSLATED ENGLISH FALLBACK LEAK",
+          detailCode: "some_future_unknown_code",
+          metrics: { snapshotAgeSec: 1900 },
           href: null,
         },
       ],
-      affectedOwners: [{ restricted: true }],
-      restrictedOwnerCount: 1,
+      affectedOwners: [
+        {
+          teamId: 8,
+          teamSlug: "payments",
+          teamName: "支付核心组",
+          leadNames: ["张主管"],
+          serviceNames: ["orders-api"],
+        },
+      ],
+      restrictedImpactedCount: 1,
+      notificationDraft: "Raw English Server Draft Should Not Be Copied In ZH",
     });
-    getChangePreflightMock.mockResolvedValue(timedOutReport);
+    getChangePreflightMock.mockResolvedValue(zhReport);
 
     renderApp(<ChangePreflightPanel change={makeChange()} canMutate={false} />, {
       locale: "zh-CN",
     });
 
-    const verdict = await screen.findByTestId("preflight-verdict-pill");
-    expect(verdict).toHaveAttribute("data-verdict", "gray");
-    expect(verdict).toHaveTextContent("未知 / 待确认");
-    expect(screen.getByTestId("preflight-timeout-badge")).toHaveTextContent(
-      "部分超时（3s 上限）",
-    );
-    expect(screen.getByTestId("preflight-timed-out-notice")).toHaveTextContent(
-      "3 秒时间上限",
-    );
-
-    // Viewer cannot Run & Save
-    expect(screen.queryByTestId("preflight-run-save-button")).toBeNull();
-
-    // Check localized zh-CN check titles, detailCodes, and metric labels (zero raw English leaks!)
-    const panelText = screen.getByTestId("change-preflight-panel").textContent ?? "";
-    expect(panelText).toContain("SQL 静态审计");
-    expect(panelText).toContain("数据库运行健康");
-    expect(panelText).toContain("该检查项超出 3 秒预检时间预算");
-    expect(panelText).toContain("告警数");
-    expect(panelText).not.toContain("raw english summary");
-    expect(panelText).not.toContain("check_timeout");
-    expect(panelText).not.toContain("findingCount");
-  });
-
-  it("shows persisted snapshot or on-demand button for terminal changes without auto-fetching live preflight", async () => {
-    const user = userEvent.setup();
-    listChangePreflightHistoryMock.mockResolvedValue({ items: [] });
-    getChangePreflightMock.mockResolvedValue(
-      makeFullPreflightReport({ verdict: "green", hardBlockCount: 0, warningCount: 0, unknownCount: 0 }),
-    );
-
-    renderApp(
-      <ChangePreflightPanel
-        change={makeChange({ status: "completed" })}
-        canMutate
-      />,
-    );
-
-    expect(
-      await screen.findByTestId("preflight-terminal-empty"),
-    ).toBeVisible();
-    expect(getChangePreflightMock).not.toHaveBeenCalled();
-
-    // Clicking on-demand runs live read-only preflight
-    await user.click(screen.getByTestId("preflight-run-ondemand-button"));
-    await waitFor(() => expect(getChangePreflightMock).toHaveBeenCalledWith(505, expect.anything()));
+    const panel = await screen.findByTestId("change-preflight-panel");
     expect(await screen.findByTestId("preflight-verdict-pill")).toHaveAttribute(
       "data-verdict",
-      "green",
+      "gray",
     );
+    expect(panel.textContent).toContain("本次预检未请求执行实时只读影响评估");
+    expect(panel.textContent).toContain("当前时段 (UTC)");
+    expect(panel.textContent).toContain("UTC 14:00");
+    expect(panel.textContent).toContain("快照距今 (秒)");
+    expect(panel.textContent).not.toContain("RAW ENGLISH SUMMARY");
+    expect(panel.textContent).not.toContain("UNTRANSLATED ENGLISH FALLBACK LEAK");
+
+    // Copy Notice generates localized Chinese notice (not English server draft!)
+    await user.click(screen.getByTestId("preflight-copy-notice-button"));
+    await waitFor(() => expect(copyToClipboardMock).toHaveBeenCalledTimes(1));
+    const copiedText = copyToClipboardMock.mock.calls[0]![0] as string;
+    expect(copiedText).toContain("【ControlHub 变更预检通知】");
+    expect(copiedText).toContain("支付核心组");
+    expect(copiedText).toContain("orders-api");
+    expect(copiedText).not.toContain("Raw English Server Draft");
+
+    // When clipboard fails, reveal selectable read-only textarea fallback
+    copyToClipboardMock.mockResolvedValueOnce(false);
+    await user.click(screen.getByTestId("preflight-copy-notice-button"));
+    const fallbackArea = (await screen.findByTestId(
+      "preflight-copy-notice-fallback",
+    )) as HTMLTextAreaElement;
+    expect(fallbackArea).toHaveAttribute("readonly");
+    expect(fallbackArea.value).toContain("【ControlHub 变更预检通知】");
   });
 
-  it("triggers compact stage-level Pre-Flight summary and expandable target breakdown in SqlRolloutDetailView", async () => {
+  it("guards rollout stage preflight across rollout ID switches, plan digest changes, and failed rechecks, and renders topDetailCodes", async () => {
     const user = userEvent.setup();
-    const rolloutRun: SQLRolloutRun = {
-      id: 77,
-      runKey: "RLT-000077",
+    const makeRun = (id: number, digest: string): SQLRolloutRun => ({
+      id,
+      runKey: `RLT-0000${id}`,
       pipelineId: 1,
       pipelineName: "Core MySQL Pipeline",
       owningTeamId: 2,
       currentStageOrdinal: 1,
       stageCount: 1,
       sourceKind: "manual",
-      title: "Rollout index across prod shards",
+      title: `Rollout #${id}`,
       description: "Staged rollout",
       changeType: "database_ddl",
       riskLevel: "high",
@@ -551,7 +832,7 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
           allApproved: false,
           allSucceeded: false,
           awaitingCanaryConfirm: false,
-          stagePlansDigestSha256: "d".repeat(64),
+          stagePlansDigestSha256: digest,
           targets: [
             {
               id: 1,
@@ -570,18 +851,18 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
           ],
         },
       ],
-    };
+    });
 
-    const stageSummary: RolloutStagePreflightSummary = {
+    const stageSummary77: RolloutStagePreflightSummary = {
       rolloutRunId: 77,
       stageOrdinal: 1,
-      stageName: "Prod Canary",
       verdict: "yellow",
       hardBlockCount: 0,
       warningCount: 1,
       unknownCount: 0,
       durationMs: 280,
       timedOut: false,
+      evaluatedAt: "2026-12-25T03:00:00Z",
       targets: [
         {
           targetOrdinal: 1,
@@ -594,34 +875,120 @@ describe("v1.23.0 Feature 1 — 3-Second Change Pre-Flight & Rollout Stage Pre-F
           hardBlockCount: 0,
           warningCount: 1,
           unknownCount: 0,
+          timedOut: false,
+          topDetailCodes: ["live_impact_not_requested", "target_eval_unavailable"],
         },
       ],
     };
 
-    getSQLRolloutMock.mockResolvedValue(rolloutRun);
     getChangeMock.mockResolvedValue(null);
-    getRolloutStagePreflightMock.mockResolvedValue(stageSummary);
-
-    renderApp(<SqlRolloutDetailView />, {
-      route: "/changes/rollouts/77",
-      routePattern: "/changes/rollouts/:id",
-    });
-
-    const preflightBtn = await screen.findByTestId(
-      "rollout-stage-preflight-btn-1",
+    getSQLRolloutMock.mockImplementation((id: number) =>
+      Promise.resolve(makeRun(id, id === 77 ? "d".repeat(64) : "e".repeat(64))),
     );
-    await user.click(preflightBtn);
+
+    let resolveRun77Preflight!: (s: RolloutStagePreflightSummary) => void;
+    getRolloutStagePreflightMock
+      .mockImplementationOnce(
+        () =>
+          new Promise<RolloutStagePreflightSummary>((resolve) => {
+            resolveRun77Preflight = resolve;
+          }),
+      )
+      .mockResolvedValueOnce(stageSummary77)
+      .mockRejectedValueOnce(new Error("recheck failed"));
+
+    function RolloutHarness() {
+      const navigate = useNavigate();
+      return (
+        <div>
+          <button
+            type="button"
+            data-testid="goto-run-78"
+            onClick={() => navigate("/changes/rollouts/78")}
+          >
+            Go 78
+          </button>
+          <button
+            type="button"
+            data-testid="goto-run-77"
+            onClick={() => navigate("/changes/rollouts/77")}
+          >
+            Go 77
+          </button>
+          <Routes>
+            <Route
+              path="/changes/rollouts/:id"
+              element={<SqlRolloutDetailView />}
+            />
+          </Routes>
+        </div>
+      );
+    }
+
+    renderApp(<RolloutHarness />, { route: "/changes/rollouts/77" });
+
+    // Start stage 1 preflight on run 77, then navigate to run 78 before 77 resolves
+    await user.click(
+      await screen.findByTestId("rollout-stage-preflight-btn-1"),
+    );
+    await user.click(screen.getByTestId("goto-run-78"));
+    expect(await screen.findByText("Rollout #78")).toBeVisible();
+
+    resolveRun77Preflight(stageSummary77);
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("rollout-stage-preflight-badge-1"),
+      ).toBeNull(),
+    );
+
+    // Return to run 77, run stage 1 preflight -> renders evaluatedAt + localized topDetailCodes!
+    await user.click(screen.getByTestId("goto-run-77"));
+    expect(await screen.findByText("Rollout #77")).toBeVisible();
+    await user.click(screen.getByTestId("rollout-stage-preflight-btn-1"));
 
     await waitFor(() =>
-      expect(getRolloutStagePreflightMock).toHaveBeenCalledWith(77, 1),
+      expect(getRolloutStagePreflightMock).toHaveBeenLastCalledWith(
+        77,
+        1,
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
     );
-    const badge = await screen.findByTestId("rollout-stage-preflight-badge-1");
-    expect(badge).toHaveAttribute("data-verdict", "yellow");
-    expect(badge).toHaveTextContent("Warnings · 0B / 1W / 0U");
-
-    // Yellow/Red auto-expands target breakdown
+    expect(
+      await screen.findByTestId("rollout-stage-preflight-badge-1"),
+    ).toHaveAttribute("data-verdict", "yellow");
     const details = screen.getByTestId("rollout-stage-preflight-details-1");
-    expect(details).toHaveTextContent("CHG-000505");
-    expect(details).toHaveTextContent("shard-a-prod");
+    expect(
+      screen.getByTestId("rollout-stage-preflight-evaluated-at-1"),
+    ).toBeVisible();
+    expect(details).toHaveTextContent(
+      enMessages.changePreflight.detailCodes.live_impact_not_requested,
+    );
+    expect(details).toHaveTextContent(
+      enMessages.changePreflight.detailCodes.target_eval_unavailable,
+    );
+
+    // Failed recheck on stage 1 MUST turn badge to gray (unknown) and show Retry!
+    await user.click(screen.getByTestId("rollout-stage-preflight-btn-1"));
+    expect(
+      await screen.findByTestId("rollout-stage-preflight-error-1"),
+    ).toBeVisible();
+    expect(
+      screen.getByTestId("rollout-stage-preflight-badge-1"),
+    ).toHaveAttribute("data-verdict", "gray");
+    expect(
+      screen.getByTestId("rollout-stage-preflight-retry-1"),
+    ).toBeVisible();
+
+    // Changing stage 1 plan digest via run refresh MUST clear/invalidate stale stage preflight badge & error!
+    getSQLRolloutMock.mockResolvedValueOnce(makeRun(77, "f".repeat(64)));
+    await user.click(screen.getByRole("button", { name: /refresh/i }));
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("rollout-stage-preflight-badge-1"),
+      ).toBeNull(),
+    );
+    expect(
+      screen.queryByTestId("rollout-stage-preflight-error-1"),
+    ).toBeNull();
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -18,6 +18,7 @@ import {
   RefreshCw,
   ShieldCheck,
   Users,
+  X,
   XCircle,
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
@@ -26,6 +27,7 @@ import { useOperatorSession } from "@/components/providers/operator-session-prov
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
@@ -70,6 +72,20 @@ const CHECK_ROW_BORDER: Record<ChangePreflightStatus, string> = {
   gray: "border-border bg-muted/20",
 };
 
+const SUPPORTED_CONSOLE_ROUTE_PATTERNS: readonly RegExp[] = [
+  /^\/(overview|status|incidents|oncall|changes|runbooks|schedules|expiry-radar|sre-dashboard|cmdb|databases|resources|query|topology|audits|investigations|settings)$/,
+  /^\/incidents\/[1-9]\d*$/,
+  /^\/changes\/[1-9]\d*$/,
+  /^\/changes\/rollouts$/,
+  /^\/changes\/rollouts\/[1-9]\d*$/,
+  /^\/databases\/(dictionary|schema-diff)$/,
+  /^\/databases\/[1-9]\d*\/diagnostics$/,
+  /^\/resources\/[1-9]\d*$/,
+  /^\/query\/exports$/,
+  /^\/investigations\/[1-9]\d*$/,
+  /^\/settings\/[a-z0-9-]+$/,
+];
+
 function VerdictIcon({
   status,
   className = "size-3.5",
@@ -90,10 +106,56 @@ function VerdictIcon({
   }
 }
 
-function isSafeInternalHref(href: string | null | undefined): href is string {
-  if (!href) return false;
+/**
+ * Normalizes known legacy backend paths and verifies the result is a supported
+ * same-origin console route before rendering a clickable Link.
+ */
+export function normalizeSafePreflightHref(
+  href: string | null | undefined,
+): string | null {
+  if (!href) return null;
   const trimmed = href.trim();
-  return /^\/(?!\/)/.test(trimmed);
+  if (!/^\/(?!\/)/.test(trimmed)) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed, "https://console.local");
+  } catch {
+    return null;
+  }
+  if (parsed.origin !== "https://console.local") return null;
+
+  let pathname = parsed.pathname.replace(/\/+$/, "") || "/";
+  const params = new URLSearchParams(parsed.search);
+
+  if (pathname === "/governance-windows") {
+    pathname = "/changes";
+    params.set("tab", "windows");
+  } else {
+    const workloadMatch = pathname.match(/^\/databases\/([1-9]\d*)\/workload$/);
+    if (workloadMatch) {
+      pathname = `/databases/${workloadMatch[1]}/diagnostics`;
+      params.set("tab", "workload");
+    } else {
+      const dbTabMatch = pathname.match(/^\/databases\/([1-9]\d*)$/);
+      if (dbTabMatch && params.get("tab") === "workload") {
+        pathname = `/databases/${dbTabMatch[1]}/diagnostics`;
+      } else {
+        const rolloutMatch = pathname.match(/^\/sql-rollouts\/([1-9]\d*)$/);
+        if (rolloutMatch) {
+          pathname = `/changes/rollouts/${rolloutMatch[1]}`;
+        }
+      }
+    }
+  }
+
+  const supported = SUPPORTED_CONSOLE_ROUTE_PATTERNS.some((pattern) =>
+    pattern.test(pathname),
+  );
+  if (!supported) return null;
+
+  const qs = params.toString();
+  return qs ? `${pathname}?${qs}${parsed.hash}` : `${pathname}${parsed.hash}`;
 }
 
 function sortChecksCanonically(
@@ -134,6 +196,21 @@ export function ChangePreflightPanel({
 
   const isAutoFetchStatus = AUTO_FETCH_STATUSES.has(change.status);
 
+  const evidenceRevision = useMemo(
+    () => ({
+      specSha256: change.specSha256 ?? "",
+      precheckId: change.latestSqlPrecheck?.id ?? null,
+      planId: change.latestSqlExecutionPlan?.id ?? null,
+      planSha256: change.latestSqlExecutionPlan?.planSha256 ?? "",
+    }),
+    [
+      change.specSha256,
+      change.latestSqlPrecheck?.id,
+      change.latestSqlExecutionPlan?.id,
+      change.latestSqlExecutionPlan?.planSha256,
+    ],
+  );
+
   const [onDemandEnabled, setOnDemandEnabled] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedSnapshot, setSelectedSnapshot] =
@@ -142,8 +219,14 @@ export function ChangePreflightPanel({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [copiedNotice, setCopiedNotice] = useState(false);
+  const [copyFallbackText, setCopyFallbackText] = useState<string | null>(null);
+
+  const activeChangeIdRef = useRef(change.id);
+  const requestGenRef = useRef(0);
 
   useEffect(() => {
+    activeChangeIdRef.current = change.id;
+    requestGenRef.current += 1;
     setOnDemandEnabled(false);
     setHistoryOpen(false);
     setSelectedSnapshot(null);
@@ -151,10 +234,23 @@ export function ChangePreflightPanel({
     setSaveError(null);
     setSaveFeedback(null);
     setCopiedNotice(false);
-  }, [change.id, change.specSha256]);
+    setCopyFallbackText(null);
+  }, [
+    change.id,
+    evidenceRevision.specSha256,
+    evidenceRevision.precheckId,
+    evidenceRevision.planId,
+    evidenceRevision.planSha256,
+  ]);
+
+  useEffect(() => {
+    return () => {
+      requestGenRef.current += 1;
+    };
+  }, []);
 
   const liveQuery = useQuery({
-    queryKey: changePreflightQueryKeys.latest(change.id),
+    queryKey: changePreflightQueryKeys.latest(change.id, evidenceRevision),
     enabled: isAutoFetchStatus || onDemandEnabled,
     queryFn: ({ signal }) => getChangePreflight(change.id, { signal }),
     retry: false,
@@ -171,30 +267,53 @@ export function ChangePreflightPanel({
   const historyItems = historyQuery.data?.items ?? [];
   const latestPersistedItem = historyItems[0] ?? null;
 
+  const isTerminalHistoryFallback =
+    !selectedSnapshot &&
+    !liveQuery.data &&
+    !isAutoFetchStatus &&
+    latestPersistedItem !== null;
+
   const activeReport: ChangePreflightReport | null =
     selectedSnapshot ??
     liveQuery.data ??
-    (!isAutoFetchStatus ? latestPersistedItem : null);
+    (isTerminalHistoryFallback ? latestPersistedItem : null);
+
+  const isViewingHistoricalSnapshot =
+    selectedSnapshot !== null || isTerminalHistoryFallback;
 
   const orderedChecks = useMemo(
     () => (activeReport ? sortChecksCanonically(activeReport.checks) : []),
     [activeReport],
   );
 
-  const { visibleOwners, restrictedOwnersCount } = useMemo(() => {
-    if (!activeReport) {
-      return { visibleOwners: [], restrictedOwnersCount: 0 };
-    }
-    const visible = activeReport.affectedOwners.filter((o) => !o.restricted);
-    const restrictedEntries = activeReport.affectedOwners.filter(
-      (o) => o.restricted,
-    ).length;
-    const count = Math.max(
-      restrictedEntries,
-      activeReport.restrictedOwnerCount ?? 0,
-    );
-    return { visibleOwners: visible, restrictedOwnersCount: count };
-  }, [activeReport]);
+  const affectedOwners = useMemo(
+    () => activeReport?.affectedOwners ?? [],
+    [activeReport],
+  );
+  const restrictedImpactedCount = activeReport?.restrictedImpactedCount ?? 0;
+
+  const liveRefreshError =
+    (isAutoFetchStatus || onDemandEnabled) && liveQuery.isError
+      ? liveQuery.error instanceof ApiError
+        ? controlledErrorCopy(tErrors, liveQuery.error)
+        : tErrors("unavailable")
+      : null;
+
+  const historyError = historyQuery.isError
+    ? historyQuery.error instanceof ApiError
+      ? controlledErrorCopy(tErrors, historyQuery.error)
+      : tErrors("unavailable")
+    : null;
+
+  const liveRefreshFailedWithPreviousEvidence = Boolean(
+    liveRefreshError && activeReport && !isViewingHistoricalSnapshot,
+  );
+
+  const displayVerdict: ChangePreflightStatus | null = activeReport
+    ? liveRefreshFailedWithPreviousEvidence
+      ? "gray"
+      : activeReport.verdict
+    : null;
 
   function formatMetricValue(
     key: string,
@@ -208,7 +327,9 @@ export function ChangePreflightPanel({
     }
     if (
       typeof val === "number" &&
-      (key === "peakHourUtc" || key === "quietHourUtc")
+      (key === "peakHourUtc" ||
+        key === "quietHourUtc" ||
+        key === "currentHourUtc")
     ) {
       return t("metricValues.utcHour", {
         hour: String(val).padStart(2, "0"),
@@ -217,42 +338,135 @@ export function ChangePreflightPanel({
     return String(val);
   }
 
+  function buildLocalizedNotice(report: ChangePreflightReport): string {
+    const changeKey = report.changeKey || change.changeKey;
+    const targetName =
+      report.targetDisplayName ||
+      change.resourceDisplayName ||
+      change.resourceName ||
+      t("noticeTemplate.unspecifiedTarget");
+    const verdictLabel = t(`verdicts.${report.verdict}`);
+    const evaluatedText = report.evaluatedAt
+      ? formatDateTime(report.evaluatedAt, locale)
+      : "—";
+
+    const allServices = Array.from(
+      new Set(
+        report.affectedOwners
+          .flatMap((owner) => owner.serviceNames ?? [])
+          .map((s) => s.trim())
+          .filter(Boolean),
+      ),
+    );
+    let servicesLine =
+      allServices.length > 0
+        ? allServices.join(", ")
+        : t("noticeTemplate.noneDetected");
+    if (report.restrictedImpactedCount > 0) {
+      const restrictedSuffix = t("affectedOwners.restrictedBadge", {
+        count: report.restrictedImpactedCount,
+      });
+      servicesLine =
+        allServices.length > 0
+          ? `${servicesLine} (${restrictedSuffix})`
+          : restrictedSuffix;
+    }
+
+    const teamParts = report.affectedOwners.map((owner) => {
+      const leads = (owner.leadNames ?? []).filter(Boolean);
+      const teamLabel = owner.teamName || owner.teamSlug || `#${owner.teamId}`;
+      return leads.length > 0
+        ? `${teamLabel} (${t("affectedOwners.leadsLabel")}: ${leads.join(", ")})`
+        : teamLabel;
+    });
+    const teamsLine =
+      teamParts.length > 0
+        ? teamParts.join("; ")
+        : t("noticeTemplate.noneDetected");
+
+    return [
+      t("noticeTemplate.header", {
+        key: changeKey,
+        title: change.title,
+      }),
+      t("noticeTemplate.targetLine", { target: targetName }),
+      t("noticeTemplate.verdictLine", {
+        verdict: verdictLabel,
+        blocks: report.hardBlockCount,
+        warnings: report.warningCount,
+        unknowns: report.unknownCount,
+      }),
+      t("noticeTemplate.evaluatedLine", { time: evaluatedText }),
+      t("noticeTemplate.servicesLine", { services: servicesLine }),
+      t("noticeTemplate.teamsLine", { teams: teamsLine }),
+    ].join("\n");
+  }
+
   async function handleRunAndSave() {
     if (!effectiveCanMutate || saving) return;
+    const targetChangeId = change.id;
+    const targetRevision = evidenceRevision;
+    const gen = ++requestGenRef.current;
+
     setSaving(true);
     setSaveError(null);
     setSaveFeedback(null);
     try {
-      const saved = await runAndSaveChangePreflight(change.id);
+      const saved = await runAndSaveChangePreflight(targetChangeId);
+      void queryClient.invalidateQueries({
+        queryKey: changePreflightQueryKeys.history(targetChangeId, 10),
+      });
+      if (
+        gen !== requestGenRef.current ||
+        activeChangeIdRef.current !== targetChangeId
+      ) {
+        return;
+      }
       queryClient.setQueryData(
-        changePreflightQueryKeys.latest(change.id),
+        changePreflightQueryKeys.latest(targetChangeId, targetRevision),
         saved,
       );
       setSelectedSnapshot(null);
       setOnDemandEnabled(true);
-      void queryClient.invalidateQueries({
-        queryKey: changePreflightQueryKeys.history(change.id, 10),
-      });
       setSaveFeedback(
-        saved.id ? t("feedback.saved", { id: saved.id }) : t("feedback.saved", { id: "—" }),
+        saved.reportId !== null && saved.reportId > 0
+          ? t("feedback.saved", { id: saved.reportId })
+          : t("feedback.saved", { id: "—" }),
       );
     } catch (err) {
+      if (
+        gen !== requestGenRef.current ||
+        activeChangeIdRef.current !== targetChangeId
+      ) {
+        return;
+      }
       setSaveError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
           : tErrors("unexpected"),
       );
     } finally {
-      setSaving(false);
+      if (
+        gen === requestGenRef.current &&
+        activeChangeIdRef.current === targetChangeId
+      ) {
+        setSaving(false);
+      }
     }
   }
 
   async function handleCopyNotice() {
-    if (!activeReport?.notificationDraft?.trim()) return;
-    const ok = await copyToClipboard(activeReport.notificationDraft);
-    if (!ok) return;
-    setCopiedNotice(true);
-    window.setTimeout(() => setCopiedNotice(false), 2500);
+    if (!activeReport) return;
+    const noticeText = buildLocalizedNotice(activeReport);
+    const ok = await copyToClipboard(noticeText);
+    if (ok) {
+      setCopyFallbackText(null);
+      setCopiedNotice(true);
+      window.setTimeout(() => setCopiedNotice(false), 2500);
+    } else {
+      setCopiedNotice(false);
+      setCopyFallbackText(noticeText);
+    }
   }
 
   const isLoadingInitial =
@@ -261,12 +475,13 @@ export function ChangePreflightPanel({
       (!isAutoFetchStatus && !onDemandEnabled && historyQuery.isPending) ||
       (onDemandEnabled && liveQuery.isPending));
 
-  const queryError =
-    !activeReport && liveQuery.isError
-      ? liveQuery.error instanceof ApiError
-        ? controlledErrorCopy(tErrors, liveQuery.error)
-        : tErrors("unavailable")
+  const blockingLiveError = !activeReport ? liveRefreshError : null;
+  const blockingTerminalHistoryError =
+    !activeReport && !isAutoFetchStatus && !onDemandEnabled
+      ? historyError
       : null;
+
+  const activeTimestamp = activeReport?.evaluatedAt || activeReport?.createdAt;
 
   return (
     <section
@@ -280,18 +495,18 @@ export function ChangePreflightPanel({
             <h3 className="text-sm font-semibold text-foreground">
               {t("title")}
             </h3>
-            {activeReport ? (
+            {activeReport && displayVerdict ? (
               <Badge
                 variant="outline"
                 data-testid="preflight-verdict-pill"
-                data-verdict={activeReport.verdict}
+                data-verdict={displayVerdict}
                 className={cn(
                   "gap-1 text-[11px] font-semibold",
-                  VERDICT_PILL_STYLE[activeReport.verdict],
+                  VERDICT_PILL_STYLE[displayVerdict],
                 )}
               >
-                <VerdictIcon status={activeReport.verdict} className="size-3" />
-                {t(`verdicts.${activeReport.verdict}`)}
+                <VerdictIcon status={displayVerdict} className="size-3" />
+                {t(`verdicts.${displayVerdict}`)}
               </Badge>
             ) : null}
             {activeReport?.timedOut ? (
@@ -309,7 +524,7 @@ export function ChangePreflightPanel({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {activeReport?.notificationDraft?.trim() ? (
+          {activeReport ? (
             <Button
               type="button"
               size="xs"
@@ -406,6 +621,35 @@ export function ChangePreflightPanel({
         </div>
       </div>
 
+      {copyFallbackText ? (
+        <div
+          data-testid="preflight-copy-notice-fallback-box"
+          className="space-y-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-[11px]"
+        >
+          <div className="flex items-center justify-between gap-2 text-amber-900 dark:text-amber-200">
+            <span>{t("feedback.copyFallbackHint")}</span>
+            <Button
+              type="button"
+              size="xs"
+              variant="ghost"
+              aria-label={t("actions.dismiss")}
+              onClick={() => setCopyFallbackText(null)}
+            >
+              <X className="size-3" aria-hidden />
+            </Button>
+          </div>
+          <Textarea
+            readOnly
+            rows={5}
+            value={copyFallbackText}
+            aria-label={t("actions.copyNotice")}
+            data-testid="preflight-copy-notice-fallback"
+            onFocus={(e) => e.currentTarget.select()}
+            className="bg-background font-mono text-[11px]"
+          />
+        </div>
+      ) : null}
+
       {saveFeedback ? (
         <div
           role="status"
@@ -427,26 +671,68 @@ export function ChangePreflightPanel({
         </div>
       ) : null}
 
-      {selectedSnapshot && selectedSnapshot.id ? (
+      {liveRefreshFailedWithPreviousEvidence && activeReport ? (
+        <div
+          role="alert"
+          data-testid="preflight-refresh-error"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-[11px] text-destructive"
+        >
+          <span>
+            {t("errors.refreshFailedStaleEvidence", {
+              error: liveRefreshError ?? tErrors("unavailable"),
+              time: activeTimestamp
+                ? formatDateTime(activeTimestamp, locale)
+                : "—",
+            })}
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-testid="preflight-refresh-retry"
+            onClick={() => void liveQuery.refetch()}
+          >
+            {t("actions.retry")}
+          </Button>
+        </div>
+      ) : null}
+
+      {isViewingHistoricalSnapshot && activeReport ? (
         <div
           role="status"
           data-testid="preflight-viewing-snapshot-banner"
           className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-primary/35 bg-primary/5 px-2.5 py-1.5 text-[11px] text-foreground"
         >
           <span>
-            {t("history.viewingSnapshot", { id: selectedSnapshot.id })}
-            {selectedSnapshot.createdAt
-              ? ` · ${formatDateTime(selectedSnapshot.createdAt, locale)}`
+            {activeReport.reportId !== null && activeReport.reportId > 0
+              ? t("history.viewingSnapshot", { id: activeReport.reportId })
+              : t("history.viewingHistorical")}
+            {activeTimestamp
+              ? ` · ${formatDateTime(activeTimestamp, locale)}`
               : ""}
           </span>
-          {liveQuery.data ? (
+          {selectedSnapshot && liveQuery.data ? (
             <Button
               type="button"
               size="xs"
               variant="outline"
+              data-testid="preflight-back-to-live-button"
               onClick={() => setSelectedSnapshot(null)}
             >
               {t("actions.backToLive")}
+            </Button>
+          ) : isTerminalHistoryFallback ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-testid="preflight-snapshot-run-live-button"
+              onClick={() => {
+                setSelectedSnapshot(null);
+                setOnDemandEnabled(true);
+              }}
+            >
+              {t("actions.runOnDemand")}
             </Button>
           ) : null}
         </div>
@@ -457,18 +743,39 @@ export function ChangePreflightPanel({
           <Skeleton className="h-7 w-full" />
           <Skeleton className="h-24 w-full" />
         </div>
-      ) : queryError ? (
+      ) : blockingLiveError ? (
         <div
           role="alert"
           data-testid="preflight-load-error"
           className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <span>{queryError}</span>
+          <span>{blockingLiveError}</span>
           <Button
             type="button"
             size="xs"
             variant="outline"
             onClick={() => void liveQuery.refetch()}
+          >
+            {t("actions.retry")}
+          </Button>
+        </div>
+      ) : blockingTerminalHistoryError ? (
+        <div
+          role="alert"
+          data-testid="preflight-history-error"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          <span>
+            {t("errors.historyLoadFailed", {
+              error: blockingTerminalHistoryError,
+            })}
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-testid="preflight-history-retry"
+            onClick={() => void historyQuery.refetch()}
           >
             {t("actions.retry")}
           </Button>
@@ -518,16 +825,28 @@ export function ChangePreflightPanel({
             >
               {t("counters.elapsedMs", { ms: activeReport.durationMs })}
             </span>
-            {activeReport.latestSavedAt ? (
+            {activeTimestamp ? (
+              <span
+                data-testid="preflight-evaluated-at"
+                className="text-[11px] text-muted-foreground"
+              >
+                {t("evaluatedAt", {
+                  time: formatDateTime(activeTimestamp, locale),
+                })}
+              </span>
+            ) : null}
+            {activeReport.reportId !== null && activeReport.reportId > 0 ? (
+              <span
+                data-testid="preflight-persisted-badge"
+                className="ml-auto text-[11px] text-muted-foreground"
+              >
+                {t("persistedBadge", { id: activeReport.reportId })}
+              </span>
+            ) : activeReport.latestSavedAt ? (
               <span className="ml-auto text-[11px] text-muted-foreground">
                 {t("lastSavedAt", {
                   time: formatDateTime(activeReport.latestSavedAt, locale),
                 })}
-              </span>
-            ) : activeReport.id && activeReport.createdAt ? (
-              <span className="ml-auto text-[11px] text-muted-foreground">
-                {t("persistedBadge", { id: activeReport.id })} ·{" "}
-                {formatDateTime(activeReport.createdAt, locale)}
               </span>
             ) : null}
           </div>
@@ -561,14 +880,16 @@ export function ChangePreflightPanel({
                   : check.checkKey;
                 const checkDetail = t.has(detailKey)
                   ? t(detailKey)
-                  : check.summary ||
-                    (t.has(fallbackKey) ? t(fallbackKey) : check.detailCode);
+                  : t.has(fallbackKey)
+                    ? t(fallbackKey)
+                    : t("detailCodes.unknownFallback");
                 const metricEntries = Object.entries(check.metrics ?? {}).filter(
                   ([, v]) =>
                     v !== undefined &&
                     v !== null &&
                     (Array.isArray(v) ? v.length > 0 : String(v).length > 0),
                 );
+                const safeHref = normalizeSafePreflightHref(check.href);
 
                 return (
                   <li
@@ -606,7 +927,7 @@ export function ChangePreflightPanel({
                       {checkDetail}
                     </p>
 
-                    {metricEntries.length > 0 || isSafeInternalHref(check.href) ? (
+                    {metricEntries.length > 0 || safeHref ? (
                       <div className="flex flex-wrap items-center gap-1 pt-0.5">
                         {metricEntries.map(([mKey, mVal]) => {
                           const labelKey = `metricLabels.${mKey}`;
@@ -625,9 +946,9 @@ export function ChangePreflightPanel({
                             </span>
                           );
                         })}
-                        {isSafeInternalHref(check.href) ? (
+                        {safeHref ? (
                           <Link
-                            href={check.href}
+                            href={safeHref}
                             data-testid={`preflight-check-link-${check.checkKey}`}
                             className="ml-auto inline-flex items-center gap-0.5 text-[11px] font-medium text-primary hover:underline"
                           >
@@ -643,7 +964,7 @@ export function ChangePreflightPanel({
             </ul>
           )}
 
-          {visibleOwners.length > 0 || restrictedOwnersCount > 0 ? (
+          {affectedOwners.length > 0 || restrictedImpactedCount > 0 ? (
             <div
               data-testid="preflight-affected-owners"
               className="space-y-1.5 rounded-md border border-border/80 bg-muted/20 p-2.5"
@@ -653,55 +974,56 @@ export function ChangePreflightPanel({
                   <Users className="size-3.5 text-primary" aria-hidden />
                   {t("affectedOwners.title")}
                 </span>
-                {restrictedOwnersCount > 0 ? (
+                {restrictedImpactedCount > 0 ? (
                   <Badge
                     variant="outline"
                     data-testid="preflight-restricted-owners-badge"
                     className="border-amber-500/45 bg-amber-500/10 text-[10px] text-amber-800 dark:text-amber-200"
                   >
                     {t("affectedOwners.restrictedBadge", {
-                      count: restrictedOwnersCount,
+                      count: restrictedImpactedCount,
                     })}
                   </Badge>
                 ) : null}
               </div>
 
-              {visibleOwners.length > 0 ? (
+              {affectedOwners.length > 0 ? (
                 <div className="flex flex-wrap gap-1.5">
-                  {visibleOwners.map((owner, idx) => (
-                    <div
-                      key={`${owner.serviceResourceId ?? "svc"}-${owner.teamId ?? "team"}-${idx}`}
-                      className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-[11px]"
-                    >
-                      {owner.serviceName ? (
-                        <span className="font-medium text-foreground">
-                          {owner.serviceName}
-                        </span>
-                      ) : null}
-                      {owner.teamName ? (
+                  {affectedOwners.map((owner, idx) => {
+                    const leads = (owner.leadNames ?? []).filter(Boolean);
+                    const services = (owner.serviceNames ?? []).filter(Boolean);
+                    return (
+                      <div
+                        key={`${owner.teamId}-${owner.teamSlug || idx}`}
+                        className="inline-flex flex-wrap items-center gap-1.5 rounded-md border border-border bg-background px-2 py-1 text-[11px]"
+                      >
                         <Badge variant="secondary" className="text-[10px]">
-                          {owner.teamName}
+                          {owner.teamName || owner.teamSlug || `#${owner.teamId}`}
                         </Badge>
-                      ) : null}
-                      {owner.leadDisplayNames &&
-                      owner.leadDisplayNames.length > 0 ? (
-                        <span className="text-muted-foreground">
-                          {t("affectedOwners.leadsLabel")}:{" "}
-                          <span className="text-foreground">
-                            {owner.leadDisplayNames.join(", ")}
+                        {owner.teamSlug ? (
+                          <span className="font-mono text-[10px] text-muted-foreground">
+                            @{owner.teamSlug}
                           </span>
-                        </span>
-                      ) : null}
-                      {typeof owner.hopDistance === "number" &&
-                      owner.hopDistance > 0 ? (
-                        <span className="font-mono text-[10px] text-muted-foreground">
-                          {t("affectedOwners.hopLabel", {
-                            hop: owner.hopDistance,
-                          })}
-                        </span>
-                      ) : null}
-                    </div>
-                  ))}
+                        ) : null}
+                        {services.length > 0 ? (
+                          <span className="text-muted-foreground">
+                            {t("affectedOwners.servicesLabel")}:{" "}
+                            <span className="font-medium text-foreground">
+                              {services.join(", ")}
+                            </span>
+                          </span>
+                        ) : null}
+                        {leads.length > 0 ? (
+                          <span className="text-muted-foreground">
+                            {t("affectedOwners.leadsLabel")}:{" "}
+                            <span className="text-foreground">
+                              {leads.join(", ")}
+                            </span>
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })}
                 </div>
               ) : null}
             </div>
@@ -717,62 +1039,79 @@ export function ChangePreflightPanel({
           <p className="font-semibold text-foreground">{t("history.title")}</p>
           {historyQuery.isPending ? (
             <Skeleton className="h-12 w-full" />
+          ) : historyError ? (
+            <div
+              role="alert"
+              data-testid="preflight-history-list-error"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+            >
+              <span>{t("errors.historyLoadFailed", { error: historyError })}</span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="preflight-history-list-retry"
+                onClick={() => void historyQuery.refetch()}
+              >
+                {t("actions.retry")}
+              </Button>
+            </div>
           ) : historyItems.length === 0 ? (
             <p className="text-muted-foreground">{t("history.empty")}</p>
           ) : (
             <ul className="space-y-1.5">
-              {historyItems.map((item, idx) => (
-                <li
-                  key={item.id ?? `hist-${idx}`}
-                  data-testid={`preflight-history-item-${item.id ?? idx}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/15 px-2.5 py-1.5"
-                >
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Badge
-                      variant="outline"
-                      className={cn(
-                        "gap-1 text-[10px]",
-                        VERDICT_PILL_STYLE[item.verdict],
-                      )}
-                    >
-                      <VerdictIcon status={item.verdict} className="size-2.5" />
-                      {t(`verdicts.${item.verdict}`)}
-                    </Badge>
-                    <span className="font-mono font-medium text-foreground">
-                      {item.id
-                        ? t("history.snapshotLabel", { id: item.id })
-                        : t("history.liveLabel")}
-                    </span>
-                    <span className="tabular-nums text-muted-foreground">
-                      {t("counters.hardBlocks", { count: item.hardBlockCount })} ·{" "}
-                      {t("counters.warnings", { count: item.warningCount })} ·{" "}
-                      {t("counters.unknowns", { count: item.unknownCount })}
-                    </span>
-                    {item.triggeredByDisplayName ? (
-                      <span className="text-muted-foreground">
-                        {item.triggeredByDisplayName}
-                      </span>
-                    ) : null}
-                    {item.createdAt ? (
-                      <span className="text-muted-foreground">
-                        {formatDateTime(item.createdAt, locale)}
-                      </span>
-                    ) : null}
-                  </div>
-                  <Button
-                    type="button"
-                    size="xs"
-                    variant={
-                      selectedSnapshot?.id && selectedSnapshot.id === item.id
-                        ? "secondary"
-                        : "outline"
-                    }
-                    onClick={() => setSelectedSnapshot(item)}
+              {historyItems.map((item, idx) => {
+                const itemTimestamp = item.evaluatedAt || item.createdAt;
+                const isSelected =
+                  selectedSnapshot !== null &&
+                  ((selectedSnapshot.reportId !== null &&
+                    selectedSnapshot.reportId === item.reportId) ||
+                    selectedSnapshot === item);
+                return (
+                  <li
+                    key={item.reportId ?? `hist-${idx}`}
+                    data-testid={`preflight-history-item-${item.reportId ?? idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/80 bg-muted/15 px-2.5 py-1.5"
                   >
-                    {t("actions.viewSnapshot")}
-                  </Button>
-                </li>
-              ))}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge
+                        variant="outline"
+                        className={cn(
+                          "gap-1 text-[10px]",
+                          VERDICT_PILL_STYLE[item.verdict],
+                        )}
+                      >
+                        <VerdictIcon status={item.verdict} className="size-2.5" />
+                        {t(`verdicts.${item.verdict}`)}
+                      </Badge>
+                      <span className="font-mono font-medium text-foreground">
+                        {item.reportId !== null && item.reportId > 0
+                          ? t("history.snapshotLabel", { id: item.reportId })
+                          : t("history.liveLabel")}
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {t("counters.hardBlocks", { count: item.hardBlockCount })} ·{" "}
+                        {t("counters.warnings", { count: item.warningCount })} ·{" "}
+                        {t("counters.unknowns", { count: item.unknownCount })}
+                      </span>
+                      {itemTimestamp ? (
+                        <span className="text-muted-foreground">
+                          {formatDateTime(itemTimestamp, locale)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant={isSelected ? "secondary" : "outline"}
+                      data-testid={`preflight-history-inspect-${item.reportId ?? idx}`}
+                      onClick={() => setSelectedSnapshot(item)}
+                    >
+                      {t("actions.viewSnapshot")}
+                    </Button>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>

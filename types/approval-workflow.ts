@@ -36,7 +36,7 @@ export type ApprovalWorkflowEnvironmentTier =
 
 export type ApprovalWorkflowStageSpec = {
   stageOrder: number;
-  stageLabel: string;
+  label: string;
   approverKind: ApprovalWorkflowApproverKind;
   approverTeamId?: number | null;
   approverTeamName?: string | null;
@@ -71,7 +71,7 @@ export type ApprovalWorkflowPolicyListResponse = {
 
 export type ApprovalWorkflowStageInput = {
   stageOrder: number;
-  stageLabel: string;
+  label: string;
   approverKind: ApprovalWorkflowApproverKind;
   approverTeamId?: number | null;
   allowAdminFallback: boolean;
@@ -96,6 +96,7 @@ export type ApprovalWorkflowPolicyUpsertRequest = {
 
 export type ApprovalWorkflowStepView = {
   id?: number;
+  workflowRound?: number;
   stageOrder: number;
   stageLabel: string;
   approverKind: ApprovalWorkflowApproverKind;
@@ -118,7 +119,7 @@ export type ApprovalWorkflowProgress = {
   autoApproved: boolean;
   currentStageOrder?: number | null;
   totalStages: number;
-  completedStages: number;
+  completedStages?: number;
   canApproveCurrentStage: boolean;
   cannotApproveReason?: string | null;
   steps: ApprovalWorkflowStepView[];
@@ -126,8 +127,9 @@ export type ApprovalWorkflowProgress = {
 
 /**
  * Mirrors the fail-closed DB & service safety boundary (`chk_awp_auto_approve_safe`):
- * Auto-approve may ONLY be enabled on an explicit non-production tier with low risk
- * (for change requests), no critical SQL, and no PII.
+ * Auto-approve may ONLY be enabled on an explicit non-production tier with low or
+ * omitted minRiskLevel (service enforces actual risk === low at routing time),
+ * no critical SQL, and no PII.
  */
 export function isSafeAutoApproveConfig(input: {
   ticketKind: ApprovalWorkflowTicketKind;
@@ -143,8 +145,9 @@ export function isSafeAutoApproveConfig(input: {
   if (!isExplicitNonProd) return false;
   if (input.requireCriticalSql) return false;
   if (input.requirePii) return false;
-  if (input.ticketKind === "change_request") {
-    return input.minRiskLevel === "low";
-  }
-  return input.minRiskLevel === null || input.minRiskLevel === "" || input.minRiskLevel === "low";
+  return (
+    input.minRiskLevel === null ||
+    input.minRiskLevel === "" ||
+    input.minRiskLevel === "low"
+  );
 }

@@ -178,11 +178,13 @@ export type ApproveQueryAccessRequestInput = {
   approvedDurationMinutes?: QueryAccessDurationMinutes;
   decisionNote?: string;
   expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type RejectQueryAccessRequestInput = {
   decisionNote: string;
   expectedStageOrder?: number;
+  expectedWorkflowRound?: number;
 };
 
 export type RevokeQueryAccessRequestInput = {

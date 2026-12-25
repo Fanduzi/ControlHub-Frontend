@@ -185,6 +185,13 @@ export function approveQueryAccessRequest(
   ) {
     body.expectedStageOrder = input.expectedStageOrder;
   }
+  if (
+    typeof input.expectedWorkflowRound === "number" &&
+    Number.isInteger(input.expectedWorkflowRound) &&
+    input.expectedWorkflowRound > 0
+  ) {
+    body.expectedWorkflowRound = input.expectedWorkflowRound;
+  }
 
   return apiClient<QueryAccessRequest>(
     `/query-access-requests/${encodeURIComponent(String(id))}/approve`,
@@ -213,6 +220,13 @@ export function rejectQueryAccessRequest(
     input.expectedStageOrder > 0
   ) {
     body.expectedStageOrder = input.expectedStageOrder;
+  }
+  if (
+    typeof input.expectedWorkflowRound === "number" &&
+    Number.isInteger(input.expectedWorkflowRound) &&
+    input.expectedWorkflowRound > 0
+  ) {
+    body.expectedWorkflowRound = input.expectedWorkflowRound;
   }
 
   return apiClient<QueryAccessRequest>(
