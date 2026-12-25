@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import {
+  ApprovalWorkflowStepper,
+  localizeWorkflowBlockedReason,
+} from "@/components/approvals/approval-workflow-stepper";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,7 +41,7 @@ export type ChangeApproveControlsProps = {
   planError?: boolean;
   onRetryPlan?: () => void;
   onApprove: (input: ChangeRequestApproveRequest) => void;
-  onReject: (reason?: string) => void;
+  onReject: (reason?: string, expectedStageOrder?: number) => void;
 };
 
 /**
@@ -60,12 +64,20 @@ export function ChangeApproveControls({
 }: ChangeApproveControlsProps) {
   const t = useTranslations("changes.detail");
   const tSqlModes = useTranslations("sqlExecution.modes");
+  const tWorkflow = useTranslations("approvalWorkflows.stepper");
 
   const isManagedSql = change.executionKind === "managed_sql";
   const latestPrecheck = change.latestSqlPrecheck ?? null;
   const latestPrecheckId = latestPrecheck?.id ?? null;
   const hasCriticalSql = Boolean(latestPrecheck?.hasCriticalFindings);
   const planRejected = latestExecutionPlan?.externalAudit?.verdict === "reject";
+  const workflow = change.approvalWorkflow ?? null;
+  const hasWorkflowStages = Boolean(workflow && workflow.steps.length > 0);
+  const isFinalStage =
+    !hasWorkflowStages ||
+    workflow?.currentStageOrder === null ||
+    workflow?.currentStageOrder === undefined ||
+    workflow.currentStageOrder >= workflow.totalStages;
 
   const [approvalTtlHours, setApprovalTtlHours] = useState("24");
   const [ackCriticalSql, setAckCriticalSql] = useState(false);
@@ -111,14 +123,17 @@ export function ChangeApproveControls({
   // identity is unavailable to verify precheck/plan authorship.
   const planAuthorshipLoading = isManagedSql && planLoading;
   const planAuthorshipError = isManagedSql && !planLoading && planError;
+  const actorEligible = hasWorkflowStages
+    ? Boolean(workflow?.canApproveCurrentStage)
+    : isAdmin;
   const authorshipUnverified =
-    isAdmin &&
+    actorEligible &&
     !sodBlocked &&
     currentUserId === undefined &&
     (isManagedSql || latestPrecheck !== null || latestExecutionPlan !== null);
 
   const canActOnApproval =
-    isAdmin &&
+    actorEligible &&
     !sodBlocked &&
     !planAuthorshipLoading &&
     !planAuthorshipError &&
@@ -128,11 +143,12 @@ export function ChangeApproveControls({
     isManagedSql &&
     (planLoading || planError || !latestExecutionPlan || planRejected);
 
+  const criticalSqlAckRequired = hasCriticalSql && isFinalStage;
   const approveDisabled =
     busyAction !== null ||
     !canActOnApproval ||
     managedSqlPlanBlocked ||
-    (hasCriticalSql && (!isAdmin || !ackCriticalSql));
+    (criticalSqlAckRequired && (!isAdmin || !ackCriticalSql));
 
   async function handleCopyChangeLink() {
     if (typeof window === "undefined") return;
@@ -150,6 +166,8 @@ export function ChangeApproveControls({
 
   return (
     <div className="space-y-3 rounded-lg border border-border bg-card p-3.5">
+      {workflow ? <ApprovalWorkflowStepper workflow={workflow} /> : null}
+
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-xs text-muted-foreground">{t("twoPersonNotice")}</p>
         {isManagedSql ? (
@@ -265,7 +283,16 @@ export function ChangeApproveControls({
       ) : null}
 
       {hasCriticalSql && latestPrecheck ? (
-        isAdmin ? (
+        !isFinalStage ? (
+          <div
+            role="status"
+            data-testid="change-critical-sql-final-stage-notice"
+            className="flex items-start gap-2 rounded-md border border-amber-500/45 bg-amber-500/10 p-2.5 text-xs font-medium text-amber-900 dark:text-amber-200"
+          >
+            <AlertOctagon className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <span>{t("criticalSqlFinalStageNotice")}</span>
+          </div>
+        ) : isAdmin ? (
           <div
             data-testid="change-critical-sql-ack-box"
             className="space-y-2 rounded-md border border-rose-500/45 bg-rose-500/10 p-2.5 text-xs text-rose-800 dark:text-rose-200"
@@ -334,7 +361,7 @@ export function ChangeApproveControls({
                   ...(Number.isInteger(ttl) && ttl >= 1 && ttl <= 168
                     ? { approvalTtlHours: ttl }
                     : {}),
-                  ...(hasCriticalSql &&
+                  ...(criticalSqlAckRequired &&
                   isAdmin &&
                   ackCriticalSql &&
                   latestPrecheck
@@ -348,6 +375,9 @@ export function ChangeApproveControls({
                         expectedPrecheckId: latestExecutionPlan.precheckId,
                         expectedPlanSha256: latestExecutionPlan.planSha256,
                       }
+                    : {}),
+                  ...(workflow?.currentStageOrder
+                    ? { expectedStageOrder: workflow.currentStageOrder }
                     : {}),
                 });
               }}
@@ -377,7 +407,14 @@ export function ChangeApproveControls({
               size="sm"
               data-testid="change-action-reject"
               disabled={busyAction !== null}
-              onClick={() => onReject(rejectReason.trim() || undefined)}
+              onClick={() => {
+                const trimmed = rejectReason.trim() || undefined;
+                if (workflow?.currentStageOrder) {
+                  onReject(trimmed, workflow.currentStageOrder);
+                } else {
+                  onReject(trimmed);
+                }
+              }}
             >
               <XCircle className="mr-1.5 size-3.5" aria-hidden />
               <StablePendingLabel
@@ -400,7 +437,14 @@ export function ChangeApproveControls({
                 ? t("approvalWaitingSodNotice")
                 : authorshipUnverified
                   ? t("approvalAuthorshipUnverifiedNotice")
-                  : t("approvalWaitingAdminNotice")}
+                  : hasWorkflowStages && workflow?.cannotApproveReason
+                    ? localizeWorkflowBlockedReason(
+                        tWorkflow,
+                        workflow.cannotApproveReason,
+                      )
+                    : hasWorkflowStages
+                      ? t("approvalStageBlockedNotice")
+                      : t("approvalWaitingAdminNotice")}
             </span>
             <Button
               type="button"

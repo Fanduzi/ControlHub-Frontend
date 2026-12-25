@@ -4160,7 +4160,9 @@
     "targetsLoadError": "Could not load query targets.",
     "tabs": {
       "queue": "Approval queue",
-      "mine": "My requests"
+      "mine": "My requests",
+      "workflows": "Approval workflows",
+      "approvable": "Assigned to me"
     },
     "filters": {
       "pending": "Pending",
@@ -4173,7 +4175,9 @@
       "queueTitle": "Approval queue",
       "queueDescription": "Review operator access and export exception requests, or revoke active grants.",
       "mineTitle": "My requests",
-      "mineDescription": "Track your submitted time-bounded access and export exception requests."
+      "mineDescription": "Track your submitted time-bounded access and export exception requests.",
+      "approvableTitle": "Assigned to me",
+      "approvableDescription": "Pending query access requests awaiting your approval stage under configured workflow policies."
     },
     "empty": {
       "queuePendingTitle": "No pending requests",
@@ -4183,7 +4187,9 @@
       "queueAllTitle": "No access requests yet",
       "queueAllDescription": "Access and export exception requests will appear here once submitted.",
       "mineTitle": "No requests submitted yet",
-      "mineDescription": "Submit a request when you need time-bounded target access or an export exception."
+      "mineDescription": "Submit a request when you need time-bounded target access or an export exception.",
+      "approvableTitle": "No assigned approvals",
+      "approvableDescription": "Pending requests assigned to your team or approval stage will appear here."
     },
     "kind": {
       "target_access": "Target access",
@@ -4294,7 +4300,8 @@
     },
     "agentOriginBadge": "Agent-origin",
     "prodBadge": "Production",
-    "sodSelfReviewNotice": "Self-approval is blocked by separation of duties (SoD). Another administrator must review your request."
+    "sodSelfReviewNotice": "Self-approval is blocked by separation of duties (SoD). Another administrator must review your request.",
+    "workflowNotEligibleNotice": "You are not eligible to approve the current workflow stage."
   },
   "userManagement": {
     "eyebrow": "Settings · Team Members",
@@ -6224,7 +6231,10 @@
         "compiledSqlSource": "Final compiled execution SQL (Plan #{id})",
         "precheckSqlSource": "Attached precheck SQL (Precheck #{id})",
         "missingSqlBanner": "No change SQL attached yet — withdraw to draft or attach a SQL precheck before approving."
-      }
+      },
+      "approvalStageBlockedNotice": "Waiting for an eligible approver for the current workflow stage.",
+      "criticalSqlFinalStageNotice": "Critical SQL findings detected. An Admin must explicitly acknowledge them on the final approval stage.",
+      "scheduledStatusHint": "Scheduled auto-execution is currently {status}. Open the full change workspace to inspect or cancel it."
     },
     "windows": {
       "title": "Change freezes & maintenance windows",
@@ -9411,7 +9421,44 @@
       "pgWalLsnLabel": "PostgreSQL WAL LSN",
       "pgRollbackTableLabel": "Local rollback table",
       "runnerIdBadge": "Runner #{id}",
-      "pendingApprovalWaitingNotice": "This change is awaiting dual-control approval. Managed SQL execution will unlock once approved."
+      "pendingApprovalWaitingNotice": "This change is awaiting dual-control approval. Managed SQL execution will unlock once approved.",
+      "scheduleOpenButton": "Schedule Window",
+      "scheduled": {
+        "title": "Scheduled Auto-Execution",
+        "statuses": {
+          "armed": "Armed",
+          "held_freeze": "Held — Change Freeze",
+          "held_lag": "Held — Replication Lag",
+          "held_busy": "Held — Cluster Busy",
+          "dispatched": "Dispatched",
+          "cancelled": "Cancelled"
+        },
+        "holdDescriptions": {
+          "armed": "Worker will automatically verify freeze windows, replication lag, and cluster conflicts before dispatching at the scheduled time.",
+          "held_freeze": "Auto-dispatch was held because an active change freeze window blocks this target.",
+          "held_lag": "Auto-dispatch was held because target replication lag or lock contention exceeded safety thresholds.",
+          "held_busy": "Auto-dispatch was held because another SQL execution is currently active on this target or cluster."
+        },
+        "reasonCodes": {
+          "change_freeze_active": "Active change freeze window is blocking dispatch.",
+          "replication_lag_exceeded": "Target replication lag or lock contention exceeded plan bounds.",
+          "cluster_execution_busy": "Another active SQL execution is running on this target or cluster.",
+          "superseded_by_manual_admit": "Superseded by manual Execute Now admission.",
+          "approval_expired": "Approval expired before scheduled execution time.",
+          "plan_changed": "Compiled execution plan changed after scheduling.",
+          "window_cancelled": "Bound maintenance window was cancelled.",
+          "window_expired": "Bound maintenance window has ended."
+        },
+        "targetTimeLabel": "Target Execution Time",
+        "windowLabel": "Maintenance Window",
+        "armedByLabel": "Armed By",
+        "reasonLabel": "Hold / Status Detail",
+        "cancelButton": "Cancel Schedule",
+        "cancelling": "Cancelling...",
+        "executeNowButton": "Execute Now",
+        "scheduledFeedback": "Scheduled auto-execution armed for {time}.",
+        "cancelledFeedback": "Scheduled auto-execution cancelled."
+      }
     },
     "admit": {
       "title": "Admit Managed SQL Execution",
@@ -9432,8 +9479,25 @@
       "validation": {
         "totpRequired": "Enter your 6-digit Step-Up TOTP code.",
         "totpFormat": "Step-Up TOTP code must be 6 digits.",
-        "freezeReasonLength": "Emergency freeze override reason must be 10–500 characters."
-      }
+        "freezeReasonLength": "Emergency freeze override reason must be 10–500 characters.",
+        "scheduleTimeRequired": "Select a valid future execution date and time.",
+        "scheduleTimeFuture": "Scheduled execution time must be in the future.",
+        "scheduleTimeMaxRange": "Scheduled execution time must be within 30 days.",
+        "scheduleAfterApprovalExpiry": "Scheduled execution time must be earlier than the approval expiration time.",
+        "scheduleOutsideWindow": "Scheduled execution time must fall inside the selected maintenance window."
+      },
+      "modeLabelSwitch": "Execution timing mode",
+      "modeExecuteNow": "Execute Now",
+      "modeSchedule": "Schedule for Maintenance Window",
+      "scheduleWindowLabel": "Maintenance Window (optional)",
+      "scheduleWindowCustom": "Custom future time (no bound window)",
+      "scheduleWindowsLoading": "Loading upcoming maintenance windows...",
+      "scheduleNoWindows": "No active or upcoming maintenance windows found; choose a custom future time.",
+      "scheduleDatetimeLabel": "Scheduled Execution Time ({tz})",
+      "scheduleTimezoneHint": "Converted to UTC when submitted. Worker checks freeze, lag, and conflicts before dispatch.",
+      "scheduleApprovalExpiryHint": "Must run before approval expires: {time}.",
+      "scheduleSubmit": "Arm Scheduled Execution",
+      "scheduleSubmitting": "Scheduling..."
     },
     "cutover": {
       "title": "Authorize Production Cut-Over",
@@ -10258,7 +10322,8 @@
       "confirmRevokeButton": "Confirm Revoke",
       "cancelConfirmPrompt": "Cancel this pending export ticket? You will need to submit a new ticket to export again.",
       "cancelNotePlaceholder": "Optional cancellation reason",
-      "confirmCancelButton": "Confirm Cancel"
+      "confirmCancelButton": "Confirm Cancel",
+      "workflowStageNotEligibleHint": "You are not eligible to approve the current workflow stage for this export."
     }
   },
   "profile": {
@@ -11450,6 +11515,337 @@
         "windowsTitle": "Windows PowerShell One-Line Installer",
         "windowsDescription": "Downloads and launches the Windows controlhub-agent-bridge helper in PowerShell."
       }
+    }
+  },
+  "changePreflight": {
+    "title": "3-Second Change Pre-Flight",
+    "subtitle": "Parallel read-only safety check across SQL audit, governance windows, incidents, runtime health, conflicts, write peak, and blast radius.",
+    "verdictLabel": "Overall Verdict",
+    "verdicts": {
+      "green": "All Clear",
+      "yellow": "Warnings",
+      "red": "Hard Block",
+      "gray": "Incomplete / Unknown"
+    },
+    "statuses": {
+      "green": "Pass",
+      "yellow": "Warning",
+      "red": "Block",
+      "gray": "Unknown"
+    },
+    "severities": {
+      "hard_block": "Hard Block",
+      "warning": "Warning",
+      "info": "Info",
+      "unknown": "Unknown"
+    },
+    "counters": {
+      "hardBlocks": "{count} hard blocks",
+      "warnings": "{count} warnings",
+      "unknowns": "{count} unknown",
+      "elapsedMs": "{ms} ms"
+    },
+    "timeoutBadge": "Partial (3s timeout)",
+    "timedOutNotice": "One or more checks reached the 3-second budget and were reported honestly as unknown.",
+    "persistedBadge": "Saved snapshot #{id}",
+    "lastSavedAt": "Last saved: {time}",
+    "actions": {
+      "refresh": "Re-check",
+      "runAndSave": "Run & Save Pre-Flight",
+      "saving": "Saving...",
+      "runOnDemand": "Run Pre-Flight Check",
+      "copyNotice": "Copy Affected Owners Notice",
+      "copiedNotice": "Copied Notice",
+      "showHistory": "Saved History ({count})",
+      "hideHistory": "Hide History",
+      "openHistory": "Saved History",
+      "viewSnapshot": "Inspect",
+      "backToLive": "Back to live check",
+      "openLink": "Inspect",
+      "retry": "Retry"
+    },
+    "feedback": {
+      "saved": "Pre-Flight snapshot #{id} saved.",
+      "copied": "Affected owners notice copied to clipboard."
+    },
+    "empty": {
+      "terminalNoHistory": "No persisted Pre-Flight snapshot on this change yet. Run an on-demand check if you want a fresh read-only evaluation.",
+      "noChecks": "No check items returned."
+    },
+    "checks": {
+      "sql_static_audit": {
+        "title": "SQL Static Audit",
+        "fallback": "Static SQL audit check result."
+      },
+      "readonly_impact": {
+        "title": "Read-Only Impact & Plan Bounds",
+        "fallback": "Read-only dry-run impact and plan bounds check."
+      },
+      "governance_windows": {
+        "title": "Governance Windows",
+        "fallback": "Active and planned freeze or maintenance windows check."
+      },
+      "active_incidents": {
+        "title": "Active Incidents (P1/P2)",
+        "fallback": "Open P1/P2 incidents on target resource or cluster peers."
+      },
+      "runtime_health": {
+        "title": "Database Runtime Health",
+        "fallback": "Latest diagnostic snapshot health, lag, and lock contention check."
+      },
+      "cluster_conflicts": {
+        "title": "Cluster Execution Conflicts",
+        "fallback": "Concurrent active SQL executions on the target or cluster peers."
+      },
+      "table_write_peak": {
+        "title": "Table Write Peak Window",
+        "fallback": "Recent 30m table write load compared against 24h diurnal peak."
+      },
+      "blast_radius": {
+        "title": "Upstream Blast Radius",
+        "fallback": "Upstream services and team owners impacted by this target."
+      }
+    },
+    "detailCodes": {
+      "precheck_missing": "No SQL static precheck matches the current change specification.",
+      "not_applicable": "Not applicable for a non-SQL manual change.",
+      "critical_sql_findings": "Critical SQL static audit findings detected; explicit review required.",
+      "sql_findings_warning": "High or medium SQL static audit findings detected.",
+      "clean": "SQL static audit passed with no blocking findings.",
+      "impact_within_bounds": "Read-only impact check succeeded within configured bounds.",
+      "elevated_row_impact": "Elevated estimated row impact or wide scan detected.",
+      "full_table_scan": "Read-only impact check detected a full table scan.",
+      "not_requested": "Live read-only impact check was not requested.",
+      "skipped_unsupported": "Live read-only impact check was skipped for this statement or engine.",
+      "failed_target": "Live read-only impact check failed against the target database.",
+      "live_check_unavailable": "Read-only impact telemetry is unavailable for this change.",
+      "change_freeze_active": "An active or planned change freeze window blocks this change.",
+      "in_maintenance_window": "Change falls inside an active or planned maintenance window.",
+      "no_blocking_freeze": "No active or planned change freeze blocks this change.",
+      "active_p1_incident": "Open P1 incident detected on the target or cluster peer.",
+      "active_p2_incident": "Open P2 incident detected on the target or cluster peer.",
+      "no_active_incidents": "No open P1/P2 incidents on target or cluster peers.",
+      "no_target_resource": "No target resource is bound to this change.",
+      "runtime_healthy": "Fresh runtime diagnostics are healthy with low lag and lock pressure.",
+      "runtime_degraded_warning": "Runtime diagnostics show elevated replication lag, locks, or long transactions.",
+      "runtime_degraded_critical": "Runtime diagnostics show critical degradation, severe lag, or heavy lock blocking.",
+      "diagnostics_unconfigured": "Database diagnostics are not configured for this target.",
+      "diagnostics_disabled": "Database diagnostics are disabled for this target.",
+      "diagnostics_drifted": "Database diagnostic endpoint has drifted from CMDB and needs reconciliation.",
+      "diagnostics_stale": "Latest diagnostic snapshot is older than 30 minutes.",
+      "diagnostics_missing": "No diagnostic snapshot has been collected yet.",
+      "active_execution_conflict": "Another active or unknown SQL execution is running on this target or cluster.",
+      "no_cluster_conflicts": "No conflicting SQL executions on this target or cluster peers.",
+      "off_peak_window": "Target tables are currently outside their 24h write peak.",
+      "write_peak_active": "Target tables are currently near their 24h write peak; consider a quieter window.",
+      "workload_unavailable": "24h table workload telemetry is unavailable for this target.",
+      "no_sql_tables": "No target tables could be extracted from this change.",
+      "upstream_services_impacted": "Upstream dependent services were found in the blast radius.",
+      "no_upstream_services": "No upstream dependent services detected in blast radius.",
+      "check_timeout": "Check exceeded the 3-second Pre-Flight budget.",
+      "check_error": "Check could not be evaluated due to a transient error."
+    },
+    "metricLabels": {
+      "findingCount": "Findings",
+      "criticalCount": "Critical",
+      "highCount": "High",
+      "mediumCount": "Medium",
+      "statementCount": "Statements",
+      "estimatedRows": "Est. Rows",
+      "maxAffectedRows": "Max Rows",
+      "fullTableScan": "Full Scan",
+      "liveCheckStatus": "Live Check",
+      "activeFreezeCount": "Active Freezes",
+      "inMaintenanceWindow": "Maintenance Window",
+      "maintenanceWindowName": "Window",
+      "freezeWindowName": "Freeze",
+      "p1Count": "Open P1",
+      "p2Count": "Open P2",
+      "restrictedIncidentCount": "Restricted Incidents",
+      "replicationLagMs": "Repl. Lag (ms)",
+      "blockedSessions": "Blocked Sessions",
+      "maxTrxAgeSec": "Max Trx (s)",
+      "snapshotAgeMin": "Snapshot Age (m)",
+      "healthStatus": "Health",
+      "conflictCount": "Conflicts",
+      "restrictedConflictCount": "Restricted Conflicts",
+      "executionKeys": "Executions",
+      "recentWriteRate": "Recent Writes/s",
+      "peakWriteRate": "24h Peak/s",
+      "peakRatioPct": "Peak Ratio (%)",
+      "peakHourUtc": "Peak Hour (UTC)",
+      "quietHourUtc": "Quiet Hour (UTC)",
+      "tableCount": "Tables",
+      "tables": "Target Tables",
+      "impactedServiceCount": "Impacted Services",
+      "upstreamServiceCount": "Upstream Services",
+      "prodImpactedCount": "Prod Impacted",
+      "restrictedImpactedCount": "Restricted Services",
+      "affectedOwnerCount": "Affected Teams"
+    },
+    "metricValues": {
+      "yes": "Yes",
+      "no": "No",
+      "utcHour": "{hour}:00 UTC"
+    },
+    "affectedOwners": {
+      "title": "Affected Services & Team Leads",
+      "empty": "No affected upstream teams detected.",
+      "leadsLabel": "Leads",
+      "restrictedBadge": "+{count} out-of-scope restricted",
+      "hopLabel": "Hop {hop}"
+    },
+    "history": {
+      "title": "Persisted Pre-Flight History",
+      "empty": "No saved Pre-Flight snapshots yet.",
+      "snapshotLabel": "Snapshot #{id}",
+      "liveLabel": "Live Check",
+      "viewingSnapshot": "Viewing saved snapshot #{id}"
+    },
+    "rollout": {
+      "checkButton": "Pre-Flight Check",
+      "checking": "Checking...",
+      "summaryBadge": "{verdict} · {blocks}B / {warnings}W / {unknowns}U",
+      "expandDetails": "Details",
+      "collapseDetails": "Hide",
+      "targetColumn": "Target",
+      "verdictColumn": "Verdict",
+      "issuesColumn": "Blocks / Warnings / Unknown"
+    }
+  },
+  "approvalWorkflows": {
+    "stepper": {
+      "title": "Approval Workflow",
+      "stageFraction": "{completed}/{total} stages",
+      "autoApprovedBadge": "Auto-Approved by Policy",
+      "currentStageBadge": "Current Stage",
+      "statuses": {
+        "pending": "Pending",
+        "approved": "Approved",
+        "rejected": "Rejected",
+        "skipped": "Skipped"
+      },
+      "approverKinds": {
+        "team_lead": "Team Lead",
+        "team_member": "Team Member",
+        "admin": "Admin"
+      },
+      "adminFallbackHint": "Admin fallback allowed",
+      "distinctApproverHint": "Distinct approver required",
+      "decidedBy": "Decided by {actor}",
+      "autoApprovedNote": "Auto-approved by safe non-production policy",
+      "owningTeamFallback": "Owning Team",
+      "blockedReasons": {
+        "self_approval_forbidden": "Requester or author cannot approve their own request.",
+        "distinct_approver_required": "You already approved an earlier stage; a distinct approver is required for this stage.",
+        "not_stage_approver": "Waiting for the designated approver of the current stage.",
+        "mfa_required": "MFA verification is required to approve production-tier tickets.",
+        "admin_required_for_critical_sql": "An Admin must acknowledge critical SQL findings on the final stage.",
+        "stage_not_pending": "No pending approval stage is currently open.",
+        "fallback": "You are not eligible to approve the current stage."
+      }
+    },
+    "tab": {
+      "title": "Approval Workflow Policies",
+      "description": "Configure priority-ordered 1–3 stage serial approval chains for changes, data exports, and query access requests.",
+      "newPolicy": "New Workflow Policy",
+      "filterAll": "All Ticket Kinds",
+      "emptyTitle": "No approval workflow policies",
+      "emptyDescription": "When no policy matches a ticket, ControlHub falls back to the default single-stage admin review.",
+      "deleteConfirmTitle": "Delete workflow policy",
+      "deleteConfirmDescription": "Delete \"{name}\"? Existing in-flight tickets keep their recorded stages, while future tickets will no longer match this policy.",
+      "deleteButton": "Delete",
+      "cancelButton": "Cancel",
+      "editButton": "Edit",
+      "enabledBadge": "Enabled",
+      "disabledBadge": "Disabled",
+      "priorityBadge": "Priority {priority}",
+      "autoApproveBadge": "Auto-Approve",
+      "stagesSummary": "{count} stage(s)",
+      "anyEnv": "All environments",
+      "anyRisk": "Any risk",
+      "anyChangeType": "Any change type",
+      "criticalSqlBadge": "Critical SQL",
+      "piiBadge": "PII Required",
+      "owningTeamLabel": "Owning team"
+    },
+    "ticketKinds": {
+      "change_request": "Change Request",
+      "data_export": "Data Export",
+      "query_access": "Query Access"
+    },
+    "tiers": {
+      "production": "Production",
+      "staging": "Staging",
+      "development": "Development",
+      "test": "Test"
+    },
+    "riskLevels": {
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High",
+      "critical": "Critical"
+    },
+    "changeTypes": {
+      "deployment": "Deployment",
+      "config": "Config",
+      "database_ddl": "Database DDL",
+      "database_dml": "Database DML",
+      "infrastructure": "Infrastructure",
+      "runbook": "Runbook",
+      "other": "Other"
+    },
+    "form": {
+      "createTitle": "Create Approval Workflow Policy",
+      "editTitle": "Edit Approval Workflow Policy",
+      "description": "Policies are evaluated by ascending priority; the first matching enabled policy defines the serial approval stages.",
+      "nameLabel": "Policy Name",
+      "namePlaceholder": "e.g. Production DDL Two-Stage Review",
+      "descLabel": "Description",
+      "descPlaceholder": "Optional notes explaining when this workflow applies...",
+      "ticketKindLabel": "Ticket Kind",
+      "priorityLabel": "Priority (lower matches first)",
+      "enabledLabel": "Policy enabled",
+      "envTierLabel": "Environment Tier",
+      "envTierAny": "Any environment tier",
+      "minRiskLabel": "Minimum Risk Level",
+      "minRiskAny": "Any risk level",
+      "changeTypeLabel": "Change Type",
+      "changeTypeAny": "Any change type",
+      "requireCriticalSqlLabel": "Match only changes with critical SQL findings",
+      "requirePiiLabel": "Match only tickets involving PII / masked columns",
+      "autoApproveLabel": "Enable safe auto-approve",
+      "autoApproveEnabledHint": "Applies only to human non-prod low-risk tickets without critical SQL, PII, or freeze overrides. Configured stages remain as fallback.",
+      "autoApproveDisabledReason": "Auto-approve is locked unless an explicit non-production tier (Staging/Development/Test), Low risk (for changes), no Critical SQL, and no PII are selected.",
+      "stagesTitle": "Approval Stages (1–3 Serial)",
+      "stagesHint": "Stages execute in order. Every stage enforces Separation of Duties.",
+      "addStage": "Add Stage",
+      "removeStage": "Remove",
+      "stageOrderTitle": "Stage {order}",
+      "stageLabelField": "Stage Label",
+      "stageLabelPlaceholder": "e.g. Team Lead Review",
+      "approverKindField": "Approver Role",
+      "approverTeamField": "Approver Team",
+      "teamOwningDefault": "Ticket / Resource Owning Team",
+      "teamSelectRequired": "Select a team...",
+      "allowAdminFallbackField": "Allow Admin fallback",
+      "requireDistinctApproverField": "Require distinct approver from prior stages",
+      "submitCreate": "Create Policy",
+      "submitUpdate": "Save Changes",
+      "saving": "Saving...",
+      "cancel": "Cancel"
+    },
+    "validation": {
+      "nameRequired": "Policy name is required (1–120 characters).",
+      "priorityInvalid": "Priority must be an integer between 1 and 10000.",
+      "stagesRange": "Configure between 1 and 3 approval stages.",
+      "stageLabelRequired": "Stage {order} label is required.",
+      "teamRequired": "Stage {order} requires selecting an approver team for Team Member."
+    },
+    "notices": {
+      "created": "Approval workflow policy created.",
+      "updated": "Approval workflow policy updated.",
+      "deleted": "Approval workflow policy deleted."
     }
   }
 }

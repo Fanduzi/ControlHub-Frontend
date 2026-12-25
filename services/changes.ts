@@ -278,6 +278,13 @@ export function approveChange(
   if (input.expectedPlanSha256?.trim()) {
     body.expectedPlanSha256 = input.expectedPlanSha256.trim().toLowerCase();
   }
+  if (
+    typeof input.expectedStageOrder === "number" &&
+    Number.isInteger(input.expectedStageOrder) &&
+    input.expectedStageOrder > 0
+  ) {
+    body.expectedStageOrder = input.expectedStageOrder;
+  }
   return apiClient<ChangeRequest>(`/changes/${id}/approve`, {
     method: "POST",
     body: JSON.stringify(body),
@@ -288,10 +295,21 @@ export function rejectChange(
   id: number,
   input: ChangeRequestRejectRequest = {},
 ): Promise<ChangeRequest> {
+  const body: Record<string, unknown> = {};
   const trimmed = input.reason?.trim();
+  if (trimmed) {
+    body.reason = trimmed;
+  }
+  if (
+    typeof input.expectedStageOrder === "number" &&
+    Number.isInteger(input.expectedStageOrder) &&
+    input.expectedStageOrder > 0
+  ) {
+    body.expectedStageOrder = input.expectedStageOrder;
+  }
   return apiClient<ChangeRequest>(`/changes/${id}/reject`, {
     method: "POST",
-    body: JSON.stringify(trimmed ? { reason: trimmed } : {}),
+    body: JSON.stringify(body),
   });
 }
 

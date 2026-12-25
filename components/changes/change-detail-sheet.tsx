@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
+import { ApprovalWorkflowStepper } from "@/components/approvals/approval-workflow-stepper";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
 import { PENDING_APPROVALS_QUERY_KEY } from "@/components/providers/pending-approvals-provider";
@@ -83,6 +84,7 @@ export function ChangeDetailSheet({
   onUpdated,
 }: ChangeDetailSheetProps) {
   const t = useTranslations("changes.detail");
+  const tScheduledStatuses = useTranslations("sqlExecution.console.scheduled.statuses");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
@@ -375,7 +377,13 @@ export function ChangeDetailSheet({
               <ChangeSqlReviewCard
                 change={change}
                 latestExecutionPlan={latestApprovalPlan}
+                canMutate={effectiveCanMutate}
               />
+
+              {change.approvalWorkflow &&
+              change.status !== "pending_approval" ? (
+                <ApprovalWorkflowStepper workflow={change.approvalWorkflow} />
+              ) : null}
 
               {change.rollbackPlan ? (
                 <div className="space-y-1 rounded-lg border border-border p-3 text-xs">
@@ -517,11 +525,17 @@ export function ChangeDetailSheet({
                             "approved",
                           )
                         }
-                        onReject={(reason) =>
+                        onReject={(reason, expectedStageOrder) =>
                           void runAction(
                             change.id,
                             "reject",
-                            () => rejectChange(change.id, { reason }),
+                            () =>
+                              rejectChange(change.id, {
+                                reason,
+                                ...(expectedStageOrder
+                                  ? { expectedStageOrder }
+                                  : {}),
+                              }),
                             "rejected",
                           )
                         }
@@ -562,6 +576,22 @@ export function ChangeDetailSheet({
                   (change.status === "approved" ||
                     change.status === "executing") ? (
                     <div className="space-y-2 rounded-lg border border-primary/35 bg-primary/5 p-3 text-xs">
+                      {change.scheduledExecution &&
+                      (change.scheduledExecution.status === "armed" ||
+                        change.scheduledExecution.status === "held_freeze" ||
+                        change.scheduledExecution.status === "held_lag" ||
+                        change.scheduledExecution.status === "held_busy") ? (
+                        <p
+                          data-testid="change-sheet-scheduled-hint"
+                          className="font-medium text-primary"
+                        >
+                          {t("scheduledStatusHint", {
+                            status: tScheduledStatuses(
+                              change.scheduledExecution.status,
+                            ),
+                          })}
+                        </p>
+                      ) : null}
                       <p className="text-foreground">
                         {t("managedSqlOpenConsoleToExecute")}
                       </p>

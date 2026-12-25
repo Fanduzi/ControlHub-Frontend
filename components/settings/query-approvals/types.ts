@@ -3,7 +3,7 @@ import type {
   QueryAccessRequestEffectiveStatus,
 } from "@/types/query-access-request";
 
-export type ApprovalTab = "queue" | "mine";
+export type ApprovalTab = "queue" | "mine" | "approvable" | "workflows";
 export type QueueFilter = "pending" | "active" | "all";
 export type DecisionMode = "approve" | "reject" | "revoke";
 

@@ -1,9 +1,15 @@
 "use client";
 
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ShieldCheck } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { CalendarClock, Play, ShieldCheck } from "lucide-react";
+import { useLocale, useTranslations } from "use-intl";
 
+import {
+  getBrowserTimeZoneLabel,
+  isoToLocalDateTimeInput,
+  localDateTimeInputToIso,
+} from "@/components/changes/change-badges";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,24 +23,37 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
+import { formatDateTime } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
-import { admitChangeSQLExecution } from "@/services/sql-execution";
+import { listGovernanceWindows } from "@/services/changes";
+import {
+  admitChangeSQLExecution,
+  scheduleChangeSQLExecution,
+} from "@/services/sql-execution";
+import type { ChangeRequest, GovernanceWindow } from "@/types/change";
 import type {
   ChangeSQLExecution,
   ChangeSQLExecutionPlan,
 } from "@/types/sql-execution";
 import { SqlExecModeBadge } from "./sql-exec-badges";
 
+export type SqlExecAdmitMode = "now" | "schedule";
+
 export type SqlExecAdmitModalProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   changeId: number;
   environmentTier: string | null | undefined;
+  approvalExpiresAt?: string | null;
   plan: ChangeSQLExecutionPlan | null;
   expectedApprovedPlanId?: number | null;
   isAdmin: boolean;
+  initialMode?: SqlExecAdmitMode;
   onAdmitted: (execution: ChangeSQLExecution) => void;
+  onScheduled?: (updatedChange: ChangeRequest) => void;
 };
 
 type SubmitErrorState = {
@@ -42,22 +61,46 @@ type SubmitErrorState = {
   code?: string;
 };
 
+const MAX_SCHEDULE_HORIZON_MS = 30 * 24 * 60 * 60 * 1000;
+
+function computeDefaultWindowExecutionLocal(win: GovernanceWindow): string {
+  const startMs = Date.parse(win.startsAt);
+  const endMs = Date.parse(win.endsAt);
+  const soonMs = Date.now() + 2 * 60 * 1000;
+  let targetMs = Number.isFinite(startMs) ? Math.max(startMs, soonMs) : soonMs;
+  // datetime-local inputs have 1-minute precision; round up so the selected
+  // minute is never earlier than win.startsAt or the future guard.
+  targetMs = Math.ceil(targetMs / 60_000) * 60_000;
+  if (Number.isFinite(endMs) && targetMs >= endMs) {
+    targetMs = Math.floor((endMs - 60_000) / 60_000) * 60_000;
+  }
+  return isoToLocalDateTimeInput(new Date(targetMs).toISOString());
+}
+
 export function SqlExecAdmitModal({
   open,
   onOpenChange,
   changeId,
   environmentTier,
+  approvalExpiresAt = null,
   plan,
   expectedApprovedPlanId,
   isAdmin,
+  initialMode = "now",
   onAdmitted,
+  onScheduled,
 }: SqlExecAdmitModalProps) {
   const t = useTranslations("sqlExecution.admit");
   const tErrors = useTranslations("errors");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
 
   const effectiveTier = plan?.targetEnvironmentTier || environmentTier || "";
   const stepUpRequired = !effectiveTier || effectiveTier === "production";
 
+  const [mode, setMode] = useState<SqlExecAdmitMode>(initialMode);
+  const [selectedWindowId, setSelectedWindowId] = useState<string>("");
+  const [scheduledAtLocal, setScheduledAtLocal] = useState<string>("");
   const [totpCode, setTotpCode] = useState("");
   const [freezeOverride, setFreezeOverride] = useState(false);
   const [freezeOverrideReason, setFreezeOverrideReason] = useState("");
@@ -69,6 +112,9 @@ export function SqlExecAdmitModal({
 
   useEffect(() => {
     openTokenRef.current += 1;
+    setMode(initialMode);
+    setSelectedWindowId("");
+    setScheduledAtLocal("");
     setSubmitting(false);
     setTotpCode("");
     setFreezeOverride(false);
@@ -77,7 +123,32 @@ export function SqlExecAdmitModal({
     return () => {
       openTokenRef.current += 1;
     };
-  }, [open, planKey]);
+  }, [open, planKey, initialMode]);
+
+  const windowsQuery = useQuery({
+    queryKey: ["governance-windows", "maintenance_window", "schedule-picker"],
+    enabled: open && mode === "schedule",
+    queryFn: ({ signal }) =>
+      listGovernanceWindows({ windowKind: "maintenance_window" }, { signal }),
+    retry: false,
+  });
+
+  const upcomingWindows = useMemo(() => {
+    const nowMs = Date.now();
+    return (windowsQuery.data?.items ?? [])
+      .filter((w) => {
+        if (w.cancelledAt) return false;
+        const endMs = Date.parse(w.endsAt);
+        return Number.isFinite(endMs) && endMs > nowMs;
+      })
+      .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  }, [windowsQuery.data?.items]);
+
+  const selectedWindow = useMemo(() => {
+    if (!selectedWindowId) return null;
+    const numericId = Number(selectedWindowId);
+    return upcomingWindows.find((w) => w.id === numericId) ?? null;
+  }, [selectedWindowId, upcomingWindows]);
 
   if (!plan || (expectedApprovedPlanId && plan.id !== expectedApprovedPlanId)) {
     return null;
@@ -95,6 +166,16 @@ export function SqlExecAdmitModal({
       setTotpCode("");
     }
     onOpenChange(nextOpen);
+  }
+
+  function handleWindowSelectionChange(nextWindowId: string) {
+    setSelectedWindowId(nextWindowId);
+    setErrorState(null);
+    if (!nextWindowId) return;
+    const found = upcomingWindows.find((w) => String(w.id) === nextWindowId);
+    if (found) {
+      setScheduledAtLocal(computeDefaultWindowExecutionLocal(found));
+    }
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -115,6 +196,75 @@ export function SqlExecAdmitModal({
     }
     if (trimmedTotp.length > 0 && !/^\d{6}$/.test(trimmedTotp)) {
       setErrorState({ message: t("validation.totpFormat") });
+      return;
+    }
+
+    if (mode === "schedule") {
+      const scheduledIso = localDateTimeInputToIso(scheduledAtLocal);
+      if (!scheduledIso) {
+        setErrorState({ message: t("validation.scheduleTimeRequired") });
+        return;
+      }
+      const targetMs = Date.parse(scheduledIso);
+      const nowMs = Date.now();
+      if (!Number.isFinite(targetMs) || targetMs <= nowMs) {
+        setErrorState({ message: t("validation.scheduleTimeFuture") });
+        return;
+      }
+      if (targetMs > nowMs + MAX_SCHEDULE_HORIZON_MS) {
+        setErrorState({ message: t("validation.scheduleTimeMaxRange") });
+        return;
+      }
+      if (approvalExpiresAt) {
+        const expMs = Date.parse(approvalExpiresAt);
+        if (Number.isFinite(expMs) && targetMs >= expMs) {
+          setErrorState({
+            message: t("validation.scheduleAfterApprovalExpiry"),
+          });
+          return;
+        }
+      }
+      if (selectedWindow) {
+        const winStart = Date.parse(selectedWindow.startsAt);
+        const winEnd = Date.parse(selectedWindow.endsAt);
+        if (
+          (Number.isFinite(winStart) && targetMs < winStart) ||
+          (Number.isFinite(winEnd) && targetMs >= winEnd)
+        ) {
+          setErrorState({ message: t("validation.scheduleOutsideWindow") });
+          return;
+        }
+      }
+
+      const attemptToken = openTokenRef.current;
+      setSubmitting(true);
+      try {
+        const updatedChange = await scheduleChangeSQLExecution(changeId, {
+          scheduledExecuteAt: scheduledIso,
+          ...(selectedWindow ? { scheduledWindowId: selectedWindow.id } : {}),
+          expectedPlanSha256: plan.planSha256,
+          ...(trimmedTotp ? { totpCode: trimmedTotp } : {}),
+        });
+        if (openTokenRef.current !== attemptToken) return;
+        setTotpCode("");
+        onScheduled?.(updatedChange);
+        onOpenChange(false);
+      } catch (err) {
+        if (openTokenRef.current !== attemptToken) return;
+        setTotpCode("");
+        if (err instanceof ApiError) {
+          setErrorState({
+            message: controlledErrorCopy(tErrors, err),
+            code: err.code,
+          });
+        } else {
+          setErrorState({ message: tErrors("unexpected") });
+        }
+      } finally {
+        if (openTokenRef.current === attemptToken) {
+          setSubmitting(false);
+        }
+      }
       return;
     }
 
@@ -176,6 +326,54 @@ export function SqlExecAdmitModal({
           <DialogDescription>{t("description")}</DialogDescription>
         </DialogHeader>
 
+        <div
+          role="tablist"
+          aria-label={t("modeLabelSwitch")}
+          data-testid="sql-exec-admit-mode-switch"
+          className="grid grid-cols-2 rounded-lg border border-border bg-muted/40 p-1"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "now"}
+            data-testid="sql-exec-admit-mode-now"
+            disabled={submitting}
+            onClick={() => {
+              setMode("now");
+              setErrorState(null);
+            }}
+            className={cn(
+              "inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+              mode === "now"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <Play className="size-3.5" aria-hidden />
+            {t("modeExecuteNow")}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === "schedule"}
+            data-testid="sql-exec-admit-mode-schedule"
+            disabled={submitting}
+            onClick={() => {
+              setMode("schedule");
+              setErrorState(null);
+            }}
+            className={cn(
+              "inline-flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors",
+              mode === "schedule"
+                ? "bg-background text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <CalendarClock className="size-3.5" aria-hidden />
+            {t("modeSchedule")}
+          </button>
+        </div>
+
         <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3 text-xs">
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-medium text-muted-foreground">
@@ -206,6 +404,84 @@ export function SqlExecAdmitModal({
         </div>
 
         <form className="space-y-4" onSubmit={(e) => void handleSubmit(e)}>
+          {mode === "schedule" ? (
+            <div
+              data-testid="sql-exec-schedule-fields"
+              className="space-y-3 rounded-lg border border-primary/25 bg-primary/[0.03] p-3"
+            >
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="sql-exec-schedule-window"
+                  className="text-xs font-medium text-foreground"
+                >
+                  {t("scheduleWindowLabel")}
+                </label>
+                {windowsQuery.isPending ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    {t("scheduleWindowsLoading")}
+                  </p>
+                ) : (
+                  <select
+                    id="sql-exec-schedule-window"
+                    data-testid="sql-exec-schedule-window-select"
+                    value={selectedWindowId}
+                    onChange={(e) =>
+                      handleWindowSelectionChange(e.target.value)
+                    }
+                    disabled={submitting}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                  >
+                    <option value="">{t("scheduleWindowCustom")}</option>
+                    {upcomingWindows.map((win) => (
+                      <option key={win.id} value={String(win.id)}>
+                        {win.name} ({formatDateTime(win.startsAt, locale)} →{" "}
+                        {formatDateTime(win.endsAt, locale)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+                {!windowsQuery.isPending && upcomingWindows.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    {t("scheduleNoWindows")}
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="sql-exec-schedule-datetime"
+                  className="text-xs font-medium text-foreground"
+                >
+                  {t("scheduleDatetimeLabel", {
+                    tz: getBrowserTimeZoneLabel(),
+                  })}
+                </label>
+                <Input
+                  id="sql-exec-schedule-datetime"
+                  data-testid="sql-exec-schedule-datetime-input"
+                  type="datetime-local"
+                  value={scheduledAtLocal}
+                  onChange={(e) => {
+                    setScheduledAtLocal(e.target.value);
+                    setErrorState(null);
+                  }}
+                  disabled={submitting}
+                  className="font-mono text-xs"
+                />
+                <p className="text-[11px] text-muted-foreground">
+                  {t("scheduleTimezoneHint")}
+                </p>
+                {approvalExpiresAt ? (
+                  <p className="text-[11px] text-amber-800 dark:text-amber-200">
+                    {t("scheduleApprovalExpiryHint", {
+                      time: formatDateTime(approvalExpiresAt, locale),
+                    })}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               <label
@@ -241,7 +517,7 @@ export function SqlExecAdmitModal({
             <p className="text-[11px] text-muted-foreground">{t("totpHint")}</p>
           </div>
 
-          {isAdmin ? (
+          {mode === "now" && isAdmin ? (
             <div className="space-y-2 rounded-md border border-border/80 bg-muted/20 p-2.5">
               <label className="flex items-center gap-2 text-xs font-medium text-foreground">
                 <input
@@ -294,8 +570,12 @@ export function SqlExecAdmitModal({
             >
               <StablePendingLabel
                 pending={submitting}
-                idle={t("submit")}
-                pendingLabel={t("submitting")}
+                idle={mode === "schedule" ? t("scheduleSubmit") : t("submit")}
+                pendingLabel={
+                  mode === "schedule"
+                    ? t("scheduleSubmitting")
+                    : t("submitting")
+                }
               />
             </Button>
           </DialogFooter>

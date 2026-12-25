@@ -4160,7 +4160,9 @@
     "targetsLoadError": "无法加载查询目标列表。",
     "tabs": {
       "queue": "审批队列",
-      "mine": "我的申请"
+      "mine": "我的申请",
+      "workflows": "审批流程配置",
+      "approvable": "待我审批"
     },
     "filters": {
       "pending": "待审批",
@@ -4173,7 +4175,9 @@
       "queueTitle": "审批队列",
       "queueDescription": "审核运维人员提交的访问或导出例外申请，或吊销生效中的授权。",
       "mineTitle": "我的申请",
-      "mineDescription": "查看你提交的有时效访问与导出例外申请。"
+      "mineDescription": "查看你提交的有时效访问与导出例外申请。",
+      "approvableTitle": "待我审批",
+      "approvableDescription": "根据审批流程策略分配给您或您所在团队当前节点的待审批查询访问申请。"
     },
     "empty": {
       "queuePendingTitle": "暂无待审批申请",
@@ -4183,7 +4187,9 @@
       "queueAllTitle": "暂无访问申请记录",
       "queueAllDescription": "提交访问或导出例外申请后将在此处显示。",
       "mineTitle": "尚未提交申请",
-      "mineDescription": "需要有时效的目标访问或导出例外时，可在此提交申请。"
+      "mineDescription": "需要有时效的目标访问或导出例外时，可在此提交申请。",
+      "approvableTitle": "暂无待您审批的申请",
+      "approvableDescription": "当有查询访问申请流转到您负责的审批节点时，将显示在这里。"
     },
     "kind": {
       "target_access": "目标查询访问",
@@ -4294,7 +4300,8 @@
     },
     "agentOriginBadge": "AI 代理发起",
     "prodBadge": "生产",
-    "sodSelfReviewNotice": "受职责分离（SoD）策略约束，您不能审批或驳回自己提交的申请，请由其他管理员处理。"
+    "sodSelfReviewNotice": "受职责分离（SoD）策略约束，您不能审批或驳回自己提交的申请，请由其他管理员处理。",
+    "workflowNotEligibleNotice": "您当前无权审批该工作流节点。"
   },
   "userManagement": {
     "eyebrow": "设置 · 团队成员",
@@ -6224,7 +6231,10 @@
         "compiledSqlSource": "最终已编译执行 SQL（计划 #{id}）",
         "precheckSqlSource": "已附加预检 SQL（预检 #{id}）",
         "missingSqlBanner": "未附加变更 SQL — 请退回草稿或补充 SQL 预检后再审批。"
-      }
+      },
+      "approvalStageBlockedNotice": "正在等待当前审批节点的合格审批人处理。",
+      "criticalSqlFinalStageNotice": "检测到严重 SQL 告警，须由管理员在最终审批节点显式确认。",
+      "scheduledStatusHint": "当前已配置定时自动执行（状态：{status}），请前往变更详情页查看或取消预约。"
     },
     "windows": {
       "title": "变更封网与维护窗口",
@@ -9411,7 +9421,44 @@
       "pgWalLsnLabel": "PostgreSQL WAL LSN",
       "pgRollbackTableLabel": "本地回滚表",
       "runnerIdBadge": "Runner #{id}",
-      "pendingApprovalWaitingNotice": "当前变更单正在等待审批，审批完成后即可发起受控 SQL 执行。"
+      "pendingApprovalWaitingNotice": "当前变更单正在等待审批，审批完成后即可发起受控 SQL 执行。",
+      "scheduleOpenButton": "预约窗口执行",
+      "scheduled": {
+        "title": "维护窗口定时自动执行",
+        "statuses": {
+          "armed": "已预约待派发",
+          "held_freeze": "已挂起 — 变更冻结",
+          "held_lag": "已挂起 — 主从延迟超限",
+          "held_busy": "已挂起 — 集群执行冲突",
+          "dispatched": "已派发执行",
+          "cancelled": "已取消预约"
+        },
+        "holdDescriptions": {
+          "armed": "到达预约时间后，后台调度器将自动复核冻结窗口、主从延迟与集群冲突，全部安全后自动派发。",
+          "held_freeze": "因当前存在生效的变更冻结窗口，自动派发已被安全挂起。",
+          "held_lag": "因目标库复制延迟或锁阻塞超过安全阈值，自动派发已被安全挂起。",
+          "held_busy": "因目标实例或同集群存在其他运行中的 SQL 执行任务，自动派发已被安全挂起。"
+        },
+        "reasonCodes": {
+          "change_freeze_active": "存在生效中的变更冻结窗口，已阻止自动派发。",
+          "replication_lag_exceeded": "目标数据库复制延迟或锁竞争超出执行计划阈值。",
+          "cluster_execution_busy": "目标实例或同集群存在其他并发运行中的 SQL 执行。",
+          "superseded_by_manual_admit": "已被人工“立即执行”替代并自动取消。",
+          "approval_expired": "审批在到达预约时间前已过期。",
+          "plan_changed": "预约后编译执行计划已发生变化。",
+          "window_cancelled": "绑定的维护窗口已被取消。",
+          "window_expired": "绑定的维护窗口已结束。"
+        },
+        "targetTimeLabel": "目标执行时间",
+        "windowLabel": "绑定维护窗口",
+        "armedByLabel": "预约操作人",
+        "reasonLabel": "挂起 / 状态原因",
+        "cancelButton": "取消预约",
+        "cancelling": "取消中...",
+        "executeNowButton": "立即执行",
+        "scheduledFeedback": "已预约自动执行，目标时间：{time}。",
+        "cancelledFeedback": "已取消维护窗口定时预约。"
+      }
     },
     "admit": {
       "title": "准入并启动受控 SQL 执行",
@@ -9432,8 +9479,25 @@
       "validation": {
         "totpRequired": "请输入 6 位 Step-Up TOTP 动态验证码。",
         "totpFormat": "Step-Up TOTP 验证码必须为 6 位数字。",
-        "freezeReasonLength": "紧急封网豁免理由须为 10 至 500 个字符。"
-      }
+        "freezeReasonLength": "紧急封网豁免理由须为 10 至 500 个字符。",
+        "scheduleTimeRequired": "请选择有效的未来执行日期与时间。",
+        "scheduleTimeFuture": "预约执行时间必须晚于当前时间。",
+        "scheduleTimeMaxRange": "预约执行时间不能超过未来 30 天。",
+        "scheduleAfterApprovalExpiry": "预约执行时间必须早于审批过期时间。",
+        "scheduleOutsideWindow": "预约执行时间必须位于所选维护窗口区间内。"
+      },
+      "modeLabelSwitch": "执行时机模式",
+      "modeExecuteNow": "立即执行",
+      "modeSchedule": "预约维护窗口自动执行",
+      "scheduleWindowLabel": "绑定维护窗口（可选）",
+      "scheduleWindowCustom": "自定义未来时间（不绑定窗口）",
+      "scheduleWindowsLoading": "正在加载可用的维护窗口...",
+      "scheduleNoWindows": "暂无生效中或即将开始的维护窗口，可直接指定未来时间。",
+      "scheduleDatetimeLabel": "预约执行时间（{tz}）",
+      "scheduleTimezoneHint": "提交时将自动转换为 UTC；调度器在派发前会自动复核冻结窗口、延迟与集群冲突。",
+      "scheduleApprovalExpiryHint": "须早于审批过期时间：{time}。",
+      "scheduleSubmit": "确认预约自动执行",
+      "scheduleSubmitting": "预约中..."
     },
     "cutover": {
       "title": "授权生产原子切换（Cut-Over）",
@@ -10258,7 +10322,8 @@
       "confirmRevokeButton": "确认吊销",
       "cancelConfirmPrompt": "确认取消此待审批导出工单？取消后如需导出需重新提交。",
       "cancelNotePlaceholder": "可选：填写取消原因",
-      "confirmCancelButton": "确认取消"
+      "confirmCancelButton": "确认取消",
+      "workflowStageNotEligibleHint": "您当前无权审批该导出工单的当前工作流节点。"
     }
   },
   "profile": {
@@ -11450,6 +11515,337 @@
         "windowsTitle": "Windows PowerShell 一键安装命令",
         "windowsDescription": "在 PowerShell 中下载并启动 Windows 版 controlhub-agent-bridge。"
       }
+    }
+  },
+  "changePreflight": {
+    "title": "3 秒变更预检",
+    "subtitle": "并行只读检查 SQL 静态审计、治理窗口、活跃故障、数据库运行健康、集群执行冲突、表写入高峰与上游影响面。",
+    "verdictLabel": "综合结论",
+    "verdicts": {
+      "green": "全部通过",
+      "yellow": "存在警告",
+      "red": "强阻断",
+      "gray": "未知 / 待确认"
+    },
+    "statuses": {
+      "green": "通过",
+      "yellow": "警告",
+      "red": "阻断",
+      "gray": "未知"
+    },
+    "severities": {
+      "hard_block": "强阻断",
+      "warning": "警告",
+      "info": "提示",
+      "unknown": "未知"
+    },
+    "counters": {
+      "hardBlocks": "{count} 项阻断",
+      "warnings": "{count} 项警告",
+      "unknowns": "{count} 项未知",
+      "elapsedMs": "{ms} ms"
+    },
+    "timeoutBadge": "部分超时（3s 上限）",
+    "timedOutNotice": "部分检查项达到 3 秒时间上限，已如实标记为“未知”而不阻断页面响应。",
+    "persistedBadge": "已留痕快照 #{id}",
+    "lastSavedAt": "最近留痕：{time}",
+    "actions": {
+      "refresh": "重新检查",
+      "runAndSave": "重新体检并留痕",
+      "saving": "留痕中...",
+      "runOnDemand": "按需运行预检",
+      "copyNotice": "复制受影响方通知",
+      "copiedNotice": "已复制通知",
+      "showHistory": "留痕历史（{count}）",
+      "hideHistory": "收起历史",
+      "openHistory": "留痕历史",
+      "viewSnapshot": "查看",
+      "backToLive": "返回实时预检",
+      "openLink": "查看详情",
+      "retry": "重试"
+    },
+    "feedback": {
+      "saved": "预检快照 #{id} 已留痕保存。",
+      "copied": "受影响方通知文案已复制到剪贴板。"
+    },
+    "empty": {
+      "terminalNoHistory": "该变更暂无已留痕的预检快照。如需查看当前状态，可按需运行一次只读预检。",
+      "noChecks": "未返回检查项。"
+    },
+    "checks": {
+      "sql_static_audit": {
+        "title": "SQL 静态审计",
+        "fallback": "SQL 静态审计检查结果。"
+      },
+      "readonly_impact": {
+        "title": "只读影响评估与计划边界",
+        "fallback": "只读影响预估与执行计划边界检查。"
+      },
+      "governance_windows": {
+        "title": "变更治理窗口",
+        "fallback": "当前与计划时段内的变更冻结/维护窗口检查。"
+      },
+      "active_incidents": {
+        "title": "活跃故障（P1/P2）",
+        "fallback": "目标资源及同集群节点未关闭的 P1/P2 故障检查。"
+      },
+      "runtime_health": {
+        "title": "数据库运行健康",
+        "fallback": "最新诊断快照的运行状态、复制延迟与锁阻塞检查。"
+      },
+      "cluster_conflicts": {
+        "title": "集群执行冲突",
+        "fallback": "目标实例及集群同级节点是否存在并发 SQL 执行。"
+      },
+      "table_write_peak": {
+        "title": "表写入高峰窗口",
+        "fallback": "对比最近 30 分钟表写入速率与 24 小时昼夜峰值。"
+      },
+      "blast_radius": {
+        "title": "上游影响面",
+        "fallback": "受目标实例影响的上游业务服务及团队负责人。"
+      }
+    },
+    "detailCodes": {
+      "precheck_missing": "当前变更规格尚未匹配到有效的 SQL 静态预检记录。",
+      "not_applicable": "非 SQL 人工变更不适用此项。",
+      "critical_sql_findings": "检测到严重（Critical）SQL 静态审计告警，需显式复核确认。",
+      "sql_findings_warning": "检测到高/中危 SQL 静态审计告警。",
+      "clean": "SQL 静态审计通过，未发现阻断问题。",
+      "impact_within_bounds": "只读影响预估通过，受影响范围在安全边界内。",
+      "elevated_row_impact": "预估受影响行数偏高或扫描范围较大。",
+      "full_table_scan": "只读影响评估检测到全表扫描风险。",
+      "not_requested": "尚未发起实时只读影响评估。",
+      "skipped_unsupported": "当前语句或数据库引擎暂不支持实时只读影响评估。",
+      "failed_target": "对目标数据库执行只读影响评估失败。",
+      "live_check_unavailable": "当前变更暂无可用的只读影响评估数据。",
+      "change_freeze_active": "当前或计划时段处于变更冻结窗口，禁止执行。",
+      "in_maintenance_window": "变更处于已规划的维护窗口内。",
+      "no_blocking_freeze": "无生效或重叠的变更冻结窗口。",
+      "active_p1_incident": "目标实例或集群节点存在未恢复的 P1 故障。",
+      "active_p2_incident": "目标实例或集群节点存在未恢复的 P2 故障。",
+      "no_active_incidents": "目标实例及集群节点无未恢复的 P1/P2 故障。",
+      "no_target_resource": "该变更未绑定目标资源。",
+      "runtime_healthy": "最新运行诊断快照健康，复制延迟与锁竞争均在安全范围内。",
+      "runtime_degraded_warning": "运行诊断存在主从延迟升高、锁阻塞或长事务告警。",
+      "runtime_degraded_critical": "运行诊断处于严重降级状态（高延迟或严重锁阻塞）。",
+      "diagnostics_unconfigured": "目标实例尚未配置数据库诊断接入。",
+      "diagnostics_disabled": "目标实例的数据库诊断采集已停用。",
+      "diagnostics_drifted": "诊断连接端点与 CMDB 发生漂移，需重新核验。",
+      "diagnostics_stale": "最新运行诊断快照已超过 30 分钟，数据已过期。",
+      "diagnostics_missing": "尚未采集到任何运行诊断快照。",
+      "active_execution_conflict": "目标实例或同集群存在正在执行或状态未知的 SQL 任务。",
+      "no_cluster_conflicts": "目标实例及同集群无冲突的 SQL 执行任务。",
+      "off_peak_window": "目标表当前处于 24 小时写入低峰时段。",
+      "write_peak_active": "目标表正接近 24 小时写入高峰，建议改至低峰时段执行。",
+      "workload_unavailable": "该目标暂无 24 小时表写入负载遥测数据。",
+      "no_sql_tables": "未能从当前变更中解析出目标数据表。",
+      "upstream_services_impacted": "影响面分析发现受影响的上游依赖服务。",
+      "no_upstream_services": "影响面分析未发现上游依赖服务。",
+      "check_timeout": "该检查项超出 3 秒预检时间预算。",
+      "check_error": "因临时异常未能完成该项评估。"
+    },
+    "metricLabels": {
+      "findingCount": "告警数",
+      "criticalCount": "严重告警",
+      "highCount": "高危告警",
+      "mediumCount": "中危告警",
+      "statementCount": "语句数",
+      "estimatedRows": "预估行数",
+      "maxAffectedRows": "行数上限",
+      "fullTableScan": "全表扫描",
+      "liveCheckStatus": "实时评估",
+      "activeFreezeCount": "冻结窗口数",
+      "inMaintenanceWindow": "维护窗口内",
+      "maintenanceWindowName": "维护窗口",
+      "freezeWindowName": "冻结窗口",
+      "p1Count": "未恢复 P1",
+      "p2Count": "未恢复 P2",
+      "restrictedIncidentCount": "受限范围故障",
+      "replicationLagMs": "复制延迟 (ms)",
+      "blockedSessions": "阻塞会话",
+      "maxTrxAgeSec": "最长事务 (s)",
+      "snapshotAgeMin": "快照距今 (分)",
+      "healthStatus": "健康状态",
+      "conflictCount": "冲突数",
+      "restrictedConflictCount": "受限范围冲突",
+      "executionKeys": "执行单号",
+      "recentWriteRate": "近期写入/秒",
+      "peakWriteRate": "24h 峰值/秒",
+      "peakRatioPct": "峰值占比 (%)",
+      "peakHourUtc": "峰值时段 (UTC)",
+      "quietHourUtc": "低峰时段 (UTC)",
+      "tableCount": "涉及表数",
+      "tables": "目标表",
+      "impactedServiceCount": "受影响服务",
+      "upstreamServiceCount": "上游服务",
+      "prodImpactedCount": "生产受影响",
+      "restrictedImpactedCount": "受限范围服务",
+      "affectedOwnerCount": "受影响团队"
+    },
+    "metricValues": {
+      "yes": "是",
+      "no": "否",
+      "utcHour": "UTC {hour}:00"
+    },
+    "affectedOwners": {
+      "title": "受影响服务与团队负责人",
+      "empty": "未发现受影响的上游团队。",
+      "leadsLabel": "负责人",
+      "restrictedBadge": "另有 {count} 个受权限范围限制的受影响方",
+      "hopLabel": "第 {hop} 跳"
+    },
+    "history": {
+      "title": "预检留痕历史",
+      "empty": "暂无已保存的预检快照。",
+      "snapshotLabel": "快照 #{id}",
+      "liveLabel": "实时预检",
+      "viewingSnapshot": "正在查看历史快照 #{id}"
+    },
+    "rollout": {
+      "checkButton": "阶段预检",
+      "checking": "预检中...",
+      "summaryBadge": "{verdict} · {blocks} 阻断 / {warnings} 警告 / {unknowns} 未知",
+      "expandDetails": "展开明细",
+      "collapseDetails": "收起",
+      "targetColumn": "目标实例",
+      "verdictColumn": "结论",
+      "issuesColumn": "阻断 / 警告 / 未知"
+    }
+  },
+  "approvalWorkflows": {
+    "stepper": {
+      "title": "多级审批流程",
+      "stageFraction": "已完成 {completed}/{total} 级",
+      "autoApprovedBadge": "策略自动审批",
+      "currentStageBadge": "当前节点",
+      "statuses": {
+        "pending": "待审批",
+        "approved": "已通过",
+        "rejected": "已拒绝",
+        "skipped": "已跳过"
+      },
+      "approverKinds": {
+        "team_lead": "团队负责人",
+        "team_member": "团队成员",
+        "admin": "管理员"
+      },
+      "adminFallbackHint": "支持管理员兜底",
+      "distinctApproverHint": "须不同审批人",
+      "decidedBy": "审批人：{actor}",
+      "autoApprovedNote": "命中非生产低风险安全策略，已自动审批通过",
+      "owningTeamFallback": "归属团队",
+      "blockedReasons": {
+        "self_approval_forbidden": "申请人或方案作者不可审批自己的单据。",
+        "distinct_approver_required": "您已审批过前置节点，当前节点须由其他审批人处理。",
+        "not_stage_approver": "等待当前节点指定的审批人处理。",
+        "mfa_required": "审批生产环境单据前须完成 MFA 认证。",
+        "admin_required_for_critical_sql": "最终节点须由管理员确认严重 SQL 风险。",
+        "stage_not_pending": "当前没有待审批的流程节点。",
+        "fallback": "您当前无权审批该节点。"
+      }
+    },
+    "tab": {
+      "title": "审批流程策略",
+      "description": "按优先级配置 1–3 级串行审批链，覆盖变更申请、数据导出与查询访问申请。",
+      "newPolicy": "新建审批策略",
+      "filterAll": "全部工单类型",
+      "emptyTitle": "暂无审批流程策略",
+      "emptyDescription": "未命中任何策略时，ControlHub 将沿用默认的单级管理员审批流程。",
+      "deleteConfirmTitle": "删除审批策略",
+      "deleteConfirmDescription": "确定删除「{name}」？已在审批中的单据会保留已生成节点，后续新单据将不再匹配该策略。",
+      "deleteButton": "删除",
+      "cancelButton": "取消",
+      "editButton": "编辑",
+      "enabledBadge": "已启用",
+      "disabledBadge": "已停用",
+      "priorityBadge": "优先级 {priority}",
+      "autoApproveBadge": "自动审批",
+      "stagesSummary": "{count} 级审批",
+      "anyEnv": "全部环境",
+      "anyRisk": "任意风险",
+      "anyChangeType": "任意变更类型",
+      "criticalSqlBadge": "含严重 SQL",
+      "piiBadge": "涉及 PII",
+      "owningTeamLabel": "归属团队"
+    },
+    "ticketKinds": {
+      "change_request": "变更申请",
+      "data_export": "数据导出",
+      "query_access": "查询访问"
+    },
+    "tiers": {
+      "production": "生产环境",
+      "staging": "预发环境",
+      "development": "开发环境",
+      "test": "测试环境"
+    },
+    "riskLevels": {
+      "low": "低风险",
+      "medium": "中风险",
+      "high": "高风险",
+      "critical": "极高风险"
+    },
+    "changeTypes": {
+      "deployment": "应用发布",
+      "config": "配置变更",
+      "database_ddl": "数据库 DDL",
+      "database_dml": "数据库 DML",
+      "infrastructure": "基础设施",
+      "runbook": "运维手册",
+      "other": "其他"
+    },
+    "form": {
+      "createTitle": "新建审批流程策略",
+      "editTitle": "编辑审批流程策略",
+      "description": "策略按优先级升序匹配，首个命中的已启用策略将生效。",
+      "nameLabel": "策略名称",
+      "namePlaceholder": "例如：生产环境 DDL 两级审批",
+      "descLabel": "策略说明",
+      "descPlaceholder": "选填，说明该审批链的适用范围与背景...",
+      "ticketKindLabel": "工单类型",
+      "priorityLabel": "优先级（数值越小越先匹配）",
+      "enabledLabel": "启用该策略",
+      "envTierLabel": "环境层级",
+      "envTierAny": "任意环境层级",
+      "minRiskLabel": "最低风险等级",
+      "minRiskAny": "任意风险等级",
+      "changeTypeLabel": "变更类型",
+      "changeTypeAny": "任意变更类型",
+      "requireCriticalSqlLabel": "仅匹配包含严重 SQL 告警的变更",
+      "requirePiiLabel": "仅匹配涉及 PII / 脱敏列的工单",
+      "autoApproveLabel": "开启安全自动审批",
+      "autoApproveEnabledHint": "仅对人工发起的非生产低风险且无严重 SQL、无 PII、无冻结豁免的单据自动放行；下方节点保留为兜底审批链。",
+      "autoApproveDisabledReason": "安全边界限制：仅当明确指定非生产环境（预发/开发/测试）、低风险（变更类）、不含严重 SQL 且不涉及 PII 时，方可开启自动审批。",
+      "stagesTitle": "审批节点（1–3 级串行）",
+      "stagesHint": "各节点按顺序串行流转，每个节点均强制执行职责分离（SoD）。",
+      "addStage": "添加节点",
+      "removeStage": "移除",
+      "stageOrderTitle": "第 {order} 级",
+      "stageLabelField": "节点名称",
+      "stageLabelPlaceholder": "例如：团队负责人初审",
+      "approverKindField": "审批角色",
+      "approverTeamField": "审批团队",
+      "teamOwningDefault": "工单 / 资源归属团队",
+      "teamSelectRequired": "请选择审批团队...",
+      "allowAdminFallbackField": "允许管理员兜底审批",
+      "requireDistinctApproverField": "要求与前置节点不同审批人",
+      "submitCreate": "创建策略",
+      "submitUpdate": "保存修改",
+      "saving": "保存中...",
+      "cancel": "取消"
+    },
+    "validation": {
+      "nameRequired": "请填写策略名称（1–120 字符）。",
+      "priorityInvalid": "优先级必须为 1–10000 之间的整数。",
+      "stagesRange": "请配置 1 至 3 个审批节点。",
+      "stageLabelRequired": "请填写第 {order} 级节点名称。",
+      "teamRequired": "第 {order} 级选择了“团队成员”，请指定具体审批团队。"
+    },
+    "notices": {
+      "created": "审批流程策略已创建。",
+      "updated": "审批流程策略已更新。",
+      "deleted": "审批流程策略已删除。"
     }
   }
 }

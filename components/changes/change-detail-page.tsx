@@ -19,6 +19,7 @@ import { useLocale, useTranslations } from "use-intl";
 
 import ConsoleLoading from "@/app/(console)/loading";
 import NotFound from "@/app/not-found";
+import { ApprovalWorkflowStepper } from "@/components/approvals/approval-workflow-stepper";
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { PageHeader } from "@/components/blocks/page-header";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
@@ -348,7 +349,12 @@ export function ChangeDetailView() {
           <ChangeSqlReviewCard
             change={change}
             latestExecutionPlan={latestApprovalPlan}
+            canMutate={canMutate}
           />
+
+          {change.approvalWorkflow && change.status !== "pending_approval" ? (
+            <ApprovalWorkflowStepper workflow={change.approvalWorkflow} />
+          ) : null}
 
           {change.rollbackPlan ? (
             <div className="space-y-1 rounded-lg border border-border bg-card p-3.5 text-xs">
@@ -583,11 +589,17 @@ export function ChangeDetailView() {
                         "approved",
                       )
                     }
-                    onReject={(reason) =>
+                    onReject={(reason, expectedStageOrder) =>
                       void runAction(
                         change.id,
                         "reject",
-                        () => rejectChange(change.id, { reason }),
+                        () =>
+                          rejectChange(change.id, {
+                            reason,
+                            ...(expectedStageOrder
+                              ? { expectedStageOrder }
+                              : {}),
+                          }),
                         "rejected",
                       )
                     }

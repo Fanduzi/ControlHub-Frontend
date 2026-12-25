@@ -98,6 +98,13 @@ export function approveDataExport(
   if (request.totpCode && request.totpCode.trim().length > 0) {
     payload.totpCode = request.totpCode.trim();
   }
+  if (
+    typeof request.expectedStageOrder === "number" &&
+    Number.isInteger(request.expectedStageOrder) &&
+    request.expectedStageOrder > 0
+  ) {
+    payload.expectedStageOrder = request.expectedStageOrder;
+  }
   return apiClient<DataExportTicket>(`/data-exports/${id}/approve`, {
     method: "POST",
     body: JSON.stringify(payload),
@@ -111,6 +118,13 @@ export function rejectDataExport(
   const payload: Record<string, unknown> = {};
   if (request.note && request.note.trim().length > 0) {
     payload.note = request.note.trim();
+  }
+  if (
+    typeof request.expectedStageOrder === "number" &&
+    Number.isInteger(request.expectedStageOrder) &&
+    request.expectedStageOrder > 0
+  ) {
+    payload.expectedStageOrder = request.expectedStageOrder;
   }
   return apiClient<DataExportTicket>(`/data-exports/${id}/reject`, {
     method: "POST",

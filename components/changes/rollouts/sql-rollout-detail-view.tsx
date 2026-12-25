@@ -7,6 +7,9 @@ import {
   ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Copy,
   ExternalLink,
   GitBranch,
@@ -15,6 +18,7 @@ import {
   Play,
   RefreshCw,
   ShieldAlert,
+  ShieldCheck,
   XCircle,
 } from "lucide-react";
 import { useParams } from "react-router";
@@ -45,6 +49,7 @@ import { copyToClipboard } from "@/lib/clipboard";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
 import { ApiError } from "@/services/api-client";
+import { getRolloutStagePreflight } from "@/services/change-preflight";
 import { getChange } from "@/services/changes";
 import {
   approveSQLRolloutStage,
@@ -58,9 +63,22 @@ import {
 } from "@/services/v110-gitops-rollouts";
 import type { ChangeRequest, ChangeRequestStatus, ChangeRiskLevel } from "@/types/change";
 import type {
+  ChangePreflightStatus,
+  RolloutStagePreflightSummary,
+} from "@/types/change-preflight";
+import type {
   SQLRolloutRun,
   SQLRolloutStageView,
 } from "@/types/v110-gitops-rollouts";
+
+const ROLLOUT_PREFLIGHT_PILL_STYLE: Record<ChangePreflightStatus, string> = {
+  green:
+    "border-emerald-500/45 bg-emerald-500/12 text-emerald-800 dark:text-emerald-300",
+  yellow:
+    "border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-200",
+  red: "border-rose-500/50 bg-rose-500/15 text-rose-800 dark:text-rose-200",
+  gray: "border-border bg-muted/60 text-muted-foreground",
+};
 
 const ACTIVE_EXEC_STATUSES = new Set([
   "queued",
@@ -75,6 +93,7 @@ function stageStateKey(runId: number, stage: SQLRolloutStageView): string {
 
 export function SqlRolloutDetailView() {
   const t = useTranslations("sqlRollouts");
+  const tPreflight = useTranslations("changePreflight");
   const tChanges = useTranslations("changes");
   const tSqlModes = useTranslations("sqlExecution.modes");
   const tSqlStatuses = useTranslations("sqlExecution.statuses");
@@ -121,6 +140,15 @@ export function SqlRolloutDetailView() {
   const [freezeReasonByKey, setFreezeReasonByKey] = useState<
     Record<string, string>
   >({});
+  const [stagePreflightByOrdinal, setStagePreflightByOrdinal] = useState<
+    Record<number, RolloutStagePreflightSummary>
+  >({});
+  const [stagePreflightLoadingByOrdinal, setStagePreflightLoadingByOrdinal] =
+    useState<Record<number, boolean>>({});
+  const [stagePreflightErrorByOrdinal, setStagePreflightErrorByOrdinal] =
+    useState<Record<number, string | null>>({});
+  const [stagePreflightExpandedByOrdinal, setStagePreflightExpandedByOrdinal] =
+    useState<Record<number, boolean>>({});
 
   const mountedRef = useRef(true);
   const loadAttemptRef = useRef(0);
@@ -154,6 +182,10 @@ export function SqlRolloutDetailView() {
     setConfirmCanaryByKey({});
     setFreezeOverrideByKey({});
     setFreezeReasonByKey({});
+    setStagePreflightByOrdinal({});
+    setStagePreflightLoadingByOrdinal({});
+    setStagePreflightErrorByOrdinal({});
+    setStagePreflightExpandedByOrdinal({});
   }, [rolloutId]);
 
   const fetchRun = useCallback(async () => {
@@ -443,6 +475,50 @@ export function SqlRolloutDetailView() {
     if (!ok) return;
     setCopiedLink(true);
     window.setTimeout(() => setCopiedLink(false), 2500);
+  }
+
+  async function handleRunStagePreflight(stageOrdinal: number) {
+    if (!run || stagePreflightLoadingByOrdinal[stageOrdinal]) return;
+    const targetRunId = run.id;
+    setStagePreflightLoadingByOrdinal((prev) => ({
+      ...prev,
+      [stageOrdinal]: true,
+    }));
+    setStagePreflightErrorByOrdinal((prev) => ({
+      ...prev,
+      [stageOrdinal]: null,
+    }));
+    try {
+      const summary = await getRolloutStagePreflight(targetRunId, stageOrdinal);
+      if (!mountedRef.current || targetRunId !== rolloutId) return;
+      setStagePreflightByOrdinal((prev) => ({
+        ...prev,
+        [stageOrdinal]: summary,
+      }));
+      setStagePreflightExpandedByOrdinal((prev) => ({
+        ...prev,
+        [stageOrdinal]:
+          summary.verdict === "red" ||
+          summary.verdict === "yellow" ||
+          summary.timedOut,
+      }));
+    } catch (err: unknown) {
+      if (!mountedRef.current || targetRunId !== rolloutId) return;
+      setStagePreflightErrorByOrdinal((prev) => ({
+        ...prev,
+        [stageOrdinal]:
+          err instanceof ApiError
+            ? controlledErrorCopy(tErrors, err)
+            : tErrors("unavailable"),
+      }));
+    } finally {
+      if (mountedRef.current && targetRunId === rolloutId) {
+        setStagePreflightLoadingByOrdinal((prev) => ({
+          ...prev,
+          [stageOrdinal]: false,
+        }));
+      }
+    }
   }
 
   return (
@@ -790,17 +866,197 @@ export function SqlRolloutDetailView() {
                         <Badge variant="secondary">{t("canaryBadge")}</Badge>
                       ) : null}
                     </div>
-                    {stage.stagePlansDigestSha256 ? (
-                      <span
-                        data-testid={`rollout-stage-digest-${stage.stageOrdinal}`}
-                        className="font-mono text-xs text-muted-foreground"
-                        title={stage.stagePlansDigestSha256}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-testid={`rollout-stage-preflight-btn-${stage.stageOrdinal}`}
+                        disabled={Boolean(
+                          stagePreflightLoadingByOrdinal[stage.stageOrdinal],
+                        )}
+                        onClick={() =>
+                          void handleRunStagePreflight(stage.stageOrdinal)
+                        }
                       >
-                        {t("digestLabel")}:{" "}
-                        {stage.stagePlansDigestSha256.slice(0, 16)}…
-                      </span>
-                    ) : null}
+                        {stagePreflightLoadingByOrdinal[stage.stageOrdinal] ? (
+                          <Loader2
+                            className="mr-1 size-3 animate-spin"
+                            aria-hidden
+                          />
+                        ) : (
+                          <ShieldCheck className="mr-1 size-3" aria-hidden />
+                        )}
+                        {stagePreflightLoadingByOrdinal[stage.stageOrdinal]
+                          ? tPreflight("rollout.checking")
+                          : tPreflight("rollout.checkButton")}
+                      </Button>
+                      {stagePreflightByOrdinal[stage.stageOrdinal] ? (
+                        <>
+                          <Badge
+                            variant="outline"
+                            data-testid={`rollout-stage-preflight-badge-${stage.stageOrdinal}`}
+                            data-verdict={
+                              stagePreflightByOrdinal[stage.stageOrdinal]!
+                                .verdict
+                            }
+                            className={
+                              ROLLOUT_PREFLIGHT_PILL_STYLE[
+                                stagePreflightByOrdinal[stage.stageOrdinal]!
+                                  .verdict
+                              ]
+                            }
+                          >
+                            {tPreflight("rollout.summaryBadge", {
+                              verdict: tPreflight(
+                                `verdicts.${stagePreflightByOrdinal[stage.stageOrdinal]!.verdict}`,
+                              ),
+                              blocks:
+                                stagePreflightByOrdinal[stage.stageOrdinal]!
+                                  .hardBlockCount,
+                              warnings:
+                                stagePreflightByOrdinal[stage.stageOrdinal]!
+                                  .warningCount,
+                              unknowns:
+                                stagePreflightByOrdinal[stage.stageOrdinal]!
+                                  .unknownCount,
+                            })}
+                          </Badge>
+                          {stagePreflightByOrdinal[stage.stageOrdinal]!
+                            .timedOut ? (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 border-amber-500/45 bg-amber-500/12 text-[10px] text-amber-800 dark:text-amber-200"
+                            >
+                              <Clock className="size-2.5" aria-hidden />
+                              {tPreflight("timeoutBadge")}
+                            </Badge>
+                          ) : null}
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="ghost"
+                            data-testid={`rollout-stage-preflight-toggle-${stage.stageOrdinal}`}
+                            onClick={() =>
+                              setStagePreflightExpandedByOrdinal((prev) => ({
+                                ...prev,
+                                [stage.stageOrdinal]: !prev[stage.stageOrdinal],
+                              }))
+                            }
+                          >
+                            {stagePreflightExpandedByOrdinal[
+                              stage.stageOrdinal
+                            ] ? (
+                              <>
+                                {tPreflight("rollout.collapseDetails")}
+                                <ChevronUp
+                                  className="ml-0.5 size-3"
+                                  aria-hidden
+                                />
+                              </>
+                            ) : (
+                              <>
+                                {tPreflight("rollout.expandDetails")}
+                                <ChevronDown
+                                  className="ml-0.5 size-3"
+                                  aria-hidden
+                                />
+                              </>
+                            )}
+                          </Button>
+                        </>
+                      ) : null}
+                      {stage.stagePlansDigestSha256 ? (
+                        <span
+                          data-testid={`rollout-stage-digest-${stage.stageOrdinal}`}
+                          className="font-mono text-xs text-muted-foreground"
+                          title={stage.stagePlansDigestSha256}
+                        >
+                          {t("digestLabel")}:{" "}
+                          {stage.stagePlansDigestSha256.slice(0, 16)}…
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
+
+                  {stagePreflightErrorByOrdinal[stage.stageOrdinal] ? (
+                    <div
+                      role="alert"
+                      data-testid={`rollout-stage-preflight-error-${stage.stageOrdinal}`}
+                      className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                    >
+                      {stagePreflightErrorByOrdinal[stage.stageOrdinal]}
+                    </div>
+                  ) : null}
+
+                  {stagePreflightByOrdinal[stage.stageOrdinal] &&
+                  stagePreflightExpandedByOrdinal[stage.stageOrdinal] ? (
+                    <div
+                      data-testid={`rollout-stage-preflight-details-${stage.stageOrdinal}`}
+                      className="overflow-x-auto rounded-lg border border-border bg-muted/15"
+                    >
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-border bg-muted/40 text-muted-foreground">
+                          <tr>
+                            <th className="px-3 py-1.5 font-medium">
+                              {tPreflight("rollout.targetColumn")}
+                            </th>
+                            <th className="px-3 py-1.5 font-medium">
+                              {tPreflight("rollout.verdictColumn")}
+                            </th>
+                            <th className="px-3 py-1.5 font-medium">
+                              {tPreflight("rollout.issuesColumn")}
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border">
+                          {stagePreflightByOrdinal[
+                            stage.stageOrdinal
+                          ]!.targets.map((pt) => (
+                            <tr
+                              key={`${pt.changeRequestId}-${pt.targetOrdinal}`}
+                              data-testid={`rollout-stage-preflight-target-${stage.stageOrdinal}-${pt.targetOrdinal}`}
+                            >
+                              <td className="px-3 py-1.5 font-mono">
+                                <Link
+                                  href={`/changes/${pt.changeRequestId}`}
+                                  className="text-primary hover:underline"
+                                >
+                                  {pt.changeKey}
+                                </Link>{" "}
+                                ·{" "}
+                                {pt.targetDisplayName ||
+                                  `#${pt.targetResourceId}`}
+                              </td>
+                              <td className="px-3 py-1.5">
+                                <Badge
+                                  variant="outline"
+                                  className={
+                                    ROLLOUT_PREFLIGHT_PILL_STYLE[pt.verdict]
+                                  }
+                                >
+                                  {tPreflight(`verdicts.${pt.verdict}`)}
+                                </Badge>
+                              </td>
+                              <td className="px-3 py-1.5 tabular-nums text-muted-foreground">
+                                {tPreflight("counters.hardBlocks", {
+                                  count: pt.hardBlockCount,
+                                })}{" "}
+                                ·{" "}
+                                {tPreflight("counters.warnings", {
+                                  count: pt.warningCount,
+                                })}{" "}
+                                ·{" "}
+                                {tPreflight("counters.unknowns", {
+                                  count: pt.unknownCount,
+                                })}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : null}
 
                   <div className="overflow-x-auto rounded-lg border border-border">
                     <table className="w-full text-left text-xs">

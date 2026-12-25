@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "@/lib/link";
 import { useLocale, useTranslations } from "use-intl";
 import {
@@ -32,7 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { useAdminRole } from "@/lib/auth-role";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
-import { useSearchParams } from "@/lib/router";
+import { usePathname, useRouter, useSearchParams } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { ApiError } from "@/services/api-client";
 import {
@@ -48,6 +48,10 @@ import { ApprovalRequestRow } from "./query-approvals/approval-request-row";
 import { DecisionDialogForm } from "./query-approvals/decision-dialog-form";
 import type { ActiveDecision, ApprovalTab, QueueFilter } from "./query-approvals/types";
 
+const ApprovalWorkflowsTab = lazy(
+  () => import("./query-approvals/approval-workflows-tab"),
+);
+
 export type QueryApprovalsPageProps = {
   initialTargets?: readonly QueryAccessTargetOption[];
 };
@@ -59,13 +63,17 @@ export function QueryApprovalsPage({
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const router = useRouter();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const isAdmin = useAdminRole();
   const session = useOperatorSession();
   const currentUserId = session.identity?.userId;
   const currentUserEmail = session.identity?.email;
+  const isViewer = session.identity?.role === "viewer";
   const invalidatePendingApprovals = useInvalidatePendingApprovals();
 
+  const urlTabParam = searchParams.get("tab");
   const urlStatusParam = searchParams.get("status");
   const initialQueueFilter: QueueFilter =
     urlStatusParam === "pending" ||
@@ -75,6 +83,13 @@ export function QueryApprovalsPage({
       : "pending";
 
   const [selectedTab, setSelectedTab] = useState<ApprovalTab | null>(null);
+  const prevUrlTabRef = useRef<string | null>(urlTabParam);
+  useEffect(() => {
+    if (prevUrlTabRef.current !== urlTabParam) {
+      prevUrlTabRef.current = urlTabParam;
+      setSelectedTab(null);
+    }
+  }, [urlTabParam]);
   const [queueFilter, setQueueFilter] =
     useState<QueueFilter>(initialQueueFilter);
   const [mineStatusFilter, setMineStatusFilter] = useState<
@@ -114,7 +129,37 @@ export function QueryApprovalsPage({
     };
   }, []);
 
-  const activeTab: ApprovalTab = isAdmin ? (selectedTab ?? "queue") : "mine";
+  const activeTab: ApprovalTab = isAdmin
+    ? selectedTab === "queue" ||
+      selectedTab === "mine" ||
+      selectedTab === "workflows"
+      ? selectedTab
+      : urlTabParam === "queue" ||
+          urlTabParam === "mine" ||
+          urlTabParam === "workflows"
+        ? urlTabParam
+        : "queue"
+    : !isViewer && selectedTab === "approvable"
+      ? "approvable"
+      : !isViewer && selectedTab === null && urlTabParam === "approvable"
+        ? "approvable"
+        : "mine";
+
+  const handleSelectTab = (nextTab: ApprovalTab) => {
+    if (activeTab === nextTab) return;
+    setSelectedTab(nextTab);
+    if (nextTab !== "workflows") {
+      setRefreshing(true);
+    }
+    setNotice(null);
+    setActionError(null);
+    setLoadError(null);
+    const nextParams = new URLSearchParams(searchParams.toString());
+    nextParams.set("tab", nextTab);
+    prevUrlTabRef.current = nextTab;
+    const qs = nextParams.toString();
+    router.replace(qs ? `${pathname}?${qs}` : pathname);
+  };
 
   const fetchRequests = useCallback(
     (
@@ -123,6 +168,10 @@ export function QueryApprovalsPage({
       kind: "all" | QueryAccessRequestKind,
       mineStatus: "all" | "pending" | "active" | "expired" | "rejected",
     ) => {
+      if (tab === "workflows") {
+        setRefreshing(false);
+        return;
+      }
       listControllerRef.current?.abort();
       const controller = new AbortController();
       listControllerRef.current = controller;
@@ -134,11 +183,16 @@ export function QueryApprovalsPage({
               ...(filter !== "all" ? { status: filter } : {}),
               ...(kind !== "all" ? { kind } : {}),
             }
-          : {
-              scope: "mine" as const,
-              ...(mineStatus !== "all" ? { status: mineStatus } : {}),
-              ...(kind !== "all" ? { kind } : {}),
-            };
+          : tab === "approvable"
+            ? {
+                scope: "approvable" as const,
+                ...(kind !== "all" ? { kind } : {}),
+              }
+            : {
+                scope: "mine" as const,
+                ...(mineStatus !== "all" ? { status: mineStatus } : {}),
+                ...(kind !== "all" ? { kind } : {}),
+              };
 
       void listQueryAccessRequests(params, { signal: controller.signal }).then(
         (response) => {
@@ -233,6 +287,12 @@ export function QueryApprovalsPage({
   };
 
   const emptyStateCopy = (() => {
+    if (activeTab === "approvable") {
+      return {
+        title: t("empty.approvableTitle"),
+        description: t("empty.approvableDescription"),
+      };
+    }
     if (activeTab === "mine") {
       return {
         title: t("empty.mineTitle"),
@@ -360,14 +420,7 @@ export function QueryApprovalsPage({
                   role="tab"
                   aria-selected={activeTab === "queue"}
                   data-testid="query-approval-tab-queue"
-                  onClick={() => {
-                    if (activeTab === "queue") return;
-                    setSelectedTab("queue");
-                    setRefreshing(true);
-                    setNotice(null);
-                    setActionError(null);
-                    setLoadError(null);
-                  }}
+                  onClick={() => handleSelectTab("queue")}
                   className={cn(
                     "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                     activeTab === "queue"
@@ -382,14 +435,7 @@ export function QueryApprovalsPage({
                   role="tab"
                   aria-selected={activeTab === "mine"}
                   data-testid="query-approval-tab-mine"
-                  onClick={() => {
-                    if (activeTab === "mine") return;
-                    setSelectedTab("mine");
-                    setRefreshing(true);
-                    setNotice(null);
-                    setActionError(null);
-                    setLoadError(null);
-                  }}
+                  onClick={() => handleSelectTab("mine")}
                   className={cn(
                     "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
                     activeTab === "mine"
@@ -399,196 +445,269 @@ export function QueryApprovalsPage({
                 >
                   {t("tabs.mine")}
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "workflows"}
+                  data-testid="query-approval-tab-workflows"
+                  onClick={() => handleSelectTab("workflows")}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                    activeTab === "workflows"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {t("tabs.workflows")}
+                </button>
+              </div>
+            ) : !isViewer ? (
+              <div
+                role="tablist"
+                aria-label={t("title")}
+                className="inline-flex rounded-lg border border-border bg-muted/40 p-1"
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "mine"}
+                  data-testid="query-approval-tab-mine"
+                  onClick={() => handleSelectTab("mine")}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                    activeTab === "mine"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {t("tabs.mine")}
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === "approvable"}
+                  data-testid="query-approval-tab-approvable"
+                  onClick={() => handleSelectTab("approvable")}
+                  className={cn(
+                    "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                    activeTab === "approvable"
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {t("tabs.approvable")}
+                </button>
               </div>
             ) : (
               <div />
             )}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label={t("filters.kindLabel")}
-                data-testid="query-approval-filter-kind"
-                value={kindFilter}
-                onChange={(e) => {
-                  setKindFilter(e.target.value as "all" | QueryAccessRequestKind);
-                  setRefreshing(true);
-                  setActionError(null);
-                  setLoadError(null);
-                }}
-                className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
-              >
-                <option value="all">{t("filters.allKinds")}</option>
-                <option value="target_access">{t("kind.target_access")}</option>
-                <option value="export_exception">{t("kind.export_exception")}</option>
-                <option value="disclosure_reveal">{t("kind.disclosure_reveal")}</option>
-              </select>
+            {activeTab !== "workflows" ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  aria-label={t("filters.kindLabel")}
+                  data-testid="query-approval-filter-kind"
+                  value={kindFilter}
+                  onChange={(e) => {
+                    setKindFilter(e.target.value as "all" | QueryAccessRequestKind);
+                    setRefreshing(true);
+                    setActionError(null);
+                    setLoadError(null);
+                  }}
+                  className="h-8 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
+                >
+                  <option value="all">{t("filters.allKinds")}</option>
+                  <option value="target_access">{t("kind.target_access")}</option>
+                  <option value="export_exception">{t("kind.export_exception")}</option>
+                  <option value="disclosure_reveal">{t("kind.disclosure_reveal")}</option>
+                </select>
 
-              {activeTab === "queue" ? (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      {
-                        value: "pending",
-                        testId: "query-approval-filter-pending",
-                        label: t("filters.pending"),
-                      },
-                      {
-                        value: "active",
-                        testId: "query-approval-filter-active",
-                        label: t("filters.active"),
-                      },
-                      {
-                        value: "all",
-                        testId: "query-approval-filter-all",
-                        label: t("filters.all"),
-                      },
-                    ] as const
-                  ).map((filterOption) => (
-                    <Button
-                      key={filterOption.value}
-                      type="button"
-                      size="sm"
-                      variant={
-                        queueFilter === filterOption.value ? "default" : "outline"
-                      }
-                      aria-pressed={queueFilter === filterOption.value}
-                      data-testid={filterOption.testId}
-                      onClick={() => {
-                        if (queueFilter === filterOption.value) return;
-                        setQueueFilter(filterOption.value);
-                        setRefreshing(true);
-                        setActionError(null);
-                        setLoadError(null);
-                      }}
-                    >
-                      {filterOption.label}
-                    </Button>
-                  ))}
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {(
-                    [
-                      { value: "all", label: t("filters.all") },
-                      { value: "pending", label: t("filters.pending") },
-                      { value: "active", label: t("filters.active") },
-                      { value: "rejected", label: t("status.rejected") },
-                    ] as const
-                  ).map((filterOption) => (
-                    <Button
-                      key={filterOption.value}
-                      type="button"
-                      size="sm"
-                      variant={
-                        mineStatusFilter === filterOption.value
-                          ? "default"
-                          : "outline"
-                      }
-                      aria-pressed={mineStatusFilter === filterOption.value}
-                      data-testid={`query-approval-mine-filter-${filterOption.value}`}
-                      onClick={() => {
-                        if (mineStatusFilter === filterOption.value) return;
-                        setMineStatusFilter(filterOption.value);
-                        setRefreshing(true);
-                        setActionError(null);
-                        setLoadError(null);
-                      }}
-                    >
-                      {filterOption.label}
-                    </Button>
-                  ))}
-                </div>
-              )}
-            </div>
+                {activeTab === "queue" ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        {
+                          value: "pending",
+                          testId: "query-approval-filter-pending",
+                          label: t("filters.pending"),
+                        },
+                        {
+                          value: "active",
+                          testId: "query-approval-filter-active",
+                          label: t("filters.active"),
+                        },
+                        {
+                          value: "all",
+                          testId: "query-approval-filter-all",
+                          label: t("filters.all"),
+                        },
+                      ] as const
+                    ).map((filterOption) => (
+                      <Button
+                        key={filterOption.value}
+                        type="button"
+                        size="sm"
+                        variant={
+                          queueFilter === filterOption.value ? "default" : "outline"
+                        }
+                        aria-pressed={queueFilter === filterOption.value}
+                        data-testid={filterOption.testId}
+                        onClick={() => {
+                          if (queueFilter === filterOption.value) return;
+                          setQueueFilter(filterOption.value);
+                          setRefreshing(true);
+                          setActionError(null);
+                          setLoadError(null);
+                        }}
+                      >
+                        {filterOption.label}
+                      </Button>
+                    ))}
+                  </div>
+                ) : activeTab === "mine" ? (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {(
+                      [
+                        { value: "all", label: t("filters.all") },
+                        { value: "pending", label: t("filters.pending") },
+                        { value: "active", label: t("filters.active") },
+                        { value: "rejected", label: t("status.rejected") },
+                      ] as const
+                    ).map((filterOption) => (
+                      <Button
+                        key={filterOption.value}
+                        type="button"
+                        size="sm"
+                        variant={
+                          mineStatusFilter === filterOption.value
+                            ? "default"
+                            : "outline"
+                        }
+                        aria-pressed={mineStatusFilter === filterOption.value}
+                        data-testid={`query-approval-mine-filter-${filterOption.value}`}
+                        onClick={() => {
+                          if (mineStatusFilter === filterOption.value) return;
+                          setMineStatusFilter(filterOption.value);
+                          setRefreshing(true);
+                          setActionError(null);
+                          setLoadError(null);
+                        }}
+                      >
+                        {filterOption.label}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
-          {notice ? (
-            <div
-              role="status"
-              className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300"
+          {activeTab === "workflows" && isAdmin ? (
+            <Suspense
+              fallback={
+                <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+                  <Skeleton className="h-6 w-48" />
+                  <Skeleton className="h-24 w-full" />
+                </div>
+              }
             >
-              <CheckCircle2 className="size-4 shrink-0" aria-hidden />
-              <span>{notice}</span>
-            </div>
-          ) : null}
-
-          {actionError ? (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-            >
-              <AlertCircle className="size-4 shrink-0" aria-hidden />
-              <span>{actionError}</span>
-            </div>
-          ) : null}
-
-          <DetailPanel
-            title={
-              activeTab === "queue"
-                ? t("panel.queueTitle")
-                : t("panel.mineTitle")
-            }
-            description={
-              activeTab === "queue"
-                ? t("panel.queueDescription")
-                : t("panel.mineDescription")
-            }
-          >
-            {loadError ? (
-              <div
-                role="alert"
-                className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
-              >
-                <span className="flex items-center gap-2">
-                  <AlertCircle className="size-4 shrink-0" aria-hidden />
-                  {loadError}
-                </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setLoadError(null);
-                    setRefreshing(true);
-                    invalidatePendingApprovals();
-                    fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
-                  }}
+              <ApprovalWorkflowsTab />
+            </Suspense>
+          ) : (
+            <>
+              {notice ? (
+                <div
+                  role="status"
+                  className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-800 dark:text-emerald-300"
                 >
-                  {t("retry")}
-                </Button>
-              </div>
-            ) : items === null ? (
-              <div className="space-y-3" aria-busy="true">
-                <Skeleton className="h-24 w-full" />
-                <Skeleton className="h-24 w-full" />
-              </div>
-            ) : !items || items.length === 0 ? (
-              <EmptyState
-                title={emptyStateCopy.title}
-                description={emptyStateCopy.description}
-              />
-            ) : (
-              <ul className="divide-y divide-border">
-                {items.map((req) => (
-                  <ApprovalRequestRow
-                    key={req.id}
-                    request={req}
-                    isAdmin={isAdmin}
-                    currentUserId={currentUserId}
-                    currentUserEmail={currentUserEmail}
-                    activeTab={activeTab}
-                    locale={locale}
-                    cancelingId={cancelingId}
-                    onStartDecision={(decision) => {
-                      setActionError(null);
-                      setActiveDecision(decision);
-                    }}
-                    onCancelRequest={(request) => void handleCancelRequest(request)}
+                  <CheckCircle2 className="size-4 shrink-0" aria-hidden />
+                  <span>{notice}</span>
+                </div>
+              ) : null}
+
+              {actionError ? (
+                <div
+                  role="alert"
+                  className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                >
+                  <AlertCircle className="size-4 shrink-0" aria-hidden />
+                  <span>{actionError}</span>
+                </div>
+              ) : null}
+
+              <DetailPanel
+                title={
+                  activeTab === "queue"
+                    ? t("panel.queueTitle")
+                    : activeTab === "approvable"
+                      ? t("panel.approvableTitle")
+                      : t("panel.mineTitle")
+                }
+                description={
+                  activeTab === "queue"
+                    ? t("panel.queueDescription")
+                    : activeTab === "approvable"
+                      ? t("panel.approvableDescription")
+                      : t("panel.mineDescription")
+                }
+              >
+                {loadError ? (
+                  <div
+                    role="alert"
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+                  >
+                    <span className="flex items-center gap-2">
+                      <AlertCircle className="size-4 shrink-0" aria-hidden />
+                      {loadError}
+                    </span>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setLoadError(null);
+                        setRefreshing(true);
+                        invalidatePendingApprovals();
+                        fetchRequests(activeTab, queueFilter, kindFilter, mineStatusFilter);
+                      }}
+                    >
+                      {t("retry")}
+                    </Button>
+                  </div>
+                ) : items === null ? (
+                  <div className="space-y-3" aria-busy="true">
+                    <Skeleton className="h-24 w-full" />
+                    <Skeleton className="h-24 w-full" />
+                  </div>
+                ) : !items || items.length === 0 ? (
+                  <EmptyState
+                    title={emptyStateCopy.title}
+                    description={emptyStateCopy.description}
                   />
-                ))}
-              </ul>
-            )}
-          </DetailPanel>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {items.map((req) => (
+                      <ApprovalRequestRow
+                        key={req.id}
+                        request={req}
+                        isAdmin={isAdmin}
+                        currentUserId={currentUserId}
+                        currentUserEmail={currentUserEmail}
+                        activeTab={activeTab}
+                        locale={locale}
+                        cancelingId={cancelingId}
+                        onStartDecision={(decision) => {
+                          setActionError(null);
+                          setActiveDecision(decision);
+                        }}
+                        onCancelRequest={(request) => void handleCancelRequest(request)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </DetailPanel>
+            </>
+          )}
         </div>
       )}
 

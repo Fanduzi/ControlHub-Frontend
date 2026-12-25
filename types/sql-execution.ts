@@ -466,6 +466,13 @@ export type ChangeSQLExecutionAdmitRequest = {
   freezeOverrideReason?: string;
 };
 
+export type ChangeSQLExecutionScheduleRequest = {
+  scheduledExecuteAt: string;
+  scheduledWindowId?: number | null;
+  expectedPlanSha256: string;
+  totpCode?: string;
+};
+
 export type ChangeSQLExecutionReconcileRequest = {
   finalOutcome: SQLExecReconcileOutcome;
   note: string;

@@ -13,6 +13,10 @@ import {
   XCircle,
 } from "lucide-react";
 
+import {
+  ApprovalWorkflowStepper,
+  localizeWorkflowBlockedReason,
+} from "@/components/approvals/approval-workflow-stepper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -98,6 +102,7 @@ export function DataExportDetailDrawer({
   onMutated,
 }: DataExportDetailDrawerProps) {
   const t = useTranslations("dataExports");
+  const tWorkflow = useTranslations("approvalWorkflows.stepper");
   const tErrors = useTranslations("errors");
 
   const [decisionNote, setDecisionNote] = useState("");
@@ -158,15 +163,22 @@ export function DataExportDetailDrawer({
     };
   }, []);
 
+  const workflow = ticket?.approvalWorkflow ?? null;
+  const hasWorkflowStages = Boolean(workflow && workflow.steps.length > 0);
+  const stageEligible = hasWorkflowStages
+    ? Boolean(workflow?.canApproveCurrentStage) && ticket?.canApprove !== false
+    : Boolean(ticket?.canApprove);
   const showReviewSection =
-    ticket !== null && ticket.status === "pending_approval" && isAdmin;
+    ticket !== null &&
+    ticket.status === "pending_approval" &&
+    (isAdmin || Boolean(workflow?.canApproveCurrentStage) || Boolean(ticket.canApprove));
   const fullStatementLoaded =
     detailReady &&
     ticket !== null &&
     typeof ticket.statement === "string" &&
     ticket.statement.length > 0;
   // Backend forbids self-review (both approve AND reject) and requires full SQL inspection.
-  const canReviewNow = Boolean(fullStatementLoaded && ticket?.canApprove);
+  const canReviewNow = Boolean(fullStatementLoaded && stageEligible);
   const needsStepUpTotp = Boolean(ticket?.requiresStepUpTotp || stepUpPrompted);
   const canCancel = Boolean(ticket?.canCancel);
   const canDownload = Boolean(ticket?.canDownload);
@@ -661,20 +673,22 @@ export function DataExportDetailDrawer({
                 </div>
               ) : null}
 
+              {workflow ? <ApprovalWorkflowStepper workflow={workflow} /> : null}
+
               {showReviewSection ? (
                 <div className="space-y-3 rounded-lg border border-border bg-muted/15 p-4">
                   <div className="space-y-1">
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-foreground">
                       {t("detail.reviewSectionTitle")}
                     </h3>
-                    {ticket.canApprove ? (
+                    {stageEligible ? (
                       <p className="text-xs text-muted-foreground">
                         {t("detail.reviewSectionHint")}
                       </p>
                     ) : null}
                   </div>
 
-                  {!ticket.canApprove ? (
+                  {!stageEligible ? (
                     <div
                       data-testid="detail-export-sod-notice"
                       className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200"
@@ -683,7 +697,16 @@ export function DataExportDetailDrawer({
                         className="mt-0.5 size-4 shrink-0"
                         aria-hidden
                       />
-                      <span>{t("detail.sodSelfApproveHint")}</span>
+                      <span>
+                        {hasWorkflowStages && workflow?.cannotApproveReason
+                          ? localizeWorkflowBlockedReason(
+                              tWorkflow,
+                              workflow.cannotApproveReason,
+                            )
+                          : hasWorkflowStages
+                            ? t("detail.workflowStageNotEligibleHint")
+                            : t("detail.sodSelfApproveHint")}
+                      </span>
                     </div>
                   ) : null}
 
@@ -704,7 +727,7 @@ export function DataExportDetailDrawer({
                     />
                   </div>
 
-                  {needsStepUpTotp && ticket.canApprove ? (
+                  {needsStepUpTotp && stageEligible ? (
                     <div className="space-y-1.5">
                       <label
                         htmlFor="data-export-totp-code"
@@ -748,6 +771,12 @@ export function DataExportDetailDrawer({
                               ...(totpCode.trim()
                                 ? { totpCode: totpCode.trim() }
                                 : {}),
+                              ...(workflow?.currentStageOrder
+                                ? {
+                                    expectedStageOrder:
+                                      workflow.currentStageOrder,
+                                  }
+                                : {}),
                             }),
                           (updated) =>
                             t("detail.approvedSuccess", { id: updated.id }),
@@ -770,12 +799,17 @@ export function DataExportDetailDrawer({
                         void runAction(
                           "reject",
                           () =>
-                            rejectDataExport(
-                              ticket.id,
-                              decisionNote.trim()
+                            rejectDataExport(ticket.id, {
+                              ...(decisionNote.trim()
                                 ? { note: decisionNote.trim() }
-                                : {},
-                            ),
+                                : {}),
+                              ...(workflow?.currentStageOrder
+                                ? {
+                                    expectedStageOrder:
+                                      workflow.currentStageOrder,
+                                  }
+                                : {}),
+                            }),
                           (updated) =>
                             t("detail.rejectedSuccess", { id: updated.id }),
                         )
