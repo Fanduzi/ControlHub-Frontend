@@ -1160,7 +1160,7 @@ describe("v1.8.0 /databases/:id/diagnostics workspace", () => {
       route: "/databases/10/diagnostics",
     });
 
-    await user.click(await screen.findByTestId("db-diag-tab-pgMaintenance"));
+    await user.click(await screen.findByTestId("db-diag-tab-maintenance"));
     await user.click(
       await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
     );
@@ -1252,7 +1252,7 @@ describe("v1.8.0 /databases/:id/diagnostics workspace", () => {
 
     renderWorkspace({ route: "/databases/10/diagnostics" });
 
-    await user.click(await screen.findByTestId("db-diag-tab-pgMaintenance"));
+    await user.click(await screen.findByTestId("db-diag-tab-maintenance"));
     await user.click(
       await screen.findByTestId("pg-advisor-idle-terminate-btn-48210"),
     );

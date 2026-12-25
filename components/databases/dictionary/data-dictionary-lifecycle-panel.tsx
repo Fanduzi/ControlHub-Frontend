@@ -625,6 +625,7 @@ export function DataDictionaryLifecyclePanel({
   engine = "",
 }: DataDictionaryLifecyclePanelProps) {
   const t = useTranslations("dataDictionary.lifecycle");
+  const tModes = useTranslations("sqlExecution.modes");
   const tErrors = useTranslations("errors");
   const localeValue = useLocale();
   const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
@@ -1044,6 +1045,36 @@ export function DataDictionaryLifecyclePanel({
   const localizedCapabilityReason = data
     ? resolveLifecycleCapabilityReason(data.capabilityReason, t)
     : null;
+  const effectiveEngine = (data?.engine || engine || "").trim();
+  const maintenanceHref = useMemo(() => {
+    if (!Number.isSafeInteger(resourceId) || resourceId <= 0) return null;
+    if (isPostgresDiagEngine(effectiveEngine)) {
+      return `/databases/${resourceId}/diagnostics?tab=maintenance`;
+    }
+    const params = new URLSearchParams();
+    params.set("tab", "maintenance");
+    params.set("action", "archive");
+    if (queryDatabase) {
+      params.set("database", queryDatabase);
+    }
+    if (table.trim()) {
+      params.set("table", table.trim());
+    }
+    return `/databases/${resourceId}/diagnostics?${params.toString()}`;
+  }, [resourceId, effectiveEngine, queryDatabase, table]);
+
+  function detectMaintenanceMode(
+    ev: DBTableLifecycleEvent,
+  ): "throttled_archive" | "ghost_orphan_cleanup" | "pg_repack" | null {
+    if (ev.eventType !== "maintenance_execution") return null;
+    const haystack = `${ev.title} ${ev.summary}`;
+    if (/\bthrottled_archive\b/i.test(haystack)) return "throttled_archive";
+    if (/\bghost_orphan_cleanup\b/i.test(haystack)) {
+      return "ghost_orphan_cleanup";
+    }
+    if (/\bpg_repack\b/i.test(haystack)) return "pg_repack";
+    return null;
+  }
 
   return (
     <div
@@ -1081,21 +1112,35 @@ export function DataDictionaryLifecyclePanel({
           })}
         </div>
 
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          className="h-7 px-2.5 text-xs"
-          data-testid="lifecycle-refresh-btn"
-          disabled={refreshing}
-          onClick={() => void handleRefresh()}
-        >
-          <RefreshCw
-            className={cn("mr-1 size-3", isBusy && "animate-spin")}
-            aria-hidden
-          />
-          {refreshing ? t("refreshing") : t("refresh")}
-        </Button>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {maintenanceHref ? (
+            <Link
+              href={maintenanceHref}
+              data-testid="lifecycle-maintenance-cta"
+              className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
+            >
+              <Wrench className="size-3" aria-hidden />
+              {isPostgresDiagEngine(effectiveEngine)
+                ? t("openMaintenancePg")
+                : t("openMaintenanceArchive")}
+            </Link>
+          ) : null}
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 px-2.5 text-xs"
+            data-testid="lifecycle-refresh-btn"
+            disabled={refreshing}
+            onClick={() => void handleRefresh()}
+          >
+            <RefreshCw
+              className={cn("mr-1 size-3", isBusy && "animate-spin")}
+              aria-hidden
+            />
+            {refreshing ? t("refreshing") : t("refresh")}
+          </Button>
+        </div>
       </div>
 
       {lifecycleQuery.isError || refreshError ? (
@@ -1417,6 +1462,13 @@ export function DataDictionaryLifecyclePanel({
                     data.engine || engine,
                     t,
                   );
+                  const maintenanceMode = detectMaintenanceMode(ev);
+                  const maintenanceModeTone =
+                    maintenanceMode === "throttled_archive"
+                      ? "border-purple-500/45 bg-purple-500/12 text-purple-800 dark:text-purple-300"
+                      : maintenanceMode === "ghost_orphan_cleanup"
+                        ? "border-rose-500/45 bg-rose-500/12 text-rose-800 dark:text-rose-300"
+                        : "border-cyan-500/45 bg-cyan-500/12 text-cyan-800 dark:text-cyan-300";
 
                   return (
                     <li
@@ -1437,6 +1489,21 @@ export function DataDictionaryLifecyclePanel({
                             <EventIcon type={ev.eventType} />
                             {t(`events.types.${ev.eventType}`)}
                           </Badge>
+                          {maintenanceMode ? (
+                            <Badge
+                              variant="outline"
+                              data-testid={`lifecycle-event-mode-badge-${ev.id}`}
+                              data-exec-mode={maintenanceMode}
+                              className={cn(
+                                "font-mono text-[10px]",
+                                maintenanceModeTone,
+                              )}
+                            >
+                              {tModes.has(maintenanceMode)
+                                ? tModes(maintenanceMode)
+                                : maintenanceMode}
+                            </Badge>
+                          ) : null}
                           <Badge variant="outline" className="text-[10px]">
                             {localizedStatus}
                           </Badge>

@@ -31,6 +31,8 @@ import {
   type ChangeSQLExecutionPlan,
   type ChangeSQLExecutionPlanCreateRequest,
   type ScopedDBExecCredential,
+  type SQLExecArchiveAction,
+  type SQLExecGhostOrphanTableRef,
   type SQLExecLagCheckMode,
   type SQLExecMode,
 } from "@/types/sql-execution";
@@ -221,6 +223,28 @@ export function SqlExecPlanCard({
   const [repackJobs, setRepackJobs] = useState("1");
   const [repackOnlyIndexes, setRepackOnlyIndexes] = useState(false);
 
+  const [archiveAction, setArchiveAction] =
+    useState<SQLExecArchiveAction>("copy_then_delete");
+  const [archiveTableName, setArchiveTableName] = useState("");
+  const [archiveTargetTable, setArchiveTargetTable] = useState("");
+  const [archiveWherePredicate, setArchiveWherePredicate] = useState("");
+  const [archiveMinBatchSize, setArchiveMinBatchSize] = useState("50");
+  const [archiveMaxBatchSize, setArchiveMaxBatchSize] = useState("2000");
+  const [archiveTargetLatencyMs, setArchiveTargetLatencyMs] = useState("250");
+  const [archiveMaxThreadsRunning, setArchiveMaxThreadsRunning] =
+    useState("40");
+
+  const [ghostTables, setGhostTables] = useState<SQLExecGhostOrphanTableRef[]>(
+    [],
+  );
+  const [ghostNewDb, setGhostNewDb] = useState("");
+  const [ghostNewTable, setGhostNewTable] = useState("");
+  const [ghostMinCooldownHours, setGhostMinCooldownHours] = useState("24");
+  const [ghostDrainLargeTables, setGhostDrainLargeTables] = useState(true);
+  const [ghostDrainBatchSize, setGhostDrainBatchSize] = useState("2000");
+  const [ghostDrainSleepMs, setGhostDrainSleepMs] = useState("100");
+  const draftCredentialIdRef = useRef<number | null>(null);
+
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<{
     summary: string;
@@ -254,6 +278,22 @@ export function SqlExecPlanCard({
       setRepackWaitTimeoutSec("60");
       setRepackJobs("1");
       setRepackOnlyIndexes(false);
+      setArchiveAction("copy_then_delete");
+      setArchiveTableName("");
+      setArchiveTargetTable("");
+      setArchiveWherePredicate("");
+      setArchiveMinBatchSize("50");
+      setArchiveMaxBatchSize("2000");
+      setArchiveTargetLatencyMs("250");
+      setArchiveMaxThreadsRunning("40");
+      setGhostTables([]);
+      setGhostNewDb("");
+      setGhostNewTable("");
+      setGhostMinCooldownHours("24");
+      setGhostDrainLargeTables(true);
+      setGhostDrainBatchSize("2000");
+      setGhostDrainSleepMs("100");
+      draftCredentialIdRef.current = null;
     }
     return () => {
       compileGenRef.current += 1;
@@ -286,7 +326,12 @@ export function SqlExecPlanCard({
       userTouchedModeRef.current = false;
       draftDatabaseRef.current = null;
       draftRequiresExplicitDbRef.current = false;
+      draftCredentialIdRef.current = null;
       setRepackTarget("");
+      setArchiveTableName("");
+      setArchiveTargetTable("");
+      setArchiveWherePredicate("");
+      setGhostTables([]);
     }
     consumedPlanDraftKeyRef.current = draftKey;
     const pending = consumePendingSqlExecPlanDraft(change.id, operatorScope);
@@ -296,16 +341,52 @@ export function SqlExecPlanCard({
     if (pending.repackTarget) {
       setRepackTarget(pending.repackTarget);
     }
-    if (pending.database) {
-      draftDatabaseRef.current = pending.database;
+    if (pending.archiveDraft) {
+      setArchiveAction(pending.archiveDraft.archiveAction);
+      setArchiveTableName(pending.archiveDraft.tableName);
+      setArchiveTargetTable(pending.archiveDraft.archiveTargetTable ?? "");
+      setArchiveWherePredicate(pending.archiveDraft.wherePredicate);
+      if (pending.archiveDraft.recommendedBatchSize !== undefined) {
+        setBatchSize(String(pending.archiveDraft.recommendedBatchSize));
+      }
+      if (pending.archiveDraft.recommendedSleepMs !== undefined) {
+        setSleepMs(String(pending.archiveDraft.recommendedSleepMs));
+      }
+      if (pending.archiveDraft.execCredentialId !== undefined) {
+        draftCredentialIdRef.current = pending.archiveDraft.execCredentialId;
+      }
+    }
+    if (pending.ghostCleanupDraft) {
+      setGhostTables(pending.ghostCleanupDraft.tables);
+      if (pending.ghostCleanupDraft.minCooldownHours !== undefined) {
+        setGhostMinCooldownHours(
+          String(pending.ghostCleanupDraft.minCooldownHours),
+        );
+      }
+      if (pending.ghostCleanupDraft.drainLargeTables !== undefined) {
+        setGhostDrainLargeTables(pending.ghostCleanupDraft.drainLargeTables);
+      }
+      if (pending.ghostCleanupDraft.drainBatchSize !== undefined) {
+        setGhostDrainBatchSize(
+          String(pending.ghostCleanupDraft.drainBatchSize),
+        );
+      }
+      if (pending.ghostCleanupDraft.drainSleepMs !== undefined) {
+        setGhostDrainSleepMs(String(pending.ghostCleanupDraft.drainSleepMs));
+      }
+    }
+    const pendingDb =
+      pending.database || pending.ghostCleanupDraft?.tables[0]?.databaseName;
+    if (pendingDb) {
+      draftDatabaseRef.current = pendingDb;
       draftRequiresExplicitDbRef.current = false;
       if (!userTouchedDbRef.current) {
         const draftDbAllowed =
           !selectedCred ||
           selectedCred.allowedDatabases.length === 0 ||
-          selectedCred.allowedDatabases.includes(pending.database);
+          selectedCred.allowedDatabases.includes(pendingDb);
         if (draftDbAllowed) {
-          setDatabaseName(pending.database);
+          setDatabaseName(pendingDb);
         } else {
           draftRequiresExplicitDbRef.current = true;
           setDatabaseName("");
@@ -372,7 +453,17 @@ export function SqlExecPlanCard({
     if (!isDraft || credentialId !== "" || matchingCredentials.length === 0) {
       return;
     }
-    const first = matchingCredentials[0]!;
+    const preferredByDraftId =
+      draftCredentialIdRef.current !== null
+        ? matchingCredentials.find(
+            (c) => c.id === draftCredentialIdRef.current,
+          )
+        : undefined;
+    const preferredByMode = userTouchedModeRef.current
+      ? matchingCredentials.find((c) => c.allowedModes.includes(executionMode))
+      : undefined;
+    const first =
+      preferredByDraftId ?? preferredByMode ?? matchingCredentials[0]!;
     setCredentialId(String(first.id));
     const compatible = getCompatibleModesForEngine(first.engine);
     const allowedModes = first.allowedModes.filter((m) =>
@@ -496,9 +587,13 @@ export function SqlExecPlanCard({
     effectiveExecutionMode === "pg_safe_ddl" ||
     effectiveExecutionMode === "pg_repack";
   const showDmlBounds = isDmlExecutionMode(effectiveExecutionMode);
+  const showArchiveOptions = effectiveExecutionMode === "throttled_archive";
+  const showGhostCleanupOptions =
+    effectiveExecutionMode === "ghost_orphan_cleanup";
   const showThrottleBounds =
     effectiveExecutionMode === "dml_batched" ||
-    effectiveExecutionMode === "mysql_ghost";
+    effectiveExecutionMode === "mysql_ghost" ||
+    showArchiveOptions;
   const showGhostOptions = effectiveExecutionMode === "mysql_ghost";
   const showPgDdlOptions = effectiveExecutionMode === "pg_safe_ddl";
   const showPgRepackOptions = effectiveExecutionMode === "pg_repack";
@@ -524,6 +619,9 @@ export function SqlExecPlanCard({
     }
     const trimmedInlineSql = inlineSql.trim();
     const trimmedRepackTarget = repackTarget.trim();
+    const trimmedArchiveTable = archiveTableName.trim();
+    const trimmedArchiveTarget = archiveTargetTable.trim();
+    const trimmedArchiveWhere = archiveWherePredicate.trim();
     if (showPgRepackOptions) {
       if (!trimmedRepackTarget && !latestPrecheck && !trimmedInlineSql) {
         setFormError({ summary: t("validation.repackTargetRequired") });
@@ -538,6 +636,68 @@ export function SqlExecPlanCard({
       if (parsedJobs === undefined || parsedJobs < 1 || parsedJobs > 4) {
         setFormError({ summary: t("validation.repackJobsRange") });
         return;
+      }
+    } else if (showArchiveOptions) {
+      if (!trimmedArchiveTable) {
+        setFormError({ summary: t("validation.archiveTableRequired") });
+        return;
+      }
+      if (!trimmedArchiveWhere) {
+        setFormError({ summary: t("validation.archiveWhereRequired") });
+        return;
+      }
+      if (archiveAction === "copy_then_delete" && !trimmedArchiveTarget) {
+        setFormError({ summary: t("validation.archiveTargetRequired") });
+        return;
+      }
+      const minB = parseOptionalInt(archiveMinBatchSize);
+      const maxB = parseOptionalInt(archiveMaxBatchSize);
+      const latMs = parseOptionalInt(archiveTargetLatencyMs);
+      const maxThr = parseOptionalInt(archiveMaxThreadsRunning);
+      if (minB === undefined || minB < 10 || minB > 5000) {
+        setFormError({ summary: t("validation.archiveMinBatchRange") });
+        return;
+      }
+      if (maxB === undefined || maxB < minB || maxB > 10000) {
+        setFormError({ summary: t("validation.archiveMaxBatchRange") });
+        return;
+      }
+      if (latMs === undefined || latMs < 50 || latMs > 10000) {
+        setFormError({ summary: t("validation.archiveTargetLatencyRange") });
+        return;
+      }
+      if (maxThr === undefined || maxThr < 5 || maxThr > 500) {
+        setFormError({ summary: t("validation.archiveMaxThreadsRange") });
+        return;
+      }
+    } else if (showGhostCleanupOptions) {
+      if (ghostTables.length === 0 || ghostTables.length > 20) {
+        setFormError({ summary: t("validation.ghostTablesRequired") });
+        return;
+      }
+      const orphanRe = /^_(.+)_(gho|ghc|del)$/;
+      for (const tbl of ghostTables) {
+        if (!tbl.databaseName.trim() || !orphanRe.test(tbl.tableName.trim())) {
+          setFormError({ summary: t("validation.ghostTablePattern") });
+          return;
+        }
+      }
+      const cd = parseOptionalInt(ghostMinCooldownHours);
+      if (cd === undefined || cd < 24 || cd > 720) {
+        setFormError({ summary: t("validation.ghostCooldownRange") });
+        return;
+      }
+      if (ghostDrainLargeTables) {
+        const dbatch = parseOptionalInt(ghostDrainBatchSize);
+        const dsleep = parseOptionalInt(ghostDrainSleepMs);
+        if (dbatch === undefined || dbatch < 100 || dbatch > 10000) {
+          setFormError({ summary: t("validation.ghostDrainBatchRange") });
+          return;
+        }
+        if (dsleep === undefined || dsleep < 0 || dsleep > 5000) {
+          setFormError({ summary: t("validation.ghostDrainSleepRange") });
+          return;
+        }
       }
     } else if (!latestPrecheck && !trimmedInlineSql) {
       setFormError({ summary: t("validation.sqlOrPrecheckRequired") });
@@ -566,17 +726,49 @@ export function SqlExecPlanCard({
       executionMode: effectiveExecutionMode,
       ...(latestPrecheck
         ? { precheckId: latestPrecheck.id }
-        : { sql: effectiveInlineSql }),
+        : effectiveInlineSql
+          ? { sql: effectiveInlineSql }
+          : {}),
       ...(showSchemaField && schemaName.trim()
         ? { schemaName: schemaName.trim() }
         : {}),
     };
 
-    if (!showPgRepackOptions) {
+    if (!showPgRepackOptions && !showGhostCleanupOptions) {
       const parsedTimeout = parseOptionalInt(statementTimeoutSec);
       if (parsedTimeout !== undefined) {
         payload.statementTimeoutSec = parsedTimeout;
       }
+    }
+    if (showArchiveOptions) {
+      payload.archiveOptions = {
+        archiveAction,
+        ...(archiveAction === "copy_then_delete"
+          ? { archiveTargetTable: trimmedArchiveTarget }
+          : {}),
+        tableName: trimmedArchiveTable,
+        wherePredicate: trimmedArchiveWhere,
+        minBatchSize: parseOptionalInt(archiveMinBatchSize),
+        maxBatchSize: parseOptionalInt(archiveMaxBatchSize),
+        targetBatchLatencyMs: parseOptionalInt(archiveTargetLatencyMs),
+        maxThreadsRunning: parseOptionalInt(archiveMaxThreadsRunning),
+      };
+    }
+    if (showGhostCleanupOptions) {
+      payload.ghostOrphanCleanupOptions = {
+        tables: ghostTables.map((item) => ({
+          databaseName: item.databaseName.trim(),
+          tableName: item.tableName.trim(),
+        })),
+        minCooldownHours: parseOptionalInt(ghostMinCooldownHours) ?? 24,
+        drainLargeTables: ghostDrainLargeTables,
+        ...(ghostDrainLargeTables
+          ? {
+              drainBatchSize: parseOptionalInt(ghostDrainBatchSize) ?? 2000,
+              drainSleepMs: parseOptionalInt(ghostDrainSleepMs) ?? 100,
+            }
+          : {}),
+      };
     }
     if (showPgRepackOptions) {
       const parsedWait = parseOptionalInt(repackWaitTimeoutSec);
@@ -960,7 +1152,7 @@ export function SqlExecPlanCard({
             </label>
           ) : null}
 
-          {!latestPrecheck ? (
+          {!latestPrecheck && !showArchiveOptions && !showGhostCleanupOptions ? (
             <label className="block space-y-1 text-xs">
               <span className="font-medium text-foreground">
                 {t("inlineSqlLabel")}
@@ -985,6 +1177,8 @@ export function SqlExecPlanCard({
             showPgDdlOptions={showPgDdlOptions}
             showPgRollbackOptions={showPgRollbackOptions}
             showPgRepackOptions={showPgRepackOptions}
+            showArchiveOptions={showArchiveOptions}
+            showGhostCleanupOptions={showGhostCleanupOptions}
             maxAffectedRows={maxAffectedRows}
             onMaxAffectedRowsChange={setMaxAffectedRows}
             statementTimeoutSec={statementTimeoutSec}
@@ -1015,6 +1209,56 @@ export function SqlExecPlanCard({
             onRepackJobsChange={setRepackJobs}
             repackOnlyIndexes={repackOnlyIndexes}
             onRepackOnlyIndexesChange={setRepackOnlyIndexes}
+            archiveAction={archiveAction}
+            onArchiveActionChange={setArchiveAction}
+            archiveTableName={archiveTableName}
+            onArchiveTableNameChange={setArchiveTableName}
+            archiveTargetTable={archiveTargetTable}
+            onArchiveTargetTableChange={setArchiveTargetTable}
+            archiveWherePredicate={archiveWherePredicate}
+            onArchiveWherePredicateChange={setArchiveWherePredicate}
+            archiveMinBatchSize={archiveMinBatchSize}
+            onArchiveMinBatchSizeChange={setArchiveMinBatchSize}
+            archiveMaxBatchSize={archiveMaxBatchSize}
+            onArchiveMaxBatchSizeChange={setArchiveMaxBatchSize}
+            archiveTargetLatencyMs={archiveTargetLatencyMs}
+            onArchiveTargetLatencyMsChange={setArchiveTargetLatencyMs}
+            archiveMaxThreadsRunning={archiveMaxThreadsRunning}
+            onArchiveMaxThreadsRunningChange={setArchiveMaxThreadsRunning}
+            ghostTables={ghostTables}
+            onGhostTablesChange={setGhostTables}
+            ghostNewDb={ghostNewDb || databaseName}
+            onGhostNewDbChange={setGhostNewDb}
+            ghostNewTable={ghostNewTable}
+            onGhostNewTableChange={setGhostNewTable}
+            onGhostAddTable={() => {
+              const db = (ghostNewDb || databaseName).trim();
+              const tbl = ghostNewTable.trim();
+              if (!db || !tbl) return;
+              if (
+                ghostTables.some(
+                  (item) =>
+                    item.databaseName.toLowerCase() === db.toLowerCase() &&
+                    item.tableName.toLowerCase() === tbl.toLowerCase(),
+                )
+              ) {
+                return;
+              }
+              if (ghostTables.length >= 20) return;
+              setGhostTables((prev) => [
+                ...prev,
+                { databaseName: db, tableName: tbl },
+              ]);
+              setGhostNewTable("");
+            }}
+            ghostMinCooldownHours={ghostMinCooldownHours}
+            onGhostMinCooldownHoursChange={setGhostMinCooldownHours}
+            ghostDrainLargeTables={ghostDrainLargeTables}
+            onGhostDrainLargeTablesChange={setGhostDrainLargeTables}
+            ghostDrainBatchSize={ghostDrainBatchSize}
+            onGhostDrainBatchSizeChange={setGhostDrainBatchSize}
+            ghostDrainSleepMs={ghostDrainSleepMs}
+            onGhostDrainSleepMsChange={setGhostDrainSleepMs}
           />
 
           {formError ? (

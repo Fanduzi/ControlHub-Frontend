@@ -3,6 +3,7 @@
 import { Lock, ShieldAlert } from "lucide-react";
 import { useTranslations } from "use-intl";
 
+import { formatBytes } from "@/components/db-diagnostics/db-diag-badges";
 import { Badge } from "@/components/ui/badge";
 import type { ChangeSQLExecutionPlan } from "@/types/sql-execution";
 import {
@@ -81,6 +82,113 @@ export function SqlExecPlanSummary({
                 <Lock className="size-3" aria-hidden />
                 {t("repackNoKillBackendLockedBadge")}
               </Badge>
+            </div>
+          ) : plan.executionMode === "throttled_archive" &&
+            plan.bounds.archiveOptions ? (
+            <div
+              data-testid="sql-exec-plan-archive-bounds"
+              className="space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                {plan.bounds.archiveOptions.archiveAction === "purge" ? (
+                  <Badge
+                    variant="outline"
+                    data-testid="sql-exec-plan-archive-purge-badge"
+                    className="border-rose-500/50 bg-rose-500/12 font-sans text-[10px] font-semibold text-rose-800 dark:text-rose-200"
+                  >
+                    {t("archiveActionPurgeBadge")}
+                  </Badge>
+                ) : (
+                  <Badge
+                    variant="outline"
+                    data-testid="sql-exec-plan-archive-dest-badge"
+                    className="border-purple-500/45 bg-purple-500/10 font-mono text-[10px] text-purple-800 dark:text-purple-200"
+                  >
+                    {t("archiveDestinationBadge", {
+                      target:
+                        plan.bounds.archiveOptions.archiveTargetTable || "—",
+                    })}
+                  </Badge>
+                )}
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {plan.bounds.archiveOptions.tableName} (PK:{" "}
+                  {plan.bounds.archiveOptions.pkColumn || "id"})
+                </Badge>
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  {t("archiveEstimatedRowsBadge", {
+                    rows: plan.bounds.archiveOptions.estimatedRows.toLocaleString(),
+                  })}
+                </Badge>
+                {plan.bounds.archiveOptions.indexUsed ? (
+                  <Badge variant="outline" className="font-mono text-[10px]">
+                    {t("archiveIndexUsedBadge", {
+                      index: plan.bounds.archiveOptions.indexUsed,
+                    })}
+                  </Badge>
+                ) : null}
+              </div>
+              <div>
+                {t("boundsSummaryArchiveAimd", {
+                  minBatch: plan.bounds.archiveOptions.minBatchSize,
+                  maxBatch: plan.bounds.archiveOptions.maxBatchSize,
+                  latency: plan.bounds.archiveOptions.targetBatchLatencyMs,
+                  threads: plan.bounds.archiveOptions.maxThreadsRunning,
+                  lag: plan.bounds.maxLagMs,
+                })}
+              </div>
+            </div>
+          ) : plan.executionMode === "ghost_orphan_cleanup" &&
+            plan.bounds.ghostOrphanCleanupOptions ? (
+            <div
+              data-testid="sql-exec-plan-ghost-cleanup-bounds"
+              className="space-y-1.5"
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Badge variant="secondary" className="font-mono text-[10px]">
+                  {t("ghostCleanupCountBadge", {
+                    count: plan.bounds.ghostOrphanCleanupOptions.tables.length,
+                  })}
+                </Badge>
+                <Badge
+                  variant="outline"
+                  className="border-emerald-500/40 bg-emerald-500/10 font-mono text-[10px] text-emerald-700 dark:text-emerald-300"
+                >
+                  {t("ghostCleanupReclaimableBadge", {
+                    bytes: formatBytes(
+                      plan.bounds.ghostOrphanCleanupOptions
+                        .totalReclaimableBytes,
+                    ),
+                  })}
+                </Badge>
+                <Badge variant="outline" className="font-mono text-[10px]">
+                  {t("ghostCleanupCooldownBadge", {
+                    hours:
+                      plan.bounds.ghostOrphanCleanupOptions.minCooldownHours,
+                  })}
+                </Badge>
+                <Badge variant="outline" className="font-sans text-[10px]">
+                  {plan.bounds.ghostOrphanCleanupOptions.drainLargeTables
+                    ? t("ghostCleanupPreDrainOn", {
+                        batch:
+                          plan.bounds.ghostOrphanCleanupOptions.drainBatchSize,
+                        sleep:
+                          plan.bounds.ghostOrphanCleanupOptions.drainSleepMs,
+                      })
+                    : t("ghostCleanupPreDrainOff")}
+                </Badge>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {plan.bounds.ghostOrphanCleanupOptions.tables.map((tbl) => (
+                  <Badge
+                    key={`${tbl.databaseName}.${tbl.tableName}`}
+                    variant="outline"
+                    className="font-mono text-[10px]"
+                  >
+                    {tbl.databaseName}.{tbl.tableName} ({formatBytes(tbl.sizeBytes)}
+                    {tbl.requiresPreDrain ? ` · ${t("ghostCleanupPreDrainTag")}` : ""})
+                  </Badge>
+                ))}
+              </div>
             </div>
           ) : plan.executionMode === "dml_single_tx" ||
             (plan.bounds.batchSize <= 0 && plan.bounds.maxLagMs <= 0) ? (

@@ -21,6 +21,7 @@ import {
   RefreshCw,
   Shield,
   Snowflake,
+  Wrench,
 } from "lucide-react";
 import { useLocale, useTranslations } from "use-intl";
 
@@ -93,6 +94,57 @@ type DraftChangeTarget = {
   resourceId: number;
   changeType: "database_ddl" | "database_dml";
 };
+
+function buildHealthMaintenanceHref(
+  resourceId: number,
+  effectiveEngine: string,
+  finding: DBHealthFinding,
+): string | null {
+  if (!Number.isSafeInteger(resourceId) || resourceId <= 0) return null;
+  if (isPostgresDiagEngine(effectiveEngine)) {
+    if (
+      finding.code === "table_bloat_fragmentation" ||
+      finding.code === "pg_xid_wraparound"
+    ) {
+      return `/databases/${resourceId}/diagnostics?tab=maintenance`;
+    }
+    return null;
+  }
+  if (
+    finding.code === "large_table" ||
+    finding.code === "table_bloat_fragmentation" ||
+    finding.code === "capacity_runway_risk"
+  ) {
+    const params = new URLSearchParams();
+    params.set("tab", "maintenance");
+    params.set("action", "archive");
+    if (finding.databaseName?.trim()) {
+      params.set("database", finding.databaseName.trim());
+    }
+    if (finding.tableName?.trim()) {
+      params.set("table", finding.tableName.trim());
+    }
+    return `/databases/${resourceId}/diagnostics?${params.toString()}`;
+  }
+  return null;
+}
+
+function normalizeHealthPrimaryHref(href: string | null): string | null {
+  const safe = normalizeSafeInternalHref(href);
+  if (!safe) return null;
+  if (!safe.includes("tab=pgMaintenance")) return safe;
+  try {
+    const parsed = new URL(safe, "http://controlhub.local");
+    if (parsed.searchParams.get("tab") === "pgMaintenance") {
+      parsed.searchParams.set("tab", "maintenance");
+      const qs = parsed.searchParams.toString();
+      return qs ? `${parsed.pathname}?${qs}${parsed.hash}` : parsed.pathname;
+    }
+  } catch {
+    // Keep original safe href if URL parsing fails.
+  }
+  return safe;
+}
 
 function parseDraftChangeTarget(
   finding: DBHealthFinding,
@@ -1815,8 +1867,13 @@ export function DBDiagHealthTab({
                   ]
                     .filter(Boolean)
                     .join(".");
-                  const primaryHref = normalizeSafeInternalHref(
+                  const primaryHref = normalizeHealthPrimaryHref(
                     finding.actionHint.href,
+                  );
+                  const maintenanceHref = buildHealthMaintenanceHref(
+                    resourceId,
+                    effectiveEngine,
+                    finding,
                   );
                   const draftTarget = parseDraftChangeTarget(
                     finding,
@@ -1849,7 +1906,8 @@ export function DBDiagHealthTab({
                   const showPrimaryLink =
                     !draftTarget &&
                     Boolean(primaryHref) &&
-                    primaryHref !== lifecycleHref;
+                    primaryHref !== lifecycleHref &&
+                    primaryHref !== maintenanceHref;
                   const isCopied = copiedFindingId === finding.id;
 
                   return (
@@ -1921,6 +1979,18 @@ export function DBDiagHealthTab({
                             >
                               <ExternalLink className="size-3" aria-hidden />
                               {localizedActionLabel}
+                            </Link>
+                          ) : null}
+                          {maintenanceHref ? (
+                            <Link
+                              href={maintenanceHref}
+                              data-testid={`health-finding-maintenance-${finding.code}`}
+                              className="inline-flex h-7 items-center gap-1 rounded-md border border-purple-500/40 bg-purple-500/10 px-2.5 text-xs font-medium text-purple-800 hover:bg-purple-500/15 dark:text-purple-200"
+                            >
+                              <Wrench className="size-3" aria-hidden />
+                              {isPostgresDiagEngine(effectiveEngine)
+                                ? t("findings.openMaintenancePg")
+                                : t("findings.openMaintenanceArchive")}
                             </Link>
                           ) : null}
                           {lifecycleHref ? (

@@ -149,6 +149,10 @@ export function normalizeSafePreflightHref(
     }
   }
 
+  if (params.get("tab") === "pgMaintenance") {
+    params.set("tab", "maintenance");
+  }
+
   const supported = SUPPORTED_CONSOLE_ROUTE_PATTERNS.some((pattern) =>
     pattern.test(pathname),
   );
@@ -355,6 +359,12 @@ export function ChangePreflightPanel({
       return t("metricValues.utcHour", {
         hour: String(val).padStart(2, "0"),
       });
+    }
+    if (key === "lockState" && typeof val === "string") {
+      const lockStateKey = `metricValues.lockStates.${val}`;
+      if (t.has(lockStateKey)) {
+        return t(lockStateKey);
+      }
     }
     return String(val);
   }

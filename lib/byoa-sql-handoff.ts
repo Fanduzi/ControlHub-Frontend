@@ -14,6 +14,8 @@ const VALID_SQL_EXEC_MODE_SET = new Set<string>([
   "tidb_native_ddl",
   "pg_safe_ddl",
   "pg_repack",
+  "throttled_archive",
+  "ghost_orphan_cleanup",
 ] satisfies readonly SQLExecMode[]);
 
 const PENDING_SQL_MAX_AGE_MS = 5 * 60 * 1000;
@@ -71,7 +73,29 @@ export type ChangeDraftSource =
   | "ai"
   | "pg_advisor"
   | "query_workbench"
-  | "health_profile";
+  | "health_profile"
+  | "maintenance_archive"
+  | "maintenance_ghost_cleanup";
+
+export interface PendingArchivePlanDraft {
+  execCredentialId?: number;
+  archiveAction: "purge" | "copy_then_delete";
+  archiveTargetTable?: string;
+  tableName: string;
+  wherePredicate: string;
+  recommendedBatchSize?: number;
+  recommendedSleepMs?: number;
+  estimatedRows?: number;
+  indexUsed?: string;
+}
+
+export interface PendingGhostCleanupPlanDraft {
+  tables: Array<{ databaseName: string; tableName: string }>;
+  minCooldownHours?: number;
+  drainLargeTables?: boolean;
+  drainBatchSize?: number;
+  drainSleepMs?: number;
+}
 
 export interface PendingChangeDraftMeta {
   title?: string | null;
@@ -86,6 +110,8 @@ export interface PendingChangeDraftMeta {
   executionKind?: "managed_sql" | "manual" | null;
   executionMode?: SQLExecMode | null;
   repackTarget?: string | null;
+  archiveDraft?: PendingArchivePlanDraft | null;
+  ghostCleanupDraft?: PendingGhostCleanupPlanDraft | null;
 }
 
 export interface PendingSqlExecPlanDraft {
@@ -94,6 +120,8 @@ export interface PendingSqlExecPlanDraft {
   repackTarget?: string;
   database?: string;
   schema?: string;
+  archiveDraft?: PendingArchivePlanDraft;
+  ghostCleanupDraft?: PendingGhostCleanupPlanDraft;
   ts: number;
 }
 
@@ -139,6 +167,135 @@ function sanitizePendingQueryBinding(
   };
 }
 
+function sanitizePendingArchiveDraft(
+  raw: unknown,
+): PendingArchivePlanDraft | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Partial<PendingArchivePlanDraft>;
+  if (
+    candidate.archiveAction !== "purge" &&
+    candidate.archiveAction !== "copy_then_delete"
+  ) {
+    return null;
+  }
+  const tableName =
+    typeof candidate.tableName === "string"
+      ? candidate.tableName.trim().slice(0, 128)
+      : "";
+  const wherePredicate =
+    typeof candidate.wherePredicate === "string"
+      ? candidate.wherePredicate.trim().slice(0, 4000)
+      : "";
+  if (!tableName || !wherePredicate) return null;
+  const out: PendingArchivePlanDraft = {
+    archiveAction: candidate.archiveAction,
+    tableName,
+    wherePredicate,
+  };
+  if (
+    typeof candidate.execCredentialId === "number" &&
+    Number.isSafeInteger(candidate.execCredentialId) &&
+    candidate.execCredentialId > 0
+  ) {
+    out.execCredentialId = candidate.execCredentialId;
+  }
+  if (
+    candidate.archiveAction === "copy_then_delete" &&
+    typeof candidate.archiveTargetTable === "string"
+  ) {
+    const trimmedTarget = candidate.archiveTargetTable.trim().slice(0, 128);
+    if (trimmedTarget) out.archiveTargetTable = trimmedTarget;
+  }
+  if (
+    typeof candidate.recommendedBatchSize === "number" &&
+    Number.isSafeInteger(candidate.recommendedBatchSize) &&
+    candidate.recommendedBatchSize >= 10 &&
+    candidate.recommendedBatchSize <= 10000
+  ) {
+    out.recommendedBatchSize = candidate.recommendedBatchSize;
+  }
+  if (
+    typeof candidate.recommendedSleepMs === "number" &&
+    Number.isSafeInteger(candidate.recommendedSleepMs) &&
+    candidate.recommendedSleepMs >= 0 &&
+    candidate.recommendedSleepMs <= 10000
+  ) {
+    out.recommendedSleepMs = candidate.recommendedSleepMs;
+  }
+  if (
+    typeof candidate.estimatedRows === "number" &&
+    Number.isFinite(candidate.estimatedRows) &&
+    candidate.estimatedRows >= 0
+  ) {
+    out.estimatedRows = Math.floor(candidate.estimatedRows);
+  }
+  if (typeof candidate.indexUsed === "string" && candidate.indexUsed.trim()) {
+    out.indexUsed = candidate.indexUsed.trim().slice(0, 128);
+  }
+  return out;
+}
+
+const GHOST_ORPHAN_TABLE_RE = /^_(.+)_(gho|ghc|del)$/;
+
+function sanitizePendingGhostCleanupDraft(
+  raw: unknown,
+): PendingGhostCleanupPlanDraft | null {
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Partial<PendingGhostCleanupPlanDraft>;
+  if (!Array.isArray(candidate.tables) || candidate.tables.length === 0) {
+    return null;
+  }
+  const tables: Array<{ databaseName: string; tableName: string }> = [];
+  const seen = new Set<string>();
+  for (const item of candidate.tables) {
+    if (!item || typeof item !== "object") continue;
+    const db =
+      typeof item.databaseName === "string"
+        ? item.databaseName.trim().slice(0, 128)
+        : "";
+    const tbl =
+      typeof item.tableName === "string"
+        ? item.tableName.trim().slice(0, 128)
+        : "";
+    if (!db || !tbl || !GHOST_ORPHAN_TABLE_RE.test(tbl)) continue;
+    const key = `${db.toLowerCase()}.${tbl.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tables.push({ databaseName: db, tableName: tbl });
+    if (tables.length >= 20) break;
+  }
+  if (tables.length === 0) return null;
+  const out: PendingGhostCleanupPlanDraft = { tables };
+  if (
+    typeof candidate.minCooldownHours === "number" &&
+    Number.isSafeInteger(candidate.minCooldownHours) &&
+    candidate.minCooldownHours >= 24 &&
+    candidate.minCooldownHours <= 720
+  ) {
+    out.minCooldownHours = candidate.minCooldownHours;
+  }
+  if (typeof candidate.drainLargeTables === "boolean") {
+    out.drainLargeTables = candidate.drainLargeTables;
+  }
+  if (
+    typeof candidate.drainBatchSize === "number" &&
+    Number.isSafeInteger(candidate.drainBatchSize) &&
+    candidate.drainBatchSize >= 100 &&
+    candidate.drainBatchSize <= 10000
+  ) {
+    out.drainBatchSize = candidate.drainBatchSize;
+  }
+  if (
+    typeof candidate.drainSleepMs === "number" &&
+    Number.isSafeInteger(candidate.drainSleepMs) &&
+    candidate.drainSleepMs >= 0 &&
+    candidate.drainSleepMs <= 5000
+  ) {
+    out.drainSleepMs = candidate.drainSleepMs;
+  }
+  return out;
+}
+
 function sanitizePendingChangeMeta(
   raw: unknown,
 ): PendingChangeDraftMeta | null {
@@ -170,7 +327,9 @@ function sanitizePendingChangeMeta(
       candidate.source !== "ai" &&
       candidate.source !== "pg_advisor" &&
       candidate.source !== "query_workbench" &&
-      candidate.source !== "health_profile"
+      candidate.source !== "health_profile" &&
+      candidate.source !== "maintenance_archive" &&
+      candidate.source !== "maintenance_ghost_cleanup"
     ) {
       return null;
     }
@@ -230,6 +389,19 @@ function sanitizePendingChangeMeta(
     if (typeof candidate.repackTarget !== "string") return null;
     const trimmedTarget = candidate.repackTarget.trim().slice(0, 256);
     if (trimmedTarget) out.repackTarget = trimmedTarget;
+  }
+  if (candidate.archiveDraft !== undefined && candidate.archiveDraft !== null) {
+    const parsedArchive = sanitizePendingArchiveDraft(candidate.archiveDraft);
+    if (parsedArchive) out.archiveDraft = parsedArchive;
+  }
+  if (
+    candidate.ghostCleanupDraft !== undefined &&
+    candidate.ghostCleanupDraft !== null
+  ) {
+    const parsedGhost = sanitizePendingGhostCleanupDraft(
+      candidate.ghostCleanupDraft,
+    );
+    if (parsedGhost) out.ghostCleanupDraft = parsedGhost;
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -408,6 +580,8 @@ export function savePendingSqlExecPlanDraft(
     repackTarget?: string | null;
     database?: string | null;
     schema?: string | null;
+    archiveDraft?: PendingArchivePlanDraft | null;
+    ghostCleanupDraft?: PendingGhostCleanupPlanDraft | null;
   },
 ): boolean {
   if (
@@ -422,6 +596,12 @@ export function savePendingSqlExecPlanDraft(
   const repackTarget = draft.repackTarget?.trim().slice(0, 256);
   const database = draft.database?.trim().slice(0, 128);
   const schema = draft.schema?.trim().slice(0, 128);
+  const archiveDraft = draft.archiveDraft
+    ? sanitizePendingArchiveDraft(draft.archiveDraft)
+    : null;
+  const ghostCleanupDraft = draft.ghostCleanupDraft
+    ? sanitizePendingGhostCleanupDraft(draft.ghostCleanupDraft)
+    : null;
   try {
     const payload: PendingSqlExecPlanDraft = {
       changeId,
@@ -429,6 +609,8 @@ export function savePendingSqlExecPlanDraft(
       ...(repackTarget ? { repackTarget } : {}),
       ...(database ? { database } : {}),
       ...(schema ? { schema } : {}),
+      ...(archiveDraft ? { archiveDraft } : {}),
+      ...(ghostCleanupDraft ? { ghostCleanupDraft } : {}),
       ts: Date.now(),
     };
     window.sessionStorage.setItem(
@@ -482,12 +664,20 @@ export function consumePendingSqlExecPlanDraft(
       typeof parsed.schema === "string"
         ? parsed.schema.trim().slice(0, 128)
         : undefined;
+    const archiveDraft = parsed.archiveDraft
+      ? sanitizePendingArchiveDraft(parsed.archiveDraft)
+      : null;
+    const ghostCleanupDraft = parsed.ghostCleanupDraft
+      ? sanitizePendingGhostCleanupDraft(parsed.ghostCleanupDraft)
+      : null;
     return {
       changeId,
       executionMode: parsed.executionMode as SQLExecMode,
       ...(repackTarget ? { repackTarget } : {}),
       ...(database ? { database } : {}),
       ...(schema ? { schema } : {}),
+      ...(archiveDraft ? { archiveDraft } : {}),
+      ...(ghostCleanupDraft ? { ghostCleanupDraft } : {}),
       ts: parsed.ts,
     };
   } catch {

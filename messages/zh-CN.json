@@ -6014,9 +6014,15 @@
       "pgAdvisorDraftDefaultTitle": "PostgreSQL 维护建议 SQL 变更",
       "workbenchSqlDraftDefaultTitle": "来自查询工作台的受控 SQL 变更",
       "healthProfileDraftDefaultTitle": "数据库健康治理 SQL 变更",
+      "maintenanceArchiveDraftDefaultTitle": "限流数据归档 / 清理变更",
+      "maintenanceGhostCleanupDraftDefaultTitle": "gh-ost 孤儿影子表清理变更",
+      "maintenanceArchiveDraftNotice": "已预填 AIMD 限流数据归档 / 清理草稿（源表：{table}），创建后将自动带入执行计划编排。",
+      "maintenanceGhostCleanupDraftNotice": "已预填 gh-ost 孤儿影子表清理草稿（{count} 张表），创建后将自动带入执行计划编排。",
       "defaultDescriptionPgAdvisor": "由 PostgreSQL 维护顾问建议生成，请核对目标作用域与回滚方案。",
       "defaultDescriptionWorkbench": "由只读查询工作台拦截的写语句转入，请核对变更作用域与回滚方案。",
       "defaultDescriptionHealthProfile": "由数据库健康画像治理发现项转入，提交审批前请核对目标作用域、建议 SQL 与回滚方案。",
+      "defaultDescriptionMaintenanceArchive": "由数据库维护中心只读归档安全评估生成，请核对归档目标表、WHERE 条件与 AIMD 限流边界。",
+      "defaultDescriptionMaintenanceGhostCleanup": "由数据库维护中心 gh-ost 孤儿影子表扫描生成，审批前请核对冷却期与大表预抽干设置。",
       "defaultDescriptionAi": "由 AI 助手 SQL 建议转入，提交审批前请务必核对 SQL 脚本、影响范围与回滚方案。"
     },
     "detail": {
@@ -8391,11 +8397,161 @@
         "lifecycleTitle": "打开 {table} 的全生命周期时间轴"
       }
     },
+    "maintenance": {
+      "clusterLock": {
+        "refresh": "刷新锁状态",
+        "memberCount": "{count} 个节点",
+        "acquiredAt": "获取时间：{time}",
+        "holderRestricted": "受限持有者（作用域外）",
+        "holderRestrictedShort": "受限持有者",
+        "unlockedDescription": "当前集群维护互斥锁处于空闲状态，新的受控 SQL 或数据维护任务可正常申请获取该锁。",
+        "activeDescription": "同集群内已有受控 SQL 或维护任务持有集群维护互斥锁，同集群其他成员的冲突任务将自动串行化。",
+        "unknownHeldWarning": "集群维护锁当前处于异常挂起（unknown_held）状态。在全局管理员核实目标数据库真实状态并完成人工对账前，该集群所有维护与受控 SQL 任务均会被安全阻断。",
+        "badges": {
+          "unlocked": "集群维护锁空闲",
+          "active": "集群维护锁占用中",
+          "unknown_held": "集群维护锁异常挂起（待人工对账）"
+        },
+        "states": {
+          "unlocked": "集群维护锁空闲",
+          "active": "集群维护锁占用中",
+          "unknown_held": "集群维护锁异常挂起（待人工对账）"
+        },
+        "keySources": {
+          "database_cluster": "数据库集群",
+          "replication_topology": "复制拓扑",
+          "standalone_instance": "独立实例"
+        }
+      },
+      "archive": {
+        "title": "限流数据归档 / 清理（AIMD）",
+        "description": "在发起双人审批的受控归档或清理变更前，先执行严格只读的 EXPLAIN 与结构安全评估。",
+        "viewerReadonlyNotice": "当前为只读角色（Viewer），需 Editor 或 Admin 权限方可执行只读安全评估并发起归档变更单。",
+        "credentialLabel": "SQL 执行凭据",
+        "selectCredential": "选择支持限流归档（throttled_archive）的执行凭据...",
+        "credentialLoadError": "暂时无法加载 SQL 执行凭据列表。",
+        "retry": "重试",
+        "noCredentialsHint": "当前目标暂无启用且允许限流归档的执行凭据。",
+        "editorNoCredentialsHint": "当前目标暂无启用且允许限流归档的执行凭据，请联系全局管理员前往「系统设置 → SQL 执行凭据」开启 throttled_archive 模式。",
+        "configureCredentialsLink": "配置 SQL 执行凭据",
+        "databaseLabel": "目标数据库",
+        "databasePlaceholder": "例如：shop_demo",
+        "schemaLabel": "Schema（PostgreSQL）",
+        "tableLabel": "源数据表",
+        "tablePlaceholder": "例如：orders",
+        "actionLabel": "归档动作",
+        "actions": {
+          "copy_then_delete": "先拷贝后删除",
+          "purge": "直接清理（不可逆）"
+        },
+        "targetTableLabel": "归档目标表",
+        "targetTablePlaceholder": "例如：orders_archive",
+        "purgeIrreversibleWarning": "直接清理模式不会写入归档表，将按分批限流方式永久删除匹配行。请务必核实备份与 WHERE 过滤条件。",
+        "whereLabel": "WHERE 过滤条件（须命中索引范围扫描）",
+        "wherePlaceholder": "created_at < '2025-01-01 00:00:00' AND status = 'completed'",
+        "estimateButton": "执行只读安全评估",
+        "estimating": "评估中...",
+        "createChangeButton": "发起受控归档变更单",
+        "handoffFailed": "无法在浏览器存储中暂存归档变更草稿。",
+        "safeBadge": "通过安全评估",
+        "rejectedBadge": "未通过安全门禁",
+        "rejectionsTitle": "安全拒绝原因",
+        "warningsTitle": "风险提示",
+        "suggestedSqlLabel": "推导归档 / 清理 SQL",
+        "changeTitleArchive": "限流数据归档：{table} -> {target}",
+        "changeTitlePurge": "限流数据清理：{table}",
+        "changeDescriptionArchive": "通过 AIMD 限流执行先拷贝后删除归档：{table} -> {target}（预估 {rows} 行，命中索引 {index}）。",
+        "changeDescriptionPurge": "通过 AIMD 限流执行不可逆数据清理：{table}（预估 {rows} 行，命中索引 {index}）。",
+        "metrics": {
+          "estimatedRows": "预估行数",
+          "indexUsed": "命中索引",
+          "accessType": "访问类型",
+          "pkColumn": "主键列",
+          "recommendedBatch": "建议批次",
+          "recommendedSleep": "建议间隔"
+        },
+        "validation": {
+          "credentialRequired": "请选择允许限流归档的执行凭据。",
+          "databaseRequired": "请填写目标数据库名称。",
+          "tableRequired": "请填写源数据表名称。",
+          "whereRequired": "请填写 WHERE 过滤条件。",
+          "targetTableRequired": "选择“先拷贝后删除”时必须填写归档目标表。"
+        },
+        "rejectionReasons": {
+          "empty_where": "WHERE 条件为空，禁止无条件删除。",
+          "tautology_where": "WHERE 条件为恒真表达式，禁止全表删除。",
+          "unsafe_sql_syntax": "WHERE 条件包含不允许的 SQL 语法、子查询或多语句标记。",
+          "full_table_scan": "EXPLAIN 评估为全表扫描，请补充或优化带索引的 WHERE 条件。",
+          "table_not_found": "目标数据库中未找到指定的源数据表。",
+          "missing_single_pk": "源表缺少单列整型/有序主键，无法执行安全主键游标分批。",
+          "archive_target_required": "采用先拷贝后删除模式时必须指定归档目标表。",
+          "archive_target_same_as_source": "归档目标表不能与源数据表相同。",
+          "archive_target_missing": "目标数据库中不存在指定的归档目标表。",
+          "archive_target_schema_mismatch": "归档目标表列结构与源表不兼容。",
+          "foreign_key_children_present": "源表存在外键子表引用，禁止直接分批删除。",
+          "triggers_present": "源表存在数据库触发器，禁止直接分批归档删除。",
+          "credential_mode_not_allowed": "所选执行凭据未授权 throttled_archive 模式。",
+          "database_not_allowed": "目标数据库不在所选执行凭据的允许数据库列表中。"
+        },
+        "warnings": {
+          "large_estimated_volume": "预估影响行数较大，在 AIMD 自适应限流下执行窗口可能较长。",
+          "estimated_rows_exceeds_single_run_cap": "预估行数超过单次执行上限，建议缩小 WHERE 时间范围分批执行。",
+          "replica_lag_not_configured": "未配置监控从库延迟源，AIMD 限流将仅依据批次耗时与活跃线程数自适应调节。",
+          "purge_irreversible": "直接清理模式会永久删除匹配数据且不写入归档表。"
+        }
+      },
+      "ghostOrphans": {
+        "title": "gh-ost 孤儿影子表扫描与安全清理",
+        "description": "自动扫描残留的 _gho / _ghc / _del 影子表，排除活跃迁移任务并强制校验 >= 24 小时冷却期后发起受控清理变更。",
+        "tidbUnsupportedNotice": "TiDB 原生支持在线 DDL，不产生 gh-ost 影子表（_gho / _ghc / _del）；孤儿影子表清理仅适用于 MySQL 实例。",
+        "cooldownLabel": "冷却阈值",
+        "scanButton": "扫描孤儿表",
+        "scanning": "扫描中...",
+        "scannedAt": "上次扫描：{time}",
+        "createChangeButton": "发起受控清理变更单（{count}）",
+        "viewerReadonlyNotice": "当前为只读角色（Viewer），仅可查看扫描结果；需 Editor 或 Admin 权限方可发起清理变更单。",
+        "handoffFailed": "无法在浏览器存储中暂存 gh-ost 孤儿表清理草稿。",
+        "empty": "未发现残留的 gh-ost 孤儿影子表（_gho / _ghc / _del）。",
+        "selectTableAria": "选择孤儿表 {table}",
+        "idleHoursValue": "{hours} 小时",
+        "activeMigrationExcluded": "活跃迁移已排除",
+        "cooldownSatisfied": "冷却期 >= {hours}h 已满足",
+        "cooldownPending": "冷却期不足 {hours}h",
+        "preDrainBadge": "需预抽干",
+        "changeTitle": "gh-ost 孤儿表清理（{count} 张表：{tables}）",
+        "changeDescription": "受控清理 {count} 张通过安全校验的 gh-ost 孤儿影子表（冷却期 >= {cooldown}h，预计释放 {bytes}）。",
+        "summary": {
+          "totalOrphans": "孤儿表总数",
+          "eligibleCount": "可安全清理",
+          "reclaimableBytes": "预计可释放空间"
+        },
+        "columns": {
+          "select": "选择",
+          "database": "数据库",
+          "table": "影子表",
+          "baseTable": "原业务表",
+          "suffix": "后缀",
+          "rows": "预估行数",
+          "size": "占用空间",
+          "idleHours": "空闲时长",
+          "safety": "安全状态与资格"
+        },
+        "reasons": {
+          "active_controlhub_execution": "ControlHub 中存在针对该表的活跃执行任务",
+          "active_db_session_or_mdl": "检测到活跃数据库会话或元数据锁（MDL）",
+          "recent_ghc_heartbeat": "近期存在 _ghc 心跳写入，迁移可能仍在进行",
+          "cooldown_not_elapsed": "未满足最小安全冷却时长",
+          "unknown_update_time": "无法获取影子表最后更新时间，已保守排除",
+          "paired_table_active": "配对影子表（_gho/_ghc/_del）仍处于活跃状态"
+        }
+      }
+    },
     "insights": {
       "tabs": {
         "workload": "表级负载与写入风暴",
         "deadlocks": "死锁统计",
         "slowDigests": "慢查询摘要",
+        "maintenance": "维护与清理",
         "pgMaintenance": "维护与索引建议",
         "history": "趋势历史",
         "remediations": "处置台账",
@@ -9130,6 +9286,8 @@
         "copiedSql": "已复制",
         "handoffFailed": "无法在浏览器存储中暂存变更草稿，请重试。",
         "openLifecycle": "生命周期",
+        "openMaintenanceArchive": "归档 / 清理",
+        "openMaintenancePg": "打开维护",
         "actionKinds": {
           "draft_index_change": "起草索引变更",
           "draft_ddl_change": "起草 DDL 变更",
@@ -9252,7 +9410,9 @@
       "mysql_ghost": "gh-ost",
       "tidb_native_ddl": "TiDB 原生 DDL",
       "pg_safe_ddl": "PG 安全 DDL",
-      "pg_repack": "pg_repack 在线收缩"
+      "pg_repack": "pg_repack 在线收缩",
+      "throttled_archive": "限流数据归档",
+      "ghost_orphan_cleanup": "gh-ost 孤儿表清理"
     },
     "statuses": {
       "queued": "排队中",
@@ -9349,7 +9509,19 @@
         "maxLagRequiredPositive": "当复制延迟检测策略为“强制检测”时，最大复制延迟必须大于 0。",
         "repackTargetRequired": "请填写 pg_repack 目标表（如 \"public\".\"orders\"）或先关联 SQL 预检。",
         "repackWaitTimeoutRange": "pg_repack 等待超时须在 10 到 300 秒之间。",
-        "repackJobsRange": "pg_repack 并行任务数（jobs）须在 1 到 4 之间。"
+        "repackJobsRange": "pg_repack 并行任务数（jobs）须在 1 到 4 之间。",
+        "archiveTableRequired": "限流数据归档模式必须填写源数据表名称。",
+        "archiveWhereRequired": "限流数据归档模式必须填写 WHERE 过滤条件。",
+        "archiveTargetRequired": "选择先拷贝后删除时必须填写归档目标表。",
+        "archiveMinBatchRange": "AIMD 最小批次须在 10 到 5000 之间。",
+        "archiveMaxBatchRange": "AIMD 最大批次须介于最小批次与 10000 之间。",
+        "archiveTargetLatencyRange": "目标批次耗时须在 50 到 10000 毫秒之间。",
+        "archiveMaxThreadsRange": "最大活跃线程阈值须在 5 到 500 之间。",
+        "ghostTablesRequired": "请添加 1 至 20 张 gh-ost 孤儿影子表。",
+        "ghostTablePattern": "每张孤儿表名必须匹配 _<table>_(gho|ghc|del) 格式。",
+        "ghostCooldownRange": "最小冷却期须在 24 至 720 小时之间。",
+        "ghostDrainBatchRange": "预抽干单批行数须在 100 至 10000 之间。",
+        "ghostDrainSleepRange": "预抽干间隔须在 0 至 5000 毫秒之间。"
       },
       "repackTargetLabel": "pg_repack 目标表（\"schema\".\"table\"）",
       "repackTargetPlaceholder": "例如 \"public\".\"orders\"",
@@ -9359,7 +9531,40 @@
       "repackNoKillBackendLockedBadge": "--no-kill-backend 已锁定启用",
       "repackScopeOnlyIndexes": "仅索引",
       "repackScopeTableAndIndexes": "表与索引",
-      "boundsSummaryPgRepack": "等待超时：{waitTimeout}s · 并行数：{jobs} · 范围：{scope}"
+      "boundsSummaryPgRepack": "等待超时：{waitTimeout}s · 并行数：{jobs} · 范围：{scope}",
+      "archiveOptionsTitle": "AIMD 限流数据归档 / 清理参数",
+      "archiveActionLabel": "归档动作",
+      "archiveActions": {
+        "copy_then_delete": "先拷贝后删除",
+        "purge": "直接清理（不可逆）"
+      },
+      "archiveTableNameLabel": "源数据表",
+      "archiveTargetTableLabel": "归档目标表",
+      "archiveWhereLabel": "WHERE 过滤条件",
+      "archiveWherePlaceholder": "created_at < '2025-01-01 00:00:00'",
+      "archiveMinBatchLabel": "AIMD 最小批次（10–5000）",
+      "archiveMaxBatchLabel": "AIMD 最大批次（10–10000）",
+      "archiveTargetLatencyLabel": "目标批次耗时（毫秒）",
+      "archiveMaxThreadsLabel": "最大活跃线程数",
+      "archiveActionPurgeBadge": "不可逆直接清理",
+      "archiveDestinationBadge": "归档目标 -> {target}",
+      "archiveEstimatedRowsBadge": "预估 {rows} 行",
+      "archiveIndexUsedBadge": "索引：{index}",
+      "boundsSummaryArchiveAimd": "AIMD 批次：{minBatch}–{maxBatch} · 目标耗时：{latency}ms · 最大线程：{threads} · 最大延迟：{lag}ms",
+      "ghostCleanupOptionsTitle": "gh-ost 孤儿影子表清理参数",
+      "ghostCleanupNoTables": "暂未添加孤儿表，请在下方添加已核实的 _<table>_(gho|ghc|del) 表。",
+      "ghostCleanupTableInputLabel": "孤儿影子表名",
+      "ghostCleanupAddTableButton": "添加表",
+      "ghostCleanupMinCooldownLabel": "最小冷却期（小时，>= 24）",
+      "ghostCleanupDrainLargeLabel": "DROP TABLE 前对大表执行限流预抽干",
+      "ghostCleanupDrainBatchLabel": "预抽干单批行数",
+      "ghostCleanupDrainSleepLabel": "预抽干间隔（毫秒）",
+      "ghostCleanupCountBadge": "{count} 张孤儿表",
+      "ghostCleanupReclaimableBadge": "可释放：{bytes}",
+      "ghostCleanupCooldownBadge": "冷却期 >= {hours}h",
+      "ghostCleanupPreDrainOn": "预抽干已开启（{batch} 行 / {sleep}ms）",
+      "ghostCleanupPreDrainOff": "预抽干已关闭",
+      "ghostCleanupPreDrainTag": "需预抽干"
     },
     "console": {
       "title": "实时执行控制台",
@@ -9387,6 +9592,31 @@
       "maxLagLabel": "延迟上限",
       "batchSizeLabel": "单批行数",
       "sleepMsLabel": "间隔时间",
+      "batchLatencyLabel": "批次耗时",
+      "threadsRunningLabel": "活跃 / 阈值线程",
+      "archiveRowsLabel": "已归档 / 已删除",
+      "archiveRowsSummary": "归档 {archived} · 删除 {deleted}",
+      "etaLabel": "预计剩余时间",
+      "etaUnknown": "估算中...",
+      "etaSeconds": "{seconds} 秒",
+      "etaMinutesSeconds": "{minutes} 分 {seconds} 秒",
+      "etaHoursMinutes": "{hours} 小时 {minutes} 分",
+      "aimdActions": {
+        "increase": "AIMD 提速",
+        "decrease": "AIMD 退避",
+        "hold": "AIMD 保持"
+      },
+      "throttleReasons": {
+        "replica_lag": "因主从复制延迟触发自动退避",
+        "threads_running": "因活跃线程数（Threads_running）压力触发退避",
+        "batch_latency": "因单批执行耗时偏高触发退避",
+        "lag_hold": "主从复制延迟超限，暂停等待追平",
+        "manual_override": "当前应用人工限流参数覆盖",
+        "healthy_recovery": "延迟与耗时健康，正在恢复批次速率",
+        "lag_exceeded": "复制延迟超出安全阈值",
+        "lag_unavailable": "复制延迟遥测暂不可用",
+        "paused": "已由操作员手动暂停"
+      },
       "controlsTitle": "实时执行控制",
       "pauseButton": "暂停",
       "resumeButton": "恢复",
@@ -9403,6 +9633,7 @@
       "cutoverButton": "授权切换（Step-Up TOTP）",
       "unknownBannerTitle": "执行结果未知 — 目标数据库互斥锁仍保持锁定",
       "unknownBannerDescription": "传输中断导致提交结果未获确认。在全局管理员核实目标数据库真实状态并完成对账前，该目标库将禁止其他受控 SQL 执行。",
+      "unknownClusterLockHeldWarning": "集群维护锁仍保持挂起（unknown_held），在全局管理员核实状态并完成人工对账前，同集群所有维护与受控 SQL 执行均被阻塞。",
       "unknownAdminOnlyNotice": "仅全局管理员可以对未知状态的执行进行人工对账并释放目标数据库锁。",
       "reconcileButton": "对账并释放锁",
       "orphanTitle": "gh-ost 孤儿表核查指引",
@@ -9475,6 +9706,12 @@
       "planPinLabel": "锁定计划 SHA-256",
       "modeLabel": "执行模式",
       "tierLabel": "目标环境等级",
+      "clusterMutexNotice": "发起执行将原子获取集群级维护互斥锁，同集群其他成员的并发维护任务将被安全串行化。",
+      "archiveCopySummary": "先拷贝后删除归档：{table} -> {target}（预估约 {rows} 行）。",
+      "archivePurgeSummary": "不可逆限流数据清理：{table}（预估约 {rows} 行）。",
+      "archiveIndexLine": "命中索引：{index} · AIMD 批次 {minBatch}–{maxBatch}",
+      "ghostCleanupSummary": "清理 {count} 张已核实的 gh-ost 孤儿影子表（预计释放 {bytes}）。",
+      "ghostCleanupDetailLine": "冷却期 >= {hours}h · 目标表：{tables}",
       "totpLabel": "Step-Up TOTP 动态码",
       "totpRequiredBadge": "必填",
       "totpOptionalBadge": "可选 / 按策略",
@@ -11171,6 +11408,8 @@
       "days90": "90天",
       "refresh": "刷新",
       "refreshing": "刷新中...",
+      "openMaintenanceArchive": "归档 / 清理",
+      "openMaintenancePg": "维护中心",
       "capabilityTitle": "生命周期遥测：{status}",
       "capabilityStatuses": {
         "available": "可用",
@@ -11685,6 +11924,8 @@
       "diagnostics_missing": "尚未采集到任何运行诊断快照。",
       "diagnostics_no_snapshot": "该目标实例尚未采集到任何运行诊断快照。",
       "active_execution_conflict": "目标实例或同集群存在正在执行或状态未知的 SQL 任务。",
+      "cluster_maintenance_lock_held": "同集群存在正在执行中的维护或受控 SQL 任务，集群维护锁被占用。",
+      "cluster_lock_unknown_held": "集群维护锁处于异常挂起（unknown_held）状态，需全局管理员完成对账后方可继续。",
       "no_cluster_conflicts": "目标实例及同集群无冲突的 SQL 执行任务。",
       "off_peak_window": "目标表当前处于 24 小时写入低峰时段。",
       "write_peak_active": "目标表正接近 24 小时写入高峰，建议改至低峰时段执行。",
@@ -11751,6 +11992,8 @@
       "failureCode": "失败码",
       "timeoutMs": "超时上限 (ms)",
       "clusterResourceCount": "集群节点数",
+      "clusterLockKey": "集群锁标识",
+      "lockState": "集群锁状态",
       "conflictCount": "冲突数",
       "restrictedConflictCount": "受限范围冲突",
       "executionKeys": "执行单号",
@@ -11776,7 +12019,12 @@
     "metricValues": {
       "yes": "是",
       "no": "否",
-      "utcHour": "UTC {hour}:00"
+      "utcHour": "UTC {hour}:00",
+      "lockStates": {
+        "unlocked": "空闲",
+        "active": "占用中",
+        "unknown_held": "异常挂起"
+      }
     },
     "affectedOwners": {
       "title": "受影响服务与团队负责人",

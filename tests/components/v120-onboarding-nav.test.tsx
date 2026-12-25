@@ -285,9 +285,9 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
     resetWorkspaceStateCacheForTests();
   });
 
-  it("pins package.json and agent-bridge FALLBACK_RELEASE_TAG to 1.23.0 / v1.23.0", () => {
-    expect(packageJson.version).toBe("1.23.0");
-    expect(FALLBACK_RELEASE_TAG).toBe("v1.23.0");
+  it("pins package.json and agent-bridge FALLBACK_RELEASE_TAG to 1.24.0 / v1.24.0", () => {
+    expect(packageJson.version).toBe("1.24.0");
+    expect(FALLBACK_RELEASE_TAG).toBe("v1.24.0");
   });
 
   describe("1. Dual Workspace Switcher, Route Sync, Persistence, Badges & Collapsible opsTools", () => {
@@ -1760,8 +1760,8 @@ describe("v1.20.0 Release — Collapsible Sidebar Navigation & Company Onboardin
         token: "chmp_tok\"en\nline2",
       });
 
-      // Invalid image tag falls back safely to FALLBACK_RELEASE_TAG (v1.23.0)
-      expect(yaml).toContain('"ghcr.io/fanduzi/controlhub:v1.23.0"');
+      // Invalid image tag falls back safely to FALLBACK_RELEASE_TAG (v1.24.0)
+      expect(yaml).toContain('"ghcr.io/fanduzi/controlhub:v1.24.0"');
       // Adversarial inputs stay safely quoted on single lines and escape $ as $$ in Container.args
       expect(yaml).toContain('namespace: "ops\\"  injected: yes"');
       expect(yaml).toContain('schedule: "*/5 * * * *malicious: true"');

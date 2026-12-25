@@ -1,11 +1,17 @@
 "use client";
 
-import { Lock } from "lucide-react";
+import { Lock, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import type { SQLExecLagCheckMode } from "@/types/sql-execution";
+import { Textarea } from "@/components/ui/textarea";
+import type {
+  SQLExecArchiveAction,
+  SQLExecGhostOrphanTableRef,
+  SQLExecLagCheckMode,
+} from "@/types/sql-execution";
 
 const LAG_CHECK_MODES: readonly SQLExecLagCheckMode[] = [
   "auto",
@@ -21,6 +27,8 @@ export type SqlExecPlanBoundsFieldsProps = {
   showPgDdlOptions: boolean;
   showPgRollbackOptions: boolean;
   showPgRepackOptions?: boolean;
+  showArchiveOptions?: boolean;
+  showGhostCleanupOptions?: boolean;
   maxAffectedRows: string;
   onMaxAffectedRowsChange: (v: string) => void;
   statementTimeoutSec: string;
@@ -51,6 +59,37 @@ export type SqlExecPlanBoundsFieldsProps = {
   onRepackJobsChange?: (v: string) => void;
   repackOnlyIndexes?: boolean;
   onRepackOnlyIndexesChange?: (v: boolean) => void;
+  archiveAction?: SQLExecArchiveAction;
+  onArchiveActionChange?: (v: SQLExecArchiveAction) => void;
+  archiveTableName?: string;
+  onArchiveTableNameChange?: (v: string) => void;
+  archiveTargetTable?: string;
+  onArchiveTargetTableChange?: (v: string) => void;
+  archiveWherePredicate?: string;
+  onArchiveWherePredicateChange?: (v: string) => void;
+  archiveMinBatchSize?: string;
+  onArchiveMinBatchSizeChange?: (v: string) => void;
+  archiveMaxBatchSize?: string;
+  onArchiveMaxBatchSizeChange?: (v: string) => void;
+  archiveTargetLatencyMs?: string;
+  onArchiveTargetLatencyMsChange?: (v: string) => void;
+  archiveMaxThreadsRunning?: string;
+  onArchiveMaxThreadsRunningChange?: (v: string) => void;
+  ghostTables?: readonly SQLExecGhostOrphanTableRef[];
+  onGhostTablesChange?: (tables: SQLExecGhostOrphanTableRef[]) => void;
+  ghostNewDb?: string;
+  onGhostNewDbChange?: (v: string) => void;
+  ghostNewTable?: string;
+  onGhostNewTableChange?: (v: string) => void;
+  onGhostAddTable?: () => void;
+  ghostMinCooldownHours?: string;
+  onGhostMinCooldownHoursChange?: (v: string) => void;
+  ghostDrainLargeTables?: boolean;
+  onGhostDrainLargeTablesChange?: (v: boolean) => void;
+  ghostDrainBatchSize?: string;
+  onGhostDrainBatchSizeChange?: (v: string) => void;
+  ghostDrainSleepMs?: string;
+  onGhostDrainSleepMsChange?: (v: string) => void;
 };
 
 export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
@@ -78,7 +117,7 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
           </label>
         ) : null}
 
-        {!props.showPgRepackOptions ? (
+        {!props.showPgRepackOptions && !props.showGhostCleanupOptions ? (
           <label className="space-y-1 text-xs">
             <span className="font-medium text-foreground">
               {t("statementTimeoutSecLabel")}
@@ -142,8 +181,8 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
               <Input
                 data-testid="sql-exec-plan-batch-size-input"
                 type="number"
-                min={100}
-                max={5000}
+                min={props.showArchiveOptions ? 10 : 100}
+                max={props.showArchiveOptions ? 10000 : 5000}
                 value={props.batchSize}
                 onChange={(e) => props.onBatchSizeChange(e.target.value)}
                 disabled={props.disabled}
@@ -301,6 +340,314 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
             <Lock className="size-3" aria-hidden />
             {t("repackNoKillBackendLockedBadge")}
           </Badge>
+        </div>
+      ) : null}
+
+      {props.showArchiveOptions ? (
+        <div
+          data-testid="sql-exec-plan-archive-options"
+          className="space-y-2.5 rounded-md border border-purple-500/30 bg-purple-500/5 p-2.5 text-xs"
+        >
+          <p className="font-semibold text-foreground">
+            {t("archiveOptionsTitle")}
+          </p>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("archiveActionLabel")}
+              </span>
+              <select
+                data-testid="sql-exec-plan-archive-action-select"
+                aria-label={t("archiveActionLabel")}
+                value={props.archiveAction ?? "copy_then_delete"}
+                onChange={(e) =>
+                  props.onArchiveActionChange?.(
+                    e.target.value as SQLExecArchiveAction,
+                  )
+                }
+                disabled={props.disabled}
+                className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
+              >
+                <option value="copy_then_delete">
+                  {t("archiveActions.copy_then_delete")}
+                </option>
+                <option value="purge">{t("archiveActions.purge")}</option>
+              </select>
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("archiveTableNameLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-archive-table-input"
+                aria-label={t("archiveTableNameLabel")}
+                value={props.archiveTableName ?? ""}
+                onChange={(e) =>
+                  props.onArchiveTableNameChange?.(e.target.value)
+                }
+                placeholder="orders"
+                disabled={props.disabled}
+                className="h-8 font-mono text-xs"
+              />
+            </label>
+            {(props.archiveAction ?? "copy_then_delete") ===
+            "copy_then_delete" ? (
+              <label className="space-y-1">
+                <span className="font-medium text-foreground">
+                  {t("archiveTargetTableLabel")}
+                </span>
+                <Input
+                  data-testid="sql-exec-plan-archive-target-table-input"
+                  aria-label={t("archiveTargetTableLabel")}
+                  value={props.archiveTargetTable ?? ""}
+                  onChange={(e) =>
+                    props.onArchiveTargetTableChange?.(e.target.value)
+                  }
+                  placeholder="orders_archive"
+                  disabled={props.disabled}
+                  className="h-8 font-mono text-xs"
+                />
+              </label>
+            ) : null}
+          </div>
+
+          <label className="block space-y-1">
+            <span className="font-medium text-foreground">
+              {t("archiveWhereLabel")}
+            </span>
+            <Textarea
+              data-testid="sql-exec-plan-archive-where-input"
+              aria-label={t("archiveWhereLabel")}
+              rows={2}
+              value={props.archiveWherePredicate ?? ""}
+              onChange={(e) =>
+                props.onArchiveWherePredicateChange?.(e.target.value)
+              }
+              placeholder={t("archiveWherePlaceholder")}
+              disabled={props.disabled}
+              className="font-mono text-xs"
+            />
+          </label>
+
+          <div className="grid gap-2.5 sm:grid-cols-4">
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("archiveMinBatchLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-archive-min-batch-input"
+                type="number"
+                min={10}
+                max={5000}
+                value={props.archiveMinBatchSize ?? "50"}
+                onChange={(e) =>
+                  props.onArchiveMinBatchSizeChange?.(e.target.value)
+                }
+                disabled={props.disabled}
+                className="h-8 text-xs"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("archiveMaxBatchLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-archive-max-batch-input"
+                type="number"
+                min={10}
+                max={10000}
+                value={props.archiveMaxBatchSize ?? "2000"}
+                onChange={(e) =>
+                  props.onArchiveMaxBatchSizeChange?.(e.target.value)
+                }
+                disabled={props.disabled}
+                className="h-8 text-xs"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("archiveTargetLatencyLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-archive-target-latency-input"
+                type="number"
+                min={50}
+                max={10000}
+                value={props.archiveTargetLatencyMs ?? "250"}
+                onChange={(e) =>
+                  props.onArchiveTargetLatencyMsChange?.(e.target.value)
+                }
+                disabled={props.disabled}
+                className="h-8 text-xs"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("archiveMaxThreadsLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-archive-max-threads-input"
+                type="number"
+                min={5}
+                max={500}
+                value={props.archiveMaxThreadsRunning ?? "40"}
+                onChange={(e) =>
+                  props.onArchiveMaxThreadsRunningChange?.(e.target.value)
+                }
+                disabled={props.disabled}
+                className="h-8 text-xs"
+              />
+            </label>
+          </div>
+        </div>
+      ) : null}
+
+      {props.showGhostCleanupOptions ? (
+        <div
+          data-testid="sql-exec-plan-ghost-cleanup-options"
+          className="space-y-2.5 rounded-md border border-rose-500/30 bg-rose-500/5 p-2.5 text-xs"
+        >
+          <p className="font-semibold text-foreground">
+            {t("ghostCleanupOptionsTitle")}
+          </p>
+
+          <div
+            data-testid="sql-exec-plan-ghost-tables-list"
+            className="space-y-1.5"
+          >
+            {(props.ghostTables ?? []).length === 0 ? (
+              <p className="text-[11px] text-muted-foreground">
+                {t("ghostCleanupNoTables")}
+              </p>
+            ) : (
+              <ul className="space-y-1">
+                {(props.ghostTables ?? []).map((tbl, idx) => (
+                  <li
+                    key={`${tbl.databaseName}.${tbl.tableName}-${idx}`}
+                    className="flex items-center justify-between gap-2 rounded border border-border bg-background px-2 py-1 font-mono text-[11px]"
+                  >
+                    <span>
+                      {tbl.databaseName}.{tbl.tableName}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="ghost"
+                      disabled={props.disabled}
+                      data-testid={`sql-exec-plan-ghost-remove-${idx}`}
+                      onClick={() => {
+                        const next = (props.ghostTables ?? []).filter(
+                          (_, i) => i !== idx,
+                        );
+                        props.onGhostTablesChange?.(next);
+                      }}
+                    >
+                      <Trash2 className="size-3" aria-hidden />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Input
+                data-testid="sql-exec-plan-ghost-add-db-input"
+                aria-label={t("databaseLabel")}
+                value={props.ghostNewDb ?? ""}
+                onChange={(e) => props.onGhostNewDbChange?.(e.target.value)}
+                placeholder={t("databasePlaceholder")}
+                disabled={props.disabled}
+                className="h-7 w-36 font-mono text-xs"
+              />
+              <Input
+                data-testid="sql-exec-plan-ghost-add-table-input"
+                aria-label={t("ghostCleanupTableInputLabel")}
+                value={props.ghostNewTable ?? ""}
+                onChange={(e) => props.onGhostNewTableChange?.(e.target.value)}
+                placeholder="_orders_gho"
+                disabled={props.disabled}
+                className="h-7 flex-1 min-w-36 font-mono text-xs"
+              />
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="sql-exec-plan-ghost-add-btn"
+                disabled={props.disabled}
+                onClick={() => props.onGhostAddTable?.()}
+              >
+                <Plus className="mr-1 size-3" aria-hidden />
+                {t("ghostCleanupAddTableButton")}
+              </Button>
+            </div>
+          </div>
+
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("ghostCleanupMinCooldownLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-ghost-cooldown-input"
+                type="number"
+                min={24}
+                max={720}
+                value={props.ghostMinCooldownHours ?? "24"}
+                onChange={(e) =>
+                  props.onGhostMinCooldownHoursChange?.(e.target.value)
+                }
+                disabled={props.disabled}
+                className="h-8 text-xs"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("ghostCleanupDrainBatchLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-ghost-drain-batch-input"
+                type="number"
+                min={100}
+                max={10000}
+                value={props.ghostDrainBatchSize ?? "2000"}
+                onChange={(e) =>
+                  props.onGhostDrainBatchSizeChange?.(e.target.value)
+                }
+                disabled={props.disabled || !props.ghostDrainLargeTables}
+                className="h-8 text-xs"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="font-medium text-foreground">
+                {t("ghostCleanupDrainSleepLabel")}
+              </span>
+              <Input
+                data-testid="sql-exec-plan-ghost-drain-sleep-input"
+                type="number"
+                min={0}
+                max={5000}
+                value={props.ghostDrainSleepMs ?? "100"}
+                onChange={(e) =>
+                  props.onGhostDrainSleepMsChange?.(e.target.value)
+                }
+                disabled={props.disabled || !props.ghostDrainLargeTables}
+                className="h-8 text-xs"
+              />
+            </label>
+          </div>
+
+          <label className="flex items-center gap-2 font-medium text-foreground">
+            <input
+              type="checkbox"
+              data-testid="sql-exec-plan-ghost-drain-checkbox"
+              checked={Boolean(props.ghostDrainLargeTables)}
+              onChange={(e) =>
+                props.onGhostDrainLargeTablesChange?.(e.target.checked)
+              }
+              disabled={props.disabled}
+            />
+            <span>{t("ghostCleanupDrainLargeLabel")}</span>
+          </label>
         </div>
       ) : null}
 

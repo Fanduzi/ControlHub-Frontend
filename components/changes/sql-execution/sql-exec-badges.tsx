@@ -28,6 +28,10 @@ const MODE_STYLE: Record<SQLExecMode, string> = {
     "border-blue-500/40 bg-blue-500/10 text-blue-800 dark:text-blue-300",
   pg_repack:
     "border-cyan-500/45 bg-cyan-500/12 text-cyan-800 dark:text-cyan-300",
+  throttled_archive:
+    "border-purple-500/45 bg-purple-500/12 text-purple-800 dark:text-purple-300",
+  ghost_orphan_cleanup:
+    "border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300",
 };
 
 const STATUS_STYLE: Record<SQLExecStatus, string> = {

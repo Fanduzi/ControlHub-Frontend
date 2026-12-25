@@ -1376,3 +1376,146 @@ export type DBTableLifecycleQueryParams = {
   eventType?: DBTableLifecycleEventType | readonly DBTableLifecycleEventType[];
   refresh?: boolean;
 };
+
+// ============================================================================
+// v1.24.0 — Cluster Maintenance Lock, Throttled Archive & gh-ost Orphan Cleanup
+// ============================================================================
+
+export type DBClusterKeySource =
+  | "database_cluster"
+  | "replication_topology"
+  | "standalone_instance";
+
+export type DBClusterMaintenanceLockState = "active" | "unknown_held";
+
+export type DBClusterMaintenanceLockInfo = {
+  id: number;
+  clusterLockKey: string;
+  lockState: DBClusterMaintenanceLockState;
+  executionMode: string;
+  holderExecutionId: number | null;
+  holderExecutionKey: string | null;
+  holderChangeRequestId: number | null;
+  holderChangeKey: string | null;
+  holderTargetResourceId: number | null;
+  holderTargetDisplayName: string | null;
+  holderRestricted: boolean;
+  acquiredAt: string;
+  updatedAt: string;
+};
+
+export type DBClusterMaintenanceLockResponse = {
+  resourceId: number;
+  clusterLockKey: string;
+  clusterKeySource: DBClusterKeySource;
+  memberResourceIds: number[];
+  locked: boolean;
+  lock: DBClusterMaintenanceLockInfo | null;
+};
+
+export type DBArchiveAction = "purge" | "copy_then_delete";
+
+export const DB_ARCHIVE_REJECTION_REASONS = [
+  "empty_where",
+  "tautology_where",
+  "unsafe_sql_syntax",
+  "full_table_scan",
+  "table_not_found",
+  "missing_single_pk",
+  "archive_target_required",
+  "archive_target_same_as_source",
+  "archive_target_missing",
+  "archive_target_schema_mismatch",
+  "foreign_key_children_present",
+  "triggers_present",
+  "credential_mode_not_allowed",
+  "database_not_allowed",
+] as const;
+
+export type DBArchiveRejectionReason =
+  (typeof DB_ARCHIVE_REJECTION_REASONS)[number];
+
+export const DB_ARCHIVE_WARNING_CODES = [
+  "large_estimated_volume",
+  "estimated_rows_exceeds_single_run_cap",
+  "replica_lag_not_configured",
+  "purge_irreversible",
+] as const;
+
+export type DBArchiveWarningCode = (typeof DB_ARCHIVE_WARNING_CODES)[number];
+
+export type DBArchiveEstimateRequest = {
+  execCredentialId: number;
+  databaseName: string;
+  schemaName?: string;
+  tableName: string;
+  wherePredicate: string;
+  archiveAction: DBArchiveAction;
+  archiveTargetTable?: string;
+};
+
+export type DBArchiveEstimateResponse = {
+  resourceId: number;
+  engine: DBDiagEngine | string;
+  databaseName: string;
+  schemaName: string;
+  tableName: string;
+  pkColumn: string;
+  pkType: string;
+  archiveAction: DBArchiveAction;
+  archiveTargetTable: string;
+  safe: boolean;
+  rejectionReasons: (DBArchiveRejectionReason | string)[];
+  warnings: (DBArchiveWarningCode | string)[];
+  estimatedRows: number;
+  indexUsed: string;
+  accessType: string;
+  fullTableScan: boolean;
+  recommendedBatchSize: number;
+  recommendedSleepMs: number;
+  suggestedSql: string;
+};
+
+export type DBGhostOrphanSuffix = "gho" | "ghc" | "del";
+
+export const DB_GHOST_ORPHAN_REASON_CODES = [
+  "active_controlhub_execution",
+  "active_db_session_or_mdl",
+  "recent_ghc_heartbeat",
+  "cooldown_not_elapsed",
+  "unknown_update_time",
+  "paired_table_active",
+] as const;
+
+export type DBGhostOrphanReasonCode =
+  (typeof DB_GHOST_ORPHAN_REASON_CODES)[number];
+
+export type DBGhostOrphanItem = {
+  databaseName: string;
+  tableName: string;
+  baseTableName: string;
+  suffix: DBGhostOrphanSuffix;
+  estimatedRows: number;
+  sizeBytes: number;
+  createdAt: string | null;
+  updatedAt: string | null;
+  idleHours: number | null;
+  activeMigrationDetected: boolean;
+  activeMigrationReason: (DBGhostOrphanReasonCode | string) | null;
+  cooldownSatisfied: boolean;
+  eligibleForCleanup: boolean;
+  requiresPreDrain: boolean;
+  ineligibleReason: (DBGhostOrphanReasonCode | string) | null;
+};
+
+export type DBGhostOrphanScanResponse = {
+  resourceId: number;
+  engine: DBDiagEngine | string;
+  clusterLockKey: string;
+  minCooldownHours: number;
+  scannedAt: string;
+  totalOrphans: number;
+  eligibleCount: number;
+  totalReclaimableBytes: number;
+  items: DBGhostOrphanItem[];
+};

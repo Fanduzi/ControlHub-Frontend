@@ -327,6 +327,7 @@ export function SqlExecLiveConsole({
         maxLagMs: liveMaxLagMs,
       },
       lagCheckRequired,
+      execution.executionMode,
     );
     if (!built.ok) {
       setConsoleError(t(built.errorKey));
@@ -441,6 +442,12 @@ export function SqlExecLiveConsole({
   const orphan = execution?.recoveryCoords?.orphanGuidance ?? null;
   const coords = execution?.recoveryCoords ?? null;
   const isPgRepackExecution = execution?.executionMode === "pg_repack";
+  const isGhostOrphanCleanupExecution =
+    execution?.executionMode === "ghost_orphan_cleanup";
+  const isThrottledArchiveExecution =
+    execution?.executionMode === "throttled_archive";
+  const hidePauseAndThrottleControls =
+    isPgRepackExecution || isGhostOrphanCleanupExecution;
   const livePgRepackVersion = isPgRepackExecution
     ? (execution?.runnerToolVersion?.trim() || null)
     : null;
@@ -934,6 +941,13 @@ export function SqlExecLiveConsole({
                 {t("unknownBannerTitle")}
               </p>
               <p>{t("unknownBannerDescription")}</p>
+              <p
+                data-testid="sql-exec-unknown-cluster-lock-notice"
+                className="flex items-start gap-1.5 rounded border border-rose-600/40 bg-rose-600/10 px-2.5 py-1.5 font-medium"
+              >
+                <Lock className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>{t("unknownClusterLockHeldWarning")}</span>
+              </p>
               {orphan ? (
                 <div
                   data-testid="sql-exec-orphan-guidance"
@@ -999,7 +1013,7 @@ export function SqlExecLiveConsole({
                 {t("controlsTitle")}
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                {!isPgRepackExecution &&
+                {!hidePauseAndThrottleControls &&
                 (execution.status === "queued" ||
                   execution.status === "running") ? (
                   <Button
@@ -1014,7 +1028,8 @@ export function SqlExecLiveConsole({
                     {t("pauseButton")}
                   </Button>
                 ) : null}
-                {!isPgRepackExecution && execution.status === "paused" ? (
+                {!hidePauseAndThrottleControls &&
+                execution.status === "paused" ? (
                   <Button
                     type="button"
                     size="sm"
@@ -1040,7 +1055,7 @@ export function SqlExecLiveConsole({
                 </Button>
               </div>
 
-              {!isPgRepackExecution ? (
+              {!hidePauseAndThrottleControls ? (
                 <form
                   onSubmit={(e) => void handleThrottleSubmit(e)}
                   className="space-y-2 border-t border-border pt-2.5"
@@ -1053,8 +1068,8 @@ export function SqlExecLiveConsole({
                       aria-label={t("batchSizeLabel")}
                       data-testid="sql-exec-throttle-batch-input"
                       type="number"
-                      min={100}
-                      max={5000}
+                      min={isThrottledArchiveExecution ? 10 : 100}
+                      max={isThrottledArchiveExecution ? 10000 : 5000}
                       value={throttleBatchSize}
                       onChange={(e) =>
                         setThrottleDraft((prev) => ({

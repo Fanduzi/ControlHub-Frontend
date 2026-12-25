@@ -40,6 +40,8 @@ import {
   CHANGE_DESCRIPTION_MAX_CHARS,
   boundChangeDescriptionDraft,
   type ChangeDraftSource,
+  type PendingArchivePlanDraft,
+  type PendingGhostCleanupPlanDraft,
 } from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { localizeResourceType } from "@/lib/resource-summary";
@@ -123,6 +125,8 @@ export type ChangeFormInitialDraft = {
   executionKind?: ChangeExecutionKind;
   executionMode?: SQLExecMode;
   repackTarget?: string;
+  archiveDraft?: PendingArchivePlanDraft;
+  ghostCleanupDraft?: PendingGhostCleanupPlanDraft;
   database?: string;
   inventoryLabel?: string;
   schema?: string;
@@ -145,6 +149,8 @@ export type ChangeFormDialogProps = {
       executionKind?: ChangeExecutionKind;
       executionMode?: SQLExecMode;
       repackTarget?: string;
+      archiveDraft?: PendingArchivePlanDraft;
+      ghostCleanupDraft?: PendingGhostCleanupPlanDraft;
       database?: string;
       schema?: string;
     },
@@ -529,6 +535,22 @@ export function ChangeFormDialog({
     (initialRepackSqlRef.current === "" ||
       sqlScript.trim() === initialRepackSqlRef.current);
 
+  const isArchiveDraftActive =
+    !editing &&
+    initialDraft?.executionMode === "throttled_archive" &&
+    executionKind === "managed_sql" &&
+    initialRepackResourceId !== null &&
+    resourceId === String(initialRepackResourceId) &&
+    Boolean(initialDraft?.archiveDraft);
+
+  const isGhostCleanupDraftActive =
+    !editing &&
+    initialDraft?.executionMode === "ghost_orphan_cleanup" &&
+    executionKind === "managed_sql" &&
+    initialRepackResourceId !== null &&
+    resourceId === String(initialRepackResourceId) &&
+    Boolean(initialDraft?.ghostCleanupDraft);
+
   function handleDialogOpenChange(
     nextOpen: boolean,
     eventDetails?: { cancel?: () => void },
@@ -683,6 +705,14 @@ export function ChangeFormDialog({
         const preserveRepackDraft =
           isPgRepackDraftActive &&
           created.resourceId === initialRepackResourceId;
+        const preserveArchiveDraft =
+          isArchiveDraftActive &&
+          created.resourceId === initialRepackResourceId &&
+          Boolean(initialDraft?.archiveDraft);
+        const preserveGhostCleanupDraft =
+          isGhostCleanupDraftActive &&
+          created.resourceId === initialRepackResourceId &&
+          Boolean(initialDraft?.ghostCleanupDraft);
         onSaved(created, "created", {
           executionKind: submitExecutionKind,
           ...(preserveRepackDraft
@@ -698,7 +728,29 @@ export function ChangeFormDialog({
                   ? { schema: sqlSchema.trim() || initialDraft?.schema }
                   : {}),
               }
-            : {}),
+            : preserveArchiveDraft && initialDraft?.archiveDraft
+              ? {
+                  executionMode: "throttled_archive",
+                  archiveDraft: initialDraft.archiveDraft,
+                  ...(sqlDatabase.trim() || initialDraft?.database
+                    ? { database: sqlDatabase.trim() || initialDraft?.database }
+                    : {}),
+                  ...(sqlSchema.trim() || initialDraft?.schema
+                    ? { schema: sqlSchema.trim() || initialDraft?.schema }
+                    : {}),
+                }
+              : preserveGhostCleanupDraft && initialDraft?.ghostCleanupDraft
+                ? {
+                    executionMode: "ghost_orphan_cleanup",
+                    ghostCleanupDraft: initialDraft.ghostCleanupDraft,
+                    ...(sqlDatabase.trim() || initialDraft?.database
+                      ? {
+                          database:
+                            sqlDatabase.trim() || initialDraft?.database,
+                        }
+                      : {}),
+                  }
+                : {}),
         });
         onOpenChange(false);
       }
@@ -864,6 +916,25 @@ export function ChangeFormDialog({
                   >
                     {t("pgRepackDraftNotice", {
                       target: initialDraft.repackTarget,
+                    })}
+                  </p>
+                ) : isArchiveDraftActive && initialDraft?.archiveDraft ? (
+                  <p
+                    data-testid="change-archive-draft-notice"
+                    className="rounded-md border border-purple-500/40 bg-purple-500/10 px-2.5 py-1.5 font-mono text-[11px] text-purple-900 dark:text-purple-200"
+                  >
+                    {t("maintenanceArchiveDraftNotice", {
+                      table: initialDraft.archiveDraft.tableName,
+                    })}
+                  </p>
+                ) : isGhostCleanupDraftActive &&
+                  initialDraft?.ghostCleanupDraft ? (
+                  <p
+                    data-testid="change-ghost-cleanup-draft-notice"
+                    className="rounded-md border border-rose-500/40 bg-rose-500/10 px-2.5 py-1.5 font-mono text-[11px] text-rose-900 dark:text-rose-200"
+                  >
+                    {t("maintenanceGhostCleanupDraftNotice", {
+                      count: initialDraft.ghostCleanupDraft.tables.length,
                     })}
                   </p>
                 ) : hasInitialRepackDraft && executionKind === "managed_sql" ? (
