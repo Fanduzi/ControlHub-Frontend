@@ -290,6 +290,95 @@ function formatQualifiedTablePath(
     .join(".");
 }
 
+function resolveNormalizedPostgresSelection(
+  item: SelectedDictionaryItem,
+  target: QueryTarget | undefined,
+  recentNotes: readonly SchemaCatalogNote[],
+  recentNotesLoading: boolean,
+): {
+  normalized: SelectedDictionaryItem;
+  identityChanged: boolean;
+} | null {
+  if (!target) return null;
+  const nextEngine = item.engine || target.connectionContext.engine || "";
+  const nextEnvironment =
+    item.environment || target.connectionContext.environment || "";
+  const nextDisplayName =
+    item.displayName === `#${item.targetId}` && target.displayName
+      ? target.displayName
+      : item.displayName;
+
+  if (
+    item.schema === "" &&
+    item.database !== "" &&
+    isPostgresEngine(target.connectionContext.engine)
+  ) {
+    const enabledConns = enabledPostgresConnections(target);
+    const matchesEnabledConnDb = enabledConns.some(
+      (c) =>
+        c.database.trim().toLowerCase() === item.database.trim().toLowerCase(),
+    );
+    if (!matchesEnabledConnDb) {
+      const matchedNote = recentNotes.find(
+        (n) =>
+          n.resourceId === item.targetId &&
+          n.schema === item.database &&
+          n.table === item.table &&
+          n.column === item.column,
+      );
+      if (!matchedNote && recentNotesLoading && enabledConns.length !== 1) {
+        return null;
+      }
+      const resolvedDb = (
+        matchedNote?.database.trim() || defaultDatabaseForTarget(target)
+      ).trim();
+      if (
+        resolvedDb &&
+        resolvedDb.toLowerCase() !== item.database.trim().toLowerCase()
+      ) {
+        return {
+          normalized: {
+            ...item,
+            displayName: target.displayName || nextDisplayName,
+            engine: target.connectionContext.engine || nextEngine,
+            environment:
+              target.connectionContext.environment || nextEnvironment,
+            database: resolvedDb,
+            schema: item.database,
+            ...(matchedNote
+              ? {
+                  noteId: matchedNote.id,
+                  businessNote: matchedNote.businessNote,
+                  tags: matchedNote.tags,
+                  updatedBy: matchedNote.updatedByName,
+                  updatedAt: matchedNote.updatedAt,
+                }
+              : {}),
+          },
+          identityChanged: true,
+        };
+      }
+    }
+  }
+
+  if (
+    nextEngine === item.engine &&
+    nextEnvironment === item.environment &&
+    nextDisplayName === item.displayName
+  ) {
+    return null;
+  }
+  return {
+    normalized: {
+      ...item,
+      engine: nextEngine,
+      environment: nextEnvironment,
+      displayName: nextDisplayName,
+    },
+    identityChanged: false,
+  };
+}
+
 function toErrorDescriptor(err: unknown): ErrorDescriptor {
   if (err instanceof ApiError) {
     return { kind: "api", code: err.code, status: err.status };
@@ -551,36 +640,10 @@ export function DataDictionaryConsole() {
   }, [targets]);
   const targetByIdRef = useRef(targetById);
   targetByIdRef.current = targetById;
-
-  // Enrich deep-linked selection once async target discovery completes so engine,
-  // environment, and display name stay accurate after cold mount.
-  useEffect(() => {
-    setSelectedItem((prev) => {
-      if (!prev) return prev;
-      const target = targetById.get(prev.targetId);
-      if (!target) return prev;
-      const nextEngine = prev.engine || target.connectionContext.engine || "";
-      const nextEnvironment =
-        prev.environment || target.connectionContext.environment || "";
-      const nextDisplayName =
-        prev.displayName === `#${prev.targetId}` && target.displayName
-          ? target.displayName
-          : prev.displayName;
-      if (
-        nextEngine === prev.engine &&
-        nextEnvironment === prev.environment &&
-        nextDisplayName === prev.displayName
-      ) {
-        return prev;
-      }
-      return {
-        ...prev,
-        engine: nextEngine,
-        environment: nextEnvironment,
-        displayName: nextDisplayName,
-      };
-    });
-  }, [targetById]);
+  const recentNotesRef = useRef(recentNotes);
+  recentNotesRef.current = recentNotes;
+  const recentNotesLoadingRef = useRef(recentNotesLoading);
+  recentNotesLoadingRef.current = recentNotesLoading;
 
   const activeErTarget = useMemo(
     () => (erTargetId > 0 ? targetById.get(erTargetId) : undefined),
@@ -1243,7 +1306,7 @@ export function DataDictionaryConsole() {
       }
       if (desiredSelection) {
         const target = targetByIdRef.current.get(desiredSelection.targetId);
-        selectDictionaryItem({
+        const initialItem: SelectedDictionaryItem = {
           targetId: desiredSelection.targetId,
           displayName: target?.displayName ?? `#${desiredSelection.targetId}`,
           engine: target?.connectionContext.engine ?? "",
@@ -1257,7 +1320,14 @@ export function DataDictionaryConsole() {
           businessNote: "",
           tags: [],
           noteId: null,
-        });
+        };
+        const normalized = resolveNormalizedPostgresSelection(
+          initialItem,
+          target,
+          recentNotesRef.current,
+          recentNotesLoadingRef.current,
+        );
+        selectDictionaryItem(normalized?.normalized ?? initialItem);
       }
     }
   }, [
@@ -1272,6 +1342,33 @@ export function DataDictionaryConsole() {
     urlPanel,
     clearSelectedItem,
     executeSearch,
+    selectDictionaryItem,
+  ]);
+
+  // Enrich deep-linked selection once async target discovery & recent notes complete
+  // so engine, display name, and PostgreSQL (database, schema) identity align with
+  // left-list rows and hydrate persisted business notes cleanly.
+  useEffect(() => {
+    if (!selectedItem) return;
+    const target = targetById.get(selectedItem.targetId);
+    if (!target) return;
+    const resolved = resolveNormalizedPostgresSelection(
+      selectedItem,
+      target,
+      recentNotes,
+      recentNotesLoading,
+    );
+    if (!resolved) return;
+    if (resolved.identityChanged) {
+      selectDictionaryItem(resolved.normalized);
+      return;
+    }
+    setSelectedItem(resolved.normalized);
+  }, [
+    selectedItem,
+    targetById,
+    recentNotes,
+    recentNotesLoading,
     selectDictionaryItem,
   ]);
 
@@ -3374,7 +3471,14 @@ export function DataDictionaryConsole() {
                     }
                   >
                     <LazyDataDictionaryLifecyclePanel
-                      key={`${selectedItem.targetId}:${selectedItem.database}:${selectedItem.schema}:${selectedItem.table}`}
+                      key={`${selectedItem.targetId}:${
+                        (isPostgresEngine(selectedItem.engine) ||
+                          !selectedItem.engine.trim()) &&
+                        selectedItem.schema.trim()
+                          ? selectedItem.schema.trim()
+                          : selectedItem.database.trim() ||
+                            selectedItem.schema.trim()
+                      }:${selectedItem.table}`}
                       resourceId={selectedItem.targetId}
                       database={selectedItem.database}
                       schema={selectedItem.schema}

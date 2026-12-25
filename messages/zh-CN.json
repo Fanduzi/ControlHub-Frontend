@@ -1160,12 +1160,13 @@
         "description": "集群和实例计数一览。",
         "clusters": "集群记录",
         "instances": "实例记录",
-        "healthLabel": "健康评级",
+        "healthLabel": "诊断健康评级（已接入 {count}）",
         "healthAll": "全部 ({count})",
         "healthAB": "A–B ({count})",
         "healthC": "C ({count})",
         "healthDF": "D–F ({count})",
-        "healthUnscored": "未评分 ({count})",
+        "healthUnscored": "待评分 ({count})",
+        "healthUnscoredHint": "已绑定诊断目标但尚未生成健康评分的实例",
         "healthUnavailable": "数据库健康评分暂时不可用。",
         "healthFilterSuspended": "车队健康汇总加载失败，已暂时暂停按健康评级筛选，当前展示全部数据库资产。",
         "healthRetry": "重试",
@@ -8942,6 +8943,19 @@
         "drift": "端点漂移",
         "unsupported": "不支持"
       },
+      "capabilityReasons": {
+        "unsupportedEngine": "单表生命周期时间轴仅支持 MySQL、TiDB 和 PostgreSQL 目标。",
+        "unconfiguredTarget": "尚未绑定数据库诊断目标，当前仅展示治理变更记录与上游影响范围。",
+        "disabledTarget": "数据库诊断目标已停用，当前展示已持久化的生命周期历史。",
+        "driftedTarget": "诊断目标端点已与实时 CMDB 配置发生漂移。",
+        "versionsTruncated": "在单次响应大小限制内，当前展示最近 {count} 个表结构版本。",
+        "mysqlDdlDenied": "单表刷新时执行 SHOW CREATE TABLE 权限不足。",
+        "mysqlDdlUnavailable": "单表刷新时暂时无法采集 SHOW CREATE TABLE 语句。",
+        "pgDdlDenied": "单表刷新时读取 pg_catalog 元数据以生成规范化 DDL 权限不足。",
+        "pgDdlUnavailable": "单表刷新时暂时无法生成规范化 PostgreSQL DDL。",
+        "ddlNormalizeFailed": "单表刷新时规范化表结构 DDL 失败。",
+        "ddlEmpty": "单表刷新时实时 DDL 采集返回空结果。"
+      },
       "capabilityDescriptions": {
         "available": "全部已配置的健康检查项均正常完成。",
         "partial": "部分健康检查项不可用或无权限，缺失检查项不会被假定为健康。",
@@ -8950,6 +8964,10 @@
         "unconfigured": "尚未为该数据库目标配置健康画像采集。",
         "drift": "目标端点自绑定后发生漂移，请在设置中重新绑定。",
         "unsupported": "当前数据库引擎暂不支持健康画像评估。"
+      },
+      "capabilityReasons": {
+        "targetDisabled": "数据库诊断目标当前已停用。",
+        "noSnapshotYet": "尚未采集健康画像快照，请点击刷新或等待定时诊断巡检完成。"
       },
       "scoreHistoryTitle": "近期评分趋势",
       "dimensions": {
@@ -8963,12 +8981,82 @@
           "storage_bloat": "存储与膨胀",
           "capacity_runway": "容量剩余",
           "runtime_stability": "运行时稳定性"
+        },
+        "summaries": {
+          "unavailable": "所需的遥测检查项不可用或当前引擎不支持。",
+          "permissionDenied": "诊断凭据缺少评估该维度所需的元数据权限。",
+          "findings": "{count} 项可处理发现项，共扣减 {deduction} 分。",
+          "deducted": "该维度累计扣减 {deduction} 分。",
+          "clean": {
+            "schema_design": "表结构检查通过，未发现缺失主键或自增饱和风险。",
+            "index_hygiene": "索引健康检查通过，未发现未使用或冗余索引。",
+            "storage_bloat": "表体积与膨胀率检查均在配置阈值范围内。",
+            "capacity_runway": "预计存储容量剩余处于配置安全范围内。",
+            "runtime_stability": "运行时锁等待、复制延迟及事务状态保持稳定。"
+          }
         }
       },
       "checks": {
         "title": "检查项可用性矩阵",
         "toggle": "检查覆盖率 ({available}/{total})",
         "empty": "暂无检查项可用性记录。",
+        "labels": {
+          "missing_primary_key": "缺失主键检查",
+          "table_sizes_and_bloat": "表体积与膨胀率",
+          "table_sizes": "表体积统计",
+          "table_bloat_fragmentation": "表碎片 / 膨胀检查",
+          "unused_indexes": "未使用二级索引",
+          "redundant_indexes": "冗余前缀索引",
+          "auto_increment_saturation": "自增主键 / 序列饱和度",
+          "pg_xid_wraparound": "PostgreSQL 事务 ID 回卷",
+          "tidb_stale_stats": "TiDB 过期统计信息",
+          "tidb_mvcc_or_region_skew": "TiKV 空 Region / MVCC 倾斜",
+          "schema_snapshot": "规范化表结构快照"
+        },
+        "reasons": {
+          "tidbLsmTreeUnsupported": "TiDB 使用 TiKV LSM-tree 存储引擎，不适用 MySQL 的 DATA_FREE 碎片率指标。",
+          "tidbUnusedIndexesUnsupported": "TiDB 不提供 MySQL 的 performance_schema.table_io_waits_summary_by_index_usage 索引使用统计表。",
+          "tidbStatsMetaPermissionDenied": "缺少读取 mysql.stats_meta 表的权限。",
+          "tidbStatsMetaUnsupported": "当前 TiDB 版本不支持查询 mysql.stats_meta 或 TIDB_TABLE_ID。",
+          "tidbStatsMetaUnavailable": "暂时无法查询 TiDB 统计信息表 mysql.stats_meta。",
+          "tidbRegionStatusPermissionDenied": "缺少读取 INFORMATION_SCHEMA.TIKV_REGION_STATUS 视图的权限。",
+          "tidbRegionStatusUnsupported": "INFORMATION_SCHEMA.TIKV_REGION_STATUS 不可用（例如 unistore 单机模式或当前 TiDB 版本不支持）。",
+          "tidbRegionStatusUnavailable": "暂时无法查询 TiKV Region 状态信息。",
+          "mysqlMissingPkPermissionDenied": "缺少读取 information_schema.TABLE_CONSTRAINTS 的权限。",
+          "mysqlMissingPkUnavailable": "暂时无法查询缺失主键的数据表。",
+          "mysqlTablesPermissionDenied": "缺少读取 information_schema.TABLES 的权限。",
+          "mysqlTablesUnavailable": "暂时无法查询 information_schema.TABLES。",
+          "mysqlPerfSchemaPermissionDenied": "缺少检查 performance_schema 状态的权限。",
+          "mysqlPerfSchemaUnavailable": "暂时无法检查 performance_schema 状态。",
+          "mysqlPerfSchemaDisabled": "当前 MySQL 实例未启用 performance_schema。",
+          "mysqlUnusedIndexPermissionDenied": "缺少读取 performance_schema.table_io_waits_summary_by_index_usage 的权限。",
+          "mysqlUnusedIndexUnavailable": "当前服务器暂不可获取未使用索引遥测数据。",
+          "mysqlInnodbIndexStatsUnreadable": "已通过 performance_schema 检测到未使用的二级索引，但无法读取 mysql.innodb_index_stats，因此未能按最小索引体积阈值（unusedIndexMinMib）过滤。",
+          "mysqlInnodbIndexStatsPartial": "部分未使用二级索引缺少 mysql.innodb_index_stats 体积数据，仅对体积已知的索引应用了最小体积阈值过滤。",
+          "mysqlStatisticsPermissionDenied": "缺少读取 information_schema.STATISTICS 的权限。",
+          "mysqlStatisticsUnavailable": "暂时无法查询 information_schema.STATISTICS。",
+          "redundantIndexCatalogTruncated": "索引元数据扫描达到 3,000 个键列上限，已排除末尾可能不完整的索引定义。",
+          "mysqlAutoIncPermissionDenied": "缺少读取自增列信息的权限。",
+          "mysqlAutoIncUnavailable": "暂时无法查询自增列饱和度。",
+          "schemaSnapshotSkippedSizeFailed": "因表体积采集未成功，已跳过表结构快照采集。",
+          "mysqlShowCreatePermissionDenied": "缺少对用户表执行 SHOW CREATE TABLE 的权限。",
+          "mysqlShowCreatePartial": "部分用户表执行 SHOW CREATE TABLE 权限不足。",
+          "pgTrackCountsOffUnused": "PostgreSQL 未开启 track_counts，索引扫描统计已禁用。",
+          "pgTrackCountsOffBloat": "track_counts 未开启；已测量表体积，但死元组膨胀率暂不可用。",
+          "pgTablesPermissionDenied": "缺少读取 pg_class / pg_stat_user_tables 的权限。",
+          "pgIndexPermissionDenied": "缺少读取 pg_index 的权限。",
+          "pgTablesUnavailable": "暂时无法查询 PostgreSQL 表体积。",
+          "pgPrimaryKeysUnavailable": "暂时无法查询 PostgreSQL 主键信息。",
+          "pgIndexDefsUnavailable": "暂时无法查询 PostgreSQL 索引定义。",
+          "pgSequencesPermissionDenied": "缺少读取 pg_catalog.pg_sequences 的权限。",
+          "pgSequencesUnavailable": "暂时无法查询 PostgreSQL 序列余量。",
+          "pgUnusedIndexPermissionDenied": "缺少读取 pg_stat_user_indexes / pg_index 的权限。",
+          "pgUnusedIndexUnavailable": "暂时无法查询 PostgreSQL 未使用索引。",
+          "pgXidPermissionDenied": "缺少读取 pg_database 事务 ID 回卷年龄的权限。",
+          "pgXidUnavailable": "暂时无法查询 PostgreSQL 事务 ID 回卷年龄。",
+          "pgDdlSynthesisPermissionDenied": "缺少读取 pg_catalog 元数据以生成规范化表结构的权限。",
+          "pgDdlSynthesisPartial": "部分用户表生成规范化表结构时权限不足。"
+        },
         "statuses": {
           "available": "可用",
           "partial": "部分可用",
@@ -8991,7 +9079,13 @@
         "dataSeries": "数据",
         "indexSeries": "索引",
         "emptySeries": "至少需要一条存储快照后才能绘制容量历史曲线。",
-        "samples": "{count} 个快照"
+        "samples": "{count} 个快照",
+        "reasons": {
+          "noSnapshots": "尚未采集到表体积快照。",
+          "needTwoSnapshots": "至少需要跨度 ≥ 1 小时的 2 次存储快照，才能预测日均增长趋势。",
+          "spanUnderOneHour": "已采集快照的时间跨度不足 1 小时，正在继续收集样本以预测日均增长。",
+          "insufficientSeparation": "快照时间戳间隔不足，暂无法拟合存储增长趋势。"
+        }
       },
       "workload": {
         "title": "24h 昼夜负载分布与冷热表",
@@ -9044,6 +9138,103 @@
           "inspect_workload": "排查表负载",
           "inspect_lifecycle": "查看生命周期",
           "plan_archive_or_cleanup": "规划归档 / 清理"
+        },
+        "codes": {
+          "missing_primary_key": {
+            "title": "数据表缺失主键",
+            "summary": "{table} 缺少 PRIMARY KEY，可能导致主从复制行定位变慢及在线 DDL 不兼容。"
+          },
+          "auto_increment_saturation": {
+            "title": "自增主键 / 序列接近上限",
+            "summary": "{object}（{columnType}）已使用最大整型容量的 {pct}%（{current} / {max}）。"
+          },
+          "unused_index": {
+            "title": "未使用的二级索引",
+            "summary": "表 {table} 上的索引 {index} 自统计重置以来读取次数为 0，持续产生额外写入与存储开销。",
+            "summarySizeUnknown": "表 {table} 上的索引 {index} 自统计重置以来读取次数为 0（索引大小暂不可用，未能评估最小体积阈值）。"
+          },
+          "redundant_index": {
+            "title": "冗余前缀覆盖索引",
+            "summary": "表 {table} 上的索引 {index}（{indexColumns}）已被 {coveredBy}（{coveredByColumns}）的最左前缀完全覆盖。"
+          },
+          "tidb_stale_stats": {
+            "title": "TiDB 优化器统计信息过期",
+            "summary": "{table} 自上次 ANALYZE 以来已有 {stalePct}% 的行发生变更（{modifyCount} / {rowCount}），可能导致执行计划退化。"
+          },
+          "large_table": {
+            "title": "大表体积超出治理阈值",
+            "summary": "{table} 当前占用 {totalSize}（数据 + 索引），已超过配置的大表治理阈值。",
+            "summaryWithThreshold": "{table} 当前占用 {totalSize}（数据 + 索引），已超过 {threshold} GiB 的治理阈值。"
+          },
+          "table_bloat_fragmentation": {
+            "title": "表膨胀 / 空间碎片率过高",
+            "summary": "{table} 存在 {bloatPct}% 的可回收碎片/膨胀空间。",
+            "summaryWithReclaimable": "{table} 存在 {bloatPct}% 的可回收碎片/膨胀空间（约 {reclaimable} 可回收）。"
+          },
+          "tidb_mvcc_or_region_skew": {
+            "title": "TiKV 空 Region / MVCC 倾斜",
+            "summary": "{table} 分布在 {regionCount} 个 TiKV Region 中，其中 {emptyRegionCount} 个接近空 Region，可能存在 Region 碎片化或 MVCC GC 积压。"
+          },
+          "capacity_runway_risk": {
+            "title": "容量剩余天数接近警戒阈值",
+            "titleExceeded": "存储空间已超出警戒阈值",
+            "summaryExceeded": "当前已测存储总量（{current}）已达到或超过 {threshold} 的容量警戒阈值。",
+            "summaryProjected": "按当前增长趋势预测，约 {days} 天后将达到 {threshold} 容量阈值。",
+            "summaryProjectedNoThreshold": "按当前增长趋势预测，约 {days} 天后将达到配置的容量警戒阈值。"
+          },
+          "pg_xid_wraparound": {
+            "title": "PostgreSQL 事务 ID 回卷风险升高",
+            "summary": "集群最大事务 ID 年龄已达到回卷上限的 {pct}%（{xidAge}）。"
+          },
+          "replication_or_lock_instability": {
+            "title": "复制延迟或锁竞争导致运行时不稳定",
+            "summary": "最新实时诊断报告运行时状态为「{status}」（存在锁等待、死锁或主从复制延迟）。"
+          }
+        },
+        "metricLabels": {
+          "indexName": "索引名",
+          "indexSizeKnown": "索引大小已知",
+          "indexSizeBytes": "索引大小",
+          "bloatRatioPct": "膨胀率",
+          "freeOrDeadBytes": "可回收空间",
+          "totalBytes": "总大小",
+          "dataBytes": "数据大小",
+          "indexBytes": "索引大小",
+          "estimatedRows": "估算行数",
+          "modifyCount": "变更行数",
+          "rowCount": "总行数",
+          "stalePct": "过期比例",
+          "saturationPct": "饱和度",
+          "currentValue": "当前值",
+          "maxValue": "最大上限",
+          "columnType": "列类型",
+          "coveredByIndex": "被索引覆盖",
+          "indexColumns": "索引列",
+          "coveredByColumns": "覆盖索引列",
+          "regionCount": "Region 数",
+          "emptyRegionCount": "空 Region 数",
+          "approxTotalBytes": "估算体积",
+          "daysUntilThreshold": "预计剩余天数",
+          "totalStorageBytes": "总存储",
+          "thresholdBytes": "警戒阈值",
+          "estimatedDailyGrowthBytes": "日均增长",
+          "xidAge": "XID 年龄",
+          "xidWraparoundPct": "回卷占比",
+          "diagnosticStatus": "运行时状态",
+          "replicationLagMs": "复制延迟",
+          "blockedSessions": "阻塞会话数",
+          "maxLockWaitMs": "最大锁等待",
+          "deadlockDelta": "死锁增量"
+        },
+        "metricValues": {
+          "yes": "是",
+          "no": "否"
+        },
+        "runtimeStatuses": {
+          "healthy": "健康",
+          "warning": "告警",
+          "critical": "严重",
+          "unreachable": "不可达"
         }
       }
     }
@@ -10909,6 +11100,19 @@
         "drift": "端点漂移",
         "unsupported": "不支持"
       },
+      "capabilityReasons": {
+        "unsupportedEngine": "单表生命周期时间轴仅支持 MySQL、TiDB 和 PostgreSQL 目标。",
+        "unconfiguredTarget": "尚未绑定数据库诊断目标，当前仅展示治理变更记录与上游影响范围。",
+        "disabledTarget": "数据库诊断目标已停用，当前展示已持久化的生命周期历史。",
+        "driftedTarget": "诊断目标端点已与实时 CMDB 配置发生漂移。",
+        "versionsTruncated": "在单次响应大小限制内，当前展示最近 {count} 个表结构版本。",
+        "mysqlDdlDenied": "单表刷新时执行 SHOW CREATE TABLE 权限不足。",
+        "mysqlDdlUnavailable": "单表刷新时暂时无法采集 SHOW CREATE TABLE 语句。",
+        "pgDdlDenied": "单表刷新时读取 pg_catalog 元数据以生成规范化 DDL 权限不足。",
+        "pgDdlUnavailable": "单表刷新时暂时无法生成规范化 PostgreSQL DDL。",
+        "ddlNormalizeFailed": "单表刷新时规范化表结构 DDL 失败。",
+        "ddlEmpty": "单表刷新时实时 DDL 采集返回空结果。"
+      },
       "storage": {
         "title": "存储体积与行数趋势",
         "dataBytes": "数据大小",
@@ -10955,6 +11159,60 @@
           "maintenance_execution": "维护执行",
           "disclosure_policy": "脱敏策略"
         },
+        "statuses": {
+          "captured": "已采集",
+          "draft": "草稿",
+          "pending_approval": "待审批",
+          "approved": "已批准",
+          "rejected": "已驳回",
+          "cancelled": "已取消",
+          "scheduled": "已排期",
+          "running": "运行中",
+          "executing": "执行中",
+          "executed": "已执行",
+          "succeeded": "成功",
+          "success": "成功",
+          "failed": "失败",
+          "rolled_back": "已回滚",
+          "active": "生效中",
+          "revoked": "已撤销",
+          "completed": "已完成",
+          "denied": "已拒绝",
+          "blocked": "已阻断"
+        },
+        "changeTypes": {
+          "database_ddl": "数据库 DDL",
+          "database_dml": "数据库 DML",
+          "database_maintenance": "数据库维护",
+          "config": "配置变更",
+          "deployment": "部署发布"
+        },
+        "riskLevels": {
+          "low": "低",
+          "medium": "中",
+          "high": "高",
+          "critical": "极高"
+        },
+        "schemaTitleBaseline": "已采集表结构基线 v{version}",
+        "schemaTitleChanged": "表结构变更 v{version}（+{added} / -{removed} 行）",
+        "schemaSummaryBaseline": "已采集规范化 CREATE TABLE 基线（已排除易变表选项）。",
+        "schemaSummaryChangedMysql": "规范化表结构已变更（已排除易变 AUTO_INCREMENT）。",
+        "schemaSummaryChangedPg": "规范化表结构已变更（已排除易变表选项）。",
+        "sqlChangeTitle": "{key} · {changeType}（{status}）",
+        "sqlChangeSummary": "受治理变更（类型：{changeType}，风险：{risk}，状态：{status}）。",
+        "sqlRolloutSummary": "渐进式发布（类型：{changeType}，阶段 {stage}，模式：{mode}，状态：{status}）。",
+        "maintenanceExecSummary": "托管 SQL / 维护执行已完成，状态：{status}（影响 {rows} 行）。",
+        "disclosureActions": {
+          "created": "已创建脱敏策略",
+          "updated": "已更新脱敏策略",
+          "removed": "已移除脱敏策略",
+          "bulk_updated": "已批量更新脱敏策略"
+        },
+        "disclosureTitleWithColumn": "{action}（{column}）",
+        "disclosureSummaryBulk": "批量脱敏策略更新包含表 {table}（{eventType}）。",
+        "disclosureSummaryColumnMode": "列 {column} 的脱敏模式已设为 {mode}（{eventType}）。",
+        "disclosureSummaryColumn": "列 {column} 的脱敏策略已更新（{eventType}）。",
+        "disclosureSummaryTable": "已记录表 {table} 的脱敏策略事件（{eventType}）。",
         "actor": "操作人：{actor}",
         "openLink": "查看详情",
         "showDiff": "查看 DDL 变更",

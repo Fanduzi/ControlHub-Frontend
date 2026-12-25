@@ -1160,12 +1160,13 @@
         "description": "Cluster and instance counts at a glance.",
         "clusters": "Cluster records",
         "instances": "Instance records",
-        "healthLabel": "Health grade",
+        "healthLabel": "Diagnostics health ({count} monitored)",
         "healthAll": "All ({count})",
         "healthAB": "A–B ({count})",
         "healthC": "C ({count})",
         "healthDF": "D–F ({count})",
-        "healthUnscored": "Unscored ({count})",
+        "healthUnscored": "Pending score ({count})",
+        "healthUnscoredHint": "Diagnostic targets bound without a health score yet",
         "healthUnavailable": "Fleet health scores are temporarily unavailable.",
         "healthFilterSuspended": "Health grade filter is temporarily suspended because fleet health summary could not be loaded. Showing all database inventory.",
         "healthRetry": "Retry",
@@ -8942,6 +8943,19 @@
         "drift": "Endpoint Drift",
         "unsupported": "Unsupported"
       },
+      "capabilityReasons": {
+        "unsupportedEngine": "Single-table lifecycle timeline supports MySQL, TiDB, and PostgreSQL targets.",
+        "unconfiguredTarget": "No database diagnostic target is bound; showing governance history and upstream blast radius only.",
+        "disabledTarget": "Database diagnostic target is disabled; showing persisted lifecycle history.",
+        "driftedTarget": "Diagnostic target endpoint drifted from live CMDB profile.",
+        "versionsTruncated": "Showing the latest {count} schema version(s) within the bounded lifecycle payload limit.",
+        "mysqlDdlDenied": "Permission denied executing SHOW CREATE TABLE during single-table refresh.",
+        "mysqlDdlUnavailable": "Unable to capture SHOW CREATE TABLE DDL during single-table refresh.",
+        "pgDdlDenied": "Permission denied reading pg_catalog metadata for canonical DDL synthesis during single-table refresh.",
+        "pgDdlUnavailable": "Unable to synthesize canonical PostgreSQL DDL during single-table refresh.",
+        "ddlNormalizeFailed": "Failed to normalize captured table DDL during single-table refresh.",
+        "ddlEmpty": "Live DDL capture returned empty output during single-table refresh."
+      },
       "capabilityDescriptions": {
         "available": "All configured health checks completed normally.",
         "partial": "Some health checks were unavailable or denied. Missing checks are not treated as healthy.",
@@ -8950,6 +8964,10 @@
         "unconfigured": "Database diagnostics target is not configured for health profiling.",
         "drift": "Target endpoint has drifted since binding. Rebind the target in settings.",
         "unsupported": "Health profiling is not supported for this database engine."
+      },
+      "capabilityReasons": {
+        "targetDisabled": "Database diagnostic target is currently disabled.",
+        "noSnapshotYet": "No health profile snapshot has been captured yet. Run a refresh or wait for the scheduled diagnostics sweep."
       },
       "scoreHistoryTitle": "Recent Score Trend",
       "dimensions": {
@@ -8963,12 +8981,82 @@
           "storage_bloat": "Storage & Bloat",
           "capacity_runway": "Capacity Runway",
           "runtime_stability": "Runtime Stability"
+        },
+        "summaries": {
+          "unavailable": "Required telemetry checks were unavailable or unsupported.",
+          "permissionDenied": "Diagnostic credentials lack required metadata privileges for this dimension.",
+          "findings": "{count} actionable finding(s) reducing dimension score by {deduction} pts.",
+          "deducted": "Dimension score reduced by {deduction} pts.",
+          "clean": {
+            "schema_design": "Schema checks passed with no primary-key or auto-increment issues.",
+            "index_hygiene": "Index hygiene checks passed with no unused or redundant indexes.",
+            "storage_bloat": "Table size and bloat checks are within configured thresholds.",
+            "capacity_runway": "Projected storage runway is within configured capacity limits.",
+            "runtime_stability": "Runtime locks, replication, and transaction health are stable."
+          }
         }
       },
       "checks": {
         "title": "Check Availability Matrix",
         "toggle": "Check coverage ({available}/{total})",
         "empty": "No check availability records reported.",
+        "labels": {
+          "missing_primary_key": "Missing Primary Key",
+          "table_sizes_and_bloat": "Table Sizes & Bloat",
+          "table_sizes": "Table Sizes",
+          "table_bloat_fragmentation": "Table Fragmentation / Bloat",
+          "unused_indexes": "Unused Secondary Indexes",
+          "redundant_indexes": "Redundant Prefix Indexes",
+          "auto_increment_saturation": "Auto-Increment Saturation",
+          "pg_xid_wraparound": "PostgreSQL XID Wraparound",
+          "tidb_stale_stats": "TiDB Stale Optimizer Stats",
+          "tidb_mvcc_or_region_skew": "TiKV Region / MVCC Skew",
+          "schema_snapshot": "Canonical DDL Snapshot"
+        },
+        "reasons": {
+          "tidbLsmTreeUnsupported": "TiDB uses TiKV LSM-tree storage; MySQL DATA_FREE fragmentation metrics do not apply.",
+          "tidbUnusedIndexesUnsupported": "TiDB does not expose MySQL performance_schema.table_io_waits_summary_by_index_usage.",
+          "tidbStatsMetaPermissionDenied": "Permission denied reading mysql.stats_meta.",
+          "tidbStatsMetaUnsupported": "mysql.stats_meta or TIDB_TABLE_ID unavailable on this TiDB build.",
+          "tidbStatsMetaUnavailable": "Unable to query TiDB stats_meta.",
+          "tidbRegionStatusPermissionDenied": "Permission denied reading INFORMATION_SCHEMA.TIKV_REGION_STATUS.",
+          "tidbRegionStatusUnsupported": "INFORMATION_SCHEMA.TIKV_REGION_STATUS unavailable (e.g. unistore or unsupported build).",
+          "tidbRegionStatusUnavailable": "Unable to query TiKV region status.",
+          "mysqlMissingPkPermissionDenied": "Permission denied reading information_schema.TABLE_CONSTRAINTS.",
+          "mysqlMissingPkUnavailable": "Unable to query tables without PRIMARY KEY.",
+          "mysqlTablesPermissionDenied": "Permission denied reading information_schema.TABLES.",
+          "mysqlTablesUnavailable": "Unable to query information_schema.TABLES.",
+          "mysqlPerfSchemaPermissionDenied": "Permission denied checking performance_schema.",
+          "mysqlPerfSchemaUnavailable": "Unable to inspect performance_schema status.",
+          "mysqlPerfSchemaDisabled": "performance_schema is disabled on this MySQL instance.",
+          "mysqlUnusedIndexPermissionDenied": "Permission denied reading performance_schema.table_io_waits_summary_by_index_usage.",
+          "mysqlUnusedIndexUnavailable": "Unused index telemetry unavailable on this server.",
+          "mysqlInnodbIndexStatsUnreadable": "Unused secondary indexes were detected via performance_schema, but mysql.innodb_index_stats was unreadable; unusedIndexMinMib threshold could not be evaluated.",
+          "mysqlInnodbIndexStatsPartial": "One or more unused secondary indexes lacked mysql.innodb_index_stats size telemetry; unusedIndexMinMib threshold applied only where size was known.",
+          "mysqlStatisticsPermissionDenied": "Permission denied reading information_schema.STATISTICS.",
+          "mysqlStatisticsUnavailable": "Unable to query information_schema.STATISTICS.",
+          "redundantIndexCatalogTruncated": "Index catalog scan reached the 3,000 key-part limit; trailing incomplete index definitions were excluded.",
+          "mysqlAutoIncPermissionDenied": "Permission denied reading auto_increment columns.",
+          "mysqlAutoIncUnavailable": "Unable to query auto_increment saturation.",
+          "schemaSnapshotSkippedSizeFailed": "Skipped DDL capture because table size discovery did not succeed.",
+          "mysqlShowCreatePermissionDenied": "Permission denied executing SHOW CREATE TABLE on user tables.",
+          "mysqlShowCreatePartial": "SHOW CREATE TABLE denied on one or more user tables.",
+          "pgTrackCountsOffUnused": "PostgreSQL track_counts is off; index scan statistics are disabled.",
+          "pgTrackCountsOffBloat": "track_counts is off; dead-tuple bloat ratio is unavailable while table sizes are measured.",
+          "pgTablesPermissionDenied": "Permission denied reading pg_class / pg_stat_user_tables.",
+          "pgIndexPermissionDenied": "Permission denied reading pg_index.",
+          "pgTablesUnavailable": "Unable to query PostgreSQL table sizes.",
+          "pgPrimaryKeysUnavailable": "Unable to query PostgreSQL primary keys.",
+          "pgIndexDefsUnavailable": "Unable to query PostgreSQL index definitions.",
+          "pgSequencesPermissionDenied": "Permission denied reading pg_catalog.pg_sequences.",
+          "pgSequencesUnavailable": "Unable to query PostgreSQL sequence headroom.",
+          "pgUnusedIndexPermissionDenied": "Permission denied reading pg_stat_user_indexes / pg_index.",
+          "pgUnusedIndexUnavailable": "Unable to query PostgreSQL unused indexes.",
+          "pgXidPermissionDenied": "Permission denied reading pg_database XID wraparound age.",
+          "pgXidUnavailable": "Unable to query PostgreSQL XID wraparound age.",
+          "pgDdlSynthesisPermissionDenied": "Permission denied reading pg_catalog metadata for canonical DDL synthesis.",
+          "pgDdlSynthesisPartial": "Canonical DDL synthesis denied on one or more user tables."
+        },
         "statuses": {
           "available": "Available",
           "partial": "Partial",
@@ -8991,7 +9079,13 @@
         "dataSeries": "Data",
         "indexSeries": "Index",
         "emptySeries": "At least one storage snapshot is required to plot capacity history.",
-        "samples": "{count} snapshots"
+        "samples": "{count} snapshots",
+        "reasons": {
+          "noSnapshots": "No table size snapshots captured yet.",
+          "needTwoSnapshots": "At least 2 size snapshots spanning >= 1 hour are required to project daily growth.",
+          "spanUnderOneHour": "Elapsed snapshot span is under 1 hour; collecting additional samples before projecting daily growth.",
+          "insufficientSeparation": "Insufficient timestamp separation to fit storage growth trend."
+        }
       },
       "workload": {
         "title": "24h Diurnal Workload & Hot/Cold Tables",
@@ -9044,6 +9138,103 @@
           "inspect_workload": "Inspect Workload",
           "inspect_lifecycle": "Inspect Lifecycle",
           "plan_archive_or_cleanup": "Plan Archive / Cleanup"
+        },
+        "codes": {
+          "missing_primary_key": {
+            "title": "Table without primary key",
+            "summary": "{table} lacks a PRIMARY KEY, risking replication row-lookup stalls and online DDL incompatibility."
+          },
+          "auto_increment_saturation": {
+            "title": "Auto-increment headroom saturation",
+            "summary": "{object} ({columnType}) is at {pct}% of its maximum integer capacity ({current} / {max})."
+          },
+          "unused_index": {
+            "title": "Unused secondary index",
+            "summary": "Index {index} on {table} has zero observed reads since stats reset, adding write and storage overhead.",
+            "summarySizeUnknown": "Index {index} on {table} has zero observed reads since stats reset (index size unavailable; unusedIndexMinMib threshold could not be evaluated)."
+          },
+          "redundant_index": {
+            "title": "Redundant prefix-covered index",
+            "summary": "Index {index} ({indexColumns}) on {table} is leftmost-prefix covered by {coveredBy} ({coveredByColumns})."
+          },
+          "tidb_stale_stats": {
+            "title": "Stale TiDB optimizer statistics",
+            "summary": "{table} has {stalePct}% modified rows ({modifyCount} / {rowCount}) since last ANALYZE, risking suboptimal execution plans."
+          },
+          "large_table": {
+            "title": "Large table exceeds size threshold",
+            "summary": "{table} occupies {totalSize} (data + index), exceeding the configured large-table governance threshold.",
+            "summaryWithThreshold": "{table} occupies {totalSize} (data + index), exceeding the {threshold} GiB governance threshold."
+          },
+          "table_bloat_fragmentation": {
+            "title": "High table bloat / fragmentation",
+            "summary": "{table} shows {bloatPct}% reclaimable fragmentation/bloat.",
+            "summaryWithReclaimable": "{table} shows {bloatPct}% reclaimable fragmentation/bloat ({reclaimable} reclaimable)."
+          },
+          "tidb_mvcc_or_region_skew": {
+            "title": "TiKV empty-region / MVCC skew",
+            "summary": "{table} spans {regionCount} TiKV regions with {emptyRegionCount} near-empty regions, indicating possible region fragmentation or MVCC GC backlog."
+          },
+          "capacity_runway_risk": {
+            "title": "Capacity runway approaching threshold",
+            "titleExceeded": "Storage threshold exceeded",
+            "summaryExceeded": "Measured storage ({current}) has already reached or exceeded the {threshold} capacity threshold.",
+            "summaryProjected": "Projected storage growth reaches the {threshold} threshold in approximately {days} days.",
+            "summaryProjectedNoThreshold": "Projected storage growth reaches the configured capacity threshold in approximately {days} days."
+          },
+          "pg_xid_wraparound": {
+            "title": "PostgreSQL XID wraparound age elevated",
+            "summary": "Cluster max XID age reached {pct}% of wraparound limit ({xidAge})."
+          },
+          "replication_or_lock_instability": {
+            "title": "Replication or lock runtime instability",
+            "summary": "Latest live diagnostics reported {status} runtime posture (locks, deadlocks, or replication lag)."
+          }
+        },
+        "metricLabels": {
+          "indexName": "Index",
+          "indexSizeKnown": "Index size known",
+          "indexSizeBytes": "Index size",
+          "bloatRatioPct": "Bloat ratio",
+          "freeOrDeadBytes": "Reclaimable",
+          "totalBytes": "Total size",
+          "dataBytes": "Data size",
+          "indexBytes": "Index size",
+          "estimatedRows": "Est. rows",
+          "modifyCount": "Modified rows",
+          "rowCount": "Total rows",
+          "stalePct": "Stale ratio",
+          "saturationPct": "Saturation",
+          "currentValue": "Current value",
+          "maxValue": "Max capacity",
+          "columnType": "Column type",
+          "coveredByIndex": "Covered by",
+          "indexColumns": "Index columns",
+          "coveredByColumns": "Covering columns",
+          "regionCount": "Regions",
+          "emptyRegionCount": "Empty regions",
+          "approxTotalBytes": "Approx. size",
+          "daysUntilThreshold": "Days left",
+          "totalStorageBytes": "Total storage",
+          "thresholdBytes": "Threshold",
+          "estimatedDailyGrowthBytes": "Daily growth",
+          "xidAge": "XID age",
+          "xidWraparoundPct": "Wraparound %",
+          "diagnosticStatus": "Runtime status",
+          "replicationLagMs": "Replication lag",
+          "blockedSessions": "Blocked sessions",
+          "maxLockWaitMs": "Max lock wait",
+          "deadlockDelta": "Deadlock delta"
+        },
+        "metricValues": {
+          "yes": "yes",
+          "no": "no"
+        },
+        "runtimeStatuses": {
+          "healthy": "healthy",
+          "warning": "warning",
+          "critical": "critical",
+          "unreachable": "unreachable"
         }
       }
     }
@@ -10909,6 +11100,19 @@
         "drift": "Endpoint Drift",
         "unsupported": "Unsupported"
       },
+      "capabilityReasons": {
+        "unsupportedEngine": "Single-table lifecycle timeline supports MySQL, TiDB, and PostgreSQL targets.",
+        "unconfiguredTarget": "No database diagnostic target is bound; showing governance history and upstream blast radius only.",
+        "disabledTarget": "Database diagnostic target is disabled; showing persisted lifecycle history.",
+        "driftedTarget": "Diagnostic target endpoint drifted from live CMDB profile.",
+        "versionsTruncated": "Showing the latest {count} schema version(s) within the bounded lifecycle payload limit.",
+        "mysqlDdlDenied": "Permission denied executing SHOW CREATE TABLE during single-table refresh.",
+        "mysqlDdlUnavailable": "Unable to capture SHOW CREATE TABLE DDL during single-table refresh.",
+        "pgDdlDenied": "Permission denied reading pg_catalog metadata for canonical DDL synthesis during single-table refresh.",
+        "pgDdlUnavailable": "Unable to synthesize canonical PostgreSQL DDL during single-table refresh.",
+        "ddlNormalizeFailed": "Failed to normalize captured table DDL during single-table refresh.",
+        "ddlEmpty": "Live DDL capture returned empty output during single-table refresh."
+      },
       "storage": {
         "title": "Storage & Row Growth",
         "dataBytes": "Data Size",
@@ -10955,6 +11159,60 @@
           "maintenance_execution": "Maintenance",
           "disclosure_policy": "Disclosure Policy"
         },
+        "statuses": {
+          "captured": "Captured",
+          "draft": "Draft",
+          "pending_approval": "Pending Approval",
+          "approved": "Approved",
+          "rejected": "Rejected",
+          "cancelled": "Cancelled",
+          "scheduled": "Scheduled",
+          "running": "Running",
+          "executing": "Executing",
+          "executed": "Executed",
+          "succeeded": "Succeeded",
+          "success": "Succeeded",
+          "failed": "Failed",
+          "rolled_back": "Rolled Back",
+          "active": "Active",
+          "revoked": "Revoked",
+          "completed": "Completed",
+          "denied": "Denied",
+          "blocked": "Blocked"
+        },
+        "changeTypes": {
+          "database_ddl": "database_ddl",
+          "database_dml": "database_dml",
+          "database_maintenance": "database_maintenance",
+          "config": "config",
+          "deployment": "deployment"
+        },
+        "riskLevels": {
+          "low": "low",
+          "medium": "medium",
+          "high": "high",
+          "critical": "critical"
+        },
+        "schemaTitleBaseline": "Schema v{version} captured",
+        "schemaTitleChanged": "Schema v{version} (+{added} / -{removed} lines)",
+        "schemaSummaryBaseline": "Baseline canonical CREATE TABLE DDL captured (volatile options excluded).",
+        "schemaSummaryChangedMysql": "Normalized DDL changed (volatile AUTO_INCREMENT excluded).",
+        "schemaSummaryChangedPg": "Normalized DDL changed (volatile table options excluded).",
+        "sqlChangeTitle": "{key} · {changeType} ({status})",
+        "sqlChangeSummary": "Governed {changeType} change ({risk} risk, status {status}).",
+        "sqlRolloutSummary": "Progressive {changeType} rollout (stage {stage}, mode {mode}, status {status}).",
+        "maintenanceExecSummary": "Managed SQL/maintenance execution finished with status {status} ({rows} rows affected).",
+        "disclosureActions": {
+          "created": "Disclosure policy created",
+          "updated": "Disclosure policy updated",
+          "removed": "Disclosure policy removed",
+          "bulk_updated": "Disclosure policy bulk updated"
+        },
+        "disclosureTitleWithColumn": "{action} ({column})",
+        "disclosureSummaryBulk": "Bulk disclosure policy update included table {table} ({eventType}).",
+        "disclosureSummaryColumnMode": "Column {column} disclosure mode set to {mode} ({eventType}).",
+        "disclosureSummaryColumn": "Column {column} disclosure policy updated ({eventType}).",
+        "disclosureSummaryTable": "Disclosure policy event {eventType} recorded for table {table}.",
         "actor": "By {actor}",
         "openLink": "Open details",
         "showDiff": "View DDL Diff",

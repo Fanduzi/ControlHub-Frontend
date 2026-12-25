@@ -101,6 +101,7 @@ import { DataDictionaryLifecyclePanel } from "@/components/databases/dictionary/
 import { SchemaDiffWorkbench } from "@/components/databases/schema-diff/schema-diff-workbench";
 import { DBDiagWorkloadTab } from "@/components/db-diagnostics/db-diag-workload-tab";
 import enMessages from "@/messages/en.json";
+import zhMessages from "@/messages/zh-CN.json";
 import {
   getDatabaseTableLifecycle,
   getDatabaseWorkload,
@@ -829,5 +830,302 @@ describe("v1.22.0 Single-Table Full Lifecycle Timeline & Deep-Link Handoffs", ()
     expect(ys[1]).toBeLessThan(ys[0]); // 2M is plotted higher (smaller SVG y) than 1M
     expect(svg).toHaveTextContent("2.0M");
     expect(svg).toHaveTextContent("1.0M");
+  });
+
+  // ==========================================================================
+  // v1.22.1 Regression Tests (Issues #2, #5a, #5c)
+  // ==========================================================================
+
+  it("v1.22.1 Issues #2 & #5a: localizes lifecycle statuses & events in zh-CN (PG-aware schema copy) and scrolls DDL diff horizontally without break-all", async () => {
+    const user = userEvent.setup();
+    mockLifecycle.mockResolvedValueOnce(
+      buildLifecycleResponse({
+        resourceId: 103,
+        resourceName: "Analytics PG",
+        engine: "postgresql",
+        databaseName: "public",
+        tableName: "orders",
+        schemaVersions: [
+          {
+            id: 22,
+            versionNumber: 2,
+            capturedAt: "2026-12-24T08:00:00Z",
+            canonicalDdlSha256: "sha-v2",
+            canonicalDdl:
+              'CREATE TABLE "public"."orders" ("id" bigint NOT NULL, "discount_cents" bigint NOT NULL DEFAULT 0);',
+            previousVersionNumber: 1,
+            diffLines: [
+              { kind: "context", line: '  "id" bigint NOT NULL,' },
+              {
+                kind: "added",
+                line: '  "discount_cents" bigint NOT NULL DEFAULT 0',
+              },
+            ],
+            addedLines: 1,
+            removedLines: 0,
+          },
+          {
+            id: 21,
+            versionNumber: 1,
+            capturedAt: "2026-12-20T08:00:00Z",
+            canonicalDdlSha256: "sha-v1",
+            canonicalDdl:
+              'CREATE TABLE "public"."orders" ("id" bigint NOT NULL);',
+            previousVersionNumber: null,
+            diffLines: [],
+            addedLines: 0,
+            removedLines: 0,
+          },
+        ],
+        events: [
+          {
+            id: "schema_change:22",
+            eventType: "schema_change",
+            occurredAt: "2026-12-24T08:00:00Z",
+            title: "Schema v2 (+1 / -0 lines)",
+            status: "captured",
+            actorLabel: null,
+            summary:
+              "Normalized DDL changed (volatile AUTO_INCREMENT excluded).",
+            href: "/databases/schema-diff",
+            schemaVersionNumber: 2,
+          },
+          {
+            id: "schema_change:21",
+            eventType: "schema_change",
+            occurredAt: "2026-12-20T08:00:00Z",
+            title: "Schema v1 captured",
+            status: "captured",
+            actorLabel: null,
+            summary:
+              "Baseline canonical CREATE TABLE DDL captured (volatile options excluded).",
+            href: "/databases/schema-diff",
+            schemaVersionNumber: 1,
+          },
+          {
+            id: "sql_change:5",
+            eventType: "sql_change",
+            occurredAt: "2026-12-23T09:00:00Z",
+            title: "CHG-000005 · database_ddl (pending_approval)",
+            status: "pending_approval",
+            actorLabel: "Alice",
+            summary:
+              "Governed database_ddl change (medium risk, status pending_approval).",
+            href: "/changes/5",
+            schemaVersionNumber: null,
+          },
+          {
+            id: "disclosure_policy:9",
+            eventType: "disclosure_policy",
+            occurredAt: "2026-12-22T10:00:00Z",
+            title: "Disclosure policy created (phone)",
+            status: "active",
+            actorLabel: "Admin",
+            summary:
+              "Column phone disclosure mode set to masked (query.disclosure_policy.created).",
+            href: "/query?targetId=103",
+            schemaVersionNumber: null,
+          },
+        ],
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="zh-CN" messages={zhMessages}>
+          <DataDictionaryLifecyclePanel
+            resourceId={103}
+            database="analytics_demo"
+            schema="public"
+            table="orders"
+            engine="postgresql"
+          />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    const v2Event = await screen.findByTestId("lifecycle-event-schema_change:22");
+    expect(v2Event).toHaveTextContent("已采集");
+    expect(v2Event).toHaveTextContent("表结构变更 v2（+1 / -0 行）");
+    expect(v2Event).toHaveTextContent("规范化表结构已变更（已排除易变表选项）。");
+
+    const v1Event = screen.getByTestId("lifecycle-event-schema_change:21");
+    expect(v1Event).toHaveTextContent("已采集表结构基线 v1");
+    expect(v1Event).toHaveTextContent(
+      "已采集规范化 CREATE TABLE 基线（已排除易变表选项）。",
+    );
+
+    const sqlEvent = screen.getByTestId("lifecycle-event-sql_change:5");
+    expect(sqlEvent).toHaveTextContent("待审批");
+    expect(sqlEvent).toHaveTextContent("CHG-000005 · 数据库 DDL（待审批）");
+    expect(sqlEvent).toHaveTextContent(
+      "受治理变更（类型：数据库 DDL，风险：中，状态：待审批）。",
+    );
+
+    const discEvent = screen.getByTestId("lifecycle-event-disclosure_policy:9");
+    expect(discEvent).toHaveTextContent("生效中");
+    expect(discEvent).toHaveTextContent("已创建脱敏策略（phone）");
+    expect(discEvent).toHaveTextContent(
+      "列 phone 的脱敏模式已设为 masked（query.disclosure_policy.created）。",
+    );
+
+    // Issue #5a: Expand diff & initial snapshot -> horizontal scroll, no break-all mid-word wrap
+    await user.click(screen.getByTestId("lifecycle-toggle-diff-2"));
+    const diffBox = screen.getByTestId("lifecycle-ddl-diff-2");
+    const tableEl = diffBox.querySelector("table")!;
+    expect(tableEl.className).toContain("min-w-full");
+    const addedRow = diffBox.querySelector('[data-diff-kind="added"]')!;
+    const lineCell = addedRow.querySelectorAll("td")[1];
+    expect(lineCell.className).toContain("whitespace-pre");
+    expect(lineCell.className).not.toContain("break-all");
+    expect(lineCell.className).not.toContain("whitespace-pre-wrap");
+
+    await user.click(screen.getByTestId("lifecycle-toggle-diff-1"));
+    const snapshotBox = screen.getByTestId("lifecycle-ddl-diff-1");
+    const preEl = snapshotBox.querySelector("pre")!;
+    expect(preEl.className).toContain("overflow-x-auto");
+    expect(preEl.className).toContain("whitespace-pre");
+    expect(preEl.className).not.toContain("break-all");
+    expect(preEl.className).not.toContain("whitespace-pre-wrap");
+  });
+
+  it("v1.22.1 Issue #5c: PostgreSQL cold-mount deep link (?targetId=103&database=public&table=orders&panel=lifecycle) highlights left-list row, hydrates business note, and avoids duplicate lifecycle calls", async () => {
+    const user = userEvent.setup();
+    currentSearchParams = new URLSearchParams(
+      "targetId=103&database=public&table=orders&panel=lifecycle",
+    );
+
+    const pgNote = {
+      id: 77,
+      resourceId: 103,
+      resourceDisplayName: "Analytics PG",
+      engine: "postgresql",
+      environment: "production",
+      database: "analytics_demo",
+      schema: "public",
+      table: "orders",
+      column: "",
+      businessNote: "Core analytics PG orders ledger",
+      tags: ["finance"],
+      updatedByUserId: 1,
+      updatedByName: "Admin",
+      createdAt: "2026-12-20T00:00:00Z",
+      updatedAt: "2026-12-24T00:00:00Z",
+    };
+
+    listCatalogNotesMock.mockImplementation(
+      async (params?: {
+        resourceId?: number;
+        database?: string;
+        schema?: string;
+        table?: string;
+      }) => {
+        if (!params || !params.resourceId) {
+          return { items: [pgNote] };
+        }
+        if (
+          params.resourceId === 103 &&
+          params.database === "analytics_demo" &&
+          params.schema === "public" &&
+          params.table === "orders"
+        ) {
+          return { items: [pgNote] };
+        }
+        return { items: [] };
+      },
+    );
+
+    // Delay async target discovery so cold mount begins with empty targets
+    let resolveTargets!: (value: {
+      items: QueryTarget[];
+      pageInfo: {
+        page: number;
+        pageSize: number;
+        totalItems: number;
+        totalPages: number;
+      };
+    }) => void;
+    const targetsPromise = new Promise<{
+      items: QueryTarget[];
+      pageInfo: {
+        page: number;
+        pageSize: number;
+        totalItems: number;
+        totalPages: number;
+      };
+    }>((res) => {
+      resolveTargets = res;
+    });
+    getQueryTargetsMock.mockImplementationOnce(() => targetsPromise);
+
+    mockLifecycle.mockResolvedValue(
+      buildLifecycleResponse({
+        resourceId: 103,
+        resourceName: "Analytics PG",
+        engine: "postgresql",
+        databaseName: "public",
+        tableName: "orders",
+      }),
+    );
+
+    render(
+      <QueryClientProvider client={makeQueryClient()}>
+        <IntlProvider locale="en" messages={enMessages}>
+          <DataDictionaryConsole />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+
+    // Initial lifecycle request hits database="public" immediately
+    await waitFor(() => expect(mockLifecycle).toHaveBeenCalledTimes(1));
+    expect(mockLifecycle).toHaveBeenNthCalledWith(
+      1,
+      103,
+      expect.objectContaining({ database: "public", table: "orders", days: 30 }),
+      expect.anything(),
+    );
+
+    // Resolve PostgreSQL target metadata -> normalizes selectedItem to analytics_demo.public.orders
+    const pgTarget: QueryTarget = {
+      ...makeTarget(103, "Analytics PG", "analytics_demo"),
+      connectionContext: {
+        environment: "production",
+        owner: "analytics",
+        engine: "postgresql",
+        host: "10.0.0.30",
+        port: 5432,
+      },
+      connections: [
+        {
+          database: "analytics_demo",
+          defaultSchema: "public",
+          enabled: true,
+          environmentPolicy: "all_environments",
+        },
+      ],
+    };
+    resolveTargets({
+      items: [pgTarget],
+      pageInfo: { page: 1, pageSize: 100, totalItems: 1, totalPages: 1 },
+    });
+
+    // Left-list row analytics_demo.public.orders becomes highlighted!
+    const noteBtn = await screen.findByTestId("recent-note-77");
+    await waitFor(() => expect(noteBtn.className).toContain("border-primary"));
+    expect(screen.getByTestId("dictionary-inspector")).toHaveTextContent(
+      "analytics_demo.public.orders",
+    );
+
+    // Zero duplicate or bogus lifecycle fetches after PG normalization!
+    expect(mockLifecycle).toHaveBeenCalledTimes(1);
+    expect(mockLifecycle.mock.calls[0][1].database).toBe("public");
+
+    // Switching inspector tab to Overview reveals the hydrated business note
+    await user.click(screen.getByTestId("dictionary-inspector-tab-overview"));
+    await waitFor(() =>
+      expect(screen.getByTestId("inspector-note-textarea")).toHaveValue(
+        "Core analytics PG orders ledger",
+      ),
+    );
   });
 });

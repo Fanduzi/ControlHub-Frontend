@@ -137,14 +137,16 @@ const VALID_DIAG_TABS: readonly DBDiagInsightsTabId[] = [
 
 function parseDiagnosticsSearchParams(params: URLSearchParams): {
   tab: DBDiagInsightsTabId;
+  explicitTab: DBDiagInsightsTabId | null;
   workload: DBWorkloadFilterState;
 } {
-  const rawTab = params.get("tab") ?? "";
-  const tab: DBDiagInsightsTabId = VALID_DIAG_TABS.includes(
+  const rawTab = (params.get("tab") ?? "").trim();
+  const explicitTab: DBDiagInsightsTabId | null = VALID_DIAG_TABS.includes(
     rawTab as DBDiagInsightsTabId,
   )
     ? (rawTab as DBDiagInsightsTabId)
-    : "deadlocks";
+    : null;
+  const tab: DBDiagInsightsTabId = explicitTab ?? "deadlocks";
 
   const rawFrom = (params.get("from") ?? "").trim();
   const rawTo = (params.get("to") ?? "").trim();
@@ -181,6 +183,7 @@ function parseDiagnosticsSearchParams(params: URLSearchParams): {
 
   return {
     tab,
+    explicitTab,
     workload: {
       window: windowVal,
       from,
@@ -240,6 +243,7 @@ export function DatabaseDiagnosticsPage() {
   const queryClient = useQueryClient();
   const session = useOperatorSession();
   const insightsRef = useRef<HTMLDivElement | null>(null);
+  const lastAutoScrolledKeyRef = useRef<string | null>(null);
 
   const isPositiveInt = /^[1-9]\d*$/.test(id);
   const resourceId = isPositiveInt ? Number(id) : NaN;
@@ -253,6 +257,9 @@ export function DatabaseDiagnosticsPage() {
 
   const handleTabChange = useCallback(
     (nextTab: DBDiagInsightsTabId) => {
+      if (validId) {
+        lastAutoScrolledKeyRef.current = `${resourceId}:${nextTab}`;
+      }
       const next = new URLSearchParams(searchKey);
       if (nextTab === "deadlocks") {
         next.delete("tab");
@@ -263,11 +270,14 @@ export function DatabaseDiagnosticsPage() {
         setSearchParams(next, { replace: true });
       }
     },
-    [searchKey, setSearchParams],
+    [validId, resourceId, searchKey, setSearchParams],
   );
 
   const handleWorkloadFiltersChange = useCallback(
     (nextFilters: DBWorkloadFilterState) => {
+      if (validId) {
+        lastAutoScrolledKeyRef.current = `${resourceId}:workload`;
+      }
       const next = new URLSearchParams(searchKey);
       next.set("tab", "workload");
       if (
@@ -311,11 +321,14 @@ export function DatabaseDiagnosticsPage() {
         setSearchParams(next, { replace: true });
       }
     },
-    [searchKey, setSearchParams],
+    [validId, resourceId, searchKey, setSearchParams],
   );
 
   const handleInspectCulpritTable = useCallback(
     (tableKey: string) => {
+      if (validId) {
+        lastAutoScrolledKeyRef.current = `${resourceId}:workload`;
+      }
       const next = new URLSearchParams(searchKey);
       next.set("tab", "workload");
       next.set("table", tableKey);
@@ -324,7 +337,7 @@ export function DatabaseDiagnosticsPage() {
       }
       insightsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
     },
-    [searchKey, setSearchParams],
+    [validId, resourceId, searchKey, setSearchParams],
   );
 
   const actorUserId = session.identity?.userId ?? null;
@@ -377,6 +390,31 @@ export function DatabaseDiagnosticsPage() {
   const overview = overviewQuery.data;
   const confirmedTargetGeneration =
     !overviewQuery.isError && overview ? overview.targetGeneration : null;
+
+  useEffect(() => {
+    if (
+      !validId ||
+      !parsedUrlState.explicitTab ||
+      !overview ||
+      overviewQuery.isError
+    ) {
+      return;
+    }
+    const scrollKey = `${resourceId}:${parsedUrlState.explicitTab}`;
+    if (lastAutoScrolledKeyRef.current === scrollKey) {
+      return;
+    }
+    const el = insightsRef.current;
+    if (!el) return;
+    lastAutoScrolledKeyRef.current = scrollKey;
+    el.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  }, [
+    validId,
+    resourceId,
+    parsedUrlState.explicitTab,
+    overview,
+    overviewQuery.isError,
+  ]);
 
   const reboundNotifiedKeyRef = useRef<string | null>(null);
   useEffect(() => {

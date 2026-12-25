@@ -55,6 +55,17 @@ import {
 } from "@/types/db-diagnostics";
 import { formatBytes, formatPct } from "./db-diag-badges";
 import {
+  formatLocalizedMetricBadge,
+  resolveHealthActionLabel,
+  resolveHealthCapabilityDescription,
+  resolveHealthCapacityReason,
+  resolveHealthCheckLabel,
+  resolveHealthCheckReason,
+  resolveHealthDimensionSummary,
+  resolveHealthFindingSummary,
+  resolveHealthFindingTitle,
+} from "./db-health-i18n";
+import {
   buildTableLifecycleHref,
   formatScoreDelta,
   healthCheckStatusToneClass,
@@ -155,38 +166,6 @@ function formatSignedBytes(bytes: number | null | undefined): string {
   if (bytes === 0) return "0 B";
   const sign = bytes > 0 ? "+" : "-";
   return `${sign}${formatBytes(Math.abs(bytes))}`;
-}
-
-function formatMetricBadge(key: string, value: unknown): string | null {
-  if (value === null || value === undefined) return null;
-  if (typeof value === "boolean") {
-    return `${key}: ${value ? "yes" : "no"}`;
-  }
-  if (typeof value === "string") {
-    return `${key}: ${value}`;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) {
-    const lower = key.toLowerCase();
-    if (lower.includes("bytes")) {
-      return `${key}: ${formatBytes(value)}`;
-    }
-    if (lower.includes("pct") || lower.includes("ratio")) {
-      return `${key}: ${value.toFixed(1)}%`;
-    }
-    return `${key}: ${value.toLocaleString()}`;
-  }
-  if (Array.isArray(value)) {
-    const parts = value.filter(
-      (item): item is string | number | boolean =>
-        typeof item === "string" ||
-        typeof item === "number" ||
-        typeof item === "boolean",
-    );
-    if (parts.length > 0) {
-      return `${key}: ${parts.join(", ")}`;
-    }
-  }
-  return null;
 }
 
 function formatShortAxisDate(iso: string): string {
@@ -928,14 +907,20 @@ export function DBDiagHealthTab({
     ]
       .filter(Boolean)
       .join(".");
+    const localizedActionLabel = resolveHealthActionLabel(
+      finding.actionHint,
+      t,
+    );
+    const localizedFindingTitle = resolveHealthFindingTitle(finding, t);
+    const localizedFindingSummary = resolveHealthFindingSummary(finding, t);
     const title = [
-      finding.actionHint.label || finding.title,
+      localizedActionLabel || localizedFindingTitle,
       objectLabel,
     ]
       .filter(Boolean)
       .join(": ")
       .slice(0, 200);
-    const description = [finding.title, finding.summary]
+    const description = [localizedFindingTitle, localizedFindingSummary]
       .filter(Boolean)
       .join(" — ");
     const suggestedSql = finding.actionHint.suggestedSql?.trim() ?? "";
@@ -977,6 +962,13 @@ export function DBDiagHealthTab({
   }
 
   const findings = useMemo(() => data?.findings ?? [], [data?.findings]);
+  const findingCountByDimension = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const f of findings) {
+      counts[f.dimension] = (counts[f.dimension] ?? 0) + 1;
+    }
+    return counts;
+  }, [findings]);
   const findingCounts = useMemo(() => {
     let critical = 0;
     let warning = 0;
@@ -1116,8 +1108,11 @@ export function DBDiagHealthTab({
                   })}
                 </p>
                 <p>
-                  {data.capabilityReason ||
-                    t(`capabilityDescriptions.${data.capabilityStatus}`)}
+                  {resolveHealthCapabilityDescription(
+                    data.capabilityStatus,
+                    data.capabilityReason,
+                    t,
+                  )}
                 </p>
               </div>
             </div>
@@ -1367,7 +1362,11 @@ export function DBDiagHealthTab({
                       </div>
                     </div>
                     <p className="text-[11px] leading-snug text-muted-foreground">
-                      {dim.summary}
+                      {resolveHealthDimensionSummary(
+                        dim,
+                        findingCountByDimension[dim.key] ?? 0,
+                        t,
+                      )}
                     </p>
                   </div>
                 );
@@ -1410,34 +1409,47 @@ export function DBDiagHealthTab({
                 <p className="text-xs text-muted-foreground">{t("checks.empty")}</p>
               ) : (
                 <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {checks.map((chk) => (
-                    <div
-                      key={chk.checkKey}
-                      data-testid={`health-check-${chk.checkKey}`}
-                      data-check-status={chk.status}
-                      className="flex flex-col gap-1 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-xs"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-mono text-[11px] font-medium text-foreground">
-                          {chk.checkKey}
-                        </span>
-                        <Badge
-                          variant="outline"
-                          className={cn(
-                            "shrink-0 text-[10px]",
-                            healthCheckStatusToneClass(chk.status),
-                          )}
-                        >
-                          {t(`checks.statuses.${chk.status}`)}
-                        </Badge>
+                  {checks.map((chk) => {
+                    const localizedCheckLabel = resolveHealthCheckLabel(
+                      chk.checkKey,
+                      t,
+                    );
+                    const localizedCheckReason = resolveHealthCheckReason(
+                      chk.reason,
+                      t,
+                    );
+                    return (
+                      <div
+                        key={chk.checkKey}
+                        data-testid={`health-check-${chk.checkKey}`}
+                        data-check-status={chk.status}
+                        className="flex flex-col gap-1 rounded-lg border border-border/80 bg-background/60 px-2.5 py-2 text-xs"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            title={chk.checkKey}
+                            className="text-[11px] font-medium text-foreground"
+                          >
+                            {localizedCheckLabel}
+                          </span>
+                          <Badge
+                            variant="outline"
+                            className={cn(
+                              "shrink-0 text-[10px]",
+                              healthCheckStatusToneClass(chk.status),
+                            )}
+                          >
+                            {t(`checks.statuses.${chk.status}`)}
+                          </Badge>
+                        </div>
+                        {localizedCheckReason ? (
+                          <p className="text-[11px] text-muted-foreground">
+                            {localizedCheckReason}
+                          </p>
+                        ) : null}
                       </div>
-                      {chk.reason ? (
-                        <p className="text-[11px] text-muted-foreground">
-                          {chk.reason}
-                        </p>
-                      ) : null}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )
             ) : null}
@@ -1570,14 +1582,20 @@ export function DBDiagHealthTab({
                 </div>
               </div>
 
-              {data.capacityForecast.reason ? (
-                <p
-                  data-testid="health-capacity-reason"
-                  className="text-xs text-muted-foreground"
-                >
-                  {data.capacityForecast.reason}
-                </p>
-              ) : null}
+              {(() => {
+                const capacityReason = resolveHealthCapacityReason(
+                  data.capacityForecast.reason,
+                  t,
+                );
+                return capacityReason ? (
+                  <p
+                    data-testid="health-capacity-reason"
+                    className="text-xs text-muted-foreground"
+                  >
+                    {capacityReason}
+                  </p>
+                ) : null;
+              })()}
 
               <CapacityForecastChart
                 series={data.capacityForecast.series}
@@ -1828,8 +1846,21 @@ export function DBDiagHealthTab({
                         })
                       : null);
                   const metricEntries = Object.entries(finding.metrics ?? {})
-                    .map(([k, v]) => formatMetricBadge(k, v))
+                    .map(([k, v]) => formatLocalizedMetricBadge(k, v, t))
                     .filter((item): item is string => item !== null);
+                  const localizedTitle = resolveHealthFindingTitle(finding, t);
+                  const localizedSummary = resolveHealthFindingSummary(
+                    finding,
+                    t,
+                  );
+                  const localizedActionLabel = resolveHealthActionLabel(
+                    finding.actionHint,
+                    t,
+                  );
+                  const showPrimaryLink =
+                    !draftTarget &&
+                    Boolean(primaryHref) &&
+                    primaryHref !== lifecycleHref;
                   const isCopied = copiedFindingId === finding.id;
 
                   return (
@@ -1871,10 +1902,10 @@ export function DBDiagHealthTab({
                             ) : null}
                           </div>
                           <h5 className="text-sm font-semibold text-foreground">
-                            {finding.title}
+                            {localizedTitle}
                           </h5>
                           <p className="text-xs text-muted-foreground">
-                            {finding.summary}
+                            {localizedSummary}
                           </p>
                         </div>
 
@@ -1890,23 +1921,17 @@ export function DBDiagHealthTab({
                                 className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
                               >
                                 <ExternalLink className="size-3" aria-hidden />
-                                {finding.actionHint.label ||
-                                  t(
-                                    `findings.actionKinds.${finding.actionHint.kind}`,
-                                  )}
+                                {localizedActionLabel}
                               </button>
                             ) : null
-                          ) : primaryHref ? (
+                          ) : showPrimaryLink && primaryHref ? (
                             <Link
                               href={primaryHref}
                               data-testid={`health-finding-action-${finding.id}`}
                               className="inline-flex h-7 items-center gap-1 rounded-md border border-primary/40 bg-primary/10 px-2.5 text-xs font-medium text-primary hover:bg-primary/15"
                             >
                               <ExternalLink className="size-3" aria-hidden />
-                              {finding.actionHint.label ||
-                                t(
-                                  `findings.actionKinds.${finding.actionHint.kind}`,
-                                )}
+                              {localizedActionLabel}
                             </Link>
                           ) : null}
                           {lifecycleHref ? (
