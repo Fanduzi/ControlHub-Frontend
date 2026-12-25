@@ -398,6 +398,45 @@ async function installV190MockRoutes(page: Page, state: MockState) {
     if (path === "/changes/42" && method === "GET") {
       return json(200, state.change42);
     }
+    if (path === "/changes/42/preflight" && method === "GET") {
+      return json(200, {
+        reportId: null,
+        changeRequestId: 42,
+        changeKey: "CHG-2026-0042",
+        changeSpecSha256: "c".repeat(64),
+        precheckId: 101,
+        planId: state.plans42.length > 0 ? 501 : null,
+        targetResourceId: 22,
+        targetDisplayName: "prod-mysql-01",
+        verdict: "green",
+        greenCount: 1,
+        yellowCount: 0,
+        redCount: 0,
+        grayCount: 0,
+        timedOut: false,
+        durationMs: 42,
+        checks: [
+          {
+            checkKey: "sql_static_audit",
+            status: "green",
+            severity: "info",
+            durationMs: 12,
+            summary: "",
+            detailCode: "sql_audit_clean",
+            metrics: { findingCount: 0 },
+          },
+        ],
+        affectedOwners: [],
+        restrictedImpactedCount: 0,
+        notificationDraft: "CHG-2026-0042 pre-flight green",
+        evaluatedAt: "2026-12-13T08:15:00Z",
+        latestSavedReportId: null,
+        latestSavedAt: null,
+      });
+    }
+    if (path === "/changes/42/preflight/history" && method === "GET") {
+      return json(200, { items: [] });
+    }
     if (path === "/changes/42/sql-prechecks" && method === "GET") {
       return json(200, {
         items: [],

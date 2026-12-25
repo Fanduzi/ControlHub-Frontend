@@ -158,9 +158,22 @@ export function normalizeSafePreflightHref(
   return qs ? `${pathname}?${qs}${parsed.hash}` : `${pathname}${parsed.hash}`;
 }
 
+function isValidPreflightReport(
+  value: unknown,
+): value is ChangePreflightReport {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<ChangePreflightReport>;
+  return (
+    Array.isArray(candidate.checks) &&
+    typeof candidate.verdict === "string" &&
+    candidate.verdict in VERDICT_PILL_STYLE
+  );
+}
+
 function sortChecksCanonically(
-  checks: readonly ChangePreflightCheckItem[],
+  checks: readonly ChangePreflightCheckItem[] | undefined | null,
 ): ChangePreflightCheckItem[] {
+  if (!Array.isArray(checks)) return [];
   const rank = new Map<string, number>(
     CHANGE_PREFLIGHT_CHECK_KEYS.map((key, idx) => [key, idx]),
   );
@@ -264,18 +277,23 @@ export function ChangePreflightPanel({
     retry: false,
   });
 
-  const historyItems = historyQuery.data?.items ?? [];
+  const historyItems = Array.isArray(historyQuery.data?.items)
+    ? historyQuery.data.items.filter(isValidPreflightReport)
+    : [];
   const latestPersistedItem = historyItems[0] ?? null;
+  const liveReport = isValidPreflightReport(liveQuery.data)
+    ? liveQuery.data
+    : null;
 
   const isTerminalHistoryFallback =
     !selectedSnapshot &&
-    !liveQuery.data &&
+    !liveReport &&
     !isAutoFetchStatus &&
     latestPersistedItem !== null;
 
   const activeReport: ChangePreflightReport | null =
     selectedSnapshot ??
-    liveQuery.data ??
+    liveReport ??
     (isTerminalHistoryFallback ? latestPersistedItem : null);
 
   const isViewingHistoricalSnapshot =
@@ -287,7 +305,10 @@ export function ChangePreflightPanel({
   );
 
   const affectedOwners = useMemo(
-    () => activeReport?.affectedOwners ?? [],
+    () =>
+      Array.isArray(activeReport?.affectedOwners)
+        ? activeReport.affectedOwners
+        : [],
     [activeReport],
   );
   const restrictedImpactedCount = activeReport?.restrictedImpactedCount ?? 0;
@@ -352,7 +373,7 @@ export function ChangePreflightPanel({
 
     const allServices = Array.from(
       new Set(
-        report.affectedOwners
+        (Array.isArray(report.affectedOwners) ? report.affectedOwners : [])
           .flatMap((owner) => owner.serviceNames ?? [])
           .map((s) => s.trim())
           .filter(Boolean),
