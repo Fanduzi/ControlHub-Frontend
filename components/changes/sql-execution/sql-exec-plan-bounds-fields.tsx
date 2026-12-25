@@ -1,12 +1,17 @@
 "use client";
 
-import { Lock, Plus, Trash2 } from "lucide-react";
+import { AlertTriangle, Lock, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "use-intl";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  ARCHIVE_WHERE_MAX_UTF8_BYTES,
+  utf8ByteLength,
+} from "@/lib/byoa-sql-handoff";
+import { cn } from "@/lib/utils";
 import type {
   SQLExecArchiveAction,
   SQLExecGhostOrphanTableRef,
@@ -96,6 +101,30 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
   const t = useTranslations("sqlExecution.plan");
   const tLag = useTranslations("sqlExecution.lagCheckModes");
 
+  const parsedArchiveMin = Number((props.archiveMinBatchSize ?? "").trim());
+  const parsedArchiveMax = Number((props.archiveMaxBatchSize ?? "").trim());
+  const effectiveBatchMin = props.showArchiveOptions
+    ? Number.isSafeInteger(parsedArchiveMin) &&
+      parsedArchiveMin >= 10 &&
+      parsedArchiveMin <= 5000
+      ? parsedArchiveMin
+      : 10
+    : 100;
+  const effectiveBatchMax = props.showArchiveOptions
+    ? Number.isSafeInteger(parsedArchiveMax) &&
+      parsedArchiveMax >= effectiveBatchMin &&
+      parsedArchiveMax <= 10000
+      ? parsedArchiveMax
+      : 10000
+    : 5000;
+
+  const archiveWhereByteCount = props.showArchiveOptions
+    ? utf8ByteLength((props.archiveWherePredicate ?? "").trim())
+    : 0;
+  const archiveWhereBytesExceeded =
+    props.showArchiveOptions &&
+    archiveWhereByteCount > ARCHIVE_WHERE_MAX_UTF8_BYTES;
+
   return (
     <div className="space-y-3">
       <div className="grid gap-2.5 sm:grid-cols-3">
@@ -176,13 +205,18 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
           <>
             <label className="space-y-1 text-xs">
               <span className="font-medium text-foreground">
-                {t("batchSizeLabel")}
+                {props.showArchiveOptions
+                  ? t("batchSizeLabelRange", {
+                      min: effectiveBatchMin,
+                      max: effectiveBatchMax,
+                    })
+                  : t("batchSizeLabel")}
               </span>
               <Input
                 data-testid="sql-exec-plan-batch-size-input"
                 type="number"
-                min={props.showArchiveOptions ? 10 : 100}
-                max={props.showArchiveOptions ? 10000 : 5000}
+                min={effectiveBatchMin}
+                max={effectiveBatchMax}
                 value={props.batchSize}
                 onChange={(e) => props.onBatchSizeChange(e.target.value)}
                 disabled={props.disabled}
@@ -412,9 +446,23 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
           </div>
 
           <label className="block space-y-1">
-            <span className="font-medium text-foreground">
-              {t("archiveWhereLabel")}
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-foreground">
+                {t("archiveWhereLabel")}
+              </span>
+              <span
+                data-testid="sql-exec-plan-archive-where-bytes"
+                className={cn(
+                  "font-mono text-[11px] tabular-nums",
+                  archiveWhereBytesExceeded
+                    ? "font-medium text-destructive"
+                    : "text-muted-foreground",
+                )}
+              >
+                {archiveWhereByteCount.toLocaleString()} /{" "}
+                {ARCHIVE_WHERE_MAX_UTF8_BYTES.toLocaleString()} B
+              </span>
+            </div>
             <Textarea
               data-testid="sql-exec-plan-archive-where-input"
               aria-label={t("archiveWhereLabel")}
@@ -428,6 +476,20 @@ export function SqlExecPlanBoundsFields(props: SqlExecPlanBoundsFieldsProps) {
               className="font-mono text-xs"
             />
           </label>
+          {archiveWhereBytesExceeded ? (
+            <p
+              role="alert"
+              data-testid="sql-exec-plan-archive-where-error"
+              className="flex items-center gap-1.5 text-[11px] font-medium text-destructive"
+            >
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+              <span>
+                {t("validation.archiveWhereTooLong", {
+                  max: ARCHIVE_WHERE_MAX_UTF8_BYTES,
+                })}
+              </span>
+            </p>
+          ) : null}
 
           <div className="grid gap-2.5 sm:grid-cols-4">
             <label className="space-y-1">

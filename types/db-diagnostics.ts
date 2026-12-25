@@ -1,4 +1,5 @@
 import type { PageInfo } from "@/types/resource";
+import type { DBExecEngine, SQLExecMode } from "@/types/sql-execution";
 
 export type DBDiagEngine = "mysql" | "tidb" | "postgresql";
 
@@ -1392,7 +1393,7 @@ export type DBClusterMaintenanceLockInfo = {
   id: number;
   clusterLockKey: string;
   lockState: DBClusterMaintenanceLockState;
-  executionMode: string;
+  executionMode: SQLExecMode;
   holderExecutionId: number | null;
   holderExecutionKey: string | null;
   holderChangeRequestId: number | null;
@@ -1456,7 +1457,7 @@ export type DBArchiveEstimateRequest = {
 
 export type DBArchiveEstimateResponse = {
   resourceId: number;
-  engine: DBDiagEngine | string;
+  engine: DBExecEngine;
   databaseName: string;
   schemaName: string;
   tableName: string;
@@ -1465,8 +1466,8 @@ export type DBArchiveEstimateResponse = {
   archiveAction: DBArchiveAction;
   archiveTargetTable: string;
   safe: boolean;
-  rejectionReasons: (DBArchiveRejectionReason | string)[];
-  warnings: (DBArchiveWarningCode | string)[];
+  rejectionReasons: DBArchiveRejectionReason[];
+  warnings: DBArchiveWarningCode[];
   estimatedRows: number;
   indexUsed: string;
   accessType: string;
@@ -1478,17 +1479,21 @@ export type DBArchiveEstimateResponse = {
 
 export type DBGhostOrphanSuffix = "gho" | "ghc" | "del";
 
-export const DB_GHOST_ORPHAN_REASON_CODES = [
+export const DB_GHOST_ORPHAN_INELIGIBLE_REASONS = [
   "active_controlhub_execution",
   "active_db_session_or_mdl",
   "recent_ghc_heartbeat",
   "cooldown_not_elapsed",
   "unknown_update_time",
   "paired_table_active",
+  "activity_probe_failed",
 ] as const;
 
-export type DBGhostOrphanReasonCode =
-  (typeof DB_GHOST_ORPHAN_REASON_CODES)[number];
+export type DBGhostOrphanIneligibleReason =
+  (typeof DB_GHOST_ORPHAN_INELIGIBLE_REASONS)[number];
+
+export const DB_GHOST_ORPHAN_REASON_CODES = DB_GHOST_ORPHAN_INELIGIBLE_REASONS;
+export type DBGhostOrphanReasonCode = DBGhostOrphanIneligibleReason;
 
 export type DBGhostOrphanItem = {
   databaseName: string;
@@ -1499,18 +1504,18 @@ export type DBGhostOrphanItem = {
   sizeBytes: number;
   createdAt: string | null;
   updatedAt: string | null;
-  idleHours: number | null;
+  idleHours: number;
   activeMigrationDetected: boolean;
-  activeMigrationReason: (DBGhostOrphanReasonCode | string) | null;
+  activeMigrationReason: DBGhostOrphanIneligibleReason | null;
   cooldownSatisfied: boolean;
   eligibleForCleanup: boolean;
   requiresPreDrain: boolean;
-  ineligibleReason: (DBGhostOrphanReasonCode | string) | null;
+  ineligibleReason: DBGhostOrphanIneligibleReason | null;
 };
 
 export type DBGhostOrphanScanResponse = {
   resourceId: number;
-  engine: DBDiagEngine | string;
+  engine: "mysql";
   clusterLockKey: string;
   minCooldownHours: number;
   scannedAt: string;

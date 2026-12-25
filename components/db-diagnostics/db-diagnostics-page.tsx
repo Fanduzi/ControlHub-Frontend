@@ -428,6 +428,7 @@ export function DatabaseDiagnosticsPage() {
   const clusterMaintenanceLock =
     !overviewQuery.isError &&
     overview &&
+    !maintenanceLockQuery.isError &&
     maintenanceLockQuery.data &&
     maintenanceLockQuery.data.resourceId === resourceId
       ? maintenanceLockQuery.data
@@ -931,7 +932,42 @@ export function DatabaseDiagnosticsPage() {
                     ? t("remediationReadyBadge")
                     : t("remediationUnavailableBadge")}
                 </Badge>
-                {clusterMaintenanceLock ? (() => {
+                {maintenanceLockQuery.isError ? (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      data-testid="db-diag-cluster-lock-badge"
+                      data-lock-state="unavailable"
+                      onClick={() => {
+                        handleTabChange("maintenance");
+                        insightsRef.current?.scrollIntoView?.({
+                          behavior: "smooth",
+                          block: "start",
+                        });
+                      }}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-amber-500/55 bg-amber-500/12 px-2 py-0.5 text-xs font-medium text-amber-900 transition-opacity hover:opacity-85 dark:text-amber-200"
+                    >
+                      <AlertTriangle className="size-3 shrink-0" aria-hidden />
+                      <span>
+                        {t("maintenance.clusterLock.badges.unavailable")}
+                      </span>
+                    </button>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      data-testid="db-diag-cluster-lock-badge-retry"
+                      disabled={maintenanceLockQuery.isFetching}
+                      onClick={() => void maintenanceLockQuery.refetch()}
+                    >
+                      <RefreshCw
+                        className={`mr-1 size-3 ${maintenanceLockQuery.isFetching ? "animate-spin" : ""}`}
+                        aria-hidden
+                      />
+                      {t("maintenance.clusterLock.retry")}
+                    </Button>
+                  </div>
+                ) : clusterMaintenanceLock ? (() => {
                   const lock = clusterMaintenanceLock.locked
                     ? clusterMaintenanceLock.lock
                     : null;

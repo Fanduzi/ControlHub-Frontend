@@ -207,8 +207,14 @@ export function ChangeFormDialog({
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [repackDraftInvalidated, setRepackDraftInvalidated] = useState(false);
+  const [archiveDraftInvalidated, setArchiveDraftInvalidated] = useState(false);
+  const [ghostCleanupDraftInvalidated, setGhostCleanupDraftInvalidated] =
+    useState(false);
   const openTokenRef = useRef(0);
   const initialRepackSqlRef = useRef("");
+  const initialDraftDatabaseRef = useRef("");
+  const initialDraftSchemaRef = useRef("");
+  const initialDraftEngineRef = useRef<SQLPrecheckEngine | null>(null);
   const userTouchedExecKindRef = useRef(false);
   const userTouchedSqlEngineRef = useRef(false);
   const userTouchedEnvRef = useRef(false);
@@ -247,7 +253,12 @@ export function ChangeFormDialog({
     setUnresolvedResourceId(null);
     setDraftDescriptionTruncated(false);
     setRepackDraftInvalidated(false);
+    setArchiveDraftInvalidated(false);
+    setGhostCleanupDraftInvalidated(false);
     initialRepackSqlRef.current = "";
+    initialDraftDatabaseRef.current = "";
+    initialDraftSchemaRef.current = "";
+    initialDraftEngineRef.current = null;
     if (!open) return;
     setFormError(null);
     if (editing) {
@@ -329,16 +340,22 @@ export function ChangeFormDialog({
       setPlannedEndLocal(isoToLocalDateTimeInput(end.toISOString()));
       setRollbackPlan("");
       setSqlScript(initialSql);
-      setSqlEngine(
-        derivePrecheckEngine(
-          initialResource,
-          initialDraft?.engine ??
-            (initialDraft?.source === "pg_advisor" ||
-            initialDraft?.executionMode === "pg_repack"
-              ? "postgresql"
-              : null),
-        ),
+      const resolvedInitialEngine = derivePrecheckEngine(
+        initialResource,
+        initialDraft?.engine ??
+          (initialDraft?.source === "pg_advisor" ||
+          initialDraft?.executionMode === "pg_repack"
+            ? "postgresql"
+            : null),
       );
+      setSqlEngine(resolvedInitialEngine);
+      const initialDb = (initialDraft?.database ?? "").trim();
+      const initialSc = (initialDraft?.schema ?? "").trim();
+      initialDraftDatabaseRef.current = initialDb;
+      initialDraftSchemaRef.current = initialSc;
+      initialDraftEngineRef.current = initialDraft?.engine
+        ? resolvedInitialEngine
+        : null;
       setSqlDatabase(initialDraft?.database ?? "");
       setSqlSchema(initialDraft?.schema ?? "");
     }
@@ -518,12 +535,21 @@ export function ChangeFormDialog({
 
   const hasInitialRepackDraft =
     !editing && initialDraft?.executionMode === "pg_repack";
+  const hasInitialArchiveDraft =
+    !editing &&
+    initialDraft?.executionMode === "throttled_archive" &&
+    Boolean(initialDraft?.archiveDraft);
+  const hasInitialGhostCleanupDraft =
+    !editing &&
+    initialDraft?.executionMode === "ghost_orphan_cleanup" &&
+    Boolean(initialDraft?.ghostCleanupDraft);
   const initialRepackResourceId =
     typeof initialDraft?.resourceId === "number" &&
     Number.isSafeInteger(initialDraft.resourceId) &&
     initialDraft.resourceId > 0
       ? initialDraft.resourceId
       : null;
+  const normalizedCurrentSql = sqlScript.replace(/\r\n?/g, "\n").trim();
   const isPgRepackDraftActive =
     hasInitialRepackDraft &&
     !repackDraftInvalidated &&
@@ -533,23 +559,37 @@ export function ChangeFormDialog({
     resourceId === String(initialRepackResourceId) &&
     Boolean(initialDraft?.repackTarget?.trim()) &&
     (initialRepackSqlRef.current === "" ||
-      sqlScript.trim() === initialRepackSqlRef.current);
+      normalizedCurrentSql === initialRepackSqlRef.current);
 
   const isArchiveDraftActive =
-    !editing &&
-    initialDraft?.executionMode === "throttled_archive" &&
+    hasInitialArchiveDraft &&
+    !archiveDraftInvalidated &&
     executionKind === "managed_sql" &&
+    changeType === "database_dml" &&
     initialRepackResourceId !== null &&
     resourceId === String(initialRepackResourceId) &&
-    Boolean(initialDraft?.archiveDraft);
+    (initialRepackSqlRef.current === "" ||
+      normalizedCurrentSql === initialRepackSqlRef.current) &&
+    (initialDraftDatabaseRef.current === "" ||
+      sqlDatabase.trim() === initialDraftDatabaseRef.current) &&
+    (sqlEngine !== "postgresql" ||
+      initialDraftSchemaRef.current === "" ||
+      sqlSchema.trim() === initialDraftSchemaRef.current) &&
+    (initialDraftEngineRef.current === null ||
+      sqlEngine === initialDraftEngineRef.current);
 
   const isGhostCleanupDraftActive =
-    !editing &&
-    initialDraft?.executionMode === "ghost_orphan_cleanup" &&
+    hasInitialGhostCleanupDraft &&
+    !ghostCleanupDraftInvalidated &&
     executionKind === "managed_sql" &&
+    changeType === "database_ddl" &&
+    sqlEngine === "mysql" &&
     initialRepackResourceId !== null &&
     resourceId === String(initialRepackResourceId) &&
-    Boolean(initialDraft?.ghostCleanupDraft);
+    (initialRepackSqlRef.current === "" ||
+      normalizedCurrentSql === initialRepackSqlRef.current) &&
+    (initialDraftDatabaseRef.current === "" ||
+      sqlDatabase.trim() === initialDraftDatabaseRef.current);
 
   function handleDialogOpenChange(
     nextOpen: boolean,
@@ -944,6 +984,21 @@ export function ChangeFormDialog({
                   >
                     {t("pgRepackDraftClearedNotice")}
                   </p>
+                ) : hasInitialArchiveDraft && executionKind === "managed_sql" ? (
+                  <p
+                    data-testid="change-archive-draft-cleared-notice"
+                    className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+                  >
+                    {t("maintenanceArchiveDraftClearedNotice")}
+                  </p>
+                ) : hasInitialGhostCleanupDraft &&
+                  executionKind === "managed_sql" ? (
+                  <p
+                    data-testid="change-ghost-cleanup-draft-cleared-notice"
+                    className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-900 dark:text-amber-200"
+                  >
+                    {t("maintenanceGhostCleanupDraftClearedNotice")}
+                  </p>
                 ) : executionKind === "manual" &&
                   (initialDraft?.database || initialDraft?.inventoryLabel) ? (
                   <p
@@ -1036,6 +1091,16 @@ export function ChangeFormDialog({
                       const next = e.target.value as SQLPrecheckEngine;
                       setSqlEngine(next);
                       if (next !== "postgresql") setSqlSchema("");
+                      if (
+                        hasInitialArchiveDraft &&
+                        initialDraftEngineRef.current !== null &&
+                        next !== initialDraftEngineRef.current
+                      ) {
+                        setArchiveDraftInvalidated(true);
+                      }
+                      if (hasInitialGhostCleanupDraft && next !== "mysql") {
+                        setGhostCleanupDraftInvalidated(true);
+                      }
                     }}
                     disabled={submitting}
                     className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"
@@ -1056,7 +1121,24 @@ export function ChangeFormDialog({
                     id="change-sql-database"
                     data-testid="change-sql-database-input"
                     value={sqlDatabase}
-                    onChange={(e) => setSqlDatabase(e.target.value)}
+                    onChange={(e) => {
+                      const nextDb = e.target.value;
+                      setSqlDatabase(nextDb);
+                      if (
+                        hasInitialArchiveDraft &&
+                        initialDraftDatabaseRef.current &&
+                        nextDb.trim() !== initialDraftDatabaseRef.current
+                      ) {
+                        setArchiveDraftInvalidated(true);
+                      }
+                      if (
+                        hasInitialGhostCleanupDraft &&
+                        initialDraftDatabaseRef.current &&
+                        nextDb.trim() !== initialDraftDatabaseRef.current
+                      ) {
+                        setGhostCleanupDraftInvalidated(true);
+                      }
+                    }}
                     placeholder={t("placeholders.sqlDatabase")}
                     className="h-8 text-xs"
                     disabled={submitting}
@@ -1074,7 +1156,17 @@ export function ChangeFormDialog({
                       id="change-sql-schema"
                       data-testid="change-sql-schema-input"
                       value={sqlSchema}
-                      onChange={(e) => setSqlSchema(e.target.value)}
+                      onChange={(e) => {
+                        const nextSchema = e.target.value;
+                        setSqlSchema(nextSchema);
+                        if (
+                          hasInitialArchiveDraft &&
+                          initialDraftSchemaRef.current &&
+                          nextSchema.trim() !== initialDraftSchemaRef.current
+                        ) {
+                          setArchiveDraftInvalidated(true);
+                        }
+                      }}
                       placeholder={t("placeholders.sqlSchema")}
                       className="h-8 text-xs"
                       disabled={submitting}
@@ -1118,12 +1210,22 @@ export function ChangeFormDialog({
                   onChange={(e) => {
                     const nextSql = e.target.value;
                     setSqlScript(nextSql);
+                    const normalizedNext = nextSql
+                      .replace(/\r\n?/g, "\n")
+                      .trim();
                     if (
-                      hasInitialRepackDraft &&
                       initialRepackSqlRef.current &&
-                      nextSql.trim() !== initialRepackSqlRef.current
+                      normalizedNext !== initialRepackSqlRef.current
                     ) {
-                      setRepackDraftInvalidated(true);
+                      if (hasInitialRepackDraft) {
+                        setRepackDraftInvalidated(true);
+                      }
+                      if (hasInitialArchiveDraft) {
+                        setArchiveDraftInvalidated(true);
+                      }
+                      if (hasInitialGhostCleanupDraft) {
+                        setGhostCleanupDraftInvalidated(true);
+                      }
                     }
                   }}
                   placeholder={t("placeholders.sqlScript")}
@@ -1191,6 +1293,12 @@ export function ChangeFormDialog({
                       setSelectedResourceRecord(null);
                       if (hasInitialRepackDraft) {
                         setRepackDraftInvalidated(true);
+                      }
+                      if (hasInitialArchiveDraft) {
+                        setArchiveDraftInvalidated(true);
+                      }
+                      if (hasInitialGhostCleanupDraft) {
+                        setGhostCleanupDraftInvalidated(true);
                       }
                     }
                   }
@@ -1344,6 +1452,12 @@ export function ChangeFormDialog({
                                 if (hasInitialRepackDraft) {
                                   setRepackDraftInvalidated(true);
                                 }
+                                if (hasInitialArchiveDraft) {
+                                  setArchiveDraftInvalidated(true);
+                                }
+                                if (hasInitialGhostCleanupDraft) {
+                                  setGhostCleanupDraftInvalidated(true);
+                                }
                                 setResourcePickerOpen(false);
                               }}
                             >
@@ -1367,11 +1481,18 @@ export function ChangeFormDialog({
                                 onSelect={() => {
                                   const nextResourceId = String(res.id);
                                   if (
-                                    hasInitialRepackDraft &&
                                     nextResourceId !==
-                                      String(initialRepackResourceId ?? "")
+                                    String(initialRepackResourceId ?? "")
                                   ) {
-                                    setRepackDraftInvalidated(true);
+                                    if (hasInitialRepackDraft) {
+                                      setRepackDraftInvalidated(true);
+                                    }
+                                    if (hasInitialArchiveDraft) {
+                                      setArchiveDraftInvalidated(true);
+                                    }
+                                    if (hasInitialGhostCleanupDraft) {
+                                      setGhostCleanupDraftInvalidated(true);
+                                    }
                                   }
                                   setResourceId(nextResourceId);
                                   setSelectedResourceRecord(res);
@@ -1428,6 +1549,12 @@ export function ChangeFormDialog({
                         setUnresolvedResourceId(null);
                         if (hasInitialRepackDraft) {
                           setRepackDraftInvalidated(true);
+                        }
+                        if (hasInitialArchiveDraft) {
+                          setArchiveDraftInvalidated(true);
+                        }
+                        if (hasInitialGhostCleanupDraft) {
+                          setGhostCleanupDraftInvalidated(true);
                         }
                       }}
                     >

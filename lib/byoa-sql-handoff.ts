@@ -19,8 +19,14 @@ const VALID_SQL_EXEC_MODE_SET = new Set<string>([
 ] satisfies readonly SQLExecMode[]);
 
 const PENDING_SQL_MAX_AGE_MS = 5 * 60 * 1000;
+const PENDING_SQL_EXEC_PLAN_DRAFT_MAX_AGE_MS = 30 * 60 * 1000;
 const PENDING_SQL_MAX_UTF8_BYTES = 16 * 1024;
+export const ARCHIVE_WHERE_MAX_UTF8_BYTES = 8192;
 export const CHANGE_DESCRIPTION_MAX_CHARS = 8000;
+
+export function utf8ByteLength(value: string): number {
+  return new TextEncoder().encode(value).byteLength;
+}
 const CHANGE_DESCRIPTION_TRUNCATION_SUFFIX =
   "\n-- ... [truncated to 8,000-character limit]";
 const CHANGE_DESCRIPTION_TRUNCATION_SUFFIX_RUNES = Array.from(
@@ -184,9 +190,15 @@ function sanitizePendingArchiveDraft(
       : "";
   const wherePredicate =
     typeof candidate.wherePredicate === "string"
-      ? candidate.wherePredicate.trim().slice(0, 4000)
+      ? candidate.wherePredicate.trim()
       : "";
-  if (!tableName || !wherePredicate) return null;
+  if (
+    !tableName ||
+    !wherePredicate ||
+    utf8ByteLength(wherePredicate) > ARCHIVE_WHERE_MAX_UTF8_BYTES
+  ) {
+    return null;
+  }
   const out: PendingArchivePlanDraft = {
     archiveAction: candidate.archiveAction,
     tableName,
@@ -392,7 +404,8 @@ function sanitizePendingChangeMeta(
   }
   if (candidate.archiveDraft !== undefined && candidate.archiveDraft !== null) {
     const parsedArchive = sanitizePendingArchiveDraft(candidate.archiveDraft);
-    if (parsedArchive) out.archiveDraft = parsedArchive;
+    if (!parsedArchive) return null;
+    out.archiveDraft = parsedArchive;
   }
   if (
     candidate.ghostCleanupDraft !== undefined &&
@@ -401,7 +414,8 @@ function sanitizePendingChangeMeta(
     const parsedGhost = sanitizePendingGhostCleanupDraft(
       candidate.ghostCleanupDraft,
     );
-    if (parsedGhost) out.ghostCleanupDraft = parsedGhost;
+    if (!parsedGhost) return null;
+    out.ghostCleanupDraft = parsedGhost;
   }
   return Object.keys(out).length > 0 ? out : null;
 }
@@ -417,7 +431,7 @@ function saveScopedPendingSql(
   const trimmed = sql.trim();
   if (
     !trimmed ||
-    new TextEncoder().encode(trimmed).byteLength > PENDING_SQL_MAX_UTF8_BYTES
+    utf8ByteLength(trimmed) > PENDING_SQL_MAX_UTF8_BYTES
   ) {
     return false;
   }
@@ -430,9 +444,8 @@ function saveScopedPendingSql(
   let sanitizedChangeMeta: PendingChangeDraftMeta | undefined;
   if (changeMeta !== undefined && changeMeta !== null) {
     const parsedMeta = sanitizePendingChangeMeta(changeMeta);
-    if (parsedMeta) {
-      sanitizedChangeMeta = parsedMeta;
-    }
+    if (!parsedMeta) return false;
+    sanitizedChangeMeta = parsedMeta;
   }
   try {
     const payload: PendingSqlHandoff = {
@@ -503,9 +516,11 @@ function readScopedPendingSql(
     let changeMeta: PendingChangeDraftMeta | undefined;
     if ("changeMeta" in parsed && parsed.changeMeta !== undefined) {
       const sanitizedMeta = sanitizePendingChangeMeta(parsed.changeMeta);
-      if (sanitizedMeta) {
-        changeMeta = sanitizedMeta;
+      if (!sanitizedMeta) {
+        removeScopedStorageKey(storageKey);
+        return null;
       }
+      changeMeta = sanitizedMeta;
     }
     return {
       sql: trimmed,
@@ -596,12 +611,21 @@ export function savePendingSqlExecPlanDraft(
   const repackTarget = draft.repackTarget?.trim().slice(0, 256);
   const database = draft.database?.trim().slice(0, 128);
   const schema = draft.schema?.trim().slice(0, 128);
-  const archiveDraft = draft.archiveDraft
-    ? sanitizePendingArchiveDraft(draft.archiveDraft)
-    : null;
-  const ghostCleanupDraft = draft.ghostCleanupDraft
-    ? sanitizePendingGhostCleanupDraft(draft.ghostCleanupDraft)
-    : null;
+  let archiveDraft: PendingArchivePlanDraft | null = null;
+  if (draft.archiveDraft !== undefined && draft.archiveDraft !== null) {
+    archiveDraft = sanitizePendingArchiveDraft(draft.archiveDraft);
+    if (!archiveDraft) return false;
+  }
+  let ghostCleanupDraft: PendingGhostCleanupPlanDraft | null = null;
+  if (
+    draft.ghostCleanupDraft !== undefined &&
+    draft.ghostCleanupDraft !== null
+  ) {
+    ghostCleanupDraft = sanitizePendingGhostCleanupDraft(
+      draft.ghostCleanupDraft,
+    );
+    if (!ghostCleanupDraft) return false;
+  }
   try {
     const payload: PendingSqlExecPlanDraft = {
       changeId,
@@ -623,9 +647,10 @@ export function savePendingSqlExecPlanDraft(
   }
 }
 
-export function consumePendingSqlExecPlanDraft(
+function loadPendingSqlExecPlanDraft(
   changeId: number,
   scope: string | null,
+  removeOnRead: boolean,
 ): PendingSqlExecPlanDraft | null {
   if (
     typeof window === "undefined" ||
@@ -639,17 +664,20 @@ export function consumePendingSqlExecPlanDraft(
   try {
     const raw = window.sessionStorage.getItem(storageKey);
     if (!raw) return null;
-    removeScopedStorageKey(storageKey);
+    if (removeOnRead) {
+      removeScopedStorageKey(storageKey);
+    }
     const parsed = JSON.parse(raw) as Partial<PendingSqlExecPlanDraft> | null;
     if (
       !parsed ||
       parsed.changeId !== changeId ||
       typeof parsed.ts !== "number" ||
       !Number.isFinite(parsed.ts) ||
-      Date.now() - parsed.ts > PENDING_SQL_MAX_AGE_MS ||
+      Date.now() - parsed.ts > PENDING_SQL_EXEC_PLAN_DRAFT_MAX_AGE_MS ||
       typeof parsed.executionMode !== "string" ||
       !VALID_SQL_EXEC_MODE_SET.has(parsed.executionMode)
     ) {
+      removeScopedStorageKey(storageKey);
       return null;
     }
     const repackTarget =
@@ -664,12 +692,27 @@ export function consumePendingSqlExecPlanDraft(
       typeof parsed.schema === "string"
         ? parsed.schema.trim().slice(0, 128)
         : undefined;
-    const archiveDraft = parsed.archiveDraft
-      ? sanitizePendingArchiveDraft(parsed.archiveDraft)
-      : null;
-    const ghostCleanupDraft = parsed.ghostCleanupDraft
-      ? sanitizePendingGhostCleanupDraft(parsed.ghostCleanupDraft)
-      : null;
+    let archiveDraft: PendingArchivePlanDraft | null = null;
+    if (parsed.archiveDraft !== undefined && parsed.archiveDraft !== null) {
+      archiveDraft = sanitizePendingArchiveDraft(parsed.archiveDraft);
+      if (!archiveDraft) {
+        removeScopedStorageKey(storageKey);
+        return null;
+      }
+    }
+    let ghostCleanupDraft: PendingGhostCleanupPlanDraft | null = null;
+    if (
+      parsed.ghostCleanupDraft !== undefined &&
+      parsed.ghostCleanupDraft !== null
+    ) {
+      ghostCleanupDraft = sanitizePendingGhostCleanupDraft(
+        parsed.ghostCleanupDraft,
+      );
+      if (!ghostCleanupDraft) {
+        removeScopedStorageKey(storageKey);
+        return null;
+      }
+    }
     return {
       changeId,
       executionMode: parsed.executionMode as SQLExecMode,
@@ -684,6 +727,35 @@ export function consumePendingSqlExecPlanDraft(
     removeScopedStorageKey(storageKey);
     return null;
   }
+}
+
+export function readPendingSqlExecPlanDraft(
+  changeId: number,
+  scope: string | null,
+): PendingSqlExecPlanDraft | null {
+  return loadPendingSqlExecPlanDraft(changeId, scope, false);
+}
+
+export function clearPendingSqlExecPlanDraft(
+  changeId: number,
+  scope: string | null,
+): void {
+  if (
+    typeof window === "undefined" ||
+    !scope ||
+    !Number.isSafeInteger(changeId) ||
+    changeId <= 0
+  ) {
+    return;
+  }
+  removeScopedStorageKey(scopedPendingSqlExecPlanDraftKey(changeId, scope));
+}
+
+export function consumePendingSqlExecPlanDraft(
+  changeId: number,
+  scope: string | null,
+): PendingSqlExecPlanDraft | null {
+  return loadPendingSqlExecPlanDraft(changeId, scope, true);
 }
 
 export function clearPendingSqlHandoffs(scope: string | null): void {

@@ -2,8 +2,8 @@
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Cpu, FileCheck2, RefreshCw } from "lucide-react";
-import { useTranslations } from "use-intl";
+import { AlertTriangle, Cpu, FileCheck2, RefreshCw } from "lucide-react";
+import { useLocale, useTranslations } from "use-intl";
 
 import { StablePendingLabel } from "@/components/motion/stable-pending-label";
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
@@ -11,10 +11,18 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
-import { consumePendingSqlExecPlanDraft } from "@/lib/byoa-sql-handoff";
+import {
+  ARCHIVE_WHERE_MAX_UTF8_BYTES,
+  clearPendingSqlExecPlanDraft,
+  readPendingSqlExecPlanDraft,
+  utf8ByteLength,
+  type PendingSqlExecPlanDraft,
+} from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import Link from "@/lib/link";
+import { useSearchParams } from "@/lib/router";
 import { ApiError } from "@/services/api-client";
 import { listChangeSqlPrechecks } from "@/services/change-sql-prechecks";
 import {
@@ -55,6 +63,169 @@ function parseOptionalInt(value: string): number | undefined {
   return Number.isSafeInteger(parsed) ? parsed : undefined;
 }
 
+function isValidSqlExecMode(value: string | null | undefined): value is SQLExecMode {
+  return Boolean(
+    value && (SQL_EXEC_MODES as readonly string[]).includes(value),
+  );
+}
+
+type TranslatorFn = {
+  (key: string, values?: Record<string, string | number>): string;
+  has: (key: string) => boolean;
+};
+
+function localizePlanCompileErrorDetail(
+  rawMessage: string,
+  locale: string,
+  t: TranslatorFn,
+  tModes: TranslatorFn,
+  tArchiveRejections: TranslatorFn,
+  tGhostReasons: TranslatorFn,
+): string | null {
+  const trimmed = rawMessage.trim();
+  if (!trimmed || trimmed.startsWith("API request failed")) {
+    return null;
+  }
+
+  const archiveRejectedMatch = trimmed.match(
+    /throttled_archive rejected \(([^)]+)\)/i,
+  );
+  if (archiveRejectedMatch) {
+    const codes = archiveRejectedMatch[1]!
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const translated = codes.map((code) =>
+      tArchiveRejections.has(code)
+        ? tArchiveRejections(code)
+        : t("rejectionDetails.unknownReason"),
+    );
+    return t("rejectionDetails.archiveRejected", {
+      reasons:
+        translated.length > 0
+          ? translated.join("; ")
+          : t("rejectionDetails.unknownReason"),
+    });
+  }
+
+  const ghostIneligibleMatch = trimmed.match(
+    /orphan table ([^\s]+) is ineligible for cleanup \(([^)]+)\)/i,
+  );
+  if (ghostIneligibleMatch) {
+    const table = ghostIneligibleMatch[1]!;
+    const code = ghostIneligibleMatch[2]!.trim();
+    const reason = tGhostReasons.has(code)
+      ? tGhostReasons(code)
+      : t("rejectionDetails.unknownReason");
+    return t("rejectionDetails.ghostOrphanIneligible", { table, reason });
+  }
+
+  const ghostNotFoundMatch = trimmed.match(
+    /orphan table ([^\s]+) was not found on target MySQL instance/i,
+  );
+  if (ghostNotFoundMatch) {
+    return t("rejectionDetails.ghostOrphanNotFound", {
+      table: ghostNotFoundMatch[1]!,
+    });
+  }
+
+  const ghostInvalidTableMatch = trimmed.match(
+    /table "([^"]+)" is not a valid gh-ost/i,
+  );
+  if (ghostInvalidTableMatch) {
+    return t("rejectionDetails.ghostInvalidTable", {
+      table: ghostInvalidTableMatch[1]!,
+    });
+  }
+
+  const dbAllowlistMatch = trimmed.match(
+    /database "([^"]+)" is not in execution credential allowlist/i,
+  );
+  if (dbAllowlistMatch) {
+    return t("rejectionDetails.databaseNotAllowed", {
+      database: dbAllowlistMatch[1]!,
+    });
+  }
+
+  const modeNotPermittedMatch = trimmed.match(
+    /mode "([^"]+)" is not permitted by execution credential/i,
+  );
+  if (modeNotPermittedMatch) {
+    const rawMode = modeNotPermittedMatch[1]!;
+    const mode = tModes.has(rawMode) ? tModes(rawMode) : rawMode;
+    return t("rejectionDetails.modeNotPermitted", { mode });
+  }
+
+  const modeEngineMatch = trimmed.match(
+    /execution mode "([^"]+)" is incompatible with engine "([^"]+)"/i,
+  );
+  if (modeEngineMatch) {
+    const rawMode = modeEngineMatch[1]!;
+    const mode = tModes.has(rawMode) ? tModes(rawMode) : rawMode;
+    return t("rejectionDetails.modeIncompatibleEngine", {
+      mode,
+      engine: modeEngineMatch[2]!,
+    });
+  }
+
+  const maxRowsMatch = trimmed.match(
+    /maxAffectedRows \((\d+)\) exceeds execution credential limit \((\d+)\)/i,
+  );
+  if (maxRowsMatch) {
+    return t("rejectionDetails.maxRowsExceeded", {
+      requested: Number(maxRowsMatch[1]!).toLocaleString(),
+      limit: Number(maxRowsMatch[2]!).toLocaleString(),
+    });
+  }
+
+  const deltaScopeMatch = trimmed.match(
+    /rejected by DeltaScope audit policy \((\d+) blocker/i,
+  );
+  if (deltaScopeMatch) {
+    return t("rejectionDetails.deltaScopeRejected", {
+      blockers: Number(deltaScopeMatch[1]!),
+    });
+  }
+
+  if (/sql supplied for throttled_archive must be a matching single-table DELETE/i.test(trimmed)) {
+    return t("rejectionDetails.archiveSqlDeleteRequired");
+  }
+
+  if (/sql target table does not match archiveOptions\.tableName/i.test(trimmed)) {
+    return t("rejectionDetails.archiveSqlTableMismatch");
+  }
+
+  if (/execution credential is disabled/i.test(trimmed)) {
+    return t("rejectionDetails.credentialDisabled");
+  }
+
+  if (locale === "en") {
+    return trimmed;
+  }
+  return null;
+}
+
+function localizeCompileErrorDetailsMap(
+  details: Record<string, string> | undefined,
+  locale: string,
+  tArchiveRejections: TranslatorFn,
+  tGhostReasons: TranslatorFn,
+): Record<string, string> | null {
+  if (!details || Object.keys(details).length === 0) return null;
+  const out: Record<string, string> = {};
+  for (const [field, value] of Object.entries(details)) {
+    const trimmed = value.trim();
+    if (tArchiveRejections.has(trimmed)) {
+      out[field] = tArchiveRejections(trimmed);
+    } else if (tGhostReasons.has(trimmed)) {
+      out[field] = tGhostReasons(trimmed);
+    } else if (locale === "en") {
+      out[field] = trimmed;
+    }
+  }
+  return Object.keys(out).length > 0 ? out : null;
+}
+
 export function defaultSqlExecModeForChange(
   changeType: ChangeType,
   engine?: string | null,
@@ -92,9 +263,25 @@ export function SqlExecPlanCard({
 }: SqlExecPlanCardProps) {
   const t = useTranslations("sqlExecution.plan");
   const tModes = useTranslations("sqlExecution.modes");
+  const tArchiveRejections = useTranslations(
+    "dbDiagnostics.maintenance.archive.rejectionReasons",
+  );
+  const tGhostReasons = useTranslations(
+    "dbDiagnostics.maintenance.ghostOrphans.reasons",
+  );
   const tErrors = useTranslations("errors");
+  const localeValue = useLocale();
+  const locale = isAppLocale(localeValue) ? localeValue : DEFAULT_LOCALE;
+  const searchParams = useSearchParams();
   const session = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(session.identity);
+
+  const rawIntendedMode = searchParams.get("intendedMode");
+  const lostDraftIntendedMode: SQLExecMode | null =
+    searchParams.get("planDraftLost") === "1" &&
+    isValidSqlExecMode(rawIntendedMode)
+      ? rawIntendedMode
+      : null;
 
   const isDraft = change.status === "draft";
   const latestPrecheck = change.latestSqlPrecheck ?? null;
@@ -198,12 +385,14 @@ export function SqlExecPlanCard({
   const [credentialId, setCredentialId] = useState("");
   const [databaseName, setDatabaseName] = useState(precheckDatabase);
   const [schemaName, setSchemaName] = useState(precheckSchema);
-  const [executionMode, setExecutionMode] = useState<SQLExecMode>(() =>
-    defaultSqlExecModeForChange(change.changeType, precheckEngine),
+  const [executionMode, setExecutionMode] = useState<SQLExecMode>(
+    () =>
+      lostDraftIntendedMode ??
+      defaultSqlExecModeForChange(change.changeType, precheckEngine),
   );
   const userTouchedDbRef = useRef(false);
   const userTouchedSchemaRef = useRef(false);
-  const userTouchedModeRef = useRef(false);
+  const userTouchedModeRef = useRef(Boolean(lostDraftIntendedMode));
   const [inlineSql, setInlineSql] = useState("");
   const [maxAffectedRows, setMaxAffectedRows] = useState("1000");
   const [statementTimeoutSec, setStatementTimeoutSec] = useState("30");
@@ -244,6 +433,10 @@ export function SqlExecPlanCard({
   const [ghostDrainBatchSize, setGhostDrainBatchSize] = useState("2000");
   const [ghostDrainSleepMs, setGhostDrainSleepMs] = useState("100");
   const draftCredentialIdRef = useRef<number | null>(null);
+  const [activePendingDraft, setActivePendingDraft] =
+    useState<PendingSqlExecPlanDraft | null>(null);
+  const [draftLostWarningMode, setDraftLostWarningMode] =
+    useState<SQLExecMode | null>(lostDraftIntendedMode);
 
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<{
@@ -294,6 +487,8 @@ export function SqlExecPlanCard({
       setGhostDrainBatchSize("2000");
       setGhostDrainSleepMs("100");
       draftCredentialIdRef.current = null;
+      setActivePendingDraft(null);
+      setDraftLostWarningMode(lostDraftIntendedMode);
     }
     return () => {
       compileGenRef.current += 1;
@@ -312,9 +507,8 @@ export function SqlExecPlanCard({
     [matchingCredentials, credentialId],
   );
 
-  // Consume any one-shot scoped pg_repack plan handoff for this exact (change.id, operatorScope)
-  // so PG Maintenance Advisor drafts prefill mode/target without leaking across scopes or changes
-  // and without being dropped by React StrictMode effect replay.
+  // Read any scoped maintenance plan draft non-destructively for this exact (change.id, operatorScope)
+  // so uncompiled drafts (e.g. copy_then_delete) survive remounts/reloads until compiled or explicitly discarded.
   useEffect(() => {
     if (!isDraft || session.loading || !operatorScope) return;
     const draftKey = `${operatorScope}:${change.id}`;
@@ -327,6 +521,7 @@ export function SqlExecPlanCard({
       draftDatabaseRef.current = null;
       draftRequiresExplicitDbRef.current = false;
       draftCredentialIdRef.current = null;
+      setActivePendingDraft(null);
       setRepackTarget("");
       setArchiveTableName("");
       setArchiveTargetTable("");
@@ -334,8 +529,18 @@ export function SqlExecPlanCard({
       setGhostTables([]);
     }
     consumedPlanDraftKeyRef.current = draftKey;
-    const pending = consumePendingSqlExecPlanDraft(change.id, operatorScope);
-    if (!pending) return;
+    const pending = readPendingSqlExecPlanDraft(change.id, operatorScope);
+    if (!pending) {
+      setActivePendingDraft(null);
+      if (lostDraftIntendedMode) {
+        setDraftLostWarningMode(lostDraftIntendedMode);
+        userTouchedModeRef.current = true;
+        setExecutionMode(lostDraftIntendedMode);
+      }
+      return;
+    }
+    setDraftLostWarningMode(null);
+    setActivePendingDraft(pending);
     userTouchedModeRef.current = true;
     setExecutionMode(pending.executionMode);
     if (pending.repackTarget) {
@@ -573,6 +778,41 @@ export function SqlExecPlanCard({
         availableModes,
       );
 
+  const activeDraftModeUnsupported = Boolean(
+    activePendingDraft &&
+      selectedCred &&
+      !availableModes.includes(activePendingDraft.executionMode),
+  );
+
+  const lostDraftModeUnsupported = Boolean(
+    draftLostWarningMode &&
+      selectedCred &&
+      !availableModes.includes(draftLostWarningMode),
+  );
+
+  function handleDiscardPendingDraft() {
+    clearPendingSqlExecPlanDraft(change.id, operatorScope);
+    setActivePendingDraft(null);
+    setDraftLostWarningMode(null);
+    userTouchedModeRef.current = false;
+    draftCredentialIdRef.current = null;
+    draftDatabaseRef.current = null;
+    draftRequiresExplicitDbRef.current = false;
+    setRepackTarget("");
+    setArchiveTableName("");
+    setArchiveTargetTable("");
+    setArchiveWherePredicate("");
+    setGhostTables([]);
+    setFormError(null);
+    setExecutionMode(
+      defaultSqlExecModeForChange(
+        change.changeType,
+        selectedCred?.engine ?? precheckEngine,
+        availableModes,
+      ),
+    );
+  }
+
   const effectiveEngine =
     selectedCred?.engine ??
     precheckEngine ??
@@ -622,6 +862,12 @@ export function SqlExecPlanCard({
     const trimmedArchiveTable = archiveTableName.trim();
     const trimmedArchiveTarget = archiveTargetTable.trim();
     const trimmedArchiveWhere = archiveWherePredicate.trim();
+    if (activeDraftModeUnsupported || lostDraftModeUnsupported) {
+      setFormError({
+        summary: t("validation.draftModeConfirmationRequired"),
+      });
+      return;
+    }
     if (showPgRepackOptions) {
       if (!trimmedRepackTarget && !latestPrecheck && !trimmedInlineSql) {
         setFormError({ summary: t("validation.repackTargetRequired") });
@@ -646,6 +892,14 @@ export function SqlExecPlanCard({
         setFormError({ summary: t("validation.archiveWhereRequired") });
         return;
       }
+      if (utf8ByteLength(trimmedArchiveWhere) > ARCHIVE_WHERE_MAX_UTF8_BYTES) {
+        setFormError({
+          summary: t("validation.archiveWhereTooLong", {
+            max: ARCHIVE_WHERE_MAX_UTF8_BYTES,
+          }),
+        });
+        return;
+      }
       if (archiveAction === "copy_then_delete" && !trimmedArchiveTarget) {
         setFormError({ summary: t("validation.archiveTargetRequired") });
         return;
@@ -661,6 +915,22 @@ export function SqlExecPlanCard({
       if (maxB === undefined || maxB < minB || maxB > 10000) {
         setFormError({ summary: t("validation.archiveMaxBatchRange") });
         return;
+      }
+      if (batchSize.trim() !== "") {
+        const parsedBatch = parseOptionalInt(batchSize);
+        if (
+          parsedBatch === undefined ||
+          parsedBatch < minB ||
+          parsedBatch > maxB
+        ) {
+          setFormError({
+            summary: t("validation.archiveBatchSizeRange", {
+              min: minB,
+              max: maxB,
+            }),
+          });
+          return;
+        }
       }
       if (latMs === undefined || latMs < 50 || latMs > 10000) {
         setFormError({ summary: t("validation.archiveTargetLatencyRange") });
@@ -714,21 +984,27 @@ export function SqlExecPlanCard({
       return;
     }
 
-    const effectiveInlineSql =
-      trimmedInlineSql ||
-      (showPgRepackOptions && trimmedRepackTarget
-        ? `REPACK TABLE ${trimmedRepackTarget};`
-        : "");
+    const isStructuredMaintenanceMode =
+      showArchiveOptions || showGhostCleanupOptions;
+
+    const effectiveInlineSql = isStructuredMaintenanceMode
+      ? ""
+      : trimmedInlineSql ||
+        (showPgRepackOptions && trimmedRepackTarget
+          ? `REPACK TABLE ${trimmedRepackTarget};`
+          : "");
 
     const payload: ChangeSQLExecutionPlanCreateRequest = {
       execCredentialId: parsedCredId,
       databaseName: trimmedDb,
       executionMode: effectiveExecutionMode,
-      ...(latestPrecheck
-        ? { precheckId: latestPrecheck.id }
-        : effectiveInlineSql
-          ? { sql: effectiveInlineSql }
-          : {}),
+      ...(isStructuredMaintenanceMode
+        ? {}
+        : latestPrecheck
+          ? { precheckId: latestPrecheck.id }
+          : effectiveInlineSql
+            ? { sql: effectiveInlineSql }
+            : {}),
       ...(showSchemaField && schemaName.trim()
         ? { schemaName: schemaName.trim() }
         : {}),
@@ -828,6 +1104,9 @@ export function SqlExecPlanCard({
         signal: controller.signal,
       });
       if (gen !== compileGenRef.current || controller.signal.aborted) return;
+      clearPendingSqlExecPlanDraft(change.id, operatorScope);
+      setActivePendingDraft(null);
+      setDraftLostWarningMode(null);
       setFeedback(
         t("compiledFeedback", {
           id: created.id,
@@ -840,20 +1119,34 @@ export function SqlExecPlanCard({
       if (err instanceof ApiError) {
         const localized = controlledErrorCopy(tErrors, err);
         const rawMessage = err.message?.trim() || "";
-        const showDetail =
-          (err.code === "sql_exec_plan_rejected" ||
-            err.status === 422 ||
-            err.status === 400) &&
-          rawMessage.length > 0 &&
-          rawMessage !== localized &&
-          !rawMessage.startsWith("API request failed");
+        const isStructuredError =
+          err.code === "sql_exec_plan_rejected" ||
+          err.status === 422 ||
+          err.status === 400;
+        const localizedDetail =
+          isStructuredError && rawMessage && rawMessage !== localized
+            ? localizePlanCompileErrorDetail(
+                rawMessage,
+                locale,
+                t,
+                tModes,
+                tArchiveRejections,
+                tGhostReasons,
+              )
+            : null;
+        const localizedDetailsMap = localizeCompileErrorDetailsMap(
+          err.details,
+          locale,
+          tArchiveRejections,
+          tGhostReasons,
+        );
         setFormError({
           summary: localized,
-          detail: showDetail ? rawMessage : null,
-          details:
-            err.details && Object.keys(err.details).length > 0
-              ? err.details
+          detail:
+            localizedDetail && localizedDetail !== localized
+              ? localizedDetail
               : null,
+          details: localizedDetailsMap,
         });
       } else {
         setFormError({ summary: tErrors("unexpected") });
@@ -877,6 +1170,7 @@ export function SqlExecPlanCard({
 
       {canMutate && isDraft ? (
         <form
+          noValidate
           onSubmit={(e) => void handleCompile(e)}
           className="space-y-3 rounded-md border border-border/80 bg-muted/15 p-3"
           data-testid="sql-exec-plan-compile-form"
@@ -890,7 +1184,76 @@ export function SqlExecPlanCard({
             </p>
           </div>
 
-          {latestPrecheck ? (
+          {draftLostWarningMode ? (
+            <div
+              role="alert"
+              data-testid="sql-exec-plan-draft-lost-alert"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/50 bg-amber-500/12 px-2.5 py-2 text-xs text-amber-950 dark:text-amber-200"
+            >
+              <span className="flex items-start gap-1.5">
+                <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+                <span>
+                  {t("draftLostAlert", {
+                    mode: tModes(draftLostWarningMode),
+                  })}
+                </span>
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="sql-exec-plan-discard-draft-btn"
+                onClick={handleDiscardPendingDraft}
+              >
+                {t("discardDraftButton")}
+              </Button>
+            </div>
+          ) : activePendingDraft ? (
+            <div
+              role="status"
+              data-testid="sql-exec-plan-active-draft-banner"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-purple-500/40 bg-purple-500/10 px-2.5 py-1.5 text-xs text-purple-950 dark:text-purple-200"
+            >
+              <span>
+                {t("activeDraftBanner", {
+                  mode: tModes(activePendingDraft.executionMode),
+                })}
+              </span>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-testid="sql-exec-plan-discard-draft-btn"
+                onClick={handleDiscardPendingDraft}
+              >
+                {t("discardDraftButton")}
+              </Button>
+            </div>
+          ) : null}
+
+          {activeDraftModeUnsupported && activePendingDraft ? (
+            <div
+              role="alert"
+              data-testid="sql-exec-plan-draft-mode-unsupported-notice"
+              className="flex items-start gap-1.5 rounded-md border border-destructive/45 bg-destructive/10 px-2.5 py-2 text-xs text-destructive"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <span>
+                {t("draftModeUnsupportedAlert", {
+                  mode: tModes(activePendingDraft.executionMode),
+                })}
+              </span>
+            </div>
+          ) : null}
+
+          {showArchiveOptions || showGhostCleanupOptions ? (
+            <div
+              data-testid="sql-exec-plan-maintenance-derived-notice"
+              className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground"
+            >
+              {t("maintenanceServerDerivedSqlNotice")}
+            </div>
+          ) : latestPrecheck ? (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground">
               {t("usingLatestPrecheck", {
                 id: latestPrecheck.id,
@@ -1073,8 +1436,19 @@ export function SqlExecPlanCard({
                 aria-label={t("modeLabel")}
                 value={effectiveExecutionMode}
                 onChange={(e) => {
+                  const nextMode = e.target.value as SQLExecMode;
                   userTouchedModeRef.current = true;
-                  setExecutionMode(e.target.value as SQLExecMode);
+                  setExecutionMode(nextMode);
+                  if (
+                    activePendingDraft &&
+                    nextMode !== activePendingDraft.executionMode
+                  ) {
+                    clearPendingSqlExecPlanDraft(change.id, operatorScope);
+                    setActivePendingDraft(null);
+                  }
+                  if (draftLostWarningMode && nextMode !== draftLostWarningMode) {
+                    setDraftLostWarningMode(null);
+                  }
                 }}
                 disabled={submitting}
                 className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs text-foreground"

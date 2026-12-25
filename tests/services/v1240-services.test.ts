@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { apiClientMock } = vi.hoisted(() => ({
@@ -12,12 +13,19 @@ vi.mock("@/services/api-client", async (importOriginal) => {
   };
 });
 
-import { buildThrottleUpdatePayload } from "@/components/changes/sql-execution/sql-exec-telemetry-views";
 import {
+  buildThrottleUpdatePayload,
+  resolveThrottleBatchBounds,
+} from "@/components/changes/sql-execution/sql-exec-telemetry-views";
+import {
+  ARCHIVE_WHERE_MAX_UTF8_BYTES,
+  clearPendingSqlExecPlanDraft,
   consumePendingChangeSql,
   consumePendingSqlExecPlanDraft,
+  readPendingSqlExecPlanDraft,
   savePendingChangeSql,
   savePendingSqlExecPlanDraft,
+  utf8ByteLength,
 } from "@/lib/byoa-sql-handoff";
 import {
   dbDiagnosticsQueryKeys,
@@ -26,10 +34,24 @@ import {
   scanDBGhostOrphans,
 } from "@/services/db-diagnostics";
 import {
+  DB_GHOST_ORPHAN_INELIGIBLE_REASONS,
+  type DBArchiveEstimateResponse,
+  type DBClusterMaintenanceLockInfo,
+  type DBGhostOrphanItem,
+  type DBGhostOrphanScanResponse,
+} from "@/types/db-diagnostics";
+import {
   DDL_RUNNER_MODES,
   getCompatibleModesForEngine,
+  getRolloutCompatibleModesForEngine,
   isDmlExecutionMode,
+  isRolloutCompatibleMode,
   SQL_EXEC_MODES,
+  SQL_EXEC_THROTTLE_REASONS,
+  SQL_ROLLOUT_COMPATIBLE_MODES,
+  type SQLExecArchivePlanBounds,
+  type SQLExecPlanStep,
+  type SQLExecThrottleReason,
 } from "@/types/sql-execution";
 
 describe("v1.24.0 Types, Services & Handoff Contracts — Cluster Lock, Archive & gh-ost Orphan Cleanup", () => {
@@ -226,5 +248,383 @@ describe("v1.24.0 Types, Services & Handoff Contracts — Cluster Lock, Archive 
       ok: false,
       errorKey: "throttleValidationError",
     });
+
+    // Plan-specific AIMD [minBatchSize, maxBatchSize] bounds override outer 10..10000 range
+    expect(
+      resolveThrottleBatchBounds("throttled_archive", {
+        minBatchSize: 50,
+        maxBatchSize: 2000,
+      }),
+    ).toEqual({ minBatch: 50, maxBatch: 2000 });
+
+    expect(
+      buildThrottleUpdatePayload(
+        { batchSize: "3000" },
+        { batchSize: 500, sleepMs: 100, maxLagMs: 2000 },
+        false,
+        "throttled_archive",
+        { minBatchSize: 50, maxBatchSize: 2000 },
+      ),
+    ).toEqual({
+      ok: false,
+      errorKey: "throttleValidationError",
+    });
+
+    expect(
+      buildThrottleUpdatePayload(
+        { batchSize: "49" },
+        { batchSize: 500, sleepMs: 100, maxLagMs: 2000 },
+        false,
+        "throttled_archive",
+        { minBatchSize: 50, maxBatchSize: 2000 },
+      ),
+    ).toEqual({
+      ok: false,
+      errorKey: "throttleValidationError",
+    });
+
+    expect(
+      buildThrottleUpdatePayload(
+        { batchSize: "2000" },
+        { batchSize: 500, sleepMs: 100, maxLagMs: 2000 },
+        false,
+        "throttled_archive",
+        { minBatchSize: 50, maxBatchSize: 2000 },
+      ),
+    ).toEqual({
+      ok: true,
+      payload: { action: "throttle_update", batchSize: 2000 },
+    });
+  });
+
+  it("P1 #1: preserves full 4,017-byte and exact 8,192-byte UTF-8 archive predicates without silent truncation and rejects 8,193-byte predicates", () => {
+    const scope = "u:7";
+    const predicate4017 = `${"id < 100".padEnd(4000, " ")}AND tenant_id = 7`;
+    expect(utf8ByteLength(predicate4017)).toBe(4017);
+
+    expect(
+      savePendingChangeSql(
+        `DELETE FROM \`shop_demo\`.\`orders\` WHERE ${predicate4017}`,
+        scope,
+        {
+          source: "maintenance_archive",
+          engine: "mysql",
+          targetId: 102,
+          database: "shop_demo",
+          changeType: "database_dml",
+          executionKind: "managed_sql",
+          executionMode: "throttled_archive",
+          archiveDraft: {
+            archiveAction: "copy_then_delete",
+            archiveTargetTable: "orders_archive",
+            tableName: "orders",
+            wherePredicate: predicate4017,
+          },
+        },
+      ),
+    ).toBe(true);
+    const consumed4017 = consumePendingChangeSql(scope);
+    expect(consumed4017?.changeMeta?.archiveDraft?.wherePredicate).toBe(
+      predicate4017,
+    );
+    expect(consumed4017?.changeMeta?.archiveDraft?.wherePredicate).toContain(
+      "AND tenant_id = 7",
+    );
+
+    // Multibyte UTF-8 at exact 8,192-byte boundary (2,725 × 3B Chinese chars + prefix = 8,192 bytes)
+    const multibytePrefix = "note = '";
+    const multibyteSuffix = "' AND tenant_id = 7";
+    const remainingForHan =
+      ARCHIVE_WHERE_MAX_UTF8_BYTES -
+      utf8ByteLength(multibytePrefix) -
+      utf8ByteLength(multibyteSuffix);
+    const hanCount = Math.floor(remainingForHan / 3);
+    const asciiPad = remainingForHan - hanCount * 3;
+    const predicate8192 = `${multibytePrefix}${"订".repeat(hanCount)}${"a".repeat(asciiPad)}${multibyteSuffix}`;
+    expect(utf8ByteLength(predicate8192)).toBe(8192);
+
+    expect(
+      savePendingSqlExecPlanDraft(88, scope, {
+        executionMode: "throttled_archive",
+        database: "shop_demo",
+        archiveDraft: {
+          archiveAction: "copy_then_delete",
+          archiveTargetTable: "orders_archive",
+          tableName: "orders",
+          wherePredicate: predicate8192,
+        },
+      }),
+    ).toBe(true);
+    const read8192 = readPendingSqlExecPlanDraft(88, scope);
+    expect(read8192?.archiveDraft?.wherePredicate).toBe(predicate8192);
+    expect(read8192?.archiveDraft?.wherePredicate.endsWith("AND tenant_id = 7")).toBe(
+      true,
+    );
+    clearPendingSqlExecPlanDraft(88, scope);
+
+    // 8,193 UTF-8 bytes MUST be rejected cleanly without truncating or storing partial metadata
+    const predicate8193 = `${predicate8192}1`;
+    expect(utf8ByteLength(predicate8193)).toBe(8193);
+
+    expect(
+      savePendingChangeSql(
+        `DELETE FROM \`shop_demo\`.\`orders\` WHERE ${predicate8193}`,
+        scope,
+        {
+          source: "maintenance_archive",
+          executionMode: "throttled_archive",
+          archiveDraft: {
+            archiveAction: "purge",
+            tableName: "orders",
+            wherePredicate: predicate8193,
+          },
+        },
+      ),
+    ).toBe(false);
+    expect(consumePendingChangeSql(scope)).toBeNull();
+
+    expect(
+      savePendingSqlExecPlanDraft(89, scope, {
+        executionMode: "throttled_archive",
+        database: "shop_demo",
+        archiveDraft: {
+          archiveAction: "purge",
+          tableName: "orders",
+          wherePredicate: predicate8193,
+        },
+      }),
+    ).toBe(false);
+    expect(readPendingSqlExecPlanDraft(89, scope)).toBeNull();
+  });
+
+  it("P1 #3: readPendingSqlExecPlanDraft is non-destructive until explicitly cleared and reports storage failures", () => {
+    const scope = "u:7";
+    expect(
+      savePendingSqlExecPlanDraft(77, scope, {
+        executionMode: "throttled_archive",
+        database: "shop_demo",
+        archiveDraft: {
+          archiveAction: "copy_then_delete",
+          archiveTargetTable: "orders_archive",
+          tableName: "orders",
+          wherePredicate: "id < 100",
+        },
+      }),
+    ).toBe(true);
+
+    // Reading twice (e.g. reload / remount before compile) preserves the draft
+    expect(readPendingSqlExecPlanDraft(77, scope)?.archiveDraft?.archiveAction).toBe(
+      "copy_then_delete",
+    );
+    expect(readPendingSqlExecPlanDraft(77, scope)?.archiveDraft?.archiveTargetTable).toBe(
+      "orders_archive",
+    );
+
+    // Explicit clear removes the draft
+    clearPendingSqlExecPlanDraft(77, scope);
+    expect(readPendingSqlExecPlanDraft(77, scope)).toBeNull();
+
+    // Storage failure returns false cleanly
+    const setItemSpy = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementationOnce(() => {
+        throw new Error("QuotaExceededError");
+      });
+    try {
+      expect(
+        savePendingSqlExecPlanDraft(78, scope, {
+          executionMode: "throttled_archive",
+          database: "shop_demo",
+          archiveDraft: {
+            archiveAction: "copy_then_delete",
+            archiveTargetTable: "orders_archive",
+            tableName: "orders",
+            wherePredicate: "id < 100",
+          },
+        }),
+      ).toBe(false);
+    } finally {
+      setItemSpy.mockRestore();
+    }
+  });
+
+  it("P2 #9 & #12: excludes maintenance modes from rollout compatibility and aligns closed enums & 29-field SQLExecPlanStep with OpenAPI", () => {
+    // Rollout compatibility excludes throttled_archive & ghost_orphan_cleanup on every engine
+    expect(isRolloutCompatibleMode("throttled_archive")).toBe(false);
+    expect(isRolloutCompatibleMode("ghost_orphan_cleanup")).toBe(false);
+    expect(SQL_ROLLOUT_COMPATIBLE_MODES).not.toContain("throttled_archive");
+    expect(SQL_ROLLOUT_COMPATIBLE_MODES).not.toContain("ghost_orphan_cleanup");
+    for (const engine of ["mysql", "tidb", "postgresql"] as const) {
+      const rolloutModes = getRolloutCompatibleModesForEngine(engine);
+      expect(rolloutModes).not.toContain("throttled_archive");
+      expect(rolloutModes).not.toContain("ghost_orphan_cleanup");
+      expect(rolloutModes.length).toBeGreaterThan(0);
+    }
+
+    // Closed cross-contract enum cardinalities
+    expect(SQL_EXEC_THROTTLE_REASONS).toHaveLength(13);
+    expect(new Set<SQLExecThrottleReason>(SQL_EXEC_THROTTLE_REASONS)).toEqual(
+      new Set([
+        "replica_lag",
+        "threads_running",
+        "batch_latency",
+        "lag_hold",
+        "manual_override",
+        "healthy_recovery",
+        "change_freeze_active",
+        "control_plane_poll_failed",
+        "paused_by_operator",
+        "cancelled_by_operator",
+        "replica_lag_unavailable",
+        "replica_lag_unmeasured",
+        "replica_lag_exceeded",
+      ]),
+    );
+    expect(DB_GHOST_ORPHAN_INELIGIBLE_REASONS).toHaveLength(7);
+    expect(new Set(DB_GHOST_ORPHAN_INELIGIBLE_REASONS)).toEqual(
+      new Set([
+        "active_controlhub_execution",
+        "active_db_session_or_mdl",
+        "recent_ghc_heartbeat",
+        "cooldown_not_elapsed",
+        "unknown_update_time",
+        "paired_table_active",
+        "activity_probe_failed",
+      ]),
+    );
+
+    // Full 29-field SQLExecPlanStep parity fixture
+    const fullStep: Required<SQLExecPlanStep> = {
+      ordinal: 1,
+      kind: "throttled_archive",
+      dmlKind: "delete",
+      ddlSubKind: "drop_table",
+      databaseName: "shop_demo",
+      schemaName: "public",
+      tableName: "orders",
+      objectName: "orders",
+      storageEngine: "InnoDB",
+      pkColumn: "id",
+      pkType: "int64",
+      modifiedColumns: ["status"],
+      modifiedColumnTypes: { status: "varchar(32)" },
+      wherePredicate: "id < 100",
+      setClause: "",
+      algorithmClause: "",
+      lockClause: "",
+      ghostAlterClause: "",
+      lockSelectSql: "SELECT id FROM orders WHERE id < 100 FOR UPDATE",
+      copySqlTemplate: "INSERT IGNORE INTO orders_archive SELECT * FROM orders WHERE id IN (?)",
+      applySqlTemplate: "DELETE FROM orders WHERE id IN (?)",
+      archiveAction: "copy_then_delete",
+      archiveTargetTable: "orders_archive",
+      baseTableName: "orders",
+      orphanSuffix: "gho",
+      estimatedRows: 12000,
+      sizeBytes: 52428800,
+      requiresPreDrain: true,
+      renderedSql: "DELETE FROM `shop_demo`.`orders` WHERE id < 100",
+    };
+    expect(Object.keys(fullStep)).toHaveLength(29);
+
+    // Tightened archive bounds, lock, estimate, and ghost scan shapes compile cleanly
+    const archiveBounds: SQLExecArchivePlanBounds = {
+      archiveAction: "copy_then_delete",
+      archiveTargetTable: "orders_archive",
+      tableName: "orders",
+      pkColumn: "id",
+      estimatedRows: 12000,
+      indexUsed: null,
+      minBatchSize: 50,
+      maxBatchSize: 2000,
+      targetBatchLatencyMs: 250,
+      maxThreadsRunning: 40,
+    };
+    expect(archiveBounds.indexUsed).toBeNull();
+
+    const lockInfo: DBClusterMaintenanceLockInfo = {
+      id: 1,
+      clusterLockKey: "cluster:100",
+      lockState: "active",
+      executionMode: "throttled_archive",
+      holderExecutionId: 42,
+      holderExecutionKey: "SQLEXEC-000042",
+      holderChangeRequestId: 88,
+      holderChangeKey: "CHG-000088",
+      holderTargetResourceId: 102,
+      holderTargetDisplayName: "Shop MySQL",
+      holderRestricted: false,
+      acquiredAt: "2026-12-25T10:00:00Z",
+      updatedAt: "2026-12-25T10:01:00Z",
+    };
+    expect(lockInfo.executionMode).toBe("throttled_archive");
+
+    const ghostItem: DBGhostOrphanItem = {
+      databaseName: "shop_demo",
+      tableName: "_orders_gho",
+      baseTableName: "orders",
+      suffix: "gho",
+      estimatedRows: 100,
+      sizeBytes: 16384,
+      createdAt: null,
+      updatedAt: null,
+      idleHours: 0,
+      activeMigrationDetected: true,
+      activeMigrationReason: "activity_probe_failed",
+      cooldownSatisfied: false,
+      eligibleForCleanup: false,
+      requiresPreDrain: false,
+      ineligibleReason: "activity_probe_failed",
+    };
+    const ghostScan: DBGhostOrphanScanResponse = {
+      resourceId: 102,
+      engine: "mysql",
+      clusterLockKey: "cluster:100",
+      minCooldownHours: 24,
+      scannedAt: "2026-12-25T10:00:00Z",
+      totalOrphans: 1,
+      eligibleCount: 0,
+      totalReclaimableBytes: 0,
+      items: [ghostItem],
+    };
+    expect(ghostScan.engine).toBe("mysql");
+
+    const estimateResp: DBArchiveEstimateResponse = {
+      resourceId: 102,
+      engine: "mysql",
+      databaseName: "shop_demo",
+      schemaName: "",
+      tableName: "orders",
+      pkColumn: "id",
+      pkType: "bigint",
+      archiveAction: "purge",
+      archiveTargetTable: "",
+      safe: false,
+      rejectionReasons: ["full_table_scan"],
+      warnings: ["purge_irreversible"],
+      estimatedRows: 50000,
+      indexUsed: "",
+      accessType: "ALL",
+      fullTableScan: true,
+      recommendedBatchSize: 500,
+      recommendedSleepMs: 100,
+      suggestedSql: "",
+    };
+    expect(estimateResp.engine).toBe("mysql");
+
+    // Verify exact SQLExecPlanStep property set against OpenAPI YAML when available
+    const openapiPath = process.env.CONTROLHUB_OPENAPI_PATH;
+    if (openapiPath && fs.existsSync(openapiPath)) {
+      const yaml = fs.readFileSync(openapiPath, "utf8");
+      const stepMatch = yaml.match(
+        /    SQLExecPlanStep:\n[\s\S]*?      properties:\n([\s\S]*?)\n    SQLExecExternalAuditSummary:/,
+      );
+      expect(stepMatch).not.toBeNull();
+      const oasProps = Array.from(
+        stepMatch![1]!.matchAll(/^        ([a-zA-Z0-9_]+):$/gm),
+        (m) => m[1]!,
+      );
+      expect(new Set(oasProps)).toEqual(new Set(Object.keys(fullStep)));
+    }
   });
 });

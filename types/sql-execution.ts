@@ -61,6 +61,19 @@ export function isDmlExecutionMode(mode: SQLExecMode): boolean {
   return mode === "dml_single_tx" || mode === "dml_batched";
 }
 
+export function isRolloutCompatibleMode(mode: SQLExecMode): boolean {
+  return mode !== "throttled_archive" && mode !== "ghost_orphan_cleanup";
+}
+
+export const SQL_ROLLOUT_COMPATIBLE_MODES: readonly SQLExecMode[] =
+  SQL_EXEC_MODES.filter(isRolloutCompatibleMode);
+
+export function getRolloutCompatibleModesForEngine(
+  engine: DBExecEngine,
+): readonly SQLExecMode[] {
+  return getCompatibleModesForEngine(engine).filter(isRolloutCompatibleMode);
+}
+
 export const SQL_EXEC_STATUSES = [
   "queued",
   "running",
@@ -221,7 +234,7 @@ export type SQLExecArchivePlanBounds = {
   tableName: string;
   pkColumn: string;
   estimatedRows: number;
-  indexUsed?: string;
+  indexUsed: string | null;
   minBatchSize: number;
   maxBatchSize: number;
   targetBatchLatencyMs: number;
@@ -300,7 +313,15 @@ export type SQLExecPlanStep = {
   lockClause?: string;
   ghostAlterClause?: string;
   lockSelectSql?: string;
+  copySqlTemplate?: string;
   applySqlTemplate?: string;
+  archiveAction?: SQLExecArchiveAction;
+  archiveTargetTable?: string;
+  baseTableName?: string;
+  orphanSuffix?: "gho" | "ghc" | "del";
+  estimatedRows?: number;
+  sizeBytes?: number;
+  requiresPreDrain?: boolean;
   renderedSql: string;
 };
 
@@ -467,6 +488,23 @@ export type SQLExecRecoveryCoords = {
 
 export type SQLExecAimdAction = "increase" | "decrease" | "hold";
 
+export const SQL_EXEC_THROTTLE_REASONS = [
+  "replica_lag",
+  "threads_running",
+  "batch_latency",
+  "lag_hold",
+  "manual_override",
+  "healthy_recovery",
+  "change_freeze_active",
+  "control_plane_poll_failed",
+  "paused_by_operator",
+  "cancelled_by_operator",
+  "replica_lag_unavailable",
+  "replica_lag_unmeasured",
+  "replica_lag_exceeded",
+] as const;
+export type SQLExecThrottleReason = (typeof SQL_EXEC_THROTTLE_REASONS)[number];
+
 export type SQLExecThrottleState = {
   batchNo: number;
   rowsProcessed: number;
@@ -475,7 +513,7 @@ export type SQLExecThrottleState = {
   maxLagMs: number;
   observedLagMs?: number | null;
   throttled: boolean;
-  throttleReason?: string;
+  throttleReason?: SQLExecThrottleReason;
   updatedAtUtc?: string;
   batchDurationMs?: number;
   threadsRunning?: number | null;

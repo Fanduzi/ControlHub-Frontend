@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   AlertOctagon,
+  AlertTriangle,
   ExternalLink,
   Lock,
   RefreshCw,
@@ -65,29 +66,47 @@ export function DBClusterMaintenanceLockBanner({
     );
   }
 
-  if (lockQuery.isError && !resolvedData) {
+  if (lockQuery.isError) {
     return (
-      <div
+      <section
         role="alert"
         data-testid="db-diag-cluster-lock-error"
-        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 px-3.5 py-2.5 text-xs text-destructive"
+        data-lock-state="unavailable"
+        className="space-y-1.5 rounded-xl border border-amber-500/50 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-950 dark:text-amber-100"
       >
-        <span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 font-semibold">
+            <AlertTriangle
+              className="size-4 shrink-0 text-amber-600 dark:text-amber-400"
+              aria-hidden
+            />
+            <span>{t("states.unavailable")}</span>
+          </div>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-testid="db-diag-cluster-lock-refresh"
+            disabled={lockQuery.isFetching}
+            onClick={() => void lockQuery.refetch()}
+          >
+            <RefreshCw
+              className={cn(
+                "mr-1 size-3",
+                lockQuery.isFetching && "animate-spin",
+              )}
+              aria-hidden
+            />
+            {t("retry")}
+          </Button>
+        </div>
+        <p className="text-xs opacity-90">{t("unavailableDescription")}</p>
+        <p className="text-[11px] text-destructive">
           {lockQuery.error instanceof ApiError
             ? controlledErrorCopy(tErrors, lockQuery.error)
             : tErrors("unexpected")}
-        </span>
-        <Button
-          type="button"
-          size="xs"
-          variant="outline"
-          data-testid="db-diag-cluster-lock-refresh"
-          onClick={() => void lockQuery.refetch()}
-        >
-          <RefreshCw className="mr-1 size-3" aria-hidden />
-          {t("refresh")}
-        </Button>
-      </div>
+        </p>
+      </section>
     );
   }
 

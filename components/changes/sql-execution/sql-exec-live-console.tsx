@@ -54,6 +54,7 @@ import { SqlExecReconcileModal } from "./sql-exec-reconcile-modal";
 import { SqlExecRollbackPanel } from "./sql-exec-rollback-panel";
 import {
   buildThrottleUpdatePayload,
+  resolveThrottleBatchBounds,
   SqlExecRecoveryCoordsCard,
   SqlExecStepsList,
   SqlExecThrottleCard,
@@ -313,6 +314,11 @@ export function SqlExecLiveConsole({
     }
   }
 
+  const throttleBatchBounds = resolveThrottleBatchBounds(
+    execution?.executionMode,
+    activePlan?.bounds.archiveOptions,
+  );
+
   async function handleThrottleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canMutate || !execution || controlBusy) return;
@@ -328,9 +334,17 @@ export function SqlExecLiveConsole({
       },
       lagCheckRequired,
       execution.executionMode,
+      activePlan?.bounds.archiveOptions,
     );
     if (!built.ok) {
-      setConsoleError(t(built.errorKey));
+      setConsoleError(
+        built.errorKey === "throttleValidationError"
+          ? t(built.errorKey, {
+              min: throttleBatchBounds.minBatch,
+              max: throttleBatchBounds.maxBatch,
+            })
+          : t(built.errorKey),
+      );
       return;
     }
 
@@ -444,10 +458,14 @@ export function SqlExecLiveConsole({
   const isPgRepackExecution = execution?.executionMode === "pg_repack";
   const isGhostOrphanCleanupExecution =
     execution?.executionMode === "ghost_orphan_cleanup";
-  const isThrottledArchiveExecution =
-    execution?.executionMode === "throttled_archive";
-  const hidePauseAndThrottleControls =
-    isPgRepackExecution || isGhostOrphanCleanupExecution;
+  const canPauseExecution =
+    !isPgRepackExecution &&
+    !isGhostOrphanCleanupExecution &&
+    (execution?.status === "queued" || execution?.status === "running");
+  const canResumeExecution =
+    !isPgRepackExecution && execution?.status === "paused";
+  const canThrottleExecution =
+    !isPgRepackExecution && !isGhostOrphanCleanupExecution;
   const livePgRepackVersion = isPgRepackExecution
     ? (execution?.runnerToolVersion?.trim() || null)
     : null;
@@ -1013,9 +1031,7 @@ export function SqlExecLiveConsole({
                 {t("controlsTitle")}
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                {!hidePauseAndThrottleControls &&
-                (execution.status === "queued" ||
-                  execution.status === "running") ? (
+                {canPauseExecution ? (
                   <Button
                     type="button"
                     size="sm"
@@ -1028,8 +1044,7 @@ export function SqlExecLiveConsole({
                     {t("pauseButton")}
                   </Button>
                 ) : null}
-                {!hidePauseAndThrottleControls &&
-                execution.status === "paused" ? (
+                {canResumeExecution ? (
                   <Button
                     type="button"
                     size="sm"
@@ -1055,8 +1070,9 @@ export function SqlExecLiveConsole({
                 </Button>
               </div>
 
-              {!hidePauseAndThrottleControls ? (
+              {canThrottleExecution ? (
                 <form
+                  noValidate
                   onSubmit={(e) => void handleThrottleSubmit(e)}
                   className="space-y-2 border-t border-border pt-2.5"
                 >
@@ -1068,8 +1084,8 @@ export function SqlExecLiveConsole({
                       aria-label={t("batchSizeLabel")}
                       data-testid="sql-exec-throttle-batch-input"
                       type="number"
-                      min={isThrottledArchiveExecution ? 10 : 100}
-                      max={isThrottledArchiveExecution ? 10000 : 5000}
+                      min={throttleBatchBounds.minBatch}
+                      max={throttleBatchBounds.maxBatch}
                       value={throttleBatchSize}
                       onChange={(e) =>
                         setThrottleDraft((prev) => ({

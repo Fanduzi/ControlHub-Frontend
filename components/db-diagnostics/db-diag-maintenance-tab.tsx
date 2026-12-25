@@ -36,7 +36,11 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { DEFAULT_LOCALE, isAppLocale } from "@/i18n/locales";
 import { deriveOperatorStorageScope } from "@/lib/ai-assistant-prefs";
-import { savePendingChangeSql } from "@/lib/byoa-sql-handoff";
+import {
+  ARCHIVE_WHERE_MAX_UTF8_BYTES,
+  savePendingChangeSql,
+  utf8ByteLength,
+} from "@/lib/byoa-sql-handoff";
 import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { formatDateTime } from "@/lib/format";
 import Link from "@/lib/link";
@@ -99,6 +103,42 @@ function orphanItemKey(item: Pick<DBGhostOrphanItem, "databaseName" | "tableName
   return `${item.databaseName}.${item.tableName}`;
 }
 
+function buildArchiveRequestFingerprint(params: {
+  resourceId: number;
+  execCredentialId: string;
+  databaseName: string;
+  schemaName: string;
+  tableName: string;
+  wherePredicate: string;
+  archiveAction: DBArchiveAction;
+  archiveTargetTable: string;
+  isPg: boolean;
+}): string {
+  return JSON.stringify({
+    resourceId: params.resourceId,
+    execCredentialId: params.execCredentialId.trim(),
+    databaseName: params.databaseName.trim(),
+    schemaName: params.isPg ? params.schemaName.trim() : "",
+    tableName: params.tableName.trim(),
+    wherePredicate: params.wherePredicate.trim(),
+    archiveAction: params.archiveAction,
+    archiveTargetTable:
+      params.archiveAction === "copy_then_delete"
+        ? params.archiveTargetTable.trim()
+        : "",
+  });
+}
+
+function parseStrictCooldownHours(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isSafeInteger(parsed) || parsed < 24 || parsed > 720) {
+    return null;
+  }
+  return parsed;
+}
+
 export function DBArchivePlannerSection({
   resourceId,
   engine,
@@ -115,70 +155,149 @@ export function DBArchivePlannerSection({
   const operatorScope = deriveOperatorStorageScope(session.identity);
   const isPg = isPostgresDiagEngine(engine);
 
+  const archivePrefill = useMemo(
+    () =>
+      prefill && prefill.action !== "ghost_cleanup"
+        ? {
+            action: prefill.action,
+            database: prefill.database,
+            schema: prefill.schema,
+            table: prefill.table,
+          }
+        : {
+            action: null,
+            database: "",
+            schema: "",
+            table: "",
+          },
+    [prefill],
+  );
+
   const [open, setOpen] = useState(
-    collapsible ? (defaultOpen || prefill?.action === "archive") : true,
+    collapsible ? (defaultOpen || archivePrefill.action === "archive") : true,
   );
 
   const [credentialId, setCredentialId] = useState("");
-  const [databaseName, setDatabaseName] = useState(prefill?.database ?? "");
+  const [databaseName, setDatabaseName] = useState(archivePrefill.database);
   const [schemaName, setSchemaName] = useState(
-    prefill?.schema || (isPg ? "public" : ""),
+    archivePrefill.schema || (isPg ? "public" : ""),
   );
-  const [tableName, setTableName] = useState(prefill?.table ?? "");
+  const [tableName, setTableName] = useState(archivePrefill.table);
   const [archiveAction, setArchiveAction] =
     useState<DBArchiveAction>("copy_then_delete");
   const [archiveTargetTable, setArchiveTargetTable] = useState("");
   const [wherePredicate, setWherePredicate] = useState("");
   const [estimating, setEstimating] = useState(false);
   const [estimateError, setEstimateError] = useState<string | null>(null);
-  const [estimateResult, setEstimateResult] =
-    useState<DBArchiveEstimateResponse | null>(null);
+  const [estimateState, setEstimateState] = useState<{
+    fingerprint: string;
+    result: DBArchiveEstimateResponse;
+  } | null>(null);
   const [handoffError, setHandoffError] = useState<string | null>(null);
 
-  const userTouchedDbRef = useRef(Boolean(prefill?.database));
+  const userTouchedDbRef = useRef(Boolean(archivePrefill.database));
   const estimateAbortRef = useRef<AbortController | null>(null);
   const estimateSeqRef = useRef(0);
   const prevResourceRef = useRef(resourceId);
+  const prevArchivePrefillRef = useRef(archivePrefill);
+
+  const currentFingerprint = useMemo(
+    () =>
+      buildArchiveRequestFingerprint({
+        resourceId,
+        execCredentialId: credentialId,
+        databaseName,
+        schemaName,
+        tableName,
+        wherePredicate,
+        archiveAction,
+        archiveTargetTable,
+        isPg,
+      }),
+    [
+      resourceId,
+      credentialId,
+      databaseName,
+      schemaName,
+      tableName,
+      wherePredicate,
+      archiveAction,
+      archiveTargetTable,
+      isPg,
+    ],
+  );
+  const currentFingerprintRef = useRef(currentFingerprint);
+  currentFingerprintRef.current = currentFingerprint;
+
+  const trimmedWhere = wherePredicate.trim();
+  const whereByteCount = useMemo(
+    () => utf8ByteLength(trimmedWhere),
+    [trimmedWhere],
+  );
+  const whereBytesExceeded = whereByteCount > ARCHIVE_WHERE_MAX_UTF8_BYTES;
+
+  const estimateResult =
+    estimateState && estimateState.fingerprint === currentFingerprint
+      ? estimateState.result
+      : null;
 
   useEffect(() => {
     if (prevResourceRef.current !== resourceId) {
       prevResourceRef.current = resourceId;
+      prevArchivePrefillRef.current = archivePrefill;
       estimateAbortRef.current?.abort();
       estimateAbortRef.current = null;
       estimateSeqRef.current += 1;
-      userTouchedDbRef.current = Boolean(prefill?.database);
+      userTouchedDbRef.current = Boolean(archivePrefill.database);
       setCredentialId("");
-      setDatabaseName(prefill?.database ?? "");
-      setSchemaName(prefill?.schema || (isPg ? "public" : ""));
-      setTableName(prefill?.table ?? "");
+      setDatabaseName(archivePrefill.database);
+      setSchemaName(archivePrefill.schema || (isPg ? "public" : ""));
+      setTableName(archivePrefill.table);
       setArchiveAction("copy_then_delete");
       setArchiveTargetTable("");
       setWherePredicate("");
       setEstimating(false);
       setEstimateError(null);
-      setEstimateResult(null);
+      setEstimateState(null);
       setHandoffError(null);
     }
-  }, [resourceId, isPg, prefill?.database, prefill?.schema, prefill?.table]);
+  }, [resourceId, isPg, archivePrefill]);
 
   useEffect(() => {
-    if (prefill?.action === "archive" && collapsible) {
+    if (archivePrefill.action === "archive" && collapsible) {
       setOpen(true);
     }
-  }, [prefill?.action, collapsible]);
+  }, [archivePrefill.action, collapsible]);
 
   useEffect(() => {
-    if (prefill?.database) {
-      setDatabaseName(prefill.database);
-      userTouchedDbRef.current = true;
+    const prev = prevArchivePrefillRef.current;
+    prevArchivePrefillRef.current = archivePrefill;
+    if (prev.database !== archivePrefill.database) {
+      setDatabaseName(archivePrefill.database);
+      userTouchedDbRef.current = Boolean(archivePrefill.database);
     }
-    if (prefill?.schema) {
-      setSchemaName(prefill.schema);
+    if (prev.schema !== archivePrefill.schema) {
+      setSchemaName(archivePrefill.schema || (isPg ? "public" : ""));
     }
-    if (prefill?.table) {
-      setTableName(prefill.table);
+    if (prev.table !== archivePrefill.table) {
+      setTableName(archivePrefill.table);
     }
-  }, [prefill?.database, prefill?.schema, prefill?.table]);
+  }, [archivePrefill, isPg]);
+
+  // Abort any in-flight estimate and clear stale estimate/errors whenever ANY normalized input changes.
+  useEffect(() => {
+    if (estimateAbortRef.current) {
+      estimateAbortRef.current.abort();
+      estimateAbortRef.current = null;
+      estimateSeqRef.current += 1;
+      setEstimating(false);
+    }
+    setEstimateState((prev) =>
+      prev && prev.fingerprint === currentFingerprint ? prev : null,
+    );
+    setEstimateError(null);
+    setHandoffError(null);
+  }, [currentFingerprint]);
 
   useEffect(() => {
     return () => {
@@ -215,7 +334,12 @@ export function DBArchivePlannerSection({
   );
 
   useEffect(() => {
-    if (eligibleCredentials.length === 0) return;
+    if (eligibleCredentials.length === 0) {
+      if (credsQuery.isSuccess && credentialId !== "") {
+        setCredentialId("");
+      }
+      return;
+    }
     if (
       credentialId === "" ||
       !eligibleCredentials.some((c) => String(c.id) === credentialId)
@@ -230,10 +354,10 @@ export function DBArchivePlannerSection({
         setDatabaseName(first.allowedDatabases[0]!);
       }
     }
-  }, [eligibleCredentials, credentialId, databaseName]);
+  }, [credsQuery.isSuccess, eligibleCredentials, credentialId, databaseName]);
 
   function clearEstimate() {
-    setEstimateResult(null);
+    setEstimateState(null);
     setEstimateError(null);
     setHandoffError(null);
   }
@@ -258,9 +382,14 @@ export function DBArchivePlannerSection({
       setEstimateError(t("validation.tableRequired"));
       return;
     }
-    const trimmedWhere = wherePredicate.trim();
     if (!trimmedWhere) {
       setEstimateError(t("validation.whereRequired"));
+      return;
+    }
+    if (whereBytesExceeded) {
+      setEstimateError(
+        t("validation.whereTooLong", { max: ARCHIVE_WHERE_MAX_UTF8_BYTES }),
+      );
       return;
     }
     const trimmedTarget = archiveTargetTable.trim();
@@ -274,6 +403,7 @@ export function DBArchivePlannerSection({
     estimateAbortRef.current = controller;
     const seq = ++estimateSeqRef.current;
     const reqResourceId = resourceId;
+    const reqFingerprint = currentFingerprint;
 
     setEstimating(true);
     try {
@@ -297,16 +427,21 @@ export function DBArchivePlannerSection({
       if (
         controller.signal.aborted ||
         estimateSeqRef.current !== seq ||
-        resp.resourceId !== reqResourceId
+        resp.resourceId !== reqResourceId ||
+        currentFingerprintRef.current !== reqFingerprint
       ) {
         return;
       }
-      setEstimateResult(resp);
+      setEstimateState({ fingerprint: reqFingerprint, result: resp });
     } catch (err) {
-      if (controller.signal.aborted || estimateSeqRef.current !== seq) {
+      if (
+        controller.signal.aborted ||
+        estimateSeqRef.current !== seq ||
+        currentFingerprintRef.current !== reqFingerprint
+      ) {
         return;
       }
-      setEstimateResult(null);
+      setEstimateState(null);
       setEstimateError(
         err instanceof ApiError
           ? controlledErrorCopy(tErrors, err)
@@ -322,6 +457,12 @@ export function DBArchivePlannerSection({
 
   function handleCreateArchiveChange() {
     if (!canCreateChange || !estimateResult || !estimateResult.safe) return;
+    if (whereBytesExceeded) {
+      setHandoffError(
+        t("validation.whereTooLong", { max: ARCHIVE_WHERE_MAX_UTF8_BYTES }),
+      );
+      return;
+    }
     const parsedCredId = Number(credentialId.trim());
     const fqTable = [
       estimateResult.databaseName,
@@ -332,7 +473,7 @@ export function DBArchivePlannerSection({
       .join(".");
     const sql =
       estimateResult.suggestedSql.trim() ||
-      `DELETE FROM ${fqTable} WHERE ${wherePredicate.trim()}`;
+      `DELETE FROM ${fqTable} WHERE ${trimmedWhere}`;
     const title =
       estimateResult.archiveAction === "copy_then_delete"
         ? t("changeTitleArchive", {
@@ -678,9 +819,23 @@ export function DBArchivePlannerSection({
               ) : null}
 
               <label className="block space-y-1 text-xs">
-                <span className="font-medium text-foreground">
-                  {t("whereLabel")}
-                </span>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium text-foreground">
+                    {t("whereLabel")}
+                  </span>
+                  <span
+                    data-testid="db-maint-archive-where-bytes"
+                    className={cn(
+                      "font-mono text-[11px] tabular-nums",
+                      whereBytesExceeded
+                        ? "font-medium text-destructive"
+                        : "text-muted-foreground",
+                    )}
+                  >
+                    {whereByteCount.toLocaleString()} /{" "}
+                    {ARCHIVE_WHERE_MAX_UTF8_BYTES.toLocaleString()} B
+                  </span>
+                </div>
                 <Textarea
                   data-testid="db-maint-archive-where-input"
                   aria-label={t("whereLabel")}
@@ -695,6 +850,21 @@ export function DBArchivePlannerSection({
                   className="font-mono text-xs"
                 />
               </label>
+
+              {whereBytesExceeded ? (
+                <div
+                  role="alert"
+                  data-testid="db-maint-archive-where-error"
+                  className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+                >
+                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+                  <span>
+                    {t("validation.whereTooLong", {
+                      max: ARCHIVE_WHERE_MAX_UTF8_BYTES,
+                    })}
+                  </span>
+                </div>
+              ) : null}
 
               {estimateError ? (
                 <div
@@ -905,10 +1075,12 @@ function DBGhostOrphanScannerSection({
   resourceId,
   engine,
   canCreateChange,
+  prefill,
 }: {
   resourceId: number;
   engine: DBDiagEngine;
   canCreateChange: boolean;
+  prefill?: DBMaintenancePrefillState;
 }) {
   const t = useTranslations("dbDiagnostics.maintenance.ghostOrphans");
   const tErrors = useTranslations("errors");
@@ -918,29 +1090,72 @@ function DBGhostOrphanScannerSection({
   const session = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(session.identity);
 
-  const [cooldownHours, setCooldownHours] = useState(24);
   const [cooldownInput, setCooldownInput] = useState("24");
   const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
   const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [dismissedContextKey, setDismissedContextKey] = useState<string | null>(
+    null,
+  );
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const focusedPrefillKeyRef = useRef<string | null>(null);
+
+  const parsedCooldownHours = parseStrictCooldownHours(cooldownInput);
+  const isCooldownValid = parsedCooldownHours !== null;
+
+  const ghostPrefillKey =
+    prefill?.action === "ghost_cleanup"
+      ? `${resourceId}:${prefill.database}:${prefill.table}`
+      : null;
+
+  const activeGhostContext =
+    ghostPrefillKey &&
+    dismissedContextKey !== ghostPrefillKey &&
+    (prefill?.database || prefill?.table)
+      ? {
+          database: prefill.database.trim(),
+          table: prefill.table.trim(),
+        }
+      : null;
 
   useEffect(() => {
     setSelectedKeys([]);
     setHandoffError(null);
-  }, [resourceId, cooldownHours]);
+  }, [resourceId, cooldownInput]);
+
+  useEffect(() => {
+    if (!ghostPrefillKey) {
+      focusedPrefillKeyRef.current = null;
+      return;
+    }
+    if (focusedPrefillKeyRef.current === ghostPrefillKey) return;
+    focusedPrefillKeyRef.current = ghostPrefillKey;
+    setDismissedContextKey(null);
+    sectionRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    sectionRef.current?.focus?.();
+  }, [ghostPrefillKey]);
 
   const isMysql = engine === "mysql";
 
   const scanQuery = useQuery({
-    queryKey: dbDiagnosticsQueryKeys.ghostOrphans(resourceId, cooldownHours),
-    enabled: isMysql && resourceId > 0,
+    queryKey: dbDiagnosticsQueryKeys.ghostOrphans(
+      resourceId,
+      parsedCooldownHours ?? 0,
+    ),
+    enabled: isMysql && resourceId > 0 && parsedCooldownHours !== null,
     queryFn: async ({ signal }) =>
-      (await scanDBGhostOrphans(resourceId, { cooldownHours }, { signal })) ??
-      null,
+      (await scanDBGhostOrphans(
+        resourceId,
+        { cooldownHours: parsedCooldownHours! },
+        { signal },
+      )) ?? null,
     retry: false,
   });
 
   const scanData =
-    scanQuery.data && scanQuery.data.resourceId === resourceId
+    parsedCooldownHours !== null &&
+    scanQuery.data &&
+    scanQuery.data.resourceId === resourceId &&
+    scanQuery.data.minCooldownHours === parsedCooldownHours
       ? scanQuery.data
       : null;
 
@@ -956,17 +1171,21 @@ function DBGhostOrphanScannerSection({
 
   const selectedOrphans = useMemo(
     () =>
-      selectedKeys
-        .map((k) => eligibleItemMap.get(k))
-        .filter((item): item is DBGhostOrphanItem => Boolean(item)),
-    [selectedKeys, eligibleItemMap],
+      isCooldownValid && scanData
+        ? selectedKeys
+            .map((k) => eligibleItemMap.get(k))
+            .filter((item): item is DBGhostOrphanItem => Boolean(item))
+        : [],
+    [isCooldownValid, scanData, selectedKeys, eligibleItemMap],
   );
 
   if (!isMysql) {
     return (
       <section
+        ref={sectionRef}
+        tabIndex={-1}
         data-testid="db-maint-ghost-tidb-unsupported"
-        className="space-y-1.5 rounded-xl border border-border bg-muted/25 p-4 text-xs"
+        className="space-y-1.5 rounded-xl border border-border bg-muted/25 p-4 text-xs focus:outline-none"
       >
         <h3 className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
           <Ghost className="size-4 text-muted-foreground" aria-hidden />
@@ -979,14 +1198,12 @@ function DBGhostOrphanScannerSection({
 
   function applyCooldownValue(raw: string) {
     setCooldownInput(raw);
-    const parsed = Number(raw.trim());
-    if (Number.isInteger(parsed) && parsed >= 24 && parsed <= 720) {
-      setCooldownHours(parsed);
-    }
+    setSelectedKeys([]);
+    setHandoffError(null);
   }
 
   function toggleSelection(item: DBGhostOrphanItem) {
-    if (!item.eligibleForCleanup) return;
+    if (!item.eligibleForCleanup || !isCooldownValid || !scanData) return;
     const key = orphanItemKey(item);
     setSelectedKeys((prev) =>
       prev.includes(key)
@@ -1000,11 +1217,33 @@ function DBGhostOrphanScannerSection({
   function localizeReason(code: string | null | undefined): string | null {
     if (!code) return null;
     const key = `reasons.${code}`;
-    return t.has(key) ? t(key) : code;
+    return t.has(key) ? t(key) : t("reasons.unknown");
+  }
+
+  function matchesGhostContext(item: DBGhostOrphanItem): boolean {
+    if (!activeGhostContext) return false;
+    const dbOk =
+      !activeGhostContext.database ||
+      item.databaseName.toLowerCase() ===
+        activeGhostContext.database.toLowerCase();
+    const tblOk =
+      !activeGhostContext.table ||
+      item.baseTableName.toLowerCase() ===
+        activeGhostContext.table.toLowerCase() ||
+      item.tableName.toLowerCase() === activeGhostContext.table.toLowerCase();
+    return dbOk && tblOk;
   }
 
   function handleCreateCleanupChange() {
-    if (!canCreateChange || selectedOrphans.length === 0) return;
+    if (
+      !canCreateChange ||
+      !isCooldownValid ||
+      !scanData ||
+      selectedOrphans.length === 0
+    ) {
+      return;
+    }
+    const validCooldown = parsedCooldownHours!;
     const firstDb = selectedOrphans[0]!.databaseName;
     const totalBytes = selectedOrphans.reduce(
       (sum, item) => sum + Math.max(0, item.sizeBytes),
@@ -1022,7 +1261,7 @@ function DBGhostOrphanScannerSection({
     });
     const description = t("changeDescription", {
       count: selectedOrphans.length,
-      cooldown: cooldownHours,
+      cooldown: validCooldown,
       bytes: formatBytes(totalBytes),
     });
 
@@ -1041,7 +1280,7 @@ function DBGhostOrphanScannerSection({
           databaseName: item.databaseName,
           tableName: item.tableName,
         })),
-        minCooldownHours: cooldownHours,
+        minCooldownHours: validCooldown,
         drainLargeTables: selectedOrphans.some((item) => item.requiresPreDrain),
         drainBatchSize: 2000,
         drainSleepMs: 100,
@@ -1055,10 +1294,24 @@ function DBGhostOrphanScannerSection({
     router.push("/changes?newChange=1");
   }
 
+  const contextTargetLabel = activeGhostContext
+    ? [activeGhostContext.database, activeGhostContext.table]
+        .filter(Boolean)
+        .join(".")
+    : "";
+
   return (
     <section
+      ref={sectionRef}
+      tabIndex={-1}
       data-testid="db-maint-ghost-scanner"
-      className="space-y-3 rounded-xl border border-border bg-card p-4"
+      data-ghost-targeted={String(prefill?.action === "ghost_cleanup")}
+      className={cn(
+        "space-y-3 rounded-xl border bg-card p-4 focus:outline-none",
+        prefill?.action === "ghost_cleanup"
+          ? "border-rose-500/50 ring-1 ring-rose-500/20"
+          : "border-border",
+      )}
     >
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-0.5">
@@ -1079,14 +1332,11 @@ function DBGhostOrphanScannerSection({
                 key={preset}
                 type="button"
                 data-testid={`db-maint-ghost-cooldown-${preset}`}
-                aria-pressed={cooldownHours === preset}
-                onClick={() => {
-                  setCooldownHours(preset);
-                  setCooldownInput(String(preset));
-                }}
+                aria-pressed={parsedCooldownHours === preset}
+                onClick={() => applyCooldownValue(String(preset))}
                 className={cn(
                   "h-7 cursor-pointer rounded px-2 font-mono text-[11px] font-medium transition-colors",
-                  cooldownHours === preset
+                  parsedCooldownHours === preset
                     ? "bg-primary text-primary-foreground"
                     : "border border-border bg-background text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
@@ -1097,12 +1347,15 @@ function DBGhostOrphanScannerSection({
             <Input
               data-testid="db-maint-ghost-cooldown-input"
               aria-label={t("cooldownLabel")}
-              type="number"
-              min={24}
-              max={720}
+              aria-invalid={!isCooldownValid}
+              type="text"
+              inputMode="numeric"
               value={cooldownInput}
               onChange={(e) => applyCooldownValue(e.target.value)}
-              className="h-7 w-16 font-mono text-xs"
+              className={cn(
+                "h-7 w-16 font-mono text-xs",
+                !isCooldownValid && "border-destructive focus-visible:ring-destructive",
+              )}
             />
           </div>
 
@@ -1111,8 +1364,11 @@ function DBGhostOrphanScannerSection({
             size="sm"
             variant="outline"
             data-testid="db-maint-ghost-scan-btn"
-            disabled={scanQuery.isFetching}
-            onClick={() => void scanQuery.refetch()}
+            disabled={!isCooldownValid || scanQuery.isFetching}
+            onClick={() => {
+              if (!isCooldownValid) return;
+              void scanQuery.refetch();
+            }}
           >
             <RefreshCw
               className={cn(
@@ -1126,7 +1382,54 @@ function DBGhostOrphanScannerSection({
         </div>
       </div>
 
-      {scanQuery.isPending && !scanData ? (
+      {activeGhostContext ? (
+        <div
+          role="status"
+          data-testid="db-maint-ghost-context-filter"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-rose-500/35 bg-rose-500/10 px-3 py-1.5 text-xs text-rose-900 dark:text-rose-200"
+        >
+          <span>
+            {t("contextFilterBadge", { target: contextTargetLabel })}
+          </span>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-testid="db-maint-ghost-clear-context-btn"
+            onClick={() => setDismissedContextKey(ghostPrefillKey)}
+          >
+            {t("clearContextFilter")}
+          </Button>
+        </div>
+      ) : null}
+
+      {!isCooldownValid ? (
+        <div
+          role="alert"
+          data-testid="db-maint-ghost-cooldown-error"
+          className="flex items-center gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          <AlertTriangle className="size-4 shrink-0" aria-hidden />
+          <span>{t("cooldownInvalidRange")}</span>
+        </div>
+      ) : null}
+
+      {!isCooldownValid ? (
+        canCreateChange ? (
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              data-testid="db-maint-ghost-create-change-btn"
+              disabled
+            >
+              <Trash2 className="mr-1.5 size-3.5" aria-hidden />
+              {t("createChangeButton", { count: 0 })}
+            </Button>
+          </div>
+        ) : null
+      ) : scanQuery.isPending && !scanData ? (
         <div className="space-y-2" data-testid="db-maint-ghost-loading">
           <Skeleton className="h-14 w-full" />
           <Skeleton className="h-32 w-full" />
@@ -1197,7 +1500,11 @@ function DBGhostOrphanScannerSection({
                 size="sm"
                 variant="destructive"
                 data-testid="db-maint-ghost-create-change-btn"
-                disabled={selectedOrphans.length === 0}
+                disabled={
+                  !isCooldownValid ||
+                  scanQuery.isFetching ||
+                  selectedOrphans.length === 0
+                }
                 onClick={handleCreateCleanupChange}
               >
                 <Trash2 className="mr-1.5 size-3.5" aria-hidden />
@@ -1246,6 +1553,7 @@ function DBGhostOrphanScannerSection({
                   {scanData.items.map((item) => {
                     const key = orphanItemKey(item);
                     const checked = selectedKeys.includes(key);
+                    const isContextMatch = matchesGhostContext(item);
                     const activeReasonText = localizeReason(
                       item.activeMigrationReason,
                     );
@@ -1255,6 +1563,8 @@ function DBGhostOrphanScannerSection({
                         key={key}
                         data-testid={`db-maint-ghost-row-${key}`}
                         data-eligible={String(item.eligibleForCleanup)}
+                        data-context-match={String(isContextMatch)}
+                        className={cn(isContextMatch && "bg-rose-500/8")}
                       >
                         <TableCell>
                           <input
@@ -1262,7 +1572,11 @@ function DBGhostOrphanScannerSection({
                             data-testid={`db-maint-ghost-select-${key}`}
                             aria-label={t("selectTableAria", { table: key })}
                             checked={checked}
-                            disabled={!item.eligibleForCleanup}
+                            disabled={
+                              !item.eligibleForCleanup ||
+                              !isCooldownValid ||
+                              scanQuery.isFetching
+                            }
                             onChange={() => toggleSelection(item)}
                           />
                         </TableCell>
@@ -1290,7 +1604,7 @@ function DBGhostOrphanScannerSection({
                           {formatBytes(item.sizeBytes)}
                         </TableCell>
                         <TableCell className="font-mono text-xs tabular-nums">
-                          {item.idleHours !== null
+                          {Number.isFinite(item.idleHours)
                             ? t("idleHoursValue", {
                                 hours: item.idleHours.toFixed(1),
                               })
@@ -1404,6 +1718,7 @@ export function DBDiagMaintenanceTab({
         resourceId={resourceId}
         engine={engine}
         canCreateChange={canCreateChange}
+        prefill={prefill}
       />
     </div>
   );

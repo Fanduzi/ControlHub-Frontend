@@ -38,18 +38,51 @@ export type BuildThrottlePayloadResult =
         | "throttleNoChangesError";
     };
 
+export type ThrottleBatchBounds = {
+  minBatchSize?: number;
+  maxBatchSize?: number;
+};
+
+export function resolveThrottleBatchBounds(
+  executionMode?: SQLExecMode,
+  planBatchBounds?: ThrottleBatchBounds | null,
+): { minBatch: number; maxBatch: number } {
+  const defaultMin = executionMode === "throttled_archive" ? 10 : 100;
+  const defaultMax = executionMode === "throttled_archive" ? 10000 : 5000;
+  if (executionMode === "throttled_archive" && planBatchBounds) {
+    const minBatch =
+      typeof planBatchBounds.minBatchSize === "number" &&
+      Number.isSafeInteger(planBatchBounds.minBatchSize) &&
+      planBatchBounds.minBatchSize >= 10
+        ? planBatchBounds.minBatchSize
+        : defaultMin;
+    const maxBatch =
+      typeof planBatchBounds.maxBatchSize === "number" &&
+      Number.isSafeInteger(planBatchBounds.maxBatchSize) &&
+      planBatchBounds.maxBatchSize >= minBatch &&
+      planBatchBounds.maxBatchSize <= 10000
+        ? planBatchBounds.maxBatchSize
+        : defaultMax;
+    return { minBatch, maxBatch };
+  }
+  return { minBatch: defaultMin, maxBatch: defaultMax };
+}
+
 export function buildThrottleUpdatePayload(
   draft: ThrottleDraftValues,
   baseline: ThrottleBaselineValues,
   lagCheckRequired: boolean,
   executionMode?: SQLExecMode,
+  planBatchBounds?: ThrottleBatchBounds | null,
 ): BuildThrottlePayloadResult {
   const payload: ChangeSQLExecutionControlRequest = {
     action: "throttle_update",
   };
   let hasAnyField = false;
-  const minBatch = executionMode === "throttled_archive" ? 10 : 100;
-  const maxBatch = executionMode === "throttled_archive" ? 10000 : 5000;
+  const { minBatch, maxBatch } = resolveThrottleBatchBounds(
+    executionMode,
+    planBatchBounds,
+  );
 
   if (draft.batchSize !== undefined) {
     const raw = draft.batchSize.trim();
@@ -148,7 +181,7 @@ export function SqlExecThrottleCard({
     const raw = throttleState.throttleReason?.trim();
     if (!raw) return null;
     const key = `throttleReasons.${raw}`;
-    return t.has(key) ? t(key) : raw;
+    return t.has(key) ? t(key) : t("throttleReasons.unknown");
   })();
 
   const hasAimdTelemetry =

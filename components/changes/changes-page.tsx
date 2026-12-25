@@ -59,6 +59,7 @@ import type {
   ChangeRiskLevel,
   ChangeType,
 } from "@/types/change";
+import type { SQLExecMode } from "@/types/sql-execution";
 import {
   ChangeExecutionKindBadge,
   ChangeRiskBadge,
@@ -966,18 +967,26 @@ export function ChangesPage() {
           );
           if (mode === "created" && meta?.executionKind === "managed_sql") {
             const expectedResourceId = prefillDraft?.resourceId ?? null;
+            let draftSaveFailedMode: SQLExecMode | null = null;
             if (
               meta.executionMode === "pg_repack" &&
               prefillDraft?.executionMode === "pg_repack" &&
               expectedResourceId !== null &&
               saved.resourceId === expectedResourceId
             ) {
-              savePendingSqlExecPlanDraft(saved.id, operatorScope, {
-                executionMode: "pg_repack",
-                repackTarget: meta.repackTarget,
-                database: meta.database,
-                schema: meta.schema,
-              });
+              const savedDraft = savePendingSqlExecPlanDraft(
+                saved.id,
+                operatorScope,
+                {
+                  executionMode: "pg_repack",
+                  repackTarget: meta.repackTarget,
+                  database: meta.database,
+                  schema: meta.schema,
+                },
+              );
+              if (!savedDraft) {
+                draftSaveFailedMode = "pg_repack";
+              }
             } else if (
               meta.executionMode === "throttled_archive" &&
               prefillDraft?.executionMode === "throttled_archive" &&
@@ -985,12 +994,19 @@ export function ChangesPage() {
               saved.resourceId === expectedResourceId &&
               meta.archiveDraft
             ) {
-              savePendingSqlExecPlanDraft(saved.id, operatorScope, {
-                executionMode: "throttled_archive",
-                database: meta.database,
-                schema: meta.schema,
-                archiveDraft: meta.archiveDraft,
-              });
+              const savedDraft = savePendingSqlExecPlanDraft(
+                saved.id,
+                operatorScope,
+                {
+                  executionMode: "throttled_archive",
+                  database: meta.database,
+                  schema: meta.schema,
+                  archiveDraft: meta.archiveDraft,
+                },
+              );
+              if (!savedDraft) {
+                draftSaveFailedMode = "throttled_archive";
+              }
             } else if (
               meta.executionMode === "ghost_orphan_cleanup" &&
               prefillDraft?.executionMode === "ghost_orphan_cleanup" &&
@@ -998,14 +1014,29 @@ export function ChangesPage() {
               saved.resourceId === expectedResourceId &&
               meta.ghostCleanupDraft
             ) {
-              savePendingSqlExecPlanDraft(saved.id, operatorScope, {
-                executionMode: "ghost_orphan_cleanup",
-                database: meta.database,
-                ghostCleanupDraft: meta.ghostCleanupDraft,
-              });
+              const savedDraft = savePendingSqlExecPlanDraft(
+                saved.id,
+                operatorScope,
+                {
+                  executionMode: "ghost_orphan_cleanup",
+                  database: meta.database,
+                  ghostCleanupDraft: meta.ghostCleanupDraft,
+                },
+              );
+              if (!savedDraft) {
+                draftSaveFailedMode = "ghost_orphan_cleanup";
+              }
+            }
+            if (draftSaveFailedMode) {
+              setFeedback(
+                t("feedback.planDraftStorageFailed", { key: saved.changeKey }),
+              );
             }
             void refreshAll();
-            router.push(`/changes/${saved.id}?managedSql=1`);
+            const targetUrl = draftSaveFailedMode
+              ? `/changes/${saved.id}?managedSql=1&planDraftLost=1&intendedMode=${encodeURIComponent(draftSaveFailedMode)}`
+              : `/changes/${saved.id}?managedSql=1`;
+            router.push(targetUrl);
             return;
           }
           setSelectedChangeId(saved.id);

@@ -5934,7 +5934,8 @@
     },
     "feedback": {
       "created": "已创建变更草稿 {key}。",
-      "updated": "已更新变更草稿 {key}。"
+      "updated": "已更新变更草稿 {key}。",
+      "planDraftStorageFailed": "已创建变更草稿 {key}，但浏览器存储未能保存预填维护计划草稿。请在编译前重新填写参数或确认执行模式。"
     },
     "form": {
       "createTitle": "新建变更单",
@@ -6017,7 +6018,9 @@
       "maintenanceArchiveDraftDefaultTitle": "限流数据归档 / 清理变更",
       "maintenanceGhostCleanupDraftDefaultTitle": "gh-ost 孤儿影子表清理变更",
       "maintenanceArchiveDraftNotice": "已预填 AIMD 限流数据归档 / 清理草稿（源表：{table}），创建后将自动带入执行计划编排。",
+      "maintenanceArchiveDraftClearedNotice": "因目标实例、数据库、变更类型或 SQL 脚本已修改，已清除预填的限流归档草稿绑定。请在执行计划卡片中重新确认归档参数。",
       "maintenanceGhostCleanupDraftNotice": "已预填 gh-ost 孤儿影子表清理草稿（{count} 张表），创建后将自动带入执行计划编排。",
+      "maintenanceGhostCleanupDraftClearedNotice": "因目标实例、数据库、变更类型或 SQL 脚本已修改，已清除预填的 gh-ost 孤儿表清理草稿绑定。请在执行计划卡片中重新确认清理目标表。",
       "defaultDescriptionPgAdvisor": "由 PostgreSQL 维护顾问建议生成，请核对目标作用域与回滚方案。",
       "defaultDescriptionWorkbench": "由只读查询工作台拦截的写语句转入，请核对变更作用域与回滚方案。",
       "defaultDescriptionHealthProfile": "由数据库健康画像治理发现项转入，提交审批前请核对目标作用域、建议 SQL 与回滚方案。",
@@ -8400,6 +8403,7 @@
     "maintenance": {
       "clusterLock": {
         "refresh": "刷新锁状态",
+        "retry": "重试",
         "memberCount": "{count} 个节点",
         "acquiredAt": "获取时间：{time}",
         "holderRestricted": "受限持有者（作用域外）",
@@ -8407,15 +8411,18 @@
         "unlockedDescription": "当前集群维护互斥锁处于空闲状态，新的受控 SQL 或数据维护任务可正常申请获取该锁。",
         "activeDescription": "同集群内已有受控 SQL 或维护任务持有集群维护互斥锁，同集群其他成员的冲突任务将自动串行化。",
         "unknownHeldWarning": "集群维护锁当前处于异常挂起（unknown_held）状态。在全局管理员核实目标数据库真实状态并完成人工对账前，该集群所有维护与受控 SQL 任务均会被安全阻断。",
+        "unavailableDescription": "最新集群维护锁查询失败；为避免依据过期缓存误判，已隐藏旧锁状态，请重试以确认当前锁持有情况。",
         "badges": {
           "unlocked": "集群维护锁空闲",
           "active": "集群维护锁占用中",
-          "unknown_held": "集群维护锁异常挂起（待人工对账）"
+          "unknown_held": "集群维护锁异常挂起（待人工对账）",
+          "unavailable": "集群维护锁状态暂不可用"
         },
         "states": {
           "unlocked": "集群维护锁空闲",
           "active": "集群维护锁占用中",
-          "unknown_held": "集群维护锁异常挂起（待人工对账）"
+          "unknown_held": "集群维护锁异常挂起（待人工对账）",
+          "unavailable": "集群维护锁状态暂不可用"
         },
         "keySources": {
           "database_cluster": "数据库集群",
@@ -8475,6 +8482,7 @@
           "databaseRequired": "请填写目标数据库名称。",
           "tableRequired": "请填写源数据表名称。",
           "whereRequired": "请填写 WHERE 过滤条件。",
+          "whereTooLong": "WHERE 过滤条件超出 {max} 字节 UTF-8 上限。",
           "targetTableRequired": "选择“先拷贝后删除”时必须填写归档目标表。"
         },
         "rejectionReasons": {
@@ -8505,6 +8513,9 @@
         "description": "自动扫描残留的 _gho / _ghc / _del 影子表，排除活跃迁移任务并强制校验 >= 24 小时冷却期后发起受控清理变更。",
         "tidbUnsupportedNotice": "TiDB 原生支持在线 DDL，不产生 gh-ost 影子表（_gho / _ghc / _del）；孤儿影子表清理仅适用于 MySQL 实例。",
         "cooldownLabel": "冷却阈值",
+        "cooldownInvalidRange": "冷却阈值须为 24 至 720 之间的整数小时。",
+        "contextFilterBadge": "目标清理上下文：{target}（仅高亮提示，请人工核实后勾选）",
+        "clearContextFilter": "清除高亮",
         "scanButton": "扫描孤儿表",
         "scanning": "扫描中...",
         "scannedAt": "上次扫描：{time}",
@@ -8542,7 +8553,9 @@
           "recent_ghc_heartbeat": "近期存在 _ghc 心跳写入，迁移可能仍在进行",
           "cooldown_not_elapsed": "未满足最小安全冷却时长",
           "unknown_update_time": "无法获取影子表最后更新时间，已保守排除",
-          "paired_table_active": "配对影子表（_gho/_ghc/_del）仍处于活跃状态"
+          "paired_table_active": "配对影子表（_gho/_ghc/_del）仍处于活跃状态",
+          "activity_probe_failed": "无法探测活跃会话或元数据锁状态，已保守排除",
+          "unknown": "因安全资格校验未通过而被排除"
         }
       }
     },
@@ -9464,6 +9477,11 @@
       "compileDescription": "将 SQL 预检、执行凭据策略版本、目标库、执行模式与安全边界绑定为带 SHA-256 摘要的不可变计划。",
       "precheckRequiredNotice": "请先附加 SQL 预检（或在下方填写内联 SQL），再编译不可变执行计划。",
       "usingLatestPrecheck": "使用最新 SQL 预检 #{id}（SHA-256 {sha}）。",
+      "maintenanceServerDerivedSqlNotice": "服务端将根据下方结构化维护参数自动推导规范 SQL 与预检记录。",
+      "activeDraftBanner": "已恢复本变更单暂存的「{mode}」草稿；在编译成功或手动丢弃前将持续保留。",
+      "discardDraftButton": "丢弃草稿",
+      "draftLostAlert": "无法在浏览器存储中保存「{mode}」维护草稿。请在下方重新填写维护参数，或在编译前明确确认其他执行模式。",
+      "draftModeUnsupportedAlert": "当前所选执行凭据未授权暂存草稿的执行模式（{mode}）。请切换兼容凭据或先丢弃草稿后再以其他模式编译。",
       "credentialLabel": "SQL 执行凭据",
       "selectCredential": "请选择执行凭据...",
       "credentialIdPlaceholder": "由管理员配置的执行凭据 ID（如 12）",
@@ -9482,6 +9500,7 @@
       "maxAffectedRowsLabel": "最大影响行数",
       "statementTimeoutSecLabel": "语句超时（秒）",
       "batchSizeLabel": "单批行数（100–5000）",
+      "batchSizeLabelRange": "单批行数（{min}–{max}）",
       "sleepMsLabel": "批次间隔（毫秒）",
       "maxLagMsLabel": "最大复制延迟（毫秒）",
       "lagCheckModeLabel": "复制延迟检测策略",
@@ -9512,16 +9531,34 @@
         "repackJobsRange": "pg_repack 并行任务数（jobs）须在 1 到 4 之间。",
         "archiveTableRequired": "限流数据归档模式必须填写源数据表名称。",
         "archiveWhereRequired": "限流数据归档模式必须填写 WHERE 过滤条件。",
+        "archiveWhereTooLong": "WHERE 过滤条件超出 {max} 字节 UTF-8 上限。",
         "archiveTargetRequired": "选择先拷贝后删除时必须填写归档目标表。",
         "archiveMinBatchRange": "AIMD 最小批次须在 10 到 5000 之间。",
         "archiveMaxBatchRange": "AIMD 最大批次须介于最小批次与 10000 之间。",
+        "archiveBatchSizeRange": "初始单批行数须介于 {min} 与 {max} 之间（已配置的 AIMD 最小–最大批次范围）。",
         "archiveTargetLatencyRange": "目标批次耗时须在 50 到 10000 毫秒之间。",
         "archiveMaxThreadsRange": "最大活跃线程阈值须在 5 到 500 之间。",
+        "draftModeConfirmationRequired": "请先确认目标维护执行模式或丢弃暂存草稿后再编译执行计划。",
         "ghostTablesRequired": "请添加 1 至 20 张 gh-ost 孤儿影子表。",
         "ghostTablePattern": "每张孤儿表名必须匹配 _<table>_(gho|ghc|del) 格式。",
         "ghostCooldownRange": "最小冷却期须在 24 至 720 小时之间。",
         "ghostDrainBatchRange": "预抽干单批行数须在 100 至 10000 之间。",
         "ghostDrainSleepRange": "预抽干间隔须在 0 至 5000 毫秒之间。"
+      },
+      "rejectionDetails": {
+        "archiveRejected": "限流数据归档被安全门禁拒绝：{reasons}",
+        "ghostOrphanIneligible": "孤儿表 {table} 不满足清理条件：{reason}",
+        "ghostOrphanNotFound": "目标 MySQL 实例上未找到孤儿表 {table}。",
+        "ghostInvalidTable": "表 {table} 不符合合法的 gh-ost 影子表命名规范（_<table>_(gho|ghc|del)）。",
+        "databaseNotAllowed": "数据库 {database} 不在所选执行凭据的允许数据库列表中。",
+        "modeNotPermitted": "所选执行凭据未授权「{mode}」执行模式。",
+        "modeIncompatibleEngine": "执行模式「{mode}」与目标数据库引擎 {engine} 不兼容。",
+        "maxRowsExceeded": "最大影响行数（{requested}）超出执行凭据上限（{limit}）。",
+        "deltaScopeRejected": "被 DeltaScope SQL 审计策略拒绝（{blockers} 个阻断项）。",
+        "archiveSqlDeleteRequired": "限流归档模式提供的 SQL 必须为匹配的单表 DELETE 语句。",
+        "archiveSqlTableMismatch": "SQL 目标表与配置的归档源表不一致。",
+        "credentialDisabled": "所选 SQL 执行凭据已禁用。",
+        "unknownReason": "未通过服务端安全校验"
       },
       "repackTargetLabel": "pg_repack 目标表（\"schema\".\"table\"）",
       "repackTargetPlaceholder": "例如 \"public\".\"orders\"",
@@ -9613,9 +9650,17 @@
         "lag_hold": "主从复制延迟超限，暂停等待追平",
         "manual_override": "当前应用人工限流参数覆盖",
         "healthy_recovery": "延迟与耗时健康，正在恢复批次速率",
+        "change_freeze_active": "因生效中的变更冻结窗口已暂停",
+        "control_plane_poll_failed": "因控制面状态轮询失败已安全暂停",
+        "paused_by_operator": "已由操作员手动暂停",
+        "cancelled_by_operator": "已由操作员取消执行",
+        "replica_lag_unavailable": "已暂停：主从复制延迟遥测暂不可用",
+        "replica_lag_unmeasured": "已暂停：无法测量主从复制延迟",
+        "replica_lag_exceeded": "已暂停：主从复制延迟超出安全阈值",
         "lag_exceeded": "复制延迟超出安全阈值",
         "lag_unavailable": "复制延迟遥测暂不可用",
-        "paused": "已由操作员手动暂停"
+        "paused": "已由操作员手动暂停",
+        "unknown": "执行器已更新限流状态"
       },
       "controlsTitle": "实时执行控制",
       "pauseButton": "暂停",
@@ -9625,7 +9670,7 @@
       "applyThrottleButton": "更新限流",
       "applyingThrottle": "更新中...",
       "controlSentFeedback": "已对 {key} 下发控制信号（{action}）。",
-      "throttleValidationError": "请输入合法的限流边界（单批 100–5000、间隔 0–10000ms、延迟上限 0–60000ms）。",
+      "throttleValidationError": "请输入合法的限流边界（单批 {min}–{max}、间隔 0–10000ms、延迟上限 0–60000ms）。",
       "throttleNoChangesError": "请至少修改一项限流参数后再提交更新。",
       "throttleLagRequiredZeroError": "当延迟检测策略为“强制检测”时，最大复制延迟不得为 0。",
       "cutoverBannerTitle": "生产切换门禁等待人工授权",
@@ -11998,6 +12043,7 @@
       "restrictedConflictCount": "受限范围冲突",
       "executionKeys": "执行单号",
       "visibleExecutionKeys": "活跃执行单",
+      "recentIntervalSec": "近期采样间隔（秒）",
       "recentWriteRate": "近期写入/秒",
       "peakWriteRate": "24h 峰值/秒",
       "peakRatioPct": "峰值占比 (%)",
