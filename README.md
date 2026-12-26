@@ -58,13 +58,22 @@ flowchart LR
 
 ## Screenshots
 
-| Governed Query Workbench | Environment Topology |
+Live `v1.25.0` Console captures (`1440×900`):
+
+| Dual Workspaces & Database Fleet | Query Workbench Pure-SVG Chart |
 |---|---|
-| ![Governed PostgreSQL Explain plan](docs/screenshots/query-explain.png) | ![Environment dependency graph](docs/screenshots/topology.png) |
-| Read-only worksheet with native Explain plan, result governance, pure-SVG charts, and multi-engine object explorers. | Interactive dependency graph with engine-labeled nodes across entry, replica, and host layers. |
-| **Unified Resource Inventory** | **Operations Overview** |
-| ![Unified resource list](docs/screenshots/resources.png) | ![Operations overview](docs/screenshots/overview.png) |
-| Dense CMDB inventory with saved views, health freshness, and owner context across environments. | Posture counters, watch queue, and cross-workspace governance overview. |
+| ![Dual Workspaces & Database Fleet](docs/screenshots/workspace-studio.png) | ![Query Workbench Pure-SVG Chart](docs/screenshots/workbench-chart-xlsx.png) |
+| Dedicated `Database` and `SRE & Ops` workspace switcher with health posture across all 6 engines. | Inline zero-dependency SVG Bar/Line/Area/Pie chart with governed column filtering and footer-aware floating AI trigger. |
+
+| In-Workbench Governed `.xlsx` Export | Cross-Target Schema Diff |
+|---|---|
+| ![In-Workbench Governed XLSX Export](docs/screenshots/workbench-export-xlsx.png) | ![Cross-Target Schema Diff](docs/screenshots/schema-diff.png) |
+| Submit Excel (`.xlsx`), CSV, or NDJSON governed export tickets directly in `/query` without losing worksheet SQL or results. | Live MySQL/TiDB/PostgreSQL schema drift comparison with side-by-side DDL preview and SHA-256 fingerprint. |
+
+| SQL Change 3-Second Pre-Flight | Database Health Profile & Capacity |
+|---|---|
+| ![SQL Change 3-Second Pre-Flight](docs/screenshots/change-preflight.png) | ![Database Health Profile](docs/screenshots/db-diagnostics-health.png) |
+| Concurrent 6-check pre-flight and immutable read-only impact precheck embedded in the change review flow. | 5-dimension health breakdown, check availability matrix, linear capacity forecast, and 24h workload profile. |
 
 ---
 

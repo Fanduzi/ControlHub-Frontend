@@ -58,13 +58,22 @@ flowchart LR
 
 ## 界面预览
 
-| 受控查询工作台 | 环境依赖拓扑 |
+以下实拍图均截取自 `v1.25.0` 控制台（`1440×900`）：
+
+| 双工作区与数据库资产大盘 | 查询工作台纯 SVG 结果图表 |
 |---|---|
-| ![受控 PostgreSQL Explain 执行计划](docs/screenshots/query-explain.png) | ![环境依赖拓扑图](docs/screenshots/topology.png) |
-| 只读工作表集成原生 Explain、结果脱敏治理、纯 SVG 图表与多引擎对象浏览器。 | 按入口、副本与主机层呈现带引擎标签的交互式依赖拓扑图。 |
-| **统一资产清单（CMDB）** | **运维与治理总览** |
-| ![统一资源清单](docs/screenshots/resources.png) | ![运维总览](docs/screenshots/overview.png) |
-| 高密度 CMDB 资源表，支持保存视图、健康新鲜度与多环境负责人视角。 | 跨环境健康态势、关注队列与跨工作区治理总览。 |
+| ![双工作区与数据库资产大盘](docs/screenshots/workspace-studio.png) | ![查询工作台纯 SVG 结果图表](docs/screenshots/workbench-chart-xlsx.png) |
+| 一键切换「数据库」与「运维 SRE」双工作区，统一查看六大引擎状态与健康评分。 | 零第三方依赖内联纯 SVG 柱状/折线/面积/饼图，严格剔除脱敏列并自动避让底部分页栏。 |
+
+| 工作台内受控 `.xlsx` 导出弹窗 | 跨库 Schema Diff 结构比对 |
+|---|---|
+| ![工作台内受控 XLSX 导出弹窗](docs/screenshots/workbench-export-xlsx.png) | ![跨库 Schema Diff 结构比对](docs/screenshots/schema-diff.png) |
+| 在 `/query` 工作台内直接提交 Excel（`.xlsx`）/ CSV / NDJSON 导出审批单，保留当前 SQL 与查询结果上下文。 | MySQL/TiDB/PostgreSQL 实时结构漂移比对，内置并排 DDL 差异与 SHA-256 指纹。 |
+
+| SQL 变更 3 秒安全预检 | 数据库 5 维健康画像与容量预测 |
+|---|---|
+| ![SQL 变更 3 秒安全预检](docs/screenshots/change-preflight.png) | ![数据库 5 维健康画像](docs/screenshots/db-diagnostics-health.png) |
+| 并发 6 项上线前安全体检与不可变只读影响预检无缝嵌入审批流程。 | 0–100 五维健康评分、检查覆盖矩阵、容量剩余预测与 24 小时负载分布图。 |
 
 ---
 
