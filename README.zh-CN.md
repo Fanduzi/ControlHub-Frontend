@@ -90,7 +90,7 @@ flowchart LR
 
 ### Node 运行时
 
-前端要求 **Node `22.22.x`**（由根目录 `.tool-versions` 锁定），`predev` 与 `prebuild` 会自动执行 `npm run check:runtime` 校验。
+前端要求 **Node `22.22.0`**（由根目录 `.tool-versions` 精确锁定），`predev` 与 `prebuild` 会自动执行 `npm run check:runtime` 校验。
 
 ```bash
 npm ci
@@ -114,4 +114,4 @@ Playwright 端到端测试（`npm run test:e2e`）使用单 worker 运行，以�
 
 ## 同源 BFF 安全边界
 
-登录页（`/login`）通过 Go 同源 BFF（`/api/operator-session` 或 OIDC/SSO）完成认证，并将后端凭据封装进 `HttpOnly`、`SameSite=Strict`、AES-256-GCM 加密的 Cookie（`controlhub.operator-session`）。浏览器所有 API 请求均经由 `/api/proxy/*` 同源代理在进程内注入凭据，明确拒绝浏览器伪造 `Authorization` 请求头与跨站写操作。
+登录页（`/login`）通过 Go 同源 BFF（`/api/operator-session` 或 OIDC/SSO）完成认证，并将后端凭据封装进 `HttpOnly`、`SameSite=Strict`、AES-256-GCM 加密的 Cookie（`controlhub.operator-session`）。浏览器面向控制平面的 API 请求均经由 `/api/proxy/*` 同源代理在进程内注入凭据，明确拒绝浏览器伪造 `Authorization` 请求头与跨站写操作（可选的本地 Agent Bridge 直接与本机回环地址 `http://127.0.0.1:4318` 通信）。

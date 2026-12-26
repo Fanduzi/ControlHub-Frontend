@@ -319,8 +319,8 @@ export function ResultTable({
   const pageHasRevealGrant = hasTemporaryRevealGrant(columns);
   const pageExportable = isQueryResultExportable(columns, deliveredRows, deliveredTruncation);
   const chartEligible = useMemo(
-    () => canRenderResultChart(columns, deliveredRows, hiddenColumns),
-    [columns, deliveredRows, hiddenColumns],
+    () => canRenderResultChart(columns, rows, hiddenColumns, cellTruncated),
+    [columns, rows, hiddenColumns, cellTruncated],
   );
 
   // The current selection normalized to one rectangle. Multi-cell ranges are

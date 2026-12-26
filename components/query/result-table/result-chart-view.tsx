@@ -19,6 +19,7 @@ import {
   RESULT_CHART_MAX_SERIES,
   RESULT_CHART_TOP_N_OPTIONS,
   type ResultChartAggregation,
+  type ResultChartSeries,
   type ResultChartTopN,
   type ResultChartType,
 } from "@/lib/query-result-chart";
@@ -40,6 +41,24 @@ const PIE_CX = 120;
 const PIE_CY = 120;
 const PIE_OUTER_R = 96;
 const PIE_INNER_R = 44;
+
+const ROW_INDEX_X_SENTINEL = "__row_index__" as const;
+type SelectedXOption = number | typeof ROW_INDEX_X_SENTINEL | undefined;
+
+function formatSeriesCellDisplay(
+  series: ResultChartSeries,
+  index: number,
+  locale: string,
+  nullLabel: string,
+): string {
+  const exact = series.exactValues?.[index];
+  if (exact) return exact;
+  const val = series.values[index];
+  if (val !== null && val !== undefined && Number.isFinite(val)) {
+    return formatChartNumber(val, locale);
+  }
+  return nullLabel;
+}
 
 const CHART_TYPES: ReadonlyArray<{
   readonly id: ResultChartType;
@@ -135,9 +154,8 @@ export function ResultChartView({
   );
 
   const [chartType, setChartType] = useState<ResultChartType>("bar");
-  const [selectedXCol, setSelectedXCol] = useState<number | null>(
-    () => summary.defaultXCol,
-  );
+  const [selectedXOption, setSelectedXOption] =
+    useState<SelectedXOption>(undefined);
   const [selectedYCols, setSelectedYCols] = useState<number[]>(() => [
     ...summary.defaultYCols,
   ]);
@@ -151,11 +169,15 @@ export function ResultChartView({
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const hitTargetRefs = useRef<(SVGElement | null)[]>([]);
 
-  // Reconcile selected columns whenever columns/visibility change.
-  const effectiveXCol =
-    selectedXCol !== null && summary.eligibleColumns.includes(selectedXCol)
-      ? selectedXCol
-      : summary.defaultXCol;
+  // Preserve explicit Row index selection (`__row_index__`); only fall back to
+  // `summary.defaultXCol` when unset or when a previously chosen column disappeared.
+  const effectiveXCol: number | null =
+    selectedXOption === ROW_INDEX_X_SENTINEL
+      ? null
+      : typeof selectedXOption === "number" &&
+          summary.eligibleColumns.includes(selectedXOption)
+        ? selectedXOption
+        : summary.defaultXCol;
 
   const effectiveYCols = useMemo(() => {
     const valid = selectedYCols.filter((idx) =>
@@ -197,9 +219,25 @@ export function ResultChartView({
     ],
   );
 
+  // Reconcile hidden legend series IDs whenever active Y series change so
+  // removing a visible pill never leaves all remaining series hidden.
+  const effectiveHiddenSeriesIds = useMemo(() => {
+    const activeIds = new Set(chartData.series.map((s) => s.id));
+    const pruned = new Set<string>();
+    for (const id of hiddenSeriesIds) {
+      if (activeIds.has(id)) {
+        pruned.add(id);
+      }
+    }
+    if (chartData.series.length > 0 && pruned.size >= chartData.series.length) {
+      pruned.delete(chartData.series[0]!.id);
+    }
+    return pruned;
+  }, [chartData.series, hiddenSeriesIds]);
+
   const visibleSeries = useMemo(
-    () => chartData.series.filter((s) => !hiddenSeriesIds.has(s.id)),
-    [chartData.series, hiddenSeriesIds],
+    () => chartData.series.filter((s) => !effectiveHiddenSeriesIds.has(s.id)),
+    [chartData.series, effectiveHiddenSeriesIds],
   );
 
   const plotWidth = VIEWBOX_WIDTH - PAD_LEFT - PAD_RIGHT;
@@ -227,11 +265,17 @@ export function ResultChartView({
     }
     if (minVal === maxVal) {
       const pad = Math.abs(maxVal) * 0.2 || 1;
-      minVal -= pad;
-      maxVal += pad;
+      if (Number.isFinite(minVal - pad) && Number.isFinite(maxVal + pad)) {
+        minVal -= pad;
+        maxVal += pad;
+      }
     }
-    const mid = (minVal + maxVal) / 2;
-    return { minY: minVal, maxY: maxVal, yTicks: [minVal, mid, maxVal] };
+    const mid = minVal / 2 + maxVal / 2;
+    return {
+      minY: minVal,
+      maxY: maxVal,
+      yTicks: Number.isFinite(mid) ? [minVal, mid, maxVal] : [minVal, maxVal],
+    };
   }, [visibleSeries]);
 
   const categoryCount = chartData.categories.length;
@@ -248,8 +292,22 @@ export function ResultChartView({
   };
 
   const getY = (value: number): number => {
-    const span = maxY - minY || 1;
-    return PAD_TOP + plotHeight - ((value - minY) / span) * plotHeight;
+    const span = maxY - minY;
+    if (Number.isFinite(span) && span !== 0) {
+      const ratio = (value - minY) / span;
+      if (Number.isFinite(ratio)) {
+        return PAD_TOP + plotHeight - ratio * plotHeight;
+      }
+    }
+    // Safe half-scaled fallback when `maxY - minY` overflows float64 range.
+    const halfSpan = maxY / 2 - minY / 2;
+    if (!Number.isFinite(halfSpan) || halfSpan === 0) {
+      return PAD_TOP + plotHeight / 2;
+    }
+    const ratio = (value / 2 - minY / 2) / halfSpan;
+    return (
+      PAD_TOP + plotHeight - Math.max(0, Math.min(1, ratio)) * plotHeight
+    );
   };
 
   const zeroY = getY(Math.max(minY, Math.min(maxY, 0)));
@@ -265,23 +323,35 @@ export function ResultChartView({
       setSelectedYCols([colIndex]);
       return;
     }
-    setSelectedYCols((prev) => {
-      const current = prev.length > 0 ? prev : [...effectiveYCols];
-      if (current.includes(colIndex)) {
-        if (current.length <= 1) return current;
-        return current.filter((c) => c !== colIndex);
+    const current = selectedYCols.length > 0 ? selectedYCols : [...effectiveYCols];
+    let nextCols: number[];
+    if (current.includes(colIndex)) {
+      if (current.length <= 1) return;
+      nextCols = current.filter((c) => c !== colIndex);
+    } else if (current.length >= RESULT_CHART_MAX_SERIES) {
+      nextCols = [...current.slice(1), colIndex];
+    } else {
+      nextCols = [...current, colIndex];
+    }
+    setSelectedYCols(nextCols);
+    // Keep hiddenSeriesIds reconciled immediately with the remaining Y series.
+    const nextIds = new Set(nextCols.map((c) => `col-${c}`));
+    setHiddenSeriesIds((prev) => {
+      const pruned = new Set<string>();
+      for (const id of prev) {
+        if (nextIds.has(id)) pruned.add(id);
       }
-      if (current.length >= RESULT_CHART_MAX_SERIES) {
-        return [...current.slice(1), colIndex];
+      if (nextCols.length > 0 && pruned.size >= nextCols.length) {
+        pruned.delete(`col-${nextCols[0]!}`);
       }
-      return [...current, colIndex];
+      return pruned;
     });
   }
 
   function handleToggleLegendSeries(seriesId: string) {
     if (chartData.series.length <= 1) return;
-    setHiddenSeriesIds((prev) => {
-      const next = new Set(prev);
+    setHiddenSeriesIds(() => {
+      const next = new Set(effectiveHiddenSeriesIds);
       if (next.has(seriesId)) {
         next.delete(seriesId);
       } else if (chartData.series.length - next.size > 1) {
@@ -395,15 +465,25 @@ export function ResultChartView({
             <select
               aria-label={t("chartXAxis")}
               data-testid="result-chart-x-select"
-              value={effectiveXCol === null ? "" : String(effectiveXCol)}
+              value={
+                effectiveXCol === null
+                  ? ROW_INDEX_X_SENTINEL
+                  : String(effectiveXCol)
+              }
               onChange={(event) => {
                 const raw = event.target.value;
-                setSelectedXCol(raw === "" ? null : Number(raw));
+                setSelectedXOption(
+                  raw === ROW_INDEX_X_SENTINEL
+                    ? ROW_INDEX_X_SENTINEL
+                    : Number(raw),
+                );
                 setActiveIndex(null);
               }}
               className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
             >
-              <option value="">{t("chartRowNumber")}</option>
+              <option value={ROW_INDEX_X_SENTINEL}>
+                {t("chartRowNumber")}
+              </option>
               {summary.eligibleColumns.map((colIdx) => (
                 <option key={colIdx} value={colIdx}>
                   {columnLabel(colIdx)}
@@ -525,9 +605,11 @@ export function ResultChartView({
         </div>
       ) : null}
 
-      {/* Governance & truncation notices + interactive series legend */}
+      {/* Governance, precision/overflow & truncation notices + interactive series legend */}
       {(summary.excludedProtectedCount > 0 ||
         chartData.skippedTruncatedCount > 0 ||
+        chartData.skippedOverflowCount > 0 ||
+        chartData.precisionWarningCount > 0 ||
         chartData.truncatedByTopN ||
         chartData.series.length > 1) && (
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -555,6 +637,28 @@ export function ResultChartView({
                 })}
               </Badge>
             ) : null}
+            {chartData.skippedOverflowCount > 0 ? (
+              <Badge
+                variant="outline"
+                data-testid="result-chart-overflow-badge"
+                className="border-amber-500/40 bg-amber-500/10 text-[11px] font-normal text-amber-800 dark:text-amber-300"
+              >
+                {t("chartOverflowSkipped", {
+                  count: chartData.skippedOverflowCount,
+                })}
+              </Badge>
+            ) : null}
+            {chartData.precisionWarningCount > 0 ? (
+              <Badge
+                variant="outline"
+                data-testid="result-chart-precision-badge"
+                className="border-amber-500/40 bg-amber-500/10 text-[11px] font-normal text-amber-800 dark:text-amber-300"
+              >
+                {t("chartPrecisionNotice", {
+                  count: chartData.precisionWarningCount,
+                })}
+              </Badge>
+            ) : null}
             {chartData.truncatedByTopN ? (
               <Badge
                 variant="secondary"
@@ -572,7 +676,7 @@ export function ResultChartView({
               className="flex flex-wrap items-center gap-1.5"
             >
               {chartData.series.map((s) => {
-                const isHidden = hiddenSeriesIds.has(s.id);
+                const isHidden = effectiveHiddenSeriesIds.has(s.id);
                 const interactive = chartData.series.length > 1;
                 return (
                   <button
@@ -636,7 +740,8 @@ export function ResultChartView({
                   {activePieSlice.label}
                 </span>
                 <span className="font-mono font-semibold tabular-nums text-foreground">
-                  {formatChartNumber(activePieSlice.value, locale)}
+                  {activePieSlice.exactValue ??
+                    formatChartNumber(activePieSlice.value, locale)}
                 </span>
                 <span className="font-mono tabular-nums text-muted-foreground">
                   ({activePieSlice.percent.toFixed(1)}%)
@@ -657,6 +762,8 @@ export function ResultChartView({
             >
               {pieGeometry.map(({ slice, path }, idx) => {
                 const focused = activeIndex === idx;
+                const displayVal =
+                  slice.exactValue ?? formatChartNumber(slice.value, locale);
                 return (
                   <path
                     key={slice.id}
@@ -665,13 +772,15 @@ export function ResultChartView({
                     }}
                     d={path}
                     fill={slice.color}
-                    fillOpacity={activeIndex === null || focused ? 0.92 : 0.45}
-                    className="cursor-pointer stroke-card outline-none transition-opacity focus-visible:stroke-ring focus-visible:stroke-2"
-                    strokeWidth={1.5}
+                    fillOpacity={activeIndex === null || focused ? 1 : 0.45}
+                    stroke="var(--foreground)"
+                    strokeOpacity={0.22}
+                    strokeWidth={1}
+                    className="cursor-pointer outline-none transition-opacity focus-visible:stroke-ring focus-visible:stroke-2"
                     tabIndex={0}
                     role="button"
                     data-testid={`result-chart-pie-slice-${idx}`}
-                    aria-label={`${slice.label}: ${formatChartNumber(slice.value, locale)} (${slice.percent.toFixed(1)}%)`}
+                    aria-label={`${slice.label}: ${displayVal} (${slice.percent.toFixed(1)}%)`}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onFocus={() => setActiveIndex(idx)}
                     onBlur={() => setActiveIndex(null)}
@@ -710,7 +819,8 @@ export function ResultChartView({
                     </span>
                   </span>
                   <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
-                    {formatChartNumber(slice.value, locale)} ({slice.percent.toFixed(1)}%)
+                    {slice.exactValue ?? formatChartNumber(slice.value, locale)}{" "}
+                    ({slice.percent.toFixed(1)}%)
                   </span>
                 </button>
               ))}
@@ -732,27 +842,27 @@ export function ResultChartView({
                 <span className="font-mono font-medium text-foreground">
                   {activeCategory}
                 </span>
-                {visibleSeries.map((s) => {
-                  const val = s.values[activeIndex];
-                  return (
+                {visibleSeries.map((s) => (
+                  <span
+                    key={s.id}
+                    className="inline-flex items-center gap-1.5"
+                  >
                     <span
-                      key={s.id}
-                      className="inline-flex items-center gap-1.5"
-                    >
-                      <span
-                        className="size-2 rounded-full"
-                        style={{ backgroundColor: s.color }}
-                        aria-hidden="true"
-                      />
-                      <span className="text-muted-foreground">{s.name}:</span>
-                      <span className="font-mono font-semibold tabular-nums text-foreground">
-                        {val !== null && val !== undefined
-                          ? formatChartNumber(val, locale)
-                          : t("nullMarker")}
-                      </span>
+                      className="size-2 rounded-full"
+                      style={{ backgroundColor: s.color }}
+                      aria-hidden="true"
+                    />
+                    <span className="text-muted-foreground">{s.name}:</span>
+                    <span className="font-mono font-semibold tabular-nums text-foreground">
+                      {formatSeriesCellDisplay(
+                        s,
+                        activeIndex,
+                        locale,
+                        t("nullMarker"),
+                      )}
                     </span>
-                  );
-                })}
+                  </span>
+                ))}
               </div>
             ) : null}
           </div>
@@ -840,7 +950,13 @@ export function ResultChartView({
                     <g key={`bar-group-${cIdx}`}>
                       {visibleSeries.map((s, sIdx) => {
                         const val = s.values[cIdx];
-                        if (val === null || val === undefined) return null;
+                        if (
+                          val === null ||
+                          val === undefined ||
+                          !Number.isFinite(val)
+                        ) {
+                          return null;
+                        }
                         const yVal = getY(val);
                         const yTop = Math.min(yVal, zeroY);
                         const barHeight = Math.max(1.5, Math.abs(zeroY - yVal));
@@ -857,9 +973,12 @@ export function ResultChartView({
                             fill={s.color}
                             fillOpacity={
                               activeIndex === null || activeIndex === cIdx
-                                ? 0.9
+                                ? 1
                                 : 0.45
                             }
+                            stroke="var(--foreground)"
+                            strokeOpacity={0.22}
+                            strokeWidth={1}
                           />
                         );
                       })}
@@ -876,7 +995,11 @@ export function ResultChartView({
                   let current: { x: number; y: number; index: number }[] = [];
 
                   s.values.forEach((val, idx) => {
-                    if (val === null || val === undefined) {
+                    if (
+                      val === null ||
+                      val === undefined ||
+                      !Number.isFinite(val)
+                    ) {
                       if (current.length > 0) {
                         segments.push(current);
                         current = [];
@@ -973,19 +1096,28 @@ export function ResultChartView({
               </text>
             ))}
 
-            {/* Keyboard & pointer hit targets */}
+            {/* Keyboard & pointer hit targets (contiguous midpoint partitioning — zero dead gaps) */}
             {chartData.categories.map((cat, idx) => {
+              const plotLeft = PAD_LEFT;
+              const plotRight = VIEWBOX_WIDTH - PAD_RIGHT;
               const cx = getX(idx);
-              const hitX = Math.max(PAD_LEFT, cx - slotWidth / 2);
-              const hitW = Math.min(
-                VIEWBOX_WIDTH - PAD_RIGHT - hitX,
-                slotWidth,
+              const leftBound =
+                idx === 0 ? plotLeft : (getX(idx - 1) + cx) / 2;
+              const rightBound =
+                idx === categoryCount - 1
+                  ? plotRight
+                  : (cx + getX(idx + 1)) / 2;
+              const hitX = Math.max(plotLeft, Math.min(plotRight, leftBound));
+              const clampedRight = Math.max(
+                hitX,
+                Math.min(plotRight, rightBound),
               );
+              const hitW = Math.max(1, clampedRight - hitX);
               const summaryText = visibleSeries
-                .map((s) => {
-                  const val = s.values[idx];
-                  return `${s.name}: ${val !== null && val !== undefined ? formatChartNumber(val, locale) : t("nullMarker")}`;
-                })
+                .map(
+                  (s) =>
+                    `${s.name}: ${formatSeriesCellDisplay(s, idx, locale, t("nullMarker"))}`,
+                )
                 .join(", ");
               return (
                 <rect
@@ -995,7 +1127,7 @@ export function ResultChartView({
                   }}
                   x={hitX}
                   y={PAD_TOP}
-                  width={Math.max(8, hitW)}
+                  width={hitW}
                   height={plotHeight}
                   fill="transparent"
                   tabIndex={0}
@@ -1033,16 +1165,11 @@ export function ResultChartView({
           {chartData.categories.map((cat, idx) => (
             <tr key={`${cat}-${idx}`}>
               <th scope="row">{cat}</th>
-              {chartData.series.map((s) => {
-                const val = s.values[idx];
-                return (
-                  <td key={`${s.id}-${idx}`}>
-                    {val !== null && val !== undefined
-                      ? formatChartNumber(val, locale)
-                      : t("nullMarker")}
-                  </td>
-                );
-              })}
+              {chartData.series.map((s) => (
+                <td key={`${s.id}-${idx}`}>
+                  {formatSeriesCellDisplay(s, idx, locale, t("nullMarker"))}
+                </td>
+              ))}
             </tr>
           ))}
         </tbody>

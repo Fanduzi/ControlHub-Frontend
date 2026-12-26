@@ -17,6 +17,7 @@ import {
 } from "@/services/query-explorers";
 
 type PartitionPanelState = {
+  cacheKey: string;
   open: boolean;
   loading: boolean;
   error: boolean;
@@ -40,39 +41,67 @@ function formatCompressionRatio(
 
 function ClickHouseTablePartitions({
   targetId,
+  generation,
   tableName,
 }: {
   targetId: number;
+  generation: string;
   tableName: string;
 }) {
   const t = useTranslations("queryWorkbench.clickHouseExplorer");
+  const cacheKey = `${targetId}:${generation}:${tableName}`;
   const [state, setState] = useState<PartitionPanelState>({
+    cacheKey,
     open: false,
     loading: false,
     error: false,
     data: null,
   });
   const controllerRef = useRef<AbortController | null>(null);
+  const isOpenRef = useRef(false);
 
   useEffect(() => {
+    // Abort any in-flight request and discard cached partitions when catalog identity changes.
+    controllerRef.current?.abort();
+    controllerRef.current = null;
+    isOpenRef.current = false;
+    setState({
+      cacheKey,
+      open: false,
+      loading: false,
+      error: false,
+      data: null,
+    });
     return () => {
       controllerRef.current?.abort();
+      controllerRef.current = null;
+      isOpenRef.current = false;
     };
-  }, []);
+  }, [cacheKey]);
 
   function toggleOpen() {
     if (state.open) {
-      setState((prev) => ({ ...prev, open: false }));
+      controllerRef.current?.abort();
+      controllerRef.current = null;
+      isOpenRef.current = false;
+      setState((prev) => ({ ...prev, open: false, loading: false }));
       return;
     }
-    if (state.data !== null) {
+    isOpenRef.current = true;
+    if (state.data !== null && state.cacheKey === cacheKey) {
       setState((prev) => ({ ...prev, open: true }));
       return;
     }
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
-    setState({ open: true, loading: true, error: false, data: null });
+    setState({
+      cacheKey,
+      open: true,
+      loading: true,
+      error: false,
+      data: null,
+    });
     void listClickHousePartitions(
       targetId,
       tableName,
@@ -80,12 +109,28 @@ function ClickHouseTablePartitions({
       controller.signal,
     )
       .then((res) => {
-        if (controller.signal.aborted) return;
-        setState({ open: true, loading: false, error: false, data: res });
+        if (controller.signal.aborted || !isOpenRef.current) return;
+        if (res.generation !== generation || res.table !== tableName) {
+          setState((prev) =>
+            prev.open && prev.cacheKey === cacheKey
+              ? { ...prev, loading: false, error: true, data: null }
+              : prev,
+          );
+          return;
+        }
+        setState((prev) =>
+          prev.open && prev.cacheKey === cacheKey
+            ? { cacheKey, open: true, loading: false, error: false, data: res }
+            : prev,
+        );
       })
       .catch(() => {
-        if (controller.signal.aborted) return;
-        setState({ open: true, loading: false, error: true, data: null });
+        if (controller.signal.aborted || !isOpenRef.current) return;
+        setState((prev) =>
+          prev.open && prev.cacheKey === cacheKey
+            ? { ...prev, loading: false, error: true, data: null }
+            : prev,
+        );
       });
   }
 
@@ -160,8 +205,20 @@ function ClickHouseTablePartitions({
                       className="space-y-0.5 px-2 py-1"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1">
-                        <span className="font-mono font-medium text-foreground">
-                          {part.partition || part.partitionId}
+                        <span className="inline-flex flex-wrap items-center gap-1.5 font-mono">
+                          <span className="font-medium text-foreground">
+                            {part.partition || part.partitionId}
+                          </span>
+                          {part.partitionId &&
+                          part.partition &&
+                          part.partitionId !== part.partition ? (
+                            <span
+                              data-testid={`clickhouse-partition-id-${part.partitionId}`}
+                              className="text-[10px] text-muted-foreground"
+                            >
+                              ({part.partitionId})
+                            </span>
+                          ) : null}
                         </span>
                         <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
                           {t("partCount", { count: part.partCount })} ·{" "}
@@ -215,34 +272,56 @@ export function ClickHouseWorksheetObjects({
   const tExplorer = useTranslations("queryWorkbench.clickHouseExplorer");
 
   const resolvedTargetId = targetId ?? catalog?.identity.targetId;
+  const expectedGeneration = catalog?.identity.generation;
+  const catalogCacheKey =
+    resolvedTargetId && expectedGeneration
+      ? `${resolvedTargetId}:${expectedGeneration}`
+      : null;
+
   const [loadedSchema, setLoadedSchema] = useState<{
-    targetId: number;
+    cacheKey: string;
     data: ClickHouseSchemaResponse;
   } | null>(null);
 
   useEffect(() => {
-    if (!resolvedTargetId) return;
+    if (!resolvedTargetId || !expectedGeneration || !catalogCacheKey) return;
     const controller = new AbortController();
     void getClickHouseSchema(resolvedTargetId, controller.signal)
       .then((data) => {
         if (controller.signal.aborted) return;
-        setLoadedSchema({ targetId: resolvedTargetId, data });
+        if (data.generation !== expectedGeneration) {
+          // Reject stale/mismatched generation; fall back cleanly to current worksheet catalog columns.
+          setLoadedSchema((prev) =>
+            prev?.cacheKey === catalogCacheKey ? null : prev,
+          );
+          return;
+        }
+        setLoadedSchema({ cacheKey: catalogCacheKey, data });
       })
       .catch(() => {
+        if (controller.signal.aborted) return;
         // Gracefully fall back to existing catalog columns when schema endpoint is unavailable.
+        setLoadedSchema((prev) =>
+          prev?.cacheKey === catalogCacheKey ? null : prev,
+        );
       });
     return () => controller.abort();
-  }, [resolvedTargetId]);
+  }, [resolvedTargetId, expectedGeneration, catalogCacheKey]);
 
   const schemaByTable = useMemo(() => {
     const map = new Map<string, ClickHouseSchemaTable>();
-    if (loadedSchema && loadedSchema.targetId === resolvedTargetId) {
+    if (
+      loadedSchema &&
+      catalogCacheKey !== null &&
+      loadedSchema.cacheKey === catalogCacheKey &&
+      loadedSchema.data.generation === expectedGeneration
+    ) {
       for (const tbl of loadedSchema.data.tables) {
         map.set(tbl.name, tbl);
       }
     }
     return map;
-  }, [loadedSchema, resolvedTargetId]);
+  }, [loadedSchema, catalogCacheKey, expectedGeneration]);
 
   if (!catalog) return <p role="status">{t("loading")}</p>;
   const ns = catalog.namespace;
@@ -389,9 +468,11 @@ export function ClickHouseWorksheetObjects({
                       ))}
                 </ul>
 
-                {resolvedTargetId ? (
+                {resolvedTargetId && expectedGeneration ? (
                   <ClickHouseTablePartitions
+                    key={`${resolvedTargetId}:${expectedGeneration}:${table.name}`}
                     targetId={resolvedTargetId}
+                    generation={expectedGeneration}
                     tableName={table.name}
                   />
                 ) : null}

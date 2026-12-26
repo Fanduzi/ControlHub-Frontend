@@ -71,26 +71,29 @@ const READONLY_REDIS_COMMANDS_BY_TYPE: Record<
 
 /**
  * Picks a safe, strictly read-only Redis command draft for a leaf key based on
- * its reported Redis TYPE and optional allowed command allowlist, defaulting
- * to `GET <key>`.
+ * its reported Redis TYPE and an explicit allowed command allowlist. When
+ * `allowedCommands` is omitted or empty (unknown authority), ALWAYS uses the
+ * conservative `GET <key>` fallback so unauthorized commands (e.g. `HGETALL`
+ * on a field-scoped hash) are never drafted.
  */
 export function buildSmartRedisDraft(
   key: string,
   keyType?: string | null,
   allowedCommands?: readonly string[],
 ): string {
+  if (!allowedCommands || allowedCommands.length === 0) {
+    return `GET ${key}`;
+  }
   const normalizedType = (keyType ?? "").trim().toLowerCase();
   const entry = READONLY_REDIS_COMMANDS_BY_TYPE[normalizedType];
   if (!entry) {
     return `GET ${key}`;
   }
-  if (allowedCommands && allowedCommands.length > 0) {
-    const allowedUpper = new Set(
-      allowedCommands.map((cmd) => cmd.trim().toUpperCase()),
-    );
-    if (!allowedUpper.has(entry.verb)) {
-      return `GET ${key}`;
-    }
+  const allowedUpper = new Set(
+    allowedCommands.map((cmd) => cmd.trim().toUpperCase()),
+  );
+  if (!allowedUpper.has(entry.verb)) {
+    return `GET ${key}`;
   }
   return entry.build(key);
 }

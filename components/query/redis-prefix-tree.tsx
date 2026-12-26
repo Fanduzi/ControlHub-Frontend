@@ -40,21 +40,31 @@ function redisTypeBadgeClass(type: string): string {
   }
 }
 
-function splitBreadcrumbSegments(
+export function splitBreadcrumbSegments(
   prefix: string,
   delimiter: RedisTreeDelimiter,
 ): Array<{ label: string; prefix: string }> {
   if (!prefix) return [];
-  const trimmed = prefix.endsWith(delimiter)
-    ? prefix.slice(0, -delimiter.length)
-    : prefix;
-  if (!trimmed) return [];
-  const parts = trimmed.split(delimiter).filter(Boolean);
   const crumbs: Array<{ label: string; prefix: string }> = [];
-  let running = "";
-  for (const part of parts) {
-    running += `${part}${delimiter}`;
-    crumbs.push({ label: part, prefix: running });
+  let start = 0;
+  while (start < prefix.length) {
+    const delimIdx = prefix.indexOf(delimiter, start);
+    if (delimIdx === -1) {
+      // Preserve exact virtual/partial prefixes without appending a synthetic delimiter
+      // (e.g., virtual scope "demo:" while browsing with delimiter "_").
+      crumbs.push({
+        label: prefix.slice(start),
+        prefix,
+      });
+      break;
+    }
+    const seg = prefix.slice(start, delimIdx);
+    const end = delimIdx + delimiter.length;
+    crumbs.push({
+      label: seg.length > 0 ? seg : delimiter,
+      prefix: prefix.slice(0, end),
+    });
+    start = end;
   }
   return crumbs;
 }
@@ -125,6 +135,7 @@ export function RedisPrefixTree({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [appendError, setAppendError] = useState<string | null>(null);
   const [tree, setTree] = useState<RedisKeyTreeResponse | null>(null);
 
   const controllerRef = useRef<AbortController | null>(null);
@@ -142,9 +153,11 @@ export function RedisPrefixTree({
       const append = options?.append === true;
       if (append) {
         setLoadingMore(true);
+        setAppendError(null);
       } else {
         setLoading(true);
         setError(null);
+        setAppendError(null);
       }
 
       try {
@@ -172,11 +185,15 @@ export function RedisPrefixTree({
         });
       } catch (err) {
         if (controller.signal.aborted) return;
-        setError(
+        const message =
           err instanceof ApiError
             ? controlledErrorCopy(tErrors, err)
-            : t("failure"),
-        );
+            : t("failure");
+        if (append) {
+          setAppendError(message);
+        } else {
+          setError(message);
+        }
       } finally {
         if (!controller.signal.aborted) {
           setLoading(false);
@@ -324,7 +341,10 @@ export function RedisPrefixTree({
                       />
                       <span className="truncate font-medium text-foreground">
                         {folder.name}
-                        {tree.delimiter}
+                        {folder.prefix.endsWith(tree.delimiter) &&
+                        !folder.name.endsWith(tree.delimiter)
+                          ? tree.delimiter
+                          : ""}
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1">
@@ -406,6 +426,34 @@ export function RedisPrefixTree({
               })}
             </div>
           )}
+
+          {appendError ? (
+            <div
+              role="alert"
+              data-testid="redis-tree-append-error"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-xs text-destructive"
+            >
+              <span>{appendError}</span>
+              {canLoadMore ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={loadingMore}
+                  data-testid="redis-tree-load-more-retry"
+                  onClick={() =>
+                    void loadPrefix(prefix, delimiter, {
+                      cursor: tree.nextCursor,
+                      append: true,
+                    })
+                  }
+                  className="h-6 px-2 text-xs text-foreground"
+                >
+                  {t("retryLoadMore")}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           {tree.truncated ? (
             <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">

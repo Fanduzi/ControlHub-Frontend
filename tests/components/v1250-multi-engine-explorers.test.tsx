@@ -49,6 +49,10 @@ import { OperatorSessionProvider } from "@/components/providers/operator-session
 import { ClickHouseWorksheetObjects } from "@/components/query/clickhouse-worksheet-objects";
 import { MongoCollectionExplorer } from "@/components/query/mongo-collection-explorer";
 import { RedisKeySearch } from "@/components/query/redis-key-search";
+import {
+  RedisPrefixTree,
+  splitBreadcrumbSegments,
+} from "@/components/query/redis-prefix-tree";
 import { WorkbenchObjectsPane } from "@/components/query/workbench/workbench-objects-pane";
 import { WalkthroughProvider } from "@/components/walkthrough/walkthrough-provider";
 import {
@@ -240,15 +244,157 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
         await screen.findByTestId("redis-leaf-ttl-demo:secret_ttl"),
       ).toHaveTextContent("Restricted");
 
-      // Clicking hash leaf emits HGETALL command!
+      // Without explicit allowedCommands (unknown authority), hash leaf uses conservative GET fallback (P2 #6)!
       await user.click(screen.getByTestId("redis-tree-leaf-demo:profile"));
-      expect(onOpenKey).toHaveBeenCalledWith("demo:profile", "HGETALL demo:profile");
+      expect(onOpenKey).toHaveBeenCalledWith("demo:profile", "GET demo:profile");
 
-      // Verify smart draft respects allowedCommands restriction
-      expect(buildSmartRedisDraft("k:1", "list")).toBe("LRANGE k:1 0 20");
-      expect(buildSmartRedisDraft("k:1", "set")).toBe("SMEMBERS k:1");
-      expect(buildSmartRedisDraft("k:1", "zset")).toBe("ZRANGE k:1 0 20 WITHSCORES");
-      expect(buildSmartRedisDraft("k:1", "hash", ["GET"])).toBe("GET k:1");
+      // Verify buildSmartRedisDraft conservative fallback & explicit allowlist rules (P2 #6)
+      expect(buildSmartRedisDraft("k:1", "hash")).toBe("GET k:1");
+      expect(buildSmartRedisDraft("k:1", "list")).toBe("GET k:1");
+      expect(buildSmartRedisDraft("k:1", "set")).toBe("GET k:1");
+      expect(buildSmartRedisDraft("k:1", "zset")).toBe("GET k:1");
+      expect(buildSmartRedisDraft("k:1", "hash", [])).toBe("GET k:1");
+      expect(buildSmartRedisDraft("k:1", "hash", ["GET", "HGET"])).toBe("GET k:1");
+      expect(buildSmartRedisDraft("k:1", "hash", ["GET", "HGETALL"])).toBe("HGETALL k:1");
+      expect(buildSmartRedisDraft("k:1", "list", ["LRANGE"])).toBe("LRANGE k:1 0 20");
+      expect(buildSmartRedisDraft("k:1", "set", ["SMEMBERS"])).toBe("SMEMBERS k:1");
+      expect(buildSmartRedisDraft("k:1", "zset", ["ZRANGE"])).toBe("ZRANGE k:1 0 20 WITHSCORES");
+    });
+
+    it("P2 #6, #10, #11: supports explicit Redis allowedCommands, preserves exact breadcrumb slices, and keeps loaded tree visible with Retry on failed Load More", async () => {
+      const user = userEvent.setup();
+      const onSelectLeaf = vi.fn();
+
+      // Unit assertions for exact breadcrumb slicing (P2 #10)
+      expect(splitBreadcrumbSegments("demo:", "_")).toEqual([
+        { label: "demo:", prefix: "demo:" },
+      ]);
+      expect(splitBreadcrumbSegments("demo::orders:", ":")).toEqual([
+        { label: "demo", prefix: "demo:" },
+        { label: ":", prefix: "demo::" },
+        { label: "orders", prefix: "demo::orders:" },
+      ]);
+
+      // 1. Initial load returns truncated page with cursor="42"
+      mockBrowseRedisKeyTree
+        .mockResolvedValueOnce({
+          mode: "tree",
+          prefix: "",
+          delimiter: ":",
+          nextCursor: "42",
+          keys: ["demo:profile"],
+          truncated: true,
+          folders: [
+            { prefix: "demo::orders:", name: "orders", keyCount: 2, virtual: false },
+          ],
+          leaves: [
+            { key: "demo:profile", name: "profile", type: "hash", ttlSeconds: 60 },
+          ],
+        })
+        // 2. First Load More fails -> tree MUST remain visible with inline Retry!
+        .mockRejectedValueOnce(new Error("transient timeout"))
+        // 3. Retry Load More with exact cursor="42" succeeds -> appends new leaf!
+        .mockResolvedValueOnce({
+          mode: "tree",
+          prefix: "",
+          delimiter: ":",
+          nextCursor: "0",
+          keys: ["demo:more"],
+          truncated: false,
+          folders: [],
+          leaves: [
+            { key: "demo:more", name: "more", type: "string", ttlSeconds: -1 },
+          ],
+        })
+        // 4. Drill into consecutive-delimiter folder "demo::orders:"
+        .mockResolvedValueOnce({
+          mode: "tree",
+          prefix: "demo::orders:",
+          delimiter: ":",
+          nextCursor: "0",
+          keys: [],
+          truncated: false,
+          folders: [],
+          leaves: [],
+        })
+        // 5. Switch delimiter to "_" -> root returns virtual folder "demo:" without trailing "_"
+        .mockResolvedValueOnce({
+          mode: "tree",
+          prefix: "",
+          delimiter: "_",
+          nextCursor: "0",
+          keys: [],
+          truncated: false,
+          folders: [
+            { prefix: "demo:", name: "demo:", keyCount: null, virtual: true },
+          ],
+          leaves: [],
+        })
+        // 6. Drill into virtual "demo:" under "_"
+        .mockResolvedValueOnce({
+          mode: "tree",
+          prefix: "demo:",
+          delimiter: "_",
+          nextCursor: "0",
+          keys: [],
+          truncated: false,
+          folders: [],
+          leaves: [],
+        });
+
+      renderIntl(
+        <RedisPrefixTree
+          targetId={41}
+          allowedCommands={["GET", "HGETALL"]}
+          onSelectLeaf={onSelectLeaf}
+        />,
+      );
+
+      // Explicit HGETALL allowlist emits HGETALL
+      const hashLeaf = await screen.findByTestId("redis-tree-leaf-demo:profile");
+      await user.click(hashLeaf);
+      expect(onSelectLeaf).toHaveBeenCalledWith(
+        "demo:profile",
+        "HGETALL demo:profile",
+        expect.objectContaining({ key: "demo:profile" }),
+      );
+
+      // P2 #11: Failed Load More keeps accumulated tree visible & allows retrying cursor "42"
+      await user.click(screen.getByTestId("redis-tree-load-more"));
+      expect(await screen.findByTestId("redis-tree-append-error")).toBeInTheDocument();
+      expect(screen.getByTestId("redis-tree-leaf-demo:profile")).toBeInTheDocument();
+      expect(screen.getByTestId("redis-tree-folder-demo::orders:")).toBeInTheDocument();
+
+      await user.click(screen.getByTestId("redis-tree-load-more-retry"));
+      expect(await screen.findByTestId("redis-tree-leaf-demo:more")).toBeInTheDocument();
+      expect(screen.queryByTestId("redis-tree-append-error")).toBeNull();
+      expect(mockBrowseRedisKeyTree).toHaveBeenNthCalledWith(
+        3,
+        41,
+        expect.objectContaining({ cursor: "42" }),
+        expect.any(AbortSignal),
+      );
+
+      // P2 #10: Consecutive delimiter breadcrumb preserves exact "demo::orders:"
+      await user.click(screen.getByTestId("redis-tree-folder-demo::orders:"));
+      const nav = screen.getByTestId("redis-tree-breadcrumb");
+      await waitFor(() => expect(within(nav).getByText("orders")).toBeInTheDocument());
+      expect(within(nav).getByText(":")).toBeInTheDocument();
+
+      // Switch to "_" and drill into virtual folder "demo:" without mutating to "demo:_"
+      await user.click(screen.getByTestId("redis-tree-delim-_"));
+      const virtualFolder = await screen.findByTestId("redis-tree-folder-demo:");
+      expect(virtualFolder).toHaveTextContent("demo:");
+      expect(virtualFolder).not.toHaveTextContent("demo:_");
+      await user.click(virtualFolder);
+      await waitFor(() =>
+        expect(mockBrowseRedisKeyTree).toHaveBeenLastCalledWith(
+          41,
+          expect.objectContaining({ prefix: "demo:", delimiter: "_" }),
+          expect.any(AbortSignal),
+        ),
+      );
+      expect(within(screen.getByTestId("redis-tree-breadcrumb")).getByText("demo:")).toBeInTheDocument();
     });
 
     it("keeps Redis sidebar <ul aria-label='Approved Redis keys'> untouched while rendering collapsible sibling Prefix Tree", async () => {
@@ -328,11 +474,32 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
             name: "orders",
             fields: [
               { name: "orderNo", disclosureMode: "raw_copy_allowed", filterable: true },
+              { name: "status", disclosureMode: "raw_copy_allowed", filterable: true },
+              { name: "region", disclosureMode: "raw_copy_allowed", filterable: true },
+              { name: "customer.name", disclosureMode: "raw_copy_allowed", filterable: true },
               { name: "customerEmail", disclosureMode: "masked_no_copy", filterable: false },
             ],
             indexesAvailable: true,
             hiddenUnapprovedIndexCount: 1,
             indexes: [
+              {
+                name: "_id_",
+                keys: [{ field: "_id", direction: "1", filterable: true }],
+                unique: true,
+                sparse: false,
+                compound: false,
+                partial: false,
+                ttlSeconds: null,
+              },
+              {
+                name: "customer_name_1",
+                keys: [{ field: "customer.name", direction: "1", filterable: true }],
+                unique: false,
+                sparse: false,
+                compound: false,
+                partial: false,
+                ttlSeconds: null,
+              },
               {
                 name: "status_1_region_1",
                 keys: [
@@ -417,11 +584,66 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
       );
       expect(screen.getByTestId("mongo-indexes-unavailable-sessions")).toBeInTheDocument();
 
-      // Clicking index pill prefills indexed find draft
+      // Clicking approved flat raw index pill prefills indexed find draft
       await user.click(indexPill);
       expect(onPrefill).toHaveBeenCalledWith(
         'db.orders.find({ "status": "<value>" })',
       );
+
+      // P2 #8: `_id_` (when _id not in approved fields) and dotted `customer.name` stay read-only!
+      expect(screen.getByTestId("mongo-index-pill-orders-_id_")).toBeDisabled();
+      expect(screen.getByTestId("mongo-index-pill-orders-customer_name_1")).toBeDisabled();
+      // Dotted field `customer.name` and masked `customerEmail` render as non-clickable <span>
+      expect(within(nestedLists[0]!).getByText("customer.name").tagName).toBe("SPAN");
+      expect(within(nestedLists[0]!).getByText("customerEmail").tagName).toBe("SPAN");
+      expect(within(nestedLists[0]!).getByText("orderNo").tagName).toBe("BUTTON");
+    });
+
+    it("P2 #7: renders fallback schemaPreview fields strictly read-only when /mongo/collections is pending or fails", async () => {
+      const onPrefill = vi.fn();
+      mockListMongoCollections.mockRejectedValueOnce(new Error("network down"));
+
+      const mongoTarget = makeBaseTarget({
+        resourceId: 43,
+        connectionContext: {
+          environment: "Staging",
+          owner: "Platform",
+          engine: "mongodb",
+          host: "mongo.internal",
+          port: 27017,
+        },
+        capability: {
+          queryKind: "mongo",
+          editorMode: "mongo",
+          languageLabel: "MongoDB find",
+        },
+        schemaPreview: [
+          {
+            kind: "mongo_collection",
+            name: "orders",
+            children: [
+              { kind: "mongo_field", name: "orderNo" },
+              { kind: "mongo_field", name: "customerEmail" },
+            ],
+          },
+        ],
+      });
+
+      renderIntl(
+        <MongoCollectionExplorer
+          target={mongoTarget}
+          label="Approved MongoDB collections"
+          onPrefillStatement={onPrefill}
+        />,
+      );
+
+      await waitFor(() => expect(mockListMongoCollections).toHaveBeenCalledTimes(1));
+      const list = screen.getByRole("list", { name: "Approved MongoDB collections" });
+      expect(within(list).queryAllByRole("button")).toHaveLength(0);
+      expect(within(list).getByText("customerEmail").tagName).toBe("SPAN");
+      expect(within(list).getByText("orderNo").tagName).toBe("SPAN");
+      fireEvent.click(within(list).getByText("customerEmail"));
+      expect(onPrefill).not.toHaveBeenCalled();
     });
   });
 
@@ -522,7 +744,9 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
       await user.click(screen.getByTestId("clickhouse-partitions-toggle-events"));
 
       const partRow = await screen.findByTestId("clickhouse-partition-row-20261225");
+      // P2 #13: both expression AND distinct partitionId are visibly displayed
       expect(partRow).toHaveTextContent("2026-12-25");
+      expect(partRow).toHaveTextContent("20261225");
       expect(partRow).toHaveTextContent("1 parts");
       expect(partRow).toHaveTextContent("50 rows");
       expect(partRow).toHaveTextContent("2.5x");
@@ -532,6 +756,159 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
         { limit: 30 },
         expect.any(AbortSignal),
       );
+    });
+
+    it("P1 #2 & P2 #12: keys ClickHouse schema & partitions by generation, falls back on mismatch, and never reopens a collapsed partition panel", async () => {
+      const user = userEvent.setup();
+
+      // Gen A returns old_col
+      mockGetClickHouseSchema.mockResolvedValueOnce({
+        generation: "gen-A",
+        database: "telemetry_demo",
+        tables: [
+          {
+            name: "events",
+            engine: "MergeTree",
+            sortingKey: "old_col",
+            partitionKey: "",
+            primaryKey: "",
+            totalRows: 10,
+            totalBytes: 1024,
+            worksheet: true,
+            columns: [
+              {
+                name: "old_col",
+                type: "String",
+                defaultKind: "",
+                comment: "",
+                disclosureMode: "raw_copy_allowed",
+              },
+            ],
+          },
+        ],
+      });
+
+      // Gen B schema returns mismatched generation "gen-A" -> MUST fall back to gen-B catalog columns!
+      mockGetClickHouseSchema.mockResolvedValueOnce({
+        generation: "gen-A",
+        database: "telemetry_demo",
+        tables: [
+          {
+            name: "events",
+            engine: "MergeTree",
+            sortingKey: "old_col",
+            partitionKey: "",
+            primaryKey: "",
+            totalRows: 10,
+            totalBytes: 1024,
+            worksheet: true,
+            columns: [
+              {
+                name: "old_col",
+                type: "String",
+                defaultKind: "",
+                comment: "",
+                disclosureMode: "raw_copy_allowed",
+              },
+            ],
+          },
+        ],
+      });
+
+      let partitionSignal: AbortSignal | undefined;
+      let resolvePartitions!: (value: unknown) => void;
+      mockListClickHousePartitions.mockImplementationOnce(
+        (_t: number, _tbl: string, _p: unknown, signal?: AbortSignal) => {
+          partitionSignal = signal;
+          return new Promise((resolve) => {
+            resolvePartitions = resolve;
+          });
+        },
+      );
+
+      const { rerender } = renderIntl(
+        <ClickHouseWorksheetObjects
+          targetId={55}
+          catalog={{
+            identity: { targetId: 55, generation: "gen-A" },
+            namespace: {
+              tables: [{ name: "events", kind: "table" }],
+              loadedColumns: { events: ["old_col"] },
+            },
+          }}
+        />,
+      );
+
+      expect(await screen.findByText("old_col")).toBeInTheDocument();
+      expect(mockGetClickHouseSchema).toHaveBeenCalledTimes(1);
+
+      // P2 #12: Open partitions, immediately close before response, then resolve -> stays closed & aborted!
+      await user.click(screen.getByTestId("clickhouse-partitions-toggle-events"));
+      expect(screen.getByTestId("clickhouse-partitions-panel-events")).toBeInTheDocument();
+      await user.click(screen.getByTestId("clickhouse-partitions-toggle-events"));
+      expect(screen.queryByTestId("clickhouse-partitions-panel-events")).toBeNull();
+      expect(partitionSignal?.aborted).toBe(true);
+
+      resolvePartitions({
+        generation: "gen-A",
+        database: "telemetry_demo",
+        table: "events",
+        partitionsAvailable: true,
+        truncated: false,
+        totalActiveParts: 1,
+        totalActiveRows: 10,
+        totalActiveBytes: 100,
+        partitions: [],
+      });
+      await Promise.resolve();
+      expect(screen.queryByTestId("clickhouse-partitions-panel-events")).toBeNull();
+
+      // P1 #2: Advance to generation B with only `new_col` -> refetches schema, rejects stale gen-A payload, renders `new_col`!
+      rerender(
+        <IntlProvider locale="en" messages={en}>
+          <ClickHouseWorksheetObjects
+            targetId={55}
+            catalog={{
+              identity: { targetId: 55, generation: "gen-B" },
+              namespace: {
+                tables: [{ name: "events", kind: "table" }],
+                loadedColumns: { events: ["new_col"] },
+              },
+            }}
+          />
+        </IntlProvider>,
+      );
+
+      await waitFor(() => expect(mockGetClickHouseSchema).toHaveBeenCalledTimes(2));
+      expect(screen.getByText("new_col")).toBeInTheDocument();
+      expect(screen.queryByText("old_col")).toBeNull();
+
+      // Partition response with mismatched generation or table is rejected cleanly
+      mockListClickHousePartitions.mockResolvedValueOnce({
+        generation: "gen-A",
+        database: "telemetry_demo",
+        table: "events",
+        partitionsAvailable: true,
+        truncated: false,
+        totalActiveParts: 99,
+        totalActiveRows: 9999,
+        totalActiveBytes: 9999,
+        partitions: [
+          {
+            partitionId: "stale-part",
+            partition: "stale",
+            partCount: 1,
+            rows: 9999,
+            bytesOnDisk: 100,
+            uncompressedBytes: 200,
+            minTime: null,
+            maxTime: null,
+          },
+        ],
+      });
+      await user.click(screen.getByTestId("clickhouse-partitions-toggle-events"));
+      expect(await screen.findByText("Could not load active partitions.")).toBeInTheDocument();
+      expect(screen.queryByTestId("clickhouse-partition-row-stale-part")).toBeNull();
     });
   });
 
@@ -655,6 +1032,76 @@ describe("v1.25.0 Multi-Engine Explorers & BYOA Floating Footer Avoidance", () =
         expect(pinnedTrigger.style.left).toBe("1300px");
         expect(pinnedTrigger.style.top).toBe("780px");
         expect(pinnedTrigger).not.toHaveAttribute("data-avoiding-footer");
+      } finally {
+        paginationEl.remove();
+      }
+    });
+
+    it("P2 #19: skips footer DOM measurement and resize/scroll listeners while hidden in topbar-only or open-drawer mode", async () => {
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
+      const scope = deriveOperatorStorageScope(identity)!;
+      window.localStorage.setItem(
+        scopedAiPrefsStorageKey(scope),
+        JSON.stringify({
+          engineMode: "local-agent",
+          layoutMode: "docked",
+          mascotStyle: "topbar-only",
+          floatingPosition: null,
+          codexEphemeral: true,
+          selectedModel: "",
+          selectedEffort: "",
+        }),
+      );
+
+      const paginationEl = document.createElement("div");
+      paginationEl.setAttribute("data-pagination-controls", "true");
+      const rectSpy = vi.spyOn(paginationEl, "getBoundingClientRect").mockReturnValue({
+        x: 100,
+        y: 780,
+        top: 780,
+        left: 100,
+        right: 380,
+        bottom: 824,
+        width: 280,
+        height: 44,
+        toJSON: () => ({}),
+      });
+      document.body.appendChild(paginationEl);
+
+      try {
+        const { unmount } = renderTrigger();
+        expect(screen.queryByTestId("byoa-floating-trigger")).toBeNull();
+        fireEvent(window, new Event("resize"));
+        fireEvent(window, new Event("scroll"));
+        expect(rectSpy).toHaveBeenCalledTimes(0);
+        unmount();
+
+        // Also verify hidden via open copilot drawer skips resize measurement and refreshes when closed
+        window.localStorage.setItem(
+          scopedAiPrefsStorageKey(scope),
+          JSON.stringify({
+            engineMode: "local-agent",
+            layoutMode: "docked",
+            mascotStyle: "bot-default",
+            floatingPosition: null,
+            codexEphemeral: true,
+            selectedModel: "",
+            selectedEffort: "",
+          }),
+        );
+        renderTrigger();
+        const visibleTrigger = screen.getByTestId("byoa-floating-trigger");
+        await waitFor(() =>
+          expect(visibleTrigger).toHaveAttribute("data-avoiding-footer", "true"),
+        );
+        // Click trigger to open copilot (hides trigger)
+        fireEvent.click(visibleTrigger);
+        expect(screen.queryByTestId("byoa-floating-trigger")).toBeNull();
+        rectSpy.mockClear();
+        fireEvent(window, new Event("resize"));
+        fireEvent(window, new Event("scroll"));
+        expect(rectSpy).toHaveBeenCalledTimes(0);
       } finally {
         paginationEl.remove();
       }

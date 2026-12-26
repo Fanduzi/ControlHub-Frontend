@@ -36,14 +36,21 @@ export type ResultChartSeries = {
   readonly colIndex: number | null;
   readonly name: string;
   readonly color: string;
-  /** `null` preserves SQL NULL or missing bucket values (never coerced to 0). */
+  /** `null` preserves SQL NULL or missing/overflow bucket values (never coerced to 0). */
   readonly values: readonly (number | null)[];
+  /**
+   * Optional exact string representation (e.g. exact BigInt sums/averages exceeding
+   * `Number.MAX_SAFE_INTEGER`) so readouts and sr-only tables show exact figures
+   * even when SVG geometry uses finite float scaling.
+   */
+  readonly exactValues?: readonly (string | null)[];
 };
 
 export type ResultChartPieSlice = {
   readonly id: string;
   readonly label: string;
   readonly value: number;
+  readonly exactValue?: string;
   readonly percent: number;
   readonly color: string;
   readonly isOther: boolean;
@@ -57,6 +64,8 @@ export type ResultChartData = {
   readonly plottedCategoryCount: number;
   readonly skippedTruncatedCount: number;
   readonly skippedNullCount: number;
+  readonly skippedOverflowCount: number;
+  readonly precisionWarningCount: number;
   readonly truncatedByTopN: boolean;
   readonly hasPlottableData: boolean;
 };
@@ -101,16 +110,122 @@ function isCellTruncatedAt(
   return cellTruncated?.[rowIndex]?.[colIndex] === true;
 }
 
-function formatCategoryValue(
+const CANONICAL_INTEGER_LITERAL = /^-?(?:0|[1-9]\d*)$/;
+const CANONICAL_NUMERIC_LITERAL =
+  /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/;
+const MAX_SAFE_BIGINT = BigInt(Number.MAX_SAFE_INTEGER);
+
+type ParsedChartNumeric =
+  | {
+      readonly kind: "int";
+      readonly exact: bigint;
+      readonly approx: number;
+      readonly unsafePrecision: boolean;
+    }
+  | {
+      readonly kind: "float";
+      readonly value: number;
+    }
+  | {
+      readonly kind: "overflow";
+    };
+
+function normalizeZero(value: number): number {
+  return Object.is(value, -0) ? 0 : value;
+}
+
+function parseChartNumericCell(
+  value: QueryResultCellValue | undefined,
+): ParsedChartNumeric | null {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      return { kind: "overflow" };
+    }
+    const normalized = normalizeZero(value);
+    if (Number.isSafeInteger(normalized)) {
+      return {
+        kind: "int",
+        exact: BigInt(normalized),
+        approx: normalized,
+        unsafePrecision: false,
+      };
+    }
+    return { kind: "float", value: normalized };
+  }
+  if (typeof value !== "string") {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed.length === 0) return null;
+
+  if (CANONICAL_INTEGER_LITERAL.test(trimmed)) {
+    const exact = BigInt(trimmed);
+    const absExact = exact < 0n ? -exact : exact;
+    const approx = Number(trimmed);
+    if (!Number.isFinite(approx)) {
+      return { kind: "overflow" };
+    }
+    return {
+      kind: "int",
+      exact,
+      approx: normalizeZero(approx),
+      unsafePrecision: absExact > MAX_SAFE_BIGINT,
+    };
+  }
+
+  if (CANONICAL_NUMERIC_LITERAL.test(trimmed)) {
+    const parsed = parseCanonicalNumeric(trimmed);
+    if (parsed === null) {
+      return { kind: "overflow" };
+    }
+    return { kind: "float", value: normalizeZero(parsed) };
+  }
+
+  return null;
+}
+
+function formatExactBigIntAverage(sum: bigint, count: number): string {
+  const neg = sum < 0n;
+  const absSum = neg ? -sum : sum;
+  const divisor = BigInt(count);
+  const scaled = (absSum * 1000n + divisor / 2n) / divisor;
+  const intPart = scaled / 1000n;
+  const fracPart = Number(scaled % 1000n);
+  const sign = neg && (intPart > 0n || fracPart > 0) ? "-" : "";
+  if (fracPart === 0) {
+    return `${sign}${intPart.toString()}`;
+  }
+  const fracStr = String(fracPart).padStart(3, "0").replace(/0+$/, "");
+  return `${sign}${intPart.toString()}.${fracStr}`;
+}
+
+function resolveCategoryBucket(
   value: QueryResultCellValue | undefined,
   nullLabel: string,
-): string {
-  if (value === null || value === undefined) return nullLabel;
-  if (typeof value === "boolean") return value ? "true" : "false";
-  if (typeof value === "string") {
-    return value.length > 0 ? value : "(empty)";
+): { readonly key: string; readonly label: string } {
+  if (value === null || value === undefined) {
+    const display =
+      nullLabel.startsWith("(") && nullLabel.endsWith(")")
+        ? nullLabel
+        : `(${nullLabel})`;
+    return { key: "null:", label: display };
   }
-  return String(value);
+  if (typeof value === "boolean") {
+    const text = value ? "true" : "false";
+    return { key: `bool:${text}`, label: text };
+  }
+  if (typeof value === "number") {
+    const normalized = normalizeZero(value);
+    return { key: `num:${normalized}`, label: String(normalized) };
+  }
+  if (typeof value === "string") {
+    if (value.length === 0) {
+      return { key: "empty:", label: "(empty)" };
+    }
+    return { key: `str:${value}`, label: value };
+  }
+  const text = String(value);
+  return { key: `other:${text}`, label: text };
 }
 
 /**
@@ -146,7 +261,7 @@ export function analyzeChartColumns(
       const cell = rows[rowIndex]?.[colIndex];
       if (cell === null || cell === undefined) continue;
       nonNullNonTruncated += 1;
-      if (parseCanonicalNumeric(cell) !== null) {
+      if (parseChartNumericCell(cell) !== null) {
         numericHits += 1;
       }
     }
@@ -183,17 +298,25 @@ export function analyzeChartColumns(
 
 /**
  * Quick predicate for toolbar Chart button enablement: requires at least one
- * row and at least one eligible (copyable, non-masked) column.
+ * visible row and at least one eligible (copyable, non-masked, non-hidden)
+ * column with at least one untruncated cell (retaining categorical Count
+ * support even when no numeric columns exist).
  */
 export function canRenderResultChart(
   columns: readonly QueryResultColumn[],
   rows: readonly (readonly QueryResultCellValue[])[],
   hiddenColumns?: ReadonlySet<number>,
+  cellTruncated?: readonly (readonly boolean[])[],
 ): boolean {
   if (rows.length === 0 || columns.length === 0) return false;
   for (let colIndex = 0; colIndex < columns.length; colIndex += 1) {
     if (hiddenColumns?.has(colIndex)) continue;
-    if (isColumnChartEligible(columns[colIndex])) return true;
+    if (!isColumnChartEligible(columns[colIndex])) continue;
+    for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
+      if (!isCellTruncatedAt(cellTruncated, rowIndex, colIndex)) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -260,6 +383,8 @@ export function buildResultChartData({
 
   let skippedTruncatedCount = 0;
   let skippedNullCount = 0;
+  let skippedOverflowCount = 0;
+  let precisionWarningCount = 0;
 
   // Determine effective aggregation: when no numeric Y column is selected,
   // allow count-of-rows per category if a category column exists.
@@ -275,6 +400,8 @@ export function buildResultChartData({
       plottedCategoryCount: 0,
       skippedTruncatedCount: 0,
       skippedNullCount: 0,
+      skippedOverflowCount: 0,
+      precisionWarningCount: 0,
       truncatedByTopN: false,
       hasPlottableData: false,
     };
@@ -282,6 +409,9 @@ export function buildResultChartData({
 
   const allCategories: string[] = [];
   const rawSeriesValues: (number | null)[][] = useRowCountSeries
+    ? [[]]
+    : dedupedYCols.map(() => []);
+  const rawSeriesExactValues: (string | null)[][] = useRowCountSeries
     ? [[]]
     : dedupedYCols.map(() => []);
 
@@ -295,7 +425,7 @@ export function buildResultChartData({
         skippedTruncatedCount += 1;
         label = `${rowPrefix} ${rowIndex + 1}`;
       } else {
-        label = formatCategoryValue(row[validXCol], nullLabel);
+        label = resolveCategoryBucket(row[validXCol], nullLabel).label;
       }
       allCategories.push(label);
 
@@ -304,48 +434,85 @@ export function buildResultChartData({
         if (isCellTruncatedAt(cellTruncated, rowIndex, yCol)) {
           skippedTruncatedCount += 1;
           rawSeriesValues[sIdx]!.push(null);
+          rawSeriesExactValues[sIdx]!.push(null);
           continue;
         }
         const cell = row[yCol];
         if (cell === null || cell === undefined) {
           skippedNullCount += 1;
           rawSeriesValues[sIdx]!.push(null);
+          rawSeriesExactValues[sIdx]!.push(null);
           continue;
         }
-        const parsed = parseCanonicalNumeric(cell);
-        rawSeriesValues[sIdx]!.push(parsed);
+        const parsed = parseChartNumericCell(cell);
+        if (parsed === null) {
+          rawSeriesValues[sIdx]!.push(null);
+          rawSeriesExactValues[sIdx]!.push(null);
+        } else if (parsed.kind === "overflow") {
+          skippedOverflowCount += 1;
+          rawSeriesValues[sIdx]!.push(null);
+          rawSeriesExactValues[sIdx]!.push(null);
+        } else if (parsed.kind === "int") {
+          rawSeriesValues[sIdx]!.push(parsed.approx);
+          if (parsed.unsafePrecision) {
+            precisionWarningCount += 1;
+            rawSeriesExactValues[sIdx]!.push(parsed.exact.toString());
+          } else {
+            rawSeriesExactValues[sIdx]!.push(null);
+          }
+        } else {
+          rawSeriesValues[sIdx]!.push(parsed.value);
+          rawSeriesExactValues[sIdx]!.push(null);
+        }
       }
     }
   } else {
+    type SeriesNumericAccum = {
+      count: number;
+      allExactInt: boolean;
+      intSum: bigint;
+      floatSum: number;
+      overflow: boolean;
+    };
     type BucketAccum = {
+      label: string;
       rowCount: number;
-      sums: number[];
-      counts: number[];
+      series: SeriesNumericAccum[];
     };
     const bucketOrder: string[] = [];
     const buckets = new Map<string, BucketAccum>();
 
     for (let rowIndex = 0; rowIndex < rows.length; rowIndex += 1) {
       const row = rows[rowIndex]!;
+      let bucketKey: string;
       let label: string;
       if (validXCol === null) {
+        bucketKey = `row:${rowIndex}`;
         label = `${rowPrefix} ${rowIndex + 1}`;
       } else if (isCellTruncatedAt(cellTruncated, rowIndex, validXCol)) {
         skippedTruncatedCount += 1;
         continue;
       } else {
-        label = formatCategoryValue(row[validXCol], nullLabel);
+        const resolved = resolveCategoryBucket(row[validXCol], nullLabel);
+        bucketKey = resolved.key;
+        label = resolved.label;
       }
 
-      let bucket = buckets.get(label);
+      let bucket = buckets.get(bucketKey);
       if (!bucket) {
         bucket = {
+          label,
           rowCount: 0,
-          sums: dedupedYCols.map(() => 0),
-          counts: dedupedYCols.map(() => 0),
+          series: dedupedYCols.map(() => ({
+            count: 0,
+            allExactInt: true,
+            intSum: 0n,
+            floatSum: 0,
+            overflow: false,
+          })),
         };
-        buckets.set(label, bucket);
-        bucketOrder.push(label);
+        buckets.set(bucketKey, bucket);
+        bucketOrder.push(bucketKey);
       }
       bucket.rowCount += 1;
 
@@ -360,35 +527,126 @@ export function buildResultChartData({
           skippedNullCount += 1;
           continue;
         }
+        const acc = bucket.series[sIdx]!;
         if (aggregation === "count") {
-          bucket.counts[sIdx] = (bucket.counts[sIdx] ?? 0) + 1;
+          acc.count += 1;
         } else {
-          const parsed = parseCanonicalNumeric(cell);
-          if (parsed !== null) {
-            bucket.sums[sIdx] = (bucket.sums[sIdx] ?? 0) + parsed;
-            bucket.counts[sIdx] = (bucket.counts[sIdx] ?? 0) + 1;
+          const parsed = parseChartNumericCell(cell);
+          if (parsed === null) continue;
+          acc.count += 1;
+          if (parsed.kind === "overflow") {
+            acc.overflow = true;
+          } else if (parsed.kind === "int") {
+            if (acc.allExactInt) {
+              acc.intSum += parsed.exact;
+            } else {
+              acc.floatSum += parsed.approx;
+              if (!Number.isFinite(acc.floatSum)) {
+                acc.overflow = true;
+              }
+            }
+          } else {
+            if (acc.allExactInt) {
+              const converted = Number(acc.intSum);
+              if (!Number.isFinite(converted)) {
+                acc.overflow = true;
+              } else {
+                acc.floatSum = converted + parsed.value;
+                if (!Number.isFinite(acc.floatSum)) {
+                  acc.overflow = true;
+                }
+              }
+              acc.allExactInt = false;
+            } else {
+              acc.floatSum += parsed.value;
+              if (!Number.isFinite(acc.floatSum)) {
+                acc.overflow = true;
+              }
+            }
           }
         }
       }
     }
 
-    for (const label of bucketOrder) {
-      const bucket = buckets.get(label)!;
-      allCategories.push(label);
+    for (const bucketKey of bucketOrder) {
+      const bucket = buckets.get(bucketKey)!;
+      allCategories.push(bucket.label);
       if (useRowCountSeries) {
         rawSeriesValues[0]!.push(bucket.rowCount);
+        rawSeriesExactValues[0]!.push(null);
       } else {
         for (let sIdx = 0; sIdx < dedupedYCols.length; sIdx += 1) {
-          const cnt = bucket.counts[sIdx] ?? 0;
+          const acc = bucket.series[sIdx]!;
           if (aggregation === "count") {
-            rawSeriesValues[sIdx]!.push(cnt);
-          } else if (cnt === 0) {
+            rawSeriesValues[sIdx]!.push(acc.count);
+            rawSeriesExactValues[sIdx]!.push(null);
+          } else if (acc.count === 0) {
             // Preserve null when a bucket has zero numeric samples — never coerce to 0.
             rawSeriesValues[sIdx]!.push(null);
+            rawSeriesExactValues[sIdx]!.push(null);
+          } else if (acc.overflow) {
+            skippedOverflowCount += 1;
+            rawSeriesValues[sIdx]!.push(null);
+            rawSeriesExactValues[sIdx]!.push(null);
           } else if (aggregation === "avg") {
-            rawSeriesValues[sIdx]!.push((bucket.sums[sIdx] ?? 0) / cnt);
+            if (acc.allExactInt) {
+              const divisor = BigInt(acc.count);
+              const quotient = acc.intSum / divisor;
+              const remainder = acc.intSum % divisor;
+              const approx = Number(quotient) + Number(remainder) / acc.count;
+              if (!Number.isFinite(approx)) {
+                skippedOverflowCount += 1;
+                rawSeriesValues[sIdx]!.push(null);
+                rawSeriesExactValues[sIdx]!.push(null);
+              } else {
+                const absQ = quotient < 0n ? -quotient : quotient;
+                rawSeriesValues[sIdx]!.push(normalizeZero(approx));
+                if (absQ > MAX_SAFE_BIGINT) {
+                  precisionWarningCount += 1;
+                  rawSeriesExactValues[sIdx]!.push(
+                    formatExactBigIntAverage(acc.intSum, acc.count),
+                  );
+                } else {
+                  rawSeriesExactValues[sIdx]!.push(null);
+                }
+              }
+            } else {
+              const avg = acc.floatSum / acc.count;
+              if (!Number.isFinite(avg)) {
+                skippedOverflowCount += 1;
+                rawSeriesValues[sIdx]!.push(null);
+                rawSeriesExactValues[sIdx]!.push(null);
+              } else {
+                rawSeriesValues[sIdx]!.push(normalizeZero(avg));
+                rawSeriesExactValues[sIdx]!.push(null);
+              }
+            }
           } else {
-            rawSeriesValues[sIdx]!.push(bucket.sums[sIdx] ?? 0);
+            // sum
+            if (acc.allExactInt) {
+              const absTotal = acc.intSum < 0n ? -acc.intSum : acc.intSum;
+              const num = Number(acc.intSum);
+              if (!Number.isFinite(num)) {
+                skippedOverflowCount += 1;
+                rawSeriesValues[sIdx]!.push(null);
+                rawSeriesExactValues[sIdx]!.push(null);
+              } else {
+                rawSeriesValues[sIdx]!.push(normalizeZero(num));
+                if (absTotal > MAX_SAFE_BIGINT) {
+                  precisionWarningCount += 1;
+                  rawSeriesExactValues[sIdx]!.push(acc.intSum.toString());
+                } else {
+                  rawSeriesExactValues[sIdx]!.push(null);
+                }
+              }
+            } else if (!Number.isFinite(acc.floatSum)) {
+              skippedOverflowCount += 1;
+              rawSeriesValues[sIdx]!.push(null);
+              rawSeriesExactValues[sIdx]!.push(null);
+            } else {
+              rawSeriesValues[sIdx]!.push(normalizeZero(acc.floatSum));
+              rawSeriesExactValues[sIdx]!.push(null);
+            }
           }
         }
       }
@@ -418,11 +676,21 @@ export function buildResultChartData({
 
   if (chartType === "pie") {
     const primaryValues = rawSeriesValues[0] ?? [];
-    const positiveEntries: Array<{ label: string; value: number }> = [];
+    const primaryExact = rawSeriesExactValues[0] ?? [];
+    const positiveEntries: Array<{
+      label: string;
+      value: number;
+      exactValue?: string;
+    }> = [];
     for (let i = 0; i < allCategories.length; i += 1) {
       const val = primaryValues[i];
       if (val !== null && val !== undefined && Number.isFinite(val) && val > 0) {
-        positiveEntries.push({ label: allCategories[i]!, value: val });
+        const exact = primaryExact[i];
+        positiveEntries.push({
+          label: allCategories[i]!,
+          value: val,
+          ...(exact ? { exactValue: exact } : {}),
+        });
       }
     }
     positiveEntries.sort((a, b) => b.value - a.value);
@@ -431,6 +699,7 @@ export function buildResultChartData({
     let groupedEntries: Array<{
       label: string;
       value: number;
+      exactValue?: string;
       isOther: boolean;
     }>;
     if (truncatedByTopN) {
@@ -441,10 +710,15 @@ export function buildResultChartData({
       const tailSum = positiveEntries
         .slice(headCount)
         .reduce((acc, item) => acc + item.value, 0);
-      groupedEntries = [
-        ...head,
-        { label: otherLabel, value: tailSum, isOther: true },
-      ];
+      if (Number.isFinite(tailSum) && tailSum > 0) {
+        groupedEntries = [
+          ...head,
+          { label: otherLabel, value: tailSum, isOther: true },
+        ];
+      } else {
+        skippedOverflowCount += 1;
+        groupedEntries = head;
+      }
     } else {
       groupedEntries = positiveEntries.map((item) => ({
         ...item,
@@ -453,12 +727,16 @@ export function buildResultChartData({
     }
 
     const total = groupedEntries.reduce((acc, item) => acc + item.value, 0);
+    if (groupedEntries.length > 0 && !Number.isFinite(total)) {
+      skippedOverflowCount += 1;
+    }
     const pieSlices: ResultChartPieSlice[] =
-      total > 0
+      Number.isFinite(total) && total > 0
         ? groupedEntries.map((entry, idx) => ({
             id: entry.isOther ? "other" : `slice-${idx}`,
             label: entry.label,
             value: entry.value,
+            ...(entry.exactValue ? { exactValue: entry.exactValue } : {}),
             percent: (entry.value / total) * 100,
             color: entry.isOther
               ? "var(--muted-foreground)"
@@ -474,6 +752,7 @@ export function buildResultChartData({
             {
               ...seriesMeta[0],
               values: pieSlices.map((slice) => slice.value),
+              exactValues: pieSlices.map((slice) => slice.exactValue ?? null),
             },
           ]
         : [];
@@ -486,6 +765,8 @@ export function buildResultChartData({
       plottedCategoryCount: pieSlices.length,
       skippedTruncatedCount,
       skippedNullCount,
+      skippedOverflowCount,
+      precisionWarningCount,
       truncatedByTopN,
       hasPlottableData: pieSlices.length > 0,
     };
@@ -497,9 +778,14 @@ export function buildResultChartData({
     : allCategories;
   const series: ResultChartSeries[] = seriesMeta.map((meta, idx) => {
     const vals = rawSeriesValues[idx] ?? [];
+    const exacts = rawSeriesExactValues[idx] ?? [];
+    const slicedVals = truncatedByTopN ? vals.slice(0, topN) : vals;
+    const slicedExacts = truncatedByTopN ? exacts.slice(0, topN) : exacts;
+    const hasExact = slicedExacts.some((e) => e !== null);
     return {
       ...meta,
-      values: truncatedByTopN ? vals.slice(0, topN) : vals,
+      values: slicedVals,
+      ...(hasExact ? { exactValues: slicedExacts } : {}),
     };
   });
 
@@ -515,6 +801,8 @@ export function buildResultChartData({
     plottedCategoryCount: slicedCategories.length,
     skippedTruncatedCount,
     skippedNullCount,
+    skippedOverflowCount,
+    precisionWarningCount,
     truncatedByTopN,
     hasPlottableData,
   };
@@ -524,6 +812,12 @@ export function formatChartNumber(value: number, locale = "en"): string {
   if (!Number.isFinite(value)) return "—";
   const normalized = Object.is(value, -0) ? 0 : value;
   const abs = Math.abs(normalized);
+  if (abs >= 1e15) {
+    return normalized.toExponential(2);
+  }
+  if (abs >= 1_000_000_000_000) {
+    return `${(normalized / 1_000_000_000_000).toFixed(2).replace(/\.00$/, "")}T`;
+  }
   if (abs >= 1_000_000_000) {
     return `${(normalized / 1_000_000_000).toFixed(2).replace(/\.00$/, "")}B`;
   }

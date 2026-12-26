@@ -192,8 +192,12 @@ export function QueryEditorShell({
     readonly targetId: number;
     readonly requestId: number;
   } | null>(null);
-  const [exportDialogDraft, setExportDialogDraft] =
-    useState<DataExportWorkbenchDraft | null>(null);
+  const exportSessionSeqRef = useRef(0);
+  const activeExportSessionIdRef = useRef<number | null>(null);
+  const [exportDialogSession, setExportDialogSession] = useState<{
+    readonly sessionId: number;
+    readonly draft: DataExportWorkbenchDraft;
+  } | null>(null);
   const [exportCreatedBanner, setExportCreatedBanner] =
     useState<DataExportTicket | null>(null);
 
@@ -1030,7 +1034,12 @@ export function QueryEditorShell({
     onDraftCommandConsumed?.();
 
     const { targetId, mode, text, openNewTab } = pendingDraftCommandEvent;
-    if (openNewTab) {
+    const activeBusy =
+      session.active.isExecuting || session.active.explain.status === "loading";
+    if (
+      openNewTab ||
+      (session.active.targetResourceId === targetId && activeBusy)
+    ) {
       if (!session.add(targetId)) {
         setWorksheetLimitReached(true);
         return;
@@ -1363,17 +1372,22 @@ export function QueryEditorShell({
                       worksheetTarget?.connectionContext.engine === "tidb" ||
                       worksheetTarget?.connectionContext.engine === "postgresql")
                       ? () => {
-                          setExportDialogDraft({
-                            targetResourceId: activeWorksheet.targetResourceId,
-                            databaseName:
-                              activeWorksheet.activeDatabase ??
-                              metadata.effectiveCompletionDatabase ??
-                              undefined,
-                            schemaName:
-                              worksheetTarget.connectionContext.engine === "postgresql"
-                                ? (metadata.resolvedSchema ?? undefined)
-                                : undefined,
-                            statement: activeWorksheet.statement,
+                          const sessionId = ++exportSessionSeqRef.current;
+                          activeExportSessionIdRef.current = sessionId;
+                          setExportDialogSession({
+                            sessionId,
+                            draft: {
+                              targetResourceId: activeWorksheet.targetResourceId,
+                              databaseName:
+                                activeWorksheet.activeDatabase ??
+                                metadata.effectiveCompletionDatabase ??
+                                undefined,
+                              schemaName:
+                                worksheetTarget.connectionContext.engine === "postgresql"
+                                  ? (metadata.resolvedSchema ?? undefined)
+                                  : undefined,
+                              statement: activeWorksheet.statement,
+                            },
                           });
                         }
                       : undefined
@@ -1553,20 +1567,39 @@ export function QueryEditorShell({
         onConfirm={tabOps.executeCloseMany}
       />
 
-      {exportDialogDraft !== null ? (
+      {exportDialogSession !== null ? (
         <Suspense fallback={null}>
           <CreateDataExportDialog
             open
+            draftSessionId={exportDialogSession.sessionId}
             onOpenChange={(open) => {
-              if (!open) setExportDialogDraft(null);
+              if (!open) {
+                setExportDialogSession((current) => {
+                  if (current?.sessionId !== exportDialogSession.sessionId) {
+                    return current;
+                  }
+                  activeExportSessionIdRef.current = null;
+                  return null;
+                });
+              }
             }}
             targets={targets}
             targetsLoaded
-            initialDraft={exportDialogDraft}
+            initialDraft={exportDialogSession.draft}
             onCreated={(ticket) => {
               invalidatePendingApprovals();
-              setExportDialogDraft(null);
+              if (
+                activeExportSessionIdRef.current !==
+                exportDialogSession.sessionId
+              ) {
+                return;
+              }
+              activeExportSessionIdRef.current = null;
+              setExportDialogSession(null);
               setExportCreatedBanner(ticket);
+            }}
+            onStaleCreated={() => {
+              invalidatePendingApprovals();
             }}
           />
         </Suspense>

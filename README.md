@@ -90,7 +90,7 @@ React Router v7 (`src/App.tsx`) and TanStack Query v5 render authenticated conso
 
 ### Node Runtime
 
-Requires **Node `22.22.x`** (pinned in `.tool-versions`). `predev` and `prebuild` enforce `npm run check:runtime`.
+Requires **Node `22.22.0`** (pinned in `.tool-versions`). `predev` and `prebuild` enforce `npm run check:runtime`.
 
 ```bash
 npm ci
@@ -114,4 +114,4 @@ Playwright E2E tests run with a single worker (`npm run test:e2e`) against a see
 
 ## Console BFF Security Boundary
 
-Interactive login (`/login`) exchanges credentials or completes OIDC/SSO via the Go-hosted same-origin BFF (`/api/operator-session`), sealing the backend bearer credential inside an `HttpOnly`, `SameSite=Strict`, AES-256-GCM cookie (`controlhub.operator-session`). Browser API traffic flows exclusively through `/api/proxy/*`, which attaches server-held credentials in-process and rejects client-supplied `Authorization` headers and cross-origin mutations.
+Interactive login (`/login`) exchanges credentials or completes OIDC/SSO via the Go-hosted same-origin BFF (`/api/operator-session`), sealing the backend bearer credential inside an `HttpOnly`, `SameSite=Strict`, AES-256-GCM cookie (`controlhub.operator-session`). Browser control-plane API requests flow through `/api/proxy/*`, which attaches server-held credentials in-process and rejects client-supplied `Authorization` headers and cross-origin mutations (the optional local Agent Bridge communicates directly with loopback `http://127.0.0.1:4318`).

@@ -21,6 +21,21 @@ type MergedCollection = {
   readonly metadata: MongoCollectionInfo | null;
 };
 
+/**
+ * Mirrors backend `mongoFieldNameValid` (`mongo_worksheet.go` / `workbook_managed_loader.go`):
+ * MongoDB worksheet filters accept only simple flat identifiers (`_id` or
+ * `[A-Za-z][A-Za-z0-9_]{0,63}` without a `__` prefix); dotted projection paths
+ * such as `customer.name` cannot be used in filter expressions.
+ */
+const MONGO_FLAT_FILTER_FIELD_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+
+export function isMongoFilterCompatibleField(fieldName: string): boolean {
+  if (!fieldName || fieldName.includes(".") || fieldName.startsWith("__")) {
+    return false;
+  }
+  return fieldName === "_id" || MONGO_FLAT_FILTER_FIELD_RE.test(fieldName);
+}
+
 function buildFallbackCollections(target: QueryTarget): MergedCollection[] {
   return target.schemaPreview
     .filter((node) => node.kind === "mongo_collection")
@@ -30,8 +45,8 @@ function buildFallbackCollections(target: QueryTarget): MergedCollection[] {
           ?.filter((child) => child.kind === "mongo_field")
           .map((child) => ({
             name: child.name,
-            disclosureMode: "raw_copy_allowed",
-            filterable: true,
+            disclosureMode: "unknown",
+            filterable: false,
           })) ?? [];
       return {
         name: node.name,
@@ -102,6 +117,19 @@ export function MongoCollectionExplorer({
     <ul aria-label={label} className="space-y-2 p-2 font-mono text-xs">
       {collections.map((collection) => {
         const meta = collection.metadata;
+        const isLive = meta !== null;
+        const approvedFilterableFields = isLive
+          ? new Set(
+              meta.fields
+                .filter(
+                  (f) =>
+                    f.filterable === true &&
+                    f.disclosureMode === "raw_copy_allowed" &&
+                    isMongoFilterCompatibleField(f.name),
+                )
+                .map((f) => f.name),
+            )
+          : null;
         return (
           <li key={collection.name} className="break-all">
             <div className="flex flex-wrap items-center justify-between gap-1">
@@ -143,7 +171,9 @@ export function MongoCollectionExplorer({
                         const canPrefill =
                           Boolean(onPrefillStatement) &&
                           leadKey !== undefined &&
-                          leadKey.filterable;
+                          leadKey.filterable === true &&
+                          isMongoFilterCompatibleField(leadKey.field) &&
+                          Boolean(approvedFilterableFields?.has(leadKey.field));
                         const keySummary = idx.keys
                           .map((k) => `${k.field}:${k.direction}`)
                           .join(", ");
@@ -239,9 +269,14 @@ export function MongoCollectionExplorer({
             {collection.fields.length > 0 ? (
               <ul className="ml-2 mt-1 space-y-1 border-l border-border pl-2">
                 {collection.fields.map((field) => {
-                  const isMasked = field.disclosureMode !== "raw_copy_allowed";
+                  const isMasked =
+                    isLive && field.disclosureMode !== "raw_copy_allowed";
                   const canClickField =
-                    Boolean(onPrefillStatement) && field.filterable && !isMasked;
+                    isLive &&
+                    Boolean(onPrefillStatement) &&
+                    field.filterable === true &&
+                    !isMasked &&
+                    isMongoFilterCompatibleField(field.name);
                   return (
                     <li
                       key={field.name}

@@ -837,6 +837,10 @@ export function DataExportsConsole() {
           targetsLoaded={targetsLoaded}
           initialDraft={pendingDraft}
           onCreated={handleTicketCreated}
+          onStaleCreated={() => {
+            triggerListRefresh();
+            invalidatePendingApprovals();
+          }}
         />
       ) : null}
 

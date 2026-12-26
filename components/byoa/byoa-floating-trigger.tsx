@@ -94,6 +94,8 @@ export function ByoaFloatingTrigger() {
     lastPos: AiFloatingPosition | null;
   } | null>(null);
 
+  const isHidden = mascotStyle === "topbar-only" || open;
+
   const measureFooterOverlap = useCallback(() => {
     if (typeof window === "undefined") return;
     const vw = window.innerWidth || 1280;
@@ -102,24 +104,26 @@ export function ByoaFloatingTrigger() {
   }, []);
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleResize = () => {
+    if (typeof window === "undefined" || isHidden) return;
+    const syncViewportAndFooter = () => {
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 800;
-      setViewport({ vw, vh });
+      setViewport((prev) =>
+        prev.vw === vw && prev.vh === vh ? prev : { vw, vh },
+      );
       if (floatingPosition === null) {
         setAvoidFooterBottomPx(computeFooterAvoidanceBottomPx(vw, vh));
       }
     };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, [floatingPosition]);
+    syncViewportAndFooter();
+    window.addEventListener("resize", syncViewportAndFooter);
+    return () => window.removeEventListener("resize", syncViewportAndFooter);
+  }, [floatingPosition, isHidden]);
 
   useEffect(() => {
     if (
       typeof window === "undefined" ||
-      mascotStyle === "topbar-only" ||
-      open ||
+      isHidden ||
       floatingPosition !== null
     ) {
       setAvoidFooterBottomPx(null);
@@ -160,9 +164,9 @@ export function ByoaFloatingTrigger() {
         window.cancelAnimationFrame(rafId);
       }
     };
-  }, [floatingPosition, mascotStyle, measureFooterOverlap, open, pathname, viewport.vh, viewport.vw]);
+  }, [floatingPosition, isHidden, measureFooterOverlap, pathname, viewport.vh, viewport.vw]);
 
-  if (mascotStyle === "topbar-only" || open) return null;
+  if (isHidden) return null;
 
   const isStreaming = turnStatus === "starting" || turnStatus === "streaming";
   const dotStatus = hasPendingApprovals

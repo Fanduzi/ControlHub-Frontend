@@ -2382,7 +2382,8 @@
       "ttlRestricted": "Restricted",
       "ttlExpired": "Expired",
       "draftCommand": "Open {command} draft for {key}",
-      "loadMore": "Load more"
+      "loadMore": "Load more",
+      "retryLoadMore": "Retry"
     },
     "mongoExplorer": {
       "docCount": "{count} docs",
@@ -2978,6 +2979,8 @@
       "chartSeriesLimit": "Series (max 3)",
       "chartExcludedProtected": "{count} masked/protected column(s) excluded from chart",
       "chartSkippedTruncated": "{count} truncated cell(s) skipped",
+      "chartOverflowSkipped": "{count} non-finite/overflow value(s) omitted from chart",
+      "chartPrecisionNotice": "{count} large integer value(s) exceed JS safe float precision (exact value shown in readout)",
       "chartTopNApplied": "Showing top {count}",
       "chartOther": "Other",
       "chartEmptyTitle": "No plottable values",

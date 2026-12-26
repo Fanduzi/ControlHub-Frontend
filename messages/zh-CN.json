@@ -2382,7 +2382,8 @@
       "ttlRestricted": "权限受限",
       "ttlExpired": "已过期",
       "draftCommand": "为 {key} 打开 {command} 草稿",
-      "loadMore": "加载更多"
+      "loadMore": "加载更多",
+      "retryLoadMore": "重试"
     },
     "mongoExplorer": {
       "docCount": "{count} 文档",
@@ -2978,6 +2979,8 @@
       "chartSeriesLimit": "指标系列（最多 3 项）",
       "chartExcludedProtected": "已从图表中排除 {count} 个脱敏/受限列",
       "chartSkippedTruncated": "已跳过 {count} 个截断单元格",
+      "chartOverflowSkipped": "已从图表中忽略 {count} 个超出范围/非有限数值",
+      "chartPrecisionNotice": "{count} 个超大整数超出前端安全浮点精度（详情与表格显示精确值）",
       "chartTopNApplied": "仅展示前 {count} 项",
       "chartOther": "其他",
       "chartEmptyTitle": "暂无可绘制数值",

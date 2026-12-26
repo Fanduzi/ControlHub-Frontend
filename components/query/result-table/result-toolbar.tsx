@@ -570,20 +570,25 @@ export function ResultTableToolbar({
             >
               {t("result.transposeView")}
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant={viewMode === "chart" ? "secondary" : "ghost"}
-              aria-pressed={viewMode === "chart"}
-              disabled={!chartEligible}
+            <span
               title={!chartEligible ? t("result.chartUnavailable") : undefined}
-              data-testid="toggle-chart-view"
-              onClick={() => onViewModeChange("chart")}
-              className="h-6 gap-1 px-2 text-xs"
+              data-testid="toggle-chart-view-wrapper"
+              className="inline-flex"
             >
-              <BarChart3 className="size-3" aria-hidden />
-              {t("result.chartView")}
-            </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={viewMode === "chart" ? "secondary" : "ghost"}
+                aria-pressed={viewMode === "chart"}
+                disabled={!chartEligible}
+                data-testid="toggle-chart-view"
+                onClick={() => onViewModeChange("chart")}
+                className="h-6 gap-1 px-2 text-xs"
+              >
+                <BarChart3 className="size-3" aria-hidden />
+                {t("result.chartView")}
+              </Button>
+            </span>
           </div>
           <select
             aria-label={t("result.densityLabel")}
