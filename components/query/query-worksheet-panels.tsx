@@ -711,6 +711,7 @@ export function ReadyWorksheet({
                 <div
                   className="flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3"
                   data-testid="result-paging"
+                  data-pagination-controls="true"
                 >
                   <Button
                     type="button"

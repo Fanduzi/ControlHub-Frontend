@@ -83,7 +83,9 @@ type CreateDataExportDialogProps = {
   targets: readonly QueryTarget[];
   targetsLoaded?: boolean;
   initialDraft?: DataExportWorkbenchDraft | null;
+  draftSessionId?: number | string;
   onCreated: (ticket: DataExportTicket) => void;
+  onStaleCreated?: (ticket: DataExportTicket) => void;
 };
 
 export function CreateDataExportDialog({
@@ -92,7 +94,9 @@ export function CreateDataExportDialog({
   targets,
   targetsLoaded = true,
   initialDraft,
+  draftSessionId,
   onCreated,
+  onStaleCreated,
 }: CreateDataExportDialogProps) {
   const t = useTranslations("dataExports");
   const tErrors = useTranslations("errors");
@@ -104,12 +108,18 @@ export function CreateDataExportDialog({
 
   const eligibleTargets = useMemo(() => {
     const map = new Map<number, QueryTarget>();
+    const seenInTargets = new Set<number>();
     for (const item of targets) {
+      seenInTargets.add(item.resourceId);
       if (isDataExportTargetEligible(item)) {
         map.set(item.resourceId, item);
       }
     }
-    if (resolvedDraftTarget && isDataExportTargetEligible(resolvedDraftTarget)) {
+    if (
+      resolvedDraftTarget &&
+      !seenInTargets.has(resolvedDraftTarget.resourceId) &&
+      isDataExportTargetEligible(resolvedDraftTarget)
+    ) {
       map.set(resolvedDraftTarget.resourceId, resolvedDraftTarget);
     }
     return Array.from(map.values());
@@ -126,8 +136,20 @@ export function CreateDataExportDialog({
   const [reason, setReason] = useState<string>("");
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isMountedRef = useRef(false);
   const submitGenRef = useRef(0);
-  const initializedOpenRef = useRef(false);
+  const initializedSessionKeyRef = useRef<string | null>(null);
+  const boundSessionKeyRef = useRef<string | null>(null);
+
+  const sessionKey = open ? String(draftSessionId ?? "open") : null;
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+      submitGenRef.current += 1;
+    };
+  }, []);
 
   const selectedTarget = useMemo(
     () =>
@@ -139,11 +161,12 @@ export function CreateDataExportDialog({
   const isPostgres =
     selectedTarget?.connectionContext.engine.toLowerCase() === "postgresql";
 
-  // Reset form state cleanly on open/close, and resolve missing draft target by ID
-  // instead of ever silently falling back to an unrelated target.
+  // Reset form state cleanly ONCE per open session (keyed by open transition / draftSessionId),
+  // never clobbering user edits when the `targets` array reference refreshes.
   useEffect(() => {
-    if (!open) {
-      initializedOpenRef.current = false;
+    if (!open || sessionKey === null) {
+      initializedSessionKeyRef.current = null;
+      boundSessionKeyRef.current = null;
       submitGenRef.current += 1;
       setSubmitting(false);
       setErrorMessage(null);
@@ -153,8 +176,13 @@ export function CreateDataExportDialog({
       return;
     }
 
-    if (!initializedOpenRef.current) {
-      initializedOpenRef.current = true;
+    if (initializedSessionKeyRef.current !== sessionKey) {
+      if (initializedSessionKeyRef.current !== null) {
+        submitGenRef.current += 1;
+        setSubmitting(false);
+      }
+      initializedSessionKeyRef.current = sessionKey;
+      boundSessionKeyRef.current = null;
       setErrorMessage(null);
       setFormat("csv");
       setMaxRows("");
@@ -163,6 +191,7 @@ export function CreateDataExportDialog({
       setStatement(initialDraft?.statement ?? "");
       setReason("");
       setResolvedDraftTarget(null);
+      setResolvingDraftTarget(false);
       setDraftTargetUnavailable(false);
 
       if (!initialDraft) {
@@ -172,6 +201,7 @@ export function CreateDataExportDialog({
           setTargetResourceId(String(first.resourceId));
           setDatabaseName(defaults.databaseName);
           setSchemaName(defaults.schemaName);
+          boundSessionKeyRef.current = sessionKey;
         } else {
           setTargetResourceId("");
           setDatabaseName("");
@@ -185,22 +215,38 @@ export function CreateDataExportDialog({
       setDatabaseName("");
       setSchemaName("");
     }
-  }, [open, initialDraft, targets]);
+  }, [open, sessionKey, initialDraft, targets]);
 
   // For blank new tickets opened before targets finish loading, populate first eligible target once.
   useEffect(() => {
-    if (!open || initialDraft || targetResourceId !== "") return;
+    if (
+      !open ||
+      sessionKey === null ||
+      initialDraft ||
+      boundSessionKeyRef.current === sessionKey ||
+      targetResourceId !== ""
+    ) {
+      return;
+    }
     const first = eligibleTargets[0];
     if (!first) return;
     const defaults = defaultScopeForTarget(first);
+    boundSessionKeyRef.current = sessionKey;
     setTargetResourceId(String(first.resourceId));
     setDatabaseName(defaults.databaseName);
     setSchemaName(defaults.schemaName);
-  }, [open, initialDraft, targetResourceId, eligibleTargets]);
+  }, [open, sessionKey, initialDraft, targetResourceId, eligibleTargets]);
 
-  // Bind or look up the exact target requested by a Query Workbench draft.
+  // Bind or look up the exact target requested by a Query Workbench draft ONCE per open session.
   useEffect(() => {
-    if (!open || !initialDraft) return;
+    if (
+      !open ||
+      sessionKey === null ||
+      !initialDraft ||
+      boundSessionKeyRef.current === sessionKey
+    ) {
+      return;
+    }
     const wantedId = initialDraft.targetResourceId;
 
     const applyDraftMatch = (matched: QueryTarget) => {
@@ -228,6 +274,7 @@ export function CreateDataExportDialog({
 
     const existing = targets.find((item) => item.resourceId === wantedId);
     if (existing) {
+      boundSessionKeyRef.current = sessionKey;
       if (isDataExportTargetEligible(existing)) {
         setResolvingDraftTarget(false);
         applyDraftMatch(existing);
@@ -252,6 +299,7 @@ export function CreateDataExportDialog({
     void getQueryTargets({ targetId: wantedId }, { signal: controller.signal })
       .then((res) => {
         if (controller.signal.aborted) return;
+        boundSessionKeyRef.current = sessionKey;
         const found = res.items.find((item) => item.resourceId === wantedId);
         if (found && isDataExportTargetEligible(found)) {
           setResolvedDraftTarget(found);
@@ -265,6 +313,7 @@ export function CreateDataExportDialog({
       })
       .catch(() => {
         if (controller.signal.aborted) return;
+        boundSessionKeyRef.current = sessionKey;
         setTargetResourceId("");
         setDatabaseName("");
         setSchemaName("");
@@ -277,7 +326,49 @@ export function CreateDataExportDialog({
       });
 
     return () => controller.abort();
-  }, [open, initialDraft, targets, targetsLoaded]);
+  }, [open, sessionKey, initialDraft, targets, targetsLoaded]);
+
+  // Revalidate the currently selected target when `targets` refreshes while open,
+  // preserving all user edits whenever the selected target remains eligible.
+  useEffect(() => {
+    if (!open || resolvingDraftTarget || targetResourceId === "") return;
+    const currentTarget = eligibleTargets.find(
+      (item) => String(item.resourceId) === targetResourceId,
+    );
+    if (!currentTarget) {
+      setTargetResourceId("");
+      setDatabaseName("");
+      setSchemaName("");
+      if (
+        initialDraft &&
+        String(initialDraft.targetResourceId) === targetResourceId
+      ) {
+        setDraftTargetUnavailable(true);
+      }
+      return;
+    }
+    if (
+      currentTarget.connectionContext.engine.toLowerCase() === "postgresql" &&
+      databaseName !== "" &&
+      currentTarget.connections &&
+      currentTarget.connections.length > 0
+    ) {
+      const dbStillEnabled = currentTarget.connections.some(
+        (c) => c.enabled && c.database === databaseName,
+      );
+      if (!dbStillEnabled) {
+        setDatabaseName("");
+        setSchemaName("");
+      }
+    }
+  }, [
+    open,
+    resolvingDraftTarget,
+    targetResourceId,
+    databaseName,
+    eligibleTargets,
+    initialDraft,
+  ]);
 
   function handleTargetChange(nextId: string) {
     setTargetResourceId(nextId);
@@ -380,16 +471,19 @@ export function CreateDataExportDialog({
         ttlHours: parsedTtlHours,
         reason: trimmedReason,
       });
-      if (submitGenRef.current !== gen) return;
+      if (submitGenRef.current !== gen || !isMountedRef.current) {
+        onStaleCreated?.(created);
+        return;
+      }
       onCreated(created);
       onOpenChange(false);
     } catch (err) {
-      if (submitGenRef.current !== gen) return;
+      if (submitGenRef.current !== gen || !isMountedRef.current) return;
       setErrorMessage(
         controlledErrorCopy(tErrors, err instanceof ApiError ? err : {}),
       );
     } finally {
-      if (submitGenRef.current === gen) {
+      if (submitGenRef.current === gen && isMountedRef.current) {
         setSubmitting(false);
       }
     }
@@ -401,7 +495,11 @@ export function CreateDataExportDialog({
       : [];
 
   const formatDisplayLabel =
-    format === "json" ? t("create.formatJson") : t("create.formatCsv");
+    format === "xlsx"
+      ? t("create.formatXlsx")
+      : format === "json"
+        ? t("create.formatJson")
+        : t("create.formatCsv");
   const targetDisplayLabel = selectedTarget
     ? formatTargetOptionLabel(selectedTarget)
     : t("create.targetPlaceholder");
@@ -571,7 +669,7 @@ export function CreateDataExportDialog({
                   <Select
                     value={format}
                     onValueChange={(value) => {
-                      if (value === "csv" || value === "json") {
+                      if (value === "csv" || value === "json" || value === "xlsx") {
                         setFormat(value);
                       }
                     }}
@@ -591,6 +689,9 @@ export function CreateDataExportDialog({
                       <SelectItem value="json">
                         {t("create.formatJson")}
                       </SelectItem>
+                      <SelectItem value="xlsx">
+                        {t("create.formatXlsx")}
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -608,7 +709,7 @@ export function CreateDataExportDialog({
                 <Select
                   value={format}
                   onValueChange={(value) => {
-                    if (value === "csv" || value === "json") {
+                    if (value === "csv" || value === "json" || value === "xlsx") {
                       setFormat(value);
                     }
                   }}
@@ -627,6 +728,9 @@ export function CreateDataExportDialog({
                     </SelectItem>
                     <SelectItem value="json">
                       {t("create.formatJson")}
+                    </SelectItem>
+                    <SelectItem value="xlsx">
+                      {t("create.formatXlsx")}
                     </SelectItem>
                   </SelectContent>
                 </Select>

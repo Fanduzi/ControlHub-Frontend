@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type PointerEvent } from "react";
 import { Bot, Sparkles } from "lucide-react";
 import { useTranslations } from "use-intl";
 
@@ -9,10 +9,43 @@ import {
   useByoaCopilotStatus,
 } from "@/components/byoa/byoa-copilot-provider";
 import type { AiFloatingPosition } from "@/lib/ai-assistant-prefs";
+import { usePathname } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 const DRAG_THRESHOLD_PX = 5;
 const MARGIN_PX = 16;
+const DEFAULT_RIGHT_PX = 16;
+const DEFAULT_BOTTOM_PX = 24;
+const FOOTER_ZONE_HEIGHT_PX = 96;
+const FOOTER_ZONE_WIDTH_PX = 240;
+const MIN_LIFT_BOTTOM_PX = 88;
+const MAX_LIFT_BOTTOM_PX = 144;
+const FOOTER_CLEARANCE_PX = 14;
+
+function computeFooterAvoidanceBottomPx(vw: number, vh: number): number | null {
+  if (typeof document === "undefined") return null;
+  const nodes = document.querySelectorAll<HTMLElement>(
+    '[data-pagination-controls="true"]',
+  );
+  let liftedBottom: number | null = null;
+  for (const el of nodes) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) continue;
+    if (
+      rect.bottom >= vh - FOOTER_ZONE_HEIGHT_PX &&
+      rect.right >= vw - FOOTER_ZONE_WIDTH_PX &&
+      rect.top <= vh
+    ) {
+      const candidate = Math.max(
+        MIN_LIFT_BOTTOM_PX,
+        Math.min(MAX_LIFT_BOTTOM_PX, Math.ceil(vh - rect.top + FOOTER_CLEARANCE_PX)),
+      );
+      liftedBottom =
+        liftedBottom === null ? candidate : Math.max(liftedBottom, candidate);
+    }
+  }
+  return liftedBottom;
+}
 
 function clampPosition(
   x: number,
@@ -30,6 +63,7 @@ function clampPosition(
 
 export function ByoaFloatingTrigger() {
   const t = useTranslations("aiAssistant");
+  const pathname = usePathname();
   const {
     open,
     toggleOpen,
@@ -45,6 +79,9 @@ export function ByoaFloatingTrigger() {
     vw: typeof window !== "undefined" ? window.innerWidth || 1280 : 1280,
     vh: typeof window !== "undefined" ? window.innerHeight || 800 : 800,
   }));
+  const [avoidFooterBottomPx, setAvoidFooterBottomPx] = useState<number | null>(
+    null,
+  );
   const [dragPos, setDragPos] = useState<AiFloatingPosition | null>(null);
   const didDragRef = useRef(false);
   const dragRef = useRef<{
@@ -57,19 +94,79 @@ export function ByoaFloatingTrigger() {
     lastPos: AiFloatingPosition | null;
   } | null>(null);
 
-  useEffect(() => {
+  const isHidden = mascotStyle === "topbar-only" || open;
+
+  const measureFooterOverlap = useCallback(() => {
     if (typeof window === "undefined") return;
-    const handleResize = () => {
-      setViewport({
-        vw: window.innerWidth || 1280,
-        vh: window.innerHeight || 800,
-      });
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 800;
+    setAvoidFooterBottomPx(computeFooterAvoidanceBottomPx(vw, vh));
   }, []);
 
-  if (mascotStyle === "topbar-only" || open) return null;
+  useEffect(() => {
+    if (typeof window === "undefined" || isHidden) return;
+    const syncViewportAndFooter = () => {
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 800;
+      setViewport((prev) =>
+        prev.vw === vw && prev.vh === vh ? prev : { vw, vh },
+      );
+      if (floatingPosition === null) {
+        setAvoidFooterBottomPx(computeFooterAvoidanceBottomPx(vw, vh));
+      }
+    };
+    syncViewportAndFooter();
+    window.addEventListener("resize", syncViewportAndFooter);
+    return () => window.removeEventListener("resize", syncViewportAndFooter);
+  }, [floatingPosition, isHidden]);
+
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      isHidden ||
+      floatingPosition !== null
+    ) {
+      setAvoidFooterBottomPx(null);
+      return;
+    }
+
+    measureFooterOverlap();
+
+    let rafId: number | null = null;
+    const scheduleMeasure = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        measureFooterOverlap();
+      });
+    };
+
+    window.addEventListener("scroll", scheduleMeasure, {
+      passive: true,
+      capture: true,
+    });
+
+    let observer: MutationObserver | null = null;
+    if (typeof MutationObserver !== "undefined" && document.body) {
+      observer = new MutationObserver(scheduleMeasure);
+      observer.observe(document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-pagination-controls", "class", "style", "hidden"],
+      });
+    }
+
+    return () => {
+      window.removeEventListener("scroll", scheduleMeasure, true);
+      observer?.disconnect();
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+      }
+    };
+  }, [floatingPosition, isHidden, measureFooterOverlap, pathname, viewport.vh, viewport.vw]);
+
+  if (isHidden) return null;
 
   const isStreaming = turnStatus === "starting" || turnStatus === "streaming";
   const dotStatus = hasPendingApprovals
@@ -168,15 +265,20 @@ export function ByoaFloatingTrigger() {
     toggleOpen();
   }
 
+  const avoidingFooter = activePos === null && avoidFooterBottomPx !== null;
   const posStyle = activePos
     ? { left: `${activePos.x}px`, top: `${activePos.y}px` }
-    : { right: "20px", bottom: "20px" };
+    : {
+        right: `${DEFAULT_RIGHT_PX}px`,
+        bottom: `${avoidFooterBottomPx ?? DEFAULT_BOTTOM_PX}px`,
+      };
 
   return (
     <button
       type="button"
       data-testid="byoa-floating-trigger"
       data-mascot-style={mascotStyle}
+      data-avoiding-footer={avoidingFooter ? "true" : undefined}
       aria-label={t("floatingTriggerAriaLabel")}
       title={t("floatingTriggerTitle")}
       style={posStyle}
@@ -186,7 +288,7 @@ export function ByoaFloatingTrigger() {
       onPointerCancel={handlePointerCancel}
       onClick={handleClick}
       className={cn(
-        "fixed z-40 flex cursor-grab items-center justify-center shadow-lg transition-transform hover:scale-105 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+        "fixed z-40 flex cursor-grab items-center justify-center shadow-lg transition-[transform,bottom] duration-150 hover:scale-105 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary",
         mascotStyle === "dot-capsule"
           ? "h-11 gap-2 rounded-full border border-primary/40 bg-card/95 px-3.5 text-primary backdrop-blur-sm"
           : "size-12 rounded-full border border-primary/35 bg-card/95 backdrop-blur-sm",

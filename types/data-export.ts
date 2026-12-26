@@ -3,7 +3,7 @@ import type { PageInfo } from "@/types/resource";
 
 export type DataExportEngine = "mysql" | "tidb" | "postgresql";
 
-export type DataExportFormat = "csv" | "json";
+export type DataExportFormat = "csv" | "json" | "xlsx";
 
 export type DataExportStatus =
   | "pending_approval"

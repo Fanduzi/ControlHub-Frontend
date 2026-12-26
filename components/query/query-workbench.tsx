@@ -13,7 +13,10 @@ import { EmptyState } from "@/components/blocks/empty-state";
 import { EMPTY_FILTERS, type WorkbenchFilters } from "@/lib/query-target-display";
 import { useClickHouseWorksheetCatalog } from "@/lib/use-clickhouse-worksheet-catalog";
 import { ClickHousePreview } from "@/components/query/clickhouse-preview";
-import { QueryEditorShell } from "@/components/query/query-editor-shell";
+import {
+  QueryEditorShell,
+  type WorkbenchDraftCommandEvent,
+} from "@/components/query/query-editor-shell";
 import { parseAIExecutionId, PersonalQueryHistory } from "@/components/query/personal-query-history";
 import { ActiveQueriesSheet } from "@/components/query/active-queries-sheet";
 import { QueryCatalogSearch } from "@/components/query/query-catalog-search";
@@ -66,6 +69,8 @@ export function QueryWorkbench({
     id: number;
     request: TablePreviewRequest;
   } | null>(null);
+  const [pendingDraftCommandEvent, setPendingDraftCommandEvent] =
+    useState<WorkbenchDraftCommandEvent | null>(null);
 
   const { activeTarget } = targetState;
   const chCatalog = useClickHouseWorksheetCatalog(
@@ -81,6 +86,11 @@ export function QueryWorkbench({
   function handleInsertObject(object: ObjectSummary) {
     previewGeneration.current += 1;
     setPendingInsertEvent({ id: previewGeneration.current, object });
+  }
+
+  function handleDraftCommand(payload: Omit<WorkbenchDraftCommandEvent, "id">) {
+    previewGeneration.current += 1;
+    setPendingDraftCommandEvent({ id: previewGeneration.current, ...payload });
   }
 
   const aiExecutionId = parseAIExecutionId(targetState.searchParams.get("aiExecutionId"));
@@ -249,6 +259,7 @@ export function QueryWorkbench({
                 onResizeKeyDown={objectsPane.handleObjectsResizeKeyDown}
                 onPreviewRequest={handlePreviewRequest}
                 onInsertObject={handleInsertObject}
+                onDraftCommand={handleDraftCommand}
               />
 
               <div className="min-w-0 max-w-full flex-1">
@@ -291,6 +302,8 @@ export function QueryWorkbench({
                   onPreviewConsumed={() => setPendingPreviewEvent(null)}
                   pendingInsertEvent={pendingInsertEvent}
                   onInsertConsumed={() => setPendingInsertEvent(null)}
+                  pendingDraftCommandEvent={pendingDraftCommandEvent}
+                  onDraftCommandConsumed={() => setPendingDraftCommandEvent(null)}
                   onChooseTarget={() => setNavigatorOpenRequest((v) => v + 1)}
                   initialSqlHandoff={
                     pendingExternalHandoff

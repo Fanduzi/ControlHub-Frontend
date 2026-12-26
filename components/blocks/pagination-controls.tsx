@@ -98,6 +98,7 @@ export function PaginationControls({
 
   return (
     <div
+      data-pagination-controls="true"
       className={cn(
         "flex flex-wrap items-center gap-2",
         isPending && "opacity-70 transition-opacity duration-[var(--motion-micro)]",
