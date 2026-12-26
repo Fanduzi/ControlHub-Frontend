@@ -1,12 +1,15 @@
 "use client";
 
 import type * as React from "react";
-import type { RefObject } from "react";
+import { useState, type RefObject } from "react";
 import { useTranslations } from "use-intl";
-import { XCircle } from "lucide-react";
+import { ChevronDown, ChevronRight, FolderTree, XCircle } from "lucide-react";
 
 import { ClickHouseWorksheetObjects } from "@/components/query/clickhouse-worksheet-objects";
+import { MongoCollectionExplorer } from "@/components/query/mongo-collection-explorer";
 import { QueryObjectExplorer } from "@/components/query/query-object-explorer";
+import { RedisPrefixTree } from "@/components/query/redis-prefix-tree";
+import type { WorkbenchDraftCommandEvent } from "@/components/query/query-editor-shell";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
 import type { ClickHouseWorksheetCatalog } from "@/lib/use-clickhouse-worksheet-catalog";
@@ -60,24 +63,76 @@ function NativeObjects({
   );
 }
 
-function RedisObjects({ target, label }: { target: QueryTarget; label: string }) {
+function RedisObjects({
+  target,
+  label,
+  onOpenCommand,
+}: {
+  target: QueryTarget;
+  label: string;
+  onOpenCommand?: (command: string) => void;
+}) {
+  const t = useTranslations("queryWorkbench.redisKeySearch");
+  const [treeExpanded, setTreeExpanded] = useState(false);
+
   return (
-    <NativeObjects
-      target={target}
-      label={label}
-      parentKind="redis_key"
-      childKind="redis_hash_field"
-    />
+    <div className="space-y-2">
+      <NativeObjects
+        target={target}
+        label={label}
+        parentKind="redis_key"
+        childKind="redis_hash_field"
+      />
+      {target.availableActions.redisKeySearch ? (
+        <div
+          data-testid="redis-sidebar-tree-panel"
+          className="border-t border-border pt-2"
+        >
+          <button
+            type="button"
+            aria-expanded={treeExpanded}
+            data-testid="redis-sidebar-tree-toggle"
+            onClick={() => setTreeExpanded((prev) => !prev)}
+            className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-xs font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            {treeExpanded ? (
+              <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
+            ) : (
+              <ChevronRight className="size-3.5 text-muted-foreground" aria-hidden />
+            )}
+            <FolderTree className="size-3.5 text-primary" aria-hidden />
+            <span>{t("sidebarTreeTitle")}</span>
+          </button>
+          {treeExpanded ? (
+            <div className="mt-1.5 px-1">
+              <RedisPrefixTree
+                targetId={target.resourceId}
+                active={treeExpanded}
+                compact
+                onSelectLeaf={(_key, command) => onOpenCommand?.(command)}
+              />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
   );
 }
 
-function MongoObjects({ target, label }: { target: QueryTarget; label: string }) {
+function MongoObjects({
+  target,
+  label,
+  onPrefillStatement,
+}: {
+  target: QueryTarget;
+  label: string;
+  onPrefillStatement?: (statement: string) => void;
+}) {
   return (
-    <NativeObjects
+    <MongoCollectionExplorer
       target={target}
       label={label}
-      parentKind="mongo_collection"
-      childKind="mongo_field"
+      onPrefillStatement={onPrefillStatement}
     />
   );
 }
@@ -88,6 +143,7 @@ function ObjectsExplorerBody({
   schemaStore,
   onPreviewRequest,
   onInsertObject,
+  onDraftCommand,
   lockedClassName,
 }: {
   activeTarget: QueryTarget;
@@ -95,18 +151,66 @@ function ObjectsExplorerBody({
   schemaStore: SchemaCatalog;
   onPreviewRequest: (request: TablePreviewRequest) => void;
   onInsertObject: (object: ObjectSummary) => void;
+  onDraftCommand?: (payload: Omit<WorkbenchDraftCommandEvent, "id">) => void;
   lockedClassName: string;
 }) {
   const t = useTranslations("queryWorkbench");
 
   if (activeTarget.clickHouseGeneration) {
-    return <ClickHouseWorksheetObjects catalog={chCatalog} />;
+    return (
+      <ClickHouseWorksheetObjects
+        targetId={activeTarget.resourceId}
+        catalog={chCatalog}
+        onInsertIdentifier={
+          onDraftCommand
+            ? (identifier) =>
+                onDraftCommand({
+                  targetId: activeTarget.resourceId,
+                  mode: "insert",
+                  text: identifier,
+                })
+            : undefined
+        }
+      />
+    );
   }
   if (activeTarget.capability.queryKind === "redis" && activeTarget.availableActions.run) {
-    return <RedisObjects target={activeTarget} label={t("schema.redisKeys")} />;
+    return (
+      <RedisObjects
+        key={activeTarget.resourceId}
+        target={activeTarget}
+        label={t("schema.redisKeys")}
+        onOpenCommand={
+          onDraftCommand
+            ? (command) =>
+                onDraftCommand({
+                  targetId: activeTarget.resourceId,
+                  mode: "replace",
+                  text: command,
+                })
+            : undefined
+        }
+      />
+    );
   }
   if (activeTarget.capability.queryKind === "mongo" && activeTarget.availableActions.run) {
-    return <MongoObjects target={activeTarget} label={t("schema.mongoCollections")} />;
+    return (
+      <MongoObjects
+        key={activeTarget.resourceId}
+        target={activeTarget}
+        label={t("schema.mongoCollections")}
+        onPrefillStatement={
+          onDraftCommand
+            ? (statement) =>
+                onDraftCommand({
+                  targetId: activeTarget.resourceId,
+                  mode: "replace",
+                  text: statement,
+                })
+            : undefined
+        }
+      />
+    );
   }
   if (canBrowseSchema(activeTarget)) {
     return (
@@ -146,6 +250,7 @@ export function WorkbenchObjectsPane({
   onResizeKeyDown,
   onPreviewRequest,
   onInsertObject,
+  onDraftCommand,
 }: {
   activeTarget: QueryTarget;
   chCatalog: ClickHouseWorksheetCatalog | undefined;
@@ -165,6 +270,7 @@ export function WorkbenchObjectsPane({
   onResizeKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void;
   onPreviewRequest: (request: TablePreviewRequest) => void;
   onInsertObject: (object: ObjectSummary) => void;
+  onDraftCommand?: (payload: Omit<WorkbenchDraftCommandEvent, "id">) => void;
 }) {
   const t = useTranslations("queryWorkbench");
 
@@ -199,6 +305,7 @@ export function WorkbenchObjectsPane({
                 schemaStore={schemaStore}
                 onPreviewRequest={onPreviewRequest}
                 onInsertObject={onInsertObject}
+                onDraftCommand={onDraftCommand}
                 lockedClassName="p-2 text-sm text-muted-foreground"
               />
             </div>
@@ -258,6 +365,7 @@ export function WorkbenchObjectsPane({
               schemaStore={schemaStore}
               onPreviewRequest={onPreviewRequest}
               onInsertObject={onInsertObject}
+              onDraftCommand={onDraftCommand}
               lockedClassName="text-sm text-muted-foreground"
             />
           </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import type * as React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslations } from "use-intl";
 
 import {
@@ -18,6 +18,7 @@ import {
   getResultDensity,
   type QueryResultDensity,
 } from "@/lib/query-editor-preferences";
+import { canRenderResultChart } from "@/lib/query-result-chart";
 import { serializeQueryResultCsv } from "@/lib/query-result-csv";
 import {
   hasTemporaryRevealGrant,
@@ -64,8 +65,15 @@ import {
   ResultPageFilterBar,
   ResultSelectionStatsBar,
   ResultTableToolbar,
+  type ResultViewMode,
 } from "./result-toolbar";
 import { useResultColumnLayout } from "./use-result-column-layout";
+
+const ResultChartView = lazy(() =>
+  import("./result-chart-view").then((mod) => ({
+    default: mod.ResultChartView,
+  })),
+);
 
 /**
  * Roving-focus grid for a single delivered result page. Arrow keys move focus
@@ -109,7 +117,7 @@ export function ResultTable({
   const [sort, setSort] = useState<ResultPageSort | null>(null);
   const [filter, setFilter] = useState<ResultPageFilter | null>(null);
   const [freezeFirst, setFreezeFirst] = useState(false);
-  const [transposed, setTransposed] = useState(false);
+  const [viewMode, setViewMode] = useState<ResultViewMode>("table");
   const [density, setDensity] = useState<QueryResultDensity>(() =>
     pageViewEnabled ? getResultDensity() : "default",
   );
@@ -182,7 +190,7 @@ export function ResultTable({
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
 
   const rowCount = rows.length;
-  const virtualized = !transposed && rowCount > RESULT_TABLE_VIRTUALIZATION_THRESHOLD;
+  const virtualized = viewMode === "table" && rowCount > RESULT_TABLE_VIRTUALIZATION_THRESHOLD;
   const estimatedRowHeight = RESULT_ROW_ESTIMATED_HEIGHT[density];
   const effectiveViewportHeight =
     scrollportHeight > 0 ? scrollportHeight : RESULT_VIRTUAL_DEFAULT_VIEWPORT_HEIGHT;
@@ -205,7 +213,7 @@ export function ResultTable({
 
   useEffect(() => {
     const scrollport = scrollportRef.current;
-    if (!scrollport || (!pageViewEnabled && !virtualized) || transposed || typeof ResizeObserver === "undefined") return;
+    if (!scrollport || (!pageViewEnabled && !virtualized) || viewMode !== "table" || typeof ResizeObserver === "undefined") return;
     const measure = () => {
       setScrollportWidth(scrollport.clientWidth);
       setScrollportHeight(scrollport.clientHeight);
@@ -214,7 +222,7 @@ export function ResultTable({
     const observer = new ResizeObserver(measure);
     observer.observe(scrollport);
     return () => observer.disconnect();
-  }, [pageViewEnabled, virtualized, transposed, deliveredRows.length]);
+  }, [pageViewEnabled, virtualized, viewMode, deliveredRows.length]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;
@@ -310,6 +318,10 @@ export function ResultTable({
   // the sorted/filtered view.
   const pageHasRevealGrant = hasTemporaryRevealGrant(columns);
   const pageExportable = isQueryResultExportable(columns, deliveredRows, deliveredTruncation);
+  const chartEligible = useMemo(
+    () => canRenderResultChart(columns, deliveredRows, hiddenColumns),
+    [columns, deliveredRows, hiddenColumns],
+  );
 
   // The current selection normalized to one rectangle. Multi-cell ranges are
   // copy-only: single-cell affordances (viewer, related records) stay bound to
@@ -794,7 +806,8 @@ export function ResultTable({
         pageExportBlockedByReveal={pageHasRevealGrant}
         pageViewEnabled={pageViewEnabled}
         freezeFirst={freezeFirst}
-        transposed={transposed}
+        viewMode={viewMode}
+        chartEligible={chartEligible}
         density={density}
         eligibleFKs={eligibleFKs}
         navigationCapability={navigationCapability}
@@ -812,8 +825,8 @@ export function ResultTable({
           layout.showAllColumns();
           resetViewSelection({ row: 0, col: 0 });
         }}
-        onToggleTransposed={() => {
-          setTransposed((current) => !current);
+        onViewModeChange={(nextMode) => {
+          setViewMode(nextMode);
           resetViewSelection();
         }}
         onDensityChange={setDensity}
@@ -847,7 +860,26 @@ export function ResultTable({
           }}
         />
       )}
-      {pageViewEnabled && transposed ? (
+      {pageViewEnabled && viewMode === "chart" ? (
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              className="rounded-xl border border-border bg-card p-6 text-center text-xs text-muted-foreground"
+            >
+              {t("result.chartLoading")}
+            </div>
+          }
+        >
+          <ResultChartView
+            columns={columns}
+            rows={rows}
+            cellTruncated={cellTruncated}
+            hiddenColumns={hiddenColumns}
+            columnLabel={columnLabel}
+          />
+        </Suspense>
+      ) : pageViewEnabled && viewMode === "transposed" ? (
         <QueryResultTransposedView
           columns={columns}
           visibleColumns={visibleColumns}

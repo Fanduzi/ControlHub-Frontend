@@ -2,8 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useTranslations } from "use-intl";
-import { Loader2, Search } from "lucide-react";
+import { FolderTree, List, Loader2, Search } from "lucide-react";
 
+import { RedisPrefixTree } from "@/components/query/redis-prefix-tree";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -12,12 +13,22 @@ import { controlledErrorCopy } from "@/lib/controlled-error-copy";
 import { ApiError, apiClient } from "@/services/api-client";
 
 type SearchResult = { keys: string[]; truncated: boolean };
+type RedisKeySearchMode = "flat" | "tree";
 
-export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOpenKey: (key: string) => void }) {
+export function RedisKeySearch({
+  targetId,
+  allowedCommands,
+  onOpenKey,
+}: {
+  targetId: number;
+  allowedCommands?: readonly string[];
+  onOpenKey: (key: string, command?: string) => void;
+}) {
   const t = useTranslations("queryWorkbench.redisKeySearch");
   const tErrors = useTranslations("errors");
   const controller = useRef<AbortController | null>(null);
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<RedisKeySearchMode>("flat");
   const [pattern, setPattern] = useState("");
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<SearchResult | null>(null);
@@ -89,34 +100,81 @@ export function RedisKeySearch({ targetId, onOpenKey }: { targetId: number; onOp
           <DialogTitle>{t("title")}</DialogTitle>
           <DialogDescription>{t("description")}</DialogDescription>
         </div>
-        <form onSubmit={search} className="flex items-end gap-2">
-          <label className="min-w-0 flex-1 space-y-1.5">
-            <span>{t("pattern")}</span>
-            <Input autoFocus value={pattern} onChange={(event) => setPattern(event.target.value)} readOnly={pending} maxLength={129} placeholder="order:*" />
-          </label>
-          <Button type="submit" disabled={!open || pending || !pattern.trim()}>{t("search")}</Button>
-        </form>
-        {visiblePending && (
-          <p role="status" className="ch-arrival inline-flex items-center gap-2 text-muted-foreground">
-            <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
-            {t("pending")}
-          </p>
-        )}
-        {visibleError && <p role="alert" className="ch-arrival text-destructive">{visibleError}</p>}
-        {visibleResult && (
-          <div className="space-y-2">
-            {visibleResult.truncated && <p role="status" className="text-muted-foreground">{t("truncated")}</p>}
-            {visibleResult.keys.length === 0 && <p className="text-muted-foreground">{t("empty")}</p>}
-            <ul className="divide-y rounded-md border border-border empty:hidden">
-              {visibleResult.keys.map((key) => (
-                <li key={key}>
-                  <button type="button" disabled={!open} className="block w-full wrap-anywhere px-3 py-2 text-start font-mono transition-colors duration-[var(--motion-tactile)] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" aria-label={t("draft", { key })} onClick={() => { if (!open) return; changeOpen(false); onOpenKey(key); }}>
-                    {key}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+
+        <div
+          role="group"
+          aria-label={t("modeLabel")}
+          className="inline-flex w-fit items-center rounded-md border border-border bg-muted/30 p-0.5"
+        >
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "flat" ? "secondary" : "ghost"}
+            aria-pressed={mode === "flat"}
+            data-testid="redis-key-search-mode-flat"
+            onClick={() => setMode("flat")}
+            className="h-7 gap-1.5 px-2.5 text-xs"
+          >
+            <List className="size-3.5" aria-hidden />
+            {t("modeFlat")}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant={mode === "tree" ? "secondary" : "ghost"}
+            aria-pressed={mode === "tree"}
+            data-testid="redis-key-search-mode-tree"
+            onClick={() => setMode("tree")}
+            className="h-7 gap-1.5 px-2.5 text-xs"
+          >
+            <FolderTree className="size-3.5" aria-hidden />
+            {t("modeTree")}
+          </Button>
+        </div>
+
+        {mode === "tree" ? (
+          <RedisPrefixTree
+            targetId={targetId}
+            active={open && mode === "tree"}
+            allowedCommands={allowedCommands}
+            onSelectLeaf={(key, command) => {
+              if (!open) return;
+              changeOpen(false);
+              onOpenKey(key, command);
+            }}
+          />
+        ) : (
+          <>
+            <form onSubmit={search} className="flex items-end gap-2">
+              <label className="min-w-0 flex-1 space-y-1.5">
+                <span>{t("pattern")}</span>
+                <Input autoFocus value={pattern} onChange={(event) => setPattern(event.target.value)} readOnly={pending} maxLength={129} placeholder="order:*" />
+              </label>
+              <Button type="submit" disabled={!open || pending || !pattern.trim()}>{t("search")}</Button>
+            </form>
+            {visiblePending && (
+              <p role="status" className="ch-arrival inline-flex items-center gap-2 text-muted-foreground">
+                <Loader2 className="size-3.5 animate-spin" aria-hidden="true" />
+                {t("pending")}
+              </p>
+            )}
+            {visibleError && <p role="alert" className="ch-arrival text-destructive">{visibleError}</p>}
+            {visibleResult && (
+              <div className="space-y-2">
+                {visibleResult.truncated && <p role="status" className="text-muted-foreground">{t("truncated")}</p>}
+                {visibleResult.keys.length === 0 && <p className="text-muted-foreground">{t("empty")}</p>}
+                <ul className="divide-y rounded-md border border-border empty:hidden">
+                  {visibleResult.keys.map((key) => (
+                    <li key={key}>
+                      <button type="button" disabled={!open} className="block w-full wrap-anywhere px-3 py-2 text-start font-mono transition-colors duration-[var(--motion-tactile)] hover:bg-muted focus-visible:bg-muted focus-visible:outline-none" aria-label={t("draft", { key })} onClick={() => { if (!open) return; changeOpen(false); onOpenKey(key); }}>
+                        {key}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </>
         )}
       </DialogContent>
     </Dialog>

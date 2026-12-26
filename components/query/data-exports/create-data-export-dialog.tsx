@@ -401,7 +401,11 @@ export function CreateDataExportDialog({
       : [];
 
   const formatDisplayLabel =
-    format === "json" ? t("create.formatJson") : t("create.formatCsv");
+    format === "xlsx"
+      ? t("create.formatXlsx")
+      : format === "json"
+        ? t("create.formatJson")
+        : t("create.formatCsv");
   const targetDisplayLabel = selectedTarget
     ? formatTargetOptionLabel(selectedTarget)
     : t("create.targetPlaceholder");
@@ -571,7 +575,7 @@ export function CreateDataExportDialog({
                   <Select
                     value={format}
                     onValueChange={(value) => {
-                      if (value === "csv" || value === "json") {
+                      if (value === "csv" || value === "json" || value === "xlsx") {
                         setFormat(value);
                       }
                     }}
@@ -591,6 +595,9 @@ export function CreateDataExportDialog({
                       <SelectItem value="json">
                         {t("create.formatJson")}
                       </SelectItem>
+                      <SelectItem value="xlsx">
+                        {t("create.formatXlsx")}
+                      </SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -608,7 +615,7 @@ export function CreateDataExportDialog({
                 <Select
                   value={format}
                   onValueChange={(value) => {
-                    if (value === "csv" || value === "json") {
+                    if (value === "csv" || value === "json" || value === "xlsx") {
                       setFormat(value);
                     }
                   }}
@@ -627,6 +634,9 @@ export function CreateDataExportDialog({
                     </SelectItem>
                     <SelectItem value="json">
                       {t("create.formatJson")}
+                    </SelectItem>
+                    <SelectItem value="xlsx">
+                      {t("create.formatXlsx")}
                     </SelectItem>
                   </SelectContent>
                 </Select>

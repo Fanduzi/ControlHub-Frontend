@@ -155,7 +155,7 @@ export function TargetContextControls({
     readonly status: string;
   };
   effectiveCompletionDatabase: string | null;
-  onOpenRedisKey: (key: string) => void;
+  onOpenRedisKey: (key: string, command?: string) => void;
   onMongoPagingChange: (enabled: boolean) => void;
   onDatabaseSelect: (database: string) => void;
   onSchemaSelect: (schema: string | null) => void;

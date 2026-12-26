@@ -3,7 +3,7 @@
 import type * as React from "react";
 import { useRef, useState } from "react";
 import { useTranslations } from "use-intl";
-import { Check, ChevronDown, Download, ListTree, RotateCcw, Save, TriangleAlert } from "lucide-react";
+import { BarChart3, Check, ChevronDown, Download, ListTree, RotateCcw, Save, Table2, TriangleAlert } from "lucide-react";
 
 import { CopyMorphIcon } from "@/components/motion/icon-morph";
 import { Button } from "@/components/ui/button";
@@ -52,6 +52,8 @@ import {
   type ResultCopyFormat,
 } from "./result-helpers";
 
+export type ResultViewMode = "table" | "transposed" | "chart";
+
 export type ResultTableToolbarProps = {
   columns: QueryExecuteResponse["columns"];
   deliveredRows: QueryExecuteResponse["rows"];
@@ -88,7 +90,8 @@ export type ResultTableToolbarProps = {
   pageExportBlockedByReveal?: boolean;
   pageViewEnabled: boolean;
   freezeFirst: boolean;
-  transposed: boolean;
+  viewMode: ResultViewMode;
+  chartEligible: boolean;
   density: QueryResultDensity;
   eligibleFKs: readonly EligibleForeignKey[];
   navigationCapability?: NavigationCapability;
@@ -103,7 +106,7 @@ export type ResultTableToolbarProps = {
   onSaveColumnLayout: () => void;
   onResetColumnLayout: () => void;
   onShowAllColumns: () => void;
-  onToggleTransposed: () => void;
+  onViewModeChange: (next: ResultViewMode) => void;
   onDensityChange: (next: QueryResultDensity) => void;
 };
 
@@ -143,7 +146,8 @@ export function ResultTableToolbar({
   pageExportBlockedByReveal = false,
   pageViewEnabled,
   freezeFirst,
-  transposed,
+  viewMode,
+  chartEligible,
   density,
   eligibleFKs,
   navigationCapability,
@@ -158,7 +162,7 @@ export function ResultTableToolbar({
   onSaveColumnLayout,
   onResetColumnLayout,
   onShowAllColumns,
-  onToggleTransposed,
+  onViewModeChange,
   onDensityChange,
 }: ResultTableToolbarProps) {
   const t = useTranslations("queryWorkbench");
@@ -375,7 +379,7 @@ export function ResultTableToolbar({
             type="button"
             size="sm"
             variant={freezeFirst ? "secondary" : "outline"}
-            disabled={transposed}
+            disabled={viewMode !== "table"}
             aria-pressed={freezeFirst}
             onClick={onToggleFreezeFirst}
             className="h-7 px-2 text-xs"
@@ -536,17 +540,51 @@ export function ResultTableToolbar({
       )}
       {pageViewEnabled && (
         <>
-          <Button
-            type="button"
-            size="sm"
-            variant={transposed ? "secondary" : "outline"}
-            aria-pressed={transposed}
-            data-testid="toggle-transpose-view"
-            onClick={onToggleTransposed}
-            className="h-7 px-2 text-xs"
+          <div
+            role="group"
+            aria-label={t("result.viewModeGroup")}
+            className="inline-flex items-center rounded-md border border-border bg-muted/25 p-0.5"
           >
-            {t("result.transposeView")}
-          </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === "table" ? "secondary" : "ghost"}
+              aria-pressed={viewMode === "table"}
+              data-testid="toggle-table-view"
+              onClick={() => onViewModeChange("table")}
+              className="h-6 gap-1 px-2 text-xs"
+            >
+              <Table2 className="size-3" aria-hidden />
+              {t("result.tableView")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === "transposed" ? "secondary" : "ghost"}
+              aria-pressed={viewMode === "transposed"}
+              data-testid="toggle-transpose-view"
+              onClick={() =>
+                onViewModeChange(viewMode === "transposed" ? "table" : "transposed")
+              }
+              className="h-6 px-2 text-xs"
+            >
+              {t("result.transposeView")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={viewMode === "chart" ? "secondary" : "ghost"}
+              aria-pressed={viewMode === "chart"}
+              disabled={!chartEligible}
+              title={!chartEligible ? t("result.chartUnavailable") : undefined}
+              data-testid="toggle-chart-view"
+              onClick={() => onViewModeChange("chart")}
+              className="h-6 gap-1 px-2 text-xs"
+            >
+              <BarChart3 className="size-3" aria-hidden />
+              {t("result.chartView")}
+            </Button>
+          </div>
           <select
             aria-label={t("result.densityLabel")}
             data-testid="result-density-select"

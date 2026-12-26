@@ -792,7 +792,10 @@ export function DataExportsConsole() {
           </table>
 
           {pagination.totalPages > 1 ? (
-            <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground">
+            <div
+              data-pagination-controls="true"
+              className="flex items-center justify-between border-t border-border px-4 py-3 text-xs text-muted-foreground"
+            >
               <span className="tabular-nums">
                 {pagination.page} / {pagination.totalPages}
               </span>

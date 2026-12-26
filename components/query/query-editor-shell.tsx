@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "@/lib/link";
 import { useTranslations } from "use-intl";
 import { useTheme } from "next-themes";
@@ -8,6 +8,8 @@ import { CheckCircle2 } from "lucide-react";
 import type { EditorView } from "@codemirror/view";
 
 import { useOperatorSession } from "@/components/providers/operator-session-provider";
+import { useInvalidatePendingApprovals } from "@/components/providers/pending-approvals-provider";
+import { Badge } from "@/components/ui/badge";
 import {
   QueryAccessRequestDialog,
   type QueryAccessTargetOption,
@@ -30,12 +32,10 @@ import {
   normalizeMaxRows,
   setMaxRows as persistMaxRows,
 } from "@/lib/query-editor-preferences";
-import { saveDataExportDraft } from "@/lib/data-export-draft";
 import {
   clearQueryWorkbenchHandoff,
   peekQueryWorkbenchHandoff,
 } from "@/lib/query-workbench-handoff";
-import { useRouter } from "@/lib/router";
 import { insertIdentifierAtSelection, objectIdentifier } from "@/lib/query-identifiers";
 import type { SchemaCatalog } from "@/lib/schema-catalog";
 import type { ClickHouseWorksheetCatalog } from "@/lib/use-clickhouse-worksheet-catalog";
@@ -46,6 +46,10 @@ import {
   useWorksheetSessionVersion,
   type Worksheet,
 } from "@/lib/worksheet-session";
+import type {
+  DataExportTicket,
+  DataExportWorkbenchDraft,
+} from "@/types/data-export";
 import type {
   QueryExecutionHistoryExecution,
   TablePreviewRequest,
@@ -84,6 +88,20 @@ import { SplitWorksheetPane } from "./editor-shell/split-worksheet-pane";
 import { CloseManyWorksheetsConfirmDialog } from "./editor-shell/worksheet-tab-actions";
 import { WorksheetTabBar, WorkspaceStatusBanners } from "./editor-shell/worksheet-tab-bar";
 
+const CreateDataExportDialog = lazy(() =>
+  import("@/components/query/data-exports/create-data-export-dialog").then((mod) => ({
+    default: mod.CreateDataExportDialog,
+  })),
+);
+
+export type WorkbenchDraftCommandEvent = {
+  readonly id: number;
+  readonly targetId: number;
+  readonly mode: "replace" | "insert";
+  readonly text: string;
+  readonly openNewTab?: boolean;
+};
+
 type QueryEditorShellProps = {
   aiExecutionId?: string;
   clickHouseCatalog?: ClickHouseWorksheetCatalog;
@@ -104,6 +122,9 @@ type QueryEditorShellProps = {
   /** Object-tree insert-name requests routed through the workbench. */
   pendingInsertEvent?: { id: number; object: ObjectSummary } | null;
   onInsertConsumed?: () => void;
+  /** Explorer command/identifier prefill events (Redis/MongoDB/ClickHouse). */
+  pendingDraftCommandEvent?: WorkbenchDraftCommandEvent | null;
+  onDraftCommandConsumed?: () => void;
   /** Optional URL/storage SQL handoff (e.g. from Slow Queries) — never auto-executes. */
   initialSqlHandoff?: {
     id?: number;
@@ -133,11 +154,13 @@ export function QueryEditorShell({
   onChooseTarget,
   pendingInsertEvent,
   onInsertConsumed,
+  pendingDraftCommandEvent,
+  onDraftCommandConsumed,
   initialSqlHandoff,
   onHandoffConsumed,
 }: QueryEditorShellProps) {
   const t = useTranslations("queryWorkbench");
-  const router = useRouter();
+  const invalidatePendingApprovals = useInvalidatePendingApprovals();
   const { identity: operatorIdentity, loading: operatorLoading } = useOperatorSession();
   const operatorScope = deriveOperatorStorageScope(operatorIdentity);
   const operatorScopeRef = useRef(operatorScope);
@@ -169,6 +192,10 @@ export function QueryEditorShell({
     readonly targetId: number;
     readonly requestId: number;
   } | null>(null);
+  const [exportDialogDraft, setExportDialogDraft] =
+    useState<DataExportWorkbenchDraft | null>(null);
+  const [exportCreatedBanner, setExportCreatedBanner] =
+    useState<DataExportTicket | null>(null);
 
   const targetsById = useMemo(
     () => new Map(targets.map((target) => [target.resourceId, target])),
@@ -991,6 +1018,57 @@ export function QueryEditorShell({
     ],
   );
 
+  const lastDraftCommandIdRef = useRef(0);
+  useEffect(() => {
+    if (
+      !pendingDraftCommandEvent ||
+      pendingDraftCommandEvent.id === lastDraftCommandIdRef.current
+    ) {
+      return;
+    }
+    lastDraftCommandIdRef.current = pendingDraftCommandEvent.id;
+    onDraftCommandConsumed?.();
+
+    const { targetId, mode, text, openNewTab } = pendingDraftCommandEvent;
+    if (openNewTab) {
+      if (!session.add(targetId)) {
+        setWorksheetLimitReached(true);
+        return;
+      }
+      persistence.markLocalWorkspaceChanged();
+      session.editStatement(text);
+      setActiveTab("worksheet");
+      historyCommands.pendingEditorFocusRef.current = true;
+      return;
+    }
+
+    if (session.active.targetResourceId !== targetId) {
+      return;
+    }
+    setActiveTab("worksheet");
+    if (mode === "insert") {
+      const view = editorViewRef.current;
+      if (view) {
+        insertIdentifierAtSelection(view, text);
+        return;
+      }
+      const existing = session.active.statement;
+      const next = existing.trim().length > 0 ? `${existing} ${text}` : text;
+      persistence.markLocalWorkspaceChanged();
+      session.editStatement(next);
+      return;
+    }
+    persistence.markLocalWorkspaceChanged();
+    session.editStatement(text);
+    historyCommands.pendingEditorFocusRef.current = true;
+  }, [
+    pendingDraftCommandEvent,
+    onDraftCommandConsumed,
+    persistence,
+    session,
+    historyCommands.pendingEditorFocusRef,
+  ]);
+
   const showRevealSubmittedNotice =
     revealSubmittedNotice !== null &&
     revealSubmittedNotice.targetId === activeWorksheet.targetResourceId;
@@ -1103,12 +1181,12 @@ export function QueryEditorShell({
           resolvedSchema={metadata.resolvedSchema}
           activeSchemaListing={metadata.activeSchemaListing}
           effectiveCompletionDatabase={metadata.effectiveCompletionDatabase}
-          onOpenRedisKey={(key) => {
+          onOpenRedisKey={(key, command) => {
             if (!session.add(activeWorksheet.targetResourceId)) {
               setWorksheetLimitReached(true);
               return;
             }
-            editActiveStatement(`GET ${key}`);
+            editActiveStatement(command ?? `GET ${key}`);
             setActiveTab("worksheet");
             historyCommands.pendingEditorFocusRef.current = true;
           }}
@@ -1169,6 +1247,43 @@ export function QueryEditorShell({
                 aria-labelledby="section-tab-worksheet"
                 className="min-w-0"
               >
+                {exportCreatedBanner ? (
+                  <div
+                    role="status"
+                    data-testid="workbench-export-created-banner"
+                    className="mx-3 mt-2 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-800 dark:text-emerald-300"
+                  >
+                    <span className="inline-flex flex-wrap items-center gap-1.5">
+                      <CheckCircle2 className="size-3.5 shrink-0" aria-hidden />
+                      <span>
+                        {t("result.exportTicketCreated", {
+                          id: exportCreatedBanner.id,
+                        })}
+                      </span>
+                      <Badge
+                        variant="outline"
+                        className="border-emerald-600/35 bg-background/70 font-mono text-[10px] uppercase text-emerald-800 dark:text-emerald-300"
+                      >
+                        {exportCreatedBanner.format.toUpperCase()}
+                      </Badge>
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <Link
+                        href="/query/exports"
+                        className="font-medium underline underline-offset-2"
+                      >
+                        {t("result.viewDataExports")}
+                      </Link>
+                      <button
+                        type="button"
+                        onClick={() => setExportCreatedBanner(null)}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        {t("result.dismissNotice")}
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
                 {showRevealSubmittedNotice ? (
                   <div
                     role="status"
@@ -1248,16 +1363,18 @@ export function QueryEditorShell({
                       worksheetTarget?.connectionContext.engine === "tidb" ||
                       worksheetTarget?.connectionContext.engine === "postgresql")
                       ? () => {
-                          saveDataExportDraft({
+                          setExportDialogDraft({
                             targetResourceId: activeWorksheet.targetResourceId,
-                            databaseName: activeWorksheet.activeDatabase ?? undefined,
+                            databaseName:
+                              activeWorksheet.activeDatabase ??
+                              metadata.effectiveCompletionDatabase ??
+                              undefined,
                             schemaName:
                               worksheetTarget.connectionContext.engine === "postgresql"
                                 ? (metadata.resolvedSchema ?? undefined)
                                 : undefined,
                             statement: activeWorksheet.statement,
                           });
-                          router.push("/query/exports");
                         }
                       : undefined
                   }
@@ -1435,6 +1552,25 @@ export function QueryEditorShell({
         onClose={() => tabOps.setCloseManyDialog(null)}
         onConfirm={tabOps.executeCloseMany}
       />
+
+      {exportDialogDraft !== null ? (
+        <Suspense fallback={null}>
+          <CreateDataExportDialog
+            open
+            onOpenChange={(open) => {
+              if (!open) setExportDialogDraft(null);
+            }}
+            targets={targets}
+            targetsLoaded
+            initialDraft={exportDialogDraft}
+            onCreated={(ticket) => {
+              invalidatePendingApprovals();
+              setExportDialogDraft(null);
+              setExportCreatedBanner(ticket);
+            }}
+          />
+        </Suspense>
+      ) : null}
 
       <QueryAccessRequestDialog
         open={revealRequestDialog !== null}

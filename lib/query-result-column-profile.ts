@@ -34,7 +34,7 @@ function normalizeSignedZero(value: number): number {
   return Object.is(value, -0) ? 0 : value;
 }
 
-function parseCanonicalNumeric(value: unknown): number | null {
+export function parseCanonicalNumeric(value: unknown): number | null {
   if (typeof value === "number") {
     return Number.isFinite(value) ? normalizeSignedZero(value) : null;
   }
