@@ -96,6 +96,7 @@ export type ResultTableToolbarProps = {
   eligibleFKs: readonly EligibleForeignKey[];
   navigationCapability?: NavigationCapability;
   relatedRecordsTriggerRef?: React.RefObject<HTMLButtonElement | null>;
+  chartViewButtonRef?: React.RefObject<HTMLButtonElement | null>;
   onCopy: (format?: ResultCopyFormat) => void;
   onExport: (format: "csv" | "json" | "markdown") => void;
   onToggleFreezeFirst: () => void;
@@ -152,6 +153,7 @@ export function ResultTableToolbar({
   eligibleFKs,
   navigationCapability,
   relatedRecordsTriggerRef,
+  chartViewButtonRef,
   onCopy,
   onExport,
   onToggleFreezeFirst,
@@ -185,88 +187,94 @@ export function ResultTableToolbar({
     return t("result.gridSelectionHelp");
   })();
 
+  const isChartView = viewMode === "chart";
+
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={(!range && !selectedHeader) || copyRefusal !== null}
-        onClick={() => onCopy()}
-        title={copyButtonTitle}
-        aria-label={copyButtonAriaLabel}
-        data-testid="copy-selection"
-        className="h-7 px-2 text-xs"
-      >
-        <CopyMorphIcon copied={copyFeedback?.type === "success"} />
-        {t(isMultiCell ? "result.copyRange" : "result.copyCellValue")}
-      </Button>
-      {pageViewEnabled && isMultiCell && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={copyRefusal !== null}
-          title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
-          onClick={() => onCopy("markdown")}
-          className="h-7 px-2 text-xs"
-        >
-          {t("result.copyRangeMarkdown")}
-        </Button>
+      {!isChartView && (
+        <>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={(!range && !selectedHeader) || copyRefusal !== null}
+            onClick={() => onCopy()}
+            title={copyButtonTitle}
+            aria-label={copyButtonAriaLabel}
+            data-testid="copy-selection"
+            className="h-7 px-2 text-xs"
+          >
+            <CopyMorphIcon copied={copyFeedback?.type === "success"} />
+            {t(isMultiCell ? "result.copyRange" : "result.copyCellValue")}
+          </Button>
+          {pageViewEnabled && isMultiCell && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={copyRefusal !== null}
+              title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+              onClick={() => onCopy("markdown")}
+              className="h-7 px-2 text-xs"
+            >
+              {t("result.copyRangeMarkdown")}
+            </Button>
+          )}
+          {pageViewEnabled && range && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={copyRefusal !== null}
+              title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+              onClick={() => onCopy("csv")}
+              className="h-7 px-2 text-xs"
+            >
+              {t("result.copyRangeCsv")}
+            </Button>
+          )}
+          {pageViewEnabled && range && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={copyRefusal !== null}
+              title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
+              onClick={() => onCopy("json")}
+              className="h-7 px-2 text-xs"
+            >
+              {t("result.copyRangeJson")}
+            </Button>
+          )}
+          {pageViewEnabled && range && range.left === range.right && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={copyRefusal !== null || sqlInText === null}
+              title={
+                copyRefusal
+                  ? t("result.copyRangeBlocked")
+                  : sqlInText === null
+                    ? t("result.copyRangeSqlInUnavailable")
+                    : undefined
+              }
+              onClick={() => onCopy("sqlIn")}
+              className="h-7 px-2 text-xs"
+            >
+              {t("result.copyRangeSqlIn")}
+            </Button>
+          )}
+          <QueryResultCellViewer
+            key={viewableCell && selectedCell ? `${selectedCell.row}:${selectedCell.col}` : "unavailable"}
+            cell={viewableCell}
+            pinnedCell={pinnedCell}
+            comparableCells={comparableCells}
+            onPinCell={onPinCell}
+            onClearPinnedCell={onClearPinnedCell}
+          />
+        </>
       )}
-      {pageViewEnabled && range && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={copyRefusal !== null}
-          title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
-          onClick={() => onCopy("csv")}
-          className="h-7 px-2 text-xs"
-        >
-          {t("result.copyRangeCsv")}
-        </Button>
-      )}
-      {pageViewEnabled && range && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={copyRefusal !== null}
-          title={copyRefusal ? t("result.copyRangeBlocked") : undefined}
-          onClick={() => onCopy("json")}
-          className="h-7 px-2 text-xs"
-        >
-          {t("result.copyRangeJson")}
-        </Button>
-      )}
-      {pageViewEnabled && range && range.left === range.right && (
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          disabled={copyRefusal !== null || sqlInText === null}
-          title={
-            copyRefusal
-              ? t("result.copyRangeBlocked")
-              : sqlInText === null
-                ? t("result.copyRangeSqlInUnavailable")
-                : undefined
-          }
-          onClick={() => onCopy("sqlIn")}
-          className="h-7 px-2 text-xs"
-        >
-          {t("result.copyRangeSqlIn")}
-        </Button>
-      )}
-      <QueryResultCellViewer
-        key={viewableCell && selectedCell ? `${selectedCell.row}:${selectedCell.col}` : "unavailable"}
-        cell={viewableCell}
-        pinnedCell={pinnedCell}
-        comparableCells={comparableCells}
-        onPinCell={onPinCell}
-        onClearPinnedCell={onClearPinnedCell}
-      />
       {pageViewEnabled && resultDiffContext ? (
         <ResultDiffControls context={resultDiffContext} />
       ) : null}
@@ -375,17 +383,19 @@ export function ResultTableToolbar({
       )}
       {pageViewEnabled && columns.length > 1 && (
         <>
-          <Button
-            type="button"
-            size="sm"
-            variant={freezeFirst ? "secondary" : "outline"}
-            disabled={viewMode !== "table"}
-            aria-pressed={freezeFirst}
-            onClick={onToggleFreezeFirst}
-            className="h-7 px-2 text-xs"
-          >
-            {t("result.freezeFirstColumn")}
-          </Button>
+          {!isChartView && (
+            <Button
+              type="button"
+              size="sm"
+              variant={freezeFirst ? "secondary" : "outline"}
+              disabled={viewMode !== "table"}
+              aria-pressed={freezeFirst}
+              onClick={onToggleFreezeFirst}
+              className="h-7 px-2 text-xs"
+            >
+              {t("result.freezeFirstColumn")}
+            </Button>
+          )}
           {toggleableAllNullCount > 0 && (
             <Button
               type="button"
@@ -576,6 +586,7 @@ export function ResultTableToolbar({
               className="inline-flex"
             >
               <Button
+                ref={chartViewButtonRef}
                 type="button"
                 size="sm"
                 variant={viewMode === "chart" ? "secondary" : "ghost"}
@@ -590,21 +601,23 @@ export function ResultTableToolbar({
               </Button>
             </span>
           </div>
-          <select
-            aria-label={t("result.densityLabel")}
-            data-testid="result-density-select"
-            value={density}
-            onChange={(event) => {
-              const next = normalizeResultDensity(event.target.value);
-              onDensityChange(next);
-              setResultDensity(next);
-            }}
-            className="h-7 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <option value="compact">{t("result.densityCompact")}</option>
-            <option value="default">{t("result.densityDefault")}</option>
-            <option value="comfortable">{t("result.densityComfortable")}</option>
-          </select>
+          {!isChartView && (
+            <select
+              aria-label={t("result.densityLabel")}
+              data-testid="result-density-select"
+              value={density}
+              onChange={(event) => {
+                const next = normalizeResultDensity(event.target.value);
+                onDensityChange(next);
+                setResultDensity(next);
+              }}
+              className="h-7 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <option value="compact">{t("result.densityCompact")}</option>
+              <option value="default">{t("result.densityDefault")}</option>
+              <option value="comfortable">{t("result.densityComfortable")}</option>
+            </select>
+          )}
         </>
       )}
       {eligibleFKs.length > 0 && (

@@ -24,6 +24,8 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
+  MAX_QUERY_EDITOR_HEIGHT,
+  MIN_QUERY_EDITOR_HEIGHT,
   parseMaxRowsDraft,
   QUERY_RESULT_PAGE_SIZES,
   type QueryEditorThemePreference,
@@ -529,13 +531,13 @@ export function ReadyWorksheet({
           aria-label={t("editor.resizeEditor")}
           aria-orientation="horizontal"
           aria-valuenow={editorHeight}
-          aria-valuemin={180}
-          aria-valuemax={640}
+          aria-valuemin={MIN_QUERY_EDITOR_HEIGHT}
+          aria-valuemax={MAX_QUERY_EDITOR_HEIGHT}
           aria-valuetext={`${editorHeight}px`}
           onKeyDown={(e) => {
             const STEP = 20;
-            const MIN = 180;
-            const MAX = 640;
+            const MIN = MIN_QUERY_EDITOR_HEIGHT;
+            const MAX = MAX_QUERY_EDITOR_HEIGHT;
             let nextHeight = editorHeight;
             if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
               e.preventDefault();

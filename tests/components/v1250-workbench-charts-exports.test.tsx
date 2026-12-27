@@ -314,7 +314,11 @@ describe("v1.25.0 Workbench Result Chart & Governed .xlsx In-Workbench Exports",
     // Switch to Chart view (lazy-loaded ResultChartView)
     await user.click(chartBtn);
     expect(chartBtn).toHaveAttribute("aria-pressed", "true");
-    expect(freezeBtn).toBeDisabled();
+    // Compact chart-mode toolbar hides strictly grid-only controls
+    expect(screen.queryByRole("button", { name: "Freeze first visible column" })).toBeNull();
+    expect(screen.queryByTestId("copy-selection")).toBeNull();
+    expect(screen.queryByTestId("result-density-select")).toBeNull();
+    expect(screen.queryByTestId("result-filter-column")).toBeNull();
 
     const chart = await screen.findByTestId("result-chart-view");
     expect(within(chart).getByTestId("result-chart-masked-excluded-badge")).toHaveTextContent(
@@ -348,10 +352,196 @@ describe("v1.25.0 Workbench Result Chart & Governed .xlsx In-Workbench Exports",
     const srTable = within(chart).getByTestId("result-chart-sr-table");
     expect(srTable.textContent).not.toContain("secret_email");
 
-    // Clicking Table returns to grid
+    // Clicking Table returns to grid and restores grid-only toolbar controls
     await user.click(tableBtn);
     expect(screen.queryByTestId("result-chart-view")).toBeNull();
     expect(screen.getByRole("grid")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Freeze first visible column" })).toBeEnabled();
+    expect(screen.getByTestId("copy-selection")).toBeInTheDocument();
+    expect(screen.getByTestId("result-density-select")).toBeInTheDocument();
+    expect(screen.getByTestId("result-filter-column")).toBeInTheDocument();
+  });
+
+  it("v1.25.2: chart mode compacts toolbar & inactive filter bar, preserves active filter bar, and floats readout without spacer div", async () => {
+    const user = userEvent.setup();
+    renderWithIntl(
+      <ResultTable
+        columns={[
+          col("region", "VARCHAR"),
+          col("revenue", "DECIMAL"),
+          col("empty_notes", "VARCHAR"),
+        ]}
+        rows={[
+          ["us-east", "1250.5", null],
+          ["eu-west", "890.0", null],
+          ["ap-south", "640.0", null],
+        ]}
+        cellTruncated={[
+          [false, false, false],
+          [false, false, false],
+          [false, false, false],
+        ]}
+        exportEnabled
+        pageViewEnabled
+      />,
+    );
+
+    // Table mode shows grid-only controls & inactive filter bar
+    expect(screen.getByTestId("copy-selection")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Freeze first visible column" })).toBeInTheDocument();
+    expect(screen.getByTestId("result-density-select")).toBeInTheDocument();
+    expect(screen.getByTestId("result-filter-column")).toBeInTheDocument();
+
+    // Switch to Chart mode with NO active filter -> grid-only controls & inactive filter bar hidden,
+    // chart-relevant controls (view switcher, Visible columns, Hide all-null, Exports) stay visible!
+    await user.click(screen.getByTestId("toggle-chart-view"));
+    const chart = await screen.findByTestId("result-chart-view");
+
+    expect(screen.queryByTestId("copy-selection")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Freeze first visible column" })).toBeNull();
+    expect(screen.queryByTestId("result-density-select")).toBeNull();
+    expect(screen.queryByTestId("result-filter-column")).toBeNull();
+
+    expect(screen.getByTestId("toggle-table-view")).toBeInTheDocument();
+    expect(screen.getByTestId("toggle-transpose-view")).toBeInTheDocument();
+    expect(screen.getByTestId("toggle-chart-view")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Visible columns" })).toBeInTheDocument();
+    expect(screen.getByTestId("toggle-hide-all-null")).toBeInTheDocument();
+    expect(screen.getByTestId("export-csv")).toBeInTheDocument();
+    expect(screen.getByTestId("export-json")).toBeInTheDocument();
+    expect(screen.getByTestId("export-markdown")).toBeInTheDocument();
+
+    // Compact SVG dimensions & zero min-h-7 spacer div in Bar and Pie views
+    expect(chart.querySelector(".min-h-7")).toBeNull();
+    const barSvg = chart.querySelector('svg[role="img"]')!;
+    expect(barSvg.getAttribute("class")).toContain("h-[168px]");
+
+    // Focus bucket -> floating overlay readout appears with role="status" and clears on Escape
+    const firstBucket = chart.querySelector<SVGElement>('[data-bucket-index="0"]')!;
+    fireEvent.focus(firstBucket);
+    const barReadout = within(chart).getByTestId("result-chart-readout");
+    expect(barReadout).toHaveAttribute("role", "status");
+    expect(barReadout.className).toContain("absolute");
+    expect(barReadout).toHaveTextContent("us-east");
+    fireEvent.keyDown(firstBucket, { key: "Escape" });
+    expect(within(chart).queryByTestId("result-chart-readout")).toBeNull();
+
+    // Pie view also has compact dimensions, zero spacer div, and floating readout on focus
+    await user.click(within(chart).getByTestId("result-chart-type-pie"));
+    expect(chart.querySelector(".min-h-7")).toBeNull();
+    const pieSvg = chart.querySelector('svg[role="img"]')!;
+    expect(pieSvg.getAttribute("class")).toContain("size-[168px]");
+    const firstSlice = within(chart).getByTestId("result-chart-pie-slice-0");
+    fireEvent.focus(firstSlice);
+    const pieReadout = within(chart).getByTestId("result-chart-readout");
+    expect(pieReadout).toHaveAttribute("role", "status");
+    expect(pieReadout.className).toContain("absolute");
+    fireEvent.blur(firstSlice);
+    expect(within(chart).queryByTestId("result-chart-readout")).toBeNull();
+
+    // Active filter applied in Table mode stays visible after switching to Chart mode
+    await user.click(screen.getByTestId("toggle-table-view"));
+    await user.type(screen.getByTestId("result-filter-input"), "us-east");
+    expect(screen.getByTestId("result-filter-match-count")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("toggle-chart-view"));
+    await screen.findByTestId("result-chart-view");
+    expect(screen.getByTestId("result-filter-column")).toBeInTheDocument();
+    expect(screen.getByTestId("result-filter-match-count")).toBeInTheDocument();
+
+    // Resetting page view from chart mode clears the active filter, hides the filter bar,
+    // and returns focus cleanly to the visible Chart view button instead of document.body
+    await user.click(screen.getByRole("button", { name: "Reset view" }));
+    expect(screen.queryByTestId("result-filter-column")).toBeNull();
+    await waitFor(() =>
+      expect(screen.getByTestId("toggle-chart-view")).toHaveFocus(),
+    );
+  });
+
+  it("v1.25.2 Astra P2 #1 & #3: supports Cmd/Ctrl+F and uninterrupted filter editing in chart mode, and anchors readout away from right endpoints & Pie legend", async () => {
+    const user = userEvent.setup();
+    renderWithIntl(
+      <ResultTable
+        columns={[
+          col("region", "VARCHAR"),
+          col("revenue", "DECIMAL"),
+        ]}
+        rows={[
+          ["us-east", "1250.5"],
+          ["eu-west", "890.0"],
+          ["ap-south", "640.0"],
+        ]}
+        cellTruncated={[
+          [false, false],
+          [false, false],
+          [false, false],
+        ]}
+        exportEnabled={false}
+        pageViewEnabled
+      />,
+    );
+
+    // Enter Chart mode with no active filter -> filter bar starts hidden
+    const chartToggle = screen.getByTestId("toggle-chart-view");
+    await user.click(chartToggle);
+    const chart = await screen.findByTestId("result-chart-view");
+    expect(screen.queryByTestId("result-filter-input")).toBeNull();
+
+    // P2 #1a: Cmd/Ctrl+F in Chart mode opens ResultPageFilterBar and focuses filter input
+    fireEvent.keyDown(chart, { key: "f", metaKey: true });
+    const filterInput = await screen.findByTestId("result-filter-input");
+    await waitFor(() => expect(filterInput).toHaveFocus());
+
+    // P2 #1b: Typing and backspacing back to "" in Chart mode keeps bar mounted & focus intact
+    await user.type(filterInput, "us");
+    expect(screen.getByTestId("result-filter-match-count")).toBeInTheDocument();
+    await user.clear(filterInput);
+    expect(screen.getByTestId("result-filter-input")).toBeInTheDocument();
+    expect(screen.getByTestId("result-filter-input")).toHaveFocus();
+
+    // Switching IS NULL -> contains keeps bar mounted without dropping filter state
+    const opSelect = screen.getByTestId("result-filter-operator");
+    await user.selectOptions(opSelect, "is_null");
+    await user.selectOptions(opSelect, "contains");
+    expect(screen.getByTestId("result-filter-input")).toBeEnabled();
+
+    // P2 #1c: Explicit Reset view closes filter bar and restores focus to toggle-chart-view
+    await user.click(screen.getByRole("button", { name: "Reset view" }));
+    expect(screen.queryByTestId("result-filter-input")).toBeNull();
+    await waitFor(() => expect(chartToggle).toHaveFocus());
+
+    // P2 #3a: Line & Area charts anchor readout on opposite horizontal side of active bucket
+    for (const typeId of ["line", "area"] as const) {
+      await user.click(within(chart).getByTestId(`result-chart-type-${typeId}`));
+      const firstBucket = chart.querySelector<SVGElement>('[data-bucket-index="0"]')!;
+      const lastBucket = chart.querySelector<SVGElement>('[data-bucket-index="2"]')!;
+
+      fireEvent.focus(firstBucket);
+      const leftBucketReadout = within(chart).getByTestId("result-chart-readout");
+      expect(leftBucketReadout).toHaveAttribute("data-readout-align", "right");
+      expect(leftBucketReadout.className).toContain("right-2");
+
+      fireEvent.focus(lastBucket);
+      const rightBucketReadout = within(chart).getByTestId("result-chart-readout");
+      expect(rightBucketReadout).toHaveAttribute("data-readout-align", "left");
+      expect(rightBucketReadout.className).toContain("left-16");
+      expect(rightBucketReadout.className).toContain("max-w-[70%]");
+
+      fireEvent.keyDown(lastBucket, { key: "Escape" });
+      expect(within(chart).queryByTestId("result-chart-readout")).toBeNull();
+    }
+
+    // P2 #3b: Pie readout lives inside Pie graphic wrapper, completely outside legend container
+    await user.click(within(chart).getByTestId("result-chart-type-pie"));
+    const pieGraphic = within(chart).getByTestId("result-chart-pie-graphic");
+    const pieLegend = within(chart).getByTestId("result-chart-pie-legend");
+    const slice0 = within(pieGraphic).getByTestId("result-chart-pie-slice-0");
+    fireEvent.focus(slice0);
+    const pieReadout = within(pieGraphic).getByTestId("result-chart-readout");
+    expect(pieGraphic.contains(pieReadout)).toBe(true);
+    expect(pieLegend.contains(pieReadout)).toBe(false);
+    expect(pieReadout.className).toContain("left-1/2");
+    expect(within(pieLegend).getAllByRole("button").length).toBeGreaterThan(0);
   });
 
   it("omits all three view mode buttons when pageViewEnabled is false", () => {

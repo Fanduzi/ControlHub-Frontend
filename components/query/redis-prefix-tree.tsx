@@ -373,10 +373,15 @@ export function RedisPrefixTree({
               ))}
 
               {tree.leaves.map((leaf) => {
+                const effectiveAllowed =
+                  leaf.allowedCommands !== undefined
+                    ? leaf.allowedCommands
+                    : allowedCommands;
                 const command = buildSmartRedisDraft(
                   leaf.key,
                   leaf.type,
-                  allowedCommands,
+                  effectiveAllowed,
+                  leaf.defaultHashField,
                 );
                 const ttlText = formatLeafTtl(leaf.ttlSeconds);
                 return (

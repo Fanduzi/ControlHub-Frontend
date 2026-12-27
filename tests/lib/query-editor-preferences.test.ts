@@ -2,11 +2,13 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 
 import {
   clampEditorHeight,
+  DEFAULT_QUERY_EDITOR_HEIGHT,
   DEFAULT_QUERY_MAX_ROWS,
   DEFAULT_RESULT_DENSITY,
   getMaxRows,
   getPageSize,
   getResultDensity,
+  MIN_QUERY_EDITOR_HEIGHT,
   normalizeEditorTheme,
   normalizeMaxRows,
   normalizeResultDensity,
@@ -36,13 +38,18 @@ describe("query editor preferences", () => {
   });
 
   it("clamps editor height to the supported workbench range", () => {
-    expect(clampEditorHeight(100)).toBe(180);
+    expect(MIN_QUERY_EDITOR_HEIGHT).toBe(140);
+    expect(DEFAULT_QUERY_EDITOR_HEIGHT).toBe(148);
+    expect(clampEditorHeight(100)).toBe(140);
+    expect(clampEditorHeight(148)).toBe(148);
     expect(clampEditorHeight(220)).toBe(220);
     expect(clampEditorHeight(1000)).toBe(640);
   });
 
   it("parses stored editor height only when the stored value is valid", () => {
+    expect(parseStoredEditorHeight("148")).toBe(148);
     expect(parseStoredEditorHeight("360")).toBe(360);
+    expect(parseStoredEditorHeight("139")).toBeNull();
     expect(parseStoredEditorHeight("abc")).toBeNull();
     expect(parseStoredEditorHeight("50")).toBeNull();
     expect(parseStoredEditorHeight(null)).toBeNull();

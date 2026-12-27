@@ -27,6 +27,7 @@ import {
   serializeQueryResultMarkdown,
 } from "@/lib/query-result-export";
 import {
+  isResultPageFilterActive,
   RESULT_FILTER_ALL_COLUMNS,
   viewQueryResultPage,
   type ResultPageFilter,
@@ -125,6 +126,9 @@ export function ResultTable({
   const scrollportRef = useRef<HTMLDivElement>(null);
   const filterInputRef = useRef<HTMLInputElement>(null);
   const filterOperatorRef = useRef<HTMLSelectElement>(null);
+  const chartViewButtonRef = useRef<HTMLButtonElement>(null);
+  const pendingFilterFocusRef = useRef<"input" | "operator" | null>(null);
+  const pendingChartToggleFocusRef = useRef(false);
   const [scrollportWidth, setScrollportWidth] = useState(0);
   const [scrollportHeight, setScrollportHeight] = useState(0);
   const [scrollTop, setScrollTop] = useState(0);
@@ -322,6 +326,32 @@ export function ResultTable({
     () => canRenderResultChart(columns, rows, hiddenColumns, cellTruncated),
     [columns, rows, hiddenColumns, cellTruncated],
   );
+  const filterBarVisible =
+    filterableColumns.length > 0 && (viewMode !== "chart" || filter !== null);
+
+  useEffect(() => {
+    const pending = pendingFilterFocusRef.current;
+    if (!pending || !filterBarVisible) return;
+    pendingFilterFocusRef.current = null;
+    if (pending === "operator") {
+      filterOperatorRef.current?.focus();
+      return;
+    }
+    const input = filterInputRef.current;
+    if (input && !input.disabled) {
+      input.focus();
+      input.select();
+    }
+  }, [filterBarVisible, filter]);
+
+  useEffect(() => {
+    if (!pendingChartToggleFocusRef.current || filterBarVisible) return;
+    pendingChartToggleFocusRef.current = false;
+    const chartBtn = chartViewButtonRef.current;
+    if (chartBtn && !chartBtn.disabled) {
+      chartBtn.focus();
+    }
+  }, [filterBarVisible, chartEligible]);
 
   // The current selection normalized to one rectangle. Multi-cell ranges are
   // copy-only: single-cell affordances (viewer, related records) stay bound to
@@ -590,12 +620,20 @@ export function ResultTable({
           operator: "contains",
           text: "",
         });
+        if (!filterBarVisible) {
+          pendingFilterFocusRef.current = "input";
+          return;
+        }
       }
       // Keep active nullary operators (IS NULL / IS NOT NULL) untouched so
       // Ctrl/Cmd+F never silently alters visible rows or invalidates row selection.
       const isNullaryFilter =
         filter?.operator === "is_null" || filter?.operator === "is_not_null";
       if (isNullaryFilter) {
+        if (!filterBarVisible) {
+          pendingFilterFocusRef.current = "operator";
+          return;
+        }
         filterOperatorRef.current?.focus();
         return;
       }
@@ -603,6 +641,8 @@ export function ResultTable({
       if (input && !input.disabled) {
         input.focus();
         input.select();
+      } else {
+        pendingFilterFocusRef.current = "input";
       }
     }
   }
@@ -812,6 +852,7 @@ export function ResultTable({
         eligibleFKs={eligibleFKs}
         navigationCapability={navigationCapability}
         relatedRecordsTriggerRef={relatedRecordsTriggerRef}
+        chartViewButtonRef={chartViewButtonRef}
         onCopy={(format) => void handleCopy(format)}
         onExport={handleExport}
         onToggleFreezeFirst={() => setFreezeFirst((current) => !current)}
@@ -826,6 +867,13 @@ export function ResultTable({
           resetViewSelection({ row: 0, col: 0 });
         }}
         onViewModeChange={(nextMode) => {
+          if (
+            nextMode === "chart" &&
+            filter !== null &&
+            !isResultPageFilterActive(filter)
+          ) {
+            setFilter(null);
+          }
           setViewMode(nextMode);
           resetViewSelection();
         }}
@@ -840,7 +888,7 @@ export function ResultTable({
           {t("result.revealExportBlockedNotice")}
         </p>
       ) : null}
-      {filterableColumns.length > 0 && (
+      {filterBarVisible && (
         <ResultPageFilterBar
           filterableColumns={filterableColumns}
           columnLabel={columnLabel}
@@ -850,10 +898,16 @@ export function ResultTable({
           filterInputRef={filterInputRef}
           filterOperatorRef={filterOperatorRef}
           onFilterChange={(next) => {
+            if (viewMode === "chart" && next === null) {
+              pendingChartToggleFocusRef.current = true;
+            }
             setFilter(next);
             resetViewSelection();
           }}
           onResetPageView={() => {
+            if (viewMode === "chart") {
+              pendingChartToggleFocusRef.current = true;
+            }
             setSort(null);
             setFilter(null);
             resetViewSelection();

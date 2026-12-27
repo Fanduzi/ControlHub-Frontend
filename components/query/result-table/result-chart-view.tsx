@@ -30,17 +30,17 @@ import type {
 } from "@/types/query-execution";
 
 const VIEWBOX_WIDTH = 720;
-const VIEWBOX_HEIGHT = 280;
-const PAD_TOP = 18;
+const VIEWBOX_HEIGHT = 188;
+const PAD_TOP = 12;
 const PAD_RIGHT = 18;
-const PAD_BOTTOM = 40;
+const PAD_BOTTOM = 28;
 const PAD_LEFT = 62;
 
-const PIE_SIZE = 240;
-const PIE_CX = 120;
-const PIE_CY = 120;
-const PIE_OUTER_R = 96;
-const PIE_INNER_R = 44;
+const PIE_SIZE = 176;
+const PIE_CX = 88;
+const PIE_CY = 88;
+const PIE_OUTER_R = 72;
+const PIE_INNER_R = 34;
 
 const ROW_INDEX_X_SENTINEL = "__row_index__" as const;
 type SelectedXOption = number | typeof ROW_INDEX_X_SENTINEL | undefined;
@@ -386,6 +386,10 @@ export function ResultChartView({
     activeIndex !== null && activeIndex < categoryCount
       ? chartData.categories[activeIndex]
       : null;
+  const anchorReadoutLeft =
+    activeIndex !== null &&
+    categoryCount > 1 &&
+    activeIndex >= categoryCount / 2;
 
   const pieGeometry = useMemo(() => {
     if (chartType !== "pie") return [];
@@ -419,10 +423,10 @@ export function ResultChartView({
   return (
     <figure
       data-testid="result-chart-view"
-      className="space-y-3 rounded-xl border border-border bg-card p-3 text-card-foreground"
+      className="space-y-1.5 rounded-xl border border-border bg-card p-2 text-card-foreground"
     >
       {/* Controls bar */}
-      <figcaption className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5 pr-14">
+      <figcaption className="flex flex-wrap items-center justify-between gap-1.5 border-b border-border pb-1.5 pr-14">
         <div
           role="group"
           aria-label={t("chartTypeLabel")}
@@ -721,36 +725,13 @@ export function ResultChartView({
         </div>
       ) : chartType === "pie" ? (
         <div
-          className="space-y-2"
+          className="flex flex-col items-center gap-3 sm:flex-row sm:items-start"
           onMouseLeave={() => setActiveIndex(null)}
         >
-          <div className="min-h-7">
-            {activePieSlice ? (
-              <div
-                role="status"
-                data-testid="result-chart-readout"
-                className="inline-flex flex-wrap items-center gap-2 rounded-md border border-border bg-popover px-2.5 py-1 text-xs text-popover-foreground shadow-xs"
-              >
-                <span
-                  className="size-2 rounded-full"
-                  style={{ backgroundColor: activePieSlice.color }}
-                  aria-hidden="true"
-                />
-                <span className="font-mono font-medium text-foreground">
-                  {activePieSlice.label}
-                </span>
-                <span className="font-mono font-semibold tabular-nums text-foreground">
-                  {activePieSlice.exactValue ??
-                    formatChartNumber(activePieSlice.value, locale)}
-                </span>
-                <span className="font-mono tabular-nums text-muted-foreground">
-                  ({activePieSlice.percent.toFixed(1)}%)
-                </span>
-              </div>
-            ) : null}
-          </div>
-
-          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-start">
+          <div
+            className="relative shrink-0"
+            data-testid="result-chart-pie-graphic"
+          >
             <svg
               role="img"
               aria-label={t("chartAriaLabel", {
@@ -758,7 +739,7 @@ export function ResultChartView({
                 count: chartData.pieSlices.length,
               })}
               viewBox={`0 0 ${PIE_SIZE} ${PIE_SIZE}`}
-              className="size-56 shrink-0 overflow-visible"
+              className="size-[168px] shrink-0 overflow-visible"
             >
               {pieGeometry.map(({ slice, path }, idx) => {
                 const focused = activeIndex === idx;
@@ -791,81 +772,109 @@ export function ResultChartView({
                 );
               })}
             </svg>
+            {activePieSlice ? (
+              <div
+                role="status"
+                data-testid="result-chart-readout"
+                className="pointer-events-none absolute top-1 left-1/2 z-10 inline-flex max-w-[164px] -translate-x-1/2 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-md border border-border bg-popover/95 px-2 py-0.5 text-[11px] text-popover-foreground shadow-xs backdrop-blur-xs"
+              >
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: activePieSlice.color }}
+                  aria-hidden="true"
+                />
+                <span className="max-w-full truncate font-mono font-medium text-foreground">
+                  {activePieSlice.label}
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-foreground">
+                  {activePieSlice.exactValue ??
+                    formatChartNumber(activePieSlice.value, locale)}
+                </span>
+                <span className="font-mono tabular-nums text-muted-foreground">
+                  ({activePieSlice.percent.toFixed(1)}%)
+                </span>
+              </div>
+            ) : null}
+          </div>
 
-            <div className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2">
-              {chartData.pieSlices.map((slice, idx) => (
-                <button
-                  key={slice.id}
-                  type="button"
-                  onMouseEnter={() => setActiveIndex(idx)}
-                  onFocus={() => setActiveIndex(idx)}
-                  onMouseLeave={() => setActiveIndex(null)}
-                  onBlur={() => setActiveIndex(null)}
-                  className={cn(
-                    "flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-xs transition-colors",
-                    activeIndex === idx
-                      ? "border-primary/40 bg-muted/50"
-                      : "border-border/70 bg-background",
-                  )}
-                >
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className="size-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: slice.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="truncate font-mono text-foreground">
-                      {slice.label}
-                    </span>
+          <div
+            data-testid="result-chart-pie-legend"
+            className="grid min-w-0 flex-1 grid-cols-1 gap-1.5 sm:grid-cols-2"
+          >
+            {chartData.pieSlices.map((slice, idx) => (
+              <button
+                key={slice.id}
+                type="button"
+                onMouseEnter={() => setActiveIndex(idx)}
+                onFocus={() => setActiveIndex(idx)}
+                onMouseLeave={() => setActiveIndex(null)}
+                onBlur={() => setActiveIndex(null)}
+                className={cn(
+                  "flex items-center justify-between gap-2 rounded-md border px-2 py-1 text-left text-xs transition-colors",
+                  activeIndex === idx
+                    ? "border-primary/40 bg-muted/50"
+                    : "border-border/70 bg-background",
+                )}
+              >
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="size-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: slice.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate font-mono text-foreground">
+                    {slice.label}
                   </span>
-                  <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
-                    {slice.exactValue ?? formatChartNumber(slice.value, locale)}{" "}
-                    ({slice.percent.toFixed(1)}%)
-                  </span>
-                </button>
-              ))}
-            </div>
+                </span>
+                <span className="shrink-0 font-mono tabular-nums text-muted-foreground">
+                  {slice.exactValue ?? formatChartNumber(slice.value, locale)}{" "}
+                  ({slice.percent.toFixed(1)}%)
+                </span>
+              </button>
+            ))}
           </div>
         </div>
       ) : (
         <div
-          className="relative space-y-2"
+          className="relative"
           onMouseLeave={() => setActiveIndex(null)}
         >
-          <div className="min-h-7">
-            {activeCategory !== null && activeIndex !== null ? (
-              <div
-                role="status"
-                data-testid="result-chart-readout"
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-popover px-2.5 py-1 text-xs text-popover-foreground shadow-xs"
-              >
-                <span className="font-mono font-medium text-foreground">
-                  {activeCategory}
-                </span>
-                {visibleSeries.map((s) => (
+          {activeCategory !== null && activeIndex !== null ? (
+            <div
+              role="status"
+              data-testid="result-chart-readout"
+              data-readout-align={anchorReadoutLeft ? "left" : "right"}
+              className={cn(
+                "pointer-events-none absolute top-0.5 z-10 flex max-w-[70%] flex-wrap items-center gap-x-3 gap-y-1 rounded-md border border-border bg-popover/95 px-2.5 py-1 text-xs text-popover-foreground shadow-xs backdrop-blur-xs",
+                anchorReadoutLeft ? "left-16 right-auto" : "right-2 left-auto",
+              )}
+            >
+              <span className="font-mono font-medium text-foreground">
+                {activeCategory}
+              </span>
+              {visibleSeries.map((s) => (
+                <span
+                  key={s.id}
+                  className="inline-flex items-center gap-1.5"
+                >
                   <span
-                    key={s.id}
-                    className="inline-flex items-center gap-1.5"
-                  >
-                    <span
-                      className="size-2 rounded-full"
-                      style={{ backgroundColor: s.color }}
-                      aria-hidden="true"
-                    />
-                    <span className="text-muted-foreground">{s.name}:</span>
-                    <span className="font-mono font-semibold tabular-nums text-foreground">
-                      {formatSeriesCellDisplay(
-                        s,
-                        activeIndex,
-                        locale,
-                        t("nullMarker"),
-                      )}
-                    </span>
+                    className="size-2 rounded-full"
+                    style={{ backgroundColor: s.color }}
+                    aria-hidden="true"
+                  />
+                  <span className="text-muted-foreground">{s.name}:</span>
+                  <span className="font-mono font-semibold tabular-nums text-foreground">
+                    {formatSeriesCellDisplay(
+                      s,
+                      activeIndex,
+                      locale,
+                      t("nullMarker"),
+                    )}
                   </span>
-                ))}
-              </div>
-            ) : null}
-          </div>
+                </span>
+              ))}
+            </div>
+          ) : null}
 
           <svg
             role="img"
@@ -880,7 +889,7 @@ export function ResultChartView({
               count: categoryCount,
             })}
             viewBox={`0 0 ${VIEWBOX_WIDTH} ${VIEWBOX_HEIGHT}`}
-            className="h-[260px] w-full overflow-visible"
+            className="h-[168px] w-full overflow-visible"
           >
             {/* Horizontal grid lines & Y-axis labels */}
             {yTicks.map((tick, idx) => {
@@ -1082,7 +1091,7 @@ export function ResultChartView({
               <text
                 key={`x-tick-${idx}`}
                 x={getX(idx)}
-                y={VIEWBOX_HEIGHT - 12}
+                y={VIEWBOX_HEIGHT - 9}
                 textAnchor={
                   idx === 0 && chartType !== "bar"
                     ? "start"
